@@ -10533,10 +10533,16 @@ export interface components {
          */
         Followed: {
             /**
-             * Done At
-             * @description When it was done; none while it is open.
+             * Closed At
+             * @description When it was closed; none while it is open.
              */
-            done_at?: string | null;
+            closed_at?: string | null;
+            /**
+             * Done
+             * @description Whether it was closed as done; one closed for another reason says which in `state`.
+             * @default false
+             */
+            done: boolean;
             /**
              * Key
              * @description The issue's key in your tracker, e.g. `APP-123`.

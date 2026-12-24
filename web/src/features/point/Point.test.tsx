@@ -7,7 +7,7 @@ import { forgetDrafts } from "@/lib/keptDrafts";
 import { base } from "@/test/chat";
 import { expectAccessible, mockApi } from "@/test/render";
 import { renderAt } from "@/test/renderApp";
-import { point, resetPoint, setPoint, startPointing } from "./store";
+import { point, reloadPoint, resetPoint, setPoint, startPointing } from "./store";
 import { wayTo } from "./way";
 
 const sent = {
@@ -25,12 +25,15 @@ const item = {
   kind: "wish",
   sent_at: "2026-12-24T09:00:00Z",
   state: "in_progress",
-  done_at: null,
+  closed_at: null,
+  done: false,
   released_in: null,
 };
+const closed = { closed_at: "2026-12-24T10:00:00Z", state: "closed" };
 const answers = (more: Record<string, unknown> = {}) => ({
   ...base,
   "/api/suggest/ready": { ready: true, reason: null },
+  "/api/system/info": { version: "0.9.99", modules: [] },
   "/api/suggest/list": { suggestions: [], problem: null },
   "/api/suggest/send": sent,
   ...more,
@@ -43,10 +46,12 @@ beforeEach(() => {
   resetPoint();
   under = null;
   document.elementsFromPoint = () => (under ? [under] : []);
+  Element.prototype.scrollIntoView = () => {}; // jsdom scrolls nothing
 });
 afterEach(() => {
   act(resetPoint);
   Reflect.deleteProperty(document, "elementsFromPoint");
+  Reflect.deleteProperty(Element.prototype, "scrollIntoView");
 });
 
 /** A meeting card with a button on the page; jsdom draws nothing, so both say their size themselves. */
@@ -133,6 +138,43 @@ it("points without pressing: the page hears neither the pointer nor the arrows",
   expect(heard).toHaveBeenCalledTimes(1); // with the picker gone the page works as before
 });
 
+it("reaches everything with the keys alone, and none of them reaches the page", async () => {
+  mockApi(answers());
+  renderAt("/");
+  const picker = await started();
+  const join = under as HTMLButtonElement;
+  const leave = document.createElement("button");
+  leave.textContent = "Leave";
+  leave.getBoundingClientRect = () => new DOMRect(110, 60, 80, 30);
+  join.after(leave);
+  const said = within(picker).getByRole("status");
+  await userEvent.keyboard("{ArrowRight}");
+  expect(said).toHaveTextContent("Next meeting: Leave");
+  await userEvent.keyboard("{ArrowRight}"); // there is nothing beside it
+  expect(said).toHaveTextContent("Next meeting: Leave");
+  await userEvent.keyboard("{ArrowUp}{ArrowDown}{ArrowLeft}");
+  expect(said).toHaveTextContent("Next meeting: Join");
+  await userEvent.keyboard("{ArrowUp}{ArrowLeft}{ArrowRight}{ArrowDown}"); // away and back, then to the first inside
+
+  const end = within(picker).getByRole("button", { name: "End" });
+  await userEvent.tab();
+  expect(end).toHaveFocus();
+  await userEvent.tab();
+  expect(end).toHaveFocus();
+  await userEvent.tab({ shift: true });
+  expect(end).toHaveFocus();
+
+  const heard = vi.fn();
+  for (const type of ["keydown", "keyup", "click"]) leave.addEventListener(type, heard);
+  leave.focus(); // something on the page took the focus
+  await userEvent.keyboard(" a{Tab}");
+  expect(end).toHaveFocus();
+  leave.focus();
+  await userEvent.keyboard("{Enter}");
+  await sheet();
+  expect(heard).not.toHaveBeenCalled();
+});
+
 it("marks with the first tap and chooses with the second", async () => {
   mockApi(answers());
   renderAt("/");
@@ -162,6 +204,11 @@ it("sends the words and all that goes along, and says where the issue is", async
   const dialog = await sheet();
   await within(dialog).findByText(/could not be taken/); // jsdom draws no picture: the words go without it
   await expectAccessible(dialog);
+  // All of it in short without opening anything; behind it the whole, with the title the issue gets.
+  const short = within(dialog).getByText(/^Goes along: /);
+  expect(short).toHaveTextContent(/^Goes along: Today, the button “Next meeting: Join”, version 0\.9\.99/);
+  expect(short.closest("details")).not.toHaveAttribute("open");
+  expect(within(dialog).getByText("Title").nextSibling).toHaveTextContent(/^Larger letters$/);
   await userEvent.click(within(dialog).getByRole("radio", { name: "Bug" }));
   await userEvent.click(within(dialog).getByRole("button", { name: "Send" }));
 
@@ -170,8 +217,9 @@ it("sends the words and all that goes along, and says where the issue is", async
   const request = calls.find((call) => call.url.endsWith("/api/suggest/send"));
   expect(await request?.json()).toEqual({
     text: "Larger letters. I sit far away.",
+    title: "Larger letters",
     kind: "bug",
-    page: expect.stringContaining("(/)"),
+    page: "Today",
     element: expect.any(String),
     window: `${window.innerWidth} x ${window.innerHeight}`,
     theme: expect.stringMatching(/^(dark|light)$/),
@@ -206,6 +254,30 @@ it("keeps everything typed after an error, a closed sheet and a reload", async (
   expect(sessionStorage.getItem("hz.point.draft")).toBeNull();
 });
 
+it("says after a reload or a lost connection that it may have arrived, until there is an answer", async () => {
+  let answer: (value: unknown) => void = () => {};
+  mockApi(answers({ "/api/suggest/send": () => new Promise((resolve) => (answer = resolve)) }));
+  renderAt("/");
+  await written();
+  const press = async () => userEvent.click(within(await sheet()).getByRole("button", { name: "Send" }));
+  await press();
+  act(reloadPoint);
+  const lost = "No answer came. Look first whether it arrived: in your suggestions or in your tracker.";
+  expect(await within(await sheet()).findByRole("alert")).toHaveTextContent(lost);
+  expect(within(await sheet()).getByRole("textbox")).toHaveValue("Larger letters. I sit far away.");
+  await userEvent.keyboard("{Escape}");
+  await userEvent.keyboard("{Control>}{Shift>}U{/Shift}{/Control}"); // closed and opened, it still says so
+  expect(within(await sheet()).getByRole("alert")).toHaveTextContent(lost);
+
+  await press();
+  expect(screen.queryByRole("alert")).toBeNull();
+  answer({ status: 400, body: { error: "The tracker is full." } });
+  expect(await screen.findByRole("alert")).toHaveTextContent("Not sent: The tracker is full.");
+  act(reloadPoint); // answered: nothing is on its way, so nothing opens by itself
+  expect(point().stage).toBe("off");
+  expect(point().draft?.text).toBe("Larger letters. I sit far away.");
+});
+
 it("sends once, however often Send is pressed", async () => {
   let answer: (value: unknown) => void = () => {};
   const { calls } = mockApi(answers({ "/api/suggest/send": () => new Promise((resolve) => (answer = resolve)) }));
@@ -227,9 +299,10 @@ it("shows how each suggestion stands, in plain words, and opens it", async () =>
         problem: "The tracker is away",
         suggestions: [
           item,
-          { ...item, key: "ACME-2", title: "A quiet bell", kind: "bug", done_at: "2026-12-24T10:00:00Z" },
-          { ...item, key: "ACME-3", title: "Seconds", done_at: "2026-12-24T10:00:00Z", released_in: "1.4.0" },
+          { ...item, key: "ACME-2", title: "A quiet bell", kind: "bug", ...closed, done: true },
+          { ...item, key: "ACME-3", title: "Seconds", ...closed, done: true, released_in: "1.4.0" },
           { ...item, key: "ACME-4", title: "No way", url: "javascript:alert(1)", state: "" },
+          { ...item, key: "ACME-5", title: "A pony", ...closed, state: "not_planned", released_in: "1.4.0" },
         ],
       },
     }),
@@ -242,13 +315,14 @@ it("shows how each suggestion stands, in plain words, and opens it", async () =>
     expect.stringMatching(/^A quiet bellDoneBugSent /),
     expect.stringMatching(/^SecondsDone, in 1\.4\.0WishSent /),
     expect.stringMatching(/^No wayOpenWishSent /),
+    expect.stringMatching(/^A ponyNot plannedWishSent /),
   ]);
   expect(within(list).getByText(/did not answer now: The tracker is away/)).toBeInTheDocument();
   expect(
     within(list)
       .getAllByRole("link")
       .map((link) => link.getAttribute("href")),
-  ).toEqual(Array(3).fill("https://acme.invalid/ACME-1"));
+  ).toEqual(Array(4).fill("https://acme.invalid/ACME-1"));
   await expectAccessible(list);
   await userEvent.click(within(list).getByRole("button", { name: "Suggest a change" }));
   await bar();
@@ -258,7 +332,15 @@ it("shows how each suggestion stands, in plain words, and opens it", async () =>
 it("opens a web address outside, a path inside, and nothing else", () => {
   expect(wayTo("https://acme.invalid/1")).toEqual({ href: "https://acme.invalid/1" });
   expect(wayTo("/plugins/issues?open=1")).toEqual({ to: "/plugins/issues?open=1" });
-  for (const url of ["javascript:alert(1)", "//evil.example", "bd-12", "file:///etc/hosts", "", "/\\acme.invalid"])
+  for (const url of [
+    "javascript:alert(1)",
+    "//evil.example",
+    "bd-12",
+    "file:///etc/hosts",
+    "",
+    "/\\acme.invalid",
+    "/\t/acme.invalid",
+  ])
     expect(wayTo(url)).toBeNull();
 });
 

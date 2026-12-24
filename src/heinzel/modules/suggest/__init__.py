@@ -2,7 +2,7 @@
 
 The web app's "Suggest a change" sends what it pointed at with a picture; `hz suggest send` files the same from a
 terminal. Core knows no tracker: the issue goes to whatever plugin provides `tracker` (ADR 0141), and nowhere else.
-What was sent stands in a list (`hz suggest list`), and a notice says when one is done.
+What was sent stands in a list (`hz suggest list`), and a notice says when one is done or closed otherwise.
 Preview, off until the feature `point_at_it` is switched on (ADR 0115).
 """
 
@@ -16,7 +16,16 @@ from rich.console import RenderableType
 
 from heinzel import CurrentUser, HeinzelError, JobInactive, Kernel, Module, NothingDue, Notifications, Settings, Tracker
 from heinzel.kernel import CapabilityView, Requirement
-from heinzel.modules.suggest._followed import Kept, Suggestions, done_key, listed, look, tell_done, waiting
+from heinzel.modules.suggest._followed import (
+    Kept,
+    Suggestions,
+    closed_key,
+    listed,
+    look,
+    next_look,
+    tell_closed,
+    waiting,
+)
 from heinzel.modules.suggest._models import (
     TITLE_LENGTH,
     Followed,
@@ -146,14 +155,14 @@ def list_(tracker: Tracker, view: CapabilityView, suggestions: Suggestions) -> S
     """Show what you suggested from this computer and how each one stands in your tracker now."""
     book = suggestions.read()
     if not waiting(book, now := datetime.now(UTC)):
-        return listed(book, None, None)
+        return listed(book)
     adapter, problem = view.serves(TRACKER_READ)
     if adapter is None or problem is not None:
-        return listed(book, None, f"No tracker can be asked. {view.fix('tracker')}")
+        return listed(book, problem=f"No tracker can be asked. {view.fix('tracker')}")
     try:
-        return listed(book, look(tracker, book, now), None)
+        return listed(book, look(tracker, book, now))
     except HeinzelError as exc:
-        return listed(book, None, one_line(str(exc)))
+        return listed(book, problem=one_line(str(exc)))
 
 
 @module.operation(
@@ -164,28 +173,29 @@ def look_now(tracker: Tracker, suggestions: Suggestions) -> list[Kept]:
     return look(tracker, suggestions.read(), datetime.now(UTC))
 
 
-# While nothing you sent is open it rests until the list changes, so it costs nothing (ADR 0169).
+# While nothing you sent is open it rests until the list changes or a closed one has its daily look (ADR 0169).
 @module.job(every="10m", name="progress", timeout="2m")
 def progress(
     kernel: Kernel, suggestions: Suggestions, notifications: Notifications, view: CapabilityView
 ) -> JsonValue | JobInactive | NothingDue:
-    """Look how your suggestions stand in your tracker, and tell you when one is done."""
+    """Look how your suggestions stand in your tracker, and tell you when one is done or closed otherwise."""
     if not users_feature_enabled(FEATURE):
         return NothingDue(result=JobInactive(reason=OFF))
     now = datetime.now(UTC)
-    if not waiting(suggestions.read(), now):
-        return NothingDue(result=JobInactive(reason="No suggestion is open."), unless=(suggestions.path,))
+    if not waiting(book := suggestions.read(), now):
+        nobody = JobInactive(reason="No suggestion is open.")
+        return NothingDue(result=nobody, until=next_look(book, now), unless=(suggestions.path,))
     adapter, problem = view.serves(TRACKER_READ)
     if adapter is None or problem is not None:
         return JobInactive(reason="No tracker can be asked.")
     try:
         looked = kernel.call(look_now)
     except HeinzelError as exc:  # a tracker that is away is no fault of this job: the next look finds it again
-        return {"done": 0, "problem": one_line(str(exc))}
-    told = suggestions.settle(looked, now, lambda shown: tell_done(notifications, shown))
+        return {"told": 0, "problem": one_line(str(exc))}
+    told = suggestions.settle(looked, lambda shown: tell_closed(notifications, shown))
     if told:
-        notifications.forget_completed({done_key(shown) for shown in told})
-    return {"done": len(told)}
+        notifications.forget_completed({closed_key(shown) for shown in told})
+    return {"told": len(told)}
 
 
 __all__ = ["Followed", "Readiness", "SuggestSettings", "Suggested", "SuggestionList", "module"]

@@ -5,11 +5,12 @@ import base64
 import os
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
 
 from heinzel import Attachment, HeinzelError, Issue, NotSupportedError, Window, __version__
-from heinzel.modules.suggest._followed import KEPT, OVERLAP, SETTLED, Suggestions, listed, look, waiting
+from heinzel.modules.suggest._followed import KEPT, OVERLAP, SETTLED, Suggestions, listed, look, next_look, waiting
 from heinzel.modules.suggest._models import TITLE_LENGTH, Place, SuggestSettings
 from heinzel.modules.suggest._picture import (
     ENCODED_LIMIT,
@@ -18,7 +19,7 @@ from heinzel.modules.suggest._picture import (
     picture_file,
     picture_type,
 )
-from heinzel.modules.suggest._service import body_of, file_suggestion, title_of
+from heinzel.modules.suggest._service import body_of, file_suggestion, standing, title_of
 
 pytestmark = pytest.mark.unit
 
@@ -216,7 +217,7 @@ class Tracked:
 
     def issues_updated(self, project: str, window: Window) -> list[Issue]:
         self.asked.append((project, window))
-        return self.issues
+        return [issue for issue in self.issues if window.since <= issue.updated_at < window.until]
 
 
 def test_the_list_keeps_what_was_sent_for_the_owner_alone_and_only_the_newest(tmp_path):
@@ -224,7 +225,7 @@ def test_the_list_keeps_what_was_sent_for_the_owner_alone_and_only_the_newest(tm
     assert suggestions.read().sent == []
     for number in range(KEPT + 2):
         assert suggestions.follow("heinzel", an_issue(f"ACME-{number}"), "wish", NOW)
-    keys = [shown.key for shown in listed(suggestions.read(), None, None).suggestions]
+    keys = [shown.key for shown in listed(suggestions.read()).suggestions]
     assert (len(keys), keys[0], keys[-1]) == (KEPT, f"ACME-{KEPT + 1}", "ACME-2")
     assert suggestions.path.stat().st_mode & 0o077 == 0
     assert suggestions.path.parent.stat().st_mode & 0o077 == 0
@@ -250,65 +251,125 @@ def test_a_look_takes_the_trackers_own_words_and_asks_only_for_what_changed_sinc
     suggestions.follow("heinzel", an_issue(), "wish", NOW)
     suggestions.follow("heinzel", an_issue("ACME-2"), "bug", NOW + timedelta(minutes=1))
     later = NOW + timedelta(days=2)
-    board = Tracked(an_issue(state="in_progress", title="Larger letters"), an_issue("ACME-99"))
+    board = Tracked(an_issue(state="in_progress", title="Larger letters", updated_at=later), an_issue("ACME-99"))
 
     looked = look(board, suggestions.read(), later)  # type: ignore[arg-type]
 
-    assert [(kept.shown.key, kept.shown.state, kept.shown.title) for kept in looked] == [
-        ("ACME-1", "in_progress", "Larger letters"),
+    assert [(shown.key, shown.state, shown.title) for shown in listed(suggestions.read(), looked).suggestions] == [
         ("ACME-2", "open", "Larger"),
+        ("ACME-1", "in_progress", "Larger letters"),
     ]
     assert board.asked == [("heinzel", Window(since=NOW - OVERLAP, until=later + OVERLAP))]
-    assert suggestions.settle(looked, later, lambda _: False) == []
-    look(board, suggestions.read(), later + timedelta(minutes=5))  # type: ignore[arg-type]
+    assert suggestions.settle(looked, lambda _: False) == []
+    look(board, suggestions.read(), later + timedelta(minutes=10))  # type: ignore[arg-type]
     assert board.asked[-1][1].since == later - OVERLAP
 
 
+class Story:
+    """One suggestion through the looks of the job, at minutes after it was sent; `told` is what the person heard."""
+
+    def __init__(self, folder: Path) -> None:
+        self.suggestions, self.board, self.told = Suggestions(folder), Tracked(), list[str]()
+        self.records = True
+        self.suggestions.follow("heinzel", an_issue(), "wish", NOW)
+
+    def tell(self, shown: object) -> bool:
+        if self.records:
+            self.told.append(standing(shown))  # type: ignore[arg-type]
+        return self.records
+
+    def changes(self, at: timedelta, **parts: object) -> None:
+        """The issue is changed in the tracker."""
+        self.board.issues = [an_issue(updated_at=NOW + at, **parts)]
+
+    def looks(self, at: timedelta) -> str:
+        """The job runs; how the suggestion stands then."""
+        now = NOW + at
+        self.suggestions.settle(look(self.board, self.suggestions.read(), now), self.tell)  # type: ignore[arg-type]
+        return standing(self.suggestions.read().sent[0].shown)
+
+
+MINUTE, HOUR, DAY = timedelta(minutes=1), timedelta(hours=1), timedelta(days=1)
+
+
 def test_what_is_done_is_told_once_and_again_after_it_was_opened_again(tmp_path):
-    suggestions = Suggestions(tmp_path)
-    suggestions.follow("heinzel", an_issue(), "wish", NOW)
-    told: list[str] = []
-
-    def tell(shown) -> bool:
-        told.append(f"{shown.state} {shown.released_in}")
-        return True
-
-    def step(minutes: int, **parts: object) -> None:
-        now = NOW + timedelta(minutes=minutes)
-        suggestions.settle(look(Tracked(an_issue(**parts)), suggestions.read(), now), now, tell)  # type: ignore[arg-type]
-
-    step(5, state="in_progress")
-    assert told == []
-    step(10, state="closed", closed_at=NOW + timedelta(minutes=9))
-    step(15, state="closed", closed_at=NOW + timedelta(minutes=9))
-    step(20, state="closed", closed_at=NOW + timedelta(minutes=9), released_in="1.4.0")
-    assert told == ["closed None"]
-    assert suggestions.read().sent[0].shown.released_in == "1.4.0"
-    step(25, state="open")
-    assert suggestions.read().sent[0].shown.done_at is None
-    step(30, state="closed", closed_at=NOW + timedelta(minutes=29))
-    assert len(told) == 2
+    one = Story(tmp_path)
+    one.changes(4 * MINUTE, state="in_progress")
+    assert one.looks(5 * MINUTE) == "In progress"
+    assert one.told == []
+    one.changes(9 * MINUTE, state="closed", closed_at=NOW + 9 * MINUTE)
+    assert one.looks(10 * MINUTE) == "Done"
+    assert one.looks(20 * MINUTE) == "Done"
+    assert one.told == ["Done"]
+    one.changes(HOUR, state="closed", closed_at=NOW + 9 * MINUTE, released_in="1.4.0")
+    assert one.looks(DAY + HOUR) == "Done, in 1.4.0"
+    one.changes(DAY + 2 * HOUR, state="open")
+    assert one.looks(2 * DAY + 2 * HOUR) == "Open"
+    one.changes(2 * DAY + 3 * HOUR, state="closed", closed_at=NOW + 2 * DAY + 3 * HOUR)
+    one.looks(2 * DAY + 4 * HOUR)
+    assert one.told == ["Done", "Done"]
 
 
-def test_a_notice_that_could_not_be_recorded_is_told_at_the_next_look(tmp_path):
-    suggestions = Suggestions(tmp_path)
-    suggestions.follow("heinzel", an_issue(), "wish", NOW)
-    done = look(Tracked(an_issue(closed_at=NOW)), suggestions.read(), NOW)  # type: ignore[arg-type]
-    assert suggestions.settle(done, NOW, lambda _: False) == []
-    assert suggestions.read().sent[0].shown.done_at is None
-    assert [shown.key for shown in suggestions.settle(done, NOW, lambda _: True)] == ["ACME-1"]
+def test_a_notice_that_could_not_be_recorded_is_told_at_a_later_look_however_late(tmp_path):
+    """The next look must ask for the time of the first one again: the tracker lists only what changed in the window."""
+    one = Story(tmp_path)
+    one.changes(5 * MINUTE, state="closed", closed_at=NOW + 5 * MINUTE)
+    one.records = False
+    for hour in range(3, 9):  # the Mac slept through the closing, then the notices could not be written for hours
+        assert one.looks(hour * HOUR) == "Open"
+    one.records = True
+    assert one.looks(9 * HOUR) == "Done"
+    assert one.told == ["Done"]
 
 
-def test_what_was_done_long_ago_is_no_longer_asked_for(tmp_path):
-    suggestions = Suggestions(tmp_path)
-    suggestions.follow("heinzel", an_issue(), "wish", NOW)
-    suggestions.settle(look(Tracked(an_issue(closed_at=NOW)), suggestions.read(), NOW), NOW, lambda _: True)  # type: ignore[arg-type]
-    book = suggestions.read()
-    assert waiting(book, NOW + SETTLED - timedelta(days=1))
+def test_a_failed_notice_holds_back_nothing_else(tmp_path):
+    suggestions, board = Suggestions(tmp_path), Tracked()
+    for key in ("ACME-1", "ACME-2"):
+        suggestions.follow("heinzel", an_issue(key), "wish", NOW)
+    board.issues = [an_issue(key, updated_at=NOW, state="closed", closed_at=NOW) for key in ("ACME-1", "ACME-2")]
+    looked = look(board, suggestions.read(), NOW + 3 * HOUR)  # type: ignore[arg-type]
+    told = suggestions.settle(looked, lambda shown: shown.key == "ACME-2")
+    assert [shown.key for shown in told] == ["ACME-2"]
+    assert [kept.looked_at for kept in suggestions.read().sent] == [None, NOW + 3 * HOUR]
+
+
+@pytest.mark.parametrize(
+    ("state", "stands"),
+    [
+        *((word, "Done") for word in ("done", "closed", "Fixed", "RESOLVED", "completed", " released ")),
+        ("not_planned", "Not planned"),
+        ("Won't do", "Won't do"),
+        ("duplicate", "Duplicate"),
+        ("undone", "Undone"),
+        ("", "Closed"),
+    ],
+)
+def test_only_what_the_tracker_calls_done_is_done(tmp_path, state, stands):
+    one = Story(tmp_path)
+    one.changes(MINUTE, state=state, closed_at=NOW + MINUTE)
+    assert one.looks(HOUR) == stands
+    assert one.told == [stands]
+    assert one.suggestions.read().sent[0].shown.done is (stands == "Done")
+
+
+def test_a_closed_one_is_looked_at_once_a_day_for_two_weeks_and_then_no_more(tmp_path):
+    one = Story(tmp_path)
+    one.changes(MINUTE, state="closed", closed_at=NOW + MINUTE)
+    one.looks(HOUR)
+    for hours in range(2, 30 * 24):
+        one.looks(hours * HOUR)
+    first, *daily = [window.until - OVERLAP - NOW for _, window in one.board.asked]
+    assert first == HOUR
+    assert daily == [HOUR + day * DAY for day in range(1, 14)]
+    book = one.suggestions.read()
     assert waiting(book, NOW + SETTLED) == []
-    board = Tracked()
-    assert look(board, book, NOW + SETTLED) == book.sent  # type: ignore[arg-type]
-    assert board.asked == []
+    assert next_look(book, NOW + HOUR) == NOW + HOUR + 14 * DAY
+    assert next_look(book, NOW + SETTLED + HOUR) is None
+    assert one.told == ["Done"]
+
+
+def test_a_repository_never_says_which_project_gets_it():
+    assert set(SuggestSettings.model_fields) == SuggestSettings.ignored_in_project
 
 
 def test_an_issue_sent_while_a_look_was_under_way_stays_in_the_list(tmp_path):
@@ -316,7 +377,7 @@ def test_an_issue_sent_while_a_look_was_under_way_stays_in_the_list(tmp_path):
     suggestions.follow("heinzel", an_issue(), "wish", NOW)
     looked = look(Tracked(an_issue(state="in_progress")), suggestions.read(), NOW)  # type: ignore[arg-type]
     suggestions.follow("heinzel", an_issue("ACME-2"), "wish", NOW)
-    suggestions.settle(looked, NOW, lambda _: True)
+    suggestions.settle(looked, lambda _: True)
     assert [(kept.shown.key, kept.shown.state) for kept in suggestions.read().sent] == [
         ("ACME-1", "in_progress"),
         ("ACME-2", "open"),

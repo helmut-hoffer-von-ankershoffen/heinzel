@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { nameOf, ownName, pageName, stopsFrom } from "./names";
+import { besideOf, firstIn, nameOf, ownName, pageName, sortOf, stopsFrom } from "./names";
 
 /** jsdom draws nothing: every element gets a box, smaller the deeper it is, unless it says `data-box`. */
 function page(html: string): void {
@@ -71,14 +71,55 @@ it("never says what a private part holds", () => {
   expect(ownName(at("b"))).toBe("Private field");
   expect(stopsFrom(at("b"))[0]).toBe(at("[data-private]"));
   expect(ownName(at(".around"))).toBe("Your code:");
+  page(`<b id="code" data-private>987</b><label data-private for="f">654</label><input id="f">
+    <button aria-labelledby="code">Copy</button>`);
+  expect(ownName(at("button"))).toBe("Copy");
+  expect(ownName(at("#f"))).toBe("");
 });
 
-it("names the page by its title and only by what names a screen in its address", () => {
-  page(`<main id="content"><h1>Mira's week</h1></main>`);
-  window.history.replaceState(null, "", "/calendar?settings=look&q=secret#token=abc");
-  expect(pageName()).toBe("Mira's week (/calendar?settings=look)");
-  document.body.innerHTML = "";
-  expect(pageName()).toBe("/calendar?settings=look");
+it("names the page as the top bar does, and never by its address or what is on it", () => {
+  window.history.replaceState(null, "", "/heinzel/0191-7f3a?settings=look&q=secret#token=abc");
+  page(`<div data-page-name="Heinzelmännchen"></div><main id="content"><h1>Mira's salary</h1></main>`);
+  expect(pageName()).toBe("Heinzelmännchen");
+  page(`<div data-page-name=""></div><main id="content"><h1>Mira's salary</h1></main>`);
+  expect(pageName()).toBe("Heinzel");
+  expect(nameOf(document.body)).toBe("Heinzel");
+});
+
+it("calls each thing what a person calls it", () => {
+  page(`<button>Join</button><a href="/x">Week</a><input aria-label="Name"><p data-private>1</p><img alt="A gnome">
+    <ul><li><h3>Doctor</h3></li></ul><dialog open aria-label="About">x</dialog><h2>Title</h2><p class="words">Words</p>
+    <section aria-label="Terminal"></section>`);
+  const sorts = "button, a, input, [data-private], img, li, dialog, h2, .words, section";
+  expect([...document.querySelectorAll(sorts)].map(sortOf)).toEqual([
+    "button",
+    "link",
+    "field",
+    "field",
+    "picture",
+    "card",
+    "dialog",
+    "text",
+    "text",
+    "part",
+  ]);
+});
+
+it("goes with the keys to what stands beside and inside, over boxes without a name", () => {
+  page(`<nav aria-label="Pages"><a href="/a">A</a></nav>
+    <main><h1>Today</h1><div><section aria-label="One"><button>Join</button><button>Leave</button></section></div>
+      <div inert><button>Gone</button></div><div aria-hidden="true"><button>Hidden</button></div>
+      <section aria-label="Two"><button><span title="Never alone">Open</span></button></section></main>`);
+  const main = at("main");
+  const [one, two] = [at("[aria-label=One]"), at("[aria-label=Two]")];
+  expect(besideOf(one, main, 1)).toBe(two);
+  expect(besideOf(two, main, 1)).toBeNull();
+  expect(besideOf(two, main, -1)).toBe(one);
+  expect(besideOf(one, main, -1)).toBe(at("h1"));
+  expect(besideOf(main, document.body, -1)).toBe(at("nav"));
+  expect(firstIn(one)?.textContent).toBe("Join");
+  expect(besideOf(firstIn(one) as Element, one, 1)?.textContent).toBe("Leave");
+  expect(firstIn(at("[aria-label=Two] button"))).toBeNull();
 });
 
 it("cuts a long name", () => {

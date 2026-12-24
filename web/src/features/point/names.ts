@@ -7,6 +7,8 @@ import { t } from "@/i18n";
 export const PRIVATE =
   '[data-private], input[type="password"], [autocomplete~="current-password"], [autocomplete~="new-password"], ' +
   '[autocomplete~="one-time-code"], [autocomplete^="cc-"]';
+/** What is black in a picture of something beside it: the terminal shows what only its own user looks at. */
+export const BESIDE = "[data-private-beside]";
 /** The picker and the sheet themselves: never pointed at, never in a picture. */
 export const OWN = "[data-point]";
 
@@ -34,8 +36,9 @@ function short(text: string | null | undefined): string {
   return line.length > LENGTH ? `${line.slice(0, LENGTH - 1).trimEnd()}…` : line;
 }
 
-/** The text a person sees or hears in `element`; what is private in it is left out. */
+/** The text a person sees or hears in `element`; what is private, itself or in it, is left out. */
 function wordsIn(element: Element): string {
+  if (element.closest(PRIVATE)) return "";
   if (!element.querySelector(`${PRIVATE}, svg, [aria-hidden=true], style, script`)) return short(element.textContent);
   const copy = element.cloneNode(true) as Element;
   for (const inner of copy.querySelectorAll(`${PRIVATE}, svg, [aria-hidden=true], style, script`)) inner.remove();
@@ -72,7 +75,7 @@ export function ownName(element: Element): string {
     const title = [
       ...element.querySelectorAll(`:scope > legend, :scope > caption, :scope > figcaption, ${HEADING}`),
     ].find((found) => found.closest(TITLED) === element || element.matches("main, header, footer"));
-    if (title && !title.closest(PRIVATE)) return wordsIn(title);
+    if (title) return wordsIn(title);
     if (!element.matches("li, [role=listitem]")) return "";
   }
   if (element instanceof HTMLElement && hasOwnWords(element)) return wordsIn(element);
@@ -113,6 +116,33 @@ export function stopsFrom(hit: Element): Element[] {
   return stops;
 }
 
+/** Whether `element` can be stopped at by itself. */
+const isStop = (element: Element): boolean =>
+  (element instanceof HTMLElement || element.matches("svg[role=img]")) && large(element) && ownName(element) !== "";
+
+/** The stops right inside `parent`, in the order of the page. */
+function stopsIn(parent: Element): Element[] {
+  const found: Element[] = [];
+  for (const child of parent.children) {
+    if (child.matches(`${OWN}, [inert], [aria-hidden=true], script, style`)) continue;
+    if (getComputedStyle(child).visibility === "hidden") continue;
+    if (isStop(child)) found.push(child);
+    else if (!child.matches(CONTROL)) found.push(...stopsIn(child));
+  }
+  return found;
+}
+
+/** The stop beside `stop` on the same level of `around` (what is wider, or the page): `by` 1 the next, -1 the one before. */
+export function besideOf(stop: Element, around: Element, by: 1 | -1): Element | null {
+  const level = stopsIn(around);
+  const at = level.findIndex((element) => element.contains(stop));
+  return at < 0 ? (level[0] ?? null) : (level[at + by] ?? null);
+}
+
+/** The first stop inside `stop`; a control is taken whole. */
+export const firstIn = (stop: Element): Element | null =>
+  stop.matches(`${CONTROL}, ${PRIVATE}`) ? null : (stopsIn(stop)[0] ?? null);
+
 /** The part of the page `element` is in: the nearest one around it with a name of its own. */
 function regionOf(element: Element): string {
   const own = ownName(element);
@@ -124,23 +154,29 @@ function regionOf(element: Element): string {
   return "";
 }
 
-/** The page's own title: its first heading, else the address. */
-export function pageName(): string {
-  const { pathname, search } = window.location;
-  const params = new URLSearchParams(search);
-  // Of the address only what names a screen: an id or a token in it is nobody's business.
-  const kept = ["settings", "panel"].filter((name) => params.has(name)).map((name) => `${name}=${params.get(name)}`);
-  const address = `${pathname}${kept.length ? `?${kept.join("&")}` : ""}`;
-  const heading = document.querySelector(`#content :is(${HEADING})`);
-  const title = heading && !heading.closest(PRIVATE) ? wordsIn(heading) : "";
-  return title ? `${title} (${address})` : address;
+/** The plain name the top bar gives the page. Never the address: an id or a token in it is nobody's business. */
+export const pageName = (): string =>
+  short(document.querySelector("[data-page-name]")?.getAttribute("data-page-name")) || t("point.page");
+
+/** What a person calls such an element, for "the card "Doctor"". */
+export type Sort = "button" | "link" | "field" | "card" | "dialog" | "picture" | "text" | "part";
+const FIELD =
+  "input, select, textarea, [role=combobox], [role=slider], [role=switch], [role=checkbox], [role=radio], [role=textbox]";
+export function sortOf(element: Element): Sort {
+  if (element.closest(PRIVATE) || element.matches(FIELD)) return "field";
+  if (element.matches("a[href], [role=link]")) return "link";
+  if (element.matches(CONTROL)) return "button";
+  if (element.matches(PICTURE)) return "picture";
+  if (element.matches("dialog, [role=dialog], [role=alertdialog]")) return "dialog";
+  if (element.matches("li, article, [role=listitem]")) return "card";
+  return element.matches(HEADING) || (!element.matches(REGION) && hasOwnWords(element)) ? "text" : "part";
 }
 
 /** "Calendar: Join": the name of `element` with the part it is in; the page when it has none. */
 export function nameOf(element: Element): string {
   const own = ownName(element);
   const region = regionOf(element);
-  if (!own) return region || pageName() || t("point.unnamed");
+  if (!own) return region || pageName();
   if (!region || own.startsWith(region)) return own;
   return t("point.within", { region, name: own });
 }

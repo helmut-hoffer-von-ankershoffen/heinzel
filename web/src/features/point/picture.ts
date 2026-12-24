@@ -3,7 +3,7 @@
 // along as text, and the browser draws the copy as an SVG image (`foreignObject`), of which the part around the chosen
 // element is kept. Neither the desktop app's bridge nor WKWebView offers the page a picture of itself today.
 
-import { OWN, PRIVATE } from "./names";
+import { BESIDE, OWN, PRIVATE, stopsFrom } from "./names";
 import type { Picture } from "./store";
 
 /** Room around the element, so a small button is seen in its place. */
@@ -36,12 +36,13 @@ export function cropAround(box: Box, view: { width: number; height: number }): C
   return { left, top, width: right - left, height: bottom - top };
 }
 
+const NOTHING = Promise.resolve("data:,");
 const dataUrls = new Map<string, Promise<string>>();
 /** A file of this origin as a data URL; an empty one for anything else: a picture never fetches from elsewhere. */
 function asData(address: string): Promise<string> {
   const url = new URL(address, document.baseURI);
   if (url.protocol === "data:") return Promise.resolve(address);
-  if (url.origin !== window.location.origin) return Promise.resolve("data:,");
+  if (url.origin !== window.location.origin) return NOTHING;
   let found = dataUrls.get(url.href);
   if (!found) {
     found = fetch(url.href)
@@ -152,53 +153,118 @@ function stuckBy(element: Element, scrolled: number): number {
   return by > 1 && by <= scrolled + 1 ? by : 0;
 }
 
+/** Text of its own in the copy, with an element name no style of the page speaks of. */
+function words(text: string): HTMLElement {
+  const box = document.createElementNS(XHTML, "point-words") as HTMLElement;
+  box.textContent = text;
+  return box;
+}
+
+/** What makes a text field look as it does, and the words in it stand where they stand. */
+const FIELD =
+  "display box-sizing width height margin padding border border-radius background color font letter-spacing " +
+  "text-align text-indent text-transform direction opacity position inset float vertical-align flex align-self " +
+  "justify-self grid-area box-shadow";
+/** A scrolled text field: a copy of the field would begin again at its first line, which nobody saw. */
+function scrolledField(from: HTMLTextAreaElement): HTMLElement {
+  const box = document.createElementNS(XHTML, "point-field") as HTMLElement;
+  const look = getComputedStyle(from);
+  for (const name of FIELD.split(" ")) box.style.setProperty(name, look.getPropertyValue(name), "important");
+  if (look.display === "inline" || look.display.startsWith("inline-")) box.style.display = "inline-block";
+  box.style.setProperty("overflow", "hidden", "important");
+  const text = words(from.value);
+  const width = from.clientWidth - Number.parseFloat(look.paddingLeft) - Number.parseFloat(look.paddingRight);
+  text.style.cssText = "display:block;overflow-wrap:break-word;line-height:inherit";
+  text.style.whiteSpace = look.whiteSpace;
+  text.style.width = pixels(width);
+  box.style.setProperty("line-height", look.lineHeight, "important");
+  shift(text, -from.scrollLeft, -from.scrollTop);
+  box.append(text);
+  return box;
+}
+
 /** Shift `copy` by what its box is scrolled; the box itself shows no other part of what it holds. */
-function shift(copy: HTMLElement | SVGElement, x: number, y: number): void {
+function shift(copy: HTMLElement | SVGElement, x: number, y: number, inline = false): void {
+  if (inline) {
+    // A piece of a line of text can't be translated.
+    for (const [name, value] of [
+      ["position", "relative"],
+      ["left", pixels(x)],
+      ["top", pixels(y)],
+    ] as const)
+      copy.style.setProperty(name, value, "important");
+    return;
+  }
   const [left = 0, top = 0] = (copy.style.translate || "0 0").split(/\s+/).map((part) => Number.parseFloat(part) || 0);
   copy.style.setProperty("translate", `${left + x}px ${top + y}px`, "important");
+}
+
+function instead(copy: Element, other: Element): Element {
+  copy.replaceWith(other);
+  return other;
 }
 
 type Styled = HTMLElement | SVGElement;
 const styled = (node: Element): node is Styled => "style" in node;
 
 /** Bring what only the live page knows into its copy: what was typed, chosen, drawn, scrolled and opened. */
-async function settle(original: Element, copy: Element): Promise<void> {
+async function settle(original: Element, copy: Element, chosen: Element | null): Promise<void> {
   const waiting: Promise<void>[] = [];
-  const visit = (from: Element, to: Element): void => {
-    if (!styled(to)) return;
-    if (from.matches(PRIVATE)) {
+  /** What the person points at is shown; a terminal that only stands beside it is not. */
+  const besideIt = (from: Element) =>
+    from.matches(BESIDE) && !(chosen && (from.contains(chosen) || stopsFrom(from)[0] === chosen));
+  /** Settle `to`, and say what stands for `from` in the copy now: sometimes that is another element. */
+  const visit = (from: Element, to: Element): Element => {
+    if (!styled(to)) return to;
+    if (from.matches(PRIVATE) || besideIt(from)) {
       blacken(from, to);
-      return;
+      return to;
     }
+    if (from instanceof HTMLCanvasElement) return instead(to, drawn(from, to));
     if (from instanceof HTMLInputElement) {
       if (from.type === "checkbox" || from.type === "radio") to.toggleAttribute("checked", from.checked);
       else to.setAttribute("value", from.value);
-    } else if (from instanceof HTMLTextAreaElement) to.textContent = from.value;
-    else if (from instanceof HTMLSelectElement)
+    } else if (from instanceof HTMLTextAreaElement) {
+      if (from.scrollTop || from.scrollLeft) return instead(to, scrolledField(from));
+      to.textContent = from.value;
+      return to;
+    } else if (from instanceof HTMLSelectElement)
       for (const [index, option] of [...(to as HTMLSelectElement).options].entries())
         option.toggleAttribute("selected", from.options[index]?.selected ?? false);
     else if (from instanceof HTMLImageElement) {
       to.removeAttribute("srcset");
       to.removeAttribute("loading");
-      waiting.push(asData(from.currentSrc || from.src).then((data) => to.setAttribute("src", data)));
+      // One that is not on screen yet stays away: the picture asks nobody for it.
+      const seen = from.complete && from.naturalWidth > 0 ? asData(from.currentSrc || from.src) : NOTHING;
+      waiting.push(seen.then((data) => to.setAttribute("src", data)));
     }
     // Both lists are read before anything moves: a dropped or replaced child must not shift the pairs.
-    const children = [...from.children].map((child, index) => [child, to.children[index]] as const);
-    for (const [child, twin] of children) {
+    const pairs = [...from.children].map((child, index) => [child, to.children[index]] as const);
+    const children: [Element, Element][] = [];
+    for (const [child, twin] of pairs) {
       if (!twin) continue;
       if (child.matches(`${OWN}, script, noscript, link, template`)) twin.remove();
-      else if (child instanceof HTMLCanvasElement) twin.replaceWith(drawn(child, twin));
-      else visit(child, twin);
+      else children.push([child, visit(child, twin)]);
     }
     if (from instanceof HTMLDialogElement && from.matches(":modal")) onTop(from, to as HTMLElement);
     const { scrollLeft, scrollTop } = from;
-    if ((scrollLeft || scrollTop) && from !== document.documentElement && from !== document.body)
+    if ((scrollLeft || scrollTop) && from !== document.documentElement && from !== document.body) {
       for (const [child, twin] of children) {
-        if (!twin || !styled(twin)) continue;
-        const { position } = getComputedStyle(child);
+        if (!styled(twin)) continue;
+        const { position, display } = getComputedStyle(child);
         if (position === "fixed") continue;
-        shift(twin, -scrollLeft, -scrollTop + (position === "sticky" ? stuckBy(child, scrollTop) : 0));
+        const down = -scrollTop + (position === "sticky" ? stuckBy(child, scrollTop) : 0);
+        shift(twin, -scrollLeft, down, display === "inline");
       }
+      // Its own words are scrolled too: the copy shows the lines that were on screen, not the first ones.
+      for (const node of [...to.childNodes]) {
+        if (node.nodeType !== Node.TEXT_NODE || !node.textContent?.trim()) continue;
+        const moved = words(node.textContent);
+        shift(moved, -scrollLeft, -scrollTop, true);
+        node.replaceWith(moved);
+      }
+    }
+    return to;
   };
   visit(original, copy);
   await Promise.all(waiting);
@@ -230,6 +296,9 @@ function onTop(dialog: HTMLDialogElement, copy: HTMLElement): void {
     ["margin", "0"],
     ["max-width", "none"],
     ["max-height", "none"],
+    // Its place already is where these moved it.
+    ["transform", "none"],
+    ["translate", "none"],
     ["z-index", "2147483000"],
   ] as const)
     copy.style.setProperty(name, value, "important");
@@ -240,15 +309,18 @@ function onTop(dialog: HTMLDialogElement, copy: HTMLElement): void {
 }
 
 /** The page as one SVG document. Exported for its test: what is private must never be in this text. */
-export async function pageAsSvg(view: { width: number; height: number }): Promise<string> {
-  const root = document.documentElement;
-  const copy = root.cloneNode(true) as HTMLElement;
+export async function pageAsSvg(
+  view: { width: number; height: number },
+  chosen: Element | null = null,
+): Promise<string> {
+  // A copy in a document that is never shown: in the page itself every image in it would be asked for once more.
+  const copy = document.implementation.createHTMLDocument().importNode(document.documentElement, true);
   copy.querySelector("head")?.remove();
   copy.classList.add("point-root");
   copy.removeAttribute("data-pointing");
   const body = copy.querySelector("body");
   // Side by side, as both were a moment ago; the live page is only read.
-  const [css] = await Promise.all([styles(), body ? settle(document.body, body) : undefined]);
+  const [css] = await Promise.all([styles(), body ? settle(document.body, body, chosen) : undefined]);
   const svg = document.implementation.createDocument(SVG, "svg", null);
   const frame = svg.documentElement;
   frame.setAttribute("width", String(view.width));
@@ -299,7 +371,7 @@ export const windowSize = () => ({ width: window.innerWidth, height: window.inne
 export async function takePicture(element: Element): Promise<Picture> {
   const view = windowSize();
   const crop = cropAround(element.getBoundingClientRect(), view);
-  const image = await load(await pageAsSvg(view));
+  const image = await load(await pageAsSvg(view, element));
   const scale = Math.min(Math.max(window.devicePixelRatio, 1), 2, LONGEST / Math.max(crop.width, crop.height));
   const canvas = document.createElement("canvas");
   canvas.width = Math.round(crop.width * scale);

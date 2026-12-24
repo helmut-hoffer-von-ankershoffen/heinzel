@@ -1,7 +1,8 @@
 // The picker: a quiet frame follows the pointer and says in plain words what is under it. Nothing below hears the
-// pointer or a key while it is on, so choosing a button never presses it. With a mouse a sheet of glass lies over the
-// page (it also covers frames and switched-off buttons); a finger must still scroll, so for touch the glass lets it
-// through and only the tap is caught.
+// pointer or a key while it is on, so choosing a button never presses it. The keys alone reach everything too: up and
+// down go to what is around and inside, left and right to what stands beside; Tab stays in the bar. With a mouse a
+// sheet of glass lies over the page (it also covers frames and switched-off buttons); a finger must still scroll, so
+// for touch the glass lets it through and only the tap is caught.
 import { Check, ChevronDown, ChevronUp, X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -10,7 +11,8 @@ import { t } from "@/i18n";
 import { usePaneFocus } from "@/lib/paneFocus";
 import { cn } from "@/lib/utils";
 import { viewportBounds } from "@/lib/viewport";
-import { nameOf, OWN, stopsFrom } from "./names";
+import { shownOnTop, useTopLayer } from "./layer";
+import { besideOf, firstIn, nameOf, OWN, stopsFrom } from "./names";
 
 /** What the pointer and its clicks are called; while the picker is on, none of them reaches the page. */
 const POINTER = [
@@ -59,17 +61,16 @@ function scrollerOf(element: Element | null, x: number, y: number): Element | nu
   return document.scrollingElement;
 }
 
-/** Where the picker lives: inside the modal dialog that is open, for everything outside it is dead. */
-const host = (): HTMLElement => [...document.querySelectorAll<HTMLElement>("dialog:modal")].at(-1) ?? document.body;
+const KEYS = ["keydown", "keypress", "keyup"] as const;
 
 export function Picker({ onChoose, onEnd }: Readonly<{ onChoose: (element: Element) => void; onEnd: () => void }>) {
-  const [target] = useState(host);
+  const layer = useTopLayer();
   const [touch, setTouch] = useState(() => window.matchMedia("(pointer: coarse)").matches);
   const [chosen, setChosen] = useState<Chosen | null>(null);
   const [box, setBox] = useState<DOMRect | null>(null);
   const pane = useRef<HTMLDivElement>(null);
-  const latest = useRef({ chosen, touch, onChoose });
-  latest.current = { chosen, touch, onChoose };
+  const latest = useRef({ chosen, touch, onChoose, layer });
+  latest.current = { chosen, touch, onChoose, layer };
   const element = chosen?.stops[chosen.at] ?? null;
   usePaneFocus({ open: true, pane, onClose: onEnd });
 
@@ -86,7 +87,18 @@ export function Picker({ onChoose, onEnd }: Readonly<{ onChoose: (element: Eleme
     if (latest.current.chosen?.stops[0] !== stops[0]) setChosen({ stops, at: 0 });
   }, []);
   const step = useCallback((by: number) => {
-    setChosen((now) => now && { ...now, at: Math.max(0, Math.min(now.stops.length - 1, now.at + by)) });
+    const { chosen: now } = latest.current;
+    const inside = now && by < 0 && now.at === 0 && now.stops[0] ? firstIn(now.stops[0]) : null;
+    if (inside) setChosen({ stops: stopsFrom(inside), at: 0 });
+    else if (now) setChosen({ ...now, at: Math.max(0, Math.min(now.stops.length - 1, now.at + by)) });
+  }, []);
+  const beside = useCallback((by: 1 | -1) => {
+    const { chosen: now, layer: page } = latest.current;
+    const stop = now?.stops[now.at];
+    const next = stop && besideOf(stop, now.stops[now.at + 1] ?? page, by);
+    if (!next) return;
+    next.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+    setChosen({ stops: stopsFrom(next), at: 0 });
   }, []);
   const choose = useCallback(() => {
     const { chosen: now } = latest.current;
@@ -94,11 +106,14 @@ export function Picker({ onChoose, onEnd }: Readonly<{ onChoose: (element: Eleme
     if (picked) latest.current.onChoose(picked);
   }, []);
 
-  // Started from the keyboard there is no pointer yet: begin at the middle of what is on top.
+  // Started from the keyboard there is no pointer yet: begin at the middle of what is on top, now or once a dialog
+  // opened or closed. The bar went there too and takes the keys again.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another layer is another place to begin
   useEffect(() => {
     const view = viewportBounds();
     mark(hitAt(view.left + view.width / 2, view.top + view.height / 3));
-  }, [mark]);
+    if (!pane.current?.contains(document.activeElement)) pane.current?.focus({ preventScroll: true });
+  }, [mark, layer]);
 
   useEffect(() => {
     let frame = 0;
@@ -117,9 +132,13 @@ export function Picker({ onChoose, onEnd }: Readonly<{ onChoose: (element: Eleme
       // The browser would make a click of a tap: a field would open the keyboard.
       if (event.type === "touchend" && down === null && event.cancelable) event.preventDefault();
     };
+    let last = "";
     const onMouse = (event: PointerEvent) => {
       if (event.type === "pointermove") {
         const { clientX, clientY } = event;
+        // The page scrolled under a pointer that lies still: the keys chose something, and that stays.
+        if (last === `${clientX} ${clientY}`) return;
+        last = `${clientX} ${clientY}`;
         cancelAnimationFrame(frame);
         frame = requestAnimationFrame(() => mark(hitAt(clientX, clientY)));
       } else if (event.type === "pointerup" && event.button === 0) {
@@ -162,28 +181,42 @@ export function Picker({ onChoose, onEnd }: Readonly<{ onChoose: (element: Eleme
         behavior: "instant",
       });
     };
+    const tab = (back: boolean) => {
+      const buttons = [...(pane.current?.querySelectorAll<HTMLElement>("button:not(:disabled)") ?? [])];
+      const at = buttons.indexOf(document.activeElement as HTMLElement);
+      buttons.at(back ? (at < 0 ? -1 : at - 1) : (at + 1) % buttons.length)?.focus();
+    };
     const onKey = (event: KeyboardEvent) => {
-      const act = { ArrowUp: () => step(1), ArrowDown: () => step(-1), Enter: choose }[event.key];
-      // Enter on one of the picker's own buttons presses that button.
-      if (!act || (event.key === "Enter" && document.activeElement?.closest("[data-point-bar] button"))) return;
-      event.preventDefault();
+      if (event.key === "Escape") return; // Ends it: usePaneFocus.
       event.stopImmediatePropagation();
-      act();
+      // The browser's own shortcuts stay; Enter and Space on a button of the bar press that button.
+      if (event.metaKey || event.ctrlKey || event.altKey || /^F\d+$/.test(event.key)) return;
+      if ((event.key === "Enter" || event.key === " ") && document.activeElement?.closest("[data-point-bar] button"))
+        return;
+      event.preventDefault();
+      if (event.type !== "keydown") return;
+      if (event.key === "ArrowUp") step(1);
+      else if (event.key === "ArrowDown") step(-1);
+      else if (event.key === "ArrowLeft") beside(-1);
+      else if (event.key === "ArrowRight") beside(1);
+      else if (event.key === "Tab") tab(event.shiftKey);
+      // Still held down from what started the picker, Enter chooses nothing.
+      else if (event.key === "Enter" && !event.repeat) choose();
     };
     for (const type of POINTER) window.addEventListener(type, onPointer, { capture: true, passive: false });
     window.addEventListener("wheel", onWheel, { capture: true, passive: false });
-    window.addEventListener("keydown", onKey, true);
+    for (const type of KEYS) window.addEventListener(type, onKey, true);
     window.addEventListener("scroll", measure, true);
     window.addEventListener("resize", measure);
     return () => {
       cancelAnimationFrame(frame);
       for (const type of POINTER) window.removeEventListener(type, onPointer, true);
       window.removeEventListener("wheel", onWheel, true);
-      window.removeEventListener("keydown", onKey, true);
+      for (const type of KEYS) window.removeEventListener(type, onKey, true);
       window.removeEventListener("scroll", measure, true);
       window.removeEventListener("resize", measure);
     };
-  }, [mark, step, choose, measure]);
+  }, [mark, step, beside, choose, measure]);
 
   const name = element ? nameOf(element) : "";
   const view = viewportBounds();
@@ -191,7 +224,11 @@ export function Picker({ onChoose, onEnd }: Readonly<{ onChoose: (element: Eleme
   const high = box !== null && touch && box.top > view.top + view.height / 2;
   const above = box !== null && box.top - view.top > 34;
   return createPortal(
-    <div data-point="picker">
+    <div
+      ref={shownOnTop}
+      data-point="picker"
+      className="m-0 size-0 overflow-visible border-0 bg-transparent p-0 text-foreground"
+    >
       <div
         aria-hidden
         data-point-glass=""
@@ -216,6 +253,7 @@ export function Picker({ onChoose, onEnd }: Readonly<{ onChoose: (element: Eleme
       )}
       <div
         ref={pane}
+        tabIndex={-1}
         data-point-bar=""
         // It holds the focus for the keys; the frame shows where the person is.
         data-focus-ring="parent"
@@ -284,6 +322,6 @@ export function Picker({ onChoose, onEnd }: Readonly<{ onChoose: (element: Eleme
         </Button>
       </div>
     </div>,
-    target,
+    layer,
   );
 }

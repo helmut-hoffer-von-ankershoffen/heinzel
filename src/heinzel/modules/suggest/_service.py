@@ -7,19 +7,34 @@ import re
 import unicodedata
 
 from heinzel import HeinzelError, Issue, NotSupportedError, Tracker, __version__, clean_text
-from heinzel.modules.suggest._models import TITLE_LENGTH, Kind, Place, Suggested
+from heinzel.modules.suggest._models import TITLE_LENGTH, Followed, Kind, Place, Suggested
 from heinzel.modules.suggest._picture import picture_type
 
 LABEL = "from-hz"
 """Marks every issue that was pointed at in Heinzel."""
 TYPES: dict[Kind, str] = {"wish": "feature", "bug": "bug"}
 """The tracker's `type` field for each kind (ADR 0178)."""
+DONE = frozenset({"done", "closed", "fixed", "resolved", "completed", "released"})
+"""What a tracker calls an issue that is done; closed under any other word, it is not: "Not planned" stays that."""
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s|\n")
 
 
 def one_line(text: str) -> str:
     """`text` on one line, without control and invisible characters."""
     return " ".join(clean_text(text).split())
+
+
+def is_done(issue: Issue) -> bool:
+    """Whether the tracker closed the issue as done, not for another reason."""
+    return issue.closed_at is not None and one_line(issue.state).casefold() in DONE
+
+
+def standing(shown: Followed) -> str:
+    """How a suggestion stands, in the tracker's own words until it is done: `in_progress` reads "In progress"."""
+    if shown.done:
+        return f"Done, in {one_line(shown.released_in)}" if shown.released_in else "Done"
+    words = one_line(shown.state.replace("_", " "))
+    return words[:1].upper() + words[1:] or ("Closed" if shown.closed_at else "Open")
 
 
 def title_of(text: str) -> str:

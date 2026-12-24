@@ -5,6 +5,7 @@ afterEach(() => {
   document.body.innerHTML = "";
   document.head.querySelector("style.test")?.remove();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 const view = { width: 1000, height: 800 };
@@ -45,11 +46,61 @@ it("fetches a picture of its own and none from elsewhere", async () => {
     blob: async () => new Blob(["x"], { type: "image/png" }),
   }));
   vi.stubGlobal("fetch", fetched);
-  document.body.innerHTML = `<img class="own" src="/gnome.png"><img class="other" src="https://tracker.example/p.gif">`;
+  document.body.innerHTML = `<img class="own" src="/gnome.png"><img class="other" src="https://tracker.example/p.gif">
+    <img class="later" loading="lazy" src="/below.png">`;
+  // jsdom loads no picture; these two are on screen, the third is still far below it.
+  for (const image of document.querySelectorAll(".own, .other"))
+    Object.defineProperties(image, { complete: { value: true }, naturalWidth: { value: 40 } });
   const svg = await read();
   expect(fetched.mock.calls.map(([address]) => new URL(address).pathname)).toEqual(["/gnome.png"]);
   expect(svg.querySelector(".own")?.getAttribute("src")).toMatch(/^data:image\/png/);
   expect(svg.querySelector(".other")?.getAttribute("src")).toBe("data:,");
+  expect(svg.querySelector(".later")?.getAttribute("src")).toBe("data:,");
+});
+
+it("draws what a canvas shows, and never a private one", async () => {
+  vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockImplementation(function (this: HTMLCanvasElement) {
+    return `data:image/png;base64,${this.id}`;
+  });
+  document.body.innerHTML = `<canvas id="chart"></canvas><canvas id="s3cret" data-private></canvas>`;
+  const text = await pageAsSvg(view);
+  expect(text).toContain("base64,chart");
+  expect(text).not.toContain("base64,s3cret");
+  expect((await read()).querySelector<HTMLElement>("canvas")?.getAttribute("style")).toContain("rgb(0, 0, 0)");
+});
+
+it("shows the lines that were on screen, not the first ones, of a scrolled box and a scrolled field", async () => {
+  document.body.innerHTML = `<pre>first\nlast<b>in the line</b><i style="display:block">below</i></pre>
+    <textarea class="scrolled"></textarea><textarea class="still">as it is</textarea>`;
+  const [box, field] = document.querySelectorAll<HTMLElement>("pre, .scrolled");
+  Object.assign(box ?? {}, { scrollTop: 40, scrollLeft: 5 });
+  Object.assign(field ?? {}, { value: "one\ntwo", scrollTop: 30 });
+  const svg = await read();
+  const style = (selector: string) => svg.querySelector(selector)?.getAttribute("style") ?? "";
+  expect(svg.querySelector("pre > point-words")?.textContent).toBe("first\nlast");
+  for (const inLine of ["pre > point-words", "pre > b"])
+    expect(style(inLine)).toMatch(/position: relative !important; left: -5px !important; top: -40px !important/);
+  expect(style("pre > i")).toContain("translate: -5px -40px");
+  expect(svg.querySelector("textarea.scrolled")).toBeNull();
+  expect(svg.querySelector("point-field > point-words")?.textContent).toBe("one\ntwo");
+  expect(style("point-field > point-words")).toContain("0px -30px");
+  expect(style("point-field")).toContain("overflow: hidden");
+  expect(svg.querySelector("textarea.still")?.textContent).toBe("as it is");
+});
+
+it("shows the terminal only when it is what was pointed at", async () => {
+  document.body.innerHTML = `<main><h1>Today</h1><section aria-label="Terminal"><button>New tab</button>
+    <div data-private-beside=""><p>export KEY=s3cret</p></div></section></main>`;
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 100, 100));
+  const seen = async (selector: string) => {
+    const text = await pageAsSvg(view, document.querySelector(selector));
+    return text.includes("s3cret");
+  };
+  expect(await seen("p")).toBe(true);
+  expect(await seen("section")).toBe(true);
+  expect(await seen("button")).toBe(false);
+  expect(await seen("main")).toBe(false);
+  expect((await pageAsSvg(view)).includes("s3cret")).toBe(false);
 });
 
 it("cuts out the element with some room, never less than a readable piece and never past the window", () => {

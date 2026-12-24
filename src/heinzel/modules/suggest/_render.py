@@ -6,14 +6,8 @@ from rich.console import Group, RenderableType
 from rich.table import Table
 from rich.text import Text
 
-from heinzel.modules.suggest._models import Followed, SuggestionList
-from heinzel.modules.suggest._service import one_line
-
-
-def _stands(shown: Followed) -> str:
-    if shown.done_at is None:
-        return one_line(shown.state).replace("_", " ")
-    return f"done, in {one_line(shown.released_in)}" if shown.released_in else "done"
+from heinzel.modules.suggest._models import SuggestionList
+from heinzel.modules.suggest._service import one_line, standing
 
 
 def render_list(result: SuggestionList) -> RenderableType:
@@ -25,7 +19,7 @@ def render_list(result: SuggestionList) -> RenderableType:
     for shown in result.suggestions:
         table.add_row(
             Text(one_line(shown.title)),
-            Text(_stands(shown), style="green" if shown.done_at else ""),
+            Text(standing(shown), style="green" if shown.done else ""),
             Text(f"{shown.sent_at.astimezone():%Y-%m-%d}"),
             Text(one_line(shown.url)),
         )

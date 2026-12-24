@@ -5,9 +5,10 @@ import { useSyncExternalStore } from "react";
 import type { components } from "@/api/schema";
 import { POINT_DRAFT, writingStopped } from "@/lib/keptDrafts";
 import type { Mark } from "./marks";
+import type { Sort } from "./names";
 
 export type Kind = "wish" | "bug";
-export type Place = { page: string; element: string; window: string; theme: "dark" | "light" };
+export type Place = { page: string; element: string; sort: Sort; window: string; theme: "dark" | "light" };
 /** A picture as it was taken: a data URL, and its size on the page in CSS pixels. */
 export type Picture = { url: string; width: number; height: number };
 export type Draft = {
@@ -19,6 +20,8 @@ export type Draft = {
   /** The person left the picture out. */
   bare: boolean;
   marks: Mark[];
+  /** It was sent and no answer came, or none yet: a second Send could file it twice. Kept over a reload. */
+  unanswered: boolean;
 };
 export type Sent = components["schemas"]["Suggested"];
 export type Point = {
@@ -61,8 +64,13 @@ const OFF: Point = { stage: "off", draft: null, sending: false, error: null, sen
 let current: Point | null = null;
 const listeners = new Set<() => void>();
 
+function begin(): Point {
+  const draft = kept();
+  // The page was loaded again while a suggestion was on its way: the sheet is back and says so.
+  return { ...OFF, draft, stage: draft?.unanswered ? "write" : "off" };
+}
 export const point = (): Point => {
-  current ??= { ...OFF, draft: kept() };
+  current ??= begin();
   return current;
 };
 
@@ -94,6 +102,12 @@ export function startPointing(): void {
   const { stage, draft, sending } = point();
   if (stage !== "off" || sending) return;
   setPoint({ stage: written(draft) ? "write" : "pick", sent: null });
+}
+
+/** For tests: what loading the page again does. */
+export function reloadPoint(): void {
+  current = null;
+  for (const listener of listeners) listener();
 }
 
 /** For tests: forget everything. */

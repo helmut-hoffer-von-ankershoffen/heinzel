@@ -9179,7 +9179,7 @@
       "Followed": {
         "description": "A suggestion you sent, and how it stands in your tracker.",
         "properties": {
-          "done_at": {
+          "closed_at": {
             "anyOf": [
               {
                 "format": "date-time",
@@ -9189,8 +9189,14 @@
                 "type": "null"
               }
             ],
-            "description": "When it was done; none while it is open.",
-            "title": "Done At"
+            "description": "When it was closed; none while it is open.",
+            "title": "Closed At"
+          },
+          "done": {
+            "default": false,
+            "description": "Whether it was closed as done; one closed for another reason says which in `state`.",
+            "title": "Done",
+            "type": "boolean"
           },
           "key": {
             "description": "The issue's key in your tracker, e.g. `APP-123`.",

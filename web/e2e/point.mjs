@@ -1,6 +1,7 @@
 // "Suggest a change" (ADR 0141) from the first press to the notice, in a real hz with a made-up tracker plugin:
 //   node e2e/point.mjs URL SHOTS send|done ENGINE desktop|phone dark|light
-// `send` points at the health card, draws, writes and sends; the driver reads the issue from the tracker's own files.
+// `send` points into an open dialog and at the health card, draws, writes and sends; the driver reads the issues from
+// the tracker's own files.
 // `done` runs after the tracker closed that issue and the background job looked: the notice, and the list it opens.
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -77,14 +78,64 @@ async function send({ page, shot, accessible }) {
     field.style.cssText = "width:200px;height:28px;background:#fff;color:#000";
     element.append(field);
   });
+  const middle = async (target) => {
+    const box = await target.boundingBox();
+    return [box.x + box.width / 2, box.y + box.height / 2];
+  };
+  const point = async (target) => {
+    const [x, y] = await middle(target);
+    if (phone) await page.touchscreen.tap(x, y);
+    else await page.mouse.move(x, y);
+  };
+  /** The frame has stopped moving. */
+  const still = () =>
+    frame.evaluate((element) => Promise.all(element.getAnimations().map((animation) => animation.finished)));
+  const sheet = page.getByRole("dialog", { name: "Suggest a change" });
+  const canvas = sheet.getByRole("img", { name: /^Picture of / });
+  const field = sheet.getByRole("textbox", { name: "What should be different?" });
+  const sent = page.locator('[data-point="sent"]');
+
+  // Over a modal dialog, which makes everything outside itself dead: the sheet and the notice work above it, and
+  // closing them leads back into it with what was typed there.
+  const search = page.getByRole("dialog").getByRole("combobox");
+  await page.keyboard.press("Control+k");
+  await search.fill("doctor");
+  await page.keyboard.press("Control+Shift+U");
+  await bar.waitFor();
+  await point(search);
+  await said.filter({ hasText: /Search/ }).waitFor({ state: "attached" });
+  await still();
+  await shot("0-pick-in-a-dialog");
+  if (phone) await bar.getByRole("button", { name: "This one" }).tap();
+  else await page.mouse.click(...(await middle(search)));
+  await canvas.waitFor();
+  await field.click();
+  await field.fill("Show the day beside every hit.");
+  await shot("0-write-over-a-dialog");
+  await page.keyboard.press("Escape");
+  await sheet.waitFor({ state: "detached" });
+  assert.equal(await search.inputValue(), "doctor");
+  await page.keyboard.press("Control+Shift+U");
+  assert.equal(await field.inputValue(), "Show the day beside every hit.");
+  await sheet.getByRole("button", { name: "Send" }).click();
+  await sent.getByRole("link", { name: /^Open ACME-/ }).waitFor();
+  await sheet.waitFor({ state: "detached" });
+  await shot("0-sent-over-a-dialog");
+  await sent.getByRole("button", { name: "Close" }).click();
+  await sent.waitFor({ state: "detached" });
+  assert.equal(await search.inputValue(), "doctor");
+  await page.keyboard.press("Escape");
+  await search.waitFor({ state: "hidden" });
 
   // The ways in: the key, the account menu, the search. Escape ends it each time.
   await page.keyboard.press("Control+Shift+U");
   await bar.waitFor();
+  for (const key of ["Space", "Tab", "Tab", "Shift+Tab"]) await page.keyboard.press(key);
+  const inBar = () => document.activeElement.closest("[data-point-bar]") !== null;
+  assert.ok(await page.evaluate(inBar), "Tab stays in the bar");
   await page.keyboard.press("Escape");
   await bar.waitFor({ state: "detached" });
   await page.keyboard.press("Control+k");
-  const search = page.getByRole("dialog").getByRole("combobox");
   await search.fill("suggest a change");
   await page.keyboard.press("Enter");
   await bar.waitFor();
@@ -95,18 +146,14 @@ async function send({ page, shot, accessible }) {
     .or(card.getByRole("button", { name: "Open" }))
     .first();
   const before = page.url();
-  const middle = async (target) => {
-    const box = await target.boundingBox();
-    return [box.x + box.width / 2, box.y + box.height / 2];
-  };
-  const point = async (target) => {
-    const [x, y] = await middle(target);
-    if (phone) await page.touchscreen.tap(x, y);
-    else await page.mouse.move(x, y);
-  };
   await point(open);
   await said.filter({ hasText: /: Open$/ }).waitFor({ state: "attached" });
   assert.equal(page.url(), before);
+  // The keys go to what stands beside it, and back.
+  await page.keyboard.press("ArrowLeft");
+  await said.filter({ hasNotText: /: Open$/ }).waitFor({ state: "attached" });
+  await page.keyboard.press("ArrowRight");
+  await said.filter({ hasText: /: Open$/ }).waitFor({ state: "attached" });
   if (phone) {
     await bar.getByRole("button", { name: "Wider" }).tap();
     for (const name of ["Wider", "Narrower", "This one", "End"]) {
@@ -115,8 +162,8 @@ async function send({ page, shot, accessible }) {
     }
   } else await page.keyboard.press("ArrowUp");
   await said.filter({ hasText: /attention$/ }).waitFor({ state: "attached" });
-  // The frame lies around the card itself, once it has stopped moving.
-  await frame.evaluate((element) => Promise.all(element.getAnimations().map((animation) => animation.finished)));
+  // The frame lies around the card itself.
+  await still();
   const [marked, whole] = [await frame.boundingBox(), await card.boundingBox()];
   for (const edge of ["x", "y"]) assert.ok(Math.abs(marked[edge] + 2 - whole[edge]) < 2, `${edge} of the frame`);
   assert.ok(Math.abs(marked.width - 4 - whole.width) < 2, `the frame is ${marked.width}, the card ${whole.width}`);
@@ -130,10 +177,7 @@ async function send({ page, shot, accessible }) {
   else await page.keyboard.press("Enter");
 
   // The sheet: the picture is there, what is secret in it is black, and the field has the focus.
-  const sheet = page.getByRole("dialog", { name: "Suggest a change" });
-  const canvas = sheet.getByRole("img", { name: /^Picture of / });
   await canvas.waitFor();
-  const field = sheet.getByRole("textbox", { name: "What should be different?" });
   assert.ok(await field.evaluate((element) => element === document.activeElement));
   const secret = await page.getByTestId("secret").boundingBox();
   const colours = await canvas.evaluate(
@@ -173,6 +217,12 @@ async function send({ page, shot, accessible }) {
   assert.ok(await undo.isDisabled());
   await stroke([0.08, 0.32], [0.2, 0.22], [0.36, 0.3], [0.3, 0.46], [0.1, 0.46], [0.08, 0.32]);
   await sheet.getByRole("radio", { name: "Black out" }).click();
+  const under = { x: 0.56, y: 0.3 }; // the brush
+  const shown = await canvas.evaluate((element, at) => {
+    const spot = [element.width * at.x, element.height * at.y].map(Math.round);
+    return { spot, width: element.width, colour: [...element.getContext("2d").getImageData(...spot, 1, 1).data] };
+  }, under);
+  assert.notDeepEqual(shown.colour, [0, 0, 0, 255], "not black before the brush");
   await stroke([0.5, 0.3], [0.62, 0.3]);
 
   const words = "Say here what is wrong, not only how much. I always have to open it.";
@@ -181,8 +231,9 @@ async function send({ page, shot, accessible }) {
   await field.fill(words);
   await accessible('[data-point="sheet"]');
   await shot("2-write");
-  await sheet.getByText("What goes along").click();
-  for (const fact of ["Page", "Element", "Version", "Window", "Look", "Picture"])
+  // In sight without opening anything: what goes along in short.
+  await sheet.getByText(/^Goes along: Today, the card “Doctor: .+”, version \d/).click();
+  for (const fact of ["Title", "Page", "Element", "Version", "Window", "Look", "Picture"])
     assert.ok(await sheet.getByRole("term").filter({ hasText: fact }).isVisible(), fact);
   await sheet.getByRole("term").filter({ hasText: "Picture" }).scrollIntoViewIfNeeded();
   await shot("3-what-goes-along");
@@ -204,7 +255,6 @@ async function send({ page, shot, accessible }) {
   rmSync(join(tracker, "refuse-issues"));
 
   await send.click();
-  const sent = page.locator('[data-point="sent"]');
   await sent
     .getByRole("status")
     .filter({ hasText: /^Sent as ACME-\d+\. / })
@@ -214,6 +264,19 @@ async function send({ page, shot, accessible }) {
     /^https:\/\/acme\.invalid\/ACME-\d+$/,
   );
   await sheet.waitFor({ state: "detached" });
+  // What was blacked out is gone from the bytes the tracker got, not only covered on the screen.
+  const key = /ACME-\d+/.exec(await sent.getByRole("status").textContent())[0];
+  const got = await page.evaluate(
+    async ({ bytes, spot }) => {
+      const file = new Blob([Uint8Array.from(atob(bytes), (letter) => letter.charCodeAt(0))]);
+      const picture = await createImageBitmap(file);
+      const copy = new OffscreenCanvas(picture.width, picture.height).getContext("2d");
+      copy.drawImage(picture, 0, 0);
+      return { width: picture.width, colour: [...copy.getImageData(...spot, 1, 1).data] };
+    },
+    { bytes: readFileSync(join(tracker, "files", key, "picture.png")).toString("base64"), spot: shown.spot },
+  );
+  assert.deepEqual(got, { width: shown.width, colour: [0, 0, 0, 255] }, "black under the brush in the sent picture");
   const room = await sent.boundingBox();
   for (const action of await sent.getByRole("group").locator("a, button").all()) {
     const box = await action.boundingBox();
@@ -264,7 +327,7 @@ async function done({ page, shot, accessible }) {
   await notice.click();
   const list = page.getByRole("dialog", { name: "Your suggestions" });
   await list.getByRole("listitem").filter({ hasText: "Done" }).first().waitFor();
-  await accessible('[role="dialog"][aria-modal="true"]');
+  await accessible('dialog[open][aria-modal="true"]');
   await shot("7-list");
   // From the list one can go on at once.
   await list.getByRole("button", { name: "Suggest a change" }).click();

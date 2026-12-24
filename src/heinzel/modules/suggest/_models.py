@@ -32,7 +32,7 @@ class Place(BaseModel):
 
     model_config = ConfigDict(frozen=True)
 
-    page: str | None = Field(default=None, description="The page, e.g. `Today (/)`.")
+    page: str | None = Field(default=None, description="The page by its plain name, e.g. `Today`.")
     element: str | None = Field(default=None, description="The element, by the name a person sees.")
     window: str | None = Field(default=None, description="The window's size, e.g. `1440 x 900`.")
     theme: str | None = Field(default=None, description="The look of the app, e.g. `dark`.")
@@ -64,7 +64,11 @@ class Followed(BaseModel):
     kind: Kind = Field(description="A wish, or a bug.")
     sent_at: AwareDatetime = Field(description="When you sent it.")
     state: str = Field(description="Where it stands, in the tracker's own words, e.g. `open`.")
-    done_at: AwareDatetime | None = Field(default=None, description="When it was done; none while it is open.")
+    closed_at: AwareDatetime | None = Field(default=None, description="When it was closed; none while it is open.")
+    done: bool = Field(
+        default=False,
+        description="Whether it was closed as done; one closed for another reason says which in `state`.",
+    )
     released_in: str | None = Field(default=None, description="The first release it is in, e.g. `1.4.0`; none yet.")
 
 

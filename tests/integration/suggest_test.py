@@ -3,7 +3,7 @@ bound, in the owner's name; without the preview, a tracker or a person nothing i
 
 import base64
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -23,7 +23,7 @@ pytestmark = pytest.mark.integration
 TOKEN = "s3ssion-token-for-tests"
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
 PNG = b"\x89PNG\r\n\x1a\n" + b"made up"
-WISH = {"text": "Show the seconds. I count them.", "page": "Today (/)", "element": "Clock", "theme": "dark"}
+WISH = {"text": "Show the seconds. I count them.", "page": "Today", "element": "Clock", "theme": "dark"}
 
 
 @pytest.fixture
@@ -50,7 +50,7 @@ def job(kernel: Kernel) -> object:
 
 def states(web: TestClient) -> list[tuple[str, str, bool]]:
     shown = web.get("/api/suggest/list", headers=AUTH).json()["suggestions"]
-    return [(each["key"], each["state"], each["done_at"] is not None) for each in shown]
+    return [(each["key"], each["state"], each["done"]) for each in shown]
 
 
 def notices(web: TestClient) -> list[dict[str, str]]:
@@ -79,7 +79,7 @@ def test_the_app_files_a_wish_with_its_place_and_picture_in_the_owners_name(boot
     assert AcmeTracker.files == {"issues/ACME-1/picture.png": PNG}
     assert {actor for _, actor, _ in AcmeTracker.events} == {owner}
     created = AcmeTracker.events[0][2]
-    assert created.startswith("create: Show the seconds. I count them.\n\n- Page: Today (/)\n- Element: Clock\n")
+    assert created.startswith("create: Show the seconds. I count them.\n\n- Page: Today\n- Element: Clock\n")
     assert created.endswith("- Look: dark type=feature")
 
 
@@ -159,15 +159,39 @@ def test_the_app_shows_how_each_one_stands_and_a_notice_says_once_when_it_is_don
     tracker = AcmeTracker()
     tracker.transition("heinzel-1", "in_progress", "builder")
     assert states(web) == [("heinzel-1", "in_progress", False)]
-    assert job(kernel) == {"done": 0}
+    assert job(kernel) == {"told": 0}
 
     tracker.close("heinzel-1", "builder", "Shown now.")
     assert states(web) == [("heinzel-1", "closed", True)]
     assert notices(web) == []  # asking for the list tells nothing: the background job does
-    assert job(kernel) == {"done": 1}
-    assert job(kernel) == {"done": 0}
+    assert job(kernel) == {"told": 1}
     [notice] = notices(web)
-    assert (notice["title"], notice["route"]) == ("Done: Show the seconds", "/?panel=suggestions")
+    assert (notice["title"], notice["body"], notice["route"]) == (
+        "Done: Show the seconds",
+        "You suggested this. Open it to see what was done.",
+        "/?panel=suggestions",
+    )
+    rests = job(kernel)  # a closed one has one look a day
+    assert isinstance(rests, NothingDue)
+    assert rests.until is not None
+    assert timedelta(hours=23) < rests.until - datetime.now(UTC) <= timedelta(days=1)
+
+
+def test_one_closed_as_not_wanted_never_reads_done(booted):
+    kernel = booted(acme())
+    web = client(kernel)
+    web.post("/api/suggest/send", headers=AUTH, json=WISH)
+    AcmeTracker().close("heinzel-1", "builder", "Too small for a clock.")
+    AcmeTracker.issues["heinzel-1"] = AcmeTracker.issues["heinzel-1"].model_copy(update={"state": "not_planned"})
+    assert states(web) == [("heinzel-1", "not_planned", False)]
+    assert job(kernel) == {"told": 1}
+    [notice] = notices(web)
+    assert (notice["title"], notice["body"]) == (
+        "Not planned: Show the seconds",
+        "You suggested this. Open it to see why.",
+    )
+    shown = operate("cli", kernel, "suggest.list")
+    assert shown.payload["suggestions"][0]["closed_at"] is not None
 
 
 def test_a_tracker_that_is_away_is_named_and_is_no_failed_job(booted, monkeypatch):
@@ -180,7 +204,7 @@ def test_a_tracker_that_is_away_is_named_and_is_no_failed_job(booted, monkeypatc
         raise HeinzelError(msg)
 
     monkeypatch.setattr(AcmeTracker, "issues_updated", away)
-    assert job(kernel) == {"done": 0, "problem": "The tracker is away"}
+    assert job(kernel) == {"told": 0, "problem": "The tracker is away"}
     answer = web.get("/api/suggest/list", headers=AUTH).json()
     assert answer["problem"] == "The tracker is away"
     assert [shown["key"] for shown in answer["suggestions"]] == ["heinzel-1"]

@@ -102,8 +102,9 @@ def test_a_person_points_at_a_card_sends_a_wish_and_hears_when_it_is_done(tmp_pa
 
     tracker = Path(env["ACME_TRACKER_DIR"])
     issues = json.loads((tracker / "issues.json").read_text(encoding="utf-8"))
-    assert len(issues) == len(SENT)
-    for issue, (_, size, scheme) in zip(issues, SENT, strict=True):
+    # Each run sends one from inside an open dialog first, then the one about the card.
+    assert [issue["title"] for issue in issues[::2]] == ["Show the day beside every hit"] * len(SENT)
+    for issue, (_, size, scheme) in zip(issues[1::2], SENT, strict=True):
         assert (issue["title"], issue["labels"], issue["fields"], issue["project"]) == (
             "Say here what is wrong, not only how much",
             ["from-hz", "wish"],
@@ -112,7 +113,7 @@ def test_a_person_points_at_a_card_sends_a_wish_and_hears_when_it_is_done(tmp_pa
         )
         window = "390 x 844" if size == "phone" else "1440 x 900"
         assert f"- Window: {window}\n- Look: {scheme}" in issue["body"]
-        assert "- Element: Today: Doctor: " in issue["body"]
+        assert "- Page: Today\n- Element: Today: Doctor: " in issue["body"]
         assert "correct horse" not in json.dumps(issue)
         assert (tracker / "files" / issue["key"] / "picture.png").read_bytes().startswith(b"\x89PNG")
 

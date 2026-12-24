@@ -400,10 +400,12 @@ Heinzel files that through your `tracker` adapter and tells them when it is done
   people can open: a web address, or a path of your plugin's page such as `/plugins/acme`
 - `attach(key, name, data, media_type, actor)`: a PNG or JPEG of at most 3 MB. If it raises, the issue stays, and
   Heinzel adds a `note` that the picture is missing
-- `issues_updated(project, window)`: asked every ten minutes while a suggestion is open. List an issue whenever its
-  `state`, `closed_at` or `released_in` changed in the window. `state` is shown in your words (`in_progress` reads "In
-  progress"). `closed_at` is what says that it is done; without it nobody hears of it. Leave it empty again when the issue
-  is reopened. `released_in` adds the version
+- `issues_updated(project, window)`: asked every ten minutes while a suggestion is open, and once a day for 14 days
+  after it was closed. List an issue whenever its `state`, `closed_at` or `released_in` changed in the window. `state` is
+  shown in your words (`in_progress` reads "In progress"). `closed_at` says that it was closed; without it nobody hears
+  of it. Leave it empty again when the issue is reopened. A closed issue reads "Done" only if its `state` is `done`,
+  `closed`, `fixed`, `resolved`, `completed` or `released`; any other word is shown as you say it, such as "Not
+  planned", in the list and in the notice. `released_in` adds the version
 
 #### A chat that can message its owner
 

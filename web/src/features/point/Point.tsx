@@ -4,14 +4,14 @@ import { useCallback } from "react";
 import { useSearchParams } from "react-router";
 import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
-import { t } from "@/i18n";
 import { withMarks } from "./Markup";
-import { nameOf, pageName } from "./names";
+import { nameOf, pageName, sortOf } from "./names";
 import { Picker } from "./Picker";
 import { packed, takePicture, windowSize } from "./picture";
 import { Sent } from "./Sent";
 import { closeSheet, Sheet } from "./Sheet";
-import { type Draft, point, setPoint, usePoint } from "./store";
+import { changeDraft, type Draft, point, setPoint, usePoint } from "./store";
+import { titleOf } from "./title";
 
 /** The element is chosen: open the sheet at once, and put the picture in when it is there. */
 async function write(element: Element): Promise<void> {
@@ -23,12 +23,14 @@ async function write(element: Element): Promise<void> {
     place: {
       page: pageName(),
       element: nameOf(element),
+      sort: sortOf(element),
       window: `${width} x ${height}`,
       theme: document.documentElement.classList.contains("dark") ? "dark" : "light",
     },
     picture: "taking",
     bare: false,
     marks: [],
+    unanswered: before?.unanswered ?? false,
   };
   // The copy of the page is made before the sheet covers it; only drawing it takes a moment.
   const picture = takePicture(element);
@@ -41,21 +43,32 @@ async function write(element: Element): Promise<void> {
 async function send(queries: QueryClient): Promise<void> {
   const { draft, sending } = point();
   if (!draft || sending) return;
-  setPoint({ sending: true, error: null });
+  setPoint({ sending: true, error: null, draft: { ...draft, unanswered: true } });
   try {
     const { text, kind, place, picture, bare, marks } = draft;
+    const { page, element, window, theme } = place;
     const taken = typeof picture === "object" && !bare ? await withMarks(picture, marks, packed) : null;
     const sent = await unwrap(
       api.POST("/suggest/send", {
-        body: { text, kind, ...place, picture: taken?.slice(taken.indexOf(",") + 1) ?? null },
+        body: {
+          text,
+          title: titleOf(text) || null,
+          kind,
+          page,
+          element,
+          window,
+          theme,
+          picture: taken?.slice(taken.indexOf(",") + 1) ?? null,
+        },
       }),
     );
     setPoint({ stage: "off", draft: null, sending: false, sent });
     void queries.invalidateQueries({ queryKey: keys.suggest.list });
   } catch (error) {
     // A network failure says nothing about whether the tracker got it: a second Send could file it twice.
-    const words = error instanceof TypeError ? t("point.unanswered") : (error as Error).message;
-    setPoint({ stage: "write", sending: false, error: words });
+    const answered = !(error instanceof TypeError);
+    if (answered) changeDraft({ unanswered: false });
+    setPoint({ stage: "write", sending: false, error: answered ? (error as Error).message : null });
   }
 }
 

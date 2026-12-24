@@ -1,8 +1,9 @@
 """What became of the suggestions you sent: a small list on this computer, read against your tracker.
 
 The list holds what was sent from here and how it stood at the last look. A look asks the tracker for what changed
-since the one before (`Tracker.issues_updated`); an issue counts as done once it has a `closed_at`. Whoever asks for
-the list sees a fresh look; only the background job writes one down, so it alone tells you that something is done, once.
+since the one before (`Tracker.issues_updated`). An open suggestion is looked at every time, a closed one once a day for
+two weeks (it can be opened again, or get its release), and then no more. Whoever asks for the list sees a fresh look;
+only the background job writes one down, so it alone tells you that something was closed, once.
 """
 
 __lazy_modules__ = ["heinzel.modules.suggest._service"]
@@ -20,7 +21,7 @@ from pydantic import AwareDatetime, Field
 
 from heinzel import HeinzelError, Issue, NoticeKind, Notifications, Tracker, Window
 from heinzel.modules.suggest._models import Followed, Kind, SuggestionList
-from heinzel.modules.suggest._service import one_line
+from heinzel.modules.suggest._service import is_done, one_line, standing
 from heinzel.services.core._durable_state import load, lock_exclusive
 from heinzel.services.core._logging import log_event
 from heinzel.spec._model import BaseModel
@@ -32,8 +33,10 @@ KEPT = 200
 """So many suggestions stay in the list, the newest."""
 FOLLOWED = timedelta(days=365)
 """So long an open suggestion is looked after."""
-SETTLED = timedelta(days=60)
-"""So long after it was done one is still looked at: it can be opened again, or get its release."""
+SETTLED = timedelta(days=14)
+"""So long after it was closed one is still looked at: it can be opened again, or get its release."""
+DAILY = timedelta(days=1)
+"""So often a closed one is looked at."""
 OVERLAP = timedelta(hours=1)
 """A look begins this long before the one before: the tracker's clock may be behind this one."""
 _log = logging.getLogger("heinzel.suggest")
@@ -44,12 +47,14 @@ class Kept(BaseModel):
 
     project: str = Field(description="The project in the tracker it was sent to.")
     shown: Followed = Field(description="What people see of it.")
+    looked_at: AwareDatetime | None = Field(
+        default=None, description="The last look that was written down for it; the next one asks what changed since."
+    )
 
 
 class Book(BaseModel):
-    """The file: what was sent, oldest first, and when the background job last looked."""
+    """The file: what was sent, oldest first."""
 
-    looked_at: AwareDatetime | None = None
     sent: list[Kept] = Field(default_factory=list[Kept])
 
 
@@ -107,90 +112,119 @@ class Suggestions:
             return False
         return True
 
-    def settle(self, looked: Sequence[Kept], now: datetime, tell: Callable[[Followed], bool]) -> list[Followed]:
-        """Write a look down and `tell` of each one that is done since; those that were told.
+    def settle(self, looked: Sequence[Kept], tell: Callable[[Followed], bool]) -> list[Followed]:
+        """Write a look down and `tell` of each one that was closed since; those that were told.
 
-        One that `tell` could not record stays as it was, so the next look tells of it.
+        One that `tell` could not record stays as it was, with its last look: the next one asks for the same time
+        again and tells of it.
         """
-        fresh = {(kept.project, kept.shown.key): kept.shown for kept in looked}
+        fresh = _by_issue(looked)
         told: list[Followed] = []
         with self._changed() as book:
             for kept in book.sent:
-                shown = fresh.get((kept.project, kept.shown.key))
-                if shown is None or shown == kept.shown:
+                now = fresh.get(_issue(kept))
+                if now is None:
                     continue
-                if shown.done_at is not None and kept.shown.done_at is None:
-                    if not tell(shown):
+                if now.shown.closed_at is not None and kept.shown.closed_at is None:
+                    if not tell(now.shown):
                         continue
-                    told.append(shown)
-                kept.shown = shown
-            book.looked_at = now
+                    told.append(now.shown)
+                kept.shown, kept.looked_at = now.shown, now.looked_at
         return told
 
 
+def _issue(kept: Kept) -> tuple[str, str]:
+    return kept.project, kept.shown.key
+
+
+def _by_issue(looked: Sequence[Kept]) -> dict[tuple[str, str], Kept]:
+    return {_issue(kept): kept for kept in looked}
+
+
+def _next_look(kept: Kept, now: datetime) -> datetime | None:
+    """When this one is looked at next; none if never again."""
+    closed_at = kept.shown.closed_at
+    if now - kept.shown.sent_at >= FOLLOWED or (closed_at is not None and now - closed_at >= SETTLED):
+        return None
+    return now if closed_at is None or kept.looked_at is None else kept.looked_at + DAILY
+
+
 def waiting(book: Book, now: datetime) -> list[Kept]:
-    """The suggestions still looked after: open ones, and done ones for a while."""
-    return [
-        kept
-        for kept in book.sent
-        if now - kept.shown.sent_at < FOLLOWED and (kept.shown.done_at is None or now - kept.shown.done_at < SETTLED)
-    ]
+    """The suggestions to look at now: every open one, and a closed one once a day for a while."""
+    return [kept for kept in book.sent if (due := _next_look(kept, now)) is not None and due <= now]
+
+
+def next_look(book: Book, now: datetime) -> datetime | None:
+    """When one is looked at next; none if only a new suggestion can change that."""
+    return min((due for kept in book.sent if (due := _next_look(kept, now)) is not None), default=None)
 
 
 def look(tracker: Tracker, book: Book, now: datetime) -> list[Kept]:
-    """The list as the tracker has it now.
+    """The suggestions to look at now, as the tracker has them.
 
     Raises:
         HeinzelError: If the tracker can't be asked.
     """
-    found: dict[tuple[str, str], Issue] = {}
+    looked: list[Kept] = []
     watched = waiting(book, now)
     for project in dict.fromkeys(kept.project for kept in watched):
-        oldest = min(kept.shown.sent_at for kept in watched if kept.project == project)
-        since = min(max(oldest, book.looked_at or oldest), now) - OVERLAP
-        for issue in tracker.issues_updated(project, Window(since=since, until=now + OVERLAP)):
-            found[project, issue.key] = issue
-    return [_now(kept, found.get((kept.project, kept.shown.key))) for kept in book.sent]
+        here = [kept for kept in watched if kept.project == project]
+        since = min(now, *(kept.looked_at or kept.shown.sent_at for kept in here)) - OVERLAP
+        found = {each.key: each for each in tracker.issues_updated(project, Window(since=since, until=now + OVERLAP))}
+        looked += [_now(kept, found.get(kept.shown.key), now) for kept in here]
+    return looked
 
 
-def _now(kept: Kept, issue: Issue | None) -> Kept:
+def _now(kept: Kept, issue: Issue | None, now: datetime) -> Kept:
     if issue is None:
-        return kept
+        return kept.model_copy(update={"looked_at": now})
     shown = kept.shown.model_copy(
         update={
             "title": issue.title,
             "url": issue.url,
             "state": issue.state,
-            "done_at": issue.closed_at,
+            "closed_at": issue.closed_at,
+            "done": is_done(issue),
             "released_in": issue.released_in,
         }
     )
-    return kept.model_copy(update={"shown": shown})
+    return kept.model_copy(update={"shown": shown, "looked_at": now})
 
 
-def listed(book: Book, looked: Sequence[Kept] | None, problem: str | None) -> SuggestionList:
-    """The list for people, newest first."""
-    kept = book.sent if looked is None else looked
-    return SuggestionList(suggestions=[each.shown for each in reversed(kept)], problem=problem)
+def listed(book: Book, looked: Sequence[Kept] = (), problem: str | None = None) -> SuggestionList:
+    """The list for people, newest first, with what a look just found."""
+    fresh = _by_issue(looked)
+    return SuggestionList(
+        suggestions=[fresh.get(_issue(kept), kept).shown for kept in reversed(book.sent)], problem=problem
+    )
 
 
-def done_key(shown: Followed) -> str:
-    """What makes the notice that `shown` is done the same one; closed again after a reopening it is another."""
-    return f"suggest:done:{shown.key}:{shown.done_at.isoformat() if shown.done_at else ''}"
+def closed_key(shown: Followed) -> str:
+    """What makes the notice that `shown` was closed the same one; closed again after a reopening it is another."""
+    return f"suggest:closed:{shown.key}:{shown.closed_at.isoformat() if shown.closed_at else ''}"
 
 
-def tell_done(notifications: Notifications, shown: Followed) -> bool:
-    """Tell the person that a suggestion is done; whether that is settled (also when they want no such notices)."""
-    where = f"It comes with {one_line(shown.released_in)}." if shown.released_in else "Open it to see what was done."
+def tell_closed(notifications: Notifications, shown: Followed) -> bool:
+    """Tell the person that a suggestion is done, or closed under another word of the tracker's, such as "Not planned".
+
+    Returns:
+        Whether that is settled, also when they want no such notices.
+    """
+    if not shown.done:
+        stands, where = standing(shown), "Open it to see why."
+    elif shown.released_in:
+        stands, where = "Done", f"It comes with {one_line(shown.released_in)}."
+    else:
+        stands, where = "Done", "Open it to see what was done."
     recorded = notifications.emit_once(
         NoticeKind.PLUGIN,
-        f"Done: {one_line(shown.title)}",
+        f"{stands}: {one_line(shown.title)}",
         f"You suggested this. {where}",
         route=ROUTE,
         command=COMMAND,
-        key=done_key(shown),
+        key=closed_key(shown),
     )
     return recorded or notifications.switched_off(NoticeKind.PLUGIN)
 
 
-__all__ = ["Book", "Kept", "Suggestions", "done_key", "listed", "look", "tell_done", "waiting"]
+__all__ = ["Book", "Kept", "Suggestions", "closed_key", "listed", "look", "next_look", "tell_closed", "waiting"]
