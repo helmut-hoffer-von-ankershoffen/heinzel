@@ -26,7 +26,7 @@ from heinzel.heads import _desktop_messages as say
 from heinzel.heads import _desktop_previous as previous
 from heinzel.heads import _desktop_widget as widget
 from heinzel.heads._desktop_archive import BUNDLE_NAME, extract_bundle
-from heinzel.heads._desktop_bundle import check_bundle, newer_macos
+from heinzel.heads._desktop_bundle import check_bundle, identity_problem, newer_macos
 from heinzel.heads._desktop_closing import Closing
 from heinzel.heads._desktop_lifecycle import QUIT_SECONDS, bundle_in_use, is_open, quit_app
 from heinzel.heads._desktop_log import step
@@ -46,11 +46,11 @@ from heinzel.heads._desktop_seal import (
 from heinzel.heads._desktop_stale import STAGE_PREFIX, clear_stale_staging
 from heinzel.heads._desktop_sync import sync_directory as _sync_directory
 from heinzel.heads._desktop_sync import sync_tree as _sync_tree
+from heinzel.heads._desktop_sync import write_private
 from heinzel.kernel._desktop_app import (
     ELECTRON_ID,
     EXECUTABLES,
     NATIVE_ID,
-    DesktopApp,
     read_bundle,
 )
 from heinzel.kernel._desktop_isolation import desktop_isolated
@@ -414,24 +414,13 @@ def not_genuine(bundle: Path) -> str | None:
     found = read_bundle(bundle)
     if found is None:
         return None
-    if (reason := _identity_problem(found)) is not None:
+    if (reason := identity_problem(found)) is not None:
         return reason
     try:
         broken = inspect_bundle(bundle).problem is not None
     except (OSError, subprocess.SubprocessError):  # no codesign to ask: never vouch for the copy
         broken = True
     return say.REASON_SIGNATURE if broken else None
-
-
-def _identity_problem(found: DesktopApp) -> str | None:
-    if found.symlink:
-        return say.REASON_SYMLINK
-    wanted = next((name for variant, name in EXECUTABLES.items() if variant == found.variant), None)
-    if wanted is None:
-        return say.reason_bundle_id(found.bundle_id, NATIVE_ID)
-    if found.executable != wanted:
-        return say.reason_executable(found.executable, wanted)
-    return None
 
 
 def _owns_any(home: Path, config: Path) -> bool:
@@ -496,7 +485,7 @@ def _verify_bundle(bundle: Path, version: str, flavor: DesktopFlavor) -> None:
         raise DesktopInstallationError(problem, say.bad_archive()) from exc
 
 
-def _runs_here(bundle: Path) -> None:
+def runs_here(bundle: Path) -> None:
     """Refuse an app that needs a newer macOS than this Mac's, before the present one is closed or replaced.
 
     Raises:
@@ -771,7 +760,7 @@ def _resume_native_install(home: Path, config: Path) -> bool | None:
         return not os.path.lexists(config / _JOURNAL)
 
 
-def _end_registration(home: Path, config: Path) -> None:
+def end_registration(home: Path, config: Path) -> None:
     """End a committed install whose app macOS has not registered yet: that app is about to be replaced."""
     if (data := _read_metadata(config / _JOURNAL)) is None:
         return
@@ -954,12 +943,6 @@ def _install_steps(  # noqa: PLR0913, PLR0917 - the options of install_desktop, 
     return state
 
 
-def _write_private(path: Path, data: bytes) -> None:
-    fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-    with os.fdopen(fd, "wb") as file:
-        file.write(data)
-
-
 def _install_release(  # noqa: PLR0913, PLR0917 - the transaction needs each of these
     version: str,
     executable: Path,
@@ -1009,12 +992,12 @@ def _install_release(  # noqa: PLR0913, PLR0917 - the transaction needs each of 
             candidate = extract_bundle(archive, expanded)
         with reporter.phase(say.CHECK_BUNDLE):
             _verify_bundle(candidate, version, DesktopFlavor.NATIVE)
-            _runs_here(candidate)
+            runs_here(candidate)
         with reporter.phase(say.CHECK_SEAL):
             _prepare_for_gatekeeper(candidate, keep_quarantine=keep_quarantine)
         candidate.rename(staging / BUNDLE_NAME)
         with reporter.phase(say.WRITE_RECEIPT):
-            record = _write_record(staging, files, version, executable, native=True)
+            record = write_record(staging, files, version, executable, native=True)
         if (
             existing and closing is not None and not closing(bundle)
         ):  # as late as possible: all that can fail before did
@@ -1025,7 +1008,7 @@ def _install_release(  # noqa: PLR0913, PLR0917 - the transaction needs each of 
         return result
 
 
-def _write_record(staging: Path, files: Path, version: str, executable: Path, *, native: bool) -> _Receipt:
+def write_record(staging: Path, files: Path, version: str, executable: Path, *, native: bool) -> _Receipt:
     """Write the receipt and the binding of the app staged in `staging` into `files`, and sync all of it.
 
     Raises:
@@ -1036,8 +1019,8 @@ def _write_record(staging: Path, files: Path, version: str, executable: Path, *,
     if max(len(metadata), len(binding)) > _MAX_METADATA_BYTES:
         msg = "The desktop installation metadata exceeds the allowed size."
         raise DesktopInstallationError(msg, say.untrusted_record(files / _RECEIPT))
-    _write_private(files / _RECEIPT, metadata)
-    _write_private(files / _BINDING, binding)
+    write_private(files / _RECEIPT, metadata)
+    write_private(files / _BINDING, binding)
     _sync_tree(staging / BUNDLE_NAME)
     _sync_tree(files)
     return record
@@ -1178,12 +1161,9 @@ def _apply_moves(moves: tuple[_Move, ...], *, guarded: bool) -> None:
 # Shared updater seams retain the historical installer objects and patch points.
 InstallationReceipt = _Receipt
 check_installation_platform = _check_platform
-end_registration = _end_registration
 install_candidate = _install_candidate
 install_release = _install_release
 locate_installation = _locate
 locked_installation_config = _locked_config
-runs_here = _runs_here
 staging_folders = _staging
 verify_installed_bundle = _verify_bundle
-write_record = _write_record

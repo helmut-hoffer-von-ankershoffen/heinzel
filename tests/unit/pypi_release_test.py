@@ -810,8 +810,9 @@ def test_bind_release_assets_checks_the_mac_apps_manifest_before_attestation(tmp
         field = manifest if corrupt in {"version", "commit"} else manifest["archive"]
         field[corrupt if corrupt != "digest" else "sha256"] = 99 if corrupt == "size" else "wrong"
     (signed / "desktop-swift-artifact-manifest.json").write_text(json.dumps(manifest))
+    (tmp_path / "Makefile").symlink_to(ROOT / "Makefile")  # the recipe calls the next one
     result = subprocess.run(
-        ["make", "--no-print-directory", "-f", str(ROOT / "Makefile"), "desktop-bind-signed-release-assets"],
+        ["make", "--no-print-directory", "desktop-bind-signed-release-assets"],
         cwd=tmp_path,
         timeout=scaled(30),
         env={**os.environ, "TAG": f"v{VERSION}", "SOURCE_COMMIT": COMMIT, "MAKELEVEL": makelevel},
@@ -819,7 +820,7 @@ def test_bind_release_assets_checks_the_mac_apps_manifest_before_attestation(tmp
         check=False,
     )
     assert (result.returncode == 0) == (corrupt is None), result.stderr.decode()
-    assert result.stdout.splitlines() == ([b"true", b"true"] if corrupt is None else [b"true", b"false"])
+    assert result.stdout.splitlines() == [b"true" if corrupt is None else b"false"]
     swift = tmp_path / "dist" / f"heinzel-desktop-swift-{VERSION}-darwin-arm64.tar.gz"
     assert swift.exists() == (corrupt is None)
 

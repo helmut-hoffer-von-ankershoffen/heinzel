@@ -7,6 +7,9 @@ import struct
 from pathlib import Path
 from typing import cast
 
+from heinzel.heads import _desktop_messages as say
+from heinzel.kernel._desktop_app import EXECUTABLES, NATIVE_ID, DesktopApp
+
 MAX_PLIST_BYTES = 64 * 1024
 MACH_HEADER = struct.Struct("<8I")
 MACH_64 = 0xFEEDFACF
@@ -36,6 +39,18 @@ def newer_macos(bundle: Path) -> tuple[str, str] | None:
         return None
     oldest, present = _numbers(wanted), _numbers(here)
     return (wanted, here) if oldest and present and present < oldest else None
+
+
+def identity_problem(found: DesktopApp) -> str | None:
+    """Why `found` does not name itself as the native app or as the Electron app it follows; None when it does."""
+    if found.symlink:
+        return say.REASON_SYMLINK
+    wanted = next((name for variant, name in EXECUTABLES.items() if variant == found.variant), None)
+    if wanted is None:
+        return say.reason_bundle_id(found.bundle_id, NATIVE_ID)
+    if found.executable != wanted:
+        return say.reason_executable(found.executable, wanted)
+    return None
 
 
 def check_bundle(bundle: Path, version: str, bundle_id: str, executable_name: str) -> None:

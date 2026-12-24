@@ -78,6 +78,10 @@ def mac(local_installation, monkeypatch, tmp_path):
     found = Mac(tmp_path, install_electron(tmp_path, executable, OLD))
     assert found.bundle == bundle
     no_native_processes(monkeypatch)
+    # CI runs this on Linux too, where hz would speak of its Linux app.
+    monkeypatch.setattr(_desktop_release, "sys", SimpleNamespace(platform="darwin"))
+    monkeypatch.setattr(_app, "platform", SimpleNamespace(system=lambda: "Darwin"))
+    monkeypatch.setattr(update, "_check_platform", lambda: None)
     for module, name in ((desktop, "_in_use"), (desktop, "is_open"), (update, "is_open"), (widget, "in_use")):
         monkeypatch.setattr(module, name, found.running)
     monkeypatch.setattr(widget, "can_stage", lambda _bundle: False)

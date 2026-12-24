@@ -17,6 +17,13 @@ def _raise_walk_error(error: OSError) -> None:
     raise error
 
 
+def write_private(path: Path, data: bytes) -> None:
+    """Create a file that only its owner reads; one that is already there is never replaced."""
+    fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    with os.fdopen(fd, "wb") as file:
+        file.write(data)
+
+
 def sync_tree(root: Path) -> None:
     """Write every file and folder below `root` through, the deepest first."""
     for directory, _, files in os.walk(root, topdown=False, onerror=_raise_walk_error):

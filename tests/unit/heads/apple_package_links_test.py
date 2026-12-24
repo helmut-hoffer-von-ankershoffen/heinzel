@@ -458,25 +458,13 @@ def test_profile_installer_refuses_a_profile_without_uuid(tmp_path):
 
 def test_release_wrapper_takes_icloud_from_the_profile_installer():
     wrapper = (SCRIPT.parent / "package-macos-release").read_text()
-    assert "target=${1:-desktop-swift-package}" in wrapper
-    assert wrapper.index("install-macos-cloud-profiles") < wrapper.index('make "$target"')
-    assert "unset HEINZEL_MAC_APP_PROFILE_B64 HEINZEL_MAC_WIDGET_PROFILE_B64" in wrapper
-
-
-def test_only_the_swift_target_reads_the_icloud_profiles():
-    # The Electron job has no profiles; running the installer there warned "iCloud sign-in is off" in every release
-    # log, which read as the signed Swift app's state (apwe2).
-    wrapper = (SCRIPT.parent / "package-macos-release").read_text()
-    branch = wrapper.index('if [[ "$target" == desktop-swift-package ]]; then')
-    end = wrapper.index("\nfi\n", branch)
-    assert wrapper.index("target=${1:-desktop-swift-package}") < branch
-    assert wrapper.count("install-macos-cloud-profiles") == 1
-    assert branch < wrapper.index("install-macos-cloud-profiles") < end
-    assert (
-        end
-        < wrapper.index("unset HEINZEL_MAC_APP_PROFILE_B64 HEINZEL_MAC_WIDGET_PROFILE_B64")
-        < wrapper.index('make "$target"')
-    )
+    order = [
+        'cloud="$(bash apple/scripts/install-macos-cloud-profiles "$scratch")"',
+        "unset HEINZEL_MAC_APP_PROFILE_B64 HEINZEL_MAC_WIDGET_PROFILE_B64",
+        "make desktop-swift-package",
+    ]
+    assert [wrapper.count(f"\n{line}\n") for line in order] == [1, 1, 1]
+    assert [wrapper.index(f"\n{line}\n") for line in order] == sorted(wrapper.index(f"\n{line}\n") for line in order)
 
 
 @pytest.mark.parametrize(
