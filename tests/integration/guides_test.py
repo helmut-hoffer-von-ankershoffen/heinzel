@@ -136,6 +136,7 @@ def test_the_guides_exist_and_cite_commands():
         "catalog.md",
         "contribute.md",
         "first-steps.md",
+        "how-it-works.md",
         "install.md",
         "iphone-and-ipad.md",
         "joining.md",

@@ -1,0 +1,32 @@
+{# The culture band: one row of what the makers of hz play, wear and write. Every link is a plain one on purpose. #}
+{% set lead = {
+  "over": "Latent Heinzels · New album",
+  "name": "Stay Close Until <br>We See the Light",
+  "line": "A DJ set for New Year's Eve: 14 nights, 14 places.",
+  "href": "https://latent-heinzels.com/stay-close-until-we-see-the-light/",
+  "act": "Play"
+} %}
+{% set items = [
+  {"over": "Album", "name": "Dreaming of Electric Snow", "line": "One winter day in four cities.", "href": "https://latent-heinzels.com/dreaming-of-electric-snow/", "act": "Play"},
+  {"over": "Merch", "name": "Mugs, prints, tees, totes", "href": "https://latent-heinzels.com/merch/", "act": "Look"},
+  {"over": "Blog", "name": "Hard Felt", "line": "The singularity, with a straight face.", "href": "https://hard-felt.com/", "act": "Read"}
+] %}
+<div class="hz-culture-frame md-typeset">
+  <aside class="hz-culture" aria-label="Advertisement: Latent Heinzels">
+    <a class="hz-culture-lead" href="{{ lead.href }}">
+      <span class="hz-culture-over">{{ lead.over }}</span>
+      <strong>{{ lead.name }}</strong>
+      <span class="hz-culture-line">{{ lead.line }}</span>
+      <span class="hz-culture-act"><span aria-hidden="true">▶</span> {{ lead.act }}</span>
+    </a>
+    {% for item in items %}
+    <a class="hz-culture-item" href="{{ item.href }}">
+      <span class="hz-culture-over">{{ item.over }}</span>
+      <strong>{{ item.name }}</strong>
+      {% if item.line %}<span class="hz-culture-line">{{ item.line }}</span>{% endif %}
+      <span class="hz-culture-go">{{ item.act }} <span aria-hidden="true">↗</span></span>
+    </a>
+    {% endfor %}
+    <span class="hz-culture-ad">Advertisement</span>
+  </aside>
+</div>
