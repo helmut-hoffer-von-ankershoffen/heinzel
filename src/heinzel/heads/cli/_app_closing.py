@@ -11,9 +11,7 @@ from rich.console import Console
 from heinzel import __version__
 from heinzel.heads import _desktop_messages as say
 from heinzel.heads._desktop_closing import closes_late, ended, own_copy_open, verified_archive
-from heinzel.heads._desktop_release import DesktopFlavor
 from heinzel.heads._desktop_report import Reporter
-from heinzel.kernel._desktop_app import read_bundle
 from heinzel.kernel._desktop_update_failure import desktop_update_failed, may_replace_app
 from heinzel.services.core import _github_limit
 
@@ -22,7 +20,7 @@ RESTART_DEFERRED = 75
 
 
 def _to_close(*, switching: bool) -> Path | None:
-    """The app that needs the update or the flavor switch and that this account has open; None if there is none."""
+    """The app this account has open that needs the update, or gives way to the native one; None if there is none."""
     from heinzel.heads._desktop_installation import desktop_to_update  # noqa: PLC0415 - native install only
 
     installed = desktop_to_update()
@@ -40,14 +38,13 @@ class Closing:
     def __init__(
         self,
         error: Console,
-        flavor: DesktopFlavor | None,
         *,
         restart: bool,
         switching: bool,
         reopen: Callable[[], None],
     ) -> None:
-        """For `--restart`, or a switch to the other flavor; `reopen` opens the app that is installed."""
-        self.error, self.flavor, self.restart, self.switching = error, flavor, restart, switching
+        """For `--restart`, or `switching` from the Electron app; `reopen` opens the app that is installed."""
+        self.error, self.restart, self.switching = error, restart, switching
         self.wanted, self._reopen = restart or switching, reopen
         self.asked = False
         """Whether the app was asked to quit."""
@@ -71,10 +68,8 @@ class Closing:
         ):
             return
         self._may_replace(bundle)
-        found = read_bundle(bundle)
-        flavor = self.flavor or DesktopFlavor((found and found.variant) or DesktopFlavor.NATIVE)
         self._folder = TemporaryDirectory(prefix="heinzel-app-")
-        self.archive = verified_archive(__version__, Path(self._folder.name), reporter, flavor)
+        self.archive = verified_archive(__version__, Path(self._folder.name), reporter)
         self._close(bundle)
 
     def __call__(self, bundle: Path) -> bool:

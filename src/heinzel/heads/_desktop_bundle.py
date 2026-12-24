@@ -1,5 +1,6 @@
-"""Whether an unpacked desktop bundle is one release's Apple silicon app: its Info.plist and its Mach-O header."""
+"""Whether an unpacked desktop bundle is one release's Apple silicon app, and whether this Mac's macOS runs it."""
 
+import platform
 import plistlib
 import stat
 import struct
@@ -11,6 +12,30 @@ MACH_HEADER = struct.Struct("<8I")
 MACH_64 = 0xFEEDFACF
 CPU_ARM64 = 0x0100000C
 MACH_EXECUTE = 2
+
+
+def _numbers(version: str) -> list[int] | None:
+    try:
+        numbers = [int(part) for part in version.split(".")]
+    except ValueError:
+        return None
+    while numbers and numbers[-1] == 0:  # 15 and 15.0 are the same macOS
+        numbers.pop()
+    return numbers
+
+
+def newer_macos(bundle: Path) -> tuple[str, str] | None:
+    """The oldest macOS the app at `bundle` runs on and the older one here; None when the app runs here.
+
+    The native app needs a newer macOS than the Electron app it replaces, and macOS itself says so only when the app
+    is opened: too late, once the app that did run is gone.
+    """
+    values = plistlib.loads((bundle / "Contents/Info.plist").read_bytes())
+    wanted, here = values.get("LSMinimumSystemVersion"), platform.mac_ver()[0]
+    if not isinstance(wanted, str):
+        return None
+    oldest, present = _numbers(wanted), _numbers(here)
+    return (wanted, here) if oldest and present and present < oldest else None
 
 
 def check_bundle(bundle: Path, version: str, bundle_id: str, executable_name: str) -> None:

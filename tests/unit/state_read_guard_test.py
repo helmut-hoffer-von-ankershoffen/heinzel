@@ -88,7 +88,7 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("services/install/_trusted_profile.py", "profile_artifacts"): RUNTIME,
     ("services/session/_tool_presentation.py", "pre_parsed"): RUNTIME,
     ("_testing_fakes.py", "install_fake_release.now"): RUNTIME,
-    ("heads/_desktop_installation.py", "_chosen_flavor"): RUNTIME,
+    ("heads/_desktop_previous.py", "_read"): "no app to put back then: the new one stays, and no list is written back",
     ("heads/_desktop_release.py", "_refuse_withdrawn"): RUNTIME,
     ("heads/_harness_install.py", "_receipts"): PURE_READ,
     ("heads/_tool_install.py", "_wheel_python_requirement"): RUNTIME,

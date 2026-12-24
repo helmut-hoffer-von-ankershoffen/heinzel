@@ -46,7 +46,7 @@ def on(mac, monkeypatch):
         if ".dev" in version:
             release = {"tag_name": f"v{version}", "draft": False, "prerelease": True, "assets": WHEEL_ONLY}
             monkeypatch.setattr(_desktop_release, "_api", lambda *_: release)
-            _desktop_release._release_assets(f"v{version}", {"desktop-artifact-manifest.json"})
+            _desktop_release._release_assets(f"v{version}", {"desktop-swift-artifact-manifest.json"})
         return fetch(version, *args, **kwargs)
 
     monkeypatch.setattr(desktop, "fetch_archive", fetched)

@@ -219,13 +219,13 @@ CHECKOUTS = [
 
 # ------------------------------------------------------------------------------------------------ the app and the setup
 
-VARIANT = _desktop_installation.DesktopFlavor.ELECTRON
+VARIANT = _desktop_installation.DesktopFlavor.NATIVE
 
 
 def bundle():
     plist = {
-        "CFBundleIdentifier": _desktop_installation._BUNDLE_ID,
-        "CFBundleExecutable": _desktop_installation._BUNDLE_EXECUTABLE,
+        "CFBundleIdentifier": _desktop_installation.NATIVE_ID,
+        "CFBundleExecutable": _desktop_installation.EXECUTABLES["native"],
         "CFBundleShortVersionString": "1.2.3",
     }
     values = (_desktop_bundle.MACH_64, _desktop_bundle.CPU_ARM64, 0, _desktop_bundle.MACH_EXECUTE)
@@ -240,7 +240,7 @@ def ask_bundle(evidence, world):
     if evidence["plist"] is not GONE:
         named = evidence["plist"]
         (contents / "Info.plist").write_bytes(named if isinstance(named, bytes) else plistlib.dumps(named))
-    executable = contents / "MacOS" / _desktop_installation._BUNDLE_EXECUTABLE
+    executable = contents / "MacOS" / _desktop_installation.EXECUTABLES["native"]
     if evidence["header"] is not GONE:
         executable.write_bytes(evidence["header"])
         executable.chmod(evidence["mode"])

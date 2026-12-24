@@ -88,30 +88,32 @@ def closes_late(home: Path | None = None) -> bool:
     )
 
 
-def verified_archive(version: str, directory: Path, reporter: Reporter, flavor: DesktopFlavor) -> Path:
+def verified_archive(version: str, directory: Path, reporter: Reporter, _asked: str | None = None) -> Path:
     """Download the release into the private `directory` and check the app in it, before any open app is closed.
+
+    `_asked` is the flavor the web server of an older hz still names; a Mac gets the native app.
 
     Raises:
         HeinzelError: If the release can't be had or is not the expected app.
     """
     from heinzel.heads import _desktop_installation as installer  # noqa: PLC0415 - only once an app is to be closed
 
-    native = flavor == DesktopFlavor.NATIVE
     # The installer's own names, so what replaces them there (a test) is used here too.
     fetch, extract = installer.fetch_archive, installer.extract_bundle  # type: ignore[attr-defined]
-    archive: Path = fetch(version, directory, reporter, **({"flavor": flavor} if native else {}))
+    archive: Path = fetch(version, directory, reporter, flavor=DesktopFlavor.NATIVE)
     expanded = directory / "expanded"
     expanded.mkdir(mode=0o700)
     try:
         with reporter.phase(say.EXTRACT):
             candidate = extract(archive, expanded)
         with reporter.phase(say.CHECK_BUNDLE):
-            installer.verify_installed_bundle(candidate, version, flavor)
+            installer.verify_installed_bundle(candidate, version, DesktopFlavor.NATIVE)
         with reporter.phase(say.CHECK_SEAL):
             seal.require_download(candidate)
     except HeinzelError:
         _desktop_kept.forget()  # refused: the same file would be refused again, and it must not count as ready
         raise
-    _desktop_kept.accept(version, flavor)
+    installer.runs_here(candidate)  # not accepted then, but kept: the file is right, this Mac is too old for it
+    _desktop_kept.accept(version, DesktopFlavor.NATIVE)
     shutil.rmtree(expanded)
     return archive

@@ -19,7 +19,9 @@ def isolated(monkeypatch, tmp_path):
     executable = tmp_path / "hz"
     executable.write_text("fake executable")
     executable.chmod(0o700)
-    record = installer._Receipt(release="0.9.58", device=1, inode=2, birth_time=None, executable=str(executable))
+    record = installer._Receipt(
+        release="0.9.58", flavor="swift", device=1, inode=2, birth_time=None, executable=str(executable)
+    )
     bundle = tmp_path / "Applications" / "Heinzelmaennchen.app"
     owned = Mock(return_value=(bundle, record))
     monkeypatch.setattr(update, "_owned", owned)
@@ -55,7 +57,7 @@ def test_current_or_newer_never_quits(isolated, version):
 
 
 @pytest.mark.parametrize("version", ["0.9.57", "0.9.58", "0.9.59"])
-@pytest.mark.parametrize("flavor", list(DesktopFlavor))
+@pytest.mark.parametrize("flavor", [None, DesktopFlavor.NATIVE])
 def test_same_version_binding_mismatch_refuses(isolated, version, flavor):
     home, _, _, _, release = isolated
     with pytest.raises(update.DesktopInstallationError, match="different Heinzel"):
@@ -74,7 +76,9 @@ def test_ownership_change_under_lock_refuses(isolated):
 
 @pytest.mark.parametrize(("flavor", "version"), [(None, "0.9.59"), (DesktopFlavor.NATIVE, "0.9.58")])
 def test_owned_restart_and_flavor_switch_reopen(isolated, flavor, version):
-    home, _, _, _, release = isolated
+    home, record, owned, _, release = isolated
+    if flavor is not None:  # hz's Electron app gives way to the native one even at the same version
+        owned.return_value = (owned.return_value[0], record.model_copy(update={"flavor": "electron"}))
     update.is_open.return_value = True
     reopen = Mock()
     assert (

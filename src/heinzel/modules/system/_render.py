@@ -15,7 +15,7 @@ from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
-from heinzel.kernel._desktop_app import app_hint, label
+from heinzel.kernel._desktop_app import label
 from heinzel.modules.system._models import (
     ChannelReport,
     KeptReport,
@@ -213,7 +213,7 @@ def _app_row(head: "HeadRefresh", after: str) -> tuple[str, str, str]:
     """The desktop app's row: its variant and versions, whether it was quit and reopened, or what finishes it."""
     detail = head.detail.removesuffix(".")
     before, running = head.before, head.was_running
-    name, hint = label(head.variant), app_hint(head)
+    name = label(head.variant)
     if head.status == "failed":
         return CROSS, name, detail
     if head.status == "verified" and detail == _channels.app_stays(head.version).removesuffix("."):
@@ -221,11 +221,11 @@ def _app_row(head: "HeadRefresh", after: str) -> tuple[str, str, str]:
     if head.status != "verified":
         return WARN, name + (f" {before}" if before else ""), detail
     if not detail.startswith("Updated") and (before is None or before == after):
-        return CHECK, f"{name} {after}", ("newest, running" if running else "newest") + hint
+        return CHECK, f"{name} {after}", "newest, running" if running else "newest"
     words = (f"{before} → {after}" if before else f"updated to {after}") + (
         ", quit and reopened" if head.reopened else ""
     )
-    return CHECK, name, words + hint
+    return CHECK, name, words
 
 
 def _summary(result: UpdateResult, *, warned: bool) -> str:

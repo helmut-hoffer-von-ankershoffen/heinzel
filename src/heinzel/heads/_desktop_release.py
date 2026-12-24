@@ -30,9 +30,10 @@ from heinzel.spec._model import BaseModel
 
 
 class DesktopFlavor(StrEnum):
-    """The desktop client packaged for a Heinzel release: the native app or the Electron app.
+    """The desktop client packaged for a Heinzel release: the native app on a Mac, the Electron app on Linux.
 
-    `swift`, the earlier name of `native`, still reads as native, so old install records and scripts keep working.
+    A Mac can still have hz's Electron app, from a release before hz made only the native one for it. `swift`, the
+    earlier name of `native`, still reads as native, so old install records and scripts keep working.
     """
 
     ELECTRON = "electron"
@@ -44,15 +45,18 @@ class DesktopFlavor(StrEnum):
 
 
 NATIVE_MACOS_ONLY = "The native app is macOS only: use --flavor electron here."
+NO_ELECTRON_ON_MACOS = "Heinzel no longer makes an Electron app for the Mac: use the native app, --flavor native."
 
 
 def platform_flavor(asked: DesktopFlavor | None, system: str | None = None) -> DesktopFlavor | None:
-    """The flavor for this platform: on macOS as asked (none: the installed app's, else native), elsewhere Electron.
+    """The flavor for this platform: on macOS the native app (none stays none), elsewhere Electron.
 
     Raises:
-        HeinzelError: If the native app is asked for anywhere but macOS.
+        HeinzelError: If the other platform's app is asked for.
     """
     if (system or sys.platform) == "darwin":
+        if asked == DesktopFlavor.ELECTRON:
+            raise HeinzelError(NO_ELECTRON_ON_MACOS)
         return asked
     if asked == DesktopFlavor.NATIVE:
         raise HeinzelError(NATIVE_MACOS_ONLY)
@@ -65,7 +69,7 @@ REPOSITORY = "helmut-hoffer-von-ankershoffen/heinzel"
 VERSION = re.compile(
     r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:rc[1-9][0-9]*|\.dev(?:0|[1-9][0-9]*))?"
 )
-MANIFEST_NAME = "desktop-artifact-manifest.json"
+MANIFEST_NAME = "desktop-swift-artifact-manifest.json"
 CORE_MANIFEST_NAME = "artifact-manifest.json"
 PROOF_NAME = "provenance.sigstore.json"
 ACCEPTANCE_NAME = "acceptance.json"
@@ -481,20 +485,19 @@ def _run_gh(gh: str, asset: Path, proof: Path, core: _CoreManifest) -> subproces
 
 
 def fetch_archive(
-    version: str, directory: Path, reporter: Reporter = SILENT, *, flavor: DesktopFlavor = DesktopFlavor.ELECTRON
+    version: str, directory: Path, reporter: Reporter = SILENT, *, flavor: DesktopFlavor = DesktopFlavor.NATIVE
 ) -> Path:
     """The authenticated archive of the exact published version in `directory`, asked for and proven only once.
 
     Raises:
-        HeinzelError: If the official release is unavailable or any identity check fails.
+        HeinzelError: If the official release is unavailable, any identity check fails or `flavor` is not the Mac's.
     """
+    platform_flavor(flavor, "darwin")
     if (name := _desktop_kept.name(version, flavor)) is not None:
         _refuse_withdrawn(version, name)
         if (kept := _desktop_kept.take(version, flavor, directory)) is not None:
             return kept  # proven before; the installer still checks the app in it
-    archive = _fetch_signed(version, directory, reporter, flavor) or _fetch_published(
-        version, directory, reporter, flavor
-    )
+    archive = _fetch_signed(version, directory, reporter) or _fetch_published(version, directory, reporter)
     _desktop_kept.keep(version, flavor, archive)
     return archive
 
@@ -523,7 +526,7 @@ def _refuse_withdrawn(version: str, name: str) -> None:
     raise ReleaseGoneError(msg)
 
 
-def _fetch_signed(version: str, directory: Path, reporter: Reporter, flavor: DesktopFlavor) -> Path | None:
+def _fetch_signed(version: str, directory: Path, reporter: Reporter) -> Path | None:
     """The archive the signed channel file names, from github.com; None when no usable file names it.
 
     The release side proved these very bytes before it signed (docs/CHANNEL_FILE.md), so only the digest is left to
@@ -535,8 +538,7 @@ def _fetch_signed(version: str, directory: Path, reporter: Reporter, flavor: Des
     from heinzel.heads._install_channel import release_source  # noqa: PLC0415 - only when an app is fetched
     from heinzel.kernel import Settings  # noqa: PLC0415 - as above
 
-    kind = "native" if flavor == DesktopFlavor.NATIVE else "electron"
-    if (named := release_source(Settings()).signed_app(version, kind, API_TIMEOUT)) is None:
+    if (named := release_source(Settings()).signed_app(version, DesktopFlavor.NATIVE, API_TIMEOUT)) is None:
         return None
     name, sha256, size = named
     archive = directory / name
@@ -550,7 +552,7 @@ def _fetch_signed(version: str, directory: Path, reporter: Reporter, flavor: Des
     return archive
 
 
-def _fetch_published(version: str, directory: Path, reporter: Reporter, flavor: DesktopFlavor) -> Path:
+def _fetch_published(version: str, directory: Path, reporter: Reporter) -> Path:
     """Download the exact published version, stable or a release candidate, and authenticate both desktop artifacts.
 
     Raises:
@@ -565,12 +567,10 @@ def _fetch_published(version: str, directory: Path, reporter: Reporter, flavor: 
             "Install GitHub CLI (https://cli.github.com) to verify the desktop release, then run hz app install again."
         )
         raise HeinzelError(msg)
-    swift = flavor == DesktopFlavor.NATIVE
-    manifest_path = directory / ("desktop-swift-artifact-manifest.json" if swift else MANIFEST_NAME)
+    manifest_path = directory / MANIFEST_NAME
     core_path = directory / CORE_MANIFEST_NAME
     proof = directory / PROOF_NAME
-    archive_prefix = "heinzel-desktop-swift" if swift else "heinzel-desktop"
-    archive = directory / f"{archive_prefix}-{version}-darwin-arm64.tar.gz"
+    archive = directory / f"heinzel-desktop-swift-{version}-darwin-arm64.tar.gz"
     paths = (manifest_path, core_path, proof, archive)
     names = {path.name for path in paths}
     tag = f"v{version}"

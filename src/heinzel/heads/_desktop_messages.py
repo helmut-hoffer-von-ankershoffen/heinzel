@@ -93,12 +93,6 @@ def reason_bundle_id(found: str | None, wanted: str) -> str:
     return f"it is another app (identifier {found or 'unreadable'}, not {wanted})"
 
 
-def reason_other_variant(variant: str) -> str:
-    """The other Heinzel variant sits there: hz never swaps one for the other unasked."""
-    other = "electron" if variant == "native" else "native"
-    return f"it is the {'Native' if variant == 'native' else 'Electron'} app, not the {other.capitalize()} app"
-
-
 def reason_executable(found: str | None, wanted: str) -> str:
     """The app starts another program than Heinzel's."""
     return f"it starts {found or 'no program'}, not {wanted}"
@@ -109,13 +103,10 @@ REASON_SIGNATURE = "its signature is broken, so macOS would call it damaged"
 
 def not_genuine(app: Path, reason: str, *, everyone: bool) -> Problem:
     """A copy hz did not install and will not replace unasked, with the reason."""
-    variant = next((name for name in ("Native", "Electron") if f"the {name} app, not" in reason), None)
-    action = (
-        f"Run hz app install --flavor {variant.lower()} to keep the {variant} app, or --replace to switch it."
-        if variant
-        else "Move it out of the folder in Finder, or run hz app install --replace to move it to the Trash."
+    return Problem(
+        f"The {app.name} in {folder(app.parent, everyone=everyone)} was left alone: {reason}.",
+        "Move it out of the folder in Finder, or run hz app install --replace to move it to the Trash.",
     )
-    return Problem(f"The {app.name} in {folder(app.parent, everyone=everyone)} was left alone: {reason}.", action)
 
 
 def trashed_copy(app: Path, name: str) -> str:
@@ -252,6 +243,30 @@ def needs_apple_silicon() -> Problem:
     return Problem(
         "The Heinzelmännchen desktop app needs a Mac with Apple silicon (M1 or newer).",
         "Run hz ui open instead to use Heinzel in your browser.",
+    )
+
+
+def needs_macos(wanted: str, here: str) -> Problem:
+    """The native app needs a newer macOS than the Electron app it follows; the present app stays."""
+    return Problem(
+        f"The Heinzelmännchen app needs macOS {wanted} or newer, this Mac runs {here}. Nothing was changed.",
+        "Update macOS, then run hz app install. Until then, run hz ui open to use Heinzel in your browser.",
+    )
+
+
+def did_not_start() -> Problem:
+    """The native app that replaced hz's Electron app did not start on this Mac, so the Electron app is back."""
+    return Problem(
+        "The new Heinzelmännchen app did not start on this Mac, so the app you had is back.",
+        "hz tries its next version by itself. To try this one again, run hz app install --restart.",
+    )
+
+
+def not_put_back() -> Problem:
+    """As `did_not_start`, but the app that was there before could not be put back."""
+    return Problem(
+        "The new Heinzelmännchen app did not start on this Mac, and the app you had could not be put back.",
+        "To try again, run hz app open. Until then, run hz ui open to use Heinzel in your browser.",
     )
 
 

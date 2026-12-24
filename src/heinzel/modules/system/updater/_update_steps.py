@@ -12,7 +12,6 @@ from heinzel._phases import Phases, State
 from heinzel.kernel import (
     HeadRefresh,
 )
-from heinzel.kernel._desktop_app import app_hint
 from heinzel.modules.system._models import UpdatePlan, UpdateResult
 from heinzel.modules.system.updater._update_rules import SETTLED, is_newer, plugin_step
 
@@ -109,7 +108,7 @@ class Steps:
         """Finish the desktop app's row: done, or a warning with what finishes it."""
         self._running = None
         if "desktop" in self._labels:
-            self._note("desktop", "done" if head.status == "verified" else "warn", _app_words(head) + app_hint(head))
+            self._note("desktop", "done" if head.status == "verified" else "warn", _app_words(head))
 
 
 def _plugins_label(count: int) -> str:

@@ -107,7 +107,7 @@ def test_an_app_that_is_not_ours_leaves_the_present_one_open_and_unchanged(mac, 
     if place == "without a record":
         (tmp_path / ".config/heinzel" / desktop._RECEIPT).unlink()
         (tmp_path / ".config/heinzel" / desktop._BINDING).unlink()
-        monkeypatch.setattr(desktop, "not_genuine", lambda _bundle, _flavor: None)
+        monkeypatch.setattr(desktop, "not_genuine", lambda _bundle: None)
     mac.foreign = True
     monkeypatch.setattr(desktop, "_prepare_for_gatekeeper", lambda bundle, **_: mac.signature(bundle))
     code, error = update()
@@ -150,7 +150,7 @@ def test_wherever_the_app_is_it_stays_open_until_the_new_one_is_here(mac, monkey
     if place == "without a record":  # from a download, or its own updater replaced it
         (config / desktop._RECEIPT).unlink()
         (config / desktop._BINDING).unlink()
-        monkeypatch.setattr(desktop, "not_genuine", lambda _bundle, _flavor: None)
+        monkeypatch.setattr(desktop, "not_genuine", lambda _bundle: None)
         (tmp_path / ".Trash").mkdir()
     elif place == "interrupted":
         (config / desktop._JOURNAL).write_text("{}")
@@ -176,7 +176,7 @@ def test_wherever_the_app_is_it_stays_open_until_the_new_one_is_here(mac, monkey
 def test_an_app_this_account_may_not_replace_is_never_quit(mac, monkeypatch, tmp_path):
     for name in (desktop._RECEIPT, desktop._BINDING):
         (tmp_path / ".config/heinzel" / name).unlink()
-    monkeypatch.setattr(desktop, "not_genuine", lambda _bundle, _flavor: None)
+    monkeypatch.setattr(desktop, "not_genuine", lambda _bundle: None)
     mac.bundle.chmod(0o555)  # as another account's app is to this one
     code, error = update()
     assert (code, mac.happened, mac.open) == (1, [], True)

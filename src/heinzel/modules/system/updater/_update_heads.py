@@ -96,14 +96,14 @@ class UpdateHeads(UpdateCore):
         if not isinstance(release, str):
             release = found.version if found is not None else None
         variant = self._variant(found, recorded)
-        # A native app hz did not record updates itself: hz app install never swaps it for Electron.
+        # A native app hz did not record updates itself.
         own = found is not None and found.variant == "native" and recorded != "native"
         return App(release, self._running(), variant, self_updating=own)
 
     def _app_head(self, result: UpdateResult, app: "App", asked: tuple[bool, bool, bool]) -> HeadRefresh:
         """The desktop app's outcome: left alone, already newest, deferred until it is quit, or updated."""
         head = self._app_outcome(result, app, asked)
-        return head.model_copy(update={"variant": app.variant})
+        return head if head.variant else head.model_copy(update={"variant": app.variant})
 
     def _app_outcome(self, result: UpdateResult, app: "App", asked: tuple[bool, bool, bool]) -> HeadRefresh:
         desktop, restart, from_app = asked
@@ -183,6 +183,7 @@ class UpdateHeads(UpdateCore):
                 status="verified",
                 version=target,
                 detail="Updated by `hz app install`.",
+                variant="native",  # the only one hz installs, also in place of its Electron app
                 reopened=restart,
                 before=known[0],
                 was_running=known[1],

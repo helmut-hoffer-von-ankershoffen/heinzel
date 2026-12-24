@@ -247,11 +247,11 @@ def _installed_core(installation: Installation) -> str | None:
     return installed if differs else None
 
 
-type AppWaits = Callable[[str], tuple[str, datetime | None] | None]
-"""Why the app of a flavor can't be installed yet, and when hz tries again; None when it is here."""
+type AppWaits = Callable[[], tuple[str, datetime | None] | None]
+"""Why this hz's app can't be installed yet, and when hz tries again; None when it is here."""
 
 
-def _desktop_status(app_waits: AppWaits = lambda _flavor: None) -> DesktopAppStatus | None:
+def _desktop_status(app_waits: AppWaits = lambda: None) -> DesktopAppStatus | None:
     """The desktop app here and whether it is behind this server; one of unknown version, or beside a build, is not."""
     found = desktop_app_here()
     if found is None or found.variant is None:
@@ -266,9 +266,9 @@ def _desktop_status(app_waits: AppWaits = lambda _flavor: None) -> DesktopAppSta
     held = failure is not None and failure.holds(now)
     waits_for, next_try = (failure.reason, failure.next_try) if failure is not None and held else (None, None)
     limit = _github_limit.waits_until(now) if behind and not held else None
-    if limit is not None and not _desktop_kept.ready(__version__, found.variant):  # GitHub first, the app after it
+    if limit is not None and not _desktop_kept.ready(__version__, "native"):  # GitHub first, the app after it
         waits_for, next_try, held = _github_limit.USED_UP, limit, True
-    elif behind and not held and (waiting := app_waits(found.variant)) is not None:
+    elif behind and not held and (waiting := app_waits()) is not None:
         waits_for, held = waiting[0], True
         next_try = None if waiting[1] is None else waiting[1].timestamp()
     return DesktopAppStatus(
@@ -320,7 +320,7 @@ def add_updates(  # noqa: PLR0913 - the server's parts and its two busy checks, 
     busy: Callable[[], bool] = lambda: False,
     app_busy: Callable[[], bool] | None = None,
     meeting: Callable[[float], bool] = lambda _wait: False,
-    app_waits: AppWaits = lambda _flavor: None,
+    app_waits: AppWaits = lambda: None,
     app_says: Callable[[AppWord], None] = lambda _word: None,
 ) -> None:
     """Expose only authenticated transport facts; never refresh releases or run the updater during a read.

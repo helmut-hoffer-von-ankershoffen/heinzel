@@ -217,11 +217,11 @@ class AutoUpdater(Schedule):
             self._app_behind.read()
         return super().dismiss()
 
-    def app_waits(self, flavor: str) -> tuple[str, datetime | None] | None:
+    def app_waits(self) -> tuple[str, datetime | None] | None:
         """Why the open Mac app's countdown may not start yet, and when that is tried again; None when it may."""
         if self.reason() is not None:  # no automatic updates here: nothing is fetched, and no countdown starts
             return None
-        return self._app_ahead.holds(self._version, flavor, self._clock())
+        return self._app_ahead.holds(self._version, self._clock())
 
     def _app_refreshes(self) -> bool:
         """Whether hz keeps a Mac app here at its version, and the last try to fetch it does not wait."""
