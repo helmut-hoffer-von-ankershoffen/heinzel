@@ -1247,6 +1247,11 @@ private struct WorkspaceCommands: Commands {
                 command("Restart Background Service…", .daemon)
             }
             Divider()
+            // The page points and sends it to the person's own tracker; where none takes it, the public issues do.
+            Button("Suggest a Change…") {
+                WorkspaceMenuRequest.send(.suggest) { open(repository + "/issues/new") }
+            }
+            .disabled(workspaceAvailable != true)
             external("Get Support", repository + "/issues")
             external("Report an Issue…", repository + "/issues/new")
             external("Heinzelmännchen on GitHub", repository)
@@ -1262,9 +1267,11 @@ private struct WorkspaceCommands: Commands {
     }
 
     private func external(_ title: String, _ address: String) -> some View {
-        Button(title) {
-            if let url = URL(string: address) { NSWorkspace.shared.open(url) }
-        }
+        Button(title) { open(address) }
+    }
+
+    private func open(_ address: String) {
+        if let url = URL(string: address) { NSWorkspace.shared.open(url) }
     }
 }
 #endif

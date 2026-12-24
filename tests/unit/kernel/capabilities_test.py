@@ -84,6 +84,7 @@ def test_an_issue_without_the_new_fields_still_validates_and_has_no_release_yet(
     issue = Issue(key="APP-1", title="t", url="https://track.invalid/1", state="open", updated_at=datetime.now(UTC))
     assert (issue.created_at, issue.closed_at, issue.reporter, issue.released_in, issue.released_at) == (None,) * 5
     assert issue.attachments == []
+    assert issue.outcome is None
 
 
 def test_an_attachment_has_a_size_that_is_never_negative():

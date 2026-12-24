@@ -389,7 +389,7 @@ export function InstalledView({
     try {
       const result = await runOnClick(call);
       setSaving({ ...about, stage: "saved" });
-      void queries.invalidateQueries({ queryKey: keys["view-data"](entry.id) });
+      void queries.invalidateQueries({ queryKey: keys["view-data"].of(entry.id) });
       void queries.invalidateQueries({ queryKey: keys.ui.waiting }); // the save may have settled something waiting
       return result;
     } catch (error) {

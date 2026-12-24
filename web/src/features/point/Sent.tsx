@@ -36,10 +36,10 @@ export function Sent({ issue }: Readonly<{ issue: SentIssue }>) {
           ? t("point.sent.bare", { key: issue.key, problem: issue.problem ?? "" })
           : t(issue.followed ? "point.sent" : "point.sent.unfollowed", { key: issue.key })}
       </span>
-      <PaneActions className="mt-0 ml-auto shrink-0 border-t-0 p-0">
+      <PaneActions words="all" align="end" className="mt-0 ml-auto shrink-0 border-t-0 p-0">
         {way && (
           <PaneAction key="open" icon={ExternalLink} {...way}>
-            {t("point.open", { key: issue.key })}
+            {t("point.sent.open")}
           </PaneAction>
         )}
         {issue.followed && (
@@ -47,10 +47,10 @@ export function Sent({ issue }: Readonly<{ issue: SentIssue }>) {
             {t("point.list")}
           </PaneAction>
         )}
-        <PaneAction key="close" icon={X} ghost onClick={() => setPoint({ sent: null })}>
-          {t("point.dismiss")}
-        </PaneAction>
       </PaneActions>
+      <PaneAction icon={X} ghost className="shrink-0 pointer-coarse:size-11" onClick={() => setPoint({ sent: null })}>
+        {t("point.dismiss")}
+      </PaneAction>
     </div>,
     layer,
   );

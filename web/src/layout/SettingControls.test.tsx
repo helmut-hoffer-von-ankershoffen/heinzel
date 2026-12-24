@@ -380,7 +380,7 @@ describe("Declared installed choices", () => {
         onChange={vi.fn()}
       />,
     );
-    expect(screen.getByRole("option", { name: "not set: oak serves it, the only one installed" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "not set: oak serves it until you choose" })).toBeInTheDocument();
     unmount();
     render(
       <SchemaValue
@@ -394,7 +394,7 @@ describe("Declared installed choices", () => {
     expect(screen.getByRole("option", { name: "not set" })).toBeInTheDocument();
   });
 
-  it("says the only one installed only when hz chose it automatically, not for a core default", () => {
+  it("says who serves it only when hz chose it automatically, not for a core default", () => {
     render(
       <SchemaValue
         label="Tracker"
@@ -405,7 +405,7 @@ describe("Declared installed choices", () => {
       />,
     );
     expect(screen.getByRole("option", { name: "not set" })).toBeInTheDocument();
-    expect(screen.queryByText(/the only one installed/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/until you choose/)).not.toBeInTheDocument();
   });
 
   it("cuts a long adapter name short within the pane and shows it whole as a tooltip", () => {
@@ -418,12 +418,12 @@ describe("Declared installed choices", () => {
         onChange={vi.fn()}
       />,
     );
-    const shown = "not set: a-very-long-meet… serves it, the only one installed";
+    const shown = "not set: a-very-long-meet… serves it until you choose";
     expect(screen.getByRole("option", { name: shown })).toBeInTheDocument();
     expect(shown.length).toBeLessThanOrEqual(60);
     expect(screen.getByRole("combobox", { name: "Meetings" })).toHaveAttribute(
       "title",
-      "not set: a-very-long-meetings-adapter-name serves it, the only one installed",
+      "not set: a-very-long-meetings-adapter-name serves it until you choose",
     );
   });
 

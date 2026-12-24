@@ -172,11 +172,11 @@ export function sortOf(element: Element): Sort {
   return element.matches(HEADING) || (!element.matches(REGION) && hasOwnWords(element)) ? "text" : "part";
 }
 
-/** "Calendar: Join": the name of `element` with the part it is in; the page when it has none. */
+/** "Join (in Calendar)": the name of `element` first, then the part it is in; the page when it has none. */
 export function nameOf(element: Element): string {
   const own = ownName(element);
   const region = regionOf(element);
   if (!own) return region || pageName();
-  if (!region || own.startsWith(region)) return own;
+  if (!region || region === pageName() || own.startsWith(region)) return own;
   return t("point.within", { region, name: own });
 }

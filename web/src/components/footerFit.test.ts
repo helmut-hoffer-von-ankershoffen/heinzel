@@ -7,7 +7,7 @@ const items = [
   { id: "update", width: 24, priority: 100 },
   { id: "health", width: 24, priority: 90 },
   { id: "clock", width: 80, priority: 0, pinned: true },
-  { id: "credit", width: 20, priority: 0 },
+  { id: "worded", width: 20, priority: 0 },
 ];
 
 describe("footer fit from measured content", () => {
@@ -18,7 +18,7 @@ describe("footer fit from measured content", () => {
   it("reserves space for More and retains the highest-priority control without moving the clock/version", () => {
     expect(fitFooter(220, items, 8, 24)).toEqual({
       visible: ["version", "update", "clock"],
-      hidden: ["daemon", "health", "credit"],
+      hidden: ["daemon", "health", "worded"],
     });
   });
   it("does not let one wide meter group hide smaller controls that still fit", () => {
@@ -44,26 +44,26 @@ describe("footer fit from measured content", () => {
       expect(result.hidden.toSorted()).toEqual(["omega:status", "zeta:status"]);
     }
   });
-  it("compacts the Berlin text before hiding a status control and expands it again when room returns", () => {
-    const credit = { id: "credit", expanded: 180, compact: 20 };
-    const narrow = footerWidths(375, items, 8, credit);
-    expect(narrow.compactCredit).toBe(true);
+  it("takes a word away before hiding a status control and expands it again when room returns", () => {
+    const worded = { id: "worded", expanded: 180, compact: 20 };
+    const narrow = footerWidths(375, items, 8, worded);
+    expect(narrow.wordless).toBe(true);
     expect(fitFooter(375, narrow.items, 8, 24).hidden).toEqual([]);
-    const wide = footerWidths(500, narrow.items, 8, credit);
-    expect(wide.compactCredit).toBe(false);
-    expect(wide.items.find((item) => item.id === "credit")?.width).toBe(180);
+    const wide = footerWidths(500, narrow.items, 8, worded);
+    expect(wide.wordless).toBe(false);
+    expect(wide.items.find((item) => item.id === "worded")?.width).toBe(180);
   });
   it("ignores not-yet-rendered controls, rather than reserving phantom gaps", () => {
     expect(fitFooter(260, [...items, { id: "pending", width: 0, priority: 50 }], 8, 24).hidden).toEqual([]);
   });
-  it("keeps attribution expanded when unresolved controls add no actual width or gap", () => {
+  it("keeps the word when unresolved controls add no actual width or gap", () => {
     const measured = [
       { id: "version", width: 40, priority: 0, pinned: true },
       { id: "pending", width: 0, priority: 0 },
-      { id: "credit", width: 72, priority: 0 },
+      { id: "worded", width: 72, priority: 0 },
     ];
-    const result = footerWidths(120, measured, 8, { id: "credit", expanded: 72, compact: 0 });
-    expect(result.compactCredit).toBe(false);
-    expect(fitFooter(120, result.items, 8, 24)).toEqual({ visible: ["version", "credit"], hidden: [] });
+    const result = footerWidths(120, measured, 8, { id: "worded", expanded: 72, compact: 0 });
+    expect(result.wordless).toBe(false);
+    expect(fitFooter(120, result.items, 8, 24)).toEqual({ visible: ["version", "worded"], hidden: [] });
   });
 });

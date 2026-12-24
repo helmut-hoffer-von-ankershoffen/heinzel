@@ -70,7 +70,7 @@ def close(tracker: Path, key: str) -> None:
     now = datetime.now(UTC).isoformat()
     for row in rows:
         if row["key"] == key:
-            row |= {"state": "closed", "closed_at": now, "updated_at": now}
+            row |= {"state": "closed", "closed_at": now, "updated_at": now, "outcome": "The card names each check"}
     (tracker / "issues.json").write_text(json.dumps(rows), encoding="utf-8")
 
 
@@ -113,7 +113,7 @@ def test_a_person_points_at_a_card_sends_a_wish_and_hears_when_it_is_done(tmp_pa
         )
         window = "390 x 844" if size == "phone" else "1440 x 900"
         assert f"- Window: {window}\n- Look: {scheme}" in issue["body"]
-        assert "- Page: Today\n- Element: Today: Doctor: " in issue["body"]
+        assert "- Page: Today\n- Element: Doctor: " in issue["body"]
         assert "correct horse" not in json.dumps(issue)
         assert (tracker / "files" / issue["key"] / "picture.png").read_bytes().startswith(b"\x89PNG")
 
