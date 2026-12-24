@@ -348,15 +348,9 @@ class NotifyService(Consent, DeviceActionPort):
         return recorded
 
     def withdraw(self, key: str) -> bool:
-        """Suppress pending matching notices atomically while retaining their replay keys."""
-
-        def suppress(notices: list[Notice]) -> None:
-            for index, notice in enumerate(notices):
-                if notice.key == key and notice.delivered_by is None:
-                    notices[index] = notice.model_copy(update={"popup": False, "held": "withdrawn"})
-
+        """Suppress pending matching notices atomically while retaining their replay keys; whether there was one."""
         try:
-            self.store.change(self._clock(), suppress)
+            return self.store.withdraw(self._clock(), key)
         except OSError:
             log_event(
                 _EVENTS,
@@ -366,7 +360,6 @@ class NotifyService(Consent, DeviceActionPort):
                 directory=str(self.store.directory),
             )
             return False
-        return True
 
     def forget_once(self, key: str) -> bool:
         """Remove a completed outbox receipt while preserving its display notice."""

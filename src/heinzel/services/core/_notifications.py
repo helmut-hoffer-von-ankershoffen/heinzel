@@ -270,7 +270,11 @@ class Notifications:
         raise NotImplementedError
 
     def withdraw(self, key: str) -> bool:
-        """Suppress pending notices with this key, without forgetting their durable replay receipt."""
+        """Suppress pending notices with this key, without forgetting their durable replay receipt.
+
+        Returns:
+            Whether there was one to suppress; asking again for the same key changes nothing and writes nothing.
+        """
         raise NotImplementedError
 
     def forget_once(self, key: str) -> bool:

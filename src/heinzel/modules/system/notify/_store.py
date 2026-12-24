@@ -411,6 +411,25 @@ class Store:
             self._write_state(now, state)
         return result
 
+    def withdraw(self, now: datetime, key: str) -> bool:
+        """Suppress the notices with `key` that nothing showed yet; False, and nothing is written, if there is none.
+
+        Raises:
+            OSError: If the store cannot be safely read or written.
+        """
+        with self._locked():
+            state = self._read_state(strict=self._durable.exists())
+            pending = [
+                index
+                for index, notice in enumerate(state.notices)
+                if notice.key == key and notice.delivered_by is None and (notice.popup or notice.held != "withdrawn")
+            ]
+            for index in pending:
+                state.notices[index] = state.notices[index].model_copy(update={"popup": False, "held": "withdrawn"})
+            if pending:
+                self._write_state(now, state)
+        return bool(pending)
+
     def change_once(
         self, now: datetime, key: str, change: Callable[[list[Notice]], None], *, expires: datetime | None = None
     ) -> bool:

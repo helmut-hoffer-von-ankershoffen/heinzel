@@ -158,7 +158,7 @@ def test_a_failing_store_is_reported_not_raised_by_every_writer(settings, clock,
 
     monkeypatch.setattr(_store, "_write_private", disk_full)  # the lost file is no reason to fail: a full disk is
     with caplog.at_level(logging.WARNING):
-        assert service.withdraw("calendar:one") is False
+        assert service.withdraw("calendar:one") is False  # nothing in a lost file to take back
         assert service.forget_completed({"calendar:one"}) is True  # nothing in a lost file to forget
         assert service.forget_once("calendar:one") is True  # nothing in a lost file to forget
         assert service.has_once("calendar:one") is None
@@ -166,8 +166,25 @@ def test_a_failing_store_is_reported_not_raised_by_every_writer(settings, clock,
         assert service.emit_once(NoticeKind.HEINZEL, "t", "b", **{**CALENDAR, "key": "calendar:two"}) is False
         assert service.emit(NoticeKind.DRAFT, "t", route="/", command="c", key="k") is None
     events = " ".join(record.getMessage() for record in caplog.records)
-    for event in ("withdraw_failed", "inspect_failed", "record_once_failed", "record_failed"):
+    for event in ("inspect_failed", "record_once_failed", "record_failed"):
         assert event in events
+
+
+def test_a_notice_that_could_not_be_taken_back_is_told_and_still_waits(settings, clock, caplog, monkeypatch):
+    from heinzel.modules.system.notify import _store
+
+    service = service_for(settings, clock)
+    assert service.emit_once(NoticeKind.HEINZEL, "t", "b", **CALENDAR)
+
+    def disk_full(*args, **kwargs):
+        raise OSError(28, "No space left on device")
+
+    with monkeypatch.context() as full, caplog.at_level(logging.WARNING):
+        full.setattr(_store, "_write_private", disk_full)
+        assert service.withdraw(CALENDAR["key"]) is False
+    assert "notify.store.withdraw_failed" in caplog.text
+    assert [notice.held for notice in service.recent()] != ["withdrawn"]
+    assert service.withdraw(CALENDAR["key"]) is True
 
 
 def test_emit_once_refuses_an_expiry_without_a_zone(settings, clock):
