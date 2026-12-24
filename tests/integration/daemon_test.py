@@ -55,8 +55,9 @@ def calls() -> list[str]:
 
 @pytest.fixture
 def without_workflow(settings):
-    """Isolate daemon tests from the built-in Heinzel and state jobs."""
-    return settings.model_copy(update={"disabled_modules": frozenset({"heinzel", "system.state", "org"})})
+    """Isolate daemon tests from the built-in jobs."""
+    disabled = frozenset({"heinzel", "system.state", "system.notify", "org"})
+    return settings.model_copy(update={"disabled_modules": disabled})
 
 
 @pytest.fixture

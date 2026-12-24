@@ -321,6 +321,14 @@ class Notifications:
         """Pop up the due notices as native notifications unless a head shows them; how many were posted."""
         raise NotImplementedError
 
+    def gather(self, since: datetime) -> int:
+        """Let what was recorded since `since` and nobody saw pop up as one notice, which says how many more there are.
+
+        For the end of a pause of the background service; the others stay in the list. How many those are.
+        """
+        del since
+        return 0
+
     def countdown_push_ready(self) -> bool:
         """Whether the meeting countdown's steps could be pushed to an iPhone now; without `system.notify`, no."""
         return False

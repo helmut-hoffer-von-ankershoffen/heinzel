@@ -486,6 +486,7 @@ def test_the_daemon_runs_a_contract_and_writes_a_receipt_naming_the_draft(kernel
     assert [j["job"] for j in jobs] == [
         "heinzel:prune",
         "org:calendar-reminders",
+        "system.notify:notices",
         "system.state:push",
         "heinzel:me-weekly-digest",
     ]
@@ -528,7 +529,7 @@ def test_disabling_the_module_removes_its_jobs(make_kernel, contracts):
     disabled = make_kernel(builtins=True, fakes=fakes(), config=config, settings_=config.settings(Settings, "hz"))
     code, jobs = hz(disabled, "system", "daemon", "jobs")
     assert code == 0
-    assert [job["job"] for job in jobs] == ["org:calendar-reminders", "system.state:push"]
+    assert [job["job"] for job in jobs] == ["org:calendar-reminders", "system.notify:notices", "system.state:push"]
 
 
 def test_a_project_file_cant_point_discovery_at_its_own_contracts(make_kernel, tmp_path, monkeypatch):
@@ -549,6 +550,7 @@ def test_a_project_file_cant_point_discovery_at_its_own_contracts(make_kernel, t
     assert [job["job"] for job in hz(kernel, "system", "daemon", "jobs")[1]] == [
         "heinzel:prune",
         "org:calendar-reminders",
+        "system.notify:notices",
         "system.state:push",
     ]
     _, report = hz(kernel, "system", "doctor")
@@ -571,6 +573,7 @@ def test_one_bad_schedule_leaves_the_other_jobs_and_matrix_rows_and_fails_check(
     assert [job["job"] for job in hz(kernel, "system", "daemon", "jobs")[1]] == [
         "heinzel:prune",
         "org:calendar-reminders",
+        "system.notify:notices",
         "system.state:push",
         "heinzel:me-weekly-digest",
     ]

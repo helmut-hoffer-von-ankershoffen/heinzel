@@ -1,10 +1,10 @@
 """The notify submodule of system: what deserves your attention, popped up once, in the web app or natively (ADR 0043).
 
 Modules report notices through the injected `Notifications` service (a draft is ready, a contract run failed); once an
-hour the daemon's tick adds what doctor finds and a newer release. One policy decides what pops up and when: the kinds
-you want, quiet mode, your profile's working hours unless a notice is urgent, no repeats, a rate limit. Notices are
-kept on this machine only (the state directory, bounded, pruned); nothing is sent anywhere unless you switch on chat
-as an extra place: then notices, and a Heinzel's questions, also go to your own direct messages (ADR 0160).
+hour the background service adds what doctor finds and a newer release. One policy decides what pops up and when: the
+kinds you want, quiet mode, your profile's working hours unless a notice is urgent, no repeats, a rate limit. Notices
+are kept on this machine only (the state directory, bounded, pruned); nothing is sent anywhere unless you switch on
+chat as an extra place: then notices, and a Heinzel's questions, also go to your own direct messages (ADR 0160).
 """
 
 __lazy_modules__ = [
@@ -19,7 +19,7 @@ from typing import Annotated
 from pydantic import Field
 from rich.console import RenderableType
 
-from heinzel import Check, ManualInstall, Module, Notifications
+from heinzel import Check, JobInactive, ManualInstall, Module, NothingDue, Notifications
 from heinzel.kernel import NotifierHeadRefresh
 from heinzel.modules.system.notify._models import (
     Channel,
@@ -295,6 +295,12 @@ def push_allow(
     """Let a removed device register for pushes again."""
     service.pusher.allow(device)
     return service.push_status()
+
+
+@module.job(every="5m", name="notices", timeout="5m")
+def notices_on_schedule(service: NotifyService) -> int | JobInactive | NothingDue:
+    """Pop up the notices no open app showed; once an hour, look for what doctor finds and a newer release."""
+    return service.show_waiting()
 
 
 @module.health

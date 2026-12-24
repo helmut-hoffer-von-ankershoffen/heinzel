@@ -9,6 +9,7 @@ operations the same way.
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.system.daemon._idle",
     "heinzel.modules.system.daemon._models",
     "heinzel.modules.system.daemon._resident",
     "heinzel.modules.system.daemon._service",
@@ -18,6 +19,7 @@ __lazy_modules__ = [
 from datetime import UTC, datetime, timedelta
 
 from heinzel import DetailLine, LiveTime, RunCommand, RunOperation, StatusItem, WidgetAction, __version__
+from heinzel.modules.system.daemon._idle import WAITS
 from heinzel.modules.system.daemon._models import DaemonStatus
 from heinzel.modules.system.daemon._resident import KEEPING_LABELS
 from heinzel.modules.system.daemon._service import DEFAULT_INTERVAL
@@ -109,6 +111,7 @@ def status_item(status: DaemonStatus, now: datetime | None = None) -> StatusItem
     stopped = [job for job in status.failing if job in quarantined]
     failing = [job for job in status.failing if job not in quarantined]
     detail = [
+        *([DetailLine(text=WAITS.capitalize())] if status.paused else []),
         *([DetailLine(text=status.idle.split(":")[0].capitalize(), tone="bad")] if status.idle else []),
         DetailLine(text=f"Last check {_ago(last, now)}" if last else "Waiting for its first check"),
         DetailLine(text=f"Jobs: {status.jobs}"),
