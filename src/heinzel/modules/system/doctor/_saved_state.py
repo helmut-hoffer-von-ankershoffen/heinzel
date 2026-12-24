@@ -3,9 +3,11 @@
 import os
 import shlex
 import stat
+import time
 from collections import deque
 from collections.abc import Sequence
 from pathlib import Path
+from typing import NamedTuple
 
 from heinzel import Check, Status
 
@@ -19,24 +21,40 @@ LIST_SUFFIXES = (".json", ".jsonl", ".txt", ".done")
 """The files that are read once to see that they can be: hz's lists. Caches and wheels are not."""
 MAX_LIST = 8 * 1024 * 1024
 """A list larger than this is not read; only its rights are looked at."""
-_sound: set[int] = set()
-"""The lists the last look found readable and yours, each as a hash of its path and state.
+KEEP = 3600.0
+"""Seconds until every list is read anew: a failing disk or a lost share shows in no file's state."""
+SETTLED = 2.0
+"""Seconds a file must have been left alone before it is remembered: some disks count change times in whole seconds."""
+
+
+class _Sound(NamedTuple):
+    """The lists found readable and yours, each as a hash of its path and state, and when all were last read."""
+
+    since: float
+    states: set[int]
+
+
+_sound = _Sound(-KEEP, set())
+"""What the last look remembered.
 
 An open page asks every half minute, and a job's receipts are tens of thousands of files that never change again. A
-file is looked at anew once its content, owner or rights change, since each of them moves its change time.
+file is looked at anew once its content, owner or rights change, since each of them moves its change time, and after
+`KEEP` seconds in any case.
 """
 
 
 class _Found:
     """What one look at the folders found."""
 
-    def __init__(self) -> None:
+    def __init__(self, known: _Sound) -> None:
+        self.known = known
+        self.now = time.time()
         self.closed: list[Path] = []  # belong to another user or are closed to you
         self.foreign: list[Path] = []  # of those, the ones that belong to another user
         self.unread: list[Path] = []  # lists that are open to you and still fail to read
         self.kept: list[Path] = []  # copies of damaged files
         self.cut = False  # the walk ended at its limit
-        self.sound: set[int] = set()  # the next `_sound`
+        self.sound: set[int] = set()  # what the next look need not read
 
 
 def _listed(folder: Path, found: _Found) -> list[os.DirEntry[str]]:
@@ -88,9 +106,10 @@ def _judge_file(path: Path, info: os.stat_result, found: _Found, me: int | None)
         return
     state = hash((str(path), me, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns))
     faults = len(found.closed) + len(found.unread)
-    if state not in _sound:
+    if state not in found.known.states:
         _judge(path, found, me, is_folder=False)
-    if len(found.closed) + len(found.unread) == faults:
+    settled = found.now - info.st_ctime > SETTLED  # not of a change time ahead of the clock either
+    if settled and len(found.closed) + len(found.unread) == faults:
         found.sound.add(state)
 
 
@@ -134,22 +153,29 @@ def _other(path: Path, me: int | None) -> bool:
         return False
 
 
+def _known() -> _Sound:
+    """What need not be read again; nothing once the oldest reading is too old."""
+    now = time.monotonic()
+    return _sound if now - _sound.since < KEEP else _Sound(now, set())
+
+
 def _remember(found: _Found) -> None:
     """Keep only what this look saw: files that are gone or changed drop out."""
     global _sound  # noqa: PLW0603 - replaced whole, so a look that runs beside this one reads one or the other
-    _sound = found.sound
+    _sound = _Sound(found.known.since, found.sound)
 
 
 def saved_state_checks(roots: Path | Sequence[Path]) -> list[Check]:
     """`saved files`: files and folders of hz's state, data and config that belong to another user or are closed to you.
 
     A file or folder left by `sudo hz` belongs to root: every list in it refuses to change until it is yours again.
-    Each list is read once, so one that fails to read right now is named too, with the command that moves it away.
+    Each list is read once, and again when it changed or after `KEEP` seconds, so one that fails to read is named too,
+    with the command that moves it away.
     Copies of damaged files that hz kept are named as well (not a fault).
     """
     folders_of_hz = [roots] if isinstance(roots, Path) else [root for root in roots if root.is_dir()]
     me = os.getuid() if hasattr(os, "getuid") else None
-    found = _Found()
+    found = _Found(_known())
     _walk(folders_of_hz, found, me)
     _remember(found)
     checks: list[Check] = []

@@ -3,6 +3,14 @@
 import threading
 from collections.abc import Callable, Hashable
 from concurrent.futures import Future
+from contextvars import ContextVar
+
+from heinzel import HeinzelError
+
+LIMIT = 15.0
+"""Seconds the look at work may hold up the next one. A look takes a few; one that takes longer may never come back."""
+_at_work: ContextVar[object] = ContextVar("doctor_at_work", default=None)
+"""The `Looks` whose look runs here, so a health check that asks the doctor is not left waiting for itself."""
 
 
 class Looks[T]:
@@ -11,6 +19,9 @@ class Looks[T]:
     Every open page asks the doctor, and a page that closes does not end its question. Looks that ran side by side
     read the same thousands of files at once and held up every other answer. An asker never gets the answer of a look
     that had already begun: it may have read a file before the asker changed it.
+
+    Nobody waits without end: a health check, a plugin's too, may never come back. After `LIMIT` seconds its look
+    holds nobody any longer and the next one begins, so at most one more runs beside it every `LIMIT` seconds.
     """
 
     def __init__(self) -> None:
@@ -19,22 +30,64 @@ class Looks[T]:
         self._next: dict[Hashable, Future[T]] = {}
 
     def share(self, reader: Hashable, look: Callable[[], T]) -> T:
-        """The answer of a look that begins now or after the one at work; askers with one `reader` share it."""
+        """The answer of a look that begins now or after the one at work; askers with one `reader` share it.
+
+        Raises:
+            HeinzelError: If a health check asks, or no look came back in time.
+        """
+        if _at_work.get() is self:
+            msg = "A health check asked the Doctor for its report. The Doctor is waiting for that check."
+            raise HeinzelError(msg)
         with self._guard:
             coming = self._next.get(reader)
             if coming is None:
                 answer = self._next[reader] = Future[T]()
         if coming is not None:
-            return coming.result()
+            return self._shared(reader, coming)
         try:
-            with self._working:
+            turn = self._turn()
+            mark = _at_work.set(self)
+            try:
                 self._begin(reader)
                 answer.set_result(look())
+            finally:
+                _at_work.reset(mark)
+                turn.release()
         except BaseException as exc:
             self._begin(reader, answer)
-            answer.set_exception(exc)
+            # an exit or an interrupt is for this asker alone
+            answer.set_exception(exc if isinstance(exc, Exception) else HeinzelError("The Doctor was stopped."))
             raise
         return answer.result()
+
+    def _shared(self, reader: Hashable, coming: Future[T]) -> T:
+        """The answer another asker's look will bring: that one waits for its turn first, then looks.
+
+        Raises:
+            HeinzelError: If it does not come in time.
+            TimeoutError: If the look itself ended with one.
+        """
+        try:
+            return coming.result(2 * LIMIT)
+        except TimeoutError as exc:
+            if coming.done():  # the look's own error, not the end of the wait
+                raise
+            self._begin(reader, coming)
+            msg = "The Doctor has not answered: a health check does not come back. Ask again, or restart hz."
+            raise HeinzelError(msg) from exc
+
+    def _turn(self) -> threading.Lock:
+        """Wait until no look is at work, or the one at work has had its time; returns the lock to release."""
+        while True:
+            turn = self._working
+            if not turn.acquire(timeout=LIMIT):
+                with self._guard:
+                    if self._working is turn:
+                        self._working = threading.Lock()
+            elif turn is self._working:
+                return turn
+            else:  # a look that had lost its hold came back
+                turn.release()
 
     def _begin(self, reader: Hashable, only: Future[T] | None = None) -> None:
         """From here on a new asker needs a new look."""

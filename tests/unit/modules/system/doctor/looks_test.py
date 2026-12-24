@@ -1,14 +1,18 @@
 """The doctor looks once for everyone who asks at the same time, and never twice at a file that did not change."""
 
+import errno
 import os
 import threading
-from concurrent.futures import ThreadPoolExecutor
+from collections.abc import Callable
+from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from heinzel import Check, CurrentUser, Module, Status
+from heinzel import Check, CurrentUser, HeinzelError, Kernel, Module, Status
 from heinzel.modules.system import doctor as doctor_module
+from heinzel.modules.system.doctor import _looks
 from heinzel.modules.system.doctor import _saved_state as saved
 from heinzel.modules.system.doctor._looks import Looks
 from heinzel.testing import scaled
@@ -90,6 +94,82 @@ def test_a_look_that_fails_tells_its_askers_and_the_next_one_works():
     assert looks.share(None, lambda: 7) == 7
 
 
+def asked(ask: Callable, *args) -> Future:
+    """Ask in a daemon thread, so an asker that never comes back can't hold the test run."""
+    answer: Future = Future()
+
+    def run() -> None:
+        try:
+            answer.set_result(ask(*args))
+        except BaseException as exc:  # noqa: BLE001 - handed to the one who waits
+            answer.set_exception(exc)
+
+    threading.Thread(target=run, daemon=True).start()
+    return answer
+
+
+def test_a_look_that_never_comes_back_holds_nobody_after_its_time(monkeypatch):
+    monkeypatch.setattr(_looks, "LIMIT", 0.2)
+    looks, began, never = Looks[int](), threading.Event(), threading.Event()
+
+    def stuck() -> int:
+        began.set()
+        never.wait()
+        return 0
+
+    first = asked(looks.share, None, stuck)
+    assert began.wait(scaled(10))
+    try:
+        later = [asked(looks.share, reader, lambda: 7) for reader in (None, None, "other", "other")]
+        assert [one.result(scaled(10)) for one in later] == [7] * 4
+        assert asked(looks.share, None, lambda: 8).result(scaled(10)) == 8
+    finally:
+        never.set()
+    assert first.result(scaled(10)) == 0  # it still answers its own asker
+    assert asked(looks.share, None, lambda: 9).result(scaled(10)) == 9
+
+
+def test_who_shares_a_look_that_never_comes_back_is_told(monkeypatch):
+    monkeypatch.setattr(_looks, "LIMIT", 0.2)
+    looks, coming = Looks[int](), Future[int]()
+    looks._next[None] = coming  # its asker was stopped before it could look
+    with pytest.raises(HeinzelError, match="a health check does not come back"):
+        looks.share(None, lambda: 7)
+    assert looks.share(None, lambda: 7) == 7
+
+
+def test_only_the_asker_of_a_stopped_look_is_stopped():
+    looks, slow = Looks[int](), Slow()
+
+    def stopped() -> int:
+        raise SystemExit(3)
+
+    first = asked(looks.share, None, slow)
+    assert slow.began.acquire(timeout=scaled(10))
+    second = asked(looks.share, None, stopped)
+    waiting(looks, 1)
+    shared = looks._next[None]
+    slow.go.set()
+    first.result(scaled(10))
+    assert isinstance(second.exception(scaled(10)), SystemExit)
+    assert isinstance(shared.exception(scaled(10)), HeinzelError)
+
+
+def test_a_health_check_that_asks_the_doctor_is_a_finding_and_holds_nobody(make_kernel):
+    module = Module("asks", "Its health check asks the doctor.")
+
+    @module.health
+    def look(kernel: Kernel) -> list[Check]:
+        doctor_module.doctor(kernel)
+        return [Check(name="look", status=Status.UP, detail="fine")]
+
+    kernel = make_kernel(asks=module)
+    for _ in range(2):
+        (check,) = asked(doctor_module.doctor, kernel).result(scaled(10)).checks["asks"]
+        assert check.status is Status.DOWN
+        assert "HeinzelError" in check.detail
+
+
 def test_several_pages_at_once_cost_two_looks_at_most(make_kernel):
     slow = Slow()
     module = Module("pages", "Asked by every page.")
@@ -112,19 +192,27 @@ def test_several_pages_at_once_cost_two_looks_at_most(make_kernel):
 
 
 def test_a_reader_without_private_rights_never_gets_the_answer_of_one_with_them(make_kernel):
-    module = Module("rights", "Says what the asker may read.")
+    module, slow = Module("rights", "Says what the asker may read."), Slow()
 
     @module.health
     def look(user: CurrentUser) -> list[Check]:
+        slow()
         return [Check(name="reader", status=Status.UP, detail=",".join(sorted(user.context().permissions)))]
 
     kernel = make_kernel(rights=module)
     user = kernel.resolve(CurrentUser)
-    with user.local("cli"):
-        owner = doctor_module._reader(kernel)
-    with user.local_read("cli"):
-        reader = doctor_module._reader(kernel)
-    assert len({owner, reader, doctor_module._reader(kernel)}) == 3
+
+    def ask(sign_in: Callable) -> str:
+        with sign_in("cli"):
+            return doctor_module.doctor(kernel).checks["rights"][0].detail
+
+    first = asked(ask, user.local)
+    assert slow.began.acquire(timeout=scaled(10))
+    others = [asked(ask, sign_in) for sign_in in (user.local, user.local_read, user.local, user.local_read)]
+    waiting(doctor_module._LOOKS[kernel], 2)
+    slow.go.set()
+    first.result(scaled(10))
+    assert [one.result(scaled(10)) for one in others] == ["private:read,private:write", "private:read"] * 2
 
 
 def _opened(monkeypatch: pytest.MonkeyPatch) -> list[str]:
@@ -140,6 +228,7 @@ def _opened(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 
 
 def test_a_list_is_opened_again_only_after_it_changed(tmp_path, monkeypatch):
+    monkeypatch.setattr(saved, "SETTLED", -1.0)
     same, changed = tmp_path / "same.json", tmp_path / "changed.json"
     for path in (same, changed):
         path.write_text("[]", encoding="utf-8")
@@ -162,3 +251,43 @@ def test_a_list_that_was_fine_and_is_closed_later_is_named_every_time(tmp_path):
         assert [check.name for check in saved.saved_state_checks([tmp_path])] == ["saved files"]
     path.chmod(0o600)
     assert saved.saved_state_checks([tmp_path]) == []
+
+
+@pytest.mark.skipif(os.getuid() == 0, reason="nothing is closed to root")
+def test_a_list_closed_in_the_second_of_the_look_is_named_on_a_disk_that_counts_seconds(tmp_path):
+    path = tmp_path / "list.json"
+    path.write_text("[]", encoding="utf-8")
+    info = path.stat()
+    second = int(info.st_ctime)
+    state = SimpleNamespace(  # HFS+ says the same before and after
+        st_mode=info.st_mode,
+        st_ino=info.st_ino,
+        st_size=2,
+        st_ctime=float(second),
+        st_mtime_ns=second * 10**9,
+        st_ctime_ns=second * 10**9,
+    )
+    me = os.getuid()
+    before = saved._Found(saved._Sound(0.0, set()))
+    before.now = second + 0.9
+    saved._judge_file(path, state, before, me)
+    path.chmod(0)
+    after = saved._Found(saved._Sound(0.0, before.sound))
+    saved._judge_file(path, state, after, me)
+    assert after.closed == [path]
+
+
+def test_a_list_the_disk_no_longer_reads_is_named_once_the_memory_is_old(tmp_path, monkeypatch):
+    monkeypatch.setattr(saved, "SETTLED", -1.0)
+    monkeypatch.setattr(saved, "_sound", saved._Sound(-saved.KEEP, set()))
+    path = tmp_path / "list.json"
+    path.write_text("[]", encoding="utf-8")
+    assert saved.saved_state_checks([tmp_path]) == []
+
+    def failing(*_args, **_kwargs):
+        raise OSError(errno.EIO, "Input/output error")
+
+    monkeypatch.setattr(Path, "open", failing)
+    assert saved.saved_state_checks([tmp_path]) == []  # nothing about the file changed
+    monkeypatch.setattr(saved, "_sound", saved._sound._replace(since=saved._sound.since - saved.KEEP))
+    assert [check.name for check in saved.saved_state_checks([tmp_path])] == ["unreadable lists"]
