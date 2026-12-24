@@ -19,12 +19,20 @@ workflow_job = "macos-tests"
 before = 222
 # unit and integration p95 from the four former cells, macOS-only from 150 runs (13 hit the old 420 s budget).
 sessions = [
-    { name = "unit", target = "test-parallel", levels = "unit", p95 = 511 },
     { name = "integration-1", target = "test-parallel", levels = "integration", p95 = 324 },
-    { name = "integration-2", target = "test-parallel", levels = "integration", p95 = 302 },
     { name = "integration-3", target = "test-parallel", levels = "integration", p95 = 320 },
-    { name = "integration-4", target = "test-parallel", levels = "integration", p95 = 237 },
     { name = "macos", target = "test-macos-specific", p95 = 436 },
+]
+
+# Split from the job above, which ran all six sessions one after another. Of the ways to share them out, this one had
+# the shortest longer job in 25 runs of 23 and 24 December 2026: 12 minutes in the median, where one job took 22.
+[job."macOS unit and integration tests"]
+workflow_job = "macos-units"
+before = 222
+sessions = [
+    { name = "unit", target = "test-parallel", levels = "unit", p95 = 511 },
+    { name = "integration-2", target = "test-parallel", levels = "integration", p95 = 302 },
+    { name = "integration-4", target = "test-parallel", levels = "integration", p95 = 237 },
 ]
 
 # The e2e sessions keep the p95 of their former one-suite jobs; `before` is the slowest of them.

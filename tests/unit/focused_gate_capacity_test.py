@@ -71,7 +71,15 @@ def test_recovery_inventory_uses_authenticated_attempt_two_api(fg, defect):
         assert fg._recovery_inventory(SimpleNamespace(github=github), source) == rows
 
 
-@pytest.mark.parametrize("name", ["macOS tests", "macOS web end-to-end", "macOS supervised and web end-to-end"])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "macOS tests",
+        "macOS unit and integration tests",
+        "macOS web end-to-end",
+        "macOS supervised and web end-to-end",
+    ],
+)
 @pytest.mark.parametrize(
     "defect",
     [
@@ -236,8 +244,11 @@ def test_capacity_proof_refuses_unproven_recovery(fg, monkeypatch, defect, name)
 
 
 def test_a_recovered_mac_test_job_must_have_run_every_level(fg):
-    steps = fg._RECOVERY_STEPS["macOS tests"]
-    for start in ("Unit tests", "Integration tests, sessions 1 to 4", "Tests that only exercise macOS behaviour"):
-        assert any(step.startswith(start) for step in steps), start
+    tests, units = fg._RECOVERY_STEPS["macOS tests"], fg._RECOVERY_STEPS["macOS unit and integration tests"]
+    for steps, starts in (
+        (tests, ("Integration tests, sessions 1 and 3", "Tests that only exercise macOS behaviour")),
+        (units, ("Unit tests", "Integration tests, sessions 2 and 4")),
+    ):
+        assert all(any(step.startswith(start) for step in steps) for start in starts), starts
     workflow = (Path(__file__).resolve().parents[2] / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-    assert all(f"- name: {step}\n" in workflow for step in steps)
+    assert all(f"- name: {step}\n" in workflow for step in tests | units)

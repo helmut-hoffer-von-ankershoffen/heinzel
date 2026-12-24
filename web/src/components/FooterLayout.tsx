@@ -22,6 +22,9 @@ import { fitFooter, footerWidths } from "./footerFit";
 export const FOOTER_MORE = "@more";
 export const FOOTER_CREDIT = "@credit";
 export const FOOTER_RELOCATED = "hz:footer-relocated";
+/** An item's rank follows its state, and whether its pane is open. */
+const MEASURED_ATTRIBUTES = ["data-state", "aria-expanded"];
+
 type Registered = { element: HTMLElement; host: HTMLElement; priority: number; pinned: boolean };
 type Layout = { measured: string[]; hidden: string[]; empty: string[]; compactCredit: boolean; width: number };
 type Context = Layout & {
@@ -83,7 +86,7 @@ export function FooterLayout({
         subtree: true,
         childList: true,
         attributes: true,
-        attributeFilter: ["data-state"],
+        attributeFilter: MEASURED_ATTRIBUTES,
       });
       queue();
       return () => {
@@ -112,12 +115,20 @@ export function FooterLayout({
       const item = id ? registered.current.get(id) : null;
       if (!id || id === FOOTER_MORE || !item) return [];
       const state = item.element.querySelector<HTMLElement>("[data-state]")?.dataset.state;
+      // What arrives late may not close what a person is reading: the item of an open pane goes first until the pane
+      // closes. A footer of another width (a turned phone) is laid out anew and closes it.
+      const reading =
+        available === layout.width &&
+        !layout.hidden.includes(id) &&
+        item.element.querySelector('button[aria-expanded="true"]') !== null;
       return [
         {
           id,
           width: item.element.getBoundingClientRect().width,
           pinned: item.pinned,
-          priority: item.priority + (state === "bad" ? 200 : state === "warn" ? 100 : 0),
+          priority: reading
+            ? Number.MAX_SAFE_INTEGER
+            : item.priority + (state === "bad" ? 200 : state === "warn" ? 100 : 0),
         },
       ];
     });
@@ -181,7 +192,7 @@ export function FooterLayout({
         subtree: true,
         childList: true,
         attributes: true,
-        attributeFilter: ["data-state"],
+        attributeFilter: MEASURED_ATTRIBUTES,
       });
     }
     const relocated = () => measurement.current();
