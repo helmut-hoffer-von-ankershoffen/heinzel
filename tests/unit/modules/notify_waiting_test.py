@@ -82,6 +82,9 @@ def test_a_waiting_notice_pops_up_and_then_nothing_is_due_for_an_hour(make, cloc
     assert rest.until == NOON + HOUR  # when doctor is asked again
     assert [path.name for path in rest.unless] == ["notices.json", "native.json"]
     assert mac.asked == ["One"]
+    tell(make(), "Two")  # changes the list, which ends the rest
+    assert make().show_waiting() == 1
+    assert mac.asked == ["One", "Two"]
 
 
 def test_the_rest_ends_when_a_notice_comes_due(make, clock, mac):

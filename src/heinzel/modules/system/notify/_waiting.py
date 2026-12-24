@@ -55,8 +55,7 @@ class Waiting(Gathered):
             return posted  # the list is another one now: the next run sees what is left
         if not refusing and self.settings.native and self.notifier.name is not None and self.due():
             return JobInactive(reason="An open app shows them, or the background service is paused.")
-        waiting = [notice.due for notice in store.read() if notice.popup and notice.delivered_by is None]
-        moments = [due for due in waiting if due > now]
+        moments = [notice.due for notice in store.read() if notice.popup and notice.due > now]
         if (looked := refused if refusing else store.looked_at()) is not None:
             moments.append(looked + LOOK_EVERY)
         why = "The computer refuses Heinzel's notifications; doctor says why." if refusing else "No notice waits."
