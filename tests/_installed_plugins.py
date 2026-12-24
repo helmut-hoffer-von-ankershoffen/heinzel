@@ -51,6 +51,13 @@ class Site:
         files = [f"heinzel_{name}/__init__.py", *(f"{info.name}/{f}" for f in ("METADATA", "entry_points.txt"))]
         (info / "RECORD").write_text("".join(f"{file},,\n" for file in files))
 
+    def submodule(self, name, below, code):
+        """Give the plugin `heinzel-NAME` the submodule `below` with the operations in `code`."""
+        package = self.site / f"heinzel_{name}" / below
+        package.mkdir()
+        declared = f"from heinzel import Kernel, Module\nmodule = Module({below!r}, 'A part.')\n"
+        (package / "__init__.py").write_text(declared + code)
+
     def python(self, *arguments, **environment):
         """Run Python with these arguments; every plugin that is loaded leaves its mark."""
         for mark in self.marks.iterdir():

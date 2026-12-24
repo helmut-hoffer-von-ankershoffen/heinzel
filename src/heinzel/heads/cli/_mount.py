@@ -5,7 +5,6 @@ commands to retain the CLI's existing monkeypatch boundaries.
 """
 
 import inspect
-import os
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from functools import partial
@@ -248,16 +247,30 @@ ASK_ANYWAY = (("system", "daemon"), ("system", "serve"))
 """Core's groups that run or list what plugins bring, so nothing is won by loading those later."""
 
 
-def looks_like_core(arguments: Sequence[str]) -> bool:
+def looks_like_core(arguments: Sequence[str], *, completing: bool = False) -> bool:
     """Whether `arguments` look like a command of Core, judged by its package's name before anything is loaded.
 
     A guess: what isn't found among Core's commands loads every plugin then, so a wrong one costs time, not the answer.
+    With `completing`, a shell asks what may follow these words; `known_alone` confirms the guess then.
     """
-    if not arguments or arguments[0] in OF_THE_HEAD or tuple(arguments[:2]) in ASK_ANYWAY:
+    if not arguments or arguments[0] not in core_names():
         return False
-    if not {"--help", "-h"}.isdisjoint(arguments) or "_HZ_COMPLETE" in os.environ:
+    if completing:
+        return True
+    of_the_head = arguments[0] in OF_THE_HEAD or tuple(arguments[:2]) in ASK_ANYWAY
+    return not of_the_head and {"--help", "-h"}.isdisjoint(arguments)
+
+
+def known_alone(kernel: "_head_view.HeadKernel", words: Sequence[str]) -> bool:
+    """Whether a kernel with only Core loaded knows all that may follow `words`, which begin inside a group of Core.
+
+    No plugin's module ever stands below one of Core's (`ModuleNames`). What a plugin can still do is provide a service
+    that an operation of Core lacks, which then appears.
+    """
+    if words[0] not in {record.module.name for record in kernel.children(None)}:
         return False
-    return arguments[0] in core_names()
+    below = (let for owner, let in kernel.lets(OperationLet) if owner.path[0] == words[0])
+    return all(kernel.available(let.func) for let in below)
 
 
 def command_at(kernel: "_head_view.HeadKernel", arguments: Sequence[str]) -> frozenset[str] | None:

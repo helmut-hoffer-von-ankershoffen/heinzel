@@ -262,7 +262,12 @@ def core(kernel: Kernel) -> list[Check]:
         )
     )
     checks.extend(
-        Check(name=f"plugin {name}", status=Status.DEGRADED, detail=error, fix=f"Reinstall or remove the plugin {name}")
+        Check(
+            name=f"plugin {name}",
+            status=Status.DEGRADED,
+            detail=error,
+            fix=f"Update, reinstall or remove the plugin {name}",
+        )
         for name, error in kernel.errors.items()
     )
     # Not part of the kernel surface heads and plugin fixtures share: a kernel without it reads no plugin sources.

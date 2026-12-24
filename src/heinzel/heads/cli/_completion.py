@@ -1,5 +1,7 @@
 """Shell completion where Typer's own falls short: zsh's first Tab, and what an earlier hz installed for `python`.
 
+Also the words that a shell completes, which decide whether the answer needs the plugins.
+
 An earlier hz installed its completion as that of `python -m heinzel`. Shells took this as three commands and asked hz
 whenever a person completed `python`; for `hz` nothing was installed.
 """
@@ -10,8 +12,12 @@ from pathlib import Path
 from typing import Any
 
 import typer
-from typer import _completion_shared
+from typer import _completion_classes, _completion_shared
+from typer._click.shell_completion import get_completion_class
 from typer.core import TyperGroup
+
+VARIABLE = "_HZ_COMPLETE"
+"""What a shell sets to ask for a completion instead of running a command."""
 
 ZSH = """
 #compdef %(prog_name)s
@@ -43,6 +49,19 @@ def prepare(root: TyperGroup) -> None:
     for option in root.params:
         if option.name == "install_completion" and option.callback is not None:
             option.callback = _then_tidy(option.callback)
+
+
+def typed_words() -> list[str]:
+    """The words before the one that the shell asks to complete; none if it asks for something else or says it oddly."""
+    instruction, _, shell = os.environ.get(VARIABLE, "").partition("_")
+    _completion_classes.completion_init()
+    asked = get_completion_class(shell) if instruction == "complete" else None
+    if asked is None:
+        return []
+    try:
+        return asked(TyperGroup(), {}, "hz", VARIABLE).get_completion_args()[0]
+    except (KeyError, ValueError):  # Typer says so itself when it answers
+        return []
 
 
 def _then_tidy(install: Callable[..., Any]) -> Callable[..., Any]:
