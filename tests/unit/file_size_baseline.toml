@@ -3,7 +3,7 @@
 "src/heinzel/conformance.py" = 817
 "src/heinzel/heads/_desktop_installation.py" = 1169
 "src/heinzel/kernel/__init__.py" = 930
-"src/heinzel/kernel/_kernel.py" = 988
+"src/heinzel/kernel/_kernel.py" = 966
 "src/heinzel/modules/heinzel/_connected_grants.py" = 917
 "src/heinzel/modules/heinzel/_service.py" = 1557
 "src/heinzel/modules/heinzel/_session_crud.py" = 1846

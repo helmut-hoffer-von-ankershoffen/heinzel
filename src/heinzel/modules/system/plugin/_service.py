@@ -2044,7 +2044,7 @@ class PluginService(_refresh_service.RefreshesPlugins, _restore.RecordedSet):
         return found
 
     def _errors_by_distribution(self) -> dict[str, str]:
-        """Load errors of plugins (the kernel keys them by entry point name) by distribution."""
+        """Load errors of plugins by distribution; the kernel keys them by entry point, module or distribution."""
         if not self._kernel.errors:
             return {}  # without listing every installed distribution
         by_entry_point = {

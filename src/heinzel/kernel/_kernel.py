@@ -46,6 +46,7 @@ from heinzel.kernel._lets import (
 )
 from heinzel.kernel._logging import log_event
 from heinzel.kernel._module import Module
+from heinzel.kernel._module_names import ModuleNames
 from heinzel.kernel._notifications import notice_producer_scope
 from heinzel.kernel._org import OrgContext
 from heinzel.kernel._prerequisites import PrerequisiteLet
@@ -131,7 +132,8 @@ class Kernel:
 
         A plugin module that collides with a registered one — same qualified name, a submodule named like one of its
         parent's operations, or a service type provided twice — is skipped and reported in `errors`, so one bad
-        plugin never takes Heinzelmännchen down. The same collision among built-in modules is a bug and raises.
+        plugin never takes Heinzelmännchen down. With a module go its submodules (`ModuleNames`). The same collision
+        among built-in modules is a bug and raises.
 
         Raises:
             HeinzelError: If built-in modules collide.
@@ -145,9 +147,9 @@ class Kernel:
         self._records: dict[str, ModuleRecord] = {}
         self._unavailable: set[type[Any]] = set()
         self._blocked: dict[str, ModuleRecord] = {}
+        names = ModuleNames(self._records, self.errors)
         for record in sorted(records, key=lambda r: (not r.origin.builtin, r.path)):
-            if problem := self._collision(record):
-                self._reject(record, problem)
+            if names.refuses(record):
                 continue
             if self._is_disabled(record.qualname) and not record.module.essential:
                 self._manager.set_blocked(record.qualname)
@@ -672,30 +674,6 @@ class Kernel:
         ]
         sections.extend((record.qualname, self.resolve(let.model)) for record, let in self.lets(SettingsLet))
         return sections
-
-    def _collision(self, record: ModuleRecord) -> str | None:
-        if record.qualname in self._records:
-            return f"another module is already named {record.qualname!r}"
-        parent = self._records.get(record.parent) if record.parent else None
-        if parent and any(
-            isinstance(let, OperationLet) and let.name == record.module.name for let in parent.module.lets
-        ):
-            return f"{parent.qualname!r} already has an operation named {record.module.name!r}"
-        return None
-
-    def _reject(self, record: ModuleRecord, problem: str) -> None:
-        if record.origin.builtin:
-            msg = f"Built-in module {record.qualname!r} can't be registered: {problem}"
-            raise HeinzelError(msg)
-        log_event(
-            logger,
-            "kernel.module.skipped",
-            level=logging.WARNING,
-            qualname=record.qualname,
-            distribution=record.origin.distribution,
-            problem=problem,
-        )
-        self.errors[record.qualname] = f"Skipped: {problem}"
 
     def _provide(self, kind: type[Any], factory: Callable[..., Any], record: ModuleRecord) -> None:
         if kind in self._factories or kind in self._instances:
