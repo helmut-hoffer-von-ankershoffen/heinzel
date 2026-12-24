@@ -32,6 +32,7 @@ $ hz [OPTIONS] COMMAND [ARGS]...
 * `system`: Inspect, configure, diagnose and update...
 * `team`: Your team&#x27;s repository: create one (`hz...
 * `ui`: Open the web workspace or manage its...
+* `work`: (expert) Let a Heinzel work in a folder...
 
 ## `hz ai`
 
@@ -6026,6 +6027,40 @@ Remove only the owned web login service, preserving your data and paired devices
 
 ```console
 $ hz ui uninstall [OPTIONS]
+```
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+## `hz work`
+
+(expert) Let a Heinzel work in a folder you give it, inside a boundary (preview).
+
+**Usage**:
+
+```console
+$ hz work [OPTIONS] COMMAND [ARGS]...
+```
+
+**Options**:
+
+* `--help`: Show this message and exit.
+
+**Commands**:
+
+* `check`: (expert) Try on this Mac whether a program...
+
+### `hz work check`
+
+(expert) Try on this Mac whether a program inside hz&#x27;s boundary could get out; exits with 1 if it could.
+
+**Usage**:
+
+```console
+$ hz work check [OPTIONS]
 ```
 
 **Options**:
