@@ -56,12 +56,17 @@ def _handler(
     return Fixture
 
 
-def _slow_page(asked: Event, done: Event) -> type[BaseHTTPRequestHandler]:
-    """`/slow` as on a slow line: its root arrives once `asked` is set, its picture not before the test is `done`."""
+def _slow_page(asked: Event, done: Event, *, dies: bool) -> type[BaseHTTPRequestHandler]:
+    """`/slow` as on a slow line: its root arrives once `asked` is set, its picture not before the test is `done`.
+
+    A line that `dies` answers the app's first question only.
+    """
 
     class Slow(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
             if self.path == "/api/lifecycle":
+                if dies and asked.is_set():
+                    return
                 asked.set()
                 signed_in = self.headers.get("Authorization") == "Bearer fixture-value"
                 body = b'{"instance":"fixture","version":"1"}' if signed_in else b"{}"
@@ -119,10 +124,11 @@ def test_a_page_on_its_way_is_asked_at_once_and_refused_only_when_it_has_arrived
     switch_probe: Path, scenario: str
 ) -> None:
     asked, done = Event(), Event()
-    if scenario == "signs-in-late":  # nothing to ask with at first: the rest of the page comes by itself
+    late = scenario == "signs-in-late"
+    if late:  # nothing to ask with at first: the rest of the page comes by itself
         done.set()
         Timer(0.5, asked.set).start()
-    with LoopbackThreadingHTTPServer(("127.0.0.1", 0), _slow_page(asked, done)) as server:
+    with LoopbackThreadingHTTPServer(("127.0.0.1", 0), _slow_page(asked, done, dies=not late)) as server:
         Thread(target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
         try:
             result = subprocess.run(

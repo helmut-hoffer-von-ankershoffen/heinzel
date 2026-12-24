@@ -6,6 +6,7 @@ import WebKit
     var current: WorkspacePage?
     var pending: WorkspacePage?
     @ObservationIgnored var tabs: [Int: WKWebView] = [:]
+    @ObservationIgnored var watched: WorkspaceProblem?
     @ObservationIgnored var committed: Set<Int> = []
     @ObservationIgnored var loaded: Set<Int> = []
     @ObservationIgnored var failed: Set<Int> = []
@@ -182,9 +183,15 @@ import WebKit
             view.load(URLRequest(url: pages[0].endpoint.origin.appending(path: "slow")))
             try await wait { fixture.committed.contains(0) }
             precondition(!fixture.loaded.contains(0))
-            let issue = await WorkspaceWebSession.issue(in: view, for: pages[0].endpoint)
+            let issue = await WorkspaceWebSession.issue(in: view, for: pages[0].endpoint, arriving: true)
             precondition(issue == nil, "A page still on its way: \(String(describing: issue))")
-            if !signsInLate { precondition(!fixture.loaded.contains(0), "The answer waited for the whole page") }
+            if !signsInLate {
+                precondition(!fixture.loaded.contains(0), "The answer waited for the whole page")
+                // Then the line dies: the watch over the open page hears it, though the last file is still on its way.
+                Task { fixture.watched = await WorkspaceWebSession.issue(in: view, for: pages[0].endpoint, requireRenderedShell: false) }
+                try await wait { fixture.watched != nil }
+                precondition(fixture.watched == .unavailable && !fixture.loaded.contains(0))
+            }
             print("PASS: a page on its way is asked at once, and refused only when it has arrived")
             return
         }

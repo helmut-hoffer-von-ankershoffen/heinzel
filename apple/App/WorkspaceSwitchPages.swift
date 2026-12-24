@@ -81,7 +81,7 @@ struct WorkspaceSwitchPages<PageContent: View>: View {
     /// Navigation can finish after the user goes back, chooses a third workspace, or the document reloads.
     static func verify(in view: WKWebView, for endpoint: Endpoint, isCurrent: () -> Bool,
                        completed: (WorkspaceProblem?) -> Void) async {
-        let issue = await issue(in: view, for: endpoint)
+        let issue = await issue(in: view, for: endpoint, arriving: true)
         if isCurrent() { completed(issue) }
     }
 
@@ -133,7 +133,7 @@ struct WorkspaceSwitchPages<PageContent: View>: View {
     /// load, no URL, an empty document) is unreachable and keeps retrying; only a host that answered with something
     /// that is not a workspace (a foreign document, 404 or 410) is a wrong address.
     static func issue(in view: WKWebView, for endpoint: Endpoint,
-                      requireRenderedShell: Bool = true) async -> WorkspaceProblem? {
+                      requireRenderedShell: Bool = true, arriving: Bool = false) async -> WorkspaceProblem? {
         guard let url = view.url, url.scheme == "http" || url.scheme == "https" else { return .unavailable }
         guard endpoint.owns(url) else { return .wrongAddress }
         let verdict = try? await view.callAsyncJavaScript("""
@@ -142,7 +142,7 @@ struct WorkspaceSwitchPages<PageContent: View>: View {
             const shell = () => document.querySelector('#root [data-testid="app-shell"]');
             // Asked when the page's first bytes are here, so its scripts may still be on their way: the shell has five
             // seconds from the moment everything has arrived. A document without the app's root has none.
-            const arrived = () => document.readyState === 'complete';
+            const arrived = () => !arriving || document.readyState === 'complete';
             const loaded = () => new Promise(resolve => {
                 const look = () => {
                     if (!arrived()) return;
@@ -163,7 +163,7 @@ struct WorkspaceSwitchPages<PageContent: View>: View {
                 };
                 function look() {
                     if (shell()) return finish();
-                    if (document.readyState === 'loading') return;
+                    if (!arrived() && document.readyState === 'loading') return;
                     if (!document.getElementById('root')) return finish();
                     if (!arrived() || limit) return;
                     limit = AbortSignal.timeout(5000);
@@ -217,7 +217,8 @@ struct WorkspaceSwitchPages<PageContent: View>: View {
                 if (keys.length === current.length && keys.every((key, index) => key === current[index])) return result;
             }
             return 'unavailable';
-            """, arguments: ["origin": endpoint.origin.absoluteString, "requireRenderedShell": requireRenderedShell],
+            """, arguments: ["origin": endpoint.origin.absoluteString, "requireRenderedShell": requireRenderedShell,
+                              "arriving": arriving],
             in: nil, contentWorld: .defaultClient) as? String
         switch verdict {
         case "ready": return nil
