@@ -169,6 +169,11 @@ function StepList({ sessionId, turnId, step }: { sessionId: string; turnId: stri
     placeholderData: (previous) => previous, // the list stays while the next step is read
     retry: false,
   });
+  const list = useRef<HTMLElement>(null);
+  const read = steps.data !== undefined;
+  useEffect(() => {
+    if (read) list.current?.scrollIntoView?.({ block: "nearest" }); // opened at the end of the chat, it is seen whole
+  }, [read]);
   if (steps.isError)
     return (
       <p role="alert" className="text-xs">
@@ -177,6 +182,7 @@ function StepList({ sessionId, turnId, step }: { sessionId: string; turnId: stri
     );
   return (
     <section
+      ref={list}
       aria-label={t("chat.steps.list")}
       // biome-ignore lint/a11y/noNoninteractiveTabindex: a long list scrolls in here, by the keyboard as well
       tabIndex={0}

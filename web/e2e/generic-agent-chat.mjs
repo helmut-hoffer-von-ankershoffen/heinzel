@@ -6,6 +6,7 @@ import {
   openAppWithSetupClosed,
   openChatJourney,
   openDetails,
+  openStepsTaken,
   recurringTurns,
   revealChat,
 } from "./chat-ready.mjs";
@@ -77,6 +78,7 @@ try {
   assert.equal(await message.inputValue(), text);
   await page.getByRole("button", { name: "Send" }).click();
   await page.getByText("I prepared proposals for your review.").waitFor({ timeout: 30000 });
+  await openStepsTaken(page);
   const replyActivity = page.getByText("Tool activity for this reply · 4 events");
   await watchDisclosure(replyActivity, "reply-activity");
   const fractionalScroll = process.argv[6] === "fractional";

@@ -365,3 +365,10 @@ export async function checkUntilKept(checkbox, unlocks, { timeout = 15000 } = {}
   }
   throw new Error(`the checkbox did not stay checked: ${last}`);
 }
+
+/** Open the steps under every answer: the exact record of its tools stands below their plain words. */
+export async function openStepsTaken(page) {
+  const closed = page.locator("[data-steps-taken] > details:not([open]) > summary");
+  await closed.first().waitFor({ timeout: 30_000 });
+  while (await closed.count()) await closed.first().click();
+}

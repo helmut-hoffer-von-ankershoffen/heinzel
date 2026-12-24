@@ -29,6 +29,15 @@ STEP_SECONDS = float(os.environ.get("HZ_LONG_TURN_STEP", "0.05"))
 LETTER = "Dear Mira, the garden gate is painted and the apples are in. Yours, Emil. "
 
 
+def _until_seen(gate: str) -> None:
+    """Hold the turn until the browser has looked, however slow it is; it says so with a file."""
+    seen = Path(os.environ["HZ_LONG_TURN_GATES"]) / gate
+    deadline = time.monotonic() + 60
+    while not seen.exists() and time.monotonic() < deadline:
+        time.sleep(0.02)
+    seen.unlink(missing_ok=True)
+
+
 async def _scripted(messages, info):
     """Read thirty letters, one a step; think for ever when asked to; else answer at once."""
     from pydantic_ai.messages import ModelRequest, ToolReturnPart, UserPromptPart
@@ -37,13 +46,18 @@ async def _scripted(messages, info):
     parts = [part for message in messages if isinstance(message, ModelRequest) for part in message.parts]
     asked = json.loads(next(part.content for part in parts if isinstance(part, UserPromptPart)))[-1]["text"]
     done = sum(isinstance(part, ToolReturnPart) for part in parts)
-    if "letters" in asked and done < STEPS and info.function_tools:
+    away = "away" in asked
+    if "letters" in asked and done < (12 if away else STEPS) and info.function_tools:
         last = done == STEPS - 1
-        await asyncio.sleep(max(STEP_SECONDS, 0.4 if last else 0.15 if "away" in asked else 0))
+        await asyncio.sleep(STEP_SECONDS)
+        if away and done == 5:
+            await asyncio.to_thread(_until_seen, "away")
         name = "mcp__hz__letters_waiting" if last else "mcp__hz__letters_read"
         yield {0: DeltaToolCall(name=name, json_args=json.dumps({} if last else {"number": done + 1}))}
         return
     text = "All thirty letters are read. Two of them wait for an answer." if "letters" in asked else "I am here."
+    if away:
+        text = "The letters are read again."
     if "poem" in asked:
         text = "The gate stands open, the apples are in,\n\n"
     answer = json.dumps({"report": "Answered", "summary": text})
@@ -70,7 +84,7 @@ def letters():
     @module.operation(audience="everyday")
     def waiting() -> str:
         """Look up which of the letters on Mira's desk still wait for an answer."""
-        time.sleep(0.4)  # its long title is what the line shows meanwhile
+        _until_seen("long-title")  # its long title is what the line shows meanwhile
         return "Letters 4 and 17."
 
     return module
@@ -94,6 +108,8 @@ def served(make_kernel, tmp_path, monkeypatch, letters):
     (tmp_path / "home").mkdir()
     monkeypatch.setenv("PLAYWRIGHT_BROWSERS_PATH", str(BROWSER_CACHE))
     monkeypatch.setenv("HZ_CAPABILITIES__AI_ACCESS", "dummy")
+    monkeypatch.setenv("HZ_LONG_TURN_GATES", str(tmp_path / "gates"))
+    (tmp_path / "gates").mkdir()
     monkeypatch.setattr(
         dummy.DummyModels,
         "model",

@@ -2,7 +2,7 @@
 // finish, a Stop ends another turn within two seconds and keeps what is there, and the next message works at once.
 // argv: the app's URL and the browser; each runs at a desktop's and a phone's width. HZ_LONG_TURN_PICTURES: a folder for pictures of the running turn.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { chromium, webkit } from "playwright-core";
 import { heinzelComposer, openAppWithSetupClosed, openOrCreateHeinzel, reportJourneyFailure } from "./chat-ready.mjs";
@@ -15,6 +15,8 @@ const token = /(?:^#|&)token=([^&]+)/.exec(url.hash)?.[1] ?? "";
 url.pathname = "/doctor";
 const step = Number(process.env.HZ_LONG_TURN_STEP ?? "0.05") * 1000;
 const pictures = process.env.HZ_LONG_TURN_PICTURES;
+/** Lets the scripted turn go on: it waits at two places until this browser has looked. */
+const looked = (gate) => writeFileSync(`${process.env.HZ_LONG_TURN_GATES}/${gate}`, "");
 const axe = readFileSync(require.resolve("axe-core/axe.min.js"), "utf8");
 
 async function accessible(page, selector) {
@@ -95,6 +97,7 @@ async function journey(page, width) {
 
   // Thirty steps, far more than the old limit of twelve, and the answer.
   await watch(page);
+  await send.click({ trial: true }); // in sight and at rest: the phone's panel slides in
   const place = await send.boundingBox();
   const asked = Date.now();
   await send.click();
@@ -120,6 +123,7 @@ async function journey(page, width) {
     .getByText("Look up which of the letters")
     .waitFor({ timeout: scaled(60_000) + step * 40 });
   await picture("long-title");
+  looked("long-title");
   await shown("All thirty letters are read.").waitFor({ timeout: scaled(60_000) });
   await send.waitFor();
   const seconds = Math.round((Date.now() - asked) / 1000);
@@ -139,6 +143,13 @@ async function journey(page, width) {
   const steps = chat.getByRole("region", { name: "Steps of this answer" }).getByRole("listitem");
   await steps.nth(29).waitFor();
   assert.equal(await steps.count(), 30);
+  await page.waitForFunction(() => {
+    const [list, box] = [
+      document.querySelector('[aria-label="Steps of this answer"]'),
+      document.querySelector('[aria-label="Chat"] form'),
+    ];
+    return list.getBoundingClientRect().bottom <= box.getBoundingClientRect().top + 1;
+  });
   await picture("steps");
   await taken.click();
 
@@ -172,13 +183,11 @@ async function journey(page, width) {
 /** The page is closed while hz works: another one finds the line, and a third one the answer nobody waited for. */
 async function closedPage(page) {
   const chat = (at) => at.getByRole("complementary", { name: "Chat" });
-  const answers = (at) => chat(at).getByText("All thirty letters are read.");
-  const before = await answers(page).count();
   await heinzelComposer(page).fill("Read my letters again while I am away.");
   await chat(page).getByRole("button", { name: "Send", exact: true }).click();
   await chat(page)
     .locator("[data-elapsed]")
-    .getByText("step 1")
+    .getByText("step 5") // where the scripted turn waits
     .waitFor({ timeout: scaled(20_000) });
   const context = page.context();
   const session = new URL(page.url());
@@ -186,16 +195,24 @@ async function closedPage(page) {
   const second = await context.newPage();
   await second.goto(session.href);
   const elapsed = chat(second).locator("[data-elapsed]");
-  await elapsed.getByText(/step \d+/).waitFor({ timeout: scaled(20_000) });
+  await elapsed.getByText("step 5").waitFor({ timeout: scaled(20_000) });
   assert.match(await elapsed.textContent(), /^ · step \d+ · \d+:\d\d$/);
   assert.equal(await chat(second).getByRole("button", { name: "Stop", exact: true }).count(), 1);
   if (pictures) await second.screenshot({ path: `${pictures}/reopened-${engine}-1440.png` });
   await second.close();
-  await new Promise((done) => setTimeout(done, 6000 + step * 35)); // nobody looks
+  looked("away");
+  // Nobody looks at the chat now; hz alone says when it is done.
+  const asked = new URL("/api/heinzel/session", session);
+  asked.searchParams.set("session_id", session.searchParams.get("chat"));
+  const deadline = Date.now() + scaled(20_000) + step * 40;
+  while ((await (await fetch(asked, { headers: { Authorization: `Bearer ${token}` } })).json()).queue_head) {
+    assert.ok(Date.now() < deadline, "the turn went on without a page");
+    await new Promise((done) => setTimeout(done, 200));
+  }
   const third = await context.newPage();
   await third.goto(session.href);
-  await answers(third)
-    .nth(before)
+  await chat(third)
+    .getByText("The letters are read again.")
     .waitFor({ timeout: scaled(20_000) });
   assert.equal(await chat(third).getByText("Not answered").count(), 0);
   return third;
@@ -216,7 +233,7 @@ try {
     const errors = [];
     page.on("pageerror", (error) => errors.push(String(error)));
     found[width] = await journey(page, width);
-    if (!phone) page = await closedPage(page);
+    if (!phone && engine === "chromium") page = await closedPage(page); // hz's doing, not the engine's
     assert.deepEqual(errors, []);
     await context.close();
   }

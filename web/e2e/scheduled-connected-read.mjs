@@ -6,6 +6,7 @@ import {
   openAppWithSetupClosed,
   openChatJourney,
   openDetails,
+  openStepsTaken,
   recurringTurns,
   revealChat,
   runDaemonTurn,
@@ -288,6 +289,7 @@ try {
     latePage = { ready: ready.promise, release: release.resolve, inserted: inserted.promise };
   }
   await runDaemonTurn(page, process.argv[4], session);
+  await openStepsTaken(page);
   const activity = page.getByText(/Tool activity for this reply/).nth(2);
   await watchDisclosure(activity, "daemon-activity");
   if (lateActivity) {
