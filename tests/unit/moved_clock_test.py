@@ -3,6 +3,7 @@
 import contextlib
 import json
 import platform
+import re
 from pathlib import Path
 
 import pytest
@@ -58,6 +59,33 @@ def test_only_a_test_that_fails_twice_later_and_passes_today_is_a_finding(clock,
         ("in 40 days", "unit", failures["40-unit-moved"]),
         ("today", "unit", failures["40-unit-again"]),
     ]
+
+
+def test_what_a_test_downloads_is_fetched_before_the_clock_moves(clock, monkeypatch):
+    done = []
+
+    @contextlib.contextmanager
+    def moved(days):
+        done.append(f"{days} days later")
+        yield
+
+    def pytest_(_level, name, tests=None, *options):
+        done.append((name, tests, *options))
+        return []
+
+    monkeypatch.setattr(clock, "moved", moved)
+    monkeypatch.setattr(clock, "pytest", pytest_)
+    clock.run(400, "integration")
+    fetched = ("400-integration-fetched", clock.FETCHED["integration"], "--setup-only")
+    assert done == [fetched, "400 days later", ("400-integration-moved", None)]
+
+
+def test_what_is_fetched_is_the_setup_of_a_test_that_downloads(clock):
+    for test in clock.FETCHED["integration"]:
+        file, _, name = test.partition("::")
+        text = (ROOT / file).read_text(encoding="utf-8")
+        assert re.search(rf"^def {name}\(newer_release\b", text, re.MULTILINE), name
+        assert re.search(r"^def newer_release\(.*\bpython_downloads\b", text, re.MULTILINE), "it fetches nothing"
 
 
 @pytest.mark.parametrize(("system", "disposable"), [("Linux", ""), ("Darwin", "1")])
