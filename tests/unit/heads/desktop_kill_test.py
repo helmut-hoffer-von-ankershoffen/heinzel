@@ -8,7 +8,7 @@ has to be an app in its place, and the next look of hz has to end with a record 
 import errno
 import os
 import time
-from contextlib import suppress
+from contextlib import contextmanager, suppress
 
 import pytest
 
@@ -110,6 +110,21 @@ def assert_right(mac, *, native: bool) -> None:
         assert (mac.kept()[0] / "app/release").read_text() == OLD
 
 
+@contextmanager
+def told(mac, last):
+    """Whatever fails says after which change, and what lay on the disk then."""
+    try:
+        yield
+    except BaseException as exc:
+        for folder in (mac.bundle.parent, mac.config):
+            for path in sorted(folder.rglob("*")):
+                info = path.lstat()
+                exc.add_note(f"{path.relative_to(mac.home)} inode {info.st_ino} links {info.st_nlink} {info.st_mode:o}")
+        journal = mac.config / desktop._JOURNAL
+        exc.add_note(f"after change {last}: {journal.read_text() if journal.exists() else 'no journal'}")
+        raise
+
+
 APPS = pytest.mark.parametrize("theirs", [False, True], ids=["hz's own app", "a downloaded app"])
 PARTS = pytest.mark.parametrize("part", range(4))
 """Every fourth change each: all of them take a test longer than a busy computer may need for one."""
@@ -128,11 +143,12 @@ def test_the_way_to_the_native_app_always_leaves_an_app_and_the_way_back(mac, mo
         fresh(mac, theirs=theirs)
         if not disk.reaches(last, lambda: install(mac, theirs=theirs)):
             break
-        assert mac.bundle.is_dir(), f"no app after change {last}"
-        assert install(mac, theirs=theirs) in {"updated", "current"}
-        assert_right(mac, native=True)
-        assert previous.put_back() == mac.bundle
-        assert_right(mac, native=False)
+        with told(mac, last):
+            assert mac.bundle.is_dir(), "no app is left"
+            assert install(mac, theirs=theirs) in {"updated", "current"}
+            assert_right(mac, native=True)
+            assert previous.put_back() == mac.bundle
+            assert_right(mac, native=False)
         last += 4
     assert last > 40
 
@@ -147,19 +163,21 @@ def test_the_way_back_always_leaves_an_app_and_the_broken_one_does_not_return(ma
     disk, last = Disk(monkeypatch, killed=killed), part
     while True:
         fresh(mac, theirs=theirs)
-        install(mac, theirs=theirs)
+        with told(mac, "none"):
+            install(mac, theirs=theirs)
         if not disk.reaches(last, previous.put_back):
             break
-        assert mac.bundle.is_dir(), f"no app after change {last}"
-        settled = desktop_update_settled(mac.home, __version__) is not None
-        with suppress(desktop.DesktopInstallationError):  # it did not start: the server's look leaves it at that
-            state = desktop.install_desktop(__version__, mac.executable, update_only=True)
-            assert state == "current" or not (killed or settled)  # else nobody could write down that it did not start
-        assert_right(mac, native=mac.native)
-        if mac.native:
-            assert previous.put_back() == mac.bundle
-        assert_right(mac, native=False)
-        with pytest.raises(desktop.DesktopInstallationError, match="did not start"):
-            desktop.install_desktop(__version__, mac.executable, update_only=True)
+        with told(mac, last):
+            assert mac.bundle.is_dir(), "no app is left"
+            settled = desktop_update_settled(mac.home, __version__) is not None
+            with suppress(desktop.DesktopInstallationError):  # it did not start: the server's look leaves it at that
+                state = desktop.install_desktop(__version__, mac.executable, update_only=True)
+                assert state == "current" or not (killed or settled)  # else nobody could note that it did not start
+            assert_right(mac, native=mac.native)
+            if mac.native:
+                assert previous.put_back() == mac.bundle
+            assert_right(mac, native=False)
+            with pytest.raises(desktop.DesktopInstallationError, match="did not start"):
+                desktop.install_desktop(__version__, mac.executable, update_only=True)
         last += 4
     assert last > 40
