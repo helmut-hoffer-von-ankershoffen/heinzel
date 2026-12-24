@@ -359,6 +359,29 @@ def test_a_published_process_can_finish_its_update_on_the_current_tree(version: 
     assert KNOWN_BROKEN[version] <= set(broken), "remove the entries that work now from KNOWN_BROKEN"
 
 
+def _found_by_discovery(old: Published, tree: Tree | SourceTree) -> dict[str, list[str]]:
+    """What the built-in modules that are new in this tree ask of an older hz: its last look at the installed modules
+    walks the folder `heinzel/modules`, which holds the new files by then, and imports what it finds there."""
+    new = {name for name in tree.modules if name.startswith("heinzel.modules.") and name.count(".") == 2}
+    look = [("discovery", name, []) for name in sorted(new - set(old.resident))]
+    return swap_problems(Published(resident=old.resident, lazy=look), tree)
+
+
+@pytest.mark.parametrize("version", VERSIONS)
+def test_a_new_built_in_module_loads_in_an_older_hz_that_updates_itself(version: str, source_tree: SourceTree) -> None:
+    found = _found_by_discovery(published(version), source_tree)
+    assert found == {}, "write `import heinzel` and use the new name as `heinzel.NAME` where it is needed"
+
+
+def test_a_new_built_in_module_that_asks_for_a_new_name_is_found() -> None:
+    old = published("0.9.99rc33")
+    tree = Tree(SOURCE)
+    tree.modules["heinzel.modules.brand_new"] = (ast.parse("from heinzel import Module, NothingDue"), True)
+    assert _found_by_discovery(old, tree) == {
+        "heinzel.modules.brand_new": ["heinzel.modules.brand_new needs heinzel.NothingDue"]
+    }
+
+
 def test_recent_evidence_loads_without_any_resident_kernel_exports() -> None:
     """A synthetic resident package needs no exports to load the fresh child and its services home.
 

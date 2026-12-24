@@ -21,6 +21,7 @@ const OWN: Record<string, string> = {
   "../layout/TerminalPanel.tsx": "the rename field, and the terminal's own Escape key",
   "../layout/QuickEntry.tsx": "closes the menu bar window from its field",
   "../layout/quickEntryModel.ts": "closes the menu bar window from its field",
+  "../features/point/Picker.tsx": "keeps every other key from the page; Escape it leaves to the hook",
   "../sound/AlbumControls.tsx": "may stand in a window of its own, with its own document; its list takes the focus",
   "../sound/PlayerCard.tsx": "leaves full screen",
 };

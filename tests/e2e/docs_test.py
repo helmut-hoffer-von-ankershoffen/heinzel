@@ -1,4 +1,4 @@
-"""The README's install, use and uninstall instructions work against the candidate core artifact.
+"""The README's and the install guide's instructions work against the candidate core artifact.
 
 Every fenced block right after a `<!-- docs-test -->` marker is run with bash in a sandbox, in order, except that the
 block that uninstalls runs last. A local core-only profile exercises the installer without real plugins.
@@ -274,9 +274,10 @@ def run_documented_command(command, *, env, cwd, deadline):
     return subprocess.CompletedProcess(command, process.returncode, output, problem)
 
 
-def documented_blocks(path: Path) -> list[str]:
-    """The shell blocks of a document that are marked for testing, the one that uninstalls last."""
-    return sorted(MARKER.findall(path.read_text(encoding="utf-8")), key=lambda block: UNINSTALL in block)
+def documented_blocks(*paths: Path) -> list[str]:
+    """The shell blocks of the documents that are marked for testing, the one that uninstalls last."""
+    blocks = [block for path in paths for block in MARKER.findall(path.read_text(encoding="utf-8"))]
+    return sorted(blocks, key=lambda block: UNINSTALL in block)
 
 
 def test_the_readme_has_tested_blocks():
@@ -287,6 +288,8 @@ def test_the_readme_has_tested_blocks():
     assert "hz system info" in blocks[1]
     assert "hz system plugin add" not in blocks[1]
     assert UNINSTALL in blocks[-1]
+    [guide] = documented_blocks(REPO / "docs/guides/install.md")
+    assert "hz system agent install" in guide
 
 
 def launch_documented_app(command, env, tmp_path, deadline, *, bootstrap_wheels):
@@ -423,7 +426,7 @@ def test_readme_instructions(tmp_path, fixture_managed_python):
     (shadow / "__init__.py").write_text('raise RuntimeError("A stale checkout shadowed the selected SDK")\n')
     env["PYTHONPATH"] = str(shadow.parent)
 
-    for block in documented_blocks(REPO / "README.md"):
+    for block in documented_blocks(REPO / "README.md", REPO / "docs/guides/install.md"):
         if block.strip() == (REPO / "docs/_data/install-command.txt").read_text().strip():
             with readme_phase("install-and-launch", deadline):
                 # The install builds PyYAML from source on Python 3.15, as a user's does: no token in that environment.

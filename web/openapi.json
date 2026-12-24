@@ -9176,6 +9176,87 @@
         "title": "FirstRunNotice",
         "type": "object"
       },
+      "Followed": {
+        "description": "A suggestion you sent, and how it stands in your tracker.",
+        "properties": {
+          "closed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it was closed; none while it is open.",
+            "title": "Closed At"
+          },
+          "done": {
+            "default": false,
+            "description": "Whether it was closed as done; one closed for another reason says which in `state`.",
+            "title": "Done",
+            "type": "boolean"
+          },
+          "key": {
+            "description": "The issue's key in your tracker, e.g. `APP-123`.",
+            "title": "Key",
+            "type": "string"
+          },
+          "kind": {
+            "description": "A wish, or a bug.",
+            "enum": [
+              "wish",
+              "bug"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "released_in": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The first release it is in, e.g. `1.4.0`; none yet.",
+            "title": "Released In"
+          },
+          "sent_at": {
+            "description": "When you sent it.",
+            "format": "date-time",
+            "title": "Sent At",
+            "type": "string"
+          },
+          "state": {
+            "description": "Where it stands, in the tracker's own words, e.g. `open`.",
+            "title": "State",
+            "type": "string"
+          },
+          "title": {
+            "description": "Its title.",
+            "title": "Title",
+            "type": "string"
+          },
+          "url": {
+            "description": "Where you open it, as the tracker names it.",
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "title",
+          "url",
+          "kind",
+          "sent_at",
+          "state"
+        ],
+        "title": "Followed",
+        "type": "object"
+      },
       "FoundServer": {
         "description": "An MCP server entry found in a Claude client's configuration.",
         "properties": {
@@ -18473,6 +18554,33 @@
         "title": "ReadSetTerms",
         "type": "object"
       },
+      "Readiness": {
+        "description": "Whether a suggestion can be sent now.",
+        "properties": {
+          "ready": {
+            "description": "The preview is on and a tracker takes new issues.",
+            "title": "Ready",
+            "type": "boolean"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What is missing; none when it is ready.",
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "ready"
+        ],
+        "title": "Readiness",
+        "type": "object"
+      },
       "RecipientPreview": {
         "description": "A resolved recipient in the exact snapshot awaiting human review.",
         "properties": {
@@ -23289,6 +23397,62 @@
         "title": "StreamStatus",
         "type": "object"
       },
+      "Suggested": {
+        "description": "The issue a suggestion became.",
+        "properties": {
+          "followed": {
+            "default": false,
+            "description": "Whether it stands in the list of your suggestions, so you hear when it is done.",
+            "title": "Followed",
+            "type": "boolean"
+          },
+          "key": {
+            "description": "The issue's key in your tracker, e.g. `APP-123`.",
+            "title": "Key",
+            "type": "string"
+          },
+          "picture": {
+            "description": "`attached`: the issue has the picture; `missing`: the tracker did not take it; `none`: none given.",
+            "enum": [
+              "none",
+              "attached",
+              "missing"
+            ],
+            "title": "Picture",
+            "type": "string"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the picture is missing; none if nothing went wrong.",
+            "title": "Problem"
+          },
+          "title": {
+            "description": "Its title.",
+            "title": "Title",
+            "type": "string"
+          },
+          "url": {
+            "description": "Where you open it, as the tracker names it.",
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "title",
+          "url",
+          "picture"
+        ],
+        "title": "Suggested",
+        "type": "object"
+      },
       "SuggestedInterval": {
         "additionalProperties": false,
         "description": "An interval supported by the autonomous scheduler, without approval or activation.",
@@ -23364,6 +23528,36 @@
           "timezone"
         ],
         "title": "SuggestedTrigger",
+        "type": "object"
+      },
+      "SuggestionList": {
+        "description": "What you suggested from this computer, and how each one stands.",
+        "properties": {
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the tracker could not be asked now, so this is how they stood before; else none.",
+            "title": "Problem"
+          },
+          "suggestions": {
+            "description": "Newest first, at most the last 200.",
+            "items": {
+              "$ref": "#/components/schemas/Followed"
+            },
+            "title": "Suggestions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "suggestions"
+        ],
+        "title": "SuggestionList",
         "type": "object"
       },
       "Supervisor": {
@@ -29628,6 +29822,111 @@
         "title": "org_calendar_working_location_Input",
         "type": "object"
       },
+      "suggest_send_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "element": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The element it is about, by the name you see.",
+            "title": "Element"
+          },
+          "kind": {
+            "default": "wish",
+            "description": "A wish, or a bug: something that is broken.",
+            "enum": [
+              "wish",
+              "bug"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "page": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The page it is about, e.g. `Today`.",
+            "title": "Page"
+          },
+          "picture": {
+            "anyOf": [
+              {
+                "maxLength": 4194308,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A PNG or JPEG of at most 3 MB: the path of the file; the app sends it as base64.",
+            "title": "Picture"
+          },
+          "text": {
+            "description": "What should be different.",
+            "maxLength": 8000,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          },
+          "theme": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The app's look, e.g. `dark`.",
+            "title": "Theme"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The issue's title; your first sentence if left out.",
+            "title": "Title"
+          },
+          "window": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The window's size, e.g. `1440 x 900`.",
+            "title": "Window"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "suggest_send_Input",
+        "type": "object"
+      },
       "system_claude_acknowledge_Input": {
         "additionalProperties": false,
         "properties": {
@@ -35061,6 +35360,92 @@
         "summary": "Restart hz ui to load changes a running server can't, such as an added plugin.",
         "tags": [
           "web"
+        ]
+      }
+    },
+    "/suggest/list": {
+      "get": {
+        "description": "Show what you suggested from this computer and how each one stands in your tracker now.",
+        "operationId": "suggest_list",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuggestionList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Show what you suggested from this computer and how each one stands in your tracker now.",
+        "tags": [
+          "suggest"
+        ]
+      }
+    },
+    "/suggest/ready": {
+      "get": {
+        "description": "Say whether a suggestion can be sent: the preview is on and a tracker takes new issues.",
+        "operationId": "suggest_ready",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Readiness"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Say whether a suggestion can be sent: the preview is on and a tracker takes new issues.",
+        "tags": [
+          "suggest"
+        ]
+      }
+    },
+    "/suggest/send": {
+      "post": {
+        "description": "File a suggestion about Heinzel as an issue in your tracker, with its place and a picture.\n\nRaises:\n    HeinzelError: If the preview is off, the text or the picture can't be used, or the tracker refused the issue.",
+        "operationId": "suggest_send",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/suggest_send_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Suggested"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "File a suggestion about Heinzel as an issue in your tracker, with its place and a picture.",
+        "tags": [
+          "suggest"
         ]
       }
     },

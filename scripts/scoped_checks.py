@@ -12,8 +12,9 @@ only `web/` runs the web checks; changes that touch neither `web/` nor `desktop/
 tests narrowed to the ones related to the change (`scripts/related_tests.py`; configuration, the lockfile and
 `conftest.py` cannot be mapped and run only this hook's own test, never the whole suite: CI runs that). The push run
 has no `-x` and reports every failing step in one pass; the hook runs `make check-push`, never the whole suite.
-`make check-fast` by hand stays the full run. CI runs reviewed focused workloads and reserves the full suite for
-release candidates.
+`make check-fast` by hand stays the full run. A pushed head that only took in main runs the checks of the generated
+files alone: it had the others before its own push, and CI tests the merge. CI runs reviewed focused workloads and
+reserves the full suite for release candidates.
 
 For a scoped web push, set WEB_TEST_FILES to a space-separated list of existing repo-relative Vitest files,
 for example `WEB_TEST_FILES=web/src/sound/StreamPlayer.test.tsx git push`. Leave it unset to run all web tests.
@@ -651,13 +652,15 @@ GENERATED_CHECKS = [
     "&demo=uv run --script scripts/demo_tape.py --check",
     "&attributions=uv run --quiet --script scripts/attributions.py --check",
 ]
+GENERATED_COMMAND = ["uv", "run", "--quiet", "--script", "scripts/steps.py", *GENERATED_CHECKS]
+CORE_POLICY = "scripts/main_schedule_policy.py"  # a generated project has none of these files
 
 
 def generated_check_commands(changed: list[str]) -> list[list[str]]:
     """The generated-file checks, for a change the docs and web steps do not cover; Core only, no generated project."""
-    if not changed or scoped_steps(changed) is not None or not (ROOT / "scripts/main_schedule_policy.py").is_file():
+    if not changed or scoped_steps(changed) is not None or not (ROOT / CORE_POLICY).is_file():
         return []
-    return [["uv", "run", "--quiet", "--script", "scripts/steps.py", *GENERATED_CHECKS]]
+    return [GENERATED_COMMAND]
 
 
 def early_guard_commands(changed: list[str]) -> list[list[str]]:
@@ -831,8 +834,32 @@ def run_early_guards(changed: list[str], *, light: bool = False) -> None:
         run_check(command, timeout=180, light=light)
 
 
+def _git(*args: str) -> str | None:
+    """What git says about this checkout, None when it refuses."""
+    found = subprocess.run(["git", *args], capture_output=True, check=False, text=True, timeout=30)  # noqa: S603, S607 - fixed arguments, git from PATH
+    return found.stdout.strip() if found.returncode == 0 else None
+
+
+def only_main_came_in() -> bool:
+    """Whether HEAD is a head that is on GitHub already plus clean merges of main, and nothing else."""
+    commit, merges = _git("rev-parse", "HEAD"), 0
+    while commit and not _git("for-each-ref", "--count=1", f"--contains={commit}", "refs/remotes/origin"):
+        parents = (_git("rev-list", "--parents", "-n", "1", commit) or "").split()[1:]
+        if len(parents) != 2 or _git("merge-base", "--is-ancestor", parents[1], "refs/remotes/origin/main") is None:  # noqa: PLR2004 - a merge
+            return False
+        merged = _git("merge-tree", "--write-tree", *parents)  # None for a conflict: a person or an agent solved it
+        if merged is None or merged != _git("rev-parse", f"{commit}^{{tree}}"):
+            return False
+        commit, merges = parents[0], merges + 1
+    return merges > 0
+
+
 def run_scoped_push(changed: list[str], parser: argparse.ArgumentParser) -> None:
-    """Run the pre-push guards and the docs or web steps when they cover the branch."""
+    """Run the pre-push guards and the docs or web steps when they cover the branch, less when only main came in."""
+    if (ROOT / CORE_POLICY).is_file() and only_main_came_in():
+        # Two good heads can still disagree in a generated file; everything else about the merge is CI's to tell.
+        print("Only main came in since the last push: the generated files here, everything else in CI.", flush=True)
+        sys.exit(run_check(GENERATED_COMMAND, check=False, timeout=180, light=True).returncode)
     light = bool(changed) and all(is_document(path) for path in changed)
     run_early_guards(changed, light=light)
     try:

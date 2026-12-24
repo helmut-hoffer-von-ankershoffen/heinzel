@@ -11,6 +11,7 @@ import { AvatarThemeProvider } from "@/components/AvatarTheme";
 import { FOOTER_RELOCATED } from "@/components/FooterLayout";
 import { OperationDialog } from "@/components/OperationDialog";
 import { ownIcon } from "@/components/PluginIcon";
+import { PointHost, startPointing } from "@/features/point/entry";
 import { t } from "@/i18n";
 import { clearChatLink, isDurableSession, OPEN_CHAT, OPEN_NEW_CHAT, requestComposerFocus } from "@/lib/chatIntent";
 import { keepPlace } from "@/lib/keyboardPlace";
@@ -722,6 +723,15 @@ function Layout() {
       ),
     [navigate, setNavOpen, setParams],
   );
+  // After what offered it (the search, a menu, the drawer) has closed: the picker lies over what is then on screen.
+  useEffect(
+    () =>
+      onMenuAction(["suggest"], () => {
+        closeNavigation();
+        window.setTimeout(startPointing);
+      }),
+    [closeNavigation],
+  );
   const openSearch = () => {
     closeNavigation();
     setSearchOpen(true);
@@ -1048,6 +1058,7 @@ function Layout() {
       <Onboarding />
       <OperationDialog />
       <AboutDialog />
+      <PointHost />
       {(params.get("panel") === "changelog" || params.get("panel") === "help") && (
         <InfoDialog
           panel={params.get("panel") as Panel}

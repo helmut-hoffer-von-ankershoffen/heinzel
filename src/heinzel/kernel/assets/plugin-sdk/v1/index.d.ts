@@ -39,6 +39,11 @@ export interface PluginSDK {
   features?: readonly (Feature | (string & {}))[];
   /** Opens an http(s) link in the app's built-in browser, else a new tab (`open-link`). */
   openLink?: (url: string) => void;
+  /**
+   * Lets the person point at something in Heinzel and suggest a change, as the footer's button does. Call it in a click;
+   * at any other time it does nothing. Undefined while that is not offered, and on older hosts: hide your button then.
+   */
+  readonly startPointing?: () => void;
   React: typeof React;
   ReactDOM: typeof ReactDOM;
   router: typeof Router;

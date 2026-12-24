@@ -1,0 +1,202 @@
+"""Point at something in Heinzel and say what should be different: it becomes an issue in your own tracker.
+
+The web app's "Suggest a change" sends what it pointed at with a picture; `hz suggest send` files the same from a
+terminal. Core knows no tracker: the issue goes to whatever plugin provides `tracker` (ADR 0141), and nowhere else.
+What was sent stands in a list (`hz suggest list`), and a notice says when one is done or closed otherwise.
+Preview, off until the feature `point_at_it` is switched on (ADR 0115).
+"""
+
+__lazy_modules__ = ["heinzel.modules.suggest._service"]
+
+from datetime import UTC, datetime
+from typing import Annotated
+
+from pydantic import Field, JsonValue
+from rich.console import RenderableType
+
+import heinzel  # NothingDue: an older hz that updates itself finds this module in the new files and lacks the name
+from heinzel import CurrentUser, HeinzelError, JobInactive, Kernel, Module, Notifications, Settings, Tracker
+from heinzel.kernel import CapabilityView, Requirement
+from heinzel.modules.suggest._followed import (
+    Kept,
+    Suggestions,
+    closed_key,
+    listed,
+    look,
+    next_look,
+    tell_closed,
+    waiting,
+)
+from heinzel.modules.suggest._models import (
+    TITLE_LENGTH,
+    Followed,
+    Kind,
+    Place,
+    Readiness,
+    Suggested,
+    SuggestionList,
+    SuggestSettings,
+)
+from heinzel.modules.suggest._picture import ENCODED_LIMIT, decoded_picture, picture_file
+from heinzel.modules.suggest._service import body_of, file_suggestion, one_line, title_of
+from heinzel.services.core._user_features import users_feature_enabled
+
+FEATURE = "point_at_it"
+OFF = (
+    "Suggesting a change is a preview and switched off. Add it to your features: "
+    f"`hz system config set features '[\"{FEATURE}\"]'`."
+)
+TRACKER_READ = Requirement.parse("tracker:read")
+TRACKER_WRITE = Requirement.parse("tracker:write")
+TEXT_LENGTH = 8000
+BODY_LIMIT = ENCODED_LIMIT + 64 * 1024
+"""The largest request: the picture in base64, and room for the words."""
+
+module = Module("suggest", "Suggest a change to Heinzel: it becomes an issue in your own tracker.")
+module.settings(SuggestSettings)
+
+
+def _suggestions(settings: Settings) -> Suggestions:
+    return Suggestions(settings.state_dir)
+
+
+module.service(Suggestions, _suggestions)
+
+
+def render_list(result: SuggestionList) -> RenderableType:
+    """One row per suggestion: how it stands, since when, and where to open it."""
+    from heinzel.modules.suggest._render import render_list  # noqa: PLC0415 - CLI presentation is loaded only when rendered
+
+    return render_list(result)
+
+
+@module.operation(private=True, heads={"web"})
+def ready(view: CapabilityView) -> Readiness:
+    """Say whether a suggestion can be sent: the preview is on and a tracker takes new issues."""
+    if not users_feature_enabled(FEATURE):
+        return Readiness(ready=False, reason=OFF)
+    adapter, problem = view.serves(TRACKER_WRITE)
+    if adapter is None or problem is not None:
+        return Readiness(ready=False, reason=f"No tracker takes new issues. {view.fix('tracker')}")
+    return Readiness(ready=True)
+
+
+# The person's own click on Send confirms it, after they saw all that goes along. Never an agent: the issue is filed
+# in the owner's name.
+@module.operation(
+    read_only=False,
+    private=True,
+    heads={"cli", "web"},
+    agents="never",
+    requires=["tracker:write"],
+    # A computer without a tracker is no Doctor finding: the app then offers no "Suggest a change".
+    health_feature=FEATURE,
+    request_body_limit=BODY_LIMIT,
+)
+def send(  # noqa: PLR0913, PLR0917 - the injected lets, then what the person sends
+    tracker: Tracker,
+    user: CurrentUser,
+    settings: SuggestSettings,
+    suggestions: Suggestions,
+    text: Annotated[str, Field(min_length=1, max_length=TEXT_LENGTH, description="What should be different.")],
+    title: Annotated[
+        str | None, Field(max_length=TITLE_LENGTH, description="The issue's title; your first sentence if left out.")
+    ] = None,
+    kind: Annotated[Kind, Field(description="A wish, or a bug: something that is broken.")] = "wish",
+    page: Annotated[str | None, Field(max_length=300, description="The page it is about, e.g. `Today`.")] = None,
+    element: Annotated[
+        str | None, Field(max_length=300, description="The element it is about, by the name you see.")
+    ] = None,
+    window: Annotated[str | None, Field(max_length=100, description="The window's size, e.g. `1440 x 900`.")] = None,
+    theme: Annotated[str | None, Field(max_length=100, description="The app's look, e.g. `dark`.")] = None,
+    picture: Annotated[
+        str | None,
+        Field(
+            max_length=ENCODED_LIMIT,
+            description="A PNG or JPEG of at most 3 MB: the path of the file; the app sends it as base64.",
+        ),
+    ] = None,
+) -> Suggested:
+    """File a suggestion about Heinzel as an issue in your tracker, with its place and a picture.
+
+    Raises:
+        HeinzelError: If the preview is off, the text or the picture can't be used, or the tracker refused the issue.
+    """
+    if not users_feature_enabled(FEATURE):
+        raise HeinzelError(OFF)
+    caller = user.context()
+    data = None
+    if picture:
+        # Only the person's own terminal names a file: a path from the network could be any file of this computer.
+        data = picture_file(picture) if caller.authentication == "cli" else decoded_picture(picture)
+    place = Place(page=page, element=element, window=window, theme=theme)
+    issue, sent = file_suggestion(
+        tracker,
+        settings.project,
+        caller.principal.id,
+        kind,
+        title_of(title) if title and one_line(title) else title_of(text),
+        body_of(text, place),
+        data,
+    )
+    followed = suggestions.follow(settings.project, issue, kind, datetime.now(UTC))
+    return sent.model_copy(update={"followed": followed})
+
+
+@module.operation(
+    name="list",
+    private=True,
+    heads={"cli", "web"},
+    requires=["tracker:read"],
+    optional=True,
+    health_feature=FEATURE,
+    render=render_list,
+)
+def list_(tracker: Tracker, view: CapabilityView, suggestions: Suggestions) -> SuggestionList:
+    """Show what you suggested from this computer and how each one stands in your tracker now."""
+    book = suggestions.read()
+    if not waiting(book, now := datetime.now(UTC)):
+        return listed(book)
+    adapter, problem = view.serves(TRACKER_READ)
+    if adapter is None or problem is not None:
+        return listed(book, problem=f"No tracker can be asked. {view.fix('tracker')}")
+    try:
+        return listed(book, look(tracker, book, now))
+    except HeinzelError as exc:
+        return listed(book, problem=one_line(str(exc)))
+
+
+@module.operation(
+    name="look", private=True, heads=set(), requires=["tracker:read"], optional=True, health_feature=FEATURE
+)
+def look_now(tracker: Tracker, suggestions: Suggestions) -> list[Kept]:
+    """How your suggestions stand in your tracker now, for the background job."""
+    return look(tracker, suggestions.read(), datetime.now(UTC))
+
+
+# While nothing you sent is open it rests until the list changes or a closed one has its daily look (ADR 0169).
+@module.job(every="10m", name="progress", timeout="2m")
+def progress(
+    kernel: Kernel, suggestions: Suggestions, notifications: Notifications, view: CapabilityView
+) -> JsonValue | JobInactive | heinzel.NothingDue:
+    """Look how your suggestions stand in your tracker, and tell you when one is done or closed otherwise."""
+    if not users_feature_enabled(FEATURE):
+        return heinzel.NothingDue(result=JobInactive(reason=OFF))
+    now = datetime.now(UTC)
+    if not waiting(book := suggestions.read(), now):
+        nobody = JobInactive(reason="No suggestion is open.")
+        return heinzel.NothingDue(result=nobody, until=next_look(book, now), unless=(suggestions.path,))
+    adapter, problem = view.serves(TRACKER_READ)
+    if adapter is None or problem is not None:
+        return JobInactive(reason="No tracker can be asked.")
+    try:
+        looked = kernel.call(look_now)
+    except HeinzelError as exc:  # a tracker that is away is no fault of this job: the next look finds it again
+        return {"told": 0, "problem": one_line(str(exc))}
+    told = suggestions.settle(looked, lambda shown: tell_closed(notifications, shown))
+    if told:
+        notifications.forget_completed({closed_key(shown) for shown in told})
+    return {"told": len(told)}
+
+
+__all__ = ["Followed", "Readiness", "SuggestSettings", "Suggested", "SuggestionList", "module"]

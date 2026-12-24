@@ -2214,6 +2214,69 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/suggest/list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show what you suggested from this computer and how each one stands in your tracker now.
+         * @description Show what you suggested from this computer and how each one stands in your tracker now.
+         */
+        get: operations["suggest_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/suggest/ready": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Say whether a suggestion can be sent: the preview is on and a tracker takes new issues.
+         * @description Say whether a suggestion can be sent: the preview is on and a tracker takes new issues.
+         */
+        get: operations["suggest_ready"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/suggest/send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * File a suggestion about Heinzel as an issue in your tracker, with its place and a picture.
+         * @description File a suggestion about Heinzel as an issue in your tracker, with its place and a picture.
+         *
+         *     Raises:
+         *         HeinzelError: If the preview is off, the text or the picture can't be used, or the tracker refused the issue.
+         */
+        post: operations["suggest_send"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/system/agent/install": {
         parameters: {
             query?: never;
@@ -10505,6 +10568,60 @@ export interface components {
             servers: string[];
         };
         /**
+         * Followed
+         * @description A suggestion you sent, and how it stands in your tracker.
+         */
+        Followed: {
+            /**
+             * Closed At
+             * @description When it was closed; none while it is open.
+             */
+            closed_at?: string | null;
+            /**
+             * Done
+             * @description Whether it was closed as done; one closed for another reason says which in `state`.
+             * @default false
+             */
+            done: boolean;
+            /**
+             * Key
+             * @description The issue's key in your tracker, e.g. `APP-123`.
+             */
+            key: string;
+            /**
+             * Kind
+             * @description A wish, or a bug.
+             * @enum {string}
+             */
+            kind: "wish" | "bug";
+            /**
+             * Released In
+             * @description The first release it is in, e.g. `1.4.0`; none yet.
+             */
+            released_in?: string | null;
+            /**
+             * Sent At
+             * Format: date-time
+             * @description When you sent it.
+             */
+            sent_at: string;
+            /**
+             * State
+             * @description Where it stands, in the tracker's own words, e.g. `open`.
+             */
+            state: string;
+            /**
+             * Title
+             * @description Its title.
+             */
+            title: string;
+            /**
+             * Url
+             * @description Where you open it, as the tracker names it.
+             */
+            url: string;
+        };
+        /**
          * FoundServer
          * @description An MCP server entry found in a Claude client's configuration.
          */
@@ -15768,6 +15885,22 @@ export interface components {
             window_policy?: components["schemas"]["RollingWindowPolicy"] | null;
         };
         /**
+         * Readiness
+         * @description Whether a suggestion can be sent now.
+         */
+        Readiness: {
+            /**
+             * Ready
+             * @description The preview is on and a tracker takes new issues.
+             */
+            ready: boolean;
+            /**
+             * Reason
+             * @description What is missing; none when it is ready.
+             */
+            reason?: string | null;
+        };
+        /**
          * RecipientPreview
          * @description A resolved recipient in the exact snapshot awaiting human review.
          */
@@ -18642,6 +18775,44 @@ export interface components {
             pending: number;
         };
         /**
+         * Suggested
+         * @description The issue a suggestion became.
+         */
+        Suggested: {
+            /**
+             * Followed
+             * @description Whether it stands in the list of your suggestions, so you hear when it is done.
+             * @default false
+             */
+            followed: boolean;
+            /**
+             * Key
+             * @description The issue's key in your tracker, e.g. `APP-123`.
+             */
+            key: string;
+            /**
+             * Picture
+             * @description `attached`: the issue has the picture; `missing`: the tracker did not take it; `none`: none given.
+             * @enum {string}
+             */
+            picture: "none" | "attached" | "missing";
+            /**
+             * Problem
+             * @description Why the picture is missing; none if nothing went wrong.
+             */
+            problem?: string | null;
+            /**
+             * Title
+             * @description Its title.
+             */
+            title: string;
+            /**
+             * Url
+             * @description Where you open it, as the tracker names it.
+             */
+            url: string;
+        };
+        /**
          * SuggestedInterval
          * @description An interval supported by the autonomous scheduler, without approval or activation.
          */
@@ -18689,6 +18860,22 @@ export interface components {
              * @description Explicit IANA timezone for the suggested expression.
              */
             timezone: string;
+        };
+        /**
+         * SuggestionList
+         * @description What you suggested from this computer, and how each one stands.
+         */
+        SuggestionList: {
+            /**
+             * Problem
+             * @description Why the tracker could not be asked now, so this is how they stood before; else none.
+             */
+            problem?: string | null;
+            /**
+             * Suggestions
+             * @description Newest first, at most the last 200.
+             */
+            suggestions: components["schemas"]["Followed"][];
         };
         /**
          * Supervisor
@@ -22099,6 +22286,51 @@ export interface components {
              */
             type: "home" | "office" | "custom";
         };
+        /** suggest_send_Input */
+        suggest_send_Input: {
+            /**
+             * Element
+             * @description The element it is about, by the name you see.
+             */
+            element?: string | null;
+            /**
+             * Kind
+             * @description A wish, or a bug: something that is broken.
+             * @default wish
+             * @enum {string}
+             */
+            kind: "wish" | "bug";
+            /**
+             * Page
+             * @description The page it is about, e.g. `Today`.
+             */
+            page?: string | null;
+            /**
+             * Picture
+             * @description A PNG or JPEG of at most 3 MB: the path of the file; the app sends it as base64.
+             */
+            picture?: string | null;
+            /**
+             * Text
+             * @description What should be different.
+             */
+            text: string;
+            /**
+             * Theme
+             * @description The app's look, e.g. `dark`.
+             */
+            theme?: string | null;
+            /**
+             * Title
+             * @description The issue's title; your first sentence if left out.
+             */
+            title?: string | null;
+            /**
+             * Window
+             * @description The window's size, e.g. `1440 x 900`.
+             */
+            window?: string | null;
+        };
         /** system_claude_acknowledge_Input */
         system_claude_acknowledge_Input: {
             /**
@@ -22425,6 +22657,7 @@ export type SchemaExpertMode = components['schemas']['ExpertMode'];
 export type SchemaExtraChange = components['schemas']['ExtraChange'];
 export type SchemaFilters = components['schemas']['Filters'];
 export type SchemaFirstRunNotice = components['schemas']['FirstRunNotice'];
+export type SchemaFollowed = components['schemas']['Followed'];
 export type SchemaFoundServer = components['schemas']['FoundServer'];
 export type SchemaFoundSkill = components['schemas']['FoundSkill'];
 export type SchemaGrant = components['schemas']['Grant'];
@@ -22570,6 +22803,7 @@ export type SchemaReadSetProposal = components['schemas']['ReadSetProposal'];
 export type SchemaReadSetReview = components['schemas']['ReadSetReview'];
 export type SchemaReadSetSelection = components['schemas']['ReadSetSelection'];
 export type SchemaReadSetTerms = components['schemas']['ReadSetTerms'];
+export type SchemaReadiness = components['schemas']['Readiness'];
 export type SchemaRecipientPreview = components['schemas']['RecipientPreview'];
 export type SchemaRecommendationView = components['schemas']['RecommendationView'];
 export type SchemaRecordedPlugin = components['schemas']['RecordedPlugin'];
@@ -22653,9 +22887,11 @@ export type SchemaStatusItem = components['schemas']['StatusItem'];
 export type SchemaStatusMeter = components['schemas']['StatusMeter'];
 export type SchemaStep = components['schemas']['Step'];
 export type SchemaStreamStatus = components['schemas']['StreamStatus'];
+export type SchemaSuggested = components['schemas']['Suggested'];
 export type SchemaSuggestedInterval = components['schemas']['SuggestedInterval'];
 export type SchemaSuggestedRead = components['schemas']['SuggestedRead'];
 export type SchemaSuggestedTrigger = components['schemas']['SuggestedTrigger'];
+export type SchemaSuggestionList = components['schemas']['SuggestionList'];
 export type SchemaSupervisor = components['schemas']['Supervisor'];
 export type SchemaSystemInfo = components['schemas']['SystemInfo'];
 export type SchemaTaskInfo = components['schemas']['TaskInfo'];
@@ -22769,6 +23005,7 @@ export type SchemaOrgCalendarAnswerInput = components['schemas']['org_calendar_a
 export type SchemaOrgCalendarChooseInput = components['schemas']['org_calendar_choose_Input'];
 export type SchemaOrgCalendarSelectionInput = components['schemas']['org_calendar_selection_Input'];
 export type SchemaOrgCalendarWorkingLocationInput = components['schemas']['org_calendar_working_location_Input'];
+export type SchemaSuggestSendInput = components['schemas']['suggest_send_Input'];
 export type SchemaSystemClaudeAcknowledgeInput = components['schemas']['system_claude_acknowledge_Input'];
 export type SchemaSystemClaudeDisableInput = components['schemas']['system_claude_disable_Input'];
 export type SchemaSystemClaudeEnableInput = components['schemas']['system_claude_enable_Input'];
@@ -26226,6 +26463,79 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Restart"];
+                };
+            };
+        };
+    };
+    suggest_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SuggestionList"];
+                };
+            };
+        };
+    };
+    suggest_ready: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Readiness"];
+                };
+            };
+        };
+    };
+    suggest_send: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["suggest_send_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Suggested"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

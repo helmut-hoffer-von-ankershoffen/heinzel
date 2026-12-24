@@ -578,7 +578,8 @@ function TerminalView({
           </Button>
         </div>
       )}
-      <div ref={host} className="min-h-0 flex-1 px-3 pb-1" />
+      {/* In a picture of something else ("Suggest a change") it is black. */}
+      <div ref={host} data-private-beside="" className="min-h-0 flex-1 px-3 pb-1" />
       {touch && (
         <fieldset
           aria-label="Terminal keys"
