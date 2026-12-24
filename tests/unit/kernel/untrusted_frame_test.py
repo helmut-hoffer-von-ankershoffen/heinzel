@@ -12,6 +12,7 @@ from heinzel.heads.web import _share
 from heinzel.kernel import untrusted
 from heinzel.modules.heinzel._lazy_mcp import ExternalTools
 from heinzel.modules.heinzel._service import _prompt
+from heinzel.services.session._data_guard import read_data
 from heinzel.testing import scaled
 
 pytestmark = pytest.mark.unit
@@ -22,6 +23,7 @@ PLACES = {
     "modules/heinzel/_lazy_mcp.py": 1,  # the schema of a found MCP server's tool
     "modules/heinzel/_service.py": 1,  # the inputs of a contract's run
     "services/session/_chat_policy.py": 1,  # what a found MCP server answers, in every chat and turn
+    "services/session/_data_guard.py": 1,  # what a Heinzel reads of its owner's data (ADR 0193)
 }
 """Every place that frames text from outside for a model, and how often: all through the one function."""
 
@@ -46,8 +48,15 @@ def fetched(text: str) -> str:
     return _prompt(contract, frontmatter, inputs, "note", "markdown", datetime(2026, 12, 22, tzinfo=UTC))  # type: ignore[arg-type]
 
 
+def private(text: str) -> str:
+    kernel = SimpleNamespace(resolve=lambda _kind: None)
+    rights = SimpleNamespace(refusal=lambda _kind: None, note_read=lambda _kind: None, holds=lambda _kind: True)
+    return read_data(kernel, rights, "mail", [], lambda: text)  # type: ignore[arg-type]
+
+
 FRAMES = {"shared": (shared, "untrusted-data"), "answered": (answered, "untrusted-data")}
 FRAMES |= {"schema": (schema, "untrusted-data"), "fetched": (fetched, "input")}
+FRAMES |= {"private": (private, "untrusted-data")}
 
 
 MARK = r"[A-Za-z0-9_-]{43}"

@@ -586,6 +586,14 @@ class SessionCrud(ApprovalIssuer):
                 return None
             return self._accept_locked(session_id, request, writer)
 
+    def accept_within(self, session_id: str, request: MessageRequest, writer: SessionWriter) -> MessageAccepted:
+        """Accept a message together with another record of the same control writer, which the caller holds.
+
+        Raises:
+            HeinzelError: If a replay changes accepted content, or the conversation takes no message now.
+        """
+        return self._accept_locked(session_id, MessageRequest.model_validate_json(request.model_dump_json()), writer)
+
     def _accept_locked(self, session_id: str, request: MessageRequest, writer: SessionWriter) -> MessageAccepted:
         """Accept under the owning control lock, retaining a creation prompt's first inbox position.
 

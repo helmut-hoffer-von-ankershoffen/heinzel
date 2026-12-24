@@ -402,6 +402,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/heinzel/answer-data-question": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Answer whether this Heinzel may read a kind of your data; only your own press in the app counts.
+         * @description Answer whether this Heinzel may read a kind of your data; only your own press in the app counts.
+         */
+        post: operations["heinzel_answer_data_question"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/heinzel/approve-agent-schedule": {
         parameters: {
             query?: never;
@@ -737,6 +757,26 @@ export interface paths {
          * @description Inspect the latest recorded connected-read state for this session.
          */
         get: operations["heinzel_connected_read_state"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/heinzel/data-rights": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show what this Heinzel may read of your data, and what it asks you now.
+         * @description Show what this Heinzel may read of your data, and what it asks you now.
+         */
+        get: operations["heinzel_data_rights"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1902,6 +1942,26 @@ export interface paths {
          * @description Stop the answer that is being written; what it has done stays, a change that has begun is finished.
          */
         post: operations["heinzel_stop_chat_turn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/heinzel/take-back-data": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take back that this Heinzel may always read a kind of your data; it ends for a running answer too.
+         * @description Take back that this Heinzel may always read a kind of your data; it ends for a running answer too.
+         */
+        post: operations["heinzel_take_back_data"];
         delete?: never;
         options?: never;
         head?: never;
@@ -9639,6 +9699,106 @@ export interface components {
              * @default false
              */
             version_mismatch: boolean;
+        };
+        /**
+         * DataAnswered
+         * @description Your answer, and the message that carries it back into the conversation.
+         */
+        DataAnswered: {
+            /**
+             * Message
+             * @description What the message says, in hz's own words.
+             */
+            message: string | null;
+            /**
+             * Request Id
+             * @description The accepted message to have answered now; none while another question of that answer is open.
+             */
+            request_id: string | null;
+        };
+        /**
+         * DataMissed
+         * @description A kind of your data this Heinzel went without while nobody was there to ask.
+         */
+        DataMissed: {
+            /**
+             * At
+             * Format: date-time
+             * @description When it last went without, in UTC.
+             */
+            at: string;
+            /**
+             * Kind
+             * @description The kind of data.
+             * @enum {string}
+             */
+            kind: "work-items" | "mail" | "calendar" | "documents";
+        };
+        /**
+         * DataQuestion
+         * @description A question of this Heinzel that waits for your press.
+         */
+        DataQuestion: {
+            /**
+             * Id
+             * @description The question, as the answer names it.
+             */
+            id: string;
+            /**
+             * Kind
+             * @description The kind of data it wants to read.
+             * @enum {string}
+             */
+            kind: "work-items" | "mail" | "calendar" | "documents";
+        };
+        /**
+         * DataRight
+         * @description A kind of your data this Heinzel may always read.
+         */
+        DataRight: {
+            /**
+             * Kind
+             * @description The kind of data.
+             * @enum {string}
+             */
+            kind: "work-items" | "mail" | "calendar" | "documents";
+            /**
+             * Since
+             * Format: date-time
+             * @description When you pressed Always, in UTC.
+             */
+            since: string;
+        };
+        /**
+         * DataRights
+         * @description What this Heinzel may read of your data, what it asks for now, and what it went without.
+         */
+        DataRights: {
+            /**
+             * Ai
+             * @description The AI that gets what it reads; none when hz can't tell now.
+             */
+            ai: string | null;
+            /**
+             * Allowed
+             * @description What it may always read, until you take it back.
+             */
+            allowed: components["schemas"]["DataRight"][];
+            /**
+             * Missed
+             * @description What it went without while nobody was there, since your last word.
+             */
+            missed: components["schemas"]["DataMissed"][];
+            /**
+             * Questions
+             * @description What it asks you now, in the chat.
+             */
+            questions: components["schemas"]["DataQuestion"][];
+            /**
+             * Session Id
+             * @description The Heinzel.
+             */
+            session_id: string;
         };
         /**
          * DayLine
@@ -21460,6 +21620,25 @@ export interface components {
              */
             session_id: string;
         };
+        /** heinzel_answer_data_question_Input */
+        heinzel_answer_data_question_Input: {
+            /**
+             * Answer
+             * @description `always` until you take it back, `once` for the next answer only, or `no`.
+             * @enum {string}
+             */
+            answer: "always" | "once" | "no";
+            /**
+             * Question
+             * @description The question you answer.
+             */
+            question: string;
+            /**
+             * Session Id
+             * @description The stable personal session id returned by new-chat or sessions.
+             */
+            session_id: string;
+        };
         /** heinzel_approve_agent_schedule_Input */
         heinzel_approve_agent_schedule_Input: {
             /** Approval Proof */
@@ -22211,6 +22390,20 @@ export interface components {
              */
             session_id: string;
         };
+        /** heinzel_take_back_data_Input */
+        heinzel_take_back_data_Input: {
+            /**
+             * Kind
+             * @description The kind of your data.
+             * @enum {string}
+             */
+            kind: "work-items" | "mail" | "calendar" | "documents";
+            /**
+             * Session Id
+             * @description The stable personal session id returned by new-chat or sessions.
+             */
+            session_id: string;
+        };
         /** org_attention_web_act_Input */
         org_attention_web_act_Input: {
             /**
@@ -22629,6 +22822,11 @@ export type SchemaCredentialInfo = components['schemas']['CredentialInfo'];
 export type SchemaCrossHistoryPage = components['schemas']['CrossHistoryPage'];
 export type SchemaCrossHistoryRequest = components['schemas']['CrossHistoryRequest'];
 export type SchemaDaemonStatus = components['schemas']['DaemonStatus'];
+export type SchemaDataAnswered = components['schemas']['DataAnswered'];
+export type SchemaDataMissed = components['schemas']['DataMissed'];
+export type SchemaDataQuestion = components['schemas']['DataQuestion'];
+export type SchemaDataRight = components['schemas']['DataRight'];
+export type SchemaDataRights = components['schemas']['DataRights'];
 export type SchemaDayLine = components['schemas']['DayLine'];
 export type SchemaDefaultView = components['schemas']['DefaultView'];
 export type SchemaDelivered = components['schemas']['Delivered'];
@@ -22962,6 +23160,7 @@ export type SchemaHeinzelAbandonChatTurnInput = components['schemas']['heinzel_a
 export type SchemaHeinzelAcceptAgentContractInput = components['schemas']['heinzel_accept_agent_contract_Input'];
 export type SchemaHeinzelAmendScheduledAgentInput = components['schemas']['heinzel_amend_scheduled_agent_Input'];
 export type SchemaHeinzelAnswerChatInput = components['schemas']['heinzel_answer_chat_Input'];
+export type SchemaHeinzelAnswerDataQuestionInput = components['schemas']['heinzel_answer_data_question_Input'];
 export type SchemaHeinzelApproveAgentScheduleInput = components['schemas']['heinzel_approve_agent_schedule_Input'];
 export type SchemaHeinzelApproveConnectedReadInput = components['schemas']['heinzel_approve_connected_read_Input'];
 export type SchemaHeinzelApproveConnectedReadSetInput = components['schemas']['heinzel_approve_connected_read_set_Input'];
@@ -23000,6 +23199,7 @@ export type SchemaHeinzelSearchConversationInput = components['schemas']['heinze
 export type SchemaHeinzelSetLevelInput = components['schemas']['heinzel_set_level_Input'];
 export type SchemaHeinzelShareDraftLinkInput = components['schemas']['heinzel_share_draft_link_Input'];
 export type SchemaHeinzelStopChatTurnInput = components['schemas']['heinzel_stop_chat_turn_Input'];
+export type SchemaHeinzelTakeBackDataInput = components['schemas']['heinzel_take_back_data_Input'];
 export type SchemaOrgAttentionWebActInput = components['schemas']['org_attention_web_act_Input'];
 export type SchemaOrgCalendarAnswerInput = components['schemas']['org_calendar_answer_Input'];
 export type SchemaOrgCalendarChooseInput = components['schemas']['org_calendar_choose_Input'];
@@ -23601,6 +23801,39 @@ export interface operations {
             };
         };
     };
+    heinzel_answer_data_question: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["heinzel_answer_data_question_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataAnswered"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     heinzel_approve_agent_schedule: {
         parameters: {
             query?: never;
@@ -24146,6 +24379,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ConnectedReadState"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_data_rights: {
+        parameters: {
+            query: {
+                session_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataRights"];
                 };
             };
             /** @description Validation Error */
@@ -26024,6 +26288,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UserTurnStop"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_take_back_data: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["heinzel_take_back_data_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */

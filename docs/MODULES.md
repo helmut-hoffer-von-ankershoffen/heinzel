@@ -126,6 +126,8 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Show every step of one turn in plain words, without the arguments. | `hz heinzel chat-turn-steps` | — | — | `GET /api/heinzel/chat-turn-steps` |  |  |
 | Stop the answer that is being written; what it has done stays, a change that has begun is finished. | `hz heinzel stop-chat-turn` | — | — | `POST /api/heinzel/stop-chat-turn` | yes |  |
 | Set aside a stopped uncertain turn or eligible unstarted input; never retry or undo effects. | `hz heinzel abandon-chat-turn` | — | — | `POST /api/heinzel/abandon-chat-turn` | yes |  |
+| Show what this Heinzel may read of your data, and what it asks you now. | `hz heinzel data-rights` | — | — | `GET /api/heinzel/data-rights` |  |  |
+| Take back that this Heinzel may always read a kind of your data; it ends for a running answer too. | `hz heinzel take-back-data` | — | — | `POST /api/heinzel/take-back-data` | yes |  |
 | Show recent private exact-result comparisons from approved reads, without source contents. | `hz heinzel input-snapshot-history` | — | — | `GET /api/heinzel/input-snapshot-history` |  |  |
 | Show owner-private host-observed tool decisions, without their arguments. | `hz heinzel tool-activity` | — | — | `GET /api/heinzel/tool-activity` |  |  |
 | Create a durable personal Heinzel with an idempotent request, name and look. | `hz heinzel new-chat` | `heinzel_new_chat` | — | `POST /api/heinzel/new-chat` | yes |  |
@@ -194,6 +196,7 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Inspect a prior queue attempt without sending again. | — | — | — | `GET /api/heinzel/notification-outcome` |  |  |
 | Inspect the latest inert suggested schedule; it has not been approved or activated. | — | — | — | `GET /api/heinzel/latest-schedule-suggestion-view` |  |  |
 | Inspect the latest inert suggested source; no provider was contacted or approved. | — | — | — | `GET /api/heinzel/latest-source-suggestion-view` |  |  |
+| Answer whether this Heinzel may read a kind of your data; only your own press in the app counts. | — | — | — | `POST /api/heinzel/answer-data-question` | yes |  |
 | Stage an inert model policy for independent human review. | — | — | — | `POST /api/heinzel/propose-model-policy` | yes |  |
 | Read the current exact proposed policy; no permission is granted. | — | — | — | `GET /api/heinzel/model-policy` |  |  |
 | Apply an exact human-confirmed policy; direct callers cannot issue or consume approval. | — | — | — | `POST /api/heinzel/approve-model-grant` | yes |  |

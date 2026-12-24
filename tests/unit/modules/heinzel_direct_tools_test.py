@@ -636,7 +636,8 @@ def _service(tools_kernel, seen: dict) -> UserChatService:
     service._plugin_model = plugin_model  # type: ignore[method-assign]
     service._owner = lambda *_args, **_kwargs: None  # type: ignore[method-assign]
 
-    def toolbox(_kernel, session, owner, *, attended):
+    def toolbox(_kernel, session, owner, *, attended, rights):
+        assert rights._attended is attended  # who may be asked is who watches (ADR 0193)
         seen.update(session=session, owner=owner, attended=attended)
         raise LookupError
 

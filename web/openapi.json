@@ -7491,6 +7491,181 @@
         "title": "DaemonStatus",
         "type": "object"
       },
+      "DataAnswered": {
+        "description": "Your answer, and the message that carries it back into the conversation.",
+        "properties": {
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the message says, in hz's own words.",
+            "title": "Message"
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The accepted message to have answered now; none while another question of that answer is open.",
+            "title": "Request Id"
+          }
+        },
+        "required": [
+          "request_id",
+          "message"
+        ],
+        "title": "DataAnswered",
+        "type": "object"
+      },
+      "DataMissed": {
+        "description": "A kind of your data this Heinzel went without while nobody was there to ask.",
+        "properties": {
+          "at": {
+            "description": "When it last went without, in UTC.",
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "kind": {
+            "description": "The kind of data.",
+            "enum": [
+              "work-items",
+              "mail",
+              "calendar",
+              "documents"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "at"
+        ],
+        "title": "DataMissed",
+        "type": "object"
+      },
+      "DataQuestion": {
+        "description": "A question of this Heinzel that waits for your press.",
+        "properties": {
+          "id": {
+            "description": "The question, as the answer names it.",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "description": "The kind of data it wants to read.",
+            "enum": [
+              "work-items",
+              "mail",
+              "calendar",
+              "documents"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind"
+        ],
+        "title": "DataQuestion",
+        "type": "object"
+      },
+      "DataRight": {
+        "description": "A kind of your data this Heinzel may always read.",
+        "properties": {
+          "kind": {
+            "description": "The kind of data.",
+            "enum": [
+              "work-items",
+              "mail",
+              "calendar",
+              "documents"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "since": {
+            "description": "When you pressed Always, in UTC.",
+            "format": "date-time",
+            "title": "Since",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "since"
+        ],
+        "title": "DataRight",
+        "type": "object"
+      },
+      "DataRights": {
+        "description": "What this Heinzel may read of your data, what it asks for now, and what it went without.",
+        "properties": {
+          "ai": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The AI that gets what it reads; none when hz can't tell now.",
+            "title": "Ai"
+          },
+          "allowed": {
+            "description": "What it may always read, until you take it back.",
+            "items": {
+              "$ref": "#/components/schemas/DataRight"
+            },
+            "title": "Allowed",
+            "type": "array"
+          },
+          "missed": {
+            "description": "What it went without while nobody was there, since your last word.",
+            "items": {
+              "$ref": "#/components/schemas/DataMissed"
+            },
+            "title": "Missed",
+            "type": "array"
+          },
+          "questions": {
+            "description": "What it asks you now, in the chat.",
+            "items": {
+              "$ref": "#/components/schemas/DataQuestion"
+            },
+            "title": "Questions",
+            "type": "array"
+          },
+          "session_id": {
+            "description": "The Heinzel.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "ai",
+          "allowed",
+          "questions",
+          "missed"
+        ],
+        "title": "DataRights",
+        "type": "object"
+      },
       "DayLine": {
         "description": "One fact about your day at that time; the client words it.",
         "properties": {
@@ -28297,6 +28472,40 @@
         "title": "heinzel_answer_chat_Input",
         "type": "object"
       },
+      "heinzel_answer_data_question_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "answer": {
+            "description": "`always` until you take it back, `once` for the next answer only, or `no`.",
+            "enum": [
+              "always",
+              "once",
+              "no"
+            ],
+            "title": "Answer",
+            "type": "string"
+          },
+          "question": {
+            "description": "The question you answer.",
+            "pattern": "^data-[0-9a-f]{32}$",
+            "title": "Question",
+            "type": "string"
+          },
+          "session_id": {
+            "description": "The stable personal session id returned by new-chat or sessions.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "question",
+          "answer"
+        ],
+        "title": "heinzel_answer_data_question_Input",
+        "type": "object"
+      },
       "heinzel_approve_agent_schedule_Input": {
         "additionalProperties": false,
         "properties": {
@@ -29664,6 +29873,34 @@
           "request_id"
         ],
         "title": "heinzel_stop_chat_turn_Input",
+        "type": "object"
+      },
+      "heinzel_take_back_data_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "description": "The kind of your data.",
+            "enum": [
+              "work-items",
+              "mail",
+              "calendar",
+              "documents"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "session_id": {
+            "description": "The stable personal session id returned by new-chat or sessions.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "kind"
+        ],
+        "title": "heinzel_take_back_data_Input",
         "type": "object"
       },
       "org_attention_web_act_Input": {
@@ -31219,6 +31456,48 @@
         ]
       }
     },
+    "/heinzel/answer-data-question": {
+      "post": {
+        "description": "Answer whether this Heinzel may read a kind of your data; only your own press in the app counts.",
+        "operationId": "heinzel_answer_data_question",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_answer_data_question_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataAnswered"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Answer whether this Heinzel may read a kind of your data; only your own press in the app counts.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
     "/heinzel/approve-agent-schedule": {
       "post": {
         "description": "Record the exact human-confirmed schedule approval.",
@@ -32036,6 +32315,49 @@
           }
         },
         "summary": "Inspect the latest recorded connected-read state for this session.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/data-rights": {
+      "get": {
+        "description": "Show what this Heinzel may read of your data, and what it asks you now.",
+        "operationId": "heinzel_data_rights",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataRights"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Show what this Heinzel may read of your data, and what it asks you now.",
         "tags": [
           "heinzel"
         ]
@@ -34776,6 +35098,46 @@
           }
         },
         "summary": "Stop the answer that is being written; what it has done stays, a change that has begun is finished.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/take-back-data": {
+      "post": {
+        "description": "Take back that this Heinzel may always read a kind of your data; it ends for a running answer too.",
+        "operationId": "heinzel_take_back_data",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_take_back_data_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Take back that this Heinzel may always read a kind of your data; it ends for a running answer too.",
         "tags": [
           "heinzel"
         ]

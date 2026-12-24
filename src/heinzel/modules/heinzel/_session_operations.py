@@ -8,6 +8,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._connected_read_sets",
     "heinzel.modules.heinzel._contract_review",
     "heinzel.modules.heinzel._cross_history",
+    "heinzel.modules.heinzel._data_operations",
     "heinzel.modules.heinzel._draft_workflow_journal",
     "heinzel.modules.heinzel._draft_workflow_operations",
     "heinzel.modules.heinzel._draft_workflow_share",
@@ -71,6 +72,7 @@ from heinzel.modules.heinzel._connected_read_set_reviews import ConnectedReadSet
 from heinzel.modules.heinzel._connected_read_sets import ConnectedReadSets
 from heinzel.modules.heinzel._contract_review import ContractReview, ContractReviewView
 from heinzel.modules.heinzel._cross_history import CrossHistoryPage, CrossHistoryRequest, search_owner_history
+from heinzel.modules.heinzel._data_operations import register_data_operations
 from heinzel.modules.heinzel._draft_workflow_journal import grant_payload
 from heinzel.modules.heinzel._draft_workflow_operations import register_draft_workflow_operations
 from heinzel.modules.heinzel._draft_workflow_publication import DraftWorkflowPublication
@@ -664,6 +666,7 @@ def _register_user_chat_operations(module: Module) -> None:
         return latest_source_suggestion(service, session_id)
 
     register_turn_operations(module)
+    register_data_operations(module)
 
     @module.operation(private=True, heads={"cli", "web", "api-private"}, audience="everyday")
     def input_snapshot_history(

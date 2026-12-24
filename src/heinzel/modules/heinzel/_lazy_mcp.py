@@ -5,6 +5,7 @@ import json
 from typing import TYPE_CHECKING, Any, TypeGuard, cast
 
 from heinzel.kernel import ChatToolError, FoundMcpServers, FoundTool, Kernel, found_tools, untrusted
+from heinzel.spec._private_data import DataRights
 from heinzel.spec._untrusted import framed
 
 if TYPE_CHECKING:
@@ -22,8 +23,8 @@ def _valid_offset(offset: object) -> TypeGuard[int]:
 class ExternalTools:
     """A turn-bound directory and gateway; actual calls still follow the found-tool policy."""
 
-    def __init__(self, kernel: Kernel, actions: str, *, attended: bool) -> None:
-        self.kernel, self.actions, self.attended = kernel, actions, attended
+    def __init__(self, kernel: Kernel, actions: str, *, attended: bool, rights: DataRights | None = None) -> None:
+        self.kernel, self.actions, self.attended, self.rights = kernel, actions, attended, rights
         self.observe: Callable[[str, list[FoundTool]], None] | None = None
 
     def _names(self) -> list[str]:
@@ -46,7 +47,7 @@ class ExternalTools:
     def _tools(self, server: object) -> list[FoundTool]:
         if not isinstance(server, str) or server not in self._names():
             return []
-        tools = found_tools(self.kernel, self.actions, attended=self.attended, namespace=server)
+        tools = found_tools(self.kernel, self.actions, attended=self.attended, namespace=server, rights=self.rights)
         if self.observe is not None:
             with contextlib.suppress(Exception):  # diagnostics must never affect discovery or tool policy
                 self.observe(server, tools)

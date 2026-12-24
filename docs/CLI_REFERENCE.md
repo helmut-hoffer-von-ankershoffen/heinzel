@@ -850,6 +850,7 @@ $ hz heinzel [OPTIONS] COMMAND [ARGS]...
 * `chat-turn-state`: Read the recorded turn state; unresolved...
 * `chat-turn-steps`: Show every step of one turn in plain...
 * `check`: (expert) Check contracts and list every...
+* `data-rights`: Show what this Heinzel may read of your...
 * `discover`: (expert) Find candidates for each...
 * `drafts`: List the drafts runs saved locally, newest...
 * `graph`: (expert) Show the workflow your contracts...
@@ -884,6 +885,7 @@ $ hz heinzel [OPTIONS] COMMAND [ARGS]...
 * `skill-drafts`: List private draft references without file...
 * `start-release-workflow`: Create a named Heinzel from one prompt,...
 * `stop-chat-turn`: Stop the answer that is being written;...
+* `take-back-data`: Take back that this Heinzel may always...
 * `tool-activity`: Show owner-private host-observed tool...
 * `wake`: Wake a Heinzelmännchen now: fetch its...
 
@@ -1095,6 +1097,26 @@ $ hz heinzel check [OPTIONS]
 **Options**:
 
 * `--path <path>`: A contract file, or a directory searched for *.prose.md; every contract found if none.
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel data-rights`
+
+Show what this Heinzel may read of your data, and what it asks you now.
+
+**Usage**:
+
+```console
+$ hz heinzel data-rights [OPTIONS] {session_id}
+```
+
+**Arguments**:
+
+* `session_id <str>`: [required]
+
+**Options**:
+
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
@@ -1801,6 +1823,27 @@ $ hz heinzel stop-chat-turn [OPTIONS] {session_id} {request_id}
 
 * `session_id <str>`: [required]
 * `request_id <str>`: [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel take-back-data`
+
+Take back that this Heinzel may always read a kind of your data; it ends for a running answer too.
+
+**Usage**:
+
+```console
+$ hz heinzel take-back-data [OPTIONS] {session_id} {kind}
+```
+
+**Arguments**:
+
+* `session_id <str>`: [required]
+* `kind <work-items|mail|calendar|documents>`: The kind of your data.  [required]
 
 **Options**:
 

@@ -47,6 +47,7 @@ from heinzel.services.session._chat_writes import (
     write_log,
     write_policy,
 )
+from heinzel.services.session._data_guard import keep_in, read_data
 from heinzel.services.session._presence_marks import mark_authenticated_presence
 from heinzel.spec._agent_models import ChatToolSet, ToolProfile
 from heinzel.spec._agent_write_policy import (
@@ -70,6 +71,8 @@ from heinzel.spec._chat_tool_contracts import (
 from heinzel.spec._errors import HeinzelError, PersonOnlyError
 from heinzel.spec._head_exposure import command_words
 from heinzel.spec._kernel_view import KernelView
+from heinzel.spec._lets import RequirementLet
+from heinzel.spec._private_data import DataRights, contained, data_of
 from heinzel.spec._session_contracts import ActionGate, ProposedCall
 from heinzel.spec._text import clean_text, redact_emails
 from heinzel.spec._untrusted import framed
@@ -127,6 +130,8 @@ class ChatTool:
     """Whether the person started this turn and watches it; unknown counts as not (a smaller write budget)."""
     heinzel: str | None = None
     """The Heinzel's own chat (`hz-…`) when `session` is its actions chat; `chat_tools` reads it from the binding."""
+    rights: DataRights | None = None
+    """What the person lets this turn read (ADR 0193); only a turn of the owner's Heinzel has any."""
 
     def __post_init__(self) -> None:
         """Hold the operation as an agent may call it, however the tool was built (never with an approval proof)."""
@@ -170,8 +175,9 @@ class ChatTool:
         Raises:
             ChatToolError: If the call is refused or fails; the message holds no email address.
         """
-        if self.kind == "operation" and self.item.operation.private and self.item.operation.read_only:
-            # The durable engine grants private data; a chat's local read identity must never reach it.
+        asks = self.rights is not None and data_of(self.item.operation) is not None
+        if self.kind == "operation" and self.item.operation.private and self.item.operation.read_only and not asks:
+            # The person grants private data, by its kind; a chat's local read identity must never reach the rest.
             msg = f"{self.name} reads private data, which no chat tool may"
             raise ChatToolError(msg)
         user = self.kernel.resolve(CurrentUser)
@@ -227,6 +233,7 @@ class ChatTool:
         Raises:
             ChatToolError: If the browser input is not marked `direct`; it never waits for a yes outside a commit.
         """
+        keep_in(self.rights, contained=contained(self.item.operation))
         if not self.kernel.resolve(BrowserBridge).available:
             # This process has no desktop (a turn's private pipe, a terminal): the one that has it runs the call,
             # as this chat's session and by the tool's name only, so gate, proposal, limits, budget and logs are
@@ -261,9 +268,19 @@ class ChatTool:
         return _result_text(result)
 
     def _read(self, user: CurrentUser, arguments: Mapping[str, Any]) -> str:
-        with user.local_read(AUTHENTICATION), self._limits():
-            # The text is made in here too: an operation may yield its answer, and does its work only then.
-            return _result_text(self.kernel.invoke(self.item.operation, **arguments))
+        operation = self.item.operation
+        keep_in(self.rights, contained=contained(operation))
+
+        def run() -> str:
+            with user.local_read(AUTHENTICATION), self._limits():
+                # The text is made in here too: an operation may yield its answer, and does its work only then.
+                return _result_text(self.kernel.invoke(operation, **arguments))
+
+        kind = data_of(operation)
+        if self.rights is None or kind is None:
+            return run()
+        own = [let.requirement for let in self.item.record.module.lets if isinstance(let, RequirementLet)]
+        return read_data(self.kernel, self.rights, kind, (*operation.requires, *own), run)
 
     def _marked(self, caller: Caller, arguments: Mapping[str, Any]) -> tuple[AgentWrites, Callable[..., None]]:
         """The write's policy for this caller, and the audit line every outcome of it leaves.
@@ -308,10 +325,13 @@ class ChatTool:
             note("refused")
             msg = f"{self.name} is the person's own to do; no agent may call it"
             raise ChatToolError(msg)
-        if policy != "direct":
+        # A yes to read a kind of data covers no change: that one waits, whatever the operation says (ADR 0193).
+        asked_about = self.rights is not None and data_of(self.item.operation) is not None
+        if policy != "direct" or asked_about:
             text = self._propose(arguments)
             note("proposed")
             return text
+        keep_in(self.rights, contained=contained(self.item.operation))
         self._budget(caller, note)
         try:
             # A non-human identity that may read private data but never write it, and never the web session of
@@ -423,6 +443,8 @@ class FoundTool:
     """Who proposes: the local read identity, as `ChatTool` proposes; None for a gate that never asks."""
     log: "AgentWriteLog | None" = None
     """The owner's record of agents' writes (`write_log`)."""
+    rights: DataRights | None = None
+    """What the person lets this turn read; once an unwatched turn has read it, no server hears of it (ADR 0193)."""
 
     @property
     def name(self) -> str:
@@ -457,6 +479,8 @@ class FoundTool:
         if len(encoded) > ARGUMENT_LIMIT:
             msg = f"The arguments for {self.name} are longer than {ARGUMENT_LIMIT} characters"
             raise ChatToolError(msg)
+        if self.found.read_only:
+            keep_in(self.rights, contained=False)  # its arguments go out to another program
         # The audit names the call and a digest of its arguments, never their text or the server's output.
         digest = arguments_digest(jsonable, self._salt())
         decision = "ran" if self.found.read_only else "proposed"
@@ -514,7 +538,12 @@ class FoundTool:
 
 
 def found_tools(
-    kernel: KernelView, session: str, *, attended: bool = False, namespace: str | None = None
+    kernel: KernelView,
+    session: str,
+    *,
+    attended: bool = False,
+    namespace: str | None = None,
+    rights: DataRights | None = None,
 ) -> list[FoundTool]:
     """The tools of every found MCP server that is switched on, for one chat session's agent; none without a client.
 
@@ -541,7 +570,7 @@ def found_tools(
         if found.namespace.lower() == SERVER or seen[found.title.lower()] > 1:
             log_event(audit, "mcp.found.refused", level=logging.WARNING, tool=found.title, reason="name collision")
             continue
-        tools.append(FoundTool(found, session, servers, gate, attended, heinzel, user, write_log(kernel)))
+        tools.append(FoundTool(found, session, servers, gate, attended, heinzel, user, write_log(kernel), rights))
     return tools
 
 
@@ -576,13 +605,26 @@ def _result_text(result: object) -> str:
     )
 
 
+def _offered(operation: Any, tools: ChatToolSet, rights: DataRights | None) -> bool:  # noqa: ANN401 - an OperationLet
+    """Whether a chat's agent is offered `operation`: a private one only for its kind, by the person's own Heinzel."""
+    if rights is not None and data_of(operation) is not None:
+        return bool(operation.agents != "never")
+    return bool(not operation.private and (tools == "all" or operation.audience == "everyday"))
+
+
 def chat_tools(
-    kernel: "HeadKernel", session: str, tools: ChatToolSet = "everyday", *, attended: bool = False
+    kernel: "HeadKernel",
+    session: str,
+    tools: ChatToolSet = "everyday",
+    *,
+    attended: bool = False,
+    rights: DataRights | None = None,
 ) -> list[ChatTool]:
     """The tools of one chat session's agent, on whichever path the turn calls them.
 
-    The session must exist; the agent cannot choose it. Private operations are left out (the durable engine grants
-    private data, never ambient chat tools) unless the profile is a check-in's, whose only tool is its proposal.
+    The session must exist; the agent cannot choose it. Private operations are left out unless the profile is a
+    check-in's, whose only tool is its proposal, or the turn has `rights` and the operation names its kind of data
+    (ADR 0193): then the person is asked at the first call.
 
     Raises:
         HeinzelError: If the session does not exist, or the check-in profile is asked for another chat.
@@ -611,8 +653,8 @@ def chat_tools(
         if (item.record.qualname, item.operation.name) == CONFIRM_AUTHORIZED:
             if heinzel is None:  # a Heinzel's proposals are confirmed on their card only
                 selected.append(ChatTool(kernel, item, session, "confirm-authorized", attended))
-        elif not item.operation.private and (tools == "all" or item.operation.audience == "everyday"):
-            selected.append(ChatTool(kernel, item, session, attended=attended, heinzel=heinzel))
+        elif _offered(item.operation, tools, rights):
+            selected.append(ChatTool(kernel, item, session, attended=attended, heinzel=heinzel, rights=rights))
     return selected
 
 

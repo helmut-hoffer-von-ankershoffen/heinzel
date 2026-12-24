@@ -402,6 +402,7 @@ class UserChatService:
             msg = "This interrupted turn has an uncertain outcome and cannot be retried automatically"
             raise HeinzelError(msg)
         from heinzel.modules.heinzel._chat_diagnostics import prepare_toolbox  # noqa: PLC0415 - model execution only
+        from heinzel.modules.heinzel._data_rights import TurnDataRights  # noqa: PLC0415 - model execution only
         from heinzel.modules.heinzel._engine import TurnLimits  # noqa: PLC0415 - model execution only during a turn
         from heinzel.modules.heinzel._interactive_turn import InteractiveTurn  # noqa: PLC0415 - model execution only during a turn
 
@@ -458,6 +459,7 @@ class UserChatService:
             attended=attended,
             emit=emit,
             started=started,
+            rights=TurnDataRights(self.current, self._crud.repository, session, turn, attended=attended),
         )
         hooks.extend((diagnostics,) if diagnostics else ())
         message = await InteractiveTurn(self._crud).run(

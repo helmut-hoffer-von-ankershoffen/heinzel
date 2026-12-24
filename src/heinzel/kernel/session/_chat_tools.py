@@ -11,6 +11,8 @@ the very same `ChatTool`s there. Both paths select the tools with `chat_tools` a
   runs at once, as a non-human caller without private write rights, within a write budget, and is audited;
   `approve`, `propose` or no marker does not run: it is handed to the `ActionGate` as a proposal, and the call
   returns its id; `never` is refused;
+- a private operation is no tool, except in a turn of the owner's own Heinzel when it names its kind of data: a read
+  then waits for the person's yes to that kind, and a write is always proposed (ADR 0193, `_data_guard.py`);
 - the one consumer of a person's prior authorization (`system runner chat confirm-authorized-mcp`) runs only for
   its own chat session; its proof never appears in arguments or results;
 - a tool of the built-in browser runs for the chat's own session, also when it is not read-only, unless it is a
