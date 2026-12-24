@@ -14,9 +14,9 @@ import json as json
 import logging as logging
 import platform
 import sys as sys
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from typing import Annotated as Annotated
 
 import typer as typer
@@ -96,6 +96,19 @@ class SortedGroup(TyperGroup):
         """Command names in alphabetical order."""
         del ctx
         return sorted(self.commands)
+
+    def main(
+        self,
+        args: Sequence[str] | None = None,
+        prog_name: str | None = None,
+        complete_var: str | None = None,
+        standalone_mode: bool = True,
+        windows_expand_args: bool = True,
+        **extra: Any,  # noqa: ANN401 - as above
+    ) -> Any:  # noqa: ANN401 - as above
+        """Run under the group's own name: hz runs as `python -m heinzel`, but a person and a shell call it `hz`."""
+        name = prog_name or self.name
+        return super().main(args, name, complete_var, standalone_mode, windows_expand_args, **extra)
 
 
 brand_footer = _brand_footer
