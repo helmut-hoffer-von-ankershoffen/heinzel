@@ -86,3 +86,5 @@ class Readiness(BaseModel):
 
     ready: bool = Field(description="The preview is on and a tracker takes new issues.")
     reason: str | None = Field(default=None, description="What is missing; none when it is ready.")
+    tracker: str | None = Field(default=None, description="Who takes it, by the name people see, e.g. `Issues`.")
+    project: str | None = Field(default=None, description="The project there that gets it.")

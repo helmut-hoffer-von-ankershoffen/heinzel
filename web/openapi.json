@@ -18557,6 +18557,18 @@
       "Readiness": {
         "description": "Whether a suggestion can be sent now.",
         "properties": {
+          "project": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The project there that gets it.",
+            "title": "Project"
+          },
           "ready": {
             "description": "The preview is on and a tracker takes new issues.",
             "title": "Ready",
@@ -18573,6 +18585,18 @@
             ],
             "description": "What is missing; none when it is ready.",
             "title": "Reason"
+          },
+          "tracker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who takes it, by the name people see, e.g. `Issues`.",
+            "title": "Tracker"
           }
         },
         "required": [
@@ -35060,7 +35084,7 @@
     },
     "/suggest/ready": {
       "get": {
-        "description": "Say whether a suggestion can be sent: the preview is on and a tracker takes new issues.",
+        "description": "Say whether a suggestion can be sent, and where it goes: the preview is on and a tracker takes new issues.",
         "operationId": "suggest_ready",
         "responses": {
           "200": {
@@ -35074,7 +35098,7 @@
             "description": "Successful Response"
           }
         },
-        "summary": "Say whether a suggestion can be sent: the preview is on and a tracker takes new issues.",
+        "summary": "Say whether a suggestion can be sent, and where it goes: the preview is on and a tracker takes new issues.",
         "tags": [
           "suggest"
         ]

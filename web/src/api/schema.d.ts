@@ -2202,8 +2202,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Say whether a suggestion can be sent: the preview is on and a tracker takes new issues.
-         * @description Say whether a suggestion can be sent: the preview is on and a tracker takes new issues.
+         * Say whether a suggestion can be sent, and where it goes: the preview is on and a tracker takes new issues.
+         * @description Say whether a suggestion can be sent, and where it goes: the preview is on and a tracker takes new issues.
          */
         get: operations["suggest_ready"];
         put?: never;
@@ -15850,6 +15850,11 @@ export interface components {
          */
         Readiness: {
             /**
+             * Project
+             * @description The project there that gets it.
+             */
+            project?: string | null;
+            /**
              * Ready
              * @description The preview is on and a tracker takes new issues.
              */
@@ -15859,6 +15864,11 @@ export interface components {
              * @description What is missing; none when it is ready.
              */
             reason?: string | null;
+            /**
+             * Tracker
+             * @description Who takes it, by the name people see, e.g. `Issues`.
+             */
+            tracker?: string | null;
         };
         /**
          * RecipientPreview

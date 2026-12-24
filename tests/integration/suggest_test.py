@@ -60,7 +60,12 @@ def notices(web: TestClient) -> list[dict[str, str]]:
 def test_the_app_files_a_wish_with_its_place_and_picture_in_the_owners_name(booted):
     kernel = booted(acme(), suggest={"project": "ACME"})
     web = client(kernel)
-    assert web.get("/api/suggest/ready", headers=AUTH).json() == {"ready": True, "reason": None}
+    assert web.get("/api/suggest/ready", headers=AUTH).json() == {
+        "ready": True,
+        "reason": None,
+        "tracker": "ACME",
+        "project": "ACME",
+    }
 
     answer = web.post("/api/suggest/send", headers=AUTH, json={**WISH, "picture": base64.b64encode(PNG).decode()})
 

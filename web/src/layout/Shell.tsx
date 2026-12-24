@@ -11,7 +11,7 @@ import { AvatarThemeProvider } from "@/components/AvatarTheme";
 import { FOOTER_RELOCATED } from "@/components/FooterLayout";
 import { OperationDialog } from "@/components/OperationDialog";
 import { ownIcon } from "@/components/PluginIcon";
-import { PointHost, startPointing } from "@/features/point/entry";
+import { PointHost, pointOffered, startPointing } from "@/features/point/entry";
 import { t } from "@/i18n";
 import { clearChatLink, isDurableSession, OPEN_CHAT, OPEN_NEW_CHAT, requestComposerFocus } from "@/lib/chatIntent";
 import { keepPlace } from "@/lib/keyboardPlace";
@@ -726,7 +726,10 @@ function Layout() {
   // After what offered it (the search, a menu, the drawer) has closed: the picker lies over what is then on screen.
   useEffect(
     () =>
-      onMenuAction(["suggest"], () => {
+      onMenuAction(["suggest"], (_, event) => {
+        // The Mac app's Help menu asks too, also when nothing takes a suggestion: it then opens the public issues.
+        if (!pointOffered()) return;
+        event.preventDefault();
         closeNavigation();
         window.setTimeout(startPointing);
       }),

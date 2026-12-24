@@ -118,7 +118,7 @@ async function send({ page, shot, accessible }) {
   await page.keyboard.press("Control+Shift+U");
   assert.equal(await field.inputValue(), "Show the day beside every hit.");
   await sheet.getByRole("button", { name: "Send" }).click();
-  await sent.getByRole("link", { name: /^Open ACME-/ }).waitFor();
+  await sent.getByRole("link", { name: "Open it" }).waitFor();
   await sheet.waitFor({ state: "detached" });
   await shot("0-sent-over-a-dialog");
   await sent.getByRole("button", { name: "Close" }).click();
@@ -260,7 +260,7 @@ async function send({ page, shot, accessible }) {
     .filter({ hasText: /^Sent as ACME-\d+\. / })
     .waitFor();
   assert.match(
-    await sent.getByRole("link", { name: /^Open ACME-/ }).getAttribute("href"),
+    await sent.getByRole("link", { name: "Open it" }).getAttribute("href"),
     /^https:\/\/acme\.invalid\/ACME-\d+$/,
   );
   await sheet.waitFor({ state: "detached" });
@@ -278,7 +278,7 @@ async function send({ page, shot, accessible }) {
   );
   assert.deepEqual(got, { width: shown.width, colour: [0, 0, 0, 255] }, "black under the brush in the sent picture");
   const room = await sent.boundingBox();
-  for (const action of await sent.getByRole("group").locator("a, button").all()) {
+  for (const action of await sent.locator("a, button").all()) {
     const box = await action.boundingBox();
     assert.ok(box.x >= room.x && box.x + box.width <= room.x + room.width, "every action stands inside the notice");
   }
@@ -290,7 +290,7 @@ async function send({ page, shot, accessible }) {
     .getByRole("listitem")
     .filter({ hasText: "Say here what is wrong" })
     .first()
-    .getByText("Open", { exact: true })
+    .getByText("Not started yet", { exact: true })
     .waitFor();
   await page.keyboard.press("Escape");
   await list.waitFor({ state: "detached" });

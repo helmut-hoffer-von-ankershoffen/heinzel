@@ -9,7 +9,7 @@ import { useChangelog, useInfo, useReleased } from "@/api/queries";
 import { eventLink, useMeetings } from "@/calendar/meetings";
 import { NATIVE_FOOTER, StatusItems, useShown } from "@/components/Contributions";
 import { FooterItem } from "@/components/FooterItem";
-import { FooterLayout, FooterMore, FooterPart } from "@/components/FooterLayout";
+import { FooterLayout, FooterMore, FooterPart, FooterWord } from "@/components/FooterLayout";
 import { HeinzelSwarm } from "@/components/HeinzelSwarm";
 import { PaneAction } from "@/components/PaneActions";
 import { Prose } from "@/components/Prose";
@@ -279,13 +279,14 @@ export function StatusBar({
               <Button
                 variant="ghost"
                 size="icon"
-                className="size-6 text-muted-foreground hover:text-foreground"
+                className="h-6 w-auto min-w-6 gap-0 px-1 text-muted-foreground hover:text-foreground"
                 aria-label={t("point.start")}
                 title={`${t("point.start")} (${POINT_KEY})`}
                 aria-keyshortcuts={POINT_KEYSHORTCUTS}
                 onClick={() => requestMenuAction("suggest")}
               >
                 <MousePointerClick aria-hidden />
+                <FooterWord>{t("point.start")}</FooterWord>
               </Button>
             </FooterPart>
           )}

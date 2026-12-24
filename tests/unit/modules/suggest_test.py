@@ -295,7 +295,7 @@ MINUTE, HOUR, DAY = timedelta(minutes=1), timedelta(hours=1), timedelta(days=1)
 def test_what_is_done_is_told_once_and_again_after_it_was_opened_again(tmp_path):
     one = Story(tmp_path)
     one.changes(4 * MINUTE, state="in_progress")
-    assert one.looks(5 * MINUTE) == "In progress"
+    assert one.looks(5 * MINUTE) == "Being worked on"
     assert one.told == []
     one.changes(9 * MINUTE, state="closed", closed_at=NOW + 9 * MINUTE)
     assert one.looks(10 * MINUTE) == "Done"
@@ -304,7 +304,7 @@ def test_what_is_done_is_told_once_and_again_after_it_was_opened_again(tmp_path)
     one.changes(HOUR, state="closed", closed_at=NOW + 9 * MINUTE, released_in="1.4.0")
     assert one.looks(DAY + HOUR) == "Done, in 1.4.0"
     one.changes(DAY + 2 * HOUR, state="open")
-    assert one.looks(2 * DAY + 2 * HOUR) == "Open"
+    assert one.looks(2 * DAY + 2 * HOUR) == "Not started yet"
     one.changes(2 * DAY + 3 * HOUR, state="closed", closed_at=NOW + 2 * DAY + 3 * HOUR)
     one.looks(2 * DAY + 4 * HOUR)
     assert one.told == ["Done", "Done"]
@@ -316,7 +316,7 @@ def test_a_notice_that_could_not_be_recorded_is_told_at_a_later_look_however_lat
     one.changes(5 * MINUTE, state="closed", closed_at=NOW + 5 * MINUTE)
     one.records = False
     for hour in range(3, 9):  # the Mac slept through the closing, then the notices could not be written for hours
-        assert one.looks(hour * HOUR) == "Open"
+        assert one.looks(hour * HOUR) == "Not started yet"
     one.records = True
     assert one.looks(9 * HOUR) == "Done"
     assert one.told == ["Done"]
@@ -350,6 +350,25 @@ def test_only_what_the_tracker_calls_done_is_done(tmp_path, state, stands):
     assert one.looks(HOUR) == stands
     assert one.told == [stands]
     assert one.suggestions.read().sent[0].shown.done is (stands == "Done")
+
+
+@pytest.mark.parametrize(
+    ("state", "stands"),
+    [
+        ("open", "Not started yet"),
+        ("To Do", "Not started yet"),
+        ("", "Not started yet"),
+        ("in_progress", "Being worked on"),
+        ("In Review", "Being checked"),
+        ("blocked", "Stuck"),
+        ("deferred", "Set aside for now"),
+        ("waiting_for_design", "Waiting for design"),
+    ],
+)
+def test_an_open_one_says_in_plain_words_how_it_stands(tmp_path, state, stands):
+    one = Story(tmp_path)
+    one.changes(MINUTE, state=state)
+    assert one.looks(HOUR) == stands
 
 
 def test_a_closed_one_is_looked_at_once_a_day_for_two_weeks_and_then_no_more(tmp_path):

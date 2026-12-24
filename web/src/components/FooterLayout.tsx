@@ -20,13 +20,12 @@ import { viewportBounds, watchViewport } from "@/lib/viewport";
 import { fitFooter, footerWidths } from "./footerFit";
 
 export const FOOTER_MORE = "@more";
-export const FOOTER_CREDIT = "@credit";
 export const FOOTER_RELOCATED = "hz:footer-relocated";
 /** An item's rank follows its state, and whether its pane is open. */
 const MEASURED_ATTRIBUTES = ["data-state", "aria-expanded"];
 
 type Registered = { element: HTMLElement; host: HTMLElement; priority: number; pinned: boolean };
-type Layout = { measured: string[]; hidden: string[]; empty: string[]; compactCredit: boolean; width: number };
+type Layout = { measured: string[]; hidden: string[]; empty: string[]; wordless: boolean; width: number };
 type Context = Layout & {
   thumb: boolean;
   register: (id: string, item: Registered) => () => void;
@@ -38,7 +37,7 @@ type Context = Layout & {
 const FooterContext = createContext<Context | null>(null);
 const FooterVisibility = createContext(true);
 export const useFooterVisibility = () => useContext(FooterVisibility);
-const targets = (element: HTMLElement) => [element, ...element.querySelectorAll("[data-footer-credit-text]")];
+const targets = (element: HTMLElement) => [element, ...element.querySelectorAll("[data-footer-word]")];
 /** Opens the More list, when there is a footer to open it in; a no-op otherwise. */
 export const useOpenFooterOverflow = () => useContext(FooterContext)?.setOverflowOpen;
 
@@ -70,7 +69,7 @@ export function FooterLayout({
   const lastFocused = useRef<string | null>(null);
   const [overflowOpen, setOverflowOpen] = useState(false);
   const [overflowTarget, setOverflowTarget] = useState<HTMLElement | null>(null);
-  const [layout, setLayout] = useState<Layout>({ measured: [], hidden: [], empty: [], compactCredit: false, width: 0 });
+  const [layout, setLayout] = useState<Layout>({ measured: [], hidden: [], empty: [], wordless: false, width: 0 });
   const queue = useCallback(() => {
     if (pending.current !== null) return;
     pending.current = requestAnimationFrame(() => {
@@ -132,19 +131,17 @@ export function FooterLayout({
         },
       ];
     });
-    const credit = registered.current.get(FOOTER_CREDIT)?.element;
-    const textWidth = credit?.querySelector("[data-footer-credit-text]")?.getBoundingClientRect().width ?? 0;
-    const width = credit?.getBoundingClientRect().width ?? 0;
+    // The one item that shows a word beside its icon while there is room (FooterWord).
+    const word = element.querySelector("[data-footer-word]") ?? overflowTarget?.querySelector("[data-footer-word]");
+    const worded = word?.closest<HTMLElement>("[data-footer-content]");
+    const wordWidth = word?.getBoundingClientRect().width ?? 0;
+    const iconWidth = (worded?.getBoundingClientRect().width ?? 0) - (layout.wordless ? 0 : wordWidth);
     const variants = footerWidths(
       available,
       measured,
       gap,
-      credit
-        ? {
-            id: FOOTER_CREDIT,
-            expanded: width + (layout.compactCredit ? textWidth : 0),
-            compact: 0,
-          }
+      worded?.dataset.footerContent
+        ? { id: worded.dataset.footerContent, expanded: iconWidth + wordWidth, compact: iconWidth }
         : null,
     );
     const moreWidth = registered.current.get(FOOTER_MORE)?.element.getBoundingClientRect().width ?? 24;
@@ -161,12 +158,12 @@ export function FooterLayout({
       restoreFocus.current =
         lastFocused.current && next.visible.includes(lastFocused.current)
           ? lastFocused.current
-          : (next.visible.find((id) => id !== FOOTER_CREDIT) ?? null);
+          : (next.visible[0] ?? null);
     }
     setLayout((current) =>
       current.width === available &&
       current.measured.join("\0") === measuredIds.join("\0") &&
-      current.compactCredit === variants.compactCredit &&
+      current.wordless === variants.wordless &&
       current.hidden.join("\0") === next.hidden.join("\0") &&
       current.empty.join("\0") === empty.join("\0")
         ? current
@@ -174,7 +171,7 @@ export function FooterLayout({
             measured: measuredIds,
             hidden: next.hidden,
             empty,
-            compactCredit: variants.compactCredit,
+            wordless: variants.wordless,
             width: available,
           },
     );
@@ -329,15 +326,13 @@ export function FooterPart({
   );
 }
 
-/** Optional attribution loses visual width before any control; no decorative icon replaces it. */
-export function FooterCredit({ children }: { children: string }) {
-  const { compactCredit } = useFooterLayout();
+/** The word beside an icon: it gives its room away before any item leaves the bar. One item of the bar can have one. */
+export function FooterWord({ children }: { children: string }) {
+  const { wordless } = useFooterLayout();
   return (
-    <span className="inline-flex whitespace-nowrap text-ui-sm" title={children}>
-      <span className="overflow-hidden" style={compactCredit ? { width: 0 } : undefined}>
-        <span data-footer-credit-text className="inline-block whitespace-pre">
-          {children}
-        </span>
+    <span aria-hidden className="overflow-hidden" style={wordless ? { width: 0 } : undefined}>
+      <span data-footer-word className="inline-block whitespace-pre pl-1.5 text-ui-sm font-normal">
+        {children}
       </span>
     </span>
   );

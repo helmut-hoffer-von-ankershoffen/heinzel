@@ -32,20 +32,20 @@ export function fitFooter(
   };
 }
 
-/** Compact optional attribution text before moving actual controls to overflow. */
+/** Take the word beside an icon away before moving a control to overflow. */
 export function footerWidths(
   available: number,
   items: readonly FooterMeasure[],
   gap: number,
-  credit: { id: string; expanded: number; compact: number } | null,
-): { compactCredit: boolean; items: FooterMeasure[] } {
-  if (!credit) return { compactCredit: false, items: [...items] };
-  const expanded = items.map((item) => (item.id === credit.id ? { ...item, width: credit.expanded } : item));
-  const compactCredit = size(expanded, gap) > available;
+  worded: { id: string; expanded: number; compact: number } | null,
+): { wordless: boolean; items: FooterMeasure[] } {
+  if (!worded) return { wordless: false, items: [...items] };
+  const expanded = items.map((item) => (item.id === worded.id ? { ...item, width: worded.expanded } : item));
+  const wordless = size(expanded, gap) > available;
   return {
-    compactCredit,
-    items: compactCredit
-      ? expanded.map((item) => (item.id === credit.id ? { ...item, width: credit.compact } : item))
+    wordless,
+    items: wordless
+      ? expanded.map((item) => (item.id === worded.id ? { ...item, width: worded.compact } : item))
       : expanded,
   };
 }

@@ -22,13 +22,24 @@ import { wayTo } from "./way";
 
 type Followed = components["schemas"]["Followed"];
 
-/** How it stands, in the tracker's own words until it is done: "in_progress" reads "In progress". */
+/** What the usual words of trackers for an open issue mean for the one who sent it (the same as `STANDS` of the server). */
+const STANDS = new Map<string, Parameters<typeof t>[0]>([
+  ...["", "open", "new", "todo", "to do", "backlog"].map((word) => [word, "point.list.waits"] as const),
+  ...["in progress", "started", "doing"].map((word) => [word, "point.list.works"] as const),
+  ...["in review", "review"].map((word) => [word, "point.list.checks"] as const),
+  ["blocked", "point.list.stuck"],
+  ...["deferred", "on hold"].map((word) => [word, "point.list.later"] as const),
+]);
+const wordsOf = (item: Followed) => item.state.replace(/[_\s]+/g, " ").trim();
+
+/** How it stands, in plain words; a word of the tracker's that is not in `STANDS` is shown as it is. */
 export function standing(item: Followed): string {
   if (item.done)
     return item.released_in ? t("point.list.released", { version: item.released_in }) : t("point.list.done");
-  const words = item.state.replace(/[_\s]+/g, " ").trim();
-  if (words) return words.charAt(0).toUpperCase() + words.slice(1);
-  return t(item.closed_at ? "point.list.closed" : "point.list.open");
+  const words = wordsOf(item);
+  const plain = item.closed_at ? undefined : STANDS.get(words.toLowerCase());
+  if (plain) return t(plain);
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : t("point.list.closed");
 }
 
 const day = (at: string) => new Date(at).toLocaleDateString([], { day: "numeric", month: "short" });

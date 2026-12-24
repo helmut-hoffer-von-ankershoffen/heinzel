@@ -32,7 +32,7 @@ const item = {
 const closed = { closed_at: "2026-12-24T10:00:00Z", state: "closed" };
 const answers = (more: Record<string, unknown> = {}) => ({
   ...base,
-  "/api/suggest/ready": { ready: true, reason: null },
+  "/api/suggest/ready": { ready: true, reason: null, tracker: "ACME Tracker", project: "ACME" },
   "/api/system/info": { version: "0.9.99", modules: [] },
   "/api/suggest/list": { suggestions: [], problem: null },
   "/api/suggest/send": sent,
@@ -209,11 +209,15 @@ it("sends the words and all that goes along, and says where the issue is", async
   expect(short).toHaveTextContent(/^Goes along: Today, the button “Next meeting: Join”, version 0\.9\.99/);
   expect(short.closest("details")).not.toHaveAttribute("open");
   expect(within(dialog).getByText("Title").nextSibling).toHaveTextContent(/^Larger letters$/);
+  const goes = within(dialog).getByText(
+    "It goes to ACME Tracker, project ACME, where the work on Heinzel is planned, and nowhere else. You get a notice when it is done or declined.",
+  );
+  expect(goes).toBeVisible(); // beside Send, without opening anything
   await userEvent.click(within(dialog).getByRole("radio", { name: "Bug" }));
   await userEvent.click(within(dialog).getByRole("button", { name: "Send" }));
 
-  await screen.findByText("Sent as ACME-1. A notice tells you when it is done.");
-  expect(screen.getByRole("link", { name: "Open ACME-1" })).toHaveAttribute("href", sent.url);
+  await screen.findByText("Sent as ACME-1. You get a notice when it is done or declined.");
+  expect(screen.getByRole("link", { name: "Open it" })).toHaveAttribute("href", sent.url);
   const request = calls.find((call) => call.url.endsWith("/api/suggest/send"));
   expect(await request?.json()).toEqual({
     text: "Larger letters. I sit far away.",
@@ -311,10 +315,10 @@ it("shows how each suggestion stands, in plain words, and opens it", async () =>
   const list = await screen.findByRole("dialog", { name: "Your suggestions" });
   const rows = await within(list).findAllByRole("listitem");
   expect(rows.map((row) => row.textContent)).toEqual([
-    expect.stringMatching(/^Larger lettersIn progressWishSent /),
+    expect.stringMatching(/^Larger lettersBeing worked onWishSent /),
     expect.stringMatching(/^A quiet bellDoneBugSent /),
     expect.stringMatching(/^SecondsDone, in 1\.4\.0WishSent /),
-    expect.stringMatching(/^No wayOpenWishSent /),
+    expect.stringMatching(/^No wayNot started yetWishSent /),
     expect.stringMatching(/^A ponyNot plannedWishSent /),
   ]);
   expect(within(list).getByText(/did not answer now: The tracker is away/)).toBeInTheDocument();
