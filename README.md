@@ -250,6 +250,7 @@ Built in today:
 - [`org`](docs/MODULES.md#org) — Your profile, and the team, org and company you work with.
 - [`org.countdown`](docs/MODULES.md#orgcountdown) — What extending a meeting in the countdown also does: a Slack message, calendar moves.
 - [`report`](docs/MODULES.md#report) — Telemetry: log what a Heinzelmännchen did, for your team's graph (`hz report published <id> <url>`).
+- [`suggest`](docs/MODULES.md#suggest) — Suggest a change to Heinzel: it becomes an issue in your own tracker.
 - [`system`](docs/MODULES.md#system) — Inspect, configure, diagnose and update Heinzelmännchen itself.
 - [`system.agent`](docs/MODULES.md#systemagent) — Install the Heinzelmännchen skills for coding agents.
 - [`system.bookmark`](docs/MODULES.md#systembookmark) — Keep the built-in browser's bookmarks: a tree of folders and bookmarks.

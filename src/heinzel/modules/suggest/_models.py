@@ -1,0 +1,84 @@
+"""What a suggestion says, where it goes and what came of it."""
+
+from typing import ClassVar, Literal
+
+from pydantic import AwareDatetime, ConfigDict, Field
+
+from heinzel import ModuleSettings
+from heinzel.spec._model import BaseModel
+
+Kind = Literal["wish", "bug"]
+TITLE_LENGTH = 80
+
+
+class SuggestSettings(ModuleSettings):
+    """Where suggestions go (`[suggest]`, `HZ_SUGGEST__*`)."""
+
+    ignored_in_project: ClassVar[frozenset[str]] = frozenset({"project"})
+    """A repository never says where the person's own words and pictures go."""
+
+    project: str = Field(
+        default="heinzel",
+        min_length=1,
+        max_length=200,
+        pattern=r"^\S(?:.*\S)?$",
+        title="Project",
+        description="The project in your tracker that gets what you suggest about Heinzel, by the tracker's own name.",
+    )
+
+
+class Place(BaseModel):
+    """What goes along with a suggestion: where it was pointed at, and how the app looked there."""
+
+    model_config = ConfigDict(frozen=True)
+
+    page: str | None = Field(default=None, description="The page, e.g. `Today (/)`.")
+    element: str | None = Field(default=None, description="The element, by the name a person sees.")
+    window: str | None = Field(default=None, description="The window's size, e.g. `1440 x 900`.")
+    theme: str | None = Field(default=None, description="The look of the app, e.g. `dark`.")
+
+
+class Suggested(BaseModel):
+    """The issue a suggestion became."""
+
+    key: str = Field(description="The issue's key in your tracker, e.g. `APP-123`.")
+    title: str = Field(description="Its title.")
+    url: str = Field(description="Where you open it, as the tracker names it.")
+    picture: Literal["none", "attached", "missing"] = Field(
+        description="`attached`: the issue has the picture; `missing`: the tracker did not take it; `none`: none given."
+    )
+    problem: str | None = Field(default=None, description="Why the picture is missing; none if nothing went wrong.")
+    followed: bool = Field(
+        default=False, description="Whether it stands in the list of your suggestions, so you hear when it is done."
+    )
+
+
+class Followed(BaseModel):
+    """A suggestion you sent, and how it stands in your tracker."""
+
+    model_config = ConfigDict(frozen=True)
+
+    key: str = Field(description="The issue's key in your tracker, e.g. `APP-123`.")
+    title: str = Field(description="Its title.")
+    url: str = Field(description="Where you open it, as the tracker names it.")
+    kind: Kind = Field(description="A wish, or a bug.")
+    sent_at: AwareDatetime = Field(description="When you sent it.")
+    state: str = Field(description="Where it stands, in the tracker's own words, e.g. `open`.")
+    done_at: AwareDatetime | None = Field(default=None, description="When it was done; none while it is open.")
+    released_in: str | None = Field(default=None, description="The first release it is in, e.g. `1.4.0`; none yet.")
+
+
+class SuggestionList(BaseModel):
+    """What you suggested from this computer, and how each one stands."""
+
+    suggestions: list[Followed] = Field(description="Newest first, at most the last 200.")
+    problem: str | None = Field(
+        default=None, description="Why the tracker could not be asked now, so this is how they stood before; else none."
+    )
+
+
+class Readiness(BaseModel):
+    """Whether a suggestion can be sent now."""
+
+    ready: bool = Field(description="The preview is on and a tracker takes new issues.")
+    reason: str | None = Field(default=None, description="What is missing; none when it is ready.")

@@ -388,6 +388,23 @@ method your system can't do raises `NotSupportedError(capability, method, reason
 attribute, `unsupported = frozenset({"replace_section"})`: then Heinzel refuses the call before it reaches you, and
 the method may be left out. People see a plain "can't do that here" in the CLI, the web app and the chat.
 
+#### A tracker that takes suggestions
+
+With the preview `point_at_it` on, people point at something in Heinzel and say what should be different (ADR 0141).
+Heinzel files that through your `tracker` adapter and tells them when it is done. Your adapter needs:
+
+- both modes, `read` and `write`; without `write` nobody is offered it
+- `create(project, title, body, reporter, labels, fields=...)`: `project` is the person's setting `suggest.project`, the
+  labels are `from-hz` and `wish` or `bug`, and `fields` is `{"type": "feature"}` or `{"type": "bug"}`. An adapter that
+  raises `NotSupportedError` for `fields` is asked again without them. Return the issue with a stable `key` and a `url`
+  people can open: a web address, or a path of your plugin's page such as `/plugins/acme`
+- `attach(key, name, data, media_type, actor)`: a PNG or JPEG of at most 3 MB. If it raises, the issue stays, and
+  Heinzel adds a `note` that the picture is missing
+- `issues_updated(project, window)`: asked every ten minutes while a suggestion is open. List an issue whenever its
+  `state`, `closed_at` or `released_in` changed in the window. `state` is shown in your words (`in_progress` reads "In
+  progress"). `closed_at` is what says that it is done; without it nobody hears of it. Leave it empty again when the issue
+  is reopened. `released_in` adds the version
+
 #### A chat that can message its owner
 
 A `chat` connector may also reach the person in their own direct messages

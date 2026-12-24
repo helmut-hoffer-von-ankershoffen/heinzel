@@ -130,6 +130,12 @@ does not inherit it.
 | --- | --- | --- | --- |
 | `user` | `HZ_REPORT__USER` | `None` | Your handle in your team's roster; every entry you report carries it. Example: "mira". Never read from a project's hz.toml. |
 
+## `[suggest]`
+
+| Key | Environment variable | Default | Description |
+| --- | --- | --- | --- |
+| `project` | `HZ_SUGGEST__PROJECT` | `'heinzel'` | The project in your tracker that gets what you suggest about Heinzel, by the tracker's own name. |
+
 ## `[system.agent]`
 
 | Key | Environment variable | Default | Description |

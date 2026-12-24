@@ -28,6 +28,7 @@ $ hz [OPTIONS] COMMAND [ARGS]...
 * `org`: Your profile, and the team, org and...
 * `report`: Telemetry: log what a Heinzelmännchen did,...
 * `setup`: Set up what is still missing, wizard...
+* `suggest`: (expert) Suggest a change to Heinzel: it...
 * `system`: Inspect, configure, diagnose and update...
 * `team`: Your team&#x27;s repository: create one (`hz...
 * `ui`: Open the web workspace or manage its...
@@ -2217,6 +2218,68 @@ $ hz setup [OPTIONS] [MODULE]
 * `--answers <file>`: Answer in advance from a TOML file with a table per module, e.g. `role = &quot;engineer&quot;` in the org table; runs without a terminal, for coding agents and teams. Never put secrets in it.
 * `--print-answers`: Print the answers of the steps that finished as an answers file, and run nothing.
 * `--json`: Print the outcome of every step as JSON on stdout; questions, if any, go to stderr.
+* `--help`: Show this message and exit.
+
+## `hz suggest`
+
+(expert) Suggest a change to Heinzel: it becomes an issue in your own tracker.
+
+**Usage**:
+
+```console
+$ hz suggest [OPTIONS] COMMAND [ARGS]...
+```
+
+**Options**:
+
+* `--help`: Show this message and exit.
+
+**Commands**:
+
+* `list`: (expert) Show what you suggested from this...
+* `send`: (expert) File a suggestion about Heinzel...
+
+### `hz suggest list`
+
+(expert) Show what you suggested from this computer and how each one stands in your tracker now.
+
+**Usage**:
+
+```console
+$ hz suggest list [OPTIONS]
+```
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz suggest send`
+
+(expert) File a suggestion about Heinzel as an issue in your tracker, with its place and a picture.
+
+**Usage**:
+
+```console
+$ hz suggest send [OPTIONS] {text}
+```
+
+**Arguments**:
+
+* `text <str>`: What should be different.  [required]
+
+**Options**:
+
+* `--title <str>`: The issue&#x27;s title; your first sentence if left out.
+* `--kind <wish|bug>`: A wish, or a bug: something that is broken.  [default: wish]
+* `--page <str>`: The page it is about, e.g. `Today`.
+* `--element <str>`: The element it is about, by the name you see.
+* `--window <str>`: The window&#x27;s size, e.g. `1440 x 900`.
+* `--theme <str>`: The app&#x27;s look, e.g. `dark`.
+* `--picture <str>`: A PNG or JPEG of at most 3 MB: the path of the file; the app sends it as base64.
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
 
 ## `hz system`
