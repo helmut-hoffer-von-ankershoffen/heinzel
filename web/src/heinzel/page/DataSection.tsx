@@ -35,6 +35,7 @@ export function DataSection({ sessionId }: { readonly sessionId: string }) {
               <Button
                 type="button"
                 size="sm"
+                data-pane-action
                 className="ml-auto"
                 aria-label={t("page.dataTakeBackLabel", { kind: t(`data.kind.${kind}`) })}
                 disabled={back.isPending}

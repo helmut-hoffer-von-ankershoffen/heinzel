@@ -30,22 +30,22 @@ function show(rights: Partial<SchemaDataRights>, answers: Record<string, unknown
 
 describe("the question", () => {
   it.each([
-    ["work-items", "work items", "It then sees their titles, how they stand and who works on them;"],
-    ["mail", "mail", "It then sees who writes to you and what;"],
-    ["calendar", "calendar", "It then sees your meetings: when, where, about what and with whom;"],
-    ["documents", "documents", "It then sees the text of the documents you can open;"],
+    ["work-items", "work items", "It then sees their titles, how they stand and who works on them. The text goes to"],
+    ["mail", "mail", "It then sees who writes to you and what. The text goes to"],
+    ["calendar", "calendar", "It then sees your meetings: when, where, about what and with whom. The text goes to"],
+    ["documents", "documents", "It then sees the text of the documents you can open. It goes to"],
   ] as const)("about %s says in plain words what it sees and which AI gets it", async (kind, named, sees) => {
     const { container } = show({ questions: [{ ...items, kind }] });
     const card = await screen.findByRole("region", { name: `Pip wants to read your ${named}.` });
-    expect(card).toHaveAccessibleDescription(`${sees} Claude Code gets that text.`);
-    expect(card).toHaveTextContent("Always also covers its scheduled work.");
+    expect(card).toHaveAccessibleDescription(`${sees} Claude Code, its AI.`);
+    expect(card).toHaveTextContent("Always also covers its scheduled work. You can take it back on the page of Pip.");
     expect(card).not.toHaveTextContent(items.id);
     await expectAccessible(container);
   });
 
   it("names no AI when hz can't tell which one", async () => {
     show({ questions: [items], ai: null });
-    expect(await screen.findByText(/the AI it uses gets that text/)).toBeInTheDocument();
+    expect(await screen.findByText(/The text goes to the AI it uses\.$/)).toBeInTheDocument();
   });
 
   it("has three equal answers and none of them chosen, focused or pressed by a key elsewhere", async () => {

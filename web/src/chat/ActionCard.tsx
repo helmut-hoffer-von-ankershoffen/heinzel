@@ -119,11 +119,11 @@ export function ActionCard({
               </Button>
             )}
             {action.mcp_authorized && <span role="status">{t("chat.authorizedMcp")}</span>}
-            <Button size="sm" disabled={busy} onClick={() => onDecide(true)}>
+            <Button size="sm" data-pane-action disabled={busy} onClick={() => onDecide(true)}>
               <Check aria-hidden />
               {t("chat.doIt")}
             </Button>
-            <Button size="sm" variant="outline" disabled={busy} onClick={() => onDecide(false)}>
+            <Button size="sm" variant="outline" data-pane-action disabled={busy} onClick={() => onDecide(false)}>
               <X aria-hidden />
               {t("chat.dont")}
             </Button>

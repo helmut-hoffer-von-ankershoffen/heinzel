@@ -24,8 +24,13 @@ export function heinzelActionsKey(sessionId: string) {
 
 /** What came of a press, in one line: the card itself is gone then. */
 function Outcome({ action }: { action: SchemaChatAction }) {
-  if (action.status === "done") return <p role="status">{t("durable.heinzelActionDone")}</p>;
-  if (action.status === "declined") return <p role="status">{t("durable.heinzelActionDeclined")}</p>;
+  const said = { done: "durable.heinzelActionDone", declined: "durable.heinzelActionDeclined" } as const;
+  if (action.status === "done" || action.status === "declined")
+    return (
+      <p role="status" className="[overflow-wrap:anywhere]">
+        {t(said[action.status], { does: action.does || t("durable.heinzelActionThis") })}
+      </p>
+    );
   return (
     <p role="alert" className="[overflow-wrap:anywhere]">
       {t("durable.heinzelActionNotDone", { reason: action.result || action.status })}
@@ -37,7 +42,9 @@ export function HeinzelActions({ sessionId, name, refresh }: { sessionId: string
   const client = useQueryClient();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
-  const [decided, setDecided] = useState<SchemaChatAction | null>(null);
+  // What came of the last press stands until the conversation goes on.
+  const [last, setLast] = useState<{ action: SchemaChatAction; refresh: unknown } | null>(null);
+  const decided = last && last.refresh === refresh ? last.action : null;
   const chats = useQuery({
     queryKey: [...heinzelActionsKey(sessionId), refresh],
     queryFn: async () =>
@@ -71,7 +78,7 @@ export function HeinzelActions({ sessionId, name, refresh }: { sessionId: string
               void (async () => {
                 setBusy(true);
                 setError(false);
-                setDecided(null);
+                setLast(null);
                 try {
                   const query = { params: { query: { session: chat.id, action: action.id } } };
                   const updated = await result(
@@ -87,7 +94,7 @@ export function HeinzelActions({ sessionId, name, refresh }: { sessionId: string
                     JSON.stringify(recorded.arguments) !== JSON.stringify(action.arguments)
                   )
                     throw new Error("The response did not match the reviewed action.");
-                  setDecided(recorded);
+                  setLast({ action: recorded, refresh });
                 } catch {
                   setError(true);
                 } finally {

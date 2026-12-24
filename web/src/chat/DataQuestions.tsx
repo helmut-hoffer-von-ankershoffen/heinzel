@@ -32,10 +32,17 @@ function Question({
         <p id={sees} className="mt-1">
           {t(`data.sees.${question.kind}`, { ai })}
         </p>
-        <p className="mt-1 text-xs text-muted-foreground">{t("data.alwaysMeans")}</p>
+        <p className="mt-1 text-xs text-muted-foreground">{t("data.alwaysMeans", { name })}</p>
         <div className="mt-2 flex flex-wrap gap-2">
           {ANSWERS.map((answer) => (
-            <Button key={answer} type="button" size="sm" disabled={busy} onClick={() => onAnswer(answer)}>
+            <Button
+              key={answer}
+              type="button"
+              size="sm"
+              data-pane-action
+              disabled={busy}
+              onClick={() => onAnswer(answer)}
+            >
               {t(`data.${answer}`)}
             </Button>
           ))}
@@ -87,7 +94,7 @@ export function DataQuestions({
             key={question.id}
             question={question}
             name={name}
-            ai={rights.data?.ai ?? t("data.someAi")}
+            ai={rights.data?.ai ? t("data.itsAi", { ai: rights.data.ai }) : t("data.someAi")}
             busy={answer.isPending || rights.isFetching}
             onAnswer={(given) => {
               if (answer.isPending) return;

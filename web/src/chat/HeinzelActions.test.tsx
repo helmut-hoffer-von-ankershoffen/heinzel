@@ -32,11 +32,14 @@ const chat = {
 };
 
 function show(name?: string) {
-  return render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <HeinzelActions sessionId={session} name={name} refresh="1" />
-    </QueryClientProvider>,
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const view = (newest: string) => (
+    <QueryClientProvider client={client}>
+      <HeinzelActions sessionId={session} name={name} refresh={newest} />
+    </QueryClientProvider>
   );
+  const { rerender, ...rest } = render(view("1"));
+  return { goOn: () => rerender(view("2")), ...rest };
 }
 /** The API with the one card, whose decision ends as `decided`. */
 const api = (decided: object = { status: "done" }) => {
@@ -73,18 +76,22 @@ describe("the approval card", () => {
     await expectAccessible(container);
   });
 
-  it("runs only on Do it, and says that it is done", async () => {
+  it("runs only on Do it, and says that it is done until the conversation goes on", async () => {
     const { calls } = api();
     const user = userEvent.setup();
-    show();
+    const { goOn } = show();
     const press = await screen.findByRole("button", { name: "Do it" });
     expect(sent(calls, "/confirm")).toEqual([]);
     await user.click(press);
-    expect(await screen.findByRole("status")).toHaveTextContent("Done.");
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Done: file a work item in your tracker, in your name.",
+    );
     const [confirmed] = sent(calls, "/confirm");
     expect(new URL(confirmed?.url ?? "http://x").searchParams.get("session")).toBe(chat.id);
     expect(new URL(confirmed?.url ?? "http://x").searchParams.get("action")).toBe("a1");
     await waitFor(() => expect(screen.queryByRole("button", { name: "Do it" })).not.toBeInTheDocument());
+    goOn();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
 
   it("does nothing on Don’t, and says so", async () => {
@@ -92,7 +99,9 @@ describe("the approval card", () => {
     const user = userEvent.setup();
     show();
     await user.click(await screen.findByRole("button", { name: "Don’t" }));
-    expect(await screen.findByRole("status")).toHaveTextContent("All right, nothing was done.");
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "All right, it did not file a work item in your tracker, in your name.",
+    );
     expect(sent(calls, "/confirm")).toEqual([]);
     expect(sent(calls, "/decline")).toHaveLength(1);
   });
