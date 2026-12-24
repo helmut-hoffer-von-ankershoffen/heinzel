@@ -184,6 +184,11 @@ try {
     await publishAutoFacts.promise;
     return route.fulfill({ json: { ...autoFacts, held: autoExplanation, development: autoExplanation } });
   });
+  // The version arrives last, as on a slow start: the footer's icons stand in their places without it.
+  await page.route("**/api/system/info", async (route) => {
+    await publishAutoFacts.promise;
+    return route.fallback();
+  });
   await page.goto(sessionUrlFor(firstSession));
   await page.getByLabel(/^Message /).waitFor();
   assert.equal(await page.getByLabel(/^Message /).inputValue(), "First session draft survives the update");
