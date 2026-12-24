@@ -122,6 +122,32 @@ def test_syncing_a_tool_others_run_from_does_not_stumble_over_their_bytecode(tmp
     sync_tree(prefix)
 
 
+@pytest.mark.parametrize("moment", ["before it is read", "before it is synced"])
+@pytest.mark.parametrize("folder", [CACHE, "data"])
+def test_only_a_folder_of_bytecode_may_go_while_a_tool_is_synced(tmp_path, monkeypatch, folder, moment):
+    """The Air's test machine, 24 Dec: an installed update ended with an error, because a `__pycache__` went away."""
+    prefix, package = tool(tmp_path)
+    (package / "data").mkdir()
+    import heinzel.modules.system.updater._announced as announced
+
+    owner, name = (announced.os, "scandir") if moment == "before it is read" else (announced, "sync_directory")
+    real, went = getattr(owner, name), []
+
+    def goes_first(path=".", *rest):
+        if not went and not isinstance(path, int) and Path(path) == package / folder:
+            went.append(path)
+            shutil.rmtree(path)
+        return real(path, *rest)
+
+    monkeypatch.setattr(owner, name, goes_first)
+    if folder == CACHE:
+        sync_tree(prefix)
+    else:
+        with pytest.raises(FileNotFoundError, match="data"):
+            sync_tree(prefix)
+    assert went
+
+
 def test_a_put_back_goes_through_when_a_process_makes_a_folder_again_for_its_bytecode(tmp_path, monkeypatch):
     prefix, package = tool(tmp_path)
     state = tmp_path / "state"

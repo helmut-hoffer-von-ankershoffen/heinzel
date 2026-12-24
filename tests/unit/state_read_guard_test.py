@@ -57,6 +57,7 @@ READ_PARSE = "content that was read completely and does not fit is not a record;
 KEPT = "a copy of the file is kept first (`keep_damaged`), then the entries are judged one by one"
 
 ALLOWED: dict[tuple[str, str], str] = {
+    ("heads/cli/_completion.py", "end_old"): "a shell's script, no list: the person reads which file failed and why",
     ("heads/install.py", "excluded_plugins"): INSTALLER,
     ("modules/system/notify/_told.py", "remember"): TOLD,
     ("modules/system/notify/_told.py", "told_names"): TOLD,
