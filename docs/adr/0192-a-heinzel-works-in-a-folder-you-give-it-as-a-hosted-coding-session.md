@@ -84,10 +84,10 @@ and keeps identity, approval and history in hz (ADR 0067).
 8. **Pushing is hz's act.** When the work is done the card shows the diff and the checks that ran; on the person's yes
    hz pushes that commit and opens the pull request with the person's own `gh`. The session has no credential for it.
 9. **Limits.** One session at a time on a Mac, at most three, none while the Mac is short of memory. Stop ends the whole
-   process group within two seconds and keeps the worktree. A child that left the group is found by its sandbox, which
-   no process can leave: each session's profile names a random mark that only its processes may ask for. After ten quiet minutes the process ends and is resumed by
-   the next message. When the subscription's limit is reached it rests until the time the program reports. Its cost
-   counts as unknown; a hard limit in dollars needs an API key.
+   process group within two seconds and keeps the worktree. A child that left the group is found by its sandbox,
+   which no process can leave: each session's profile names a random mark that only its processes may ask for. After
+   ten quiet minutes the process ends and is resumed by the next message. When the subscription's limit is reached it
+   rests until the time the program reports. Its cost counts as unknown; a hard limit in dollars needs an API key.
 10. **Behind a flag** (`work_sessions`, ADR 0115) until an independent security review of the boundary, a real chore
     done from beginning to end, and a fresh reading of the provider's terms for a tool that starts the person's program.
 

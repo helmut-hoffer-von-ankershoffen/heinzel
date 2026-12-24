@@ -178,11 +178,11 @@ def _members(mark: str) -> Iterator[int]:
     pids = (ctypes.c_int * (size // 4))()
     count = listed(OWN_PROCESSES, os.getuid(), pids, size) // 4
 
-    def may(pid: int, name: str) -> int:
+    def asked(pid: int, name: str) -> int:
         return int(check(pid, b"mach-lookup", GLOBAL_NAME, ctypes.c_char_p(name.encode())))
 
     for pid in pids[:count]:
-        if pid > 1 and pid != os.getpid() and may(pid, mark) == 0 and may(pid, f"{mark}.other") == 1:
+        if pid > 1 and pid != os.getpid() and asked(pid, mark) == 0 and asked(pid, f"{mark}.other") == 1:
             yield pid
 
 

@@ -155,7 +155,7 @@ def test_a_closed_gate_ends_what_is_open_and_listens_no_more(servers):
     with pytest.raises(OSError, match="refused"):
         socket.create_connection(("127.0.0.1", gate.port), 5)
     for thread in threading.enumerate():
-        if thread.name.endswith(("(_accept)", "(_serve)", "(_pour)")):
+        if thread.name.endswith(("(_listen)", "(_serve)", "(_pour)")):
             thread.join(process_hang())
     assert threading.active_count() <= before
 

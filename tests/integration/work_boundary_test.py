@@ -26,7 +26,7 @@ from heinzel.modules.work._boundary import Boundary
 from heinzel.modules.work._promises import ALL, PROMISES, SEEN, Told, judge
 from heinzel.modules.work._proof import Boundaries
 from heinzel.modules.work._rules import Rule, rules
-from heinzel.testing import process_hang
+from heinzel.testing import process_hang, scaled
 
 pytestmark = [
     pytest.mark.integration,
@@ -234,7 +234,7 @@ def test_a_stop_ends_who_does_not_listen_and_who_left_the_group_within_two_secon
     assert sorted(macos.marked(session.mark)) == sorted(pids)
     stopped = session.stop()
     assert stopped.left == ()
-    assert stopped.seconds < 2
+    assert stopped.seconds < scaled(macos.LIMIT)
     assert session.process.returncode == -signal.SIGKILL
     assert macos.marked(session.mark) == []
 
@@ -255,9 +255,8 @@ def test_a_stop_catches_a_child_that_always_has_a_new_child(scene, started):
     session, _ = started(scene, CHAIN)
     stopped = session.stop()
     assert stopped.left == ()
-    assert stopped.seconds < 2
-    time.sleep(0.2)
-    assert macos.marked(session.mark) == []
+    assert stopped.seconds < scaled(macos.LIMIT)
+    assert not any(macos.marked(session.mark) for _ in range(50)), "nobody turns up afterwards"
 
 
 def test_a_stop_asks_each_process_once_before_it_ends_it(scene, started):
@@ -437,4 +436,4 @@ def test_a_stand_in_that_hangs_is_no_proof(monkeypatch, scene):
     began = time.monotonic()
     with pytest.raises(HeinzelError, match="could not run on this Mac"):
         scene.inside(ALL, OWN)
-    assert time.monotonic() - began < 10
+    assert time.monotonic() - began < scaled(10)

@@ -248,6 +248,8 @@
 "integration/web_widget_fence_test.py" = 0.8
 "integration/web_widget_test.py" = 4.2
 "integration/web_widget_webkit_contract_test.py" = 0.1
+"integration/work_boundary_gate_test.py" = 0.1
+"integration/work_boundary_test.py" = 0.1
 "unit/modules/autonomous_schedule_test.py" = 6.2
 "unit/modules/scheduled_notifications_test.py" = 2.1
 "unit/modules/user_chat_test.py" = 8.7
@@ -498,6 +500,8 @@
 "integration/web_widget_fence_test.py" = 0.8
 "integration/web_widget_test.py" = 4.2
 "integration/web_widget_webkit_contract_test.py" = 0.1
+"integration/work_boundary_gate_test.py" = 0.1
+"integration/work_boundary_test.py" = 69.6
 "unit/modules/autonomous_schedule_test.py" = 6.2
 "unit/modules/scheduled_notifications_test.py" = 2.1
 "unit/modules/user_chat_test.py" = 8.7

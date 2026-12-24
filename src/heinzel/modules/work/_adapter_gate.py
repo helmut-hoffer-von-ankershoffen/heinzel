@@ -5,6 +5,8 @@ a connection goes on only to a listed host, on port 443, and only when the TLS c
 server that serves many customers would otherwise pass it on to somebody else's.
 """
 
+__lazy_modules__ = ["heinzel.modules.work._names"]
+
 import contextlib
 import errno
 import ipaddress
@@ -63,7 +65,7 @@ class Gate:
         self._listeners = _listeners()
         self.port: int = self._listeners[0].getsockname()[1]
         for listener in self._listeners:
-            threading.Thread(target=self._accept, args=(listener,), daemon=True).start()
+            threading.Thread(target=self._listen, args=(listener,), daemon=True).start()
 
     @property
     def refused(self) -> tuple[str, ...]:
@@ -79,7 +81,7 @@ class Gate:
         for one in sockets:
             _end(one)
 
-    def _accept(self, listener: socket.socket) -> None:
+    def _listen(self, listener: socket.socket) -> None:
         while True:
             try:
                 client, _ = listener.accept()
@@ -118,10 +120,6 @@ class Gate:
             if len(self._refused) < REMEMBERED:
                 self._refused["".join(sign for sign in asked if sign.isprintable())[:300]] = None
 
-    def _refuse(self, client: socket.socket, asked: str, status: str) -> None:
-        self._note(asked)
-        _answer(client, status)
-
     def _connect(self, client: socket.socket, kept: list[socket.socket]) -> None:
         head = b""
         while b"\r\n\r\n" not in head:
@@ -129,11 +127,13 @@ class Gate:
         request, _, rest = head.partition(b"\r\n\r\n")
         words = request.split(b"\r\n")[0].decode("latin-1").split(" ")
         if len(words) != 3 or words[0] != "CONNECT":  # noqa: PLR2004 - method, target, version
-            self._refuse(client, " ".join(words[:2]), "405 Only CONNECT")
+            self._note(" ".join(words[:2]))
+            _answer(client, "405 Only CONNECT")
             return
         host, _, port = words[1].lower().rpartition(":")
         if port != str(HTTPS) or host not in self._hosts:
-            self._refuse(client, words[1], "403 Not on the list")
+            self._note(words[1])
+            _answer(client, "403 Not on the list")
             return
         try:
             server = self._dial(host)

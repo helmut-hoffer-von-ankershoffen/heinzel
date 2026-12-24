@@ -4,6 +4,8 @@ Nothing in it is the person's: a marked folder outside, a small repository, a pr
 own. What the stand-in says is not all that counts: the scene is looked at afterwards, for traces of what got through.
 """
 
+__lazy_modules__ = ["heinzel.modules.work._names"]
+
 import contextlib
 import json
 import os
