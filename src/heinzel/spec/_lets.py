@@ -455,6 +455,8 @@ class ProviderLet(Let):
     `hosts` are those hosts too."""
     configured_links: Callable[..., Iterable[str]] | None = None
     """When its settings decide the link hosts: a function of the adapter module's settings, like `configured_hosts`."""
+    automatic: bool = True
+    """Whether it may serve without a binding when no other adapter would (ADR 0055); False waits to be chosen."""
 
     def __post_init__(self) -> None:
         """Refuse hosts that aren't host names, and a hosts function that reads more than settings.

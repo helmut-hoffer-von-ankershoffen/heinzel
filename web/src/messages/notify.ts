@@ -96,7 +96,7 @@ export const notify = {
   "notify.kind.calendar": "Calendar",
   "notify.today": "Today",
   "notify.earlier": "Earlier",
-  "notify.empty": "Nothing yet. Check-ins, drafts and problems appear here.",
+  "notify.empty": "Nothing yet. What needs you, or is done, shows up here.",
   "notify.readFailed": "Your notifications could not be read.",
   "notify.loading": "Loading…",
   "notify.shownBy": "Shown by {by}",

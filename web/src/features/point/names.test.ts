@@ -48,7 +48,7 @@ it("names a card by its own title, and a list never by its first card", () => {
   expect(ownName(at(".card"))).toBe("Doctor: 3 checks");
   expect(ownName(at("ul"))).toBe("");
   expect(ownName(at("section"))).toBe("Today");
-  expect(nameOf(at("button"))).toBe("Doctor: 3 checks: Open");
+  expect(nameOf(at("button"))).toBe("Open (in Doctor: 3 checks)");
   expect(stopsFrom(at("button")).map((stop) => stop.tagName)).toEqual(["BUTTON", "LI", "SECTION"]);
 });
 

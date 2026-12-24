@@ -1013,6 +1013,29 @@ def test_two_installed_adapters_leave_the_choice_to_the_person(make_kernel):
     assert kernel.resolve(CapabilityView).binding("documents") == (None, "unbound")
 
 
+def test_an_adapter_that_waits_to_be_chosen_never_serves_by_itself_and_takes_nothing_away(make_kernel):
+    def provider(name: str, **kwargs: bool) -> Module:
+        module = Module(name, "Provides documents for tests.")
+        module.settings(NotesSettings)
+        module.provides("documents", modes={"read"}, hosts=["notes.invalid"], **kwargs)(Notes)
+        return module
+
+    def view(config: Config | None = None, **modules: Module) -> CapabilityView:
+        return make_kernel(config=config, digest=digest_module(), **modules).resolve(CapabilityView)
+
+    board, wiki = provider("board", automatic=False), provider("wiki")
+    alone = view(board=board)
+    assert (alone.binding("documents"), alone.installed("documents")) == ((None, "unbound"), ["board"])
+    assert alone.fix("documents").endswith("hz system config set capabilities.documents board")
+    beside = view(board=board, wiki=wiki)
+    assert (beside.binding("documents"), beside.installed("documents")) == (("wiki", "automatic"), ["board", "wiki"])
+    assert beside.serves(Requirement("documents", frozenset({"read"}))) == ("wiki", None)
+    chosen = view(bind(documents="board"), board=board, wiki=wiki)
+    assert chosen.binding("documents") == ("board", "configured")
+    assert chosen.serves(Requirement("documents", frozenset({"read"}))) == ("board", None)
+    assert view(board=board, wiki=wiki, pages=provider("pages")).binding("documents") == (None, "unbound")
+
+
 def test_none_turns_an_automatic_choice_off_and_a_configured_one_wins(make_kernel):
     off = make_kernel(notes=notes_module(), config=bind(documents="none")).resolve(CapabilityView)
     assert off.binding("documents") == (None, "off")

@@ -16,6 +16,25 @@ TYPES: dict[Kind, str] = {"wish": "feature", "bug": "bug"}
 """The tracker's `type` field for each kind (ADR 0178)."""
 DONE = frozenset({"done", "closed", "fixed", "resolved", "completed", "released"})
 """What a tracker calls an issue that is done; closed under any other word, it is not: "Not planned" stays that."""
+STANDS = {
+    "": "Not started yet",
+    "open": "Not started yet",
+    "new": "Not started yet",
+    "todo": "Not started yet",
+    "to do": "Not started yet",
+    "backlog": "Not started yet",
+    "in progress": "Being worked on",
+    "started": "Being worked on",
+    "doing": "Being worked on",
+    "in review": "Being checked",
+    "review": "Being checked",
+    "blocked": "Stuck",
+    "deferred": "Set aside for now",
+    "on hold": "Set aside for now",
+}
+"""What the usual words of trackers for an open issue mean for the one who sent it; any other word is shown as it is."""
+OUTCOME_LENGTH = 300
+"""The most characters of what was done: it stands in a notice."""
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s|\n")
 
 
@@ -29,12 +48,24 @@ def is_done(issue: Issue) -> bool:
     return issue.closed_at is not None and one_line(issue.state).casefold() in DONE
 
 
+def outcome_of(issue: Issue) -> str | None:
+    """What the tracker says was done, or why not, as one short sentence; none while the issue is open."""
+    said = one_line(issue.outcome or "") if issue.closed_at is not None else ""
+    if len(said) > OUTCOME_LENGTH:
+        said = f"{said[: OUTCOME_LENGTH - 1].rsplit(' ', 1)[0].rstrip(' ,;:-')}…"
+    if said and said[-1] not in ".!?…":
+        said += "."
+    return said or None
+
+
 def standing(shown: Followed) -> str:
-    """How a suggestion stands, in the tracker's own words until it is done: `in_progress` reads "In progress"."""
+    """How a suggestion stands, in plain words; a word of the tracker's that `STANDS` lacks is shown as it is."""
     if shown.done:
         return f"Done, in {one_line(shown.released_in)}" if shown.released_in else "Done"
     words = one_line(shown.state.replace("_", " "))
-    return words[:1].upper() + words[1:] or ("Closed" if shown.closed_at else "Open")
+    if shown.closed_at is None and (plain := STANDS.get(words.casefold())):
+        return plain
+    return words[:1].upper() + words[1:] or "Closed"
 
 
 def title_of(text: str) -> str:

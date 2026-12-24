@@ -4,7 +4,7 @@ import { ListChecks, RefreshCw } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { FooterItem } from "./FooterItem";
-import { FOOTER_MORE, FOOTER_RELOCATED, FooterLayout, FooterMore, FooterPart } from "./FooterLayout";
+import { FOOTER_MORE, FOOTER_RELOCATED, FooterLayout, FooterMore, FooterPart, FooterWord } from "./FooterLayout";
 import { PaneAction } from "./PaneActions";
 
 function Counter({ mounted }: { mounted: () => void }) {
@@ -59,6 +59,10 @@ function measuredFooter(initialWidth: number, daemon?: ReactNode, update?: React
         ? width
         : (sizes[this.getAttribute("data-footer-content") ?? this.getAttribute("data-footer-part") ?? ""] ?? 0);
     if (this.hasAttribute("data-footer-content") && !this.childElementCount) value = 0;
+    const word = this.matches("[data-footer-word]") ? this : this.querySelector("[data-footer-word]");
+    if (word === this) value = 100;
+    else if (word && this.hasAttribute("data-footer-content") && word.parentElement?.style.width !== "0px")
+      value += 100;
     return new DOMRect(0, 0, value, 24);
   });
   const drivers = new Set<() => void>();
@@ -156,15 +160,60 @@ describe("measured footer controls", () => {
     expect(screen.getByRole("button", { name: "More status items" })).toBeInTheDocument();
   });
 
-  it("keeps fitting controls in a narrow parent without an attribution item", async () => {
+  it("keeps fitting controls in a narrow parent without a word", async () => {
     const { container, observed } = measuredFooter(375);
     await screen.findByRole("button", { name: "Version" });
     await waitFor(() => expect(screen.queryByRole("button", { name: "More status items" })).not.toBeInTheDocument());
     for (const name of ["Version", "Daemon", "Update", "Health", "Clock"])
       expect(screen.getByRole("button", { name })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "More status items" })).not.toBeInTheDocument();
-    expect(container.querySelector("[data-footer-credit-text]")).toBeNull();
+    expect(container.querySelector("[data-footer-word]")).toBeNull();
     expect(observed.size).toBeGreaterThan(0);
+  });
+
+  it("gives the word beside an icon away before any control, and takes it back when there is room again", async () => {
+    const { container, resize } = measuredFooter(
+      340,
+      undefined,
+      <button type="button" aria-label="Suggest">
+        <FooterWord>Suggest</FooterWord>
+      </button>,
+    );
+    const shown = () =>
+      container.querySelector<HTMLElement>("[data-footer-word]")?.parentElement?.style.width !== "0px";
+    const all = () => screen.queryByRole("button", { name: "More status items" }) === null;
+    await screen.findByRole("button", { name: "Suggest" });
+    expect([shown(), all()]).toEqual([true, true]);
+    await resize(300);
+    await waitFor(() => expect([shown(), all()]).toEqual([false, true]));
+    await resize(220);
+    await waitFor(() => expect([shown(), all()]).toEqual([false, false]));
+    await resize(340);
+    await waitFor(() => expect([shown(), all()]).toEqual([true, true]));
+  });
+
+  it("lists an item under More as one row: its word is back, and the name of the others presses their only button", async () => {
+    const suggest = vi.fn();
+    const daemon = vi.fn();
+    const { container } = measuredFooter(
+      150,
+      <button type="button" aria-label="Daemon" onClick={daemon}>
+        <span className="sr-only">Daemon</span>
+      </button>,
+      <button type="button" aria-label="Suggest" onClick={suggest}>
+        <FooterWord>Suggest</FooterWord>
+      </button>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "More status items" }));
+    const more = within(screen.getByRole("region", { name: "More status items" }));
+    const item = await more.findByRole("button", { name: "Suggest" });
+    expect(more.getAllByText("Suggest"), "no heading beside the word").toHaveLength(1);
+    expect(item.querySelector("[data-footer-word]")?.parentElement?.style.width).toBe("");
+    fireEvent.click(more.getByText("Suggest"));
+    expect(suggest).toHaveBeenCalledTimes(1);
+    fireEvent.click(more.getByText("Daemon", { ignore: ".sr-only" }));
+    expect(daemon).toHaveBeenCalledTimes(1);
+    expect(container.querySelector("[data-footer-part='update'] button")).toBeNull();
   });
 
   it("updates overflow immediately when a retained footer is revealed in another host", async () => {

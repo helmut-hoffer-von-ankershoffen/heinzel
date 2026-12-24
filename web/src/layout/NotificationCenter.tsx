@@ -84,6 +84,16 @@ export function useUnread(): number {
   return (notices.data?.notices ?? []).filter((notice) => notice.id > seen).length;
 }
 
+/** Opening a notice reads it. Read is everything up to one notice, so an older unread one keeps this one unread too. */
+export function useOpened(): (id: string) => void {
+  const notices = useNotices();
+  const [seen, mark] = useSeen();
+  return (id) => {
+    const older = (notices.data?.notices ?? []).some((notice) => notice.id > seen && notice.id < id);
+    if (id > seen && !older) mark(id);
+  };
+}
+
 /** The bell on the sidebar's top line; `label` shows the word beside it. */
 export function BellButton({ className, onOpen }: { className: string; onOpen: () => void }) {
   const unread = useUnread();
@@ -119,6 +129,7 @@ export function NotificationPanel({ onClose, navOpen }: { onClose: () => void; n
   const notices = useLiveNotices();
   const { since } = standing(notices);
   const [seen, markSeen] = useSeen();
+  const opened = useOpened();
   const [kind, setKind] = useState<SchemaNotice["kind"] | "all">("all");
   const navigate = useNavigate();
   const box = useRef<HTMLElement>(null);
@@ -173,7 +184,7 @@ export function NotificationPanel({ onClose, navOpen }: { onClose: () => void; n
           {t("notify.title")}
         </PaneTitle>
       </header>
-      <div role="tablist" aria-label={t("notify.filter")} className="flex shrink-0 gap-1 overflow-x-auto px-3 pb-2">
+      <div role="tablist" aria-label={t("notify.filter")} className="flex shrink-0 flex-wrap gap-1 px-3 pb-2">
         {kinds.map((item) => (
           <button
             key={item}
@@ -215,6 +226,7 @@ export function NotificationPanel({ onClose, navOpen }: { onClose: () => void; n
                       type="button"
                       onClick={() => {
                         onClose();
+                        opened(notice.id);
                         navigate(notice.route);
                       }}
                       className="flex w-full items-start gap-3 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-accent/70"
@@ -234,7 +246,9 @@ export function NotificationPanel({ onClose, navOpen }: { onClose: () => void; n
                       )}
                       <span className="min-w-0 flex-1">
                         <span className="flex items-baseline gap-2">
-                          <span className={cn("truncate text-ui", unread && "font-medium")}>{notice.title}</span>
+                          <span className={cn("line-clamp-2 min-w-0 text-ui", unread && "font-medium")}>
+                            {notice.title}
+                          </span>
                           <span className="ml-auto shrink-0 text-xs text-muted-foreground">{when(notice.at)}</span>
                         </span>
                         {notice.helper && (
@@ -270,7 +284,7 @@ export function NotificationPanel({ onClose, navOpen }: { onClose: () => void; n
         ))}
       </div>
       <footer className="flex max-h-[50%] shrink-0 flex-col gap-1.5 overflow-y-auto px-4 pb-2.5 text-xs text-muted-foreground">
-        {local && <span className="truncate">{notices.data?.native}</span>}
+        {local && <p className="first-letter:uppercase">{notices.data?.native}</p>}
         <NotificationTest>
           <PaneAction
             key="read"
