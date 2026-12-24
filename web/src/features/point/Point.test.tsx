@@ -343,7 +343,7 @@ it("shows how each suggestion stands, in plain words, and opens it", async () =>
     within(list)
       .getAllByRole("link")
       .map((link) => link.getAttribute("href")),
-  ).toEqual(Array(8).fill("https://acme.invalid/ACME-1"));
+  ).toEqual(Array(4).fill("https://acme.invalid/ACME-1"));
   await expectAccessible(list);
   await userEvent.click(within(list).getByRole("button", { name: "Suggest a change" }));
   await bar();
@@ -371,7 +371,7 @@ it("leads from the start to what was suggested before", async () => {
   const picker = await started();
   await userEvent.click(within(picker).getByRole("button", { name: "Your suggestions" }));
   const list = await screen.findByRole("dialog", { name: "Your suggestions" });
-  expect(within(list).getByRole("link", { name: "Larger letters" })).toHaveAttribute("target", "_blank");
+  expect(within(list).getByRole("link", { name: "Open" })).toHaveAttribute("target", "_blank");
   expect(point().stage).toBe("off");
   expect(router.state.location.search).toBe("?panel=suggestions");
 });
