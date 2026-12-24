@@ -5,8 +5,11 @@ import json
 import logging
 import stat
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from pathlib import Path
+from threading import Barrier
+from time import sleep
 from unittest.mock import Mock
 from zoneinfo import ZoneInfo
 
@@ -163,6 +166,52 @@ def test_a_notice_is_taken_back_once_and_nothing_is_written_when_there_is_none(m
     clock.now += timedelta(days=2)  # past the time in which the same key is the same notice
     service.emit(NoticeKind.PLUGIN, "Waits again", "A draft", **told)
     assert service.withdraw("hm:one") is True
+
+
+def test_taking_back_an_unknown_notice_keeps_those_of_a_damaged_list(make):
+    """The list is set aside while it is read: what still fits must be written back, also if nothing is taken back."""
+    service = make(working_hours=False)
+    path = service.store.path
+    assert service.withdraw("hm:never-told") is False
+    assert not path.exists()  # no list yet: nothing is written
+    service.emit_once(NoticeKind.PLUGIN, "Waits", "A draft", route="/", command="hz hm home", key="hm:one")
+    path.write_text(json.dumps(json.loads(path.read_text())["notices"]))  # its replay keys are gone
+    assert service.withdraw("hm:never-told") is False
+    assert "hm:one" in [notice.key for notice in service.recent()]
+    before = path.stat().st_ino
+    assert service.withdraw("hm:never-told") is False
+    assert path.stat().st_ino == before
+
+
+def test_many_take_the_same_notice_back_at_once_and_one_of_them_writes(make, monkeypatch):
+    from heinzel.modules.system.notify import _store
+
+    make(working_hours=False).emit(NoticeKind.PLUGIN, "Waits", "A draft", route="/", command="hz hm home", key="hm:one")
+    write, writes, start = _store._write_private, [], Barrier(6)
+
+    def slowly(path, text):
+        writes.append(path)
+        sleep(0.05)
+        write(path, text)
+
+    def take_back(_number):
+        service = make(working_hours=False)
+        start.wait()
+        return service.withdraw("hm:one")
+
+    monkeypatch.setattr(_store, "_write_private", slowly)
+    with ThreadPoolExecutor(6) as pool:
+        assert sum(pool.map(take_back, range(6))) == 1
+    assert len(writes) == 1
+
+
+def test_a_notice_that_never_pops_up_is_taken_back_too(make):
+    service = make(working_hours=False, quiet=True)
+    service.emit(NoticeKind.PLUGIN, "Waits", "A draft", route="/", command="hz hm home", key="hm:one")
+    assert [notice.popup for notice in service.recent()] == [False]
+    assert service.withdraw("hm:one") is True
+    assert [notice.held for notice in service.recent()] == ["withdrawn"]
+    assert service.withdraw("hm:one") is False
 
 
 def test_a_notice_that_was_shown_is_not_taken_back(make):

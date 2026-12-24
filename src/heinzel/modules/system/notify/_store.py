@@ -426,7 +426,9 @@ class Store:
             ]
             for index in pending:
                 state.notices[index] = state.notices[index].model_copy(update={"popup": False, "held": "withdrawn"})
-            if pending:
+            # Reading sets a damaged list aside: what was still good in it is written back.
+            rescued = not self.path.exists() and (state.notices or self._durable.exists())
+            if pending or rescued:
                 self._write_state(now, state)
         return bool(pending)
 
