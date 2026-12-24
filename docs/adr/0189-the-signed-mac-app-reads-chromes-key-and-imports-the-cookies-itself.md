@@ -64,6 +64,10 @@ cookies, and no value. For five seconds after a restart only the app that had th
 An hz from before the option refuses it as unknown (a usage error); the app then attaches without it. `HZ_CALLER`, the label the desktop apps may set on their own commands, is no longer refused when an
 attach has to install the service.
 
+While hz doesn't serve the app, it looks every 30 seconds which process of the service answers, and attaches again with a
+new token, once for each (three times if that fails). So an app that attached before an update reached the service, or
+whose service crashed, has its place back without being quit. The desktop app does the same (ADR 0162).
+
 Connected, the app answers `cookies_probe`, `cookies_consent`, `cookies_import`, `cookies_ack`, `cookies_remove` and
 `cookies_end` for the agent `person:cookie-import`, and refuses every tab command and `cookies_set`.
 
