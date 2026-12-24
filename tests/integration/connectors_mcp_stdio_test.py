@@ -127,8 +127,19 @@ def test_stop_kills_the_whole_launcher_group_even_with_a_short_stop_timeout(
     with connector, pytest.raises(McpConnectorError, match="didn't answer"):
         connector.call("hang")
     grandchild = int(pid_file.read_text(encoding="utf-8"))
-    assert not _alive(grandchild), "the launcher's grandchild outlived stop()"
+    assert _ended(grandchild), "the launcher's grandchild outlived stop()"
     assert _running_children(script, before) == [], "the launcher outlived stop() or was left unreaped"
+
+
+def _ended(pid: int) -> bool:
+    """Whether a killed process is gone: a busy Mac needs a moment to clear it away, and left alone it sleeps 300 s."""
+    try:
+        psutil.Process(pid).wait(timeout=scaled(5))
+    except psutil.TimeoutExpired:
+        return not _alive(pid)
+    except psutil.NoSuchProcess:
+        pass
+    return True
 
 
 def _zombies() -> set[int]:
