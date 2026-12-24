@@ -248,19 +248,17 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
     for item in items:
         level = CATEGORIES[_category_index(item)]
         marker = item.get_closest_marker("timeout")
-        own = marker is not None and (marker.args or "timeout" in marker.kwargs)
-        if marker is not None and not own:
-            continue  # only options (method, func_only): pytest-timeout's own setting is the limit
+        own = marker is not None and bool(marker.args or "timeout" in marker.kwargs)  # or only options (func_only)
         seconds, options = TIMEOUTS[level], {}
         if marker is not None:
-            seconds = marker.args[0] if marker.args else marker.kwargs["timeout"]
+            seconds = marker.args[0] if marker.args else marker.kwargs.get("timeout", seconds)
             options = {key: value for key, value in marker.kwargs.items() if key != "timeout"}
         limit = seconds
         if level != "e2e" and seconds:  # 0 or None switches the timeout off
             item.stash[BUDGET] = scaled(seconds)
             item.stash[PARALLEL] = level == "integration"
             limit = max(seconds, UNIT_HANG)
-        if limit and (marker is None or scale != 1 or limit != seconds):
+        if limit and (not own or scale != 1 or limit != seconds):
             item.add_marker(pytest.mark.timeout(limit * scale, **options), append=False)  # first marker wins
 
 
