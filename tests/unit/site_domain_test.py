@@ -18,9 +18,15 @@ SITE = "https://heinzel.team/"
 # Built from parts so this file does not contain the string it forbids.
 OLD_DOMAIN = "hoffer-von-ankershoffen" + ".me"
 # The site links its maker's own homepage on the owner's request (imprint; every page's footer and author, 23 December
-# 2026); it is not a link to the product site, so only this one address may stand there.
+# 2026; one sentence near the end of the home page, 24 December 2026); it is not a link to the product site, so only
+# this one address may stand there.
 HOMEPAGE = f"https://helmut.{OLD_DOMAIN}/"
-PERSONAL_LINK_ALLOWED = {"docs/imprint.md", "docs/overrides/main.html", "docs/overrides/partials/footer.html"}
+PERSONAL_LINK_ALLOWED = {
+    "docs/imprint.md",
+    "docs/overrides/home.html",
+    "docs/overrides/main.html",
+    "docs/overrides/partials/footer.html",
+}
 ASSOCIATION_SCRIPT = REPO / "apple/scripts/association-file"
 
 
