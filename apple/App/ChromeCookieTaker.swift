@@ -463,22 +463,26 @@ final class ChromeCookieSocket {
     nonisolated static let path = "api/browser-bridge"
     nonisolated static let hello = "hz-browser-bridge"
     nonisolated static let version = 1
-    /// How often in a row, and how many seconds apart, a socket that is refused or finds no service is tried again: a
-    /// restart of the service takes less than a minute, and Core keeps the app's place for the first seconds.
-    nonisolated static let attempts = 60
-    nonisolated static let pause = 1.0
 
     private let taker: () -> ChromeCookieTaker
     /// How many seconds the other side has to prove itself; one that says nothing does not hold the app.
     private let patience: Double
+    /// A socket that is refused or finds no service is tried again after `pause` seconds, `quick` times in a row: a
+    /// restart of the service takes less than a minute, and Core keeps the app's place for the first seconds. After
+    /// that every `rest` seconds.
+    private let again: (quick: Int, pause: Double, rest: Double)
     private var token = ""
     /// The token and the service of the socket that is open now.
     private var live: (token: String, origin: URL)?
     private var session: Task<Void, Never>?
 
     /// `taker` is made at the first connection, not before: it reads the site list and this app's signature.
-    init(patience: Double = 5, taker: @escaping () -> ChromeCookieTaker) {
+    init(
+        patience: Double = 5, again: (quick: Int, pause: Double, rest: Double) = (60, 1, 30),
+        taker: @escaping () -> ChromeCookieTaker
+    ) {
         self.patience = patience
+        self.again = again
         self.taker = taker
     }
 
@@ -487,6 +491,9 @@ final class ChromeCookieSocket {
             .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
             .replacingOccurrences(of: "=", with: "")
     }
+
+    /// Whether Core serves this app now.
+    var isOpen: Bool { live != nil }
 
     /// The token for the next attach: a new one, so an earlier one is worth nothing afterwards; the one in use while the
     /// socket is open, since Core takes no other then.
@@ -507,19 +514,19 @@ final class ChromeCookieSocket {
         guard let url = parts.url else { return }
         var request = URLRequest(url: url)
         request.setValue("http://127.0.0.1:\(port)", forHTTPHeaderField: "Origin")
-        let token = token, taker = taker(), patience = patience
+        let token = token, taker = taker(), patience = patience, again = again
         let opened: @MainActor @Sendable () -> Void = { [weak self] in self?.opened(token, origin) }
         let ended: @MainActor @Sendable () -> Void = { [weak self] in self?.live = nil }
         session = Task {
             await taker.recover()
             var refused = 0
-            while !Task.isCancelled, refused < Self.attempts {
+            while !Task.isCancelled {
                 let served = await Self.serve(
                     request, token: token, at: "127.0.0.1:\(port)", taker: taker, patience: patience, opened: opened
                 )
                 if !Task.isCancelled { ended() }
                 refused = served ? 0 : refused + 1
-                try? await Task.sleep(for: .seconds(Self.pause))
+                try? await Task.sleep(for: .seconds(refused < again.quick ? again.pause : again.rest))
             }
         }
     }

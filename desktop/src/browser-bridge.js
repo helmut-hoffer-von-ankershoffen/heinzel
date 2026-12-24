@@ -48,9 +48,10 @@ const plain = (value) => Boolean(value) && typeof value === "object" && !Array.i
  * `engine.handle({command, agent, args})` runs one command; `listen(listener)` subscribes to tab events and returns
  * the unsubscribe. `connection()` is the current `{origin, token}` or null; only its origin is used. `open(url, origin)`
  * makes the socket. An attach takes its token from `offer()` and says with `registered(taken)` whether hz took it.
+ * `unknown()` hears of each try that ended without hz knowing this app: `renew` in owned-cli.js then attaches again.
  */
 export function createBrowserBridge({ connection, engine, listen, open = (url, origin) => new WebSocket(url, { headers: { Origin: origin } }),
-  setTimer = setTimeout, clearTimer = clearTimeout, log = () => {} }) {
+  setTimer = setTimeout, clearTimer = clearTimeout, log = () => {}, unknown = () => {} }) {
   let token = null;
   let offered = null;
   let waiting = null; // what this connection's proofs are made of, until the daemon is ready
@@ -128,7 +129,11 @@ export function createBrowserBridge({ connection, engine, listen, open = (url, o
   function connect() {
     if (stopped || socket) return;
     const current = connection();
-    if (!current || !token) { retry(); return; }
+    if (!current || !token) {
+      retry();
+      if (current) unknown();
+      return;
+    }
     let target;
     try { target = open(`${current.origin.replace(/^http/, "ws")}${BRIDGE_PATH}`, current.origin); } catch { retry(); return; }
     socket = target;
@@ -142,9 +147,11 @@ export function createBrowserBridge({ connection, engine, listen, open = (url, o
     const closed = () => {
       if (socket !== target) return;
       clearTimer(patience);
+      const known = ready;
       socket = null;
       ready = false;
       retry();
+      if (!known) unknown();
     };
     target.addEventListener("close", closed);
     target.addEventListener("error", () => { drop(target); closed(); });
@@ -155,7 +162,7 @@ export function createBrowserBridge({ connection, engine, listen, open = (url, o
     /**
      * What the next attach writes on stdin: a new token, or the one in use while the bridge is open, and that this app
      * proves it. hz then takes nothing else for it (`PROVEN` in `_browser_bridge.py`); an hz from before that reads the
-     * first line only, and agents have no built-in browser there until hz and the app are of one version.
+     * first line only or refuses it, and agents have no built-in browser there until a newer one runs (`unknown`).
      */
     offer() {
       offered = ready ? token : newBridgeToken();
@@ -166,6 +173,7 @@ export function createBrowserBridge({ connection, engine, listen, open = (url, o
       if (!taken || token === offered) return;
       token = offered;
       delay = 1000;
+      if (timer) { clearTimer(timer); timer = null; connect(); }
     },
     start() {
       if (!stopped) return;

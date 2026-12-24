@@ -243,11 +243,24 @@ def test_whoever_listens_on_hzs_port_hears_nothing_of_the_apps_token(probe: Path
     assert len({frame["nonce"] for frame in heard}) == len(heard), "a value that was used once is worth nothing"
 
 
-def test_the_app_and_hz_prove_to_each_other_that_they_know_the_token(probe: Path) -> None:
-    slots, cookies, real = _browser_bridge.BridgeSlots("s" * 43, None), BrowserBridge(), FastAPI()
+def _free_port() -> int:
     with contextlib.closing(socket.socket()) as free:
         free.bind(("127.0.0.1", 0))
-        port = free.getsockname()[1]
+        return free.getsockname()[1]
+
+
+def test_an_hz_that_was_away_for_long_finds_the_app_again(probe: Path) -> None:
+    slots, cookies, real, port = _browser_bridge.BridgeSlots("s" * 43, None), BrowserBridge(), FastAPI(), _free_port()
+    _browser_bridge.add_route(real, token=slots, port=port, bridge=lambda: None, cookies=lambda: cookies)
+    with _app(probe, port) as (app, token):
+        assert slots.register(f"cookies:{token}") is True
+        assert _went(app) == "refused", "nobody answers, and the quick tries are over by now"
+        with _listening(real, port):
+            _until(lambda: cookies.available)
+
+
+def test_the_app_and_hz_prove_to_each_other_that_they_know_the_token(probe: Path) -> None:
+    slots, cookies, real, port = _browser_bridge.BridgeSlots("s" * 43, None), BrowserBridge(), FastAPI(), _free_port()
     _browser_bridge.add_route(real, token=slots, port=port, bridge=lambda: None, cookies=lambda: cookies)
     with _listening(real, port), _app(probe, port) as (app, token):
         assert slots.register(f"cookies:{token}") is True
