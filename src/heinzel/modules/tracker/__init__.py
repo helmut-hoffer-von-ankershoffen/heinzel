@@ -126,11 +126,11 @@ def file(  # noqa: PLR0913, PLR0917 - the injected lets, then the work item's pa
         Field(
             max_length=200,
             description="One of the projects in your settings; the first one if left out.",
-            json_schema_extra={"x-left-out": "The first one in your settings"},
+            json_schema_extra={"x-from-setting": "projects"},
         ),
     ] = None,
 ) -> WorkItem:
-    """File a work item in your tracker, in your name.
+    """File a work item in your tracker, in your name; it gets the label `from-hz` and its kind.
 
     Raises:
         HeinzelError: If your settings don't name the project, or the tracker refused it.

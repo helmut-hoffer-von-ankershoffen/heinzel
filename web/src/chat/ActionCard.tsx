@@ -8,6 +8,7 @@ import { type Read, standing } from "@/api/standing";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { clock } from "@/layout/agendaModel";
+import { cn } from "@/lib/utils";
 
 export type ReviewRead = Read & { refetch: () => unknown };
 
@@ -34,7 +35,8 @@ export function ReviewDecision({ reads, children }: { reads: readonly ReviewRead
   );
 }
 
-/** Every value it would do it with, by name and in full: a person decides about all of it, so nothing is cut. */
+/** Every value it would do it with, by name and in full: a person decides about all of it, so nothing is cut. hz's own
+ * word for a value that is none, "empty" or "nothing", looks unlike a text that says so. */
 function Values({ values }: { values: readonly SchemaActionValue[] }) {
   if (values.length === 0) return null;
   return (
@@ -42,11 +44,23 @@ function Values({ values }: { values: readonly SchemaActionValue[] }) {
       {values.map((each) => (
         <div key={each.name}>
           <dt className="text-xs text-muted-foreground">{each.name}</dt>
-          <dd className="whitespace-pre-wrap [overflow-wrap:anywhere]">{each.value}</dd>
+          <dd
+            className={cn("whitespace-pre-wrap [overflow-wrap:anywhere]", each.own && "text-muted-foreground italic")}
+          >
+            {each.value}
+          </dd>
         </div>
       ))}
     </dl>
   );
+}
+
+const UNSEEN = /(?!\n)[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]/gu;
+
+/** The exact arguments, with every character nobody sees written the way JSON does, `\u202e`. */
+function exactly(given: object) {
+  const unit = (each: string) => `\\u${each.charCodeAt(0).toString(16).padStart(4, "0")}`;
+  return JSON.stringify(given, null, 2).replace(UNSEEN, (found) => found.split("").map(unit).join(""));
 }
 
 /** What only somebody who looks closer needs: the command, the operation's name, the ids and the exact arguments. */
@@ -65,7 +79,7 @@ function Details({ action }: { action: SchemaChatAction }) {
         <>
           <p className="mt-2">{t("chat.arguments")}</p>
           <pre className="mt-1 whitespace-pre-wrap rounded bg-background p-2 [overflow-wrap:anywhere]">
-            {JSON.stringify(action.arguments, null, 2)}
+            {exactly(action.arguments ?? {})}
           </pre>
         </>
       )}

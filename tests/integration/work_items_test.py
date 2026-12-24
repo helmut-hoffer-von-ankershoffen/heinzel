@@ -19,6 +19,7 @@ from heinzel.modules.heinzel._session_models import MessageRequest
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 from heinzel.modules.system.capability._service import CapabilityService
 from heinzel.modules.system.runner.chat._service import ChatService
+from heinzel.modules.tracker._models import TrackerSettings
 from heinzel.testing.heads import operate
 from heinzel.testing.transports import WebHarness
 from tests.integration.tracker_test import AcmeTracker, OlderTracker
@@ -207,3 +208,19 @@ def test_a_heinzel_asks_then_reads_and_files_only_what_the_person_confirms(boote
         done = kernel.resolve(ChatService).confirm(turns.actions, "a1").actions[-1]
         assert done.status == "done", done.result
     assert AcmeTracker.issues["App-5"].title == "Export stops"
+
+
+def test_the_card_names_the_project_it_was_proposed_for_and_a_changed_setting_sends_it_nowhere_else(booted):
+    kernel = booted(tracker())
+    with kernel.resolve(CurrentUser).local("cli"):
+        turns = Turns(kernel)
+        turns.tools("first")["tracker_file"].call({"title": "Export stops"})
+        chats = kernel.resolve(ChatService)
+        [card] = chats._store.load(turns.actions).actions
+        assert {each.name: each.value for each in card.values}["Project"] == card.arguments["project"] == "App"
+        assert card.more == "It gets the label from-hz and its kind."
+        kernel.bind(TrackerSettings, TrackerSettings(projects=["Site"]))
+        [done] = chats.confirm(turns.actions, "a1").actions
+    assert done.status == "failed"
+    assert "name no such project" in str(done.result)
+    assert AcmeTracker.issues == {}

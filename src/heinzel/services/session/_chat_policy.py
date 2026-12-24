@@ -49,6 +49,7 @@ from heinzel.services.session._chat_writes import (
 )
 from heinzel.services.session._data_guard import DRAFTS, keep_in, read_data
 from heinzel.services.session._presence_marks import mark_authenticated_presence
+from heinzel.services.session._settled import settled
 from heinzel.spec._agent_models import ChatToolSet, ToolProfile
 from heinzel.spec._agent_write_policy import (
     AgentWriteLog,
@@ -76,6 +77,7 @@ from heinzel.spec._lets import RequirementLet
 from heinzel.spec._private_data import DataKind, DataRights, contained, data_of, kinds_of
 from heinzel.spec._session_contracts import ActionGate, ProposedCall
 from heinzel.spec._text import clean_text, redact_emails
+from heinzel.spec._unseen import without_unseen
 from heinzel.spec._untrusted import framed
 
 if TYPE_CHECKING:
@@ -209,7 +211,8 @@ class ChatTool:
         """The call's arguments checked against the tool's own parameters, with their defaults, as MCP passes them.
 
         A name the tool does not declare is dropped, as the MCP SDK drops it: the agent can never pass what the
-        kernel injects (a service, the caller's identity) or what no agent may give (an approval proof).
+        kernel injects (a service, the caller's identity) or what no agent may give (an approval proof). A change
+        loses the characters nobody sees, once and here: what a person is shown is what is kept and what runs.
 
         Raises:
             ChatToolError: If an argument is missing or of the wrong kind.
@@ -224,8 +227,9 @@ class ChatTool:
         model = create_model(
             f"{self.name}_arguments", __config__=ConfigDict(extra="ignore", arbitrary_types_allowed=True), **fields
         )
+        given: object = _pre_parsed(dict(arguments), model)
         try:
-            checked = model.model_validate(_pre_parsed(dict(arguments), model))
+            checked = model.model_validate(given if self.read_only else without_unseen(given))
         except ValidationError as exc:
             problems = "; ".join(f"{'.'.join(map(str, e['loc'])) or 'input'}: {e['msg']}" for e in exc.errors())
             msg = redact_emails(f"Invalid arguments for {self.name}: {problems}")
@@ -359,22 +363,23 @@ class ChatTool:
         return contextlib.nullcontext() if self.item.record.origin.builtin else chat_limits(self.kernel)
 
     def _propose(self, arguments: Mapping[str, Any], *, command: str | None = None) -> str:
-        jsonable = to_jsonable_python(dict(arguments), fallback=str)
-        words = command_words(self.item.path)
+        item = self.item
+        chosen = settled(self.kernel, item.record.module.lets, item.parameters, arguments)
+        jsonable = to_jsonable_python(chosen, fallback=str)
+        words = command_words(item.path)
         call = ProposedCall(
             session=self.session,
-            module=self.item.record.qualname,
-            operation=self.item.operation.name,
+            module=item.record.qualname,
+            operation=item.operation.name,
             tool=self.name,
             arguments=jsonable,
-            command=command or _tool_presentation.whole_command(words, self.item.parameters, jsonable),
+            command=command or _tool_presentation.whole_command(words, item.parameters, jsonable),
         )
         # The local read identity, as for a read: a Heinzel's actions chat is the owner's, and checks who asks.
         try:
             with self.kernel.resolve(CurrentUser).local_read(AUTHENTICATION):
                 action = self.kernel.resolve(ActionGate).propose(call)
         except PersonOnlyError as refused:
-            item = self.item
             line = _tool_presentation.runnable_command(words, item.parameters, jsonable)
             msg = (
                 f"Not run: {refused} Tell them what it does, and give them exactly this to run themselves, on its own "

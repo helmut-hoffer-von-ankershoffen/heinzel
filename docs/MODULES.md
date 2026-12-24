@@ -146,7 +146,7 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Take back that this Heinzel may always read a kind of your data; it ends for a running answer too. | `hz heinzel take-back-data` | — | — | `POST /api/heinzel/take-back-data` | yes |  |
 | Choose which personal Heinzel speaks for your calendar: countdown, push and menu bar head. | `hz heinzel calendar-heinzel-choose` | — | — | `POST /api/heinzel/calendar-heinzel-choose` | yes | expert |
 | List your Heinzelmännchen, one per contract: owner, schedule, state, last and next run. | `hz heinzel list` | `heinzel_list` | — | `GET /api/heinzel/list` |  |  |
-| Write a starter contract, or a playbook's template (--template), into your contracts folder. | `hz heinzel new` | `heinzel_new` | — | — | yes |  |
+| Write a starter contract into your contracts folder, or the template of a playbook. | `hz heinzel new` | `heinzel_new` | — | — | yes |  |
 | List the playbooks plugins contribute: artifact types, template contracts and recommended settings. | `hz heinzel playbooks` | `heinzel_playbooks` | — | `GET /api/heinzel/playbooks` |  | expert |
 | Find candidates for each playbook's artifact types through your bound capabilities; reads only. | `hz heinzel discover` | `heinzel_discover` | — | `GET /api/heinzel/discover` |  | expert |
 | Show a contract as the daemon runs it: schedule, requirements, adapters, readiness, next steps. | `hz heinzel show` | `heinzel_show` | — | `GET /api/heinzel/show` |  |  |
@@ -638,7 +638,7 @@ List what modules add to the web app: status items, header actions and Today wid
 | List active providers' navigation and owned Settings metadata without running their operations. | `hz system ui navigation` | `system_ui_navigation` | — | `GET /api/system/ui/navigation` |  | expert |
 | List how many things wait behind each sidebar entry that shows a number, from what the plugins keep. | `hz system ui waiting` | `system_ui_waiting` | — | `GET /api/system/ui/waiting` |  | expert |
 | List every contribution to the web app, where it may show and whether it does; nothing runs. | `hz system ui list` | `system_ui_list` | — | `GET /api/system/ui/list` |  | expert |
-| Show a contribution in a slot of the web app, such as the clock in the sidebar. | `hz system ui show` | `system_ui_show` | — | `POST /api/system/ui/show` | yes | expert |
+| Put a contribution into a slot of the web app, such as the clock into the sidebar. | `hz system ui show` | `system_ui_show` | — | `POST /api/system/ui/show` | yes | expert |
 | Hide a contribution from a slot of the web app, such as the clock from the footer. | `hz system ui hide` | `system_ui_hide` | — | `POST /api/system/ui/hide` | yes | expert |
 | Choose which view a Today card with several views shows; the web app remembers it the same way. | `hz system ui select` | `system_ui_select` | — | `POST /api/system/ui/select` | yes | expert |
 | Bring back every contribution you hid from a slot, such as the widgets hidden from Today. | `hz system ui restore` | `system_ui_restore` | — | `POST /api/system/ui/restore` | yes | expert |
@@ -685,7 +685,7 @@ The work items in your own tracker: see, file and note them.
 | --- | --- | --- | --- | --- | --- | --- |
 | Show your work items: what is open, who works on it and how it stands. | `hz tracker list` | `tracker_list` | — | `GET /api/tracker/list` |  | expert |
 | Show one work item: how it stands, who works on it, and where to open it. | `hz tracker show` | `tracker_show` | — | `GET /api/tracker/show` |  | expert |
-| File a work item in your tracker, in your name. | `hz tracker file` | `tracker_file` | — | `POST /api/tracker/file` | yes | expert |
+| File a work item in your tracker, in your name; it gets the label `from-hz` and its kind. | `hz tracker file` | `tracker_file` | — | `POST /api/tracker/file` | yes | expert |
 | Add a note to a work item in your tracker, in your name. | `hz tracker note` | `tracker_note` | — | `POST /api/tracker/note` | yes | expert |
 
 Settings: [`[tracker]`](CONFIGURATION.md#tracker).

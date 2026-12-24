@@ -865,8 +865,14 @@
             "title": "Name",
             "type": "string"
           },
+          "own": {
+            "default": false,
+            "description": "Whether `value` is hz's word for none: `empty` or `nothing`.",
+            "title": "Own",
+            "type": "boolean"
+          },
           "value": {
-            "description": "The value, in full.",
+            "description": "The value, in full; a character nobody sees is written out, e.g. `⟨U+202E⟩`.",
             "title": "Value",
             "type": "string"
           }
@@ -30735,7 +30741,7 @@
             ],
             "description": "One of the projects in your settings; the first one if left out.",
             "title": "Project",
-            "x-left-out": "The first one in your settings"
+            "x-from-setting": "projects"
           },
           "text": {
             "default": "",
@@ -42230,7 +42236,7 @@
     },
     "/system/ui/show": {
       "post": {
-        "description": "Show a contribution in a slot of the web app, such as the clock in the sidebar.\n\nRaises:\n    HeinzelError: If no contribution has that id, or it can't show in that slot.",
+        "description": "Put a contribution into a slot of the web app, such as the clock into the sidebar.\n\nRaises:\n    HeinzelError: If no contribution has that id, or it can't show in that slot.",
         "operationId": "system_ui_show",
         "parameters": [
           {
@@ -42289,7 +42295,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Show a contribution in a slot of the web app, such as the clock in the sidebar.",
+        "summary": "Put a contribution into a slot of the web app, such as the clock into the sidebar.",
         "tags": [
           "system"
         ]
@@ -42838,7 +42844,7 @@
     },
     "/tracker/file": {
       "post": {
-        "description": "File a work item in your tracker, in your name.\n\nRaises:\n    HeinzelError: If your settings don't name the project, or the tracker refused it.",
+        "description": "File a work item in your tracker, in your name; it gets the label `from-hz` and its kind.\n\nRaises:\n    HeinzelError: If your settings don't name the project, or the tracker refused it.",
         "operationId": "tracker_file",
         "requestBody": {
           "content": {
@@ -42872,7 +42878,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "File a work item in your tracker, in your name.",
+        "summary": "File a work item in your tracker, in your name; it gets the label `from-hz` and its kind.",
         "tags": [
           "tracker"
         ]

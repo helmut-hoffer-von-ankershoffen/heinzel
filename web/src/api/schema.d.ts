@@ -5080,8 +5080,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Show a contribution in a slot of the web app, such as the clock in the sidebar.
-         * @description Show a contribution in a slot of the web app, such as the clock in the sidebar.
+         * Put a contribution into a slot of the web app, such as the clock into the sidebar.
+         * @description Put a contribution into a slot of the web app, such as the clock into the sidebar.
          *
          *     Raises:
          *         HeinzelError: If no contribution has that id, or it can't show in that slot.
@@ -5336,8 +5336,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * File a work item in your tracker, in your name.
-         * @description File a work item in your tracker, in your name.
+         * File a work item in your tracker, in your name; it gets the label `from-hz` and its kind.
+         * @description File a work item in your tracker, in your name; it gets the label `from-hz` and its kind.
          *
          *     Raises:
          *         HeinzelError: If your settings don't name the project, or the tracker refused it.
@@ -5993,8 +5993,14 @@ export interface components {
              */
             name: string;
             /**
+             * Own
+             * @description Whether `value` is hz's word for none: `empty` or `nothing`.
+             * @default false
+             */
+            own: boolean;
+            /**
              * Value
-             * @description The value, in full.
+             * @description The value, in full; a character nobody sees is written out, e.g. `⟨U+202E⟩`.
              */
             value: string;
         };

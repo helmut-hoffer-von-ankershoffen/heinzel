@@ -40,8 +40,8 @@ export const proposal = {
   does: "change a setting",
   more: "",
   values: [
-    { name: "Key", value: "org.role" },
-    { name: "Value", value: "lead" },
+    { name: "Key", value: "org.role", own: false },
+    { name: "Value", value: "lead", own: false },
   ],
   status: "pending" as const,
   mcp_authorized: false,

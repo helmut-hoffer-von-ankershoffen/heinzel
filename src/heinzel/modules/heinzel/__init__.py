@@ -262,7 +262,7 @@ def new(
         ),
     ] = None,
 ) -> NewContract:
-    """Write a starter contract, or a playbook's template (--template), into your contracts folder."""
+    """Write a starter contract into your contracts folder, or the template of a playbook."""
     return service.new(name, team=team, template=template, assets=_assets(asset or []))
 
 

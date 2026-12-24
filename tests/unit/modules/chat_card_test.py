@@ -8,11 +8,16 @@ import pytest
 from pydantic import Field
 
 from heinzel import Module
+from heinzel.kernel import exposed
 from heinzel.kernel._browser import QUOTED_NOTICE
 from heinzel.modules.system.runner.chat._card import spoken
 from heinzel.modules.system.runner.chat._models import ChatAction
+from heinzel.modules.system.runner.chat._policy import NEVER, canonical
+from heinzel.modules.tracker._service import LABEL
 
 pytestmark = pytest.mark.unit
+
+SYNC = "Show what the shop recommends; with --yes, buy it."
 
 
 def shop() -> Module:
@@ -23,7 +28,7 @@ def shop() -> Module:
         what: str,
         gift_wrap: bool = False,
         notes: Annotated[list[str] | None, Field(description="Notes.")] = None,
-        place: Annotated[str | None, Field(json_schema_extra={"x-left-out": "Your usual address"})] = None,
+        place: str | None = None,
         coupon: str | None = None,
         kind: str = "letter",
     ) -> None:
@@ -32,6 +37,10 @@ def shop() -> Module:
     @module.operation(read_only=False)
     def nfc() -> None:
         """NFC tags: write one."""
+
+    @module.operation(read_only=False)
+    def sync() -> None:
+        """Show what the shop recommends; with --yes, buy it."""
 
     return module
 
@@ -59,31 +68,72 @@ def values(card: tuple[str, str, list]) -> dict[str, str]:
 
 def test_a_work_item_is_filed_in_plain_words_with_its_whole_text(kernel):
     text = "It stops.\n\n" + "word " * 2000 + "end"
-    card = spoken(kernel, action("tracker", "file", title="Export stops", text=text))
+    card = spoken(kernel, action("tracker", "file", title="Export stops", text=text, project="App"))
     assert card[0] == "file a work item in your tracker, in your name"
-    assert values(card) == {
-        "Title": "Export stops",
-        "Text": text,
-        "Kind": "task",
-        "Project": "The first one in your settings",
-    }
+    assert card[1] == f"It gets the label {LABEL} and its kind."
+    assert values(card) == {"Title": "Export stops", "Text": text, "Kind": "task", "Project": "App"}
 
 
 def test_no_value_is_left_out_that_decides_what_happens(kernel):
-    card = spoken(kernel, action("shop", "order", what="Paper", notes=["Red", "Small"]))
+    card = spoken(kernel, action("shop", "order", what="Paper", notes=["Red", "Small"], place=None, coupon=""))
     assert values(card) == {
         "What": "Paper",
         "Gift wrap": "No",
         "Notes": "Red\nSmall",
-        "Place": "Your usual address",
+        "Place": "nothing",
+        "Coupon": "empty",
         "Kind": "letter",
     }
+    assert {each.name for each in card[2] if each.own} == {"Place", "Coupon"}  # a coupon called "empty" is not that
     assert card[:2] == ("order something from shop", "This may cost money.")
     assert spoken(kernel, action("shop", "nfc"))[:2] == ("NFC tags", "Write one.")
 
 
-def test_a_value_the_operation_does_not_know_is_shown_too(kernel):
-    assert values(spoken(kernel, action("shop", "order", what="Paper", secret_extra=1)))["Secret extra"] == "1"
+@pytest.mark.parametrize(
+    ("value", "shown"),
+    [
+        (" ", '" "'),
+        (["a", ""], '[\n  "a",\n  ""\n]'),
+        (["a\nb", "c"], '[\n  "a\\nb",\n  "c"\n]'),
+        (["a", None], '[\n  "a",\n  null\n]'),
+        ([1, True], "1\nYes"),
+    ],
+    ids=["blank", "empty line", "two lines in one", "null", "plain"],
+)
+def test_a_value_that_could_be_taken_for_another_is_shown_as_what_it_is(kernel, value, shown):
+    assert values(spoken(kernel, action("mcp:claude:1", "send", tool="mcp__post__send", it=value))) == {"It": shown}
+
+
+def test_two_arguments_that_read_alike_go_by_their_exact_names(kernel):
+    card = spoken(kernel, action("mcp:claude:1", "send", tool="mcp__post__send", to="ada", To="bo", cc="cy"))
+    assert [(each.name, each.value) for each in card[2]] == [("to", "ada"), ("To", "bo"), ("Cc", "cy")]
+
+
+def proposable(kernel) -> list[tuple[str, str, str]]:
+    """Every operation an agent of a chat may propose, with its first words."""
+    found = {}
+    for head in ("mcp", "mcp-stdio"):
+        for item in exposed(kernel, head):
+            module, let = item.record.qualname, item.operation
+            if not let.read_only and (canonical(module), canonical(let.name)) not in NEVER:
+                found[module, let.name] = let.summary
+    return [(module, name, summary) for (module, name), summary in found.items()]
+
+
+def test_every_sentence_on_a_card_says_what_the_press_would_do(kernel):
+    all_of_them = proposable(kernel)
+    assert len(all_of_them) > 30
+    unclear = [
+        (module, name, summary)
+        for module, name, summary in all_of_them
+        if summary.startswith("Show")
+        or "--" in summary
+        or spoken(kernel, action(module, name))[0].startswith("run “hz")
+    ]
+    assert unclear == [("shop", "sync", SYNC)]  # Core's own say it; a plugin's that doesn't is helped out
+    does, more, _ = spoken(kernel, action("shop", "sync"))
+    assert does == "run “hz shop sync”"
+    assert more == f"This changes something. The command says about itself: {SYNC}"
 
 
 def test_an_operation_hz_no_longer_knows_has_no_words_and_keeps_its_values(kernel):
@@ -97,7 +147,7 @@ def test_a_found_server_s_tool_is_named_as_such_and_can_t_write_the_sentence(ker
     )
     assert card[0] == "use “send it” of the connected server “post”"
     assert values(card)["Body"].startswith("{\n")
-    assert "\u202e" not in values(card)["Hidden"]
+    assert values(card)["Hidden"] == "a⟨U+202E⟩b"
 
 
 def test_a_browser_action_shows_the_gate_s_own_sentence_instead_of_a_fingerprint(kernel):
@@ -105,6 +155,9 @@ def test_a_browser_action_shows_the_gate_s_own_sentence_instead_of_a_fingerprint
     card = spoken(kernel, action("ui.browser", "click", command=sentence, ref="e1", expected="f" * 64))
     assert card[0] == "do this on a web page"
     assert values(card) == {"What": sentence}
+    whole = "Dear Ada,\n" + "words " * 50 + "\u202eend"
+    card = spoken(kernel, action("ui.browser", "type", command=sentence, ref="e1", expected="f" * 64, text=whole))
+    assert values(card) == {"What": sentence, "Text": whole.replace("\u202e", "⟨U+202E⟩")}
 
 
 def test_hz_s_own_bookkeeping_is_for_the_details(kernel):

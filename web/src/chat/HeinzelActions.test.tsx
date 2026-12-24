@@ -17,11 +17,12 @@ const action = {
   does: "file a work item in your tracker, in your name",
   more: "",
   values: [
-    { name: "Title", value: "Export stops" },
-    { name: "Text", value: text },
-    { name: "Project", value: "The first one in your settings" },
+    { name: "Title", value: "Export stops", own: false },
+    { name: "Text", value: text, own: false },
+    { name: "Project", value: "App", own: false },
+    { name: "Due", value: "nothing", own: true },
   ],
-  arguments: { title: "Export stops", text },
+  arguments: { title: "Export stops", text, project: "App", note: "a\u202eb\u{e0041} c\nd", due: null },
 };
 const chat = {
   id: "0123456789abcdef",
@@ -66,11 +67,15 @@ describe("the approval card", () => {
     const definition = (name: string) => within(card).getByText(name).nextElementSibling;
     expect(definition("Title")).toHaveTextContent("Export stops");
     expect(definition("Text")?.textContent).toBe(text);
-    expect(definition("Project")).toHaveTextContent("The first one in your settings");
+    expect(definition("Project")).toHaveTextContent("App");
+    expect(definition("Project")).not.toHaveClass("italic");
+    expect(definition("Due")).toHaveTextContent("nothing");
+    expect(definition("Due")).toHaveClass("italic"); // hz's own word, not a value that says so
     const details = within(card).getByText("Details").closest("details");
     expect(details).not.toHaveAttribute("open");
     expect(details).toHaveTextContent("Operation tracker.file, action a1");
     expect(details).toHaveTextContent(action.command);
+    expect(details?.querySelector("pre")?.textContent).toContain('"note": "a\\u202eb\\udb40\\udc41 c\\nd"');
     details?.remove();
     expect(card).not.toHaveTextContent(/tracker\.file|tracker_file|\ba1\b|hz tracker/);
     await expectAccessible(container);
@@ -119,7 +124,7 @@ describe("the approval card", () => {
       "/api/system/runner/chat/heinzel-actions": () => [{ ...chat, actions: [{ ...action, does: "", values: [] }] }],
     });
     show(undefined);
-    const card = await screen.findByRole("region", { name: /^Your Heinzel wants to do something/ });
+    const card = await screen.findByRole("region", { name: /^Your Heinzel wants to run this command/ });
     expect(within(card).getAllByText(action.command)[0]?.closest("details")).toBeNull();
   });
 });

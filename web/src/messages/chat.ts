@@ -118,7 +118,7 @@ export const chat = {
   "chat.arguments": "Exactly these arguments:",
   "chat.yourHeinzel": "Your Heinzel",
   "chat.wants": "{name} wants to {does}.",
-  "chat.wantsUnknown": "{name} wants to do something this Heinzelmännchen no longer knows.",
+  "chat.wantsUnknown": "{name} wants to run this command. hz can no longer say what it does.",
   "chat.onlyOnPress": "Nothing happens until you press {button}. Then exactly this happens.",
   "chat.doIt": "Do it",
   "chat.dont": "Don’t",

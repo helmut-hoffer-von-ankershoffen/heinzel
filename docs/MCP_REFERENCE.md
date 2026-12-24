@@ -1202,7 +1202,7 @@ Module `heinzel`. Read-only. Result: `HeinzelList {directories: list[Directory],
 
 ## `heinzel_new`
 
-Write a starter contract, or a playbook's template (--template), into your contracts folder.
+Write a starter contract into your contracts folder, or the template of a playbook.
 
 Module `heinzel`. Changes state. Result: `NewContract {file: string, namespace: 'me' \| 'team' \| 'path', name: string, template: string \| null, unfilled: list[string], next: list[Step]}`.
 
@@ -4404,7 +4404,7 @@ Module `system.ui`. Read-only. Result: `list[ContributionInfo] {id: string, modu
 
 ## `system_ui_show`
 
-Show a contribution in a slot of the web app, such as the clock in the sidebar.
+Put a contribution into a slot of the web app, such as the clock into the sidebar.
 
 Module `system.ui`. Changes state. Result: `list[ContributionInfo] {id: string, module: string, kind: 'status' \| 'action' \| 'widget', title: string, slots: dict[string, boolean], defaults: dict[string, boolean], replaces: list[string], detail: Navigate \| null}`.
 
@@ -4932,7 +4932,7 @@ Module `tracker`. Read-only. Result: `WorkItem {key: string, title: string, proj
 
 ## `tracker_file`
 
-File a work item in your tracker, in your name.
+File a work item in your tracker, in your name; it gets the label `from-hz` and its kind.
 
 Module `tracker`. Changes state. Result: `WorkItem {key: string, title: string, project: string, state: string, url: string, updated_at: string, created_at: string \| null, closed_at: string \| null, assignee: string \| null, reporter: string \| null, labels: list[string], released_in: string \| null}`.
 
@@ -4977,7 +4977,7 @@ Module `tracker`. Changes state. Result: `WorkItem {key: string, title: string, 
       "default": null,
       "description": "One of the projects in your settings; the first one if left out.",
       "title": "Project",
-      "x-left-out": "The first one in your settings"
+      "x-from-setting": "projects"
     }
   },
   "required": [

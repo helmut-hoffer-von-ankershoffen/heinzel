@@ -149,7 +149,7 @@ async function journey(page) {
   await ask("File this as a bug: the export stops.");
   await change.waitFor({ timeout: scaled(30_000) });
   const text = await change.locator("dl").textContent();
-  for (const part of ["Export stops", "It stops at row 40.\nSince Monday.", "bug", "The first one in your settings"])
+  for (const part of ["Export stops", "It stops at row 40.\nSince Monday.", "bug", "App"])
     assert.ok(text.includes(part), `the card shows ${part}`);
   assert.equal(await change.getByText(/tracker file/).isVisible(), false, "the command is in the closed details");
   await sound(page, change, "approval");
