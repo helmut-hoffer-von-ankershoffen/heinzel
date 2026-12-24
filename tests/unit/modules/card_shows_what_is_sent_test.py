@@ -79,14 +79,15 @@ def read_back(shown: str) -> str:
 
 def meant(shown: tuple[str, bool]) -> object:
     """The value a person who reads the card says yes to."""
-    text, own = shown
-    if own:
-        return {"nothing": None, "empty": ""}[text]
+    text, _own = shown
     return json.loads(read_back(text)) if text[:1] in {"{", "["} else read_back(text)
 
 
-def same(shown: object, sent: object) -> bool:
-    return shown == sent or (shown == "" and sent in ({}, []))
+def same(shown: tuple[str, bool], sent: object) -> bool:
+    """Whether it is the value itself, or hz's own word exactly where there is none."""
+    if sent in (None, "", {}, []):
+        return shown == ("nothing" if sent is None else "empty", True)
+    return not shown[1] and meant(shown) == sent
 
 
 @pytest.mark.parametrize("arguments", CASES.values(), ids=CASES)
@@ -99,7 +100,7 @@ def test_an_operation_gets_what_the_card_showed(world, got, arguments):
     assert kept == sent == {"text": "?", "parts": None, "who": "?"} | without_unseen(arguments)
     assert {name.lower() for name in card} == set(sent)
     for name, value in sent.items():
-        assert same(meant(card[name.capitalize()]), value), name
+        assert same(card[name.capitalize()], value), name
         assert "⟨" not in card[name.capitalize()][0]  # nothing is left that would have to be written out
     assert show_unseen(command) == command
 
@@ -116,7 +117,7 @@ def test_a_found_server_gets_it_unchanged_and_the_card_writes_out_what_nobody_se
     assert kept == sent == arguments
     assert {name.lower() for name in card} == set(sent)
     for name, value in sent.items():
-        assert same(meant(card[name.capitalize()]), value), name
+        assert same(card[name.capitalize()], value), name
     for shown in (command, *(text for text, _own in card.values())):
         assert show_unseen(shown) == shown
 
