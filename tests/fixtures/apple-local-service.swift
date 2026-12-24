@@ -6,6 +6,10 @@ struct LocalServiceProbe {
         let service = LocalService()
         service.startPolicy = .once  // each case counts its attaches; retrying is WorkspaceStarterTests' subject
         guard LocalService.attachArguments == ["ui", "attach"] else { throw ProbeFailure.spawnsAServer }
+        if let mode = CommandLine.arguments.last, mode.hasPrefix("bridge-update") {
+            try await bridgeAfterUpdate(service, attaches: mode == "bridge-update-service" ? 2 : 4)
+            return
+        }
         if let mode = CommandLine.arguments.last, mode.hasPrefix("bridge-") {
             // The app offers its browser bridge with an option of its own. An hz that does not know the option
             // refuses it as a usage error: the app attaches plainly then and never serves the bridge there.
@@ -14,7 +18,7 @@ struct LocalServiceProbe {
                   !LocalService.optionUnknown(status: 1, stderr: Data("No such option: --x".utf8)),
                   !LocalService.optionUnknown(status: 2, stderr: Data()), !LocalService.bridgeRefused(stderr: Data()) else { throw ProbeFailure.unexpectedStartup }
             var served: [URL] = []
-            service.browserBridge = ({ String(repeating: "t", count: 43) }, { served.append($0) })
+            service.browserBridge = ({ String(repeating: "t", count: 43) }, { served.append($0) }, { false })
             let endpoint = try await service.start()
             guard served == (mode == "bridge-new" ? [endpoint.origin] : []) else { throw ProbeFailure.unexpectedStartup }
             try await expectFixture(endpoint)
@@ -341,6 +345,28 @@ struct LocalServiceProbe {
         try await expectFixture(page)
         guard recoveries == 3, losses == 0, service.recovery == nil else { throw ProbeFailure.lossUnnoticed }
         service.selectWorkspace(nil)
+    }
+
+    /// The app attached before hz's update reached the service: the bridge is not open. It attaches once more to that
+    /// one, or three times if it fails (`attaches` commands in all, the first included), and then to the one after it.
+    @MainActor static func bridgeAfterUpdate(_ service: LocalService, attaches: Int) async throws {
+        var served: [URL] = [], offered = 0
+        service.browserBridge = (
+            { offered += 1; return String(repeating: "\(offered)", count: 43) }, { served.append($0) }, { !served.isEmpty }
+        )
+        service.bridgeInterval = .milliseconds(20)
+        func commands() -> Int {
+            ((try? String(contentsOfFile: "argv", encoding: .utf8)) ?? "").split(separator: "\n").count
+        }
+        let endpoint = try await service.start(monitoring: false)
+        for _ in 0..<200 where commands() < attaches { try await Task.sleep(for: .milliseconds(50)) }
+        try await Task.sleep(for: .milliseconds(500))
+        guard commands() == attaches, served.isEmpty else { throw ProbeFailure.unexpectedStartup }
+        try Data().write(to: URL(fileURLWithPath: "updated"))
+        for _ in 0..<200 where served.isEmpty { try await Task.sleep(for: .milliseconds(50)) }
+        try await Task.sleep(for: .milliseconds(300))
+        guard served == [endpoint.origin], commands() == attaches + 1, service.localSession == endpoint
+            else { throw ProbeFailure.unexpectedStartup }
     }
 
     /// The service crashes (the probe kills the fixture's service); the app notices and attaches again.

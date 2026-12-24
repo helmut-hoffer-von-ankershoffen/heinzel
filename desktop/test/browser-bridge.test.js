@@ -7,14 +7,14 @@ const AGENT = { id: "chat-1", name: "Ada", kind: "heinzel" };
 const THEIRS = "h".repeat(43);
 const SESSION = "s".repeat(40);
 
-function fixture({ handle = async () => ({}), connection = () => ({ origin: "http://127.0.0.1:8737", token: SESSION }) } = {}) {
+function fixture({ handle = async () => ({}), unknown, connection = () => ({ origin: "http://127.0.0.1:8737", token: SESSION }) } = {}) {
   const sockets = [], timers = [], handled = [];
   let listener = null;
   let offered = "";
   const token = () => offered.split("\n")[0];
   const attach = (taken = true) => { offered = bridge.offer(); bridge.registered(taken); return token(); };
   const bridge = createBrowserBridge({
-    connection,
+    connection, unknown,
     engine: { handle: (call) => { handled.push(call); return handle(call); } },
     listen: (added) => { listener = added; return () => { listener = null; }; },
     open: (url, origin) => {
@@ -22,7 +22,11 @@ function fixture({ handle = async () => ({}), connection = () => ({ origin: "htt
       const socket = { url, origin, readyState: 0, sent: [], closed: null,
         addEventListener: (name, handler) => { handlers[name] = handler; },
         send: (data) => socket.sent.push(JSON.parse(data)),
-        close: (code, reason) => { socket.closed = [code, reason]; socket.readyState = 3; },
+        close: (code, reason) => {
+          if (code !== 1000 && !(code >= 3000 && code <= 4999)) throw new DOMException("invalid code", "InvalidAccessError"); // as the real one
+          socket.closed = [code, reason];
+          socket.readyState = 3;
+        },
         fire: (name, event = {}) => handlers[name]?.(event),
         open: () => { socket.readyState = 1; socket.fire("open"); },
         // hz's end of the exchange, for the token of the last attach unless another is given.
@@ -129,6 +133,39 @@ test("each attach has a token of its own; one hz did not take changes nothing", 
   assert.equal(f.sockets[1].sent.length, 2, "the app goes on with the token hz knows");
 });
 
+test("each try hz doesn't know the app is told, an open bridge that ends is not; a new token is tried at once", () => {
+  let told = 0;
+  const f = fixture({ unknown: () => { told += 1; } });
+  const socket = f.ready();
+  socket.fire("close");
+  assert.equal(told, 0, "hz restarts: the same token is tried first");
+  f.redials()[0].run();
+  f.sockets[1].open();
+  f.sockets[1].fire("close");
+  assert.equal(told, 1);
+  f.redials()[0].run();
+  f.sockets[2].fire("error");
+  f.sockets[2].fire("close");
+  assert.equal(told, 2);
+  f.attach();
+  assert.equal(f.sockets.length, 4, "it does not wait for the next try");
+  assert.deepEqual(f.redials(), []);
+  f.sockets[3].open(); f.sockets[3].prove(); f.sockets[3].say({ ready: true, version: 1 });
+  assert.equal(f.bridge.connected(), true);
+  f.bridge.stop();
+  assert.equal(told, 2);
+});
+
+test("an app whose first token hz refused tells it at each try, and dials with none", () => {
+  let told = 0;
+  const bridge = createBrowserBridge({ connection: () => ({ origin: "http://127.0.0.1:8737" }), engine: {}, listen: () => () => {},
+    open: () => assert.fail("no token, no dial"), setTimer: () => 1, clearTimer: () => {}, unknown: () => { told += 1; } });
+  bridge.offer();
+  bridge.registered(false);
+  bridge.start();
+  assert.equal(told, 1);
+});
+
 test("nothing runs before the daemon's exact ready answer", async () => {
   for (const second of [{ id: "1", command: "tabs", agent: AGENT, args: {} }, { ready: true }, { ready: true, version: 2 },
     { ready: "yes", version: 1 }, { ready: true, version: 1, extra: 1 }, [], "not json"]) {
@@ -193,7 +230,7 @@ test("exact keys: a malformed command never reaches the engine", async () => {
   const target = big.ready();
   target.say(JSON.stringify({ id: "1", command: "tabs", agent: AGENT, args: { pad: "x".repeat(2 * 1024 * 1024) } }));
   target.fire("message", { data: new ArrayBuffer(4) });
-  assert.equal(target.closed[0], 1009);
+  assert.equal(target.closed[0], 4009);
   assert.deepEqual(big.handled, []);
 });
 

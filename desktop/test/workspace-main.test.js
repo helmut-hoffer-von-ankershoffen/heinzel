@@ -120,6 +120,7 @@ async function fixture({ menuBar = false, startupFails = false, failSecondProbe 
   let finishStartup, failStartup;
   const startup = new Promise((resolve, reject) => { finishStartup = resolve; failStartup = reject; });
   const losses = [];
+  let unknown;
   const cli = () => {
     serviceCount++;
 
@@ -127,7 +128,8 @@ async function fixture({ menuBar = false, startupFails = false, failSecondProbe 
     let lose;
     const exited = new Promise((resolve) => { lose = resolve; });
     losses.push(() => { running = false; lose({ code: null, signal: null, serviceLost: true }); });
-    return { exited: () => exited, isRunning: () => running,
+    const number = serviceCount;
+    return { renew: async () => { events.push(["renew", number]); }, exited: () => exited, isRunning: () => running,
       start: async () => {
         events.push("start-local");
         if (deferredStartup && serviceCount === 1) await startup;
@@ -172,7 +174,7 @@ async function fixture({ menuBar = false, startupFails = false, failSecondProbe 
     createMiniBrowser: (options) => createMiniBrowser({ ...options, createView: guestView,
       createNetwork: async () => ({ configure: async () => {}, close() {}, authenticate: (_info, callback) => callback() }) }),
     createMediaPlayer: (options) => createMediaPlayer({ ...options, createView: guestView }),
-    createBrowserAgent: () => ({}), createCookieImport: () => ({}), withCookieImport: (agents) => agents, createBrowserBridge: () => ({ start: () => events.push("bridge-start"), stop: () => events.push("bridge-stop") }),
+    createBrowserAgent: () => ({}), createCookieImport: () => ({}), withCookieImport: (agents) => agents, createBrowserBridge: (options) => (unknown = options.unknown, { start: () => events.push("bridge-start"), stop: () => events.push("bridge-stop") }),
     newBridgeToken: () => "bridge-secret", BRIDGE_TOKEN_ENV: "BRIDGE", createMcpOwner: () => ({ start: async () => false, quit: async () => ({ state: "owned-server-closed" }) }), createSelfHeal: () => ({ start() {}, stop() {} }), installedCli: () => "/fixture/hz", createOwnedCli: cli,
     installSignalQuit: () => ({}), createAboutHandler: () => () => {}, createAboutLinkHandler: () => () => {},
     createPublicMediaHandler: () => () => {}, appMenuTemplate, menuLogLine: () => "menu", stopWithReport,
@@ -191,7 +193,7 @@ async function fixture({ menuBar = false, startupFails = false, failSecondProbe 
   const request = (picker, value) => handlers.get("hz:workspace")({ sender: picker.webContents, senderFrame: picker.webContents.mainFrame }, value);
   const surface = (window, name, value) => handlers.get(name)({ sender: window.webContents, senderFrame: window.webContents.mainFrame }, value);
   return { menu: () => menu, trays, settingValues, windows, sessions, handlers, events, openPicker, request, surface, services: () => serviceCount,
-    loseService: () => losses.at(-1)(),
+    loseService: () => losses.at(-1)(), unknownToHz: () => unknown(),
     outage: (value) => { outage = value; }, reject: () => { rejected = true; }, stopLocal: () => { running = false; }, finishStartup, failStartup, finishLoad, failLoad,
     expireLoad: () => expireLoad() };
 }
@@ -252,6 +254,12 @@ test("the local film loader exists at navigation and loses authority on workspac
   assert.equal(cancelled(), true);
   const response = await session.protocolHandlers.get("heinzel-album")(new Request(filmURL));
   assert.equal(response.status, 403);
+});
+
+test("a bridge hz doesn't know has the service attached to again", async () => {
+  const f = await fixture();
+  f.unknownToHz();
+  assert.deepEqual(f.events.filter(([name]) => name === "renew"), [["renew", 1]]);
 });
 
 test("main preserves the working window when remote authentication fails", async () => {
