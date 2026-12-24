@@ -20,6 +20,7 @@ from heinzel.heads import _desktop_messages as say
 from heinzel.heads._desktop_release import DesktopFlavor
 from heinzel.heads._desktop_report import SILENT
 from heinzel.heads._desktop_seal import ForeignAppError
+from heinzel.services.core._desktop_update_settled import desktop_update_settled
 from heinzel.services.core._remembered import remembered
 
 AGAIN = timedelta(minutes=30)
@@ -61,7 +62,12 @@ class AppAhead:
         return self._result if self._result is not None and self._result.version == version else None
 
     def waits(self, version: str, now: datetime) -> bool:
-        """Whether no other try for `version` may start now; a download that is still here holds nothing up."""
+        """Whether no other try for `version` may start now; a download that is still here holds nothing up.
+
+        None starts at all for an app that did not start here or needs a newer macOS (`desktop_update_settled`).
+        """
+        if desktop_update_settled(Path.home(), version) is not None:
+            return True
         last = self._last(version)
         if last is None or now >= (remembered(last.until, now, LATER) or now):
             return False

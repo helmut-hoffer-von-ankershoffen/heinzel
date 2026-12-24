@@ -1,0 +1,212 @@
+"""An app that did not start here, or needs a newer macOS, is not tried again by itself, and everything says why.
+
+The installer, the web server's looks, the page's status, the holds and the cache are hz's own. GitHub, the processes
+and the clock are fakes.
+"""
+
+import logging
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
+
+import pytest
+
+from heinzel import Status, __version__
+from heinzel.heads import _desktop_bundle, _desktop_release
+from heinzel.heads import _desktop_installation as desktop
+from heinzel.heads._desktop_ahead import AppAhead
+from heinzel.heads._desktop_behind import AppBehind
+from heinzel.heads.web import _auto_update, _updates
+from heinzel.kernel._desktop_app import read_bundle
+from heinzel.kernel._desktop_update_failure import desktop_update_started
+from heinzel.modules.system._models import UpdateResult
+from heinzel.modules.system._render import render_update
+from heinzel.modules.system.lifecycle._runtime import desktop_app_checks
+from heinzel.modules.system.updater import _update_heads
+from heinzel.modules.system.updater._update_steps import _app_words
+from heinzel.services.core import _desktop_update_settled
+from heinzel.services.core._desktop_update_settled import desktop_update_settled, settle_desktop_update
+from tests.unit.heads.desktop_installation_test import local_installation
+from tests.unit.heads.desktop_previous_test import OLD, hz_app, mac, too_old
+
+pytestmark = pytest.mark.unit
+__all__ = ["local_installation", "mac"]
+START = datetime(2026, 12, 24, 8, tzinfo=UTC)
+TOO_NEW = "The Heinzelmännchen app needs macOS 15.0 or newer, this Mac runs 14.7.1."
+NOT_STARTED = "The new Heinzelmännchen app did not start on this Mac."
+ENDS = pytest.mark.parametrize("macos", [True, False], ids=["macOS is too old", "it did not start"])
+
+
+class Server(_auto_update.AutoUpdater):
+    """The updater's part for the app, with a clock of its own; it has no update of hz to speak of."""
+
+    def __init__(self, mac, folder, monkeypatch) -> None:
+        self.now, self._version = START, __version__
+        self._app_ahead, self._app_overdue = AppAhead(), None
+        self._app_behind = AppBehind(folder, self._seconds)
+        entry = SimpleNamespace(tool_entrypoints=lambda: [mac.executable])
+        self._kernel = SimpleNamespace(resolve=lambda _: entry)
+        monkeypatch.setattr(_updates.time, "time", self._seconds)
+
+    def _clock(self):
+        return self.now
+
+    def _seconds(self):
+        return self.now.timestamp()
+
+    def looks(self, days):
+        """What the page is told after each look, every quarter of an hour."""
+        for _ in range(4 * 24 * days):
+            self._refresh_desktop()
+            yield _updates._desktop_status(lambda: self._app_ahead.holds(self._version, self.now))
+            self.now += timedelta(minutes=15)
+
+
+@pytest.fixture
+def server(mac, monkeypatch, tmp_path):
+    monkeypatch.setenv("HZ_CACHE_DIR", str(tmp_path / "cache"))
+
+    def signed(version, directory, _reporter):
+        server.downloads += 1
+        archive = directory / f"heinzel-desktop-swift-{version}-darwin-arm64.tar.gz"
+        archive.write_text(version)
+        return archive
+
+    def status(_schedule):
+        found = SimpleNamespace(message=None, development=None, update_app=False)
+        found.model_copy = lambda update: SimpleNamespace(**(vars(found) | update))
+        return found
+
+    monkeypatch.setattr(_desktop_release, "_fetch_signed", signed)
+    monkeypatch.setattr(_desktop_release, "_refuse_withdrawn", lambda *_: None)
+    monkeypatch.setattr(desktop, "fetch_archive", _desktop_release.fetch_archive)
+    for module in (_updates, _auto_update):
+        monkeypatch.setattr(module, "desktop_app_here", lambda: read_bundle(mac.bundle))
+    monkeypatch.setattr(_updates, "may_replace_app", lambda _path: True)
+    monkeypatch.setattr(_updates._github_limit, "waits_until", lambda _now: None)
+    monkeypatch.setattr(_auto_update, "platform", SimpleNamespace(system=lambda: "Darwin"))
+    monkeypatch.setattr(_auto_update, "desktop_isolated", lambda: False)
+    monkeypatch.setattr(_auto_update.Schedule, "status", status)
+    monkeypatch.setattr(_auto_update.Schedule, "dismiss", status)
+    server = Server(mac, tmp_path, monkeypatch)
+    server.downloads = 0
+    return server
+
+
+def test_a_version_that_did_not_start_is_not_started_again_by_itself(mac, server):
+    mac.crashes, restarts = 0.0, []
+    for status in server.looks(7):
+        if status.behind and not status.held:  # the page's countdown ends: POST /update-status/desktop?automatic=true
+            assert desktop_update_started(mac.home, __version__, server.now.timestamp())
+            assert hz_app("install", "--restart")[0] == 1
+            restarts.append(server.now)
+    assert len(restarts) == 1, f"the person's app was quit {len(restarts)} times in a week"
+    assert (status.behind, status.held) == (True, True)  # the page offers the button, and starts no countdown
+    assert (status.waits_for, status.next_try_at) == (NOT_STARTED, None)
+    said = server.status()
+    assert said.message == f"{NOT_STARTED} The app you had ({OLD}) is back. hz tries its next version by itself."
+    assert said.update_app
+    mac.crashes = None
+    assert hz_app("install", "--restart")[0] == 0  # the button
+    assert mac.native
+    assert desktop_update_settled(mac.home, __version__) is None
+
+
+def test_an_old_macos_is_told_once_and_truthfully(mac, server, monkeypatch, caplog):
+    too_old(monkeypatch)
+    caplog.set_level(logging.INFO, logger="heinzel.heads.web._auto_update")
+    status = [*server.looks(5)][-1]
+    assert (server.downloads, mac.happened, mac.release) == (1, [], OLD)
+    assert (
+        len([record for record in caplog.records if record.levelno >= logging.WARNING and "auto" in record.name]) == 1
+    )
+    assert (status.behind, status.held, status.waits_for, status.next_try_at) == (False, False, TOO_NEW, None)
+    said = server.status()
+    assert said.message == (
+        f"{TOO_NEW} So the Mac app stays at {OLD}. Heinzel in the browser goes on being updated: hz ui open."
+    )
+    assert not said.update_app  # a button could not help
+    server.dismiss()
+    server._version = "99.0.0"  # the next hz, whose app needs the same macOS
+    assert [*server.looks(2)]
+    assert server.downloads == 2
+    assert server.status().message is None
+
+
+def test_an_app_that_needed_a_newer_macos_comes_once_that_is_here(mac, server, monkeypatch):
+    mac.open = False
+    too_old(monkeypatch)
+    assert [*server.looks(1)]
+    assert not mac.native
+    newer = SimpleNamespace(mac_ver=lambda: ("15.1", ("", "", ""), "arm64"))
+    monkeypatch.setattr(_desktop_bundle, "platform", newer)
+    monkeypatch.setattr(_desktop_update_settled, "platform", newer)
+    assert [*server.looks(1)]
+    assert mac.native
+
+
+def fail(mac, monkeypatch, *, macos: bool) -> str:
+    """Settle this hz's app the way it happens; what is said of it."""
+    if macos:
+        too_old(monkeypatch)
+    mac.crashes = 0.0
+    assert hz_app("install", "--restart")[0] == 1
+    return TOO_NEW if macos else NOT_STARTED
+
+
+@ENDS
+def test_doctor_says_that_the_app_stays_and_promises_no_other_try(mac, monkeypatch, macos):
+    reason = fail(mac, monkeypatch, macos=macos)
+    [check] = desktop_app_checks(__version__, read_bundle(mac.bundle), mac.home)
+    assert check.status is (Status.UP if macos else Status.DEGRADED)
+    assert f"stays at {OLD}: {reason}" in check.detail
+    assert "tries again" not in check.detail
+    assert bool(check.fix) is not macos
+
+
+@ENDS
+@pytest.mark.parametrize("known", [False, True])
+def test_an_update_of_hz_says_so_and_does_not_try_what_is_settled(mac, monkeypatch, macos, known):
+    if known:
+        reason = fail(mac, monkeypatch, macos=macos)
+    asked = []
+
+    def install(**_restart):
+        nonlocal reason
+        asked.append("install")
+        reason = fail(mac, monkeypatch, macos=macos)
+        return 1, "two lines\nof the installer"
+
+    heads = _update_heads.UpdateHeads.__new__(_update_heads.UpdateHeads)
+    heads._home, heads._lifecycle, heads._web = mac.home, None, None
+    monkeypatch.setattr(heads, "_desktop", install, raising=False)
+    monkeypatch.setattr(heads, "_desktop_installed", lambda: True)
+    app = _update_heads.App(OLD, running=True, variant="electron")
+    monkeypatch.setattr(heads, "_desktop_state", lambda: app)
+    assert heads._app_comes_along(__version__) is not known
+    result = UpdateResult(
+        before=OLD, after=__version__, latest=__version__, pinned_to=None, updated=True, message="", next=[]
+    )
+    head = heads._app_head(result, app, (True, True, False))
+    assert asked == ([] if known else ["install"])
+    assert head.detail.startswith(f"The Mac app stays at {OLD}: {reason}")
+    assert "hz app install` again" not in head.detail
+    assert _app_words(head) == head.detail.removesuffix(".")
+    shown = render_update(result.model_copy(update={"heads": [head]})).plain
+    assert " ".join(reason.split()[:4]) in " ".join(shown.split())
+    assert ("Finished with warnings" in shown) is not macos
+    [beside] = heads._refresh_heads(__version__, core_changed=False)
+    assert (beside.status, beside.detail) == (head.status, head.detail)
+
+
+def test_a_note_that_can_not_be_written_or_read_settles_nothing(mac):
+    note = mac.home / _desktop_update_settled.UPDATE_SETTLED
+    settle_desktop_update(mac.home, "1.0.0", "It did not start.")
+    assert desktop_update_settled(mac.home, "1.0.0") is not None
+    assert desktop_update_settled(mac.home, "1.0.1") is None
+    for damaged in (b"", b"{}", b"\xff", b'{"version": 1}'):
+        note.write_bytes(damaged)
+        assert desktop_update_settled(mac.home, "1.0.0") is None
+    note.unlink()
+    note.mkdir()
+    settle_desktop_update(mac.home, "1.0.0", "It did not start.")
+    assert desktop_update_settled(mac.home, "1.0.0") is None

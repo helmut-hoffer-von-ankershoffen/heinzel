@@ -34,6 +34,7 @@ from heinzel.heads._desktop_behind import AppWord
 from heinzel.kernel._desktop_update_failure import desktop_update_failure, desktop_update_started, may_replace_app
 from heinzel.kernel._logging import log_event
 from heinzel.services.core import _github_limit
+from heinzel.services.core._desktop_update_settled import desktop_update_settled
 from heinzel.services.install._channels import app_stays, without_app
 from heinzel.services.install._own_python import isolated
 
@@ -77,7 +78,9 @@ class DesktopAppStatus(BaseModel):
     )
     failures: int = Field(default=0, description="How many attempts to bring it to this release have not succeeded.")
     waits_for: str | None = Field(
-        default=None, description="Why its update waits now, in one plain line; none while nothing holds it."
+        default=None,
+        description="Why its update waits now, or why the app stays as it is, in one plain line; none while nothing "
+        "holds it.",
     )
     next_try_at: datetime | None = Field(
         default=None, description="When hz tries again by itself; none when nothing failed or a person has to."
@@ -263,8 +266,11 @@ def _desktop_status(app_waits: AppWaits = lambda: None) -> DesktopAppStatus | No
         behind = False
     now = time.time()
     failure = desktop_update_failure(Path.home(), __version__) if behind else None
+    settled = desktop_update_settled(Path.home(), __version__) if behind else None
     held = failure is not None and failure.holds(now)
     waits_for, next_try = (failure.reason, failure.next_try) if failure is not None and held else (None, None)
+    if settled is not None:  # nothing tries again by itself; behind is only an app that a button could update
+        behind, held, waits_for, next_try = settled.macos is None, True, settled.reason, None
     limit = _github_limit.waits_until(now) if behind and not held else None
     if limit is not None and not _desktop_kept.ready(__version__, "native"):  # GitHub first, the app after it
         waits_for, next_try, held = _github_limit.USED_UP, limit, True
@@ -448,8 +454,8 @@ def _add_desktop_update(  # noqa: PLR0913 - the server's parts and its checks, a
             desktop = status()
             if platform.system() != "Darwin" or desktop is None:
                 raise HTTPException(status_code=409, detail="There is no desktop app here to update.")
-            if not desktop.behind and without_app(__version__):
-                raise HTTPException(status_code=409, detail=app_stays(desktop.version))
+            if not desktop.behind and (without_app(__version__) or desktop.waits_for):
+                raise HTTPException(status_code=409, detail=desktop.waits_for or app_stays(desktop.version))
             if not desktop.behind:
                 raise HTTPException(status_code=409, detail=f"The desktop app is already at {desktop.version}.")
             if automatic:

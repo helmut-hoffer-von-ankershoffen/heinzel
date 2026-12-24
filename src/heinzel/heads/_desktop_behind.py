@@ -105,8 +105,11 @@ class AppBehind:
             private_write(self._path, self._kept.model_dump_json() + "\n")
             self._saved = True
 
-    def overdue(self, version: str) -> bool:
-        """Whether the app at `version`, looked at now, stays behind for `LONG`, and nobody has read that yet."""
+    def overdue(self, version: str, *, settled: bool = False) -> bool:
+        """Whether the app at `version`, looked at now, stays behind for `LONG`, and nobody has read that yet.
+
+        `settled` when it stays for good, not for want of a quiet moment: that is said at once.
+        """
         with self._latest():
             before, self._looked = self._looked, self._awake()
             if self._kept.app != version:
@@ -118,7 +121,7 @@ class AppBehind:
                 self._behind += timedelta(seconds=self._looked - before)
             if self._behind - self._kept.behind >= _SAVED:
                 self._keep(behind=self._behind)
-            return self._behind >= LONG and not self._kept.told
+            return (settled or self._behind >= LONG) and not self._kept.told
 
     def read(self) -> None:
         """A person read that the app stays behind: nothing more is said about this version of it."""

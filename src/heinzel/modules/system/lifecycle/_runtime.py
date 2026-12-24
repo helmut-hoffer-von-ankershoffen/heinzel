@@ -10,6 +10,7 @@ from heinzel.kernel._desktop_app import DesktopApp
 from heinzel.kernel._desktop_update_failure import desktop_update_failure, may_replace_app
 from heinzel.modules.system.lifecycle._web_models import WebStatus
 from heinzel.services.core import _github_limit
+from heinzel.services.core._desktop_update_settled import desktop_update_settled
 from heinzel.services.install._channels import without_app
 
 
@@ -30,6 +31,16 @@ def desktop_app_checks(installed: str, app: DesktopApp | None, home: Path) -> li
                 detail=f"the desktop app is still {app.version}, not {installed}: another account installed it, "
                 "and this one may not replace it",
                 fix="Run `hz app install` from that account, or ask an administrator of this Mac",
+            )
+        ]
+    if (settled := desktop_update_settled(home, installed)) is not None:
+        again = "hz tries its next version by itself" if settled.macos is None else "it is updated once macOS is"
+        return [
+            Check(
+                name="runtime: desktop app",
+                status=Status.DEGRADED if settled.macos is None else Status.UP,
+                detail=f"the desktop app stays at {app.version}: {settled.reason} ({again})",
+                fix="Try this one again with `hz app install --restart`" if settled.macos is None else "",
             )
         ]
     failure = desktop_update_failure(home, installed)

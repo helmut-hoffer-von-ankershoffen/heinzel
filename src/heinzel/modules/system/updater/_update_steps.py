@@ -14,6 +14,7 @@ from heinzel.kernel import (
 )
 from heinzel.modules.system._models import UpdatePlan, UpdateResult
 from heinzel.modules.system.updater._update_rules import SETTLED, is_newer, plugin_step
+from heinzel.services.install._channels import APP_STAYS
 
 
 def own_rows(names: Sequence[str], plan: UpdatePlan | None) -> list[str]:
@@ -124,7 +125,7 @@ def _service_words(head: HeadRefresh) -> str:
 def _app_words(head: HeadRefresh) -> str:
     """The desktop app's row: where it went, and whether it was quit and reopened; what finishes it otherwise."""
     before, running = getattr(head, "before", None), getattr(head, "was_running", None)
-    if head.status != "verified":
+    if head.status != "verified" or head.detail.startswith(APP_STAYS):
         return head.detail.removesuffix(".")
     if not head.detail.startswith("Updated") and (before == head.version or before is None):
         return "newest, running" if running else "newest"
