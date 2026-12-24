@@ -1918,10 +1918,13 @@ it("reads as a chat: formatted replies, the sent message at once, and the Heinze
   fireEvent.change(composer, { target: { value: "What now?" } });
   // Shift+Enter is a new line; Enter sends, as in every chat of the app.
   fireEvent.keyDown(composer, { key: "Enter", shiftKey: true });
-  expect(screen.queryByText("Bruno is thinking…")).not.toBeInTheDocument();
+  expect(screen.queryByText("Bruno is working on it")).not.toBeInTheDocument();
   fireEvent.keyDown(composer, { key: "Enter" });
-  expect(await screen.findByText("Bruno is thinking…")).toHaveAttribute("role", "status");
-  const sent = screen.getByText("Sending…").closest("[data-message-speaker]") as HTMLElement;
+  // One state at a time: hz has the message, so "Sending…" is over and the line says what it does.
+  expect(await screen.findByText("Bruno is working on it")).toHaveAttribute("role", "status");
+  expect(screen.getByText("Thinking")).toBeInTheDocument();
+  expect(screen.queryByText("Sending…")).not.toBeInTheDocument();
+  const sent = screen.getByText("What now?").closest("[data-message-speaker]") as HTMLElement;
   expect(sent).toHaveAttribute("data-message-speaker", "you");
   expect(sent).toHaveTextContent("What now?");
   expect(screen.queryByText("Say hello to Bruno.")).not.toBeInTheDocument();
@@ -1932,7 +1935,7 @@ it("reads as a chat: formatted replies, the sent message at once, and the Heinze
   expect(screen.getByText("the plan").tagName).toBe("STRONG");
   expect(within(reply).getByRole("listitem")).toHaveTextContent("one");
   expect(reply).not.toHaveTextContent("**");
-  await waitFor(() => expect(screen.queryByText("Bruno is thinking…")).not.toBeInTheDocument());
+  await waitFor(() => expect(screen.queryByText("Bruno is working on it")).not.toBeInTheDocument());
   expect(screen.queryByText("Sending…")).not.toBeInTheDocument();
   expect(screen.getAllByText("What now?")).toHaveLength(1);
 });
@@ -2005,7 +2008,7 @@ it("shows the reply as the Heinzel writes it, then only the final message from t
   const composer = await screen.findByLabelText(/^Message /);
   fireEvent.change(composer, { target: { value: "Hi" } });
   fireEvent.keyDown(composer, { key: "Enter" });
-  // The partial reply grows in a Heinzel bubble in place of "thinking"; it is busy, not a live region.
+  // The partial reply grows in a Heinzel bubble above the line; it is busy, not a live region.
   const partial = (await screen.findByText("Hello from")).closest("[data-streaming]") as HTMLElement;
   const diagnosticsTrigger = screen.getByRole("button", { name: "Chat diagnostics" });
   fireEvent.click(diagnosticsTrigger);
@@ -2020,8 +2023,8 @@ it("shows the reply as the Heinzel writes it, then only the final message from t
   expect(partial).toHaveAttribute("data-message-speaker", "heinzel");
   expect(partial).toHaveAttribute("aria-busy", "true");
   expect(partial.closest("[aria-live]")).toBeNull();
-  expect(screen.queryByText("Bruno is thinking…")).not.toBeInTheDocument();
-  expect(screen.getByText("Sending…")).toBeInTheDocument();
+  expect(screen.getByText("Writing the answer")).toBeInTheDocument();
+  expect(screen.queryByText("Sending…")).not.toBeInTheDocument();
   const sent = calls.find((call) => new URL(call.url).pathname === "/api/stream/heinzel/answer-chat");
   expect(sent?.method).toBe("POST");
   // It grows in place with the next piece, still before any final message.

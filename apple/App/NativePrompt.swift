@@ -52,6 +52,8 @@ struct NativePromptRequest: Codable, Equatable {
 
 enum NativePromptOutcome: Equatable {
     case accepted
+    /// hz has the message and still works on the answer, longer than the app waits for it.
+    case working
     case unavailable
     case signIn
     case unconfirmed
@@ -72,6 +74,8 @@ final class NativePromptComposer {
     private(set) var pending: NativePromptRequest?
     private(set) var sending = false
     private(set) var accepted = false
+    /// The send is done, and its answer is still being worked on.
+    private(set) var working = false
     /// The host wrote this request to the Heinzel's inbox; its reply may still be running.
     private(set) var delivered = false
     private(set) var message: String?
@@ -114,6 +118,7 @@ final class NativePromptComposer {
         text = ""
         message = nil
         accepted = false
+        working = false
         delivered = false
         guard let newScope else { return }
         do {
@@ -208,10 +213,12 @@ final class NativePromptComposer {
         guard self.scope == request.workspaceScope, pending == request else { return }
         sending = false
         switch outcome {
-        case .accepted:
+        case .accepted, .working:
             accepted = true
+            working = outcome == .working
             text = ""
-            message = "Response received. Open the chat to read it."
+            message = working ? "Sent. The Heinzel is still working on it. Open the chat to follow it."
+                : "Response received. Open the chat to read it."
             if let directory = try? draftDirectory(scope: scope) {
                 try? FileManager.default.removeItem(at: directory.appendingPathComponent(request.requestID + ".json"))
             }
@@ -262,6 +269,7 @@ final class NativePromptComposer {
         let previousScope = scope
         scope = nil
         accepted = false
+        working = false
         delivered = false
         pending = nil
         text = ""

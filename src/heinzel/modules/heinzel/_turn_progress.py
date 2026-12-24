@@ -103,14 +103,14 @@ class Titles:
         return self._operations.get(name) or plain(name).capitalize()
 
 
-def step_teller(emit: Emit | None, titles: Titles) -> Callable[[int, str, bool], None] | None:
+def step_teller(emit: Emit | None, titles: Titles, turn: str) -> Callable[[int, str, bool], None] | None:
     """Relays each step to the window that waits for the answer; what it shows after a reload is read back."""
     if emit is None:
         return None
 
     def tell(step: int, name: str, writes: bool) -> None:
         with contextlib.suppress(Exception):  # nobody looks any more: the turn goes on
-            emit("step", {"step": step, "title": titles(name), "writes": writes})
+            emit("step", {"turn": turn, "step": step, "title": titles(name), "writes": writes})
 
     return tell
 
@@ -149,6 +149,7 @@ def where_it_stands(events: list[SessionEvent], turn: str, titles: Titles) -> di
     """What a running turn's state says beside its status: how long, which step, and whether it is being stopped."""
     steps = turn_steps(events, turn, titles, running=True)
     return {
+        "turn_id": turn,
         "seconds": seconds_since(events, turn),
         "step": len(steps),
         "doing": steps[-1].title if steps else "",

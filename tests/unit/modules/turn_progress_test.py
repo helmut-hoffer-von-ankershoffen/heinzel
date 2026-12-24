@@ -1,10 +1,11 @@
 """What a turn does is said in plain words: the operation's own title, the step's number and how long it has been."""
 
+import json
 import threading
 from datetime import timedelta
 
 import pytest
-from pydantic_ai.messages import ModelResponse, ToolCallPart
+from pydantic_ai.messages import ModelResponse, ToolCallPart, UserPromptPart
 
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._session_models import MessageRequest
@@ -29,9 +30,10 @@ def test_a_running_turn_says_what_it_does_which_step_it_is_at_and_how_long(desk,
     state = desk.chat.turn_state(desk.session, "long")
     assert (state.running, state.step, state.doing, state.stopping) == (True, 2, "Look at one page on the desk", False)
     assert state.seconds is not None
+    assert state.turn_id == interactive_turn_id("long")
     assert [data for kind, data in told if kind == "step"] == [
-        {"step": 1, "title": "Look at one page on the desk", "writes": False},
-        {"step": 2, "title": "Look at one page on the desk", "writes": False},
+        {"turn": state.turn_id, "step": 1, "title": "Look at one page on the desk", "writes": False},
+        {"turn": state.turn_id, "step": 2, "title": "Look at one page on the desk", "writes": False},
     ]
     desk.chat.stop(desk.session, "long")
     message = reply.result(scaled(5))
@@ -120,3 +122,27 @@ def test_the_closing_words_name_each_kind_of_step():
     assert "Waiting for your approval:\n\n- c" in text
     assert "Asked for, but not done:\n\n- d" in text
     assert "- e" not in text  # a read that was dropped
+
+
+def told(desk) -> list[dict]:  # noqa: F811
+    """The conversation as the newest request gave it to the model."""
+    parts = [part for message in desk.sent[-1] for part in message.parts if isinstance(part, UserPromptPart)]
+    return json.loads(str(parts[0].content))
+
+
+def test_the_next_turn_hears_what_an_unfinished_answer_had_done_as_data(desk):  # noqa: F811
+    desk.chat.pace = lambda: TurnPace(requests=3)
+    desk.respond = lambda _messages, info: look(len(desk.asked)) if info.function_tools else say(info, "Two are read.")
+    assert desk.ask("long").ending == "requests"
+    desk.respond = lambda _messages, info: say(info, "The rest is read.")
+    assert desk.ask("next").ending is None
+    *_, unfinished, latest = told(desk)
+    assert unfinished == {
+        "role": "assistant",
+        "text": "Two are read.",
+        "ended_early": "requests",
+        "steps_already_made": [{"tool": "hz:desk-look", "result": "completed", "times": 2}],
+    }
+    assert latest == {"role": "user", "text": "Do the long thing"}
+    desk.ask("third")
+    assert told(desk)[-2] == {"role": "assistant", "text": "The rest is read."}  # it was finished

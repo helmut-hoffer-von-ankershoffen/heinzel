@@ -6,17 +6,24 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel._left_turns",
     "heinzel.modules.heinzel._turn_activity",
+    "heinzel.modules.heinzel._turn_words",
 ]
 
 import json
-from typing import TYPE_CHECKING
+from collections import Counter
+from typing import TYPE_CHECKING, Any
 
 from heinzel import HeinzelError, SessionEvent
 from heinzel.modules.heinzel._left_turns import heard
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
+from heinzel.modules.heinzel._turn_words import steps_of
 
 if TYPE_CHECKING:
     from heinzel.modules.heinzel._session_crud import SessionCrud
+    from heinzel.modules.heinzel._session_models import SessionMessage
+
+_MOST_TOOLS = 40
+"""How many different tools of an unfinished answer the next turn is told of."""
 
 
 def messages_before(events: list[SessionEvent], accepted: SessionEvent, owner: str) -> list[SessionEvent]:
@@ -96,9 +103,10 @@ def messages_before(events: list[SessionEvent], accepted: SessionEvent, owner: s
 
 def newest_that_fit(
     crud: "SessionCrud", session_id: str, events: list[SessionEvent], earlier: list[SessionEvent], room: int
-) -> list[dict[str, str]]:
+) -> list[dict[str, Any]]:
     """The newest of the earlier messages that fit into `room` bytes of JSON, oldest first."""
-    history: list[dict[str, str]] = []
+    history: list[dict[str, Any]] = []
+    entry: dict[str, Any]
     remaining = room
     omitted = False
     for previous_event in reversed(earlier):
@@ -115,7 +123,7 @@ def newest_that_fit(
         if item.status == "expired":
             omitted = True
             continue
-        entry = {"role": item.role, "text": item.text}
+        entry = {"role": item.role, "text": item.text, **_steps_before_the_end(item, events)}
         size = len(json.dumps(entry, ensure_ascii=True).encode()) + 2
         if size > remaining:
             omitted = True
@@ -125,3 +133,16 @@ def newest_that_fit(
     if omitted:
         history.insert(0, {"role": "system", "text": "Some earlier conversation is omitted from this turn."})
     return history
+
+
+def _steps_before_the_end(reply: "SessionMessage", events: list[SessionEvent]) -> dict[str, Any]:
+    """What an unfinished answer had already done, so that "Go on" need not begin anew.
+
+    It is data of its own beside the answer's text, never a sentence to the model: hz's names of the tools and how each
+    ended. What a tool answered is not repeated here.
+    """
+    if reply.ending is None or reply.turn_id is None:
+        return {}
+    counted = Counter(steps_of(events, reply.turn_id))
+    steps = [{"tool": name, "result": status, "times": times} for (name, status), times in counted.items()]
+    return {"ended_early": reply.ending, "steps_already_made": steps[:_MOST_TOOLS]} if steps else {}

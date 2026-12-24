@@ -165,7 +165,6 @@ export const heinzel = {
   "durable.shared.label": "Shared from a device",
   "durable.shared.selected": "Selected text",
   "durable.shared.open": "Open link",
-  "durable.thinking": "{name} is thinking…",
   "durable.speaker.daemon": "Background service",
   "durable.speaker.tool": "Tool activity",
   "durable.toolEvent": "A tool event was recorded.",

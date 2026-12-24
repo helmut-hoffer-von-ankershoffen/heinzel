@@ -480,7 +480,8 @@ struct MenuBarQuickEntry: View {
     private var palette: MenuBarPalette { MenuBarPalette(scheme) }
 
     private var state: QuickEntryState {
-        .of(sending: composer.sending, delivered: composer.delivered, accepted: composer.accepted, message: composer.message)
+        .of(sending: composer.sending, delivered: composer.delivered, accepted: composer.accepted,
+            working: composer.working, message: composer.message)
     }
     private var choices: [WidgetHeinzel] { composer.roster.filter { $0.state != "retired" } }
     private var recipientName: String {
@@ -564,6 +565,14 @@ struct MenuBarQuickEntry: View {
         .accessibilityIdentifier("menuBarQuickEntrySend")
     }
 
+    private var delivery: String {
+        switch state {
+        case .replied: "Sent. \(recipientName) replied."
+        case .working: "Sent. \(recipientName) is still working on it."
+        default: "Sent to \(recipientName)."
+        }
+    }
+
     @ViewBuilder private var status: some View {
         switch state {
         case .composing:
@@ -572,10 +581,9 @@ struct MenuBarQuickEntry: View {
                 .font(.system(size: 12)).foregroundStyle(palette.sub)
         case .sending:
             Label("Sending…", systemImage: "paperplane").font(.system(size: 12)).foregroundStyle(palette.sub)
-        case .sent, .replied:
+        case .sent, .working, .replied:
             HStack(spacing: 8) {
-                Label(state == .replied ? "Sent. \(recipientName) replied." : "Sent to \(recipientName).",
-                      systemImage: "checkmark.circle.fill")
+                Label(delivery, systemImage: "checkmark.circle.fill")
                     .foregroundStyle(palette.ok)
                 Spacer(minLength: 0)
                 chatLink

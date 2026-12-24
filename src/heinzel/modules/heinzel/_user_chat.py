@@ -477,7 +477,7 @@ class UserChatService:
             capabilities=hooks,
             toolbox=toolbox,
             pace=pace,
-            work=TurnWork(ends, step_teller(emit, self.titles)),
+            work=TurnWork(ends, step_teller(emit, self.titles, turn)),
         )
         try:
             message = await run

@@ -26540,6 +26540,18 @@
             "minimum": 0.0,
             "title": "Tools",
             "type": "integer"
+          },
+          "turn_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The running turn, to read its steps by; absent for any other.",
+            "title": "Turn Id"
           }
         },
         "required": [

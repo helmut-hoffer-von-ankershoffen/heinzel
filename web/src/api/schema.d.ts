@@ -20533,6 +20533,11 @@ export interface components {
              * @default 0
              */
             tools: number;
+            /**
+             * Turn Id
+             * @description The running turn, to read its steps by; absent for any other.
+             */
+            turn_id?: string | null;
         };
         /**
          * UserTurnSteps

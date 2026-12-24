@@ -1,6 +1,6 @@
 // A durable personal session has a different id and service from the legacy runner chat.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Settings } from "lucide-react";
+import { Settings, Square } from "lucide-react";
 import { Fragment, useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router";
 import { chatKey, sendChat } from "@/api/chat";
@@ -44,6 +44,7 @@ import { useStopTurn } from "@/chat/stopTurn";
 import { ToolEvents } from "@/chat/ToolEvents";
 import { TurnEnding } from "@/chat/TurnEnding";
 import { UncertainTurnRecovery, useTurnAction, useTurnState } from "@/chat/UncertainTurnRecovery";
+import { StepsTaken, type Work, WorkingLine, workAfter, workOf } from "@/chat/WorkingLine";
 import { NotFresh } from "@/components/common";
 import { HeinzelAvatar } from "@/components/HeinzelAvatar";
 import { PaneAction } from "@/components/PaneActions";
@@ -204,6 +205,15 @@ export const ANSWERING_WINDOW_MS = 5 * 60_000;
 const START_MS = 20_000;
 const justSent = (head: { at: string }, now = Date.now()) => now - Date.parse(head.at) < START_MS;
 
+/** The head as it waits: its turn comes when the answer before it ends, which may take many minutes. */
+function waitingSince<Head extends { at: string }>(
+  head: Head | null,
+  messages: { role: string; at?: string | null }[] | undefined,
+): Head | null {
+  const before = messages?.findLast((message) => message.role === "assistant" && message.at)?.at;
+  return head && before && Date.parse(before) > Date.parse(head.at) ? { ...head, at: before } : head;
+}
+
 /** What the line under an unanswered message says: nothing yet, that it is being answered, or that it failed. */
 function waitsFor(
   turn: { data?: { status: string; running?: boolean }; isPending: boolean },
@@ -268,6 +278,8 @@ function DurableSessionView({
   const [busy, setBusy] = useState(false);
   // The reply a turn is writing, shown while it streams; the journal's final message replaces it (ADR 0122).
   const [partial, setPartial] = useState<{ requestId: string; text: string } | null>(null);
+  // What the answer this window waits for is at, from its stream.
+  const [live, setLive] = useState<Work | null>(null);
   const [scheduleBusy, setScheduleBusy] = useState(false);
   const [scheduleError, setScheduleError] = useState(false);
   const [scheduleErrorMessage, setScheduleErrorMessage] = useState<string | null>(null);
@@ -477,7 +489,10 @@ function DurableSessionView({
   const queued = query.data?.queue_head;
   // This tab's own message after a reload: hz may be about to begin it, or answer it while nobody here listens. One
   // that is known to have failed has a reason, and is not waited for.
-  const ownHead = !error && !pending?.reason && queued && queued.id === pending?.request_id ? queued : null;
+  const ownHead = waitingSince(
+    !error && !pending?.reason && queued && queued.id === pending?.request_id ? queued : null,
+    query.data?.messages,
+  );
   const turnState = useTurnState(
     sessionId,
     pending?.request_id ?? "",
@@ -486,11 +501,12 @@ function DurableSessionView({
   );
   // The earliest message without an answer, when this tab did not send it: another window did, or an earlier visit.
   const foreignHead = queued && queued.id !== pending?.request_id ? queued : null;
+  const foreignWaits = waitingSince(foreignHead, query.data?.messages);
   const headState = useTurnState(
     sessionId,
     foreignHead?.id ?? "",
     foreignHead !== null && !busy,
-    answeringElsewhere(foreignHead, pending?.request_id) !== false,
+    answeringElsewhere(foreignWaits, pending?.request_id) !== false,
   );
   const beginOwn = useTurnAction(sessionId, pending?.request_id ?? "");
   const beginHead = useTurnAction(sessionId, foreignHead?.id ?? "");
@@ -506,7 +522,7 @@ function DurableSessionView({
       : pending.accepted
         ? waitsFor(turnState, error, ownHead !== null && justSent(ownHead, turnState.dataUpdatedAt))
         : "failed";
-  const headWaits = !foreignHead || busy ? null : waitsFor(headState, false, justSent(foreignHead));
+  const headWaits = !foreignWaits || busy ? null : waitsFor(headState, false, justSent(foreignWaits));
   const headShown = !!foreignHead && !!query.data?.messages?.some((message) => message.id === foreignHead.id);
   const approvalQuery = useQuery({
     queryKey: scopedChatKey(approvalChatId ?? ""),
@@ -792,6 +808,7 @@ function DurableSessionView({
         if (!updateComposer({ pending: { ...request, accepted: true } }))
           throw new Error("The accepted request could not be preserved in this tab.");
       }
+      setLive({ requestId: request.request_id, turn: null, step: 0, title: "", began: Date.now() });
       // Streamed: the reply shows as the model writes it. The result is the same answer the plain call returns.
       const answered = await stream<SchemaUserChatAnswer>(
         "/heinzel/answer-chat",
@@ -806,6 +823,7 @@ function DurableSessionView({
                 return [...others, { id: request.request_id, snapshot }].slice(-20);
               });
           }
+          setLive((work) => (work && workAfter(work, event)) ?? work);
           setPartial((previous) => {
             const text = grownReply(previous?.requestId === request.request_id ? previous.text : "", event);
             return text ? { requestId: request.request_id, text } : previous;
@@ -823,6 +841,7 @@ function DurableSessionView({
       dropPending(message);
       await client.invalidateQueries({ queryKey: ["heinzel", "session", sessionId] });
       setPartial(null); // the final message is in the list now
+      setLive(null);
       await refreshConversation();
     } catch (reason) {
       const limit = acceptedConfirmed && reason instanceof ApiError && reason.code === "subscription_usage_limit";
@@ -840,6 +859,7 @@ function DurableSessionView({
     } finally {
       running.current = false;
       setPartial(null);
+      setLive(null);
       setBusy(false);
     }
   };
@@ -921,7 +941,7 @@ function DurableSessionView({
 
   // The answer that runs now, in this window or another one: the button in the place of Send stops it, and Escape does.
   const answering =
-    sending || ownWaits === "answering"
+    (sending && pending?.accepted) || ownWaits === "answering"
       ? (pending?.request_id ?? null)
       : headWaits === "answering" && foreignHead?.origin !== "daemon"
         ? (foreignHead?.id ?? null)
@@ -934,6 +954,10 @@ function DurableSessionView({
     void client.invalidateQueries({ queryKey: ["heinzel", "chat-turn-state", sessionId] });
     void refreshConversation();
   });
+  // The one line about a running answer, under the newest message. On an older page the message says so itself.
+  const told = ownWaits === "answering" ? turnState : headWaits === "answering" ? headState : null;
+  const work = sending ? live : told?.data ? workOf(told.data, told.dataUpdatedAt) : null;
+  const working = historyCursors.length === 1 ? work : null;
 
   const proposeCheckIn = async (): Promise<SchemaSessionSnapshot | null> => {
     if (scheduleBusy || !query.data || recoveryBlocked) return null;
@@ -1134,7 +1158,7 @@ function DurableSessionView({
   /** The line under a message that waits: this tab's own one, or the earliest one sent elsewhere. */
   const waitingLine = (which: "own" | "head", own = true) => {
     const waits = which === "own" ? ownWaits : headWaits;
-    if (waits === "answering") return <MessageState kind="answering" />;
+    if (waits === "answering") return working ? null : <MessageState kind="answering" />;
     const id = which === "own" ? pending?.request_id : foreignHead?.id;
     if (waits !== "failed" || !id) return null;
     const turn = which === "own" ? turnState : headState;
@@ -1369,7 +1393,18 @@ function DurableSessionView({
                   ) ? (
                   <MessageState kind="queued" />
                 ) : null}
-                {turnItems.length > 0 && <ToolEvents items={turnItems} label="Tool activity for this reply" />}
+                {message.role === "assistant" && message.turn_id && message.steps ? (
+                  <StepsTaken
+                    sessionId={sessionId}
+                    turnId={message.turn_id}
+                    steps={message.steps}
+                    seconds={message.seconds}
+                  >
+                    {turnItems.length > 0 && <ToolEvents items={turnItems} label="Tool activity for this reply" />}
+                  </StepsTaken>
+                ) : (
+                  turnItems.length > 0 && <ToolEvents items={turnItems} label="Tool activity for this reply" />
+                )}
                 {message.role === "assistant" &&
                   message.turn_id &&
                   inputSnapshots.data?.items
@@ -1407,26 +1442,30 @@ function DurableSessionView({
                 <p className="sr-only">{t("chat.you")}</p>
                 <p className="whitespace-pre-wrap">{pending.message}</p>
               </div>
-              {sending ? <MessageState kind="sending" /> : waitingLine("own")}
+              {/* "Sending…" ends as soon as hz has the message; from then on the line below says what it does. */}
+              {!sending ? waitingLine("own") : pending.accepted ? null : <MessageState kind="sending" />}
             </div>
           </div>
         ) : null}
-        {partial !== null ? (
+        {(partial !== null || working) && (
           // Shown until the journal's final message is read back, so the reply never blinks out. Not a live region: a screen reader hears the final message once, not every word.
-          <div data-message-speaker="heinzel" data-streaming="" aria-busy="true" className="flex min-w-0 gap-2 text-sm">
+          <div className="flex min-w-0 gap-2 text-sm">
             <HeinzelAvatar view="bust" {...look} state="thinking" className="mt-1 size-6 shrink-0 overflow-hidden" />
-            <div className="min-w-0 flex-1 break-words rounded-lg border border-border px-3 py-2">
-              <p className="text-xs font-medium">{heinzelName}</p>
-              <Prose>{partial.text}</Prose>
+            <div className="min-w-0 flex-1">
+              {partial !== null && (
+                <div
+                  data-message-speaker="heinzel"
+                  data-streaming=""
+                  aria-busy="true"
+                  className="break-words rounded-lg border border-border px-3 py-2"
+                >
+                  <p className="text-xs font-medium">{heinzelName}</p>
+                  <Prose>{partial.text}</Prose>
+                </div>
+              )}
+              {working && <WorkingLine sessionId={sessionId} name={heinzelName} work={working} stopping={stopping} />}
             </div>
           </div>
-        ) : (
-          sending && (
-            <div className="flex min-w-0 items-center gap-2 text-sm text-muted-foreground">
-              <HeinzelAvatar view="bust" {...look} state="thinking" className="size-6 shrink-0 overflow-hidden" />
-              <p role="status">{t("durable.thinking", { name: heinzelName })}</p>
-            </div>
-          )
         )}
         <div ref={newest} data-newest="" aria-hidden="true" />
         {activity.isError && (
@@ -1459,7 +1498,8 @@ function DurableSessionView({
               </section>
             );
           })()}
-        {activity.data?.session_id === sessionId &&
+        {!working &&
+          activity.data?.session_id === sessionId &&
           activity.data.items.length > 0 &&
           (() => {
             const visibleTurns = new Set(
@@ -1705,7 +1745,8 @@ function DurableSessionView({
             {action.result || t("durable.proposalOutcomeUnknown")}
           </p>
         ))}
-        {query.data && (
+        {/* A check-in is offered between two answers, never beside one that is being worked on. */}
+        {query.data && !(working && approvalChatId === null && !scheduleBusy) && (
           <section aria-label={t("durable.schedule")} className="space-y-2 rounded-lg border border-border p-3">
             <h3 className="font-medium">{t("durable.schedule")}</h3>
             {query.data.schedule ? (
@@ -1914,15 +1955,21 @@ function DurableSessionView({
               {answering ? (
                 <Button
                   type="button"
-                  // Until hz has the message there is nothing to stop yet: a moment.
-                  disabled={stopping || (sending && !pending?.accepted)}
-                  onClick={stop}
+                  className="min-w-20 disabled:opacity-100"
+                  // It stays readable while the line above says that it stops.
+                  disabled={stopping}
+                  // The second click of a double-click on Send lands here, and means nothing.
+                  onClick={(event) => {
+                    if (event.detail < 2) stop();
+                  }}
                 >
-                  {stopping ? t("chat.stopping") : t("chat.stop")}
+                  <Square aria-hidden="true" className="size-3 fill-current" />
+                  {t("chat.stop")}
                 </Button>
               ) : (
                 <Button
                   type="submit"
+                  className="min-w-20"
                   disabled={
                     sendBlocked ||
                     // A message that did not go through is retried under its bubble.
@@ -1930,7 +1977,11 @@ function DurableSessionView({
                     (!pending && !agentPending && !text.trim())
                   }
                 >
-                  {busy ? t("durable.scheduleWorking") : agentPending ? t("durable.retry") : t("durable.send")}
+                  {busy && !sending
+                    ? t("durable.scheduleWorking")
+                    : agentPending
+                      ? t("durable.retry")
+                      : t("durable.send")}
                 </Button>
               )}
             </div>

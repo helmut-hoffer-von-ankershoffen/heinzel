@@ -49,6 +49,9 @@ class UserTurnState(BaseModel):
     tools: int = Field(
         default=0, ge=0, description="How many tools beyond plain reads this turn had asked for; none is undone."
     )
+    turn_id: str | None = Field(
+        default=None, description="The running turn, to read its steps by; absent for any other."
+    )
     seconds: int | None = Field(
         default=None, ge=0, description="How long a running turn has been at it; absent for any other."
     )

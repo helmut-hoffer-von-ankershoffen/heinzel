@@ -36,6 +36,8 @@ export const keys = {
       show: (view: string, session: string, before: Part) =>
         ["heinzel", "captured-write-activity", view, session, before] as const,
     },
+    chatTurnSteps: (session: string, turn: Part, step?: Part) =>
+      ["heinzel", "chat-turn-steps", session, turn, step] as const,
     chatTurnState: (session: string, request: Part) => ["heinzel", "chat-turn-state", session, request] as const,
     connectedReadOptions: (session: string) => ["heinzel", "connected-read-options", session] as const,
     connectedReadReview: (session: string, request: Part) =>
