@@ -11,20 +11,31 @@ import pytest
 from heinzel import HeinzelError
 from heinzel.heads import bootstrap
 from heinzel.kernel import Kernel, Settings, command_words, discover, exposed
+from heinzel.services.core._config_problem import tables_of
 from heinzel.services.session._tool_presentation import runnable_command, whole_command
 from heinzel.testing.heads import command_tree, typed
 from tests import _printed_commands
-from tests._printed_commands import Printed, in_code, in_markdown, in_python, printed, problem, read
+from tests._printed_commands import Printed, in_code, in_markdown, in_python, printed, problem, read, unknown_setting
 from tests._source_files import PARTS
 
 pytestmark = pytest.mark.unit
 
 
 @pytest.fixture(scope="module")
-def root(tmp_path_factory):
+def kernel(tmp_path_factory):
+    return Kernel(Settings(state_dir=tmp_path_factory.mktemp("state")), discover(plugins=False)[0])
+
+
+@pytest.fixture(scope="module")
+def root(kernel):
     """The commands of hz with its own modules, those for experts included; they are only read, so built once."""
-    settings = Settings(state_dir=tmp_path_factory.mktemp("state"))
-    return command_tree(Kernel(settings, discover(plugins=False)[0]))
+    return command_tree(kernel)
+
+
+@pytest.fixture(scope="module")
+def tables(kernel):
+    """The names of the settings of hz, by the table they are in."""
+    return {section: set(model.model_fields) for model, section in tables_of(kernel)}
 
 
 @pytest.mark.parametrize("part", PARTS)
@@ -33,6 +44,30 @@ def test_every_command_hz_shows_exists_with_its_options_and_arguments(root, part
     assert len(found) > 200, "the collector lost its texts"
     wrong = [f"{one}\n    {why}" for one in found if (why := problem(one, root))]
     assert not wrong, "hz tells people to type these:\n" + "\n".join(wrong)
+
+
+@pytest.mark.parametrize("part", PARTS)
+def test_every_setting_that_a_shown_command_names_exists(tables, part):
+    found = [(one, wrong) for one in printed(part) if (wrong := unknown_setting(one, tables))]
+    assert not found, "hz tells people to set these:\n" + "\n".join(f"{one}\n    {why}" for one, why in found)
+
+
+@pytest.mark.parametrize(
+    ("text", "wrong"),
+    [
+        ("Run `hz system config set features '[\"x\"]'`.", "features"),
+        ("Run `hz system config set hz.feature '[\"x\"]'`.", "hz.feature"),
+        ("Undo it: hz system config unset auto_update.", "auto_update"),
+        ("Run `hz system config set hz.features '[\"x\"]'`.", None),
+        ("Undo it: hz system config unset hz.auto_update.", None),
+        ("Run `hz system config set clock.zones '[]'`.", None),
+        ("Run `hz system config set KEY VALUE`.", None),
+        ("Run `hz system config set <key> <value>`.", None),
+    ],
+)
+def test_a_setting_that_does_not_exist_is_found(tables, text, wrong):
+    [one] = in_python(f"def advise():\n    msg = {text!r}")
+    assert unknown_setting(one, tables) == wrong
 
 
 @pytest.mark.parametrize(

@@ -187,7 +187,7 @@ def test_update_help_explains_automatic_updates_desktop_handoff_and_progress(app
     result = runner.invoke(app, ["system", "update", "--help"], env={"COLUMNS": "160"})
     assert result.exit_code == 0, result.output
     help_text = " ".join(result.stdout.split())
-    assert "hz system config set auto_update true" in help_text
+    assert "hz system config set hz.auto_update true" in help_text
     assert "About every 30 minutes" in help_text
     assert "hz app install" in help_text
     assert "each step goes to stderr as one JSON object per line" in help_text
@@ -222,6 +222,7 @@ def test_json_carries_before_after_latest_and_the_pin(app, env, monkeypatch):
     result = json.loads(invoked.stdout)
     assert result["automatic"] == {
         "enabled": True,
+        "channel": "stable",
         "check_every_minutes": 30,
         "core_min_age_hours": 6,
         "plugin_min_age_hours": 24,

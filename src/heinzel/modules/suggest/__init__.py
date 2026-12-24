@@ -45,8 +45,8 @@ from heinzel.services.core._user_features import users_feature_enabled
 
 FEATURE = "point_at_it"
 OFF = (
-    "Suggesting a change is a preview and switched off. Add it to your features: "
-    f"`hz system config set features '[\"{FEATURE}\"]'`."
+    f"Suggesting a change is a preview and switched off. Add {FEATURE} to Preview features in Settings, or run "
+    f"`hz system config set hz.features '[\"{FEATURE}\"]'`."
 )
 TRACKER_READ = Requirement.parse("tracker:read")
 TRACKER_WRITE = Requirement.parse("tracker:write")

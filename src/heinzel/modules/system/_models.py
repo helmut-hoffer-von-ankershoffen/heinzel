@@ -239,8 +239,9 @@ class AutomaticUpdates(BaseModel):
     """The automatic-updates setting, as an update run by hand reports it."""
 
     enabled: bool = Field(description="The setting `auto_update`: whether hz updates itself and its plugins.")
-    check_every_minutes: int = Field(description="How often the web server checks for the newest stable release.")
-    core_min_age_hours: int = Field(description="How old a stable release of hz must be before it is installed.")
+    channel: str = Field(default="stable", description="The setting `update_channel`: whose releases it installs.")
+    check_every_minutes: int = Field(description="How often the web server checks for the newest release.")
+    core_min_age_hours: int = Field(description="How old a release of hz must be before it is installed.")
     plugin_min_age_hours: int = Field(description="How old a plugin's release must be before it is installed.")
     next_check_at: dt.datetime | None = Field(
         default=None, description="When the running web server checks next, as it says; none when it can't say."

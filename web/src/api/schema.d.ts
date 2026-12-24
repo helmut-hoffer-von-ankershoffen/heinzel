@@ -5125,12 +5125,13 @@ export interface paths {
          *     it doesn't allow the new hz, the update is refused, naming it and the two ways out (let it update again, or remove
          *     it yourself).
          *
-         *     Why it is not always automatic: automatic updates (setting `auto_update`, `hz system config set auto_update true`)
-         *     run in the web server. About every 30 minutes it looks for the newest published stable release (not a draft or
-         *     prerelease) and installs it once it is `auto_update_min_age_hours` old (plugins:
-         *     `auto_update_plugin_min_age_hours`); this command installs that same release now, without the wait. On Dev
-         *     it looks every minute and a new release installs at once, unless a minimum age is set by hand. The output
-         *     names the web server's next automatic check and each release it holds back, as the running server says them.
+         *     Why it is not always automatic: automatic updates (setting `hz.auto_update`, on with
+         *     `hz system config set hz.auto_update true`) run in the web server. About every 30 minutes it looks for the newest
+         *     published stable release (not a draft or prerelease) and installs it once it is `auto_update_min_age_hours` old
+         *     (plugins: `auto_update_plugin_min_age_hours`); this command installs that same release now, without the wait. On Dev
+         *     it looks every minute and a new release, prereleases included, installs at once, unless a minimum age is set by
+         *     hand. The output names the web server's next automatic check and each release it holds back, as the running server
+         *     says them.
          *
          *     Each step shows as it runs, on stderr: the checklist on a terminal, a line per step otherwise. With `--json`
          *     stdout holds only the result and each step goes to stderr as one JSON object per line; with `2>&1` the steps are
@@ -6373,8 +6374,14 @@ export interface components {
          */
         AutomaticUpdates: {
             /**
+             * Channel
+             * @description The setting `update_channel`: whose releases it installs.
+             * @default stable
+             */
+            channel: string;
+            /**
              * Check Every Minutes
-             * @description How often the web server checks for the newest stable release.
+             * @description How often the web server checks for the newest release.
              */
             check_every_minutes: number;
             /**
@@ -6384,7 +6391,7 @@ export interface components {
             check_hold?: string | null;
             /**
              * Core Min Age Hours
-             * @description How old a stable release of hz must be before it is installed.
+             * @description How old a release of hz must be before it is installed.
              */
             core_min_age_hours: number;
             /**
