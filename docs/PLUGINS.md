@@ -357,6 +357,17 @@ page shows its control as busy until the promise settles and offers no second "T
 retry. "Saving" and "Saved" take no press: what lies under the toast can be pressed at once. The toast also moves away
 from the control that was pressed.
 
+A press is a click on a control, or Enter or Space on it. A page that people walk through can also give a button a key
+of its own: name it in `aria-keyshortcuts` and act on it in the page's own `keydown` handler. The key counts as a press
+of that button while the focus is in the page, the button is on show and switched on, and no second one names the same
+key; typing in a field and a key held down never count. Show the key on the button, and give the focus to the page
+after each step (`tabindex="-1"` and `focus()`): in Safari and the apps a click on a button does not. Where
+`sdk.features` lacks `key-press`, let the key put the focus on the button instead, so that Enter presses it:
+
+```jsx
+<button aria-keyshortcuts="A" onClick={approve}>Approve <kbd>A</kbd></button>
+```
+
 The person decides: the plugin's page in Settings lists which actions save on click and which ask once first, and its
 switch turns saving on click off (`hz system ui saves-on-click`, `hz system ui save-on-click PLUGIN on|off`). Adding or
 enabling a plugin says that such actions ask once first. When such an action asks, the dialog shows its headline, the
