@@ -649,6 +649,19 @@ def test_every_page_gets_a_small_contextual_character_group(path):
 
 def test_the_home_page_shows_each_character_once_in_its_three_stories():
     assert pages.page_helpers("README.md", "") == []
+    plugins = []
+    for name, scene in (
+        ("heinzel-clock", "world-clock"),
+        ("heinzel-acme", "company-workflow"),
+        ("heinzel-acme-payments-checkout", "draft-in-terminal"),
+    ):
+        data = copy.deepcopy(PROJECT)
+        data["project"]["name"] = name
+        shot = {"url": f"https://example.invalid/{scene}.png", "caption": scene, "alt": scene}
+        plugins.append(record(data) | {"screenshots": [shot]})
+    drawn = re.findall(r"helper-([a-z]+)\.svg", pages.home_gallery({"plugins": plugins}, ""))
+    assert len(drawn) == 3
+    assert len(set(drawn)) == 3
 
 
 def test_plugin_pages_get_a_feature_cue_and_a_constant_install_cue_without_registration():
@@ -1083,6 +1096,19 @@ def test_every_command_in_the_house_is_a_command_of_hz():
         section = reference.split(f"# `{' '.join(words[:size])}`\n", 1)[1].split("\n#", 1)[0]
         for option in (word for word in words[size:] if word.startswith("--")):
             assert f"`{option}" in section, command
+        usage = section.split("```console\n$ ", 1)[1].split("\n", 1)[0].removeprefix(" ".join(words[:size]))
+        needed = [word for word in usage.split() if not word.startswith("[")]
+        given = [word for word in words[size:] if not word.startswith("--")]
+        assert len(given) >= len(needed), f"{command}: copied as it is, it lacks {needed}"
+
+
+def test_the_house_promises_only_what_the_gate_holds():
+    """A contract's draft stays on the machine, and a browser page opens without a yes: only what acts for you waits."""
+    guide = (ROOT / "docs/guides/how-it-works.md").read_text()
+    page = the_house(full=True)[1]
+    assert "drafts stay on your machine" in " ".join((ROOT / "docs/HEINZELMAENNCHEN.md").read_text().lower().split())
+    assert "Gate" not in guide.split("## The way of a draft", 1)[1].split("## The way of an action", 1)[0]
+    assert all(claim not in page + guide for claim in ("Nothing leaves", "Only a yes", "Only your yes"))
 
 
 def test_what_the_house_calls_not_built_is_still_not_built():

@@ -24,7 +24,7 @@
     });
   }
 
-  /* The counter: one draft waits, four answers, and each does what hz would do. */
+  /* The counter: one proposal waits, four answers, and each does what hz would do. */
   function gate(house, plan, tell) {
     const courier = plan.querySelector('.courier');
     const parked = plan.querySelector('.parked');
@@ -50,7 +50,7 @@
       const next = (here + 1) % parcels.length;
       return next === waiting ? (next + 1) % parcels.length : next;
     };
-    /* Each answer moves the draft and says which one comes next, and from where. */
+    /* Each answer moves the proposal and says which one comes next, and from where. */
     const moves = {
       async yes() {
         const sign = plan.querySelector(`[data-sign="${parcels[here].dataset.kind}"]`);

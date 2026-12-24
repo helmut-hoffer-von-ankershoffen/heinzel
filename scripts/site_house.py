@@ -47,7 +47,7 @@ ROOMS: tuple[Room, ...] = (
     Room(
         "shelf",
         "The shelf",
-        "{plugins} public plugins, each with its own releases. Pull one out, and nothing else falls down.",
+        "{plugins} public plugins, each with its own releases. Take what you need and leave the rest.",
         "The drawers carry the names you type after hz system plugin add. The acme drawer holds {samples} samples of a "
         "made-up company, to show how yours could look.",
         link="CATALOG/",
@@ -77,38 +77,42 @@ ROOMS: tuple[Room, ...] = (
         "One Heinzel, one promise: a contract says what should be true, and when. The daemon watches the clock and "
         "starts each draft when it is due.",
         "The Friday report, the meeting brief and the tracker update are examples; you write your own. A contract is "
-        "one Markdown file, and there are no workflow files.",
+        "one Markdown file, and there are no workflow files. Install the daemon once: hz system daemon install.",
         command="hz heinzel new weekly-digest",
     ),
     Room(
         "workshop",
         "The workshop",
-        "Here a Heinzel reads what its contract names and writes a draft, with the AI you chose. Its tools can only "
-        "read.",
-        "A draft is a file and a record of how it was made. Each run has a cost cap, 1 US dollar unless you change it.",
+        "Here a Heinzel reads what its contract names and writes a draft that stays in the house, with the AI you "
+        "chose. In a chat it can also propose an action, and that goes to the gate.",
+        "A draft is a file and a record of how it was made. With Claude Code the tools for a draft can only read, and "
+        "each run has a cost cap: 1 US dollar unless you change it.",
         command="hz heinzel drafts",
     ),
     Room(
         "gate",
         "The gate: you",
-        "A Heinzel proposes, you answer. Only a yes opens the gate, and what goes out is exactly what you saw.",
+        "A Heinzel proposes, you answer. Nothing is sent, posted or deleted in your name without your yes, and what "
+        "goes out is exactly what you saw.",
         "Yes runs it once. No means it never runs. Not yet leaves it on the belt. Like so is a reply in the chat, and "
-        "the Heinzel proposes again.",
-        command="hz chat heinzel-actions",
+        "the Heinzel proposes again. In the built-in browser it opens and fills in pages by itself; the step that "
+        "sends, buys or deletes waits for you. The command lists what ran and what waited.",
+        command="hz system write list",
     ),
     Room(
         "cellar",
         "The cellar",
         "Drafts, records and receipts are files on your machine. Drafts leave after {days} days, receipts stay.",
-        "A receipt holds hashes, not your text. The command shows what would be cleared today and deletes nothing.",
+        "The receipt of a draft holds hashes, not your text. The command shows what would be cleared today and deletes "
+        "nothing.",
         command="hz heinzel prune --dry-run",
     ),
 )
 """The rooms in the order of the way through the house; braces are filled at build time by `facts`."""
 
 NOT_BUILT = (
-    "Not in the drawing, because it is not built yet: Heinzels that work with each other, and a Heinzel that writes "
-    "into a shared document."
+    "Not in the drawing, because it is not built yet: Heinzels that work with each other, a draft that is published "
+    "by itself, and a Heinzel that writes into a shared document."
 )
 
 PARCELS: tuple[tuple[str, str, str, str], ...] = (
@@ -120,7 +124,7 @@ PARCELS: tuple[tuple[str, str, str, str], ...] = (
 as proposed and then as proposed again after a "like so"."""
 
 ANSWERS: tuple[tuple[str, str, str], ...] = (
-    ("yes", "Yes", "Yes. It goes out once, exactly as you saw it, and a receipt drops into the cellar."),
+    ("yes", "Yes", "Yes. It goes out once, exactly as you saw it, and the record drops into the cellar."),
     ("no", "No", "No. Into the basket: it never runs."),
     ("later", "Not yet", "Not yet. Back on the belt: it waits until you say more."),
     ("back", "Like so …", "Like so. Back to the workshop with your note, and then it asks you again."),
@@ -583,7 +587,7 @@ BELT = 166
 
 
 def workshop(w: float, h: float, *, tall: bool) -> str:
-    """Ada at the desk, a sheet that fills line by line, and the way out for a finished draft."""
+    """Ada at the desk, a sheet that fills line by line, and the way out for what needs an answer."""
     floor = h - 10
     x, y, sheet_w = 98, 72, 92
     writing = "".join(
@@ -593,8 +597,8 @@ def workshop(w: float, h: float, *, tall: bool) -> str:
     out = [
         frame(w, h),
         say(12, 24, "WORKSHOP", "h"),
-        say(12, 42, "Drafts. Nothing", "t"),
-        say(12, 58, "but drafts.", "t"),
+        say(12, 42, "Drafts stay here,", "t"),
+        say(12, 58, "proposals go to you.", "t"),
         heinzel("ada", 44, floor, 134),
         rect(x, y, sheet_w, BELT - y - 6, "paper", 2),
         path(f"M{x + 11} {y + 18}h{num(sheet_w * 0.5)}", "a3"),
@@ -903,7 +907,7 @@ def gate_room(w: float, h: float) -> str:
         (
             rect(0, 0, w, h, "room"),
             rect(0, 0, w, h, "gateglow"),
-            gate_words("Nothing leaves without your yes."),
+            gate_words("Nothing is posted without your yes."),
             basket(118, floor),
             path(f"M6 {num(floor)}H{num(w - 6)}"),
             otto(182, floor, 124),
@@ -941,7 +945,7 @@ def counter_wide(h: float) -> str:
 
 
 def gate_tall(w: float) -> str:
-    """The room of the four answers for phones: the draft comes down on a lift, the signs stand behind the gate."""
+    """The room of the four answers for phones: the proposal comes down on a lift, the signs stand behind the gate."""
     floor = 214
     signs = path("M48 0V-92") + "".join(
         f'<g class="board" data-sign="{kind}">{rect(26, -92 + i * 26, 44, 21, "sign", 2)}'
@@ -952,7 +956,7 @@ def gate_tall(w: float) -> str:
         (
             rect(0, 0, w, 344, "room"),
             rect(0, 0, w, 344, "gateglow"),
-            gate_words("Nothing leaves", "without your yes."),
+            gate_words("Nothing is posted", "without your yes."),
             path("M212 0V178M332 0V178", "l"),
             rect(202, 178, 140, 8, "lp", 2),
             basket(272, floor),
@@ -1139,7 +1143,7 @@ def house(data: Object, page_url: str, *, full: bool = False) -> str:
     rooms = "".join(words(room, count, page_url, full=full) for room in ROOMS)
     said = "".join(f'<span data-said="{key}">{html.escape(text)}</span>' for key, _, text in ANSWERS)
     level = "" if full else '<h2 id="look-inside">Look inside.</h2>'
-    intro = "<p>This is how hz works, cut open. Pick a room. A draft is waiting at the gate for your answer.</p>"
+    intro = "<p>This is how hz works, cut open. Pick a room. A proposal is waiting at the gate for your answer.</p>"
     return (
         f'<section class="hz-house" data-house aria-label="How hz works"{" data-full" if full else ""} markdown="0">'
         f'{shared()}<div class="hz-house-in"><div class="hz-house-head">{level}{intro}</div>'
