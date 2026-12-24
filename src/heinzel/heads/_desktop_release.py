@@ -553,7 +553,7 @@ def _fetch_signed(version: str, directory: Path, reporter: Reporter) -> Path | N
 
 
 def _fetch_published(version: str, directory: Path, reporter: Reporter) -> Path:
-    """Download the exact published version, stable or a release candidate, and authenticate both desktop artifacts.
+    """Download the exact published version, stable or a release candidate, and authenticate the app and its manifest.
 
     Raises:
         HeinzelError: If the official release is unavailable or any identity check fails.
