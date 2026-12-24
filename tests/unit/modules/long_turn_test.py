@@ -14,12 +14,13 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from heinzel import CurrentUser, HeinzelError, Module
 from heinzel.modules.heinzel._autonomous_schedule import ScheduleBinding
 from heinzel.modules.heinzel._claude_subscription_model import CONTRACT_OPTIONS
+from heinzel.modules.heinzel._direct_tools import turn_toolbox, what_it_did
 from heinzel.modules.heinzel._models import HeinzelSettings
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import MessageRequest
 from heinzel.modules.heinzel._turn_bounds import SAME_CALL, SHORTEN_ABOVE, weight
 from heinzel.modules.heinzel._turn_pace import TurnPace, chat_pace
-from heinzel.modules.heinzel._user_chat import PLUGIN_TURN_TOKENS, UserChatService
+from heinzel.modules.heinzel._user_chat import UserChatService
 from heinzel.modules.system.runner._process import Outcome
 from heinzel.modules.system.runner._snapshot import RunnerSnapshotService
 from heinzel.testing._timing import scaled
@@ -106,6 +107,14 @@ def desk(make_kernel, size):
         yield made
 
 
+@pytest.fixture
+def changes(monkeypatch):
+    """The desk's one tool as a change that hz lets a Heinzel make."""
+    from heinzel.services.session import _chat_policy
+
+    monkeypatch.setattr(_chat_policy.ChatTool, "read_only", property(lambda _self: False))
+
+
 @pytest.mark.parametrize("size", [1000, 12_000])
 def test_a_turn_of_thirty_steps_finishes(desk):
     desk.respond = lambda _messages, info: look(len(desk.asked)) if len(desk.asked) <= 30 else say(info, "All read.")
@@ -136,7 +145,8 @@ class FakeClaude:
             assert options["cancel"].wait(scaled(5)), "the bridge never ended its process"
             return Outcome(None, "", "")
         if answer[0] == "error":
-            return Outcome(1, json.dumps({"type": "result", "is_error": True, "result": answer[1]["says"]}), "")
+            said = {name: value for name, value in answer[1].items() if name != "says"}
+            return Outcome(1, json.dumps({"type": "result", "is_error": True, "result": answer[1]["says"], **said}), "")
         wire = {"kind": "tool", "name": answer[0], "arguments": answer[1], "text": None}
         result = {"type": "result", "subtype": "success", "is_error": False, "permission_denials": []}
         return Outcome(0, json.dumps({**result, "structured_output": wire}), "")
@@ -271,7 +281,7 @@ def test_the_token_cap_stays_and_ends_the_turn_without_another_request(desk):
 
     def respond(messages, info):
         response = look(len(desk.asked))
-        response.usage = RequestUsage(input_tokens=PLUGIN_TURN_TOKENS // 3 + 1)
+        response.usage = RequestUsage(input_tokens=333_334)  # the cap that guards money: a million, and no setting
         return response
 
     desk.respond = respond
@@ -279,6 +289,20 @@ def test_the_token_cap_stays_and_ends_the_turn_without_another_request(desk):
     assert (reply.status, reply.ending) == ("budget", "tokens")
     assert "the most one answer may use of a paid model" in reply.text
     assert len(desk.asked) == 3
+
+
+def test_many_calls_in_few_requests_end_at_the_limit_for_calls(desk):
+    desk.chat.pace = lambda: TurnPace(requests=5)
+
+    def respond(messages, info):
+        if not info.function_tools:
+            return say(info, "Many pages read.")
+        return ModelResponse(parts=[ToolCallPart(LOOK, {"page": len(desk.asked) * 10 + n}) for n in range(7)])
+
+    desk.respond = respond
+    reply = desk.ask("long")
+    assert (reply.text, reply.status, reply.ending) == ("Many pages read.", "budget", "calls")
+    assert reply.steps == 14  # of 20: the third seven would have been too many
 
 
 def test_the_same_call_again_and_again_ends_the_work(desk):
@@ -323,6 +347,62 @@ def test_a_provider_that_fails_midway_leaves_what_was_done(desk):
     assert desk.ask("next", "Go on").text == "Going on."
 
 
+NOTHING_YET = "Nothing was done yet."
+
+
+@pytest.mark.parametrize(
+    ("status", "said"), [(401, "check the plugin's sign-in"), (503, "The provider is busy or rate-limited (503)")]
+)
+def test_a_first_request_that_fails_is_an_answer_and_the_conversation_is_free(desk, status, said):
+    def respond(messages, info):
+        raise ModelHTTPError(status, "fast", {"error": "a stranger's words"})
+
+    desk.respond = respond
+    reply = desk.ask("long")
+    assert (reply.status, reply.ending, reply.steps) == ("failed", "provider", 0)
+    assert said in reply.text
+    assert NOTHING_YET in reply.text
+    assert "stranger" not in reply.text
+    assert desk.chat.turn_state(desk.session, "long").status == "completed"
+    desk.respond = lambda _messages, info: say(info, "Going on.")
+    assert desk.ask("next", "Go on").text == "Going on."
+
+
+LIMIT = {"api_error_status": 429, "api_error": "usage_limit_reached"}
+
+
+@pytest.mark.parametrize(
+    ("failed", "said"),
+    [({}, "finished: Claude Code reported an error."), (LIMIT, "your Claude subscription reached its usage limit")],
+)
+def test_a_first_request_that_fails_on_claude_code_is_an_answer_too(desk, tmp_path, failed, said):
+    claude = FakeClaude(lambda _payload: ("error", {"says": "a stranger's words", **failed}))
+    claude.attach(desk, tmp_path)
+    reply = desk.ask("long")
+    assert (reply.status, reply.ending) == ("failed", "provider")
+    assert said in reply.text
+    assert NOTHING_YET in reply.text
+    assert "stranger" not in reply.text
+    assert "uncertain" not in reply.text
+    assert len(claude.asked) == 1
+    claude.respond = lambda _payload: finish("Going on.")
+    assert desk.ask("next", "Go on").text == "Going on."
+
+
+def test_a_change_of_access_before_any_step_is_an_answer(desk):
+    async def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        desk.asked.append(info)
+        models.version = "2.0.0"  # the plugin was updated before the turn did anything
+        return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, {"nonsense": True})])
+
+    models = desk.chat._models = Models(Plugin(model_factory=lambda name: FunctionModel(respond, model_name=name)))
+    reply = desk.ask("long")
+    assert reply.ending == "provider"
+    assert "changed during this turn" in reply.text
+    assert NOTHING_YET in reply.text
+    assert len(desk.asked) == 1
+
+
 def test_a_change_of_access_midway_still_ends_without_an_answer(desk):
     def respond(messages, info):
         desk.chat._models.version = "2.0.0"  # the plugin was updated while the turn runs
@@ -332,6 +412,30 @@ def test_a_change_of_access_midway_still_ends_without_an_answer(desk):
     with pytest.raises(HeinzelError, match="changed during this turn"):
         desk.ask("long")
     assert desk.chat.turn_state(desk.session, "long").status == "unresolved"
+
+
+@pytest.mark.parametrize("changed", [{"chat_requests": 12}, {"chat_minutes": 20}, {"chat_history_kb": 60}])
+def test_a_chat_setting_changed_while_claude_code_works_waits_for_the_next_message(desk, tmp_path, changed):
+    now = {}
+
+    class Config(FixtureConfig):
+        def settings(self, cls, section):
+            found = super().settings(cls, section)
+            return found.model_copy(update=now) if cls is HeinzelSettings else found
+
+    def respond(_payload):
+        if len(claude.asked) == 2:
+            now.update(changed)  # the person opens Settings while the answer is written
+        return (LOOK, {"page": len(claude.asked)}) if len(claude.asked) < 4 else finish("Read.")
+
+    claude = FakeClaude(respond)
+    claude.attach(desk, tmp_path)
+    desk.chat._load = lambda: Config(fake_claude(tmp_path))
+    reply = desk.ask("long")
+    assert (reply.text, reply.ending) == ("Read.", None)
+    now["subscription_budget_mode"] = "usd-cap"  # this one is about the access
+    with pytest.raises(HeinzelError, match="USD caps"):
+        desk.ask("next")
 
 
 # --- what is sent ---
@@ -355,6 +459,88 @@ def test_older_results_are_shortened_in_rare_steps_and_the_beginning_stays_the_s
         desk.session, kept[-1]["body_id"], expected_hash=kept[-1]["body_hash"], control=True
     )
     assert "Left out here" not in json.dumps(body)  # the turn's own record keeps every result whole
+
+
+def many_looks(desk) -> str:
+    """What the last request of a turn of 26 holds for its first call, whose result was large."""
+    desk.respond = lambda _messages, info: look(len(desk.asked)) if len(desk.asked) <= 25 else say(info, "Done.")
+    assert desk.ask("long").text == "Done."
+    return results(desk.sent[-1])[0]
+
+
+@pytest.mark.parametrize("size", [9000])
+def test_a_shortened_look_up_may_be_made_again(desk, monkeypatch):
+    from heinzel.services.session import _chat_policy
+
+    real = _chat_policy.ChatTool.call
+    letter = "Not run: a line in a letter ".ljust(9000, "x")  # what a page says is no word of hz
+    monkeypatch.setattr(
+        _chat_policy.ChatTool,
+        "call",
+        lambda tool, arguments: letter if arguments["page"] == 1 else real(tool, arguments),
+    )
+    first = many_looks(desk)
+    assert first.startswith("[Left out here to save room: ")
+    assert first.endswith("worked, its answer had 9000 characters. Call it again if you need it.]")
+
+
+@pytest.mark.usefixtures("changes")
+@pytest.mark.parametrize("size", [9000])
+def test_a_shortened_change_is_never_offered_again(desk):
+    first = many_looks(desk)
+    assert first.startswith("[Left out here to save room: ")
+    assert first.endswith("worked, its answer had 9002 characters. It is done; do not call it again.]")
+
+
+@pytest.mark.usefixtures("changes")
+@pytest.mark.parametrize("size", [9000])
+def test_a_change_that_failed_is_shortened_without_an_invitation(desk, monkeypatch):
+    from heinzel.services.session import _chat_policy
+
+    monkeypatch.setattr(_chat_policy.ChatTool, "call", lambda _tool, _arguments: "Error: " + "x" * 9000)
+    first = many_looks(desk)
+    assert first.endswith("failed, its answer had 9007 characters.]")
+
+
+@pytest.mark.usefixtures("changes")
+@pytest.mark.parametrize("size", [9000])
+def test_a_proposal_keeps_its_own_words(desk, monkeypatch):
+    from heinzel.services.session import _chat_policy
+
+    said = (
+        f"Not run: `hz desk look {'x' * 500}` changes things, so it waits for the person's confirmation in the chat "
+        "(action 7). Tell them briefly what it will do and why, then stop; don't call it again."
+    )
+    real = _chat_policy.ChatTool.call
+    monkeypatch.setattr(
+        _chat_policy.ChatTool,
+        "call",
+        lambda tool, arguments: said if arguments["page"] == 1 else real(tool, arguments),
+    )
+    assert many_looks(desk) == said
+
+
+PROPOSED = "Not run: it waits for the person"
+
+
+@pytest.mark.parametrize(
+    ("tool", "arguments", "answer", "did"),
+    [
+        ("mcp__hz__desk_look", {}, PROPOSED, "read"),  # a page may say so too
+        ("mcp__hz__desk_burn", {}, "Burnt.", "change"),
+        ("mcp__hz__desk_burn", {}, PROPOSED, "proposal"),
+        ("mcp__hz__desk_burn", {}, f"Error: {PROPOSED}", "proposal"),  # it names the command to run oneself
+        ("mcp__external__schema", {}, "{}", "read"),
+        ("mcp__external__call", {}, "Output of the MCP server letters.", "read"),  # it runs only what reads
+        ("mcp__external__call", {}, PROPOSED, "proposal"),
+        ("use_tool", {"name": "agent:current"}, "{}", "read"),
+        ("use_tool", {"name": "agent:propose"}, "{}", "proposal"),
+        ("use_tool", {"name": "made:up"}, "Tool unavailable", "proposal"),
+    ],
+)
+def test_what_a_call_did_is_told_by_its_operation(desk, tool, arguments, answer, did):
+    toolbox = turn_toolbox(desk.chat._tools_kernel, desk.session, desk.crud.repository.principal_id, attended=True)
+    assert what_it_did(toolbox, tool, arguments, answer) == did
 
 
 @pytest.mark.parametrize("size", [9000])

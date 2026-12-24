@@ -3,7 +3,8 @@
 The wish to stop is one short record in the conversation's control journal. It never waits for the turn's own lock and
 reaches a turn that runs in any process: the web server, the terminal, the helper that answers from chat. The turn looks
 for it twice a second (`TurnWork.watching`). Then it begins nothing new, drops the model request and every read, waits
-for a write that has begun, and closes with an answer (`_long_turn.py`).
+for a write that has begun, and closes with an answer (`_long_turn.py`). The end of the process it runs in is noticed
+in the same way, and then it waits only as long as that process still has.
 
 A file of its own, which no published hz has loaded: one that updates in place finishes on the new files beside its old
 modules, and these names are in none of those (ADR 0180).
@@ -18,8 +19,11 @@ __lazy_modules__ = [
 
 import asyncio
 import contextlib
+import logging
+import sqlite3
 import threading
-from collections.abc import AsyncGenerator, Callable, Generator
+from collections.abc import AsyncGenerator, Callable, Generator, Iterable
+from datetime import UTC, datetime
 from typing import Any, cast
 
 from heinzel import HeinzelError, SessionEvent
@@ -31,12 +35,46 @@ from heinzel.modules.heinzel._turn_at_rest import record_and_running
 from heinzel.modules.heinzel._turn_words import TurnEnding
 
 STOP = "interactive.stop"
-"""The control event that asks a turn to end; its key is the turn, and only the first one counts."""
+"""The control event that asks a turn to end, or says that an earlier wish is over; the newest one counts."""
+JUST_BEFORE = 3.0
+"""How long before a turn a wish to stop may have come and still mean it, in seconds: the message and the request for
+its answer are two. An older one ended an attempt that never began, and says nothing about the next."""
 LOOK_SECONDS = 0.5
 """How often a running turn looks for a wish to stop."""
 HALTS: frozenset[TurnEnding | None] = frozenset({"stopped", "restart"})
 """The endings after which the model is not asked for a closing answer: it must end now."""
 _PAGE = 100
+logger = logging.getLogger(__name__)
+
+
+def stop_wanted(events: Iterable[SessionEvent], turn: str) -> bool | None:
+    """What the newest word in `events` about stopping `turn` says; None when there is none."""
+    said = None
+    for event in events:
+        if event.kind == STOP and event.turn == turn:
+            said = event.data.get("over") is not True
+    return said
+
+
+def _say(repository: SessionRepository, session: str, turn: str, *, wanted: bool, data: dict[str, str]) -> None:
+    """Record a wish to stop, or that it is over; nothing when that is what the newest word says already."""
+    with repository.control_writer(session) as writer:
+        events = repository.control_read(session).events
+        if bool(stop_wanted(events, turn)) is wanted:
+            return
+        before = sum(event.kind == STOP and event.turn == turn for event in events)
+        key = f"{turn}-{before}" if before else turn
+        writer.append(STOP, key=key, turn=turn, data={**data, **({} if wanted else {"over": True})})
+
+
+def read_for_attempt(repository: SessionRepository, session: str, turn: str) -> list[SessionEvent]:
+    """The control journal as an attempt at `turn` finds it, which a wish to stop from long before must not end."""
+    events = repository.control_read(session).events
+    asked = [event for event in events if event.kind == STOP and event.turn == turn]
+    begun = any(event.kind == "interactive.started" and event.key == turn for event in events)
+    if not begun and stop_wanted(asked, turn) and (datetime.now(UTC) - asked[-1].ts).total_seconds() > JUST_BEFORE:
+        _say(repository, session, turn, wanted=False, data={})
+    return events
 
 
 class StopWatch:
@@ -54,23 +92,20 @@ class StopWatch:
                 record = self._repository.control_read(self._session)
                 if record.events:
                     self._position = (record.events[-1].seq, record.hashes[-1])
-                return self._found(record.events)
+                return stop_wanted(record.events, self._turn) is True
             while True:
                 page, _anchor = self._repository.control_indexed_page(
                     self._session, position=self._position, anchor=None, limit=_PAGE
                 )
-                if self._found(page.events):
+                if stop_wanted(page.events, self._turn):
                     return True
                 if page.events:
                     self._position = (page.events[-1].seq, page.hashes[-1])
                 if len(page.events) < _PAGE:
                     return False
-        except (HeinzelError, OSError):
+        except (HeinzelError, OSError, sqlite3.Error):
             self._position = None  # an index that is being rebuilt: read the journal itself next time
             return False
-
-    def _found(self, events: list[SessionEvent]) -> bool:
-        return any(event.kind == STOP and event.key == self._turn for event in events)
 
 
 class TurnWork:
@@ -87,6 +122,8 @@ class TurnWork:
         self._loop: asyncio.AbstractEventLoop | None = None
         self._news: asyncio.Event | None = None
         self.ending: TurnEnding | None = None
+        self.leaving = False
+        """Whether the process is about to end, whatever the turn ends for."""
         self.closed = False
         """Whether the turn has its answer: a read that comes back after this is not recorded any more."""
 
@@ -101,6 +138,11 @@ class TurnWork:
         """Tell the window that waits what hz does between two steps; an empty name says that it is over."""
         if self._tell_step is not None:
             self._tell_step(0, name, False)  # noqa: FBT003 - a step is told by its place
+
+    @property
+    def begun(self) -> bool:
+        """Whether any tool has run: until then nothing the turn did can be uncertain."""
+        return self._next > 0
 
     @property
     def halted(self) -> bool:
@@ -154,13 +196,17 @@ class TurnWork:
         self._loop, self._news = asyncio.get_running_loop(), asyncio.Event()
 
         async def look() -> None:
-            while not self.halted:
-                if self._ends():
-                    self.end("restart")
-                elif await asyncio.to_thread(wanted):
-                    self.end("stopped")
-                else:
-                    await asyncio.sleep(LOOK_SECONDS)
+            while not self.leaving:
+                # Neither a finished answer nor the next look may be lost to a look that fails.
+                try:
+                    if self._ends():
+                        self.leaving = True
+                        self.end("restart")
+                    elif not self.halted and await asyncio.to_thread(wanted):
+                        self.end("stopped")
+                except Exception as exc:  # noqa: BLE001 - see above; the next look comes in a moment
+                    logger.warning("chat.stop.look_failed", extra={"reason": type(exc).__name__})
+                await asyncio.sleep(LOOK_SECONDS)
 
         looking = asyncio.create_task(look())
         try:
@@ -170,13 +216,20 @@ class TurnWork:
             with contextlib.suppress(asyncio.CancelledError):
                 await looking
 
-    async def finish(self, task: "asyncio.Task[Any]", seconds: float, write_seconds: float) -> None:
-        """Let `task` work for `seconds`, less if the turn is ended; then wait for a begun write and cancel it."""
+    async def finish(
+        self, task: "asyncio.Task[Any]", seconds: float, write_seconds: float, leaving_seconds: float
+    ) -> None:
+        """Let `task` work for `seconds`, less if the turn is ended; then wait for a begun write and cancel it.
+
+        The write gets `write_seconds`, but only `leaving_seconds` from the moment the process is about to end.
+        """
         await self.until(task, seconds, lambda: self.ending is not None)
         if task.done():
             return
         self.end("time")
-        await self.until(task, write_seconds, lambda: not self.writing())
+        await self.until(task, write_seconds, lambda: self.leaving or not self.writing())
+        if self.leaving:
+            await self.until(task, leaving_seconds, lambda: not self.writing())
         task.cancel()
 
     async def until(self, task: "asyncio.Task[Any]", seconds: float, met: Callable[[], bool]) -> None:
@@ -221,7 +274,5 @@ def ask_to_stop(repository: SessionRepository, session: str, request: str, origi
         return False
     if any(event.key == turn and event.kind == "interactive.started" for event in events) and not running:
         return False  # its process is gone: the person sets the turn aside, as before
-    with repository.control_writer(session) as writer:
-        if not any(event.key == turn and event.kind == STOP for event in repository.control_read(session).events):
-            writer.append(STOP, key=turn, turn=turn, data={"message_id": request, "origin": origin})
+    _say(repository, session, turn, wanted=True, data={"message_id": request, "origin": origin})
     return True

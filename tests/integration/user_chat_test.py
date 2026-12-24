@@ -5,6 +5,7 @@ import pytest
 from heinzel import CurrentUser
 from heinzel.modules.heinzel._claude_subscription_model import CONTRACT_OPTIONS
 from heinzel.modules.heinzel._session_crud import SessionCrud
+from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 from heinzel.modules.heinzel._user_chat import UserChatService
 from heinzel.modules.system.runner._snapshot import RunnerSnapshotService
 from tests.integration.chat_test import AUTH, web_client
@@ -118,7 +119,7 @@ def test_profile_suggestion_is_owner_private_and_never_applied_by_model(make_ker
     assert client.get("/api/heinzel/latest-profile-proposal", params={"session_id": session}).status_code == 401
 
 
-def test_subscription_quota_error_has_safe_code_and_is_not_replayed(make_kernel, tmp_path):
+def test_a_subscription_at_its_usage_limit_is_a_safe_answer_and_is_not_asked_again(make_kernel, tmp_path):
     import json
 
     from heinzel.modules.system.runner._process import Outcome
@@ -165,52 +166,33 @@ def test_subscription_quota_error_has_safe_code_and_is_not_replayed(make_kernel,
     client.post("/api/heinzel/chat", headers=AUTH, json={"session_id": session, "request_id": "hello", "message": "Hi"})
     body = {"session_id": session, "request_id": "hello"}
     response = client.post("/api/heinzel/answer-chat", headers=AUTH, json=body)
-    assert response.status_code == 400
-    assert response.json()["code"] == "subscription_usage_limit"
-    assert "provider settings" in response.json()["error"]
+    assert response.status_code == 200, response.text
+    assert response.json()["message"]["ending"] == "provider"
+    assert "your Claude subscription reached its usage limit" in response.json()["message"]["text"]
     assert "sensitive" not in response.text
     retry = client.post("/api/heinzel/answer-chat", headers=AUTH, json=body)
-    assert retry.status_code == 400
+    assert retry.json() == response.json()
     assert calls == [1]
 
 
 def test_owner_explicitly_sets_aside_uncertain_turn_and_can_continue(make_kernel, tmp_path):
-    import json
-
     from heinzel.heads._exposure import exposed
-    from heinzel.modules.system.runner._process import Outcome, run_bounded
 
     kernel = make_kernel(builtins=True)
     current = kernel.resolve(CurrentUser)
     crud = kernel.resolve(SessionCrud)
     executable = fake_claude(tmp_path)
-    quota_calls = []
-
-    def execute(command, **kwargs):
-        if "--json-schema" in command and not quota_calls:
-            quota_calls.append(1)
-            return Outcome(
-                1,
-                json.dumps(
-                    {"type": "result", "is_error": True, "api_error_status": 429, "api_error": "usage_limit_reached"}
-                ),
-                "",
-            )
-        return run_bounded(command, **kwargs)
-
     kernel.bind(
         UserChatService,
-        UserChatService(
-            crud, current, RunnerSnapshotService(), load=lambda: FixtureConfig(executable), execute=execute
-        ),
+        UserChatService(crud, current, RunnerSnapshotService(), load=lambda: FixtureConfig(executable)),
     )
     client = web_client(kernel, tmp_path)
     session = client.post("/api/heinzel/new-chat", headers=AUTH, json={"request_id": "resume"}).json()["session_id"]
     first = {"session_id": session, "request_id": "first"}
     client.post("/api/heinzel/chat", headers=AUTH, json={**first, "message": "First request"})
-    assert (
-        client.post("/api/heinzel/answer-chat", headers=AUTH, json=first).json()["code"] == "subscription_usage_limit"
-    )
+    turn = interactive_turn_id("first")
+    with current.local("cli"), crud.repository.control_writer(session) as writer:  # its process ended in the middle
+        writer.append("interactive.started", key=turn, turn=turn, data={"message_id": "first"})
     second = {"session_id": session, "request_id": "second"}
     client.post("/api/heinzel/chat", headers=AUTH, json={**second, "message": "Second request"})
     blocked = client.post("/api/heinzel/answer-chat", headers=AUTH, json=second)
@@ -242,7 +224,6 @@ def test_owner_explicitly_sets_aside_uncertain_turn_and_can_continue(make_kernel
     result = client.post("/api/heinzel/answer-chat", headers=AUTH, json=second)
     assert result.status_code == 200, result.text
     assert result.json()["message"]["text"] == "A real recorded reply"
-    assert quota_calls == [1]
     context = (tmp_path / "prompt-input").read_text()
     assert "First request" in context
     assert "set aside with an uncertain outcome" in context

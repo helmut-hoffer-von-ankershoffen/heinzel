@@ -3,7 +3,7 @@
 `run_turn` drives the work with one request and the last minute kept back. When a bound ends the work, the model gets
 that request, without any tool, to say what is done and what is left. When it can't answer (the token cap that guards
 money, a failing provider, no valid answer in time), hz writes the closing answer from its own record of the turn.
-Only a question of authority still ends without an answer: the caller decides, as before.
+Once a tool has run, a question of authority still ends without an answer: the caller decides, as before.
 
 A file of its own, which no published hz has loaded (ADR 0180).
 """
@@ -33,7 +33,7 @@ from heinzel.modules.heinzel._claude_subscription_model import ClaudeSubscriptio
 from heinzel.modules.heinzel._engine import EngineCheckpoint, EngineResult, Outcome, TurnDeps, TurnLimits, run_turn
 from heinzel.modules.heinzel._plugin_turn import TurnNoLongerHoldsError
 from heinzel.modules.heinzel._reply_stream import ReplyStream
-from heinzel.modules.heinzel._turn_bounds import RequestTimedOutError, TurnBounds
+from heinzel.modules.heinzel._turn_bounds import Did, RequestTimedOutError, TurnBounds
 from heinzel.modules.heinzel._turn_pace import TurnPace
 from heinzel.modules.heinzel._turn_stop import HALTS, TurnWork
 from heinzel.modules.heinzel._turn_words import Step, TurnEnding, closing_text, reason_of, unknown_text
@@ -82,6 +82,15 @@ def _provider_failed(error: HeinzelError) -> bool:
     return isinstance(
         error, (PluginModelError, ModelUnavailableError, SubscriptionUsageLimitError, RequestTimedOutError)
     ) and not isinstance(error, TurnNoLongerHoldsError)
+
+
+def _said(error: HeinzelError) -> str:
+    """Why the AI failed, as the end of a sentence in an answer that is there and calls nothing uncertain."""
+    if isinstance(error, SubscriptionUsageLimitError):
+        return "your Claude subscription reached its usage limit"
+    if isinstance(error, SubscriptionDeniedError) and error.reason == Denial.CLI_ERROR:
+        return "Claude Code reported an error"
+    return str(error)
 
 
 def _why(result: EngineResult, bounds: TurnBounds, limits: TurnLimits) -> TurnEnding:
@@ -146,16 +155,17 @@ async def run_long_turn(  # noqa: PLR0913 - the engine's own inputs, the pace an
     dispatch: Callable[[str, dict[str, JsonValue]], str],
     capabilities: Sequence[AbstractCapability[TurnDeps]],
     tools: Sequence[Tool[Any]],
+    did: Did,
     spent: float = 0.0,
 ) -> LongTurn:
     """Run the work inside `work.watching`, then the closing answer if a bound ended it.
 
-    `spent` seconds of its time are gone already.
+    `spent` seconds of its time are gone already, and `did` says what a call did.
 
     Raises:
-        HeinzelError: If the turn may no longer run, or the AI failed before it answered anything at all.
+        HeinzelError: If the turn may no longer run after one of its tools has.
     """
-    bounds = TurnBounds(pace.request_seconds)
+    bounds = TurnBounds(pace.request_seconds, did)
     hooks = [bounds, *capabilities]
     bounded = limits.model_copy(
         update={
@@ -180,7 +190,7 @@ async def run_long_turn(  # noqa: PLR0913 - the engine's own inputs, the pace an
         )
     )
     try:
-        await work.finish(task, max(1.0, pace.work_seconds - spent), pace.write_seconds)
+        await work.finish(task, max(1.0, pace.work_seconds - spent), pace.write_seconds, pace.leaving_seconds)
         result = await _ended(task, work)
         if result is not None and result.outcome is not None and result.status in {"completed", "waiting"}:
             return LongTurn(result)
@@ -221,13 +231,13 @@ async def run_long_turn(  # noqa: PLR0913 - the engine's own inputs, the pace an
         # A Stop during the closing answer ends that too, unless it was there already.
         return LongTurn(outcome, ending if outcome is not None else work.ending or ending)
     except HeinzelError as exc:
-        if not _provider_failed(exc):
+        # Until a tool has run nothing can be uncertain: whatever ended the turn is said in its answer, and the
+        # conversation goes on. The caller still checks the owner before it writes one down.
+        if work.begun and not _provider_failed(exc):
             raise
         if work.ending is not None:  # only its closing answer failed
             return LongTurn(None, work.ending)
-        if bounds.responses == 0 and not isinstance(exc, RequestTimedOutError):
-            raise
-        return LongTurn(None, "provider", str(exc))
+        return LongTurn(None, "provider", _said(exc))
     finally:
         saved.closed = True
         if not task.done():

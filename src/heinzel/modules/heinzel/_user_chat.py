@@ -47,7 +47,7 @@ from heinzel.kernel import (
 from heinzel.kernel import ProcessOutcome as Outcome
 from heinzel.kernel import run_bounded_process as run_bounded
 from heinzel.kernel.ai._agent_writes import caller_or_none
-from heinzel.kernel.ai._ai_models import PluginModelChoice, PluginModelError, build_model, choose, list_offers
+from heinzel.kernel.ai._ai_models import PluginModelChoice, build_model, choose, list_offers
 from heinzel.modules.heinzel._claude_verifier import ClaudeVerifier
 from heinzel.modules.heinzel._connected_grants import ConnectedReadGrants
 from heinzel.modules.heinzel._connected_read_set_approvals import ConnectedReadSetApprovals
@@ -74,7 +74,7 @@ from heinzel.modules.heinzel._turn_progress import (
     steps_of_turn,
     where_it_stands,
 )
-from heinzel.modules.heinzel._turn_stop import TurnWork, ask_to_stop
+from heinzel.modules.heinzel._turn_stop import TurnWork, ask_to_stop, read_for_attempt
 from heinzel.modules.heinzel._user_chat_models import (
     UserChatAnswer,
     UserToolActivity,
@@ -385,12 +385,11 @@ class UserChatService:
 
         Raises:
             HeinzelError: If the turn may not run, or a recorded state forbids running it again.
-            PluginModelError: If a plugin's model fails; before it answered, the turn is set aside.
         """
         started = time.monotonic()
         verify()
-        events = self._crud.repository.control_read(session).events
         turn = interactive_turn_id(request)
+        events = read_for_attempt(self._crud.repository, session, turn)
         prior = next((event for event in events if event.kind == "message.replied" and event.key == turn), None)
         if prior is not None:
             return UserChatAnswer(
@@ -461,7 +460,7 @@ class UserChatService:
             started=started,
         )
         hooks.extend((diagnostics,) if diagnostics else ())
-        run = InteractiveTurn(self._crud).run(
+        message = await InteractiveTurn(self._crud).run(
             session,
             request,
             model,
@@ -479,43 +478,12 @@ class UserChatService:
             pace=pace,
             work=TurnWork(ends, step_teller(emit, self.titles, turn)),
         )
-        try:
-            message = await run
-        except PluginModelError as exc:
-            if exc.before_response:
-                await asyncio.to_thread(self._set_aside, session, request)
-            raise
         if self.questions is not None and any(
             e.kind == QUESTION_ASKED and e.key == f"question-{turn}"
             for e in self._crud.repository.control_read(session).events
         ):
             self.questions.asked(session, turn)
         return UserChatAnswer(session_id=session, request_id=request, message=message)
-
-    def _set_aside(self, session: str, request: str) -> None:
-        """A plugin's model failed before answering anything: no tool ran, so the turn is set aside, not uncertain.
-
-        The person sends the message again; nothing is retried behind their back. Only for a person's own turn: a
-        scheduled one stays as it is, for the schedule's own recovery.
-        """
-        context = self.current.context()
-        origin = context.authentication
-        repo = self._crud.repository
-        if origin not in _ANSWERED or context.principal.id != repo.principal_id:
-            return  # only the turn's own owner's request sets it aside
-        turn = interactive_turn_id(request)
-        with repo.control_writer(session) as writer:
-            events = repo.control_read(session).events
-            if any(e.kind in {"interactive.abandoned", "message.replied"} and e.key == turn for e in events):
-                return
-            if not any(e.kind == "message.accepted" and e.key == f"message-{request}" for e in events):
-                return
-            writer.append(
-                "interactive.abandoned",
-                key=turn,
-                turn=turn,
-                data={"message_id": request, "owner": repo.principal_id, "origin": origin},
-            )
 
     async def answer_from_chat(self, session: str, request: str) -> UserChatAnswer:
         """Run the turn for an answer the owner gave in chat, as if typed (ADR 0160); only the relay calls it.
@@ -580,7 +548,7 @@ class UserChatService:
             current, selected = self.selected()
             resolved = self.which(selected.claude_executable)
             return (
-                current == initial
+                current.subscription_budget_mode == initial.subscription_budget_mode  # no other setting is about access
                 and selected == runner
                 and resolved is not None
                 and Path(resolved).resolve() == executable

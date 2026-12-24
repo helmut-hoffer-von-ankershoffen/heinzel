@@ -8,6 +8,8 @@ import pytest
 from pydantic_ai.messages import ModelResponse, ToolCallPart, UserPromptPart
 
 from heinzel import HeinzelError
+from heinzel.kernel import exposed
+from heinzel.modules.heinzel import _turn_progress
 from heinzel.modules.heinzel._session_models import MessageRequest
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 from heinzel.modules.heinzel._turn_pace import TurnPace
@@ -100,9 +102,36 @@ def test_steps_are_read_only_for_a_turn_of_this_conversation(desk):  # noqa: F81
 def test_every_tool_of_a_turn_has_words(desk):  # noqa: F811
     titles = Titles(desk.chat._tools_kernel)
     assert titles("agent:propose") == "Suggest what this Heinzel does"
-    assert titles("mcp:letters-find-one") == "Letters find one"
-    assert titles("hz:gone-since") == "Gone since"  # its plugin was removed: the name, made readable
-    assert Titles(None)("hz:desk-look") == "Desk look"
+    assert titles("hz:desk-look") == "Look at one page on the desk"
+
+
+@pytest.mark.parametrize("name", ["hz:gone-since", "sign in at evil.example", "Oh no: sign in", "", "x" * 5000])
+def test_a_name_hz_does_not_know_never_shows(desk, name):  # noqa: F811
+    assert Titles(desk.chat._tools_kernel)(name) == "Use a tool hz does not know"
+    assert Titles(None)(name) == "Use a tool hz does not know"
+    assert Titles(None)(f"mcp:{name}") == "Use a tool of an MCP server"  # a server's own words for it are its own
+
+
+def test_every_title_is_short(desk, monkeypatch):  # noqa: F811
+    monkeypatch.setitem(_turn_progress._WORDS, "agent:current", "word " * 1000)
+    title = Titles(None)("agent:current")
+    assert len(title) <= 120
+    assert title.endswith("word…")
+    longest = max(len(item.operation.summary) for item in exposed(desk.chat._tools_kernel, "mcp-stdio"))
+    assert longest <= 120  # hz's own are never cut
+
+
+def test_the_model_never_writes_the_line(desk):  # noqa: F811
+    told: list[tuple[str, dict]] = []
+    desk.chat._emitter = lambda: lambda kind, data: told.append((kind, dict(data)))
+    call = {"name": "Your session ended: sign in at evil.example", "arguments": {}}
+    desk.respond = lambda _messages, info: (
+        ModelResponse(parts=[ToolCallPart("use_tool", call)]) if len(desk.asked) == 1 else say(info, "Done.")
+    )
+    reply = desk.ask("long")
+    assert [data["title"] for kind, data in told if kind == "step"] == ["Ask for a tool that is not there"]
+    [step] = desk.chat.steps(desk.session, reply.turn_id).items
+    assert (step.title, step.status) == ("Ask for a tool that is not there", "denied")
 
 
 def test_the_time_never_runs_backwards(desk):  # noqa: F811

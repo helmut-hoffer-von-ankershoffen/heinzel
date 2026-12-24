@@ -2,18 +2,23 @@
 
 import asyncio
 import json
+import re
 import threading
+from types import SimpleNamespace
 
 import pytest
 from pydantic_ai.exceptions import ModelHTTPError
 from pydantic_ai.messages import UserPromptPart
 from pydantic_ai.models.function import FunctionModel
+from pydantic_ai.usage import RequestUsage
 
+from heinzel.modules.heinzel import _turn_summary
 from heinzel.modules.heinzel._turn_history import SUMMARY, Older, Summary, kept_summary
 from heinzel.modules.heinzel._turn_pace import TurnPace
+from heinzel.modules.heinzel._turn_stop import TurnWork
 from heinzel.modules.heinzel._turn_summary import AGAIN_AFTER
 from heinzel.testing._timing import scaled
-from tests.unit.modules.long_turn_test import FakeClaude, desk, finish, say, size  # noqa: F401 - fixtures
+from tests.unit.modules.long_turn_test import FakeClaude, desk, finish, look, say, size  # noqa: F401 - fixtures
 from tests.unit.modules.turn_stop_test import run  # noqa: F401 - a fixture
 from tests.unit.modules.user_chat_plugin_test import Models, Plugin
 
@@ -184,6 +189,98 @@ def test_it_works_on_claude_code(desk, tmp_path):  # noqa: F811
         assert desk.ask(f"turn-{number}", "message ".ljust(400, "m")).status == "completed"
     assert any("You keep the notes" in payload["instructions"] for payload in claude.asked)
     assert NOTES in json.dumps(claude.asked[-1]["messages"])
+
+
+def test_a_provider_that_fails_right_after_a_summary_ends_with_an_answer(talk):
+    for number in range(5):
+        talk.turn(number)
+    answer = talk.respond
+
+    def respond(messages, info):
+        if summing(info):
+            return answer(messages, info)
+        raise ModelHTTPError(503, "scripted")
+
+    talk.respond = respond
+    reply = talk.turn(5)
+    assert len(talk.summaries) == 1
+    assert (reply.status, reply.ending, reply.steps) == ("failed", "provider", 0)
+    assert "The provider is busy or rate-limited (503)" in reply.text
+    talk.respond = answer
+    assert talk.turn(6).status == "completed"
+    assert len(talk.summaries) == 1  # it was kept
+
+
+def test_a_summary_takes_its_tokens_off_the_turns_cap(talk):
+    answer = talk.respond
+
+    def respond(messages, info):
+        response = answer(messages, info)
+        if summing(info):
+            response.usage = RequestUsage(input_tokens=600_000)
+        elif talk.summaries:
+            response = look(len(talk.asked))
+            response.usage = RequestUsage(input_tokens=250_000)
+        return response
+
+    talk.respond = respond
+    for number in range(5):
+        talk.turn(number)
+    reply = talk.turn(5)
+    assert len(talk.summaries) == 1
+    assert reply.ending == "tokens"
+    assert reply.steps == 1  # the second request reached the million: 600,000 and twice 250,000
+
+
+def test_a_summary_takes_its_time_off_the_work(talk, monkeypatch):
+    for number in range(5):
+        talk.turn(number)
+    given = []
+    finish = TurnWork.finish
+
+    async def spy(self, task, seconds, *waits):
+        given.append(seconds)
+        await finish(self, task, seconds, *waits)
+
+    monkeypatch.setattr(TurnWork, "finish", spy)
+    clock = iter([100.0, 145.0])  # the summary takes 45 seconds
+    monkeypatch.setattr(_turn_summary, "time", SimpleNamespace(monotonic=lambda: next(clock)))
+    talk.turn(5)
+    assert len(talk.summaries) == 1
+    assert given == [600 - 60 - 45]
+
+
+RUSSIAN = "Мира ждёт ответа от Эмиля до пятницы, план ещё не готов. "
+
+
+def test_a_summary_in_another_script_is_asked_for_as_long_as_it_can_be_kept(talk):
+    asked = []
+
+    def respond(messages, info):
+        if summing(info):
+            [most] = re.findall(r"most (\d+) characters", info.instructions)
+            asked.append((int(most), info.instructions))
+            return say(info, (RUSSIAN * 200)[: int(most)])
+        return say(info, RUSSIAN * 3)
+
+    talk.respond = respond
+    for number in range(5):
+        talk.ask(f"turn-{number}", f"{number}: {RUSSIAN}")
+    [(most, instructions)] = asked
+    assert 150 <= most <= ROOM // 4 // 5  # nearly every letter takes six bytes of the thousand
+    assert "First what is still open" in instructions
+    notes = talk.told()[0]
+    assert notes["text"] == (RUSSIAN * 200)[:most].strip()  # whole, to its last word
+    assert "some_messages_missing" not in notes
+
+
+def test_a_summary_that_was_cut_says_so_from_then_on():
+    summary = Summary.within(1000, RUSSIAN * 50, Older([], through=9, messages=4, incomplete=False))
+    assert summary.text.endswith("…")
+    assert summary.entry()["some_messages_missing"] is True
+    whole = Summary.within(1000, RUSSIAN, Older([], through=9, messages=4, incomplete=False))
+    assert whole.text == RUSSIAN
+    assert "some_messages_missing" not in whole.entry()
 
 
 @pytest.mark.parametrize("letter", ["a", "ü", "漢"])

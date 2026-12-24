@@ -16,9 +16,9 @@ __lazy_modules__ = [
 import contextlib
 import threading
 import time
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Mapping
 from dataclasses import dataclass, field
-from typing import Any, Final
+from typing import Any, Final, Literal
 
 from heinzel.kernel import (
     ActionGate,
@@ -42,6 +42,21 @@ PROPOSED: Final = "Not run"
 """How the answer to a change begins that waits for the person (`services/session/_chat_policy.py`)."""
 ENDING: Final = f"{REFUSED}this turn is ending; nothing was done."
 """What a call hears that came after the turn was stopped; nobody reads it but the turn's own record."""
+OWN_READS: Final = frozenset(
+    {
+        "agent:current",
+        "connected_read",
+        "connected_read_set",
+        "playbook:list",
+        "playbook:preview",
+        "profile:current",
+        "schedule:current",
+        "source-set:current",
+        "source:current",
+    }
+)
+"""The turn's own tools that only read (`use_tool`); every other one leaves a suggestion for the person."""
+_EXTERNAL = "mcp__external__"
 INSTRUCTIONS = (
     "Your tools named mcp__hz__* are hz's own; mcp__hz__ui_browser_* drive your own tabs in the person's browser; "
     "External MCP servers are available through mcp__external__servers, tools, schema and call: list servers, "
@@ -75,6 +90,10 @@ class TurnToolbox:
         with self.sessions.answering(self.actions):
             yield
 
+    def reads(self) -> frozenset[str]:
+        """The operations that only read, each by both of its names."""
+        return frozenset(name for tool in self.tools if tool.read_only for name in (tool.name, f"mcp__hz__{tool.name}"))
+
     def pydantic_tools(
         self, *, pictures: bool, record: Callable[[int, str, str], None], work: TurnWork | None = None
     ) -> list[Any]:
@@ -84,12 +103,12 @@ class TurnToolbox:
         arguments. `pictures` False gives a model that takes text only (the Claude Code subscription) a
         screenshot's caption. `work` is told of every call, so a turn that ends begins none and waits for a change.
         """
-        reads = {name for tool in self.tools if tool.read_only for name in (tool.name, f"mcp__hz__{tool.name}")}
+        reads = self.reads()
         watched = work if work is not None else TurnWork()
 
         def observe(name: str, run: Callable[[], object]) -> object:
             # An external server's tool runs only when it reads; anything else becomes a proposal at once.
-            writes = name not in reads and not name.startswith("mcp__external__")
+            writes = name not in reads and not name.startswith(_EXTERNAL)
             with watched.step(activity_name(name), writes=writes) as wanted:
                 return called(name, run, wanted) if wanted is not None else ENDING
 
@@ -178,7 +197,7 @@ class TurnToolbox:
             return invoke
 
         for short, description, params, required, function in specs:
-            name = f"mcp__external__{short}"
+            name = f"{_EXTERNAL}{short}"
             schema = {
                 "type": "object",
                 "properties": {key: fields[key] for key in params},
@@ -221,3 +240,20 @@ def _ended(result: object, *, read: bool) -> str:
     if result.startswith(REFUSED):
         return "denied"
     return "proposed" if result.startswith(PROPOSED) and not read else "completed"
+
+
+def what_it_did(
+    toolbox: TurnToolbox | None, tool: str, arguments: Mapping[str, object], answer: str
+) -> Literal["read", "change", "proposal"]:
+    """What one of the turn's calls did, told by the operation it called; `answer` only says if hz proposed it.
+
+    A page or a letter may begin with any words, so those of a read say nothing.
+    """
+    if tool == "use_tool":
+        return "read" if arguments.get("name") in OWN_READS else "proposal"
+    if toolbox is not None and tool in toolbox.reads():
+        return "read"
+    if answer.removeprefix(REFUSED).startswith(PROPOSED):  # also a refusal that names the command to run oneself
+        return "proposal"
+    # An external server's tool runs only when it reads, and what it says stands in a frame of hz's own words.
+    return "read" if tool.startswith(_EXTERNAL) else "change"

@@ -134,10 +134,11 @@ class Summary:
 
     @classmethod
     def within(cls, room: int, text: str, older: Older) -> Self:
-        """A summary of `older` that takes at most `room` bytes, cut at its end if it was written longer."""
+        """A summary of `older` that takes at most `room` bytes; one written longer is cut at its end and says so."""
+        cut = _size(text) > room
         while _size(text) > room:
             text = text[: len(text) * 9 // 10].rstrip() + "…"
-        return cls(text, older.through, older.messages, older.incomplete)
+        return cls(text, older.through, older.messages, older.incomplete or cut)
 
     def entry(self) -> dict[str, Any]:
         """How the next turns are told of it: as data in the conversation, never as a word of hz."""
@@ -270,6 +271,13 @@ def _entry(
     if item.status == "expired":
         return None
     return {"role": item.role, "text": item.text, **_steps_before_the_end(item, events)}
+
+
+def characters_in(room: int, sample: Iterable[str]) -> int:
+    """How many characters in the script of `sample` fit into `room` bytes of JSON, where most scripts take six each."""
+    texts = [text for text in sample if text]
+    written = sum(len(text) for text in texts)
+    return room * written // sum(_size(text) for text in texts) if written else room
 
 
 def _size(value: object) -> int:

@@ -1,6 +1,7 @@
 """A person stops a running answer: it ends at once, keeps what it did, and never cuts a change off in the middle."""
 
 import asyncio
+import sqlite3
 import threading
 import time
 from collections.abc import Callable
@@ -172,6 +173,16 @@ def test_a_change_that_never_comes_back_is_named_and_the_conversation_is_free(de
     assert done == [{"page": 1}]
 
 
+def test_a_change_with_an_unknown_end_is_named_under_the_models_own_answer(desk, run, hammer):  # noqa: F811
+    _begun, go, _done = hammer
+    desk.chat.pace = lambda: TurnPace(seconds=60.2, write_seconds=0.1)  # a minute of it is kept for the answer
+    desk.respond = lambda _messages, info: look(1) if info.function_tools else say(info, "The nail is next.")
+    message = run("long").result(scaled(5))
+    go.set()
+    assert message.ending == "time"
+    assert message.text == "The nail is next.\n\nI don't know whether this happened:\n\n- desk look"
+
+
 def test_a_read_that_never_comes_back_is_dropped(desk, run, monkeypatch):  # noqa: F811
     from heinzel.services.session import _chat_policy
 
@@ -227,6 +238,38 @@ def test_a_server_that_stops_ends_the_turn_with_an_answer(desk, run):  # noqa: F
     assert "hz was restarted" in message.text
 
 
+@pytest.mark.parametrize("ending", ["restart", "stopped"])
+def test_a_server_that_stops_never_waits_long_for_a_change(desk, run, hammer, ending):  # noqa: F811
+    begun, go, done = hammer
+    stopping = threading.Event()
+    desk.chat._ends = lambda: stopping.is_set
+    desk.chat.pace = lambda: TurnPace(leaving_seconds=0.2)  # a change may still take its minute
+    reply = run("long")
+    assert begun.wait(scaled(5))
+    if ending == "stopped":  # the person's Stop waits for the change already when the server stops as well
+        desk.chat.stop(desk.session, "long")
+        with pytest.raises(TimeoutError):
+            reply.result(1)  # unscaled: it is still waiting for the change
+    stopping.set()
+    message = reply.result(scaled(5))
+    assert not done
+    assert (message.status, message.ending) == ("interrupted", ending)
+    assert "I don't know whether this happened:\n\n- desk look" in message.text
+    assert "Done:" not in message.text
+    assert "not done" not in message.text
+    assert desk.chat.turn_state(desk.session, "long").status == "completed"
+    go.set()
+
+
+def test_the_wait_for_a_change_is_shorter_than_the_servers_own_limit():
+    from heinzel.heads.web._shutdown import RESTART_SECONDS, STOP_SECONDS
+    from heinzel.modules.heinzel._long_turn import _LET_GO
+    from heinzel.modules.heinzel._turn_stop import LOOK_SECONDS
+
+    longest = LOOK_SECONDS + TurnPace().leaving_seconds + _LET_GO
+    assert longest + 1 <= min(STOP_SECONDS, RESTART_SECONDS)  # a second to write the answer down
+
+
 def test_stop_during_the_closing_answer_ends_that_too(desk, run):  # noqa: F811
     closing = threading.Event()
     desk.chat.pace = lambda: TurnPace(requests=2)
@@ -242,6 +285,53 @@ def test_stop_during_the_closing_answer_ends_that_too(desk, run):  # noqa: F811
     reply = run("long")
     assert closing.wait(scaled(5))
     desk.chat.stop(desk.session, "long")
+    assert reply.result(scaled(5)).ending == "stopped"
+
+
+def test_an_old_stop_does_not_end_the_answer_that_is_asked_for_again(desk, run, monkeypatch):  # noqa: F811
+    from heinzel.modules.heinzel import _turn_stop
+
+    desk.crud.accept(desk.session, MessageRequest(request_id="long", text="Do the long thing"))
+    assert desk.chat.stop(desk.session, "long").stopping  # the turn never began: its access was refused
+    monkeypatch.setattr(_turn_stop, "JUST_BEFORE", 0.0)  # that was a while ago
+    thinking = threading.Event()
+    hangs(desk, thinking)
+    reply = run("long")
+    assert thinking.wait(scaled(5))
+    assert not desk.chat.turn_state(desk.session, "long").stopping
+    with pytest.raises(TimeoutError):
+        reply.result(1)  # unscaled: longer than two looks for a wish to stop
+    assert desk.chat.stop(desk.session, "long").stopping  # a new one counts
+    assert desk.chat.turn_state(desk.session, "long").stopping
+    assert reply.result(scaled(5)).ending == "stopped"
+
+
+@pytest.mark.parametrize("error", [sqlite3.OperationalError("disk I/O error"), RuntimeError("a bug")])
+def test_a_look_that_fails_costs_neither_the_answer_nor_the_stop(desk, run, monkeypatch, error):  # noqa: F811
+    repo, failed, stays = desk.crud.repository, threading.Event(), threading.Event()
+    real = repo.control_indexed_page
+
+    def broken(*args, **kwargs):
+        if failed.is_set():
+            return real(*args, **kwargs)
+        failed.set()
+        raise error
+
+    monkeypatch.setattr(repo, "control_indexed_page", broken)
+
+    async def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        assert await asyncio.to_thread(failed.wait, scaled(5))
+        if stays.is_set():
+            await asyncio.Event().wait()
+        return say(info, "Here is the answer.")
+
+    desk.chat._models = Models(Plugin(model_factory=lambda name: FunctionModel(respond, model_name=name)))
+    assert run("one").result(scaled(5)).text == "Here is the answer."
+    failed.clear()
+    stays.set()
+    reply = run("two")
+    assert failed.wait(scaled(5))
+    desk.chat.stop(desk.session, "two")
     assert reply.result(scaled(5)).ending == "stopped"
 
 

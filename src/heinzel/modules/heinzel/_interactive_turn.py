@@ -45,6 +45,7 @@ import json
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from decimal import Decimal
+from functools import partial
 from typing import Literal
 
 from pydantic import JsonValue, TypeAdapter
@@ -58,7 +59,7 @@ from heinzel.modules.heinzel._connected_grants import ConnectedReadFailedError, 
 from heinzel.modules.heinzel._connected_read_set_approvals import ConnectedReadSetApprovals
 from heinzel.modules.heinzel._connected_read_set_inputs import ReadSetCall
 from heinzel.modules.heinzel._connected_read_set_preview import read_set_tool_preview
-from heinzel.modules.heinzel._direct_tools import ENDING, TurnToolbox
+from heinzel.modules.heinzel._direct_tools import ENDING, TurnToolbox, what_it_did
 from heinzel.modules.heinzel._direct_tools import INSTRUCTIONS as DIRECT_INSTRUCTIONS
 from heinzel.modules.heinzel._engine import EngineCheckpoint, TurnAuthority, TurnDeps, TurnLimits, run_turn
 from heinzel.modules.heinzel._host_tools import HostToolCatalog, OperationFailedError
@@ -83,7 +84,7 @@ from heinzel.modules.heinzel._turn_activity import (
 from heinzel.modules.heinzel._turn_authority_fence import TurnAuthorityFence
 from heinzel.modules.heinzel._turn_history import kept_summary, messages_before, newest_that_fit
 from heinzel.modules.heinzel._turn_pace import TurnPace
-from heinzel.modules.heinzel._turn_progress import seconds_since
+from heinzel.modules.heinzel._turn_progress import own_step, seconds_since
 from heinzel.modules.heinzel._turn_skill_adapter import TurnSkillAdapter, skill_tool_schemas
 from heinzel.modules.heinzel._turn_stop import StopWatch, TurnWork
 from heinzel.modules.heinzel._turn_summary import sum_up
@@ -567,7 +568,7 @@ class InteractiveTurn:
 
             def dispatch_watched(name: str, arguments: dict[str, JsonValue]) -> str:
                 writes = name not in {"connected_read", "connected_read_set"}  # the others only take a moment
-                with work.step(name, writes=writes) as wanted:
+                with work.step(own_step(name), writes=writes) as wanted:
                     return dispatch(name, arguments) if wanted is not None else ENDING
 
             deps = TurnDeps(
@@ -661,6 +662,7 @@ class InteractiveTurn:
                         dispatch=dispatch_watched,
                         capabilities=capabilities,
                         tools=direct,
+                        did=partial(what_it_did, toolbox),
                         spent=summed.seconds,
                     )
                 work.closed = True

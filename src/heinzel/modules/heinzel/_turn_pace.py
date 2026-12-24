@@ -31,6 +31,9 @@ class TurnPace:
     """The longest one model request may take: a hung one must not use up the turn."""
     write_seconds: float = 60.0
     """How long a turn that ends waits for a change that has begun, before it says that it doesn't know."""
+    leaving_seconds: float = 2.0
+    """The same when the process itself ends: a server that quits is gone after five seconds, whatever still runs
+    (`heads/web/_shutdown.py`), and by then the answer must be written down."""
 
     @property
     def calls(self) -> int:

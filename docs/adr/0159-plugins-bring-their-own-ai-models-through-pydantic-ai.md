@@ -141,8 +141,8 @@ Checkable statements:
     check the plugin's sign-in." A 429, 503 or 529 says the provider is busy, a 5xx that it failed, a connection
     error that it couldn't be reached. A 400 or 413 whose body matches a fixed "too long" pattern (the body is
     matched, never shown) says the conversation is longer than the model can read: start a new chat, or pick a model
-    with a larger context window. A failure before the turn's first response (no tool ran) sets the person's
-    turn aside, so they can send the message again. Pydantic AI's own outcomes (limits, invalid output) keep their
+    with a larger context window. In a person's own chat turn the failure is the turn's answer, also at its first
+    request, and the next message works at once. Pydantic AI's own outcomes (limits, invalid output) keep their
     meaning in the engine.
 13. **Billing and usage.** A plugin's models report tokens, not dollars. A turn is recorded with `billing: api`,
     `cost_usd: null` and the tokens of each response, under cause `chat` or `scheduled`, and counts as a turn of

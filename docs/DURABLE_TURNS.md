@@ -43,23 +43,27 @@ cancellation so task groups and shutdown retain their semantics.
 
 A person's own chat turn runs through `run_long_turn` (`_long_turn.py`), which always ends with an answer. The work
 gets one request and one minute less than the turn has. When a bound ends it, the model gets that request, without any
-tool, to say what is done and what is left; when the token cap, a failing provider or an invalid answer rules that out,
-hz writes the closing answer from its own record of the turn. The reply's `status` and `ending` say why it ended early,
-and the next message works at once. The person sets the bounds in `[heinzel]`: `chat_requests` (40), `chat_minutes`
-(10) and `chat_history_kb` (48). One model request may take four minutes, a turn may make four tool calls per request,
-and the same call with the same arguments five times in a row ends the work. The cap of 1M tokens on a plugin's model
-is no setting. A turn whose access, model or owner changed still ends without an answer, and schedules and drafts keep
-the limits they were approved with.
+tool, to say what is done and what is left; when the token cap, a failing provider or an invalid answer rules that
+out, hz writes the closing answer from its own record of the turn. The reply's `status` and `ending` say why it ended
+early, and the next message works at once. The person sets the bounds in `[heinzel]`: `chat_requests` (40),
+`chat_minutes` (10) and `chat_history_kb` (48). One model request may take four minutes, a turn may make four tool
+calls per request, and the same call with the same arguments five times in a row ends the work. The cap of 1M tokens
+on a plugin's model is no setting. Until a tool has run nothing can be uncertain, so whatever ends such a turn, a
+changed access included, is said in its answer. Once one has, a turn whose access, model or owner changed still ends
+without an answer. Schedules and drafts keep the limits they were approved with.
 
 A person stops a running answer with the button in the place of Send, with Escape, or with `stop-chat-turn`
 (`_turn_stop.py`). The wish is one record in the control journal, so it never waits for the turn's lock and reaches a
 turn in any process; the turn looks for it twice a second. Then it begins nothing new, drops the model request and
 every read, and closes with what was written, marked as stopped. A change that has begun is waited for, 60 seconds at
 most; one that never comes back is named in the answer as unknown and never repeated. Whoever may write in the
-conversation may stop it, an agent may not. A web server that stops or restarts ends its turns the same way.
+conversation may stop it, an agent may not. A wish to stop counts for the attempt it was made in: one that is older
+than an attempt by more than three seconds is over. A web server that stops or restarts ends its turns the same way,
+but it waits two seconds at most for a change, since a server that quits is gone after five.
 
 What such a turn sends stays within bounds too (`_turn_bounds.py`). Above 160 KB of messages every tool result but the
-newest becomes one line at once: what was called, whether it worked and how large its answer was. That beginning then
+newest becomes one line at once: what was called, whether it worked and how large its answer was. Only a look-up is
+offered again; the line of a change says that it is done, and a proposal keeps its own words. That beginning then
 stays the same, word for word, until the next such step, so a provider's prompt cache holds in between. A request the
 model still refuses for its size is shortened once more and sent once more. Checkpoints keep every result whole.
 
@@ -68,9 +72,11 @@ turn's own model sums up all but the newest half first, in one request without t
 is kept as `interactive.summary` in the control journal, private like the messages, and later turns send it in front
 of the messages that follow it, as data and never as a word of hz. The next one is due only when those outgrow the
 room again; it reads the last summary and what came since. The saved conversation is not touched (ADR 0122). A summary
-may take a minute, its tokens count against the turn's cap, and if it fails the newest messages go alone and the next
-four turns do not ask again. An answer that ended early is followed by the names of the steps it had made, so "Go on"
-need not begin anew.
+begins with what is still open and gets a quarter of the room, so the turn asks for no more characters than fit into
+that in the conversation's own script; one that is cut all the same says that something is missing. It may take a
+minute, its tokens count against the turn's cap, and if it fails the newest messages go alone and the next four turns
+do not ask again. An answer that ended early is followed by the names of the steps it had made, so "Go on" need not
+begin anew.
 
 While a turn works, `chat-turn-state` says which step it is at, what that step does and for how long the turn has run;
 `chat-turn-steps` lists every step (`_turn_progress.py`). The words are each operation's own title, looked up when they

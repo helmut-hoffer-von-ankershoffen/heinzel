@@ -761,10 +761,6 @@ def test_a_stopped_turn_for_a_chat_answer_is_set_aside_from_the_app_like_a_typed
         assert service.turn_state(session, "from-chat").status == "unresolved"
         service.abandon(session, "from-chat")
         assert service.turn_state(session, "from-chat").status == "abandoned"
-    with current.local("self-chat"):
-        service._set_aside(session, "from-chat")  # idempotent: already resolved
-    with current.using(web):
-        assert service.turn_state(session, "from-chat").status == "abandoned"
 
 
 def test_a_message_accepted_before_retire_is_not_answered_until_restore(tmp_path):

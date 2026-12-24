@@ -12,8 +12,9 @@ A file of its own, which no published hz has loaded (ADR 0180).
 import asyncio
 import dataclasses
 import json
-from collections.abc import Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from typing import Literal
 
 from pydantic_ai import RunContext
 from pydantic_ai.capabilities import AbstractCapability
@@ -95,19 +96,29 @@ def weight(messages: Sequence[ModelMessage]) -> int:
     return sum(_weight(message) for message in messages)
 
 
-def _how_it_went(content: str) -> str:
-    if content.startswith("Error: "):
-        return "failed"
-    return "was not run, it waits for the person" if content.startswith("Not run") else "worked"
+Did = Callable[[str, Mapping[str, object], str], Literal["read", "change", "proposal"]]
+"""What a call did, by its tool, its arguments and its answer (`_direct_tools.what_it_did`)."""
 
 
-def _line(part: ToolReturnPart, arguments: str) -> str:
-    """What replaces a result: what was called, whether it worked and how large the answer was."""
+def _line(part: ToolReturnPart, call: ToolCallPart | None, did: Did) -> str | None:
+    """What replaces a result: what was called, whether it worked and how large the answer was.
+
+    None for a proposal: its own words say that it waits for the person and must not be called again. Only a look-up
+    is offered again, never a change.
+    """
     content = _content(part)
+    kind = did(part.tool_name, call.args_as_dict() if call is not None else {}, content)
+    if kind == "proposal":
+        return None
+    arguments = call.args_as_json_str() if call is not None else ""
     shown = arguments if len(arguments) <= _ARGUMENTS else arguments[:_ARGUMENTS] + "…"
+    failed = content.startswith("Error: ")
+    then = (
+        " Call it again if you need it." if kind == "read" else "" if failed else " It is done; do not call it again."
+    )
     return (
-        f"[Left out here to save room: {part.tool_name} {shown} {_how_it_went(content)}, "
-        f"its answer had {len(content)} characters. Call it again if you need it.]"
+        f"[Left out here to save room: {part.tool_name} {shown} {'failed' if failed else 'worked'}, "
+        f"its answer had {len(content)} characters.{then}]"
     )
 
 
@@ -123,7 +134,7 @@ class TurnBounds(AbstractCapability[TurnDeps]):
     """The bounds of one turn, shared by its work and its closing answer so the beginning they send is the same."""
 
     request_seconds: float
-    responses: int = field(default=0, init=False)
+    did: Did = lambda _tool, _arguments, _answer: "change"
     looped: bool = field(default=False, init=False)
     _lines: dict[str, str] = field(default_factory=dict[str, str], init=False)
     """The one line each shortened result became, by its call; never changed once written."""
@@ -176,9 +187,8 @@ class TurnBounds(AbstractCapability[TurnDeps]):
     async def after_model_request(
         self, ctx: RunContext[TurnDeps], *, request_context: ModelRequestContext, response: ModelResponse
     ) -> ModelResponse:
-        """Count the answers and end the work when the model keeps asking for the very same call."""
+        """End the work when the model keeps asking for the very same call."""
         del request_context
-        self.responses += 1
         for part in response.parts:
             if not isinstance(part, ToolCallPart):
                 continue
@@ -223,10 +233,7 @@ class TurnBounds(AbstractCapability[TurnDeps]):
     def _shorten(self, messages: Sequence[ModelMessage], keep: int, worth: int) -> bool:
         """Turn all results but the newest `keep` bytes into lines, if that frees at least `worth`."""
         calls = {
-            part.tool_call_id: part.args_as_json_str()
-            for message in messages
-            for part in message.parts
-            if isinstance(part, ToolCallPart)
+            part.tool_call_id: part for message in messages for part in message.parts if isinstance(part, ToolCallPart)
         }
         kept = freed = 0
         newest = True
@@ -244,9 +251,10 @@ class TurnBounds(AbstractCapability[TurnDeps]):
                     continue
                 kept = keep  # everything older goes too: the whole part ahead of this one is one stable beginning
                 if size > SHORT or any(_pictures(other) for other in message.parts):
-                    line = _line(part, calls.get(part.tool_call_id, ""))
-                    lines[part.tool_call_id] = line
-                    freed += size - _sent(line)
+                    line = _line(part, calls.get(part.tool_call_id), self.did)
+                    if line is not None:
+                        lines[part.tool_call_id] = line
+                        freed += size - _sent(line)
         if freed < worth:
             return False
         self._lines.update(lines)

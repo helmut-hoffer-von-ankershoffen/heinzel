@@ -25,8 +25,8 @@ from heinzel.kernel import Emit, Kernel, exposed
 from heinzel.modules.heinzel._session_models import SessionId
 from heinzel.modules.heinzel._session_protocol import SessionRepository
 from heinzel.modules.heinzel._turn_at_rest import record_and_running
-from heinzel.modules.heinzel._turn_stop import STOP
-from heinzel.modules.heinzel._turn_words import activity_name, plain
+from heinzel.modules.heinzel._turn_stop import stop_wanted
+from heinzel.modules.heinzel._turn_words import activity_name
 from heinzel.spec._model import BaseModel
 
 MOST_STEPS = 200
@@ -59,6 +59,15 @@ _WORDS: Mapping[str, str] = {
     "unavailable": "Ask for a tool that is not there",
 }
 """The turn's own tools, which are no operations of a module."""
+_UNKNOWN = "Use a tool hz does not know"
+"""An operation whose plugin is gone, or a name somebody made up: its words are never shown."""
+_LONGEST = 120
+"""A title is one line, whatever a plugin calls its operation."""
+
+
+def own_step(name: str) -> str:
+    """The name a call of one of the turn's own tools goes by; the model may ask for one that is not there."""
+    return name if name in _WORDS else "unavailable"
 
 
 class TurnStep(BaseModel):
@@ -85,14 +94,18 @@ class Titles:
     """The words of each tool, by its activity name; read from the kernel once."""
 
     def __init__(self, kernel: Kernel | None) -> None:
-        """Without a kernel only the turn's own tools have words; any other keeps its name, made readable."""
+        """Without a kernel only the turn's own tools have words."""
         self._kernel = kernel
         self._operations: dict[str, str] | None = None
 
     def __call__(self, name: str) -> str:
-        """The words for the activity name `name`."""
-        if name in _WORDS:
-            return _WORDS[name]
+        """The words for the activity name `name`: hz's own or an operation's title, never the name itself."""
+        words = _WORDS.get(name) or self._summaries().get(name)
+        if words is None:
+            words = _WORDS["mcp:external-call"] if name.startswith("mcp:") else _UNKNOWN
+        return words if len(words) <= _LONGEST else words[: _LONGEST - 1].rstrip() + "…"
+
+    def _summaries(self) -> dict[str, str]:
         if self._operations is None:
             self._operations = {}
             if self._kernel is not None:
@@ -101,7 +114,7 @@ class Titles:
                         activity_name(f"mcp__hz__{item.name}"): item.operation.summary.rstrip(". ")
                         for item in exposed(self._kernel, "mcp-stdio")
                     }
-        return self._operations.get(name) or plain(name).capitalize()
+        return self._operations
 
 
 def step_teller(emit: Emit | None, titles: Titles, turn: str) -> Callable[[int, str, bool], None] | None:
@@ -154,7 +167,7 @@ def where_it_stands(events: list[SessionEvent], turn: str, titles: Titles) -> di
         "seconds": seconds_since(events, turn),
         "step": len(steps),
         "doing": steps[-1].title if steps else "",
-        "stopping": any(event.kind == STOP and event.key == turn for event in events),
+        "stopping": stop_wanted(events, turn) is True,
     }
 
 
