@@ -73,8 +73,9 @@ export function createBrowserBridge({ connection, engine, listen, open = (url, o
     timer?.unref?.();
     delay = Math.min(delay * 2, 30000);
   };
-  const drop = (target, code, reason) => {
-    try { target.close(code, reason); } catch { /* already closed */ }
+  // Of the codes under 3000 a program may close with 1000 alone: any other throws and leaves the socket open. 1008 is 4008.
+  const drop = (target, code = 1000, reason = "") => {
+    try { target.close(code === 1000 ? code : code + 3000, reason); } catch { /* already closed */ }
   };
   const answer = async (target, message) => {
     const fail = (code, text) => send(target, { id: message.id, ok: false, error: { code, message: text } });
