@@ -542,12 +542,15 @@ final class ChromeCookieSocket {
             .map { String(format: "%02x", $0) }.joined()
     }
 
+    /// One session for all tries: one for each is never given back, about 10 KB, all day while there is no hz.
+    private nonisolated static let tries = URLSession(configuration: .ephemeral)
+
     /// Serve one socket until it ends; whether Core proved itself and took this app.
     nonisolated static func serve(
         _ request: URLRequest, token: String, at place: String, taker: ChromeCookieTaker, patience: Double,
         opened: @MainActor @Sendable () -> Void
     ) async -> Bool {
-        let socket = URLSession(configuration: .ephemeral).webSocketTask(with: request)
+        let socket = tries.webSocketTask(with: request)
         socket.maximumMessageSize = 1 << 20
         socket.resume()
         // Waiting for a frame doesn't end with the task: only closing the socket ends it, and frees the app's place at hz.
