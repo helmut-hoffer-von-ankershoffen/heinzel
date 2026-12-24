@@ -1,6 +1,7 @@
 """A command of Core starts without the plugins and loads them when it asks for what they may change (ADR 0169)."""
 
 import json
+import sys
 
 import pytest
 
@@ -188,6 +189,15 @@ def test_a_tab_where_a_plugin_may_stand_loads_every_plugin(site, line, word):
 
 
 @started
+def test_a_tab_after_a_plugin_named_like_a_package_of_core_still_answers(site):
+    """Core's package `telemetry` brings no group, so with Core alone nothing would follow this word."""
+    site.install("telemetry", jobs=EVERYDAY)
+    offered, loaded = _tab(site, "hz telemetry ")
+    assert loaded == ["other", "own", "telemetry"]
+    assert '"hello"' in offered
+
+
+@started
 def test_a_plugin_named_like_a_group_of_core_adds_nothing_to_it(site):
     """Were its submodule there, a Tab that loads no plugin would leave it out."""
     site.install("org", jobs="from . import extra")
@@ -227,6 +237,13 @@ def test_an_odd_question_of_a_shell_has_no_words(monkeypatch, asked):
     monkeypatch.setenv("_HZ_COMPLETE", asked)
     monkeypatch.setenv("_TYPER_COMPLETE_ARGS", "hz system ")
     monkeypatch.delenv("COMP_WORDS", raising=False)
+    assert typed_words() == []
+
+
+def test_a_typer_that_keeps_its_shells_elsewhere_costs_time_and_not_the_tab(monkeypatch):
+    monkeypatch.setitem(sys.modules, "typer._click.shell_completion", None)
+    monkeypatch.setenv("_HZ_COMPLETE", "complete_zsh")
+    monkeypatch.setenv("_TYPER_COMPLETE_ARGS", "hz system ")
     assert typed_words() == []
 
 

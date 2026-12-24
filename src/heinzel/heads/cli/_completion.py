@@ -12,8 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import typer
-from typer import _completion_classes, _completion_shared
-from typer._click.shell_completion import get_completion_class
+from typer import _completion_shared
 from typer.core import TyperGroup
 
 VARIABLE = "_HZ_COMPLETE"
@@ -52,7 +51,15 @@ def prepare(root: TyperGroup) -> None:
 
 
 def typed_words() -> list[str]:
-    """The words before the one that the shell asks to complete; none if it asks for something else or says it oddly."""
+    """The words before the one that the shell asks to complete; none if it asks for something else or says it oddly.
+
+    None too with a Typer that keeps its shells elsewhere: every plugin is loaded then, which costs time, not the Tab.
+    """
+    try:
+        from typer import _completion_classes  # noqa: PLC0415 - private to Typer, as the next
+        from typer._click.shell_completion import get_completion_class  # noqa: PLC0415 - as above
+    except ImportError:
+        return []
     instruction, _, shell = os.environ.get(VARIABLE, "").partition("_")
     _completion_classes.completion_init()
     asked = get_completion_class(shell) if instruction == "complete" else None
