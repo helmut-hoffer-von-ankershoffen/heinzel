@@ -4,8 +4,12 @@ Only the installed command shows this: Typer's `CliRunner` names the program its
 """
 
 import os
+import pty
+import re
+import select
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -49,6 +53,39 @@ def test_a_shell_that_completes_hz_gets_its_commands(shell):
     assert all(f"{name}=" in script for name in request), script
     registered = {"bash": "complete -o default -F _hz_completion hz", "zsh": "compdef _hz_completion hz"}
     assert registered.get(shell, "complete --command hz ") in script
+
+
+def zsh(*arguments: str, **streams: int) -> subprocess.Popen[bytes]:
+    """A new shell that reads the files hz writes to and none of the computer's."""
+    environment = {**os.environ, "PATH": f"{HZ.parent}:/usr/bin:/bin", "TERM": "xterm", "PS1": "ready> "}
+    environment.pop("ZDOTDIR", None)
+    return subprocess.Popen(["/bin/zsh", "-d", "-i", *arguments], env=environment, start_new_session=True, **streams)
+
+
+def read_until(terminal: int, text: str) -> str:
+    """What the terminal shows up to `text`, or all of it when `text` does not come in time."""
+    shown, end = b"", time.monotonic() + process_hang()
+    while text not in (plain := re.sub(r"\x1b[\[(][0-9;?]*[A-Za-z]", "", shown.decode(errors="replace"))):
+        if not select.select([terminal], [], [], max(0, end - time.monotonic()))[0]:
+            break
+        shown += os.read(terminal, 65536)
+    return plain
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="the Linux runners have no zsh")
+def test_the_first_tab_in_a_new_zsh_completes_hz():
+    """zsh reads the installed file only at that Tab, and Typer's own script did nothing with it."""
+    assert hz("--install-completion", "zsh", _TYPER_COMPLETE_TEST_DISABLE_SHELL_DETECTION="1").returncode == 0
+    terminal, inside = pty.openpty()
+    with zsh(stdin=inside, stdout=inside, stderr=inside) as shell:
+        try:
+            read_until(terminal, "ready> ")
+            os.write(terminal, b"hz system d\t")
+            assert "hz system doctor" in read_until(terminal, "octor").replace("\b", "")
+        finally:
+            shell.kill()
+            os.close(inside)
+    os.close(terminal)
 
 
 def test_a_mistake_names_the_command_that_was_typed():

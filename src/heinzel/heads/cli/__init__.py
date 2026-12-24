@@ -107,6 +107,10 @@ class SortedGroup(TyperGroup):
         **extra: Any,  # noqa: ANN401 - as above
     ) -> Any:  # noqa: ANN401 - as above
         """Run under the group's own name: hz runs as `python -m heinzel`, but a person and a shell call it `hz`."""
+        if {"--install-completion", "--show-completion"}.intersection(sys.argv[1:] if args is None else args):
+            from heinzel.heads.cli._completion import prepare  # noqa: PLC0415 - only when a person sets it up
+
+            prepare()
         name = prog_name or self.name
         return super().main(args, name, complete_var, standalone_mode, windows_expand_args, **extra)
 
