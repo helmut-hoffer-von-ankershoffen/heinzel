@@ -1916,6 +1916,24 @@ def test_a_server_outdated_by_another_update_restarts_into_it_instead_of_failing
     assert calls == {"restart": 1, "update": 0}  # asked once; the restart replaces this process
 
 
+def test_a_check_verifies_the_installed_hz_anew_only_to_restart_into_it(make_kernel, tmp_path, monkeypatch):
+    """The verification reads thousands of files, and on Dev there is a check every minute."""
+    made, clock, calls, kernel = updater(make_kernel, tmp_path)
+    installed_under(kernel, tmp_path, "9.9.9")
+    asked, verified = [], []
+    monkeypatch.setattr(Installed, "checked_core_version", lambda _self: asked.append(1) or found[0])
+    monkeypatch.setattr(Installed, "installed_core_version", lambda _self: verified.append(1) or found[1])
+    found = ("1.0.0", "9.9.9")
+    assert not made._load_installed(clock.now)
+    assert (len(asked), len(verified)) == (1, 0)
+    found = ("9.9.9", "1.0.0")
+    assert not made._load_installed(clock.now)  # what the verification says counts
+    assert (len(asked), len(verified), calls["restart"]) == (2, 1, 0)
+    found = ("9.9.9", "9.9.9")
+    assert made._load_installed(clock.now)
+    assert (len(asked), len(verified), calls["restart"]) == (3, 2, 1)
+
+
 def test_the_restart_into_the_installed_hz_waits_for_work_and_retries_a_failed_restart(make_kernel, tmp_path):
     made, clock, calls, kernel = updater(make_kernel, tmp_path)
     installed_under(kernel, tmp_path, "9.9.9")

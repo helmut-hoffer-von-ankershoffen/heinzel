@@ -333,7 +333,9 @@ def build(  # noqa: PLR0913 - all but the kernel by keyword
     web.add_public_workspace_version(app, kernel)  # before the mount: release and channel, without the token
     app.state.auto_update = web.AutoUpdater(kernel, restart=restart, activity=activity)
     web.add_update_routes(endpoints, kernel, static, app.state.auto_update, restartable=restart is not None)
-    web.add_stream(endpoints, kernel, stopping)  # behind the same middleware: Host, Origin and the token
+    web.add_stream(
+        endpoints, kernel, stopping, facts=app.state.auto_update.facts
+    )  # behind the same middleware: Host, Origin and the token
     mcp = web.McpEndpoint(kernel, agents, stopping)
     web.add_routes(
         endpoints, kernel, agents, mcp, sessions.device_of

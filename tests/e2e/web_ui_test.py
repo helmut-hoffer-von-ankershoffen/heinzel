@@ -1421,7 +1421,7 @@ def test_after_typing_the_page_stands_where_it_stood_before(environment, tmp_pat
     """The keyboard gone, nothing has moved: phone and tablet, upright, in landscape and turned in between."""
     env, _recorded = environment
     result = drive_ui_script(env, tmp_path, "keyboard-place.mjs", engine=engine, args=(engine,))
-    assert result == {"engine": engine, "typed": 6, "turned": 4}
+    assert result == {"engine": engine, "typed": 8, "turned": 4}
 
 
 @pytest.mark.timeout(600)
