@@ -107,12 +107,18 @@ def mine(service: Tickets) -> list[Ticket]:
 ```
 
 - `data` is `work-items`, `mail`, `calendar` or `documents`. An operation that requires one of the capabilities
-  `tracker`, `mail`, `calendar` or `documents` can only name that capability's kind. hz writes the question.
+  `tracker`, `mail`, `calendar` or `documents` can only name that capability's kind. When it names none, a Heinzel's
+  turn goes by the capability all the same: hz asks before it runs, and proposes a write. The conformance kit warns
+  about such an operation. hz writes the question.
 - A write with a kind is always proposed, whatever its `agents=` says; the person confirms it on a card that shows every
-  value. Use plain parameter names, for they are what the card names.
+  value. Use plain parameter names, for they are what the card names. The card's sentence is the first line of the
+  docstring, so let it say what running it does; one that starts with "Show" or names a flag is not used as one. A
+  parameter that a setting decides when it is left out names that setting, so the card shows what it is:
+  `Field(json_schema_extra={"x-from-setting": "projects"})`, a field of your module's own settings.
 - `contained=True` says that no text of the arguments leaves hz, except a choice from what hz already holds. Say it only
   when that is so: a search term or an address goes out. Without it hz refuses the call in a turn that nobody watches
-  once the Heinzel has read the person's data there.
+  once the Heinzel has read the person's data there or hears an answer in which it did.
+- What a read raises reaches the Heinzel as foreign words, like its result.
 - For the command line, MCP and other agents a kind changes nothing.
 
 ## Ask the person in words before a write
