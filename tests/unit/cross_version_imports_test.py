@@ -83,6 +83,7 @@ class Published:
     defines: dict[str, set[str]] = field(default_factory=dict[str, set[str]])
     lazy: list[tuple[str, str, list[str]]] = field(default_factory=list[tuple[str, str, list[str]]])
     takes: dict[str, set[str]] = field(default_factory=dict[str, set[str]])
+    fields: dict[str, set[str]] = field(default_factory=dict[str, set[str]])
 
     def has(self, module: str, name: str) -> bool:
         return name in self.resident.get(module, set()) or f"{module}.{name}" in self.resident
@@ -100,6 +101,8 @@ def published(version: str) -> Published:
             record.defines[rest[0]] = set(rest[1:])
         elif kind == "takes":
             record.takes[rest[0]] = set(rest[1].split(",")) if len(rest) > 1 else set()
+        elif kind == "fields":
+            record.fields[f"{rest[0]}.{rest[1]}"] = set(rest[2:])
         elif kind == "lazy" and not rest[0].startswith(TEST_HARNESS):
             record.lazy.append((rest[0], rest[1], rest[2].split(",") if len(rest) > 2 else []))
     return record

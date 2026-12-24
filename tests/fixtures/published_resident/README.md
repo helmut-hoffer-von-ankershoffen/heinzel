@@ -18,6 +18,16 @@ checks read the manifest of that release, of 0.9.99rc33, the last one with the e
 - The manifest records 454 resident modules, 219 defining modules and 518 lazy imports. Compressed with
   `gzip -n -9`, its SHA-256 is `6af992c69bf138f62eadf869bc68b2c4b77183534a4a97393f21ecdf40cf53af`.
 
+## Core 0.9.98
+
+- PyPI wheel `heinzel-0.9.98-py3-none-any.whl` has SHA-256
+  `591fc22485fe474d243b9fca44f09122e3588eb88bd56fa70a414347819a8189`, as the
+  [PyPI release metadata](https://pypi.org/pypi/heinzel/0.9.98/json) says; uv installed it from there.
+- Three runs of `record.py` with CPython 3.15, isolated uv environments and fresh private homes produced identical text.
+- The manifest records 470 resident modules, 237 defining modules and 535 lazy imports. Compressed with
+  `gzip -n -9`, its SHA-256 is `1b5446711ff29d44cf4ed842e50132587005391f2fa3535c71cf444f64744338`.
+- It is read for its `fields` only, not for its imports.
+
 ## Core 0.9.99rc33
 
 - PyPI wheel `heinzel-0.9.99rc33-py3-none-any.whl` has SHA-256
@@ -51,4 +61,5 @@ An hz that updates itself loads a new built-in module while its own `Module` is 
 pass a newer argument only where it is known.
 
 The `fields` lines name the fields of the pydantic models a resident module defines; `record.py` writes them, and the
-older records are without. A file which such an hz loads later reads a newer field of an older object with a default.
+records of 0.9.66 and 0.9.99rc33 are without. A file which such an hz loads later reads a newer field of an older
+object with a default: `tests/unit/modules/older_message_test.py`.

@@ -304,11 +304,13 @@ def _steps_before_the_end(reply: "SessionMessage", events: list[SessionEvent]) -
     It is data of its own beside the answer's text, never a sentence to the model: hz's names of the tools and how each
     ended. What a tool answered is not repeated here.
     """
-    if reply.ending is None or reply.turn_id is None:
+    # An hz that updated itself may still hold the message class from before an answer could end early (ADR 0180).
+    ending = getattr(reply, "ending", None)
+    if ending is None or reply.turn_id is None:
         return {}
     counted = Counter(steps_of(events, reply.turn_id))
     steps = [{"tool": name, "result": status, "times": times} for (name, status), times in counted.items()]
-    return {"ended_early": reply.ending, "steps_already_made": steps[:_MOST_TOOLS]} if steps else {}
+    return {"ended_early": ending, "steps_already_made": steps[:_MOST_TOOLS]} if steps else {}
 
 
 _KEPT = TypeAdapter(Summary)
