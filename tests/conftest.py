@@ -82,6 +82,15 @@ def _no_hook_git_environment() -> None:
     _strip_git_environment()
 
 
+@pytest.fixture(autouse=True, scope="session")
+def _nested_pytest_has_its_own_temp(tmp_path_factory: pytest.TempPathFactory) -> None:
+    """A pytest that a test starts keeps its temp folders below this run's. In the root all runs share, it would also
+    clear away the old folders of runs that are clearing at that moment, and fail with what the other one had open."""
+    root = tmp_path_factory.getbasetemp() / "nested"
+    root.mkdir(exist_ok=True)
+    os.environ["PYTEST_DEBUG_TEMPROOT"] = str(root)
+
+
 _ACCOUNT_HOME = account_home()
 
 
