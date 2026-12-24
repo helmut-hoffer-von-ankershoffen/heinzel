@@ -167,11 +167,18 @@ async function journey(page) {
     .last()
     .waitFor({ timeout: scaled(30_000) });
 
-  // Its page says since when, and takes it back.
+  // Its page says since when, and takes it back. No schedule ran here, so the answer is given what one would leave.
+  const dataRights = "**/api/heinzel/data-rights*";
+  await page.route(dataRights, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), kept_in: "2026-03-04T06:00:00Z" } });
+  });
   await openDetails(page, { show: "page" });
   const rights = page.getByRole("region", { name: "What it may read" });
   await rights.getByText(/^Always, since /).waitFor({ timeout: scaled(20_000) });
+  await rights.getByText(/: it left out a web page or another tool, /).waitFor({ timeout: scaled(20_000) });
   await sound(page, rights, "page");
+  await page.unroute(dataRights);
   await press(rights.getByRole("button", { name: "Take back: work items" }));
   await rights.getByText(/^Taken back\./).waitFor({ timeout: scaled(20_000) });
   await rights.getByText(/^Nothing of yours yet\./).waitFor();
