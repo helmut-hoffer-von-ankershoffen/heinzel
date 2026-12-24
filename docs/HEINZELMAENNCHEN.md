@@ -195,6 +195,24 @@ hz heinzel chat <session-id> <request-id> <message> --json
 This queues your message. A queued receipt means it arrived, not that the Heinzel has answered. Repeat the same
 `request_id` after a lost reply and you get the same message back, not a second one.
 
+Ask your own Heinzel what is open for you, or tell it to file a bug. Before it reads your work items, calendar or
+documents for the first time, a card in the app's chat asks you: *Always*, *This time* or *No*. It says what the Heinzel
+then sees and which AI gets the text. Only your press on the card counts, never a sentence in the chat, and without it
+nothing is read. A Heinzel that works on a schedule reads what *Always* covers and says what it had to leave out.
+
+A yes to read covers no change: a work item is filed only when you press *Do it* on the card that shows its full text.
+
+The Heinzel's page lists what it may always read, since when, and takes it back, also while it is answering. From the
+CLI:
+
+```bash
+hz heinzel data-rights <session-id>
+hz heinzel take-back-data <session-id> work-items
+hz tracker list                    # what the Heinzel would see: the open work items of your projects
+```
+
+`[tracker] projects` names the projects; the tracker itself is the one you [bound](#4-bind-what-it-requires).
+
 ### 13. Schedule a check-in
 
 A check-in posts a local notice every five minutes. It calls no model. Proposing it starts nothing:

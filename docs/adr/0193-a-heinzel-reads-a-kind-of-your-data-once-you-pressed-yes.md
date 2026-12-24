@@ -1,7 +1,7 @@
 ---
 status: proposed
 date: 2026-12-24
-implementation: planned
+implementation: built
 decision-makers: owner (behaviour), architect (shape)
 amends: 0045, 0162
 amends-0045: the approval card says in plain words who wants to do what, the command moves into its details
