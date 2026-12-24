@@ -346,17 +346,22 @@ class Capabilities:
 
         A configured binding wins, `none` included. Otherwise the only installed adapter of the capability serves
         it automatically: installing it was the choice, and there is nothing to choose between; except for a
-        capability that is never automatic (`mail`), which waits for the person's binding. With several, the
-        core's default serves, if the capability has one; else nothing until the person picks one.
+        capability that is never automatic (`mail`), which waits for the person's binding. An adapter registered
+        with `automatic=False` waits for it too and does not count here. With several, the core's default serves,
+        if the capability has one; else nothing until the person picks one.
         """
         if self.settings.configured(capability):
             bound = self.settings.bound(capability)
             return (bound, "configured") if bound is not None else (None, "off")
-        installed = self.installed(capability)
+        ready = [
+            name
+            for name in self.installed(capability)
+            if any(adapter.let.automatic for adapter in self.adapters[capability, name])
+        ]
         default = self.settings.bound(capability)
         spec = CAPABILITIES.get(capability)
-        if spec is not None and spec.automatic and len(installed) == 1 and installed[0] != default:
-            return installed[0], "automatic"
+        if spec is not None and spec.automatic and len(ready) == 1 and ready[0] != default:
+            return ready[0], "automatic"
         if default is not None:
             return default, "default"
         return None, "unbound"

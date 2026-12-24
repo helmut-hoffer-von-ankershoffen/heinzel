@@ -101,6 +101,14 @@ export const useHeinzelmaennchen = () =>
   useQuery({ queryKey: keys.heinzel.list, queryFn: () => unwrap(api.GET("/heinzel/list")) });
 export const useContracts = () =>
   useQuery({ queryKey: keys.heinzel.list, queryFn: () => unwrap(api.GET("/heinzel/list")) });
+/** Whether "Suggest a change" can be offered, and where a suggestion goes. */
+export const usePointAnswer = () =>
+  useQuery({
+    queryKey: keys.suggest.ready,
+    queryFn: () => unwrap(api.GET("/suggest/ready")),
+    staleTime: 60_000,
+    retry: false,
+  });
 /** What was suggested from this computer and how each one stands in the tracker now; asked again while it is open. */
 export const useSuggestions = () =>
   useQuery({

@@ -40,7 +40,7 @@ import { BookmarkNavigation } from "@/bookmarks/BookmarkNavigation";
 import { StatusItems } from "@/components/Contributions";
 import { CountBadge } from "@/components/CountBadge";
 import { Button } from "@/components/ui/button";
-import { POINT_KEY, POINT_KEYSHORTCUTS, SUGGESTIONS, usePointReady } from "@/features/point/entry";
+import { POINT_KEY, POINT_KEYSHORTCUTS, POINT_WARM, SUGGESTIONS, usePointReady } from "@/features/point/entry";
 import { t } from "@/i18n";
 import { placePopover, popoverHeight } from "@/lib/placement";
 import { cn } from "@/lib/utils";
@@ -758,6 +758,7 @@ function SuggestItem({ onSelect }: { onSelect: () => void }) {
         variant="ghost"
         role="menuitem"
         aria-keyshortcuts={POINT_KEYSHORTCUTS}
+        {...POINT_WARM}
         onClick={() => {
           onSelect();
           requestMenuAction("suggest");

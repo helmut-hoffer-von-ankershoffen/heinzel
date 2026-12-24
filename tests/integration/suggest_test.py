@@ -60,7 +60,12 @@ def notices(web: TestClient) -> list[dict[str, str]]:
 def test_the_app_files_a_wish_with_its_place_and_picture_in_the_owners_name(booted):
     kernel = booted(acme(), suggest={"project": "ACME"})
     web = client(kernel)
-    assert web.get("/api/suggest/ready", headers=AUTH).json() == {"ready": True, "reason": None}
+    assert web.get("/api/suggest/ready", headers=AUTH).json() == {
+        "ready": True,
+        "reason": None,
+        "tracker": "ACME",
+        "project": "ACME",
+    }
 
     answer = web.post("/api/suggest/send", headers=AUTH, json={**WISH, "picture": base64.b64encode(PNG).decode()})
 
@@ -168,13 +173,17 @@ def test_the_app_shows_how_each_one_stands_and_a_notice_says_once_when_it_is_don
     [notice] = notices(web)
     assert (notice["title"], notice["body"], notice["route"]) == (
         "Done: Show the seconds",
-        "You suggested this. Open it to see what was done.",
+        "You suggested this. Shown now.",
         "/?panel=suggestions",
     )
     rests = job(kernel)  # a closed one has one look a day
     assert isinstance(rests, NothingDue)
     assert rests.until is not None
     assert timedelta(hours=23) < rests.until - datetime.now(UTC) <= timedelta(days=1)
+
+    tracker.transition("heinzel-1", "in_progress", "builder")  # opened again, long before that look
+    assert isinstance(job(kernel), NothingDue)
+    assert states(web) == [("heinzel-1", "in_progress", False)]  # who opens the list is not told "Done"
 
 
 def test_one_closed_as_not_wanted_never_reads_done(booted):
@@ -188,7 +197,7 @@ def test_one_closed_as_not_wanted_never_reads_done(booted):
     [notice] = notices(web)
     assert (notice["title"], notice["body"]) == (
         "Not planned: Show the seconds",
-        "You suggested this. Open it to see why.",
+        "You suggested this. Too small for a clock.",
     )
     shown = operate("cli", kernel, "suggest.list")
     assert shown.payload["suggestions"][0]["closed_at"] is not None

@@ -94,7 +94,7 @@ try {
   // Nothing configured: the only installed chat adapter serves chat while nothing is configured, and the choice says so.
   assert.equal(await choice("chat").inputValue(), "");
   await page
-    .getByRole("option", { name: "not set: bridge serves it, the only one installed" })
+    .getByRole("option", { name: "not set: bridge serves it until you choose" })
     .first()
     .waitFor({ state: "attached" });
 

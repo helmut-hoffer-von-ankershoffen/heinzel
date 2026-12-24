@@ -17,11 +17,13 @@ from rich.console import RenderableType
 
 import heinzel  # NothingDue: an older hz that updates itself finds this module in the new files and lacks the name
 from heinzel import CurrentUser, HeinzelError, JobInactive, Kernel, Module, Notifications, Settings, Tracker
-from heinzel.kernel import CapabilityView, Requirement
+from heinzel.kernel import CapabilityView, ProviderLet, Requirement
+from heinzel.kernel._text import display_name
 from heinzel.modules.suggest._followed import (
     Kept,
     Suggestions,
     closed_key,
+    followed,
     listed,
     look,
     next_look,
@@ -81,14 +83,19 @@ def render_list(result: SuggestionList) -> RenderableType:
 
 
 @module.operation(private=True, heads={"web"})
-def ready(view: CapabilityView) -> Readiness:
-    """Say whether a suggestion can be sent: the preview is on and a tracker takes new issues."""
+def ready(kernel: Kernel, view: CapabilityView, settings: SuggestSettings) -> Readiness:
+    """Say whether a suggestion can be sent now, and where it goes."""
     if not users_feature_enabled(FEATURE):
         return Readiness(ready=False, reason=OFF)
     adapter, problem = view.serves(TRACKER_WRITE)
     if adapter is None or problem is not None:
         return Readiness(ready=False, reason=f"No tracker takes new issues. {view.fix('tracker')}")
-    return Readiness(ready=True)
+    names = (
+        display_name(adapter, record.module.summary)
+        for record, provider in kernel.lets(ProviderLet)
+        if provider.capability == TRACKER_WRITE.capability and provider.adapter == adapter
+    )
+    return Readiness(ready=True, tracker=one_line(next(names, display_name(adapter))), project=settings.project)
 
 
 # The person's own click on Send confirms it, after they saw all that goes along. Never an agent: the issue is filed
@@ -164,13 +171,13 @@ def send(  # noqa: PLR0913, PLR0917 - the injected lets, then what the person se
 def list_(tracker: Tracker, view: CapabilityView, suggestions: Suggestions) -> SuggestionList:
     """Show what you suggested from this computer and how each one stands in your tracker now."""
     book = suggestions.read()
-    if not waiting(book, now := datetime.now(UTC)):
+    if not (watched := followed(book, now := datetime.now(UTC))):
         return listed(book)
     adapter, problem = view.serves(TRACKER_READ)
     if adapter is None or problem is not None:
         return listed(book, problem=f"No tracker can be asked. {view.fix('tracker')}")
     try:
-        return listed(book, look(tracker, book, now))
+        return listed(book, look(tracker, watched, now))
     except HeinzelError as exc:
         return listed(book, problem=one_line(str(exc)))
 
@@ -178,7 +185,8 @@ def list_(tracker: Tracker, view: CapabilityView, suggestions: Suggestions) -> S
 @module.operation(name="look", private=True, heads=set(), requires=["tracker:read"], optional=True, **PREVIEW)
 def look_now(tracker: Tracker, suggestions: Suggestions) -> list[Kept]:
     """How your suggestions stand in your tracker now, for the background job."""
-    return look(tracker, suggestions.read(), datetime.now(UTC))
+    now = datetime.now(UTC)
+    return look(tracker, waiting(suggestions.read(), now), now)
 
 
 # While nothing you sent is open it rests until the list changes or a closed one has its daily look (ADR 0169).

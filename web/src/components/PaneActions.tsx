@@ -46,6 +46,7 @@ export function PaneActions({
   align = "start",
   words = "lead",
   frame = false,
+  note,
 }: {
   children?: ReactNode;
   className?: string;
@@ -53,6 +54,8 @@ export function PaneActions({
   words?: "lead" | "all";
   /** The row a footer pane's frame draws (FooterItem); a row drawn inside a pane's content is not. */
   frame?: boolean;
+  /** One sentence about what the actions do, between the divider and the row. */
+  note?: ReactNode;
 }) {
   // Only PaneAction may sit in the row, so a text link or a differently sized button cannot creep in beside them:
   // development and tests fail loudly, a release drops the stranger rather than the whole pane.
@@ -95,8 +98,8 @@ export function PaneActions({
   // A row whose every action is conditionally hidden draws no stray divider.
   if (!items.length) return null;
   const mode: Words = words === "all" ? "all" : MODE[fit];
-  return (
-    // A fieldset is a named group: assistive technology announces the row as the pane's actions.
+  // A fieldset is a named group: assistive technology announces the row as the pane's actions.
+  const drawn = (
     <fieldset
       ref={row}
       data-pane-actions=""
@@ -110,6 +113,7 @@ export function PaneActions({
         frame && "sticky bottom-0 z-10 bg-popover",
         align === "end" && "justify-end",
         className,
+        note && "mt-0 border-t-0",
       )}
     >
       {items.map((item, index) => (
@@ -118,6 +122,13 @@ export function PaneActions({
         </Slot.Provider>
       ))}
     </fieldset>
+  );
+  if (!note) return drawn;
+  return (
+    <div className="shrink-0 border-t border-border">
+      <p className="px-4 pt-3 text-sm text-muted-foreground">{note}</p>
+      {drawn}
+    </div>
   );
 }
 

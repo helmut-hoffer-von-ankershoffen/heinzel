@@ -2302,8 +2302,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Say whether a suggestion can be sent: the preview is on and a tracker takes new issues.
-         * @description Say whether a suggestion can be sent: the preview is on and a tracker takes new issues.
+         * Say whether a suggestion can be sent now, and where it goes.
+         * @description Say whether a suggestion can be sent now, and where it goes.
          */
         get: operations["suggest_ready"];
         put?: never;
@@ -7356,7 +7356,7 @@ export interface components {
             bound: string | null;
             /**
              * How
-             * @description How it got its adapter: `configured`, `automatic` (the only one installed), the core's `default`, `off` or `unbound` (ADR 0055).
+             * @description How it got its adapter: `configured`, `automatic` (the only one that need not be chosen), the core's `default`, `off` or `unbound` (ADR 0055).
              * @default unbound
              * @enum {string}
              */
@@ -10879,6 +10879,11 @@ export interface components {
              * @enum {string}
              */
             kind: "wish" | "bug";
+            /**
+             * Outcome
+             * @description What was done, or why not, as the tracker says it; none while it is open.
+             */
+            outcome?: string | null;
             /**
              * Released In
              * @description The first release it is in, e.g. `1.4.0`; none yet.
@@ -16175,6 +16180,11 @@ export interface components {
          */
         Readiness: {
             /**
+             * Project
+             * @description The project there that gets it.
+             */
+            project?: string | null;
+            /**
              * Ready
              * @description The preview is on and a tracker takes new issues.
              */
@@ -16184,6 +16194,11 @@ export interface components {
              * @description What is missing; none when it is ready.
              */
             reason?: string | null;
+            /**
+             * Tracker
+             * @description Who takes it, by the name people see, e.g. `Issues`.
+             */
+            tracker?: string | null;
         };
         /**
          * RecipientPreview

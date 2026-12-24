@@ -2,7 +2,7 @@
 // that goes along, to read before it is sent. Closing it keeps the draft; an error keeps it too.
 import { Bug, ImagePlus, Lightbulb, ListChecks, Loader2, MousePointerClick, Send, X } from "lucide-react";
 import { useId, useRef } from "react";
-import { useInfo } from "@/api/queries";
+import { useInfo, usePointAnswer } from "@/api/queries";
 import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/segmented";
@@ -36,6 +36,7 @@ export function Sheet({
   const fieldId = useId();
   const field = useRef<HTMLTextAreaElement>(null);
   const version = useInfo().data?.version;
+  const goes = usePointAnswer().data;
   const { picture, bare, place } = draft;
   const taken = typeof picture === "object" && !bare ? picture : null;
   const title = titleOf(draft.text);
@@ -47,6 +48,12 @@ export function Sheet({
     ["point.along.window", place.window],
     ["point.along.theme", t(`point.theme.${place.theme}`)],
     ["point.along.picture", t(taken ? "point.along.picture.yes" : "point.along.picture.no")],
+    [
+      "point.along.goes",
+      goes?.tracker && goes.project
+        ? t("point.along.goes.project", { tracker: goes.tracker, project: goes.project })
+        : "",
+    ],
   ] as const;
   const ready = draft.text.trim() !== "" && picture !== "taking" && !sending;
   const short = [
@@ -149,7 +156,6 @@ export function Sheet({
                 ),
             )}
           </dl>
-          <p className="mt-2 text-muted-foreground">{t("point.along.where")}</p>
         </details>
         {(error || (draft.unanswered && !sending)) && (
           <p role="alert" className="text-sm text-bad">
@@ -157,7 +163,12 @@ export function Sheet({
           </p>
         )}
       </div>
-      <PaneActions align="end" words="all" className="mt-0 shrink-0 p-3">
+      <PaneActions
+        align="end"
+        words="all"
+        note={goes?.tracker && t("point.goes", { tracker: goes.tracker })}
+        className="mt-0 shrink-0 p-3"
+      >
         <PaneAction key="again" icon={MousePointerClick} disabled={sending} onClick={onAgain}>
           {t("point.again")}
         </PaneAction>
@@ -169,11 +180,9 @@ export function Sheet({
   );
 }
 
-/** "the card "Doctor"": what was pointed at, without the page's name before it; nothing for the page itself. */
-function aside({ page, element, sort }: Draft["place"]): string {
-  const name = element.startsWith(`${page}: `) ? element.slice(page.length + 2) : element;
-  return name === page ? "" : t(`point.sort.${sort}`, { name });
-}
+/** "the card "Doctor"": what was pointed at; nothing for the page itself. */
+const aside = ({ page, element, sort }: Draft["place"]): string =>
+  element === page ? "" : t(`point.sort.${sort}`, { name: element });
 
 /** Closing keeps the draft; the next start opens it again. */
 export const closeSheet = () => setPoint({ stage: "off", error: null });

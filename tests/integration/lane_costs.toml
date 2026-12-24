@@ -73,6 +73,7 @@
 "integration/cli_plain_text_test.py" = 1.2
 "integration/cli_startup_test.py" = 6.0
 "integration/cli_test.py" = 17.2
+"integration/click_result_test.py" = 0.5
 "integration/clock_was_ahead_test.py" = 7.2
 "integration/codex_test.py" = 1.0
 "integration/collection_lanes_test.py" = 15.0
@@ -145,6 +146,7 @@
 "integration/meeting_week_test.py" = 3.3
 "integration/mobile_timeout_privacy_test.py" = 1.1
 "integration/model_runtime_startup_test.py" = 2.6
+"integration/nested_pytest_test.py" = 1.2
 "integration/notify_stream_test.py" = 2.0
 "integration/notify_test.py" = 1.4
 "integration/offline_python_preflight_test.py" = 0.1
@@ -323,6 +325,7 @@
 "integration/cli_plain_text_test.py" = 1.2
 "integration/cli_startup_test.py" = 2.1
 "integration/cli_test.py" = 17.2
+"integration/click_result_test.py" = 0.5
 "integration/clock_was_ahead_test.py" = 7.2
 "integration/codex_test.py" = 1.0
 "integration/collection_lanes_test.py" = 15.0
@@ -395,6 +398,7 @@
 "integration/meeting_week_test.py" = 3.3
 "integration/mobile_timeout_privacy_test.py" = 1.1
 "integration/model_runtime_startup_test.py" = 2.6
+"integration/nested_pytest_test.py" = 1.2
 "integration/notify_stream_test.py" = 2.0
 "integration/notify_test.py" = 1.4
 "integration/offline_python_preflight_test.py" = 0.1
