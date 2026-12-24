@@ -81,6 +81,7 @@ class Published:
     resident: dict[str, set[str]] = field(default_factory=dict[str, set[str]])
     defines: dict[str, set[str]] = field(default_factory=dict[str, set[str]])
     lazy: list[tuple[str, str, list[str]]] = field(default_factory=list[tuple[str, str, list[str]]])
+    takes: dict[str, set[str]] = field(default_factory=dict[str, set[str]])
 
     def has(self, module: str, name: str) -> bool:
         return name in self.resident.get(module, set()) or f"{module}.{name}" in self.resident
@@ -96,6 +97,8 @@ def published(version: str) -> Published:
             record.resident[rest[0]] = set(rest[1:])
         elif kind == "define":
             record.defines[rest[0]] = set(rest[1:])
+        elif kind == "takes":
+            record.takes[rest[0]] = set(rest[1].split(",")) if len(rest) > 1 else set()
         elif kind == "lazy" and not rest[0].startswith(TEST_HARNESS):
             record.lazy.append((rest[0], rest[1], rest[2].split(",") if len(rest) > 2 else []))
     return record
@@ -362,9 +365,31 @@ def test_a_published_process_can_finish_its_update_on_the_current_tree(version: 
 def _found_by_discovery(old: Published, tree: Tree | SourceTree) -> dict[str, list[str]]:
     """What the built-in modules that are new in this tree ask of an older hz: its last look at the installed modules
     walks the folder `heinzel/modules`, which holds the new files by then, and imports what it finds there."""
-    new = {name for name in tree.modules if name.startswith("heinzel.modules.") and name.count(".") == 2}
-    look = [("discovery", name, []) for name in sorted(new - set(old.resident))]
+    look = [("discovery", name, []) for name in _new_modules(old, tree)]
     return swap_problems(Published(resident=old.resident, lazy=look), tree)
+
+
+def _new_modules(old: Published, tree: Tree | SourceTree) -> list[str]:
+    built_in = {name for name in tree.modules if name.startswith("heinzel.modules.") and name.count(".") == 2}
+    return sorted(built_in - set(old.resident))
+
+
+def _asked_of_the_registration(old: Published, tree: Tree) -> list[str]:
+    """What new built-in modules register with that an older hz does not know: its own `Module` is still in memory."""
+    problems: list[str] = []
+    for name in _new_modules(old, tree):
+        for node in ast.walk(tree.modules[name][0]):
+            match node:
+                case ast.Call(func=ast.Name(id="Module")):
+                    method = "Module"
+                case ast.Call(func=ast.Attribute(value=ast.Name(id="module"), attr=method)):
+                    pass
+                case _:
+                    continue
+            known = old.takes.get(method)
+            asked = [method] if known is None else [f"{method}({k.arg}=)" for k in node.keywords if k.arg not in known]
+            problems += [f"{name} needs {what}" for what in asked if not what.endswith("(None=)")]
+    return problems
 
 
 @pytest.mark.parametrize("version", VERSIONS)
@@ -380,6 +405,35 @@ def test_a_new_built_in_module_that_asks_for_a_new_name_is_found() -> None:
     assert _found_by_discovery(old, tree) == {
         "heinzel.modules.brand_new": ["heinzel.modules.brand_new needs heinzel.NothingDue"]
     }
+
+
+@pytest.mark.parametrize("version", VERSIONS)
+def test_a_new_built_in_module_registers_in_an_older_hz_that_updates_itself(version: str) -> None:
+    # On 24 December 2026 the update from 0.9.66 stopped here: its `operation` did not know `health_feature`.
+    found = _asked_of_the_registration(published(version), Tree(SOURCE))
+    assert found == [], "pass it only where it is known, as heinzel.modules.suggest does with `PREVIEW`"
+
+
+def test_a_new_built_in_module_that_registers_with_something_new_is_found() -> None:
+    old = published("0.9.66")
+    tree = Tree(SOURCE)
+    source = """
+module = Module("brand_new", "New.", colour="red")
+
+@module.operation(read_only=False, health_feature="x", **MORE)
+def one(): ...
+
+@module.operation
+def two(): ...
+
+module.sings("a song")
+"""
+    tree.modules["heinzel.modules.brand_new"] = (ast.parse(source), True)
+    assert sorted(_asked_of_the_registration(old, tree)) == [
+        "heinzel.modules.brand_new needs Module(colour=)",
+        "heinzel.modules.brand_new needs operation(health_feature=)",
+        "heinzel.modules.brand_new needs sings",
+    ]
 
 
 def test_recent_evidence_loads_without_any_resident_kernel_exports() -> None:
