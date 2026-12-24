@@ -319,6 +319,6 @@ def test_only_the_macos_shards_are_lent_the_read_only_token_and_only_the_harness
 
 def test_the_summary_says_how_hz_asked_github():
     one = summary.summarize({"github": {"way": harness.SIGNED_IN, "what": "…"}})
-    assert "hz asked GitHub: signed in." in one
+    assert "GitHub was asked: signed in." in one
     of_all = summary.summarize({"github": {"public": harness.ANONYMOUS, "update": harness.ANONYMOUS}})
-    assert "hz asked GitHub: public without a login; update without a login." in of_all
+    assert "GitHub was asked: public without a login; update without a login." in of_all

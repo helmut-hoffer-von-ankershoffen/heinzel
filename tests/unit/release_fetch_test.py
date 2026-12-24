@@ -108,7 +108,7 @@ class World:
         """What the terminal shows up to UNTIL, or to the end of SCRIPT: macOS ends no program before it is read."""
         said, end = "", time.monotonic() + process_hang()
         while time.monotonic() < end and (until not in said if until else script.poll() is None):
-            if select.select([person], [], [], 0.05)[0]:
+            if select.select([person], [], [], scaled(0.05))[0]:
                 with contextlib.suppress(OSError):  # how Linux says that nobody holds the other end any more
                     said += os.read(person, 1024).decode()
         assert until in said, said
@@ -347,11 +347,11 @@ def test_a_script_that_is_stopped_takes_its_read_along(world: World):
     script = world.start()
     end = time.monotonic() + process_hang()
     while not world.tries() and time.monotonic() < end:
-        time.sleep(0.05)
+        time.sleep(scaled(0.05))
     script.terminate()
     world.ended(script)
     end = time.monotonic() + scaled(10)
     while world.running() and time.monotonic() < end:
-        time.sleep(0.05)
+        time.sleep(scaled(0.05))
     assert len(world.tries()) == 1
     assert world.running() == []

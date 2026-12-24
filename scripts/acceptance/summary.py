@@ -29,7 +29,7 @@ def summarize(result):
         f"**Verdict: {result.get('verdict')}** (mode `{result.get('mode')}`, public path proof: "
         f"{result.get('public_path_proof')}, expectation supplied: {result.get('expectation_supplied')})",
         "",
-        f"hz asked GitHub: {ways(result.get('github', {}))}.",
+        f"GitHub was asked: {ways(result.get('github', {}))}.",
         "",
         "| Case | Status | Seconds | First problem |",
         "| --- | --- | --- | --- |",

@@ -747,7 +747,7 @@ def live_snapshot():
 # is tested as a person has it whose GitHub CLI is signed in, and on hosted Linux as one without a login.
 ANONYMOUS, SIGNED_IN = "without a login", "signed in"
 GITHUB_WAYS = {
-    ANONYMOUS: "hz had no GitHub login; each of its requests counted against the 60 an hour of this machine's address.",
+    ANONYMOUS: "no GitHub login: each request hz made counted against the 60 an hour of this machine's address.",
     SIGNED_IN: "hz found a signed-in `gh`, which this harness stands in for: it asks GitHub with the job's read-only "
     "token and hands on the answer, never the token. hz's own release checks have no login either way (ADR 0031).",
 }
