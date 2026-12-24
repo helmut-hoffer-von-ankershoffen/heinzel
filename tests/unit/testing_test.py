@@ -131,14 +131,14 @@ def test_a_timeout_switched_off_stays_off():
 
 
 @pytest.mark.parametrize("level", ["unit", "integration", "e2e"])
-def test_a_marker_of_only_options_gets_the_limit_of_the_level(level):
-    """Else pytest-timeout's 15 s on the clock end a compiler that a busy Mac slows down (24 Dec)."""
+def test_a_marker_of_only_options_gets_the_clock_limit_of_the_level(level):
+    """Else pytest-timeout's 15 s end a compiler that a busy Mac slows down. Its CPU time is not counted."""
     plain, marked = item("p", level), item("m", level)
     marked.markers["timeout"] = pytest.mark.timeout(func_only=True).mark
     pytest_collection_modifyitems(config(MARKERS), [plain, marked])  # type: ignore[arg-type]
     assert marked.markers["timeout"].args == plain.markers["timeout"].args
     assert marked.markers["timeout"].kwargs == {"func_only": True}
-    assert marked.stash.get(BUDGET, None) == plain.stash.get(BUDGET, None)
+    assert BUDGET not in marked.stash
 
 
 def test_a_scaled_timeout_keeps_the_markers_other_options(monkeypatch):
