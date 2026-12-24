@@ -70,10 +70,13 @@ class Looks[T]:
         try:
             return coming.result(2 * LIMIT)
         except TimeoutError as exc:
-            if coming.done():  # the look's own error, not the end of the wait
-                raise
+            if coming.done():  # it came at the last moment, or the look itself ended with this error
+                return coming.result()
             self._begin(reader, coming)
-            msg = "The Doctor has not answered: a health check does not come back. Ask again, or restart hz."
+            msg = (
+                f"The Doctor has not answered in {2 * LIMIT:g} seconds: a health check is slow or does not come back. "
+                "Ask again, or restart hz."
+            )
             raise HeinzelError(msg) from exc
 
     def _turn(self) -> threading.Lock:

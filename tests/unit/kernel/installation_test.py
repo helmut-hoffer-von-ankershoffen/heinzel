@@ -444,9 +444,9 @@ def test_a_command_this_install_wrote_that_leads_nowhere_is_named_with_the_line_
     whole = installation._tool_target()
     (bin_dir / "heinzel").unlink()
     (bin_dir / "heinzel").symlink_to(tmp_path / "gone")
-    with pytest.raises(HeinzelError, match="leads nowhere") as refused:
+    with pytest.raises(HeinzelError, match="which hz can't find") as refused:
         installation._tool_target()
-    assert str(refused.value).startswith(str(bin_dir / "heinzel"))
+    assert str(refused.value).startswith(f"{bin_dir / 'heinzel'} points to {tmp_path / 'gone'}, ")
     command = shlex.split(str(refused.value).split("`")[1])
     subprocess.run(command, check=True, timeout=30)
     assert installation._tool_target() == whole

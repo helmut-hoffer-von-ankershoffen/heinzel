@@ -237,6 +237,7 @@ class ToolCommands:
 
         Raises:
             HeinzelError: If the receipt does not identify the running tool and its installed entry point.
+            DeadCommandError: If one of its commands leads nowhere.
         """
         msg = "Cannot verify the running uv tool and its hz entry point; update it explicitly with uv."
         try:
@@ -268,7 +269,7 @@ class ToolCommands:
                 ):
                     raise HeinzelError(msg)
                 if not path.exists():
-                    raise HeinzelError(_tool_links.leads_nowhere(path, prefix / "bin" / name))
+                    raise _tool_links.DeadCommandError(path, prefix / "bin" / name)
                 if path.resolve(strict=True) != (prefix / "bin" / name).resolve(strict=True):
                     raise HeinzelError(msg)
             return {"UV_TOOL_DIR": str(prefix.parent), "UV_TOOL_BIN_DIR": str(directory)}

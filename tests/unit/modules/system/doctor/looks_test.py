@@ -133,9 +133,61 @@ def test_who_shares_a_look_that_never_comes_back_is_told(monkeypatch):
     monkeypatch.setattr(_looks, "LIMIT", 0.2)
     looks, coming = Looks[int](), Future[int]()
     looks._next[None] = coming  # its asker was stopped before it could look
-    with pytest.raises(HeinzelError, match="a health check does not come back"):
+    with pytest.raises(HeinzelError, match="a health check is slow or does not come back"):
         looks.share(None, lambda: 7)
     assert looks.share(None, lambda: 7) == 7
+
+
+@pytest.mark.parametrize("comes_back", [False, True])
+def test_readers_who_wait_for_a_stuck_look_take_over_one_at_a_time(monkeypatch, comes_back):
+    """Their waits end at the same moment, and the stuck look may come back while the next one is at work."""
+    monkeypatch.setattr(_looks, "LIMIT", 1.0)
+    looks, began, never = Looks[int](), threading.Event(), threading.Event()
+    count, running, most = threading.Lock(), [0], [0]
+
+    def stuck() -> int:
+        began.set()
+        never.wait()
+        return 0
+
+    def short() -> int:
+        with count:
+            running[0] += 1
+            most[0] = max(most[0], running[0])
+        if comes_back:
+            never.set()
+        threading.Event().wait(0.1)
+        with count:
+            running[0] -= 1
+        return 1
+
+    asked(looks.share, "stuck", stuck)
+    assert began.wait(scaled(10))
+    try:
+        answers = [asked(looks.share, reader, short) for reader in "abc"]
+        assert [one.result(scaled(10)) for one in answers] == [1] * 3
+    finally:
+        never.set()
+    assert most[0] == 1
+
+
+class Late(Future):
+    """An answer that arrives between the end of the wait and the look at whether it came."""
+
+    def result(self, timeout: float | None = None) -> int:
+        if timeout is not None and not self.done():
+            self.set_result(7)
+            raise TimeoutError
+        return super().result(timeout)
+
+
+def test_an_answer_that_comes_at_the_last_moment_counts_and_so_does_a_looks_own_timeout():
+    looks, coming = Looks[int](), Future[int]()
+    looks._next["late"], looks._next["own"] = Late(), coming
+    coming.set_exception(TimeoutError("the check's own"))
+    assert looks.share("late", lambda: 8) == 7
+    with pytest.raises(TimeoutError, match="the check's own"):
+        looks.share("own", lambda: 8)
 
 
 def test_only_the_asker_of_a_stopped_look_is_stopped():

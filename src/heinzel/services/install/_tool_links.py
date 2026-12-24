@@ -15,12 +15,18 @@ at its name before the update that brings it.
 """
 
 
-def leads_nowhere(link: Path, command: Path) -> str:
-    """What to do when `link`, which this install of hz wrote, no longer leads to its `command`."""
-    return (
-        f"{link} leads nowhere, so hz can't change its installation. Point it at hz again with "
-        f"`ln -sfn {shlex.quote(str(command))} {shlex.quote(str(link))}`, then try again."
-    )
+class DeadCommandError(HeinzelError):
+    """A command of this install of hz is a link to something hz can't find.
+
+    It may have been the person who pointed it elsewhere, at a disk that is not plugged in now, so the message says
+    where it leads.
+    """
+
+    def __init__(self, link: Path, command: Path) -> None:
+        """Name `link` and where it leads, and the line that points it at `command` again."""
+        self.happened = f"{link} points to {link.readlink()}, which hz can't find"
+        self.mend = f"ln -sfn {shlex.quote(str(command))} {shlex.quote(str(link))}"
+        super().__init__(f"{self.happened}. Point it at hz again with `{self.mend}`, then try again.")
 
 
 def refuse_unresolved_links(directory: Path, owned: Mapping[str, tuple[int, int, str]] | None) -> None:
