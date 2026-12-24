@@ -187,7 +187,9 @@ export const heinzel = {
   "durable.schedule": "Five-minute check-in",
   "durable.retired": "Retired · Restore it on its page",
   "durable.retiredPage": "Open {name}'s page",
-  "durable.scheduleEmpty": "This schedule is only a proposal until you review and confirm it.",
+  "durable.scheduleEmpty":
+    "A notice every five minutes that your check-in is due. It is only a proposal until you review and confirm it.",
+  "durable.scheduleClose": "Close the check-in",
   "durable.scheduleStatus": "Status",
   "durable.scheduleCadence": "Cadence",
   "durable.daemonAbsent":

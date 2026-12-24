@@ -1,7 +1,8 @@
 // A durable personal session has a different id and service from the legacy runner chat.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Settings, Square } from "lucide-react";
+import { Settings, Square, X } from "lucide-react";
 import { Fragment, useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import { flushSync } from "react-dom";
 import { useLocation, useNavigate, useSearchParams } from "react-router";
 import { chatKey, sendChat } from "@/api/chat";
 import {
@@ -40,8 +41,10 @@ import { MessageState } from "@/chat/MessageState";
 import { DayHeading, MessageTime } from "@/chat/MessageTime";
 import { ModelPolicyReviewCard, supportedPolicy } from "@/chat/ModelPolicyReviewCard";
 import { ReleaseDraftReviewDetails, releaseDraftReview } from "@/chat/ReleaseDraftActivity";
+import { CONVERSATION, showInChat } from "@/chat/showInChat";
 import { useStopTurn } from "@/chat/stopTurn";
 import { ToolEvents } from "@/chat/ToolEvents";
+import { inputComparison, TOOL_LOG_ALL, ToolLog } from "@/chat/ToolLog";
 import { TurnEnding } from "@/chat/TurnEnding";
 import { UncertainTurnRecovery, useTurnAction, useTurnState } from "@/chat/UncertainTurnRecovery";
 import { StepsTaken, type Work, WorkingLine, workAfter, workOf } from "@/chat/WorkingLine";
@@ -114,13 +117,6 @@ function conversationJump(state: unknown, sessionId: string): string | null {
     jump.cursor.length <= 1024
     ? jump.cursor
     : null;
-}
-
-function inputComparison(status: "first" | "unchanged" | "changed"): string {
-  if (status === "first") return "first recorded result";
-  return status === "unchanged"
-    ? "same exact result as the previous read under this approval"
-    : "different exact result from the previous read under this approval";
 }
 
 function canonical(value: unknown): string {
@@ -285,6 +281,10 @@ function DurableSessionView({
   const [scheduleErrorMessage, setScheduleErrorMessage] = useState<string | null>(null);
   const [intentNotice, setIntentNotice] = useState(false);
   const [activityLimit, setActivityLimit] = useState(20);
+  const [toolLogOpen, setToolLogOpen] = useState(false);
+  // Asked for in the More menu. Once there is a schedule, or something about one is open, its card shows by itself.
+  const [checkInOpen, setCheckInOpen] = useState(false);
+  const checkIn = useRef<HTMLElement>(null);
   const [historyCursors, setHistoryCursors] = useState<Array<string | null>>([null]);
   const historyCursor = historyCursors.at(-1) ?? null;
   const [searchJump, setSearchJump] = useState(false);
@@ -326,9 +326,11 @@ function DurableSessionView({
     setParams((current) => current, { replace: true, state: null });
   }, [pendingSearchJump, setParams, startJump]);
   // Escape or Close in the search field returns focus to More, which opened it.
+  const focusMore = () =>
+    document.querySelector<HTMLElement>(`button[aria-label="${t("oneChat.moreLabel")}"]`)?.focus();
   const closeSearch = () => {
     setSearchOpen(false);
-    document.querySelector<HTMLElement>(`button[aria-label="${t("oneChat.moreLabel")}"]`)?.focus();
+    focusMore();
   };
   const closeDiagnostics = () => {
     setDiagnosticsOpen(false);
@@ -959,6 +961,26 @@ function DurableSessionView({
   const work = sending ? live : told?.data ? workOf(told.data, told.dataUpdatedAt) : null;
   const working = historyCursors.length === 1 ? work : null;
 
+  // Below an answer stands its one line. A check-in that runs, or waits for the person, stays below it; a new one is
+  // begun from the More menu.
+  const checkInNeeded =
+    approvalChatId !== null || scheduleBusy || scheduleError || intentNotice || checkInRequest !== null;
+  const checkInShown = checkInNeeded || checkInOpen || (!working && !!query.data?.schedule);
+  const openCheckIn = () => {
+    flushSync(() => setCheckInOpen(true));
+    showInChat(checkIn.current);
+    checkIn.current?.focus({ preventScroll: true });
+  };
+  const closeCheckIn = () => {
+    setCheckInOpen(false);
+    focusMore();
+  };
+  const answers = new Map(
+    (query.data?.messages ?? []).flatMap((message) =>
+      message.role === "assistant" && message.turn_id ? [[message.turn_id, message.text] as const] : [],
+    ),
+  );
+
   const proposeCheckIn = async (): Promise<SchemaSessionSnapshot | null> => {
     if (scheduleBusy || !query.data || recoveryBlocked) return null;
     const requestId = checkInRequest ?? crypto.randomUUID();
@@ -1222,13 +1244,25 @@ function DurableSessionView({
         locked={busy}
         searchOpen={searchOpen}
         onSearch={() => setSearchOpen((open) => !open)}
+        onToolLog={() => setToolLogOpen(true)}
+        onCheckIn={query.data ? openCheckIn : undefined}
         diagnosticsOpen={diagnosticsOpen}
         diagnosticsTrigger={diagnosticsTrigger}
         onDiagnostics={() => setDiagnosticsOpen((open) => !open)}
         onClose={onClose}
       />
       {diagnosticsOpen && <ChatDiagnostics turns={diagnostics} onClose={closeDiagnostics} />}
-      <div ref={list} className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
+      {toolLogOpen && (
+        <ToolLog
+          items={activity.isError ? null : activity.data?.items}
+          limit={activityLimit}
+          onMore={() => setActivityLimit(TOOL_LOG_ALL)}
+          reads={inputSnapshots.isError ? null : inputSnapshots.data?.items}
+          answers={answers}
+          onClose={() => setToolLogOpen(false)}
+        />
+      )}
+      <div ref={list} {...{ [CONVERSATION]: "" }} className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
         {query.isPending && <p role="status">{t("state.loading")}</p>}
         {query.isError &&
           (reading.since === null ? (
@@ -1303,6 +1337,21 @@ function DurableSessionView({
             message.role === "assistant" && message.turn_id
               ? (activity.data?.items ?? []).filter((item) => item.turn_id === message.turn_id)
               : [];
+          const reads =
+            message.role === "assistant" && message.turn_id
+              ? (inputSnapshots.data?.items ?? []).filter((item) => item.turn_id === message.turn_id)
+              : [];
+          // The exact record of an answer's tools: under the plain steps, or alone for one from before there were steps.
+          const record = (turnItems.length > 0 || reads.length > 0) && (
+            <>
+              {turnItems.length > 0 && <ToolEvents items={turnItems} label="Tool activity for this reply" />}
+              {reads.map((item) => (
+                <p key={item.seq} className="text-xs text-muted-foreground">
+                  Approved read: {inputComparison(item.status)}.
+                </p>
+              ))}
+            </>
+          );
           const found = searchJump && index === 0 && !query.isFetching && !query.isPlaceholderData;
           // Who speaks decides the side and the label: the person on the right, everyone else on the left.
           const speaker = speakerOf(message);
@@ -1400,20 +1449,11 @@ function DurableSessionView({
                     steps={message.steps}
                     seconds={message.seconds}
                   >
-                    {turnItems.length > 0 && <ToolEvents items={turnItems} label="Tool activity for this reply" />}
+                    {record}
                   </StepsTaken>
                 ) : (
-                  turnItems.length > 0 && <ToolEvents items={turnItems} label="Tool activity for this reply" />
+                  record
                 )}
-                {message.role === "assistant" &&
-                  message.turn_id &&
-                  inputSnapshots.data?.items
-                    .filter((item) => item.turn_id === message.turn_id)
-                    .map((item) => (
-                      <p key={item.seq} className="text-xs text-muted-foreground">
-                        Approved read: {inputComparison(item.status)}.
-                      </p>
-                    ))}
                 {message.role === "user" && message.origin === "self-chat" && <AnsweredInChat />}
                 {message.role === "user" && message.origin === "daemon" && !(isHead && headWaits) && !isLeft && (
                   <DaemonTurnInspection
@@ -1468,69 +1508,6 @@ function DurableSessionView({
           </div>
         )}
         <div ref={newest} data-newest="" aria-hidden="true" />
-        {activity.isError && (
-          <p role="status" className="text-sm">
-            Recorded tool activity is unavailable.
-          </p>
-        )}
-        {inputSnapshots.isError && (
-          <p role="status" className="text-sm">
-            Input comparison history is unavailable.
-          </p>
-        )}
-        {!!inputSnapshots.data?.items.length &&
-          (() => {
-            const visibleTurns = new Set(
-              (query.data?.messages ?? [])
-                .filter((message) => message.role === "assistant")
-                .map((message) => message.turn_id),
-            );
-            const unmatched = inputSnapshots.data.items.filter((item) => !visibleTurns.has(item.turn_id));
-            return (
-              <section aria-label="Recent input comparisons" className="text-xs text-muted-foreground">
-                <p>
-                  Showing up to 20 recent approved read comparisons. Exact results may omit source events; this is not
-                  event deduplication or complete history.
-                </p>
-                {unmatched.map((item) => (
-                  <p key={item.seq}>Read without a visible reply: {inputComparison(item.status)}.</p>
-                ))}
-              </section>
-            );
-          })()}
-        {!working &&
-          activity.data?.session_id === sessionId &&
-          activity.data.items.length > 0 &&
-          (() => {
-            const visibleTurns = new Set(
-              (query.data?.messages ?? [])
-                .filter((message) => message.role === "assistant")
-                .map((message) => message.turn_id),
-            );
-            const unmatched = activity.data.items.filter((item) => !visibleTurns.has(item.turn_id));
-            return (
-              <section
-                aria-label="Recorded tool activity"
-                className="space-y-2 rounded border border-border p-3 text-sm"
-              >
-                <h3 className="font-medium">Recorded tool activity</h3>
-                <p>Showing up to the latest {activityLimit} recorded events. Earlier activity may be omitted.</p>
-                {[...new Set(unmatched.map((item) => item.turn_id))].map((turn) => (
-                  <ToolEvents
-                    key={turn}
-                    items={unmatched.filter((item) => item.turn_id === turn)}
-                    label="Activity for a turn without a visible reply"
-                  />
-                ))}
-                {activityLimit < 100 && activity.data.items.length === activityLimit && (
-                  <Button type="button" size="sm" variant="outline" onClick={() => setActivityLimit(100)}>
-                    Show more recorded activity
-                  </Button>
-                )}
-                {activityLimit === 100 && <p>Events older than the latest 100 are not available here yet.</p>}
-              </section>
-            );
-          })()}
         {(query.data?.pending_actions ?? []).map((action) => (
           <section
             key={action.id}
@@ -1745,10 +1722,21 @@ function DurableSessionView({
             {action.result || t("durable.proposalOutcomeUnknown")}
           </p>
         ))}
-        {/* A check-in is offered between two answers, never beside one that is being worked on. */}
-        {query.data && !(working && approvalChatId === null && !scheduleBusy) && (
-          <section aria-label={t("durable.schedule")} className="space-y-2 rounded-lg border border-border p-3">
-            <h3 className="font-medium">{t("durable.schedule")}</h3>
+        {query.data && checkInShown && (
+          <section
+            ref={checkIn}
+            tabIndex={-1}
+            aria-label={t("durable.schedule")}
+            className="space-y-2 rounded-lg border border-border p-3 outline-none"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="font-medium">{t("durable.schedule")}</h3>
+              {!query.data.schedule && !checkInNeeded && (
+                <PaneAction ghost icon={X} onClick={closeCheckIn}>
+                  {t("durable.scheduleClose")}
+                </PaneAction>
+              )}
+            </div>
             {query.data.schedule ? (
               <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
                 <dt>{t("durable.scheduleStatus")}</dt>

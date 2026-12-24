@@ -5,7 +5,13 @@ import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { chromium, webkit } from "playwright-core";
-import { heinzelComposer, openAppWithSetupClosed, openOrCreateHeinzel, reportJourneyFailure } from "./chat-ready.mjs";
+import {
+  heinzelComposer,
+  openAppWithSetupClosed,
+  openFromMore,
+  openOrCreateHeinzel,
+  reportJourneyFailure,
+} from "./chat-ready.mjs";
 import { scaled } from "./timing.mjs";
 
 const require = createRequire(import.meta.url);
@@ -137,6 +143,27 @@ async function journey(page, width) {
     seen.texts.some((text) => /^Read a letter · step \d+ · \d+:\d\d$/.test(text)),
     seen.texts.join("\n"),
   );
+  // One line stands below the answer: how many steps, and how long. The rest is in the chat's menu.
+  const last = chat.getByText(/^30 steps · \d+:\d\d$/).last();
+  await last.waitFor();
+  const end = chat.locator("[data-newest]");
+  await end.evaluate((node) => node.parentElement.scrollTo({ top: node.parentElement.scrollHeight }));
+  assert.equal(await end.evaluate((node) => node.nextElementSibling?.textContent ?? ""), "");
+  await picture("end");
+  await chat.getByRole("button", { name: /^More: search/ }).click();
+  await picture("menu");
+  await page.keyboard.press("Escape");
+  await openFromMore(page, "What the tools did");
+  const log = chat.getByRole("region", { name: "What the tools did" });
+  await log.getByText(/^For “All thirty letters are read\. Two of them wait…” · 20 events$/).waitFor();
+  await picture("log");
+  await page.keyboard.press("Escape");
+  await openFromMore(page, "Five-minute check-in");
+  const checkIn = chat.getByRole("region", { name: "Five-minute check-in" });
+  assert.ok(await checkIn.getByRole("button", { name: "Propose check-in schedule" }).isVisible());
+  await picture("check-in");
+  await checkIn.getByRole("button", { name: "Close the check-in" }).click();
+  await checkIn.waitFor({ state: "detached" });
   // The steps stay with the answer, in plain words.
   const taken = chat.getByText(/^30 steps · \d+:\d\d$/).last();
   await taken.click();

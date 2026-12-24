@@ -1,8 +1,19 @@
 // The chat's header, and every chat is with a Heinzel (ADR 0157, canvas boards ChatDefault and Switch): the face, the
-// name with ▾ that opens your Heinzels and New Heinzel, More (search, About opening the Heinzel's page) and Close.
+// name with ▾ that opens your Heinzels and New Heinzel, More (search, what the tools did, the check-in, About opening
+// the Heinzel's page) and Close.
 // There is no "Back to chat": switching Heinzels is the only way between chats. Both popovers keep the keyboard path of
 // the session switcher: Escape closes and focus returns to the button that opened them; Tab out closes too.
-import { ChartNoAxesCombined, ChevronDown, Ellipsis, Info, PanelRightClose, Plus, Search } from "lucide-react";
+import {
+  BellRing,
+  ChartNoAxesCombined,
+  ChevronDown,
+  Ellipsis,
+  Info,
+  ListChecks,
+  PanelRightClose,
+  Plus,
+  Search,
+} from "lucide-react";
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { useHeinzelSessions } from "@/api/queries";
@@ -28,6 +39,10 @@ type Props = {
   asks?: boolean;
   searchOpen: boolean;
   onSearch: () => void;
+  /** Everything hz recorded about this chat's tools. */
+  onToolLog?: () => void;
+  /** The five-minute check-in: a new one, or the one there is. */
+  onCheckIn?: () => void;
   diagnosticsOpen?: boolean;
   diagnosticsTrigger?: RefObject<HTMLButtonElement | null>;
   onDiagnostics?: () => void;
@@ -103,6 +118,8 @@ export function HeinzelHeader({
   asks = false,
   searchOpen,
   onSearch,
+  onToolLog,
+  onCheckIn,
   onClose,
   locked = false,
   diagnosticsOpen = false,
@@ -281,6 +298,18 @@ export function HeinzelHeader({
           <Search aria-hidden className="size-4" />
           {t("oneChat.search")}
         </button>
+        {onToolLog && (
+          <button type="button" className={rowClass} onClick={pick(onToolLog)}>
+            <ListChecks aria-hidden className="size-4" />
+            {t("chat.toolLog")}
+          </button>
+        )}
+        {onCheckIn && (
+          <button type="button" className={rowClass} onClick={pick(onCheckIn)}>
+            <BellRing aria-hidden className="size-4" />
+            {t("durable.schedule")}
+          </button>
+        )}
         <button
           type="button"
           className={rowClass}

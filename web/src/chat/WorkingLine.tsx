@@ -7,6 +7,7 @@ import { api, problem } from "@/api/client";
 import { keys } from "@/api/keys";
 import type { SchemaTurnStep, SchemaUserTurnState } from "@/api/schema";
 import type { StreamEvent } from "@/api/stream";
+import { showInChat } from "@/chat/showInChat";
 import { type MessageKey, t } from "@/i18n";
 import { cn } from "@/lib/utils";
 
@@ -172,7 +173,7 @@ function StepList({ sessionId, turnId, step }: { sessionId: string; turnId: stri
   const list = useRef<HTMLElement>(null);
   const read = steps.data !== undefined;
   useEffect(() => {
-    if (read) list.current?.scrollIntoView?.({ block: "nearest" }); // opened at the end of the chat, it is seen whole
+    if (read) showInChat(list.current); // opened at the end of the chat, it is seen whole
   }, [read]);
   if (steps.isError)
     return (

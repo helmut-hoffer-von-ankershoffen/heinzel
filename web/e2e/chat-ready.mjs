@@ -366,6 +366,12 @@ export async function checkUntilKept(checkbox, unlocks, { timeout = 15000 } = {}
   throw new Error(`the checkbox did not stay checked: ${last}`);
 }
 
+/** Open one entry of the chat's More menu: what stands below no answer is found there. */
+export async function openFromMore(page, name) {
+  await page.getByRole("button", { name: /^More: search/ }).click();
+  await page.getByRole("dialog", { name: "More" }).getByRole("button", { name, exact: true }).click();
+}
+
 /** Open the steps under every answer: the exact record of its tools stands below their plain words. */
 export async function openStepsTaken(page) {
   const closed = page.locator("[data-steps-taken] > details:not([open]) > summary");

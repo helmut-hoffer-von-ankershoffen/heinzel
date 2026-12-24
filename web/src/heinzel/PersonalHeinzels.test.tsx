@@ -185,7 +185,8 @@ describe("personal identities", () => {
     fireEvent.click(chatButton);
     const chat = within(await screen.findByRole("complementary", { name: "Chat" }));
     expect(await chat.findByRole("heading", { name: "Moss" })).toBeInTheDocument();
-    expect(await chat.findByRole("button", { name: "Propose check-in schedule" })).toBeInTheDocument();
+    fireEvent.click(chat.getByRole("button", { name: /^More: / }));
+    expect(await chat.findByRole("button", { name: "Five-minute check-in" })).toBeEnabled();
   });
 
   it("creates nothing until the styled draft is saved, then lands in its chat for the schedule", async () => {
@@ -268,6 +269,8 @@ describe("personal identities", () => {
     expect(sessionStorage.getItem("hz.personal-heinzel.new-draft")).toBeNull();
     const chat = within(await screen.findByRole("complementary", { name: "Chat" }));
     expect(await chat.findByRole("heading", { name: "Moss" })).toBeInTheDocument();
+    fireEvent.click(chat.getByRole("button", { name: /^More: / }));
+    fireEvent.click(await chat.findByRole("button", { name: "Five-minute check-in" }));
     fireEvent.click(await chat.findByRole("button", { name: "Propose check-in schedule" }));
     fireEvent.click(await chat.findByRole("button", { name: "Review activation in chat" }));
     fireEvent.click(await chat.findByRole("button", { name: "Confirm" }));

@@ -6,6 +6,7 @@ import {
   openAppWithSetupClosed,
   openChatJourney,
   openDetails,
+  openFromMore,
   openStepsTaken,
   recurringTurns,
   revealChat,
@@ -331,7 +332,9 @@ try {
     .waitFor({ timeout: scaled(30000) });
   await page.getByText("Approved read: first recorded result.").waitFor();
   assert.equal(await page.getByText("Approved read: first recorded result.").count(), 1);
+  await openFromMore(page, "What the tools did");
   await page.getByText(/this is not event deduplication or complete history/i).waitFor();
+  await page.keyboard.press("Escape");
   const revoke = panel.getByRole("button", { name: "Revoke this grant" });
   if (latePage && !lateActivity) {
     await latePage.ready;

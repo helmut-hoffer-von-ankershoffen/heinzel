@@ -35,7 +35,7 @@ const chatAndPage = () => [
 
 /** The review sections are on the Heinzel's page, opened from the chat header's More → About. */
 async function showDetails() {
-  fireEvent.click(await screen.findByRole("button", { name: "More: search, about" }));
+  fireEvent.click(await screen.findByRole("button", { name: "More: search, about, tools, check-in" }));
   fireEvent.click(within(await screen.findByRole("dialog", { name: "More" })).getByRole("button", { name: /^About / }));
   await screen.findByRole("heading", { level: 1, name: /, your Heinzel$/ });
 }

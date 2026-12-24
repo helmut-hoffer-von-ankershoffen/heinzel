@@ -122,8 +122,7 @@ describe("the line of what it does", () => {
     renderAt(`/doctor?chat=${helmi}`);
     const user = userEvent.setup();
     const panel = await chat();
-    expect(await panel.findByRole("region", { name: "Five-minute check-in" })).toBeInTheDocument();
-    await user.type(panel.getByLabelText("Message Helmi"), "Read my letters");
+    await user.type(await panel.findByLabelText("Message Helmi"), "Read my letters");
     await user.click(panel.getByRole("button", { name: "Send" }));
     expect(await panel.findByText("Sending…")).toBeInTheDocument();
     expect(line()).toBeNull();
@@ -133,8 +132,7 @@ describe("the line of what it does", () => {
     expect(panel.queryByText("Sending…")).toBeNull();
     expect(panel.getByRole("button", { name: "Stop" })).toBeEnabled();
     // Nothing draws the eye away while it works.
-    expect(panel.queryByRole("region", { name: "Five-minute check-in" })).toBeNull();
-    expect(panel.queryByRole("region", { name: "Recorded tool activity" })).toBeNull();
+    expect(panel.queryByText(/tool activity|check-in/i)).toBeNull();
     await tell("step", { turn, step: 1, title: "Read a letter", writes: false });
     expect(line()).toHaveTextContent(/Read a letter · step 1 · 0:0\d$/);
     await expectAccessible(document.body);
@@ -146,7 +144,6 @@ describe("the line of what it does", () => {
     await tell("result");
     expect(await panel.findByText("All are read.")).toBeInTheDocument();
     await waitFor(() => expect(line()).toBeNull());
-    expect(await panel.findByRole("region", { name: "Five-minute check-in" })).toBeInTheDocument();
     // The steps stay with the answer, in plain words; the exact record is one more click away.
     expect(panel.queryByText(/Tool activity for this reply/)).toBeNull();
     await user.click(panel.getByText("2 steps · 1:40"));
