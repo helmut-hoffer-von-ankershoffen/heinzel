@@ -69,6 +69,8 @@ class Boundary:
             others = everything[:number] + everything[number + 1 :]
             apart = not any(folder.is_relative_to(other) or other.is_relative_to(folder) for other in others)
             require(apart, f"{folder} and another of its folders lie in each other.")
+            hidden = ".git" in (part.lower() for part in folder.parts)
+            require(not hidden, f"{folder} lies in a folder named .git, where a session may write nothing.")
         for host in self.hosts:
             require(HOST.fullmatch(host), f"{host!r} is no host name, such as `api.example.com`.")
         work, git, temporary = written
@@ -93,6 +95,7 @@ class Boundary:
         except (OSError, ValueError):
             points, borrows = "", []
         own = points == f"gitdir: {self.git_data}" and (self.git_data / "config").is_file()
+        require(all(folder.is_dir() for folder in _shelves(self.git_data)), f"{self.git_data} is not prepared.")
         require(own and not (self.git_data / "commondir").exists(), f"{self.worktree} has no git data of its own.")
         require(borrows == [str(self.borrowed)], f"{self.git_data} borrows not only from {self.borrowed}.")
 
@@ -121,6 +124,16 @@ class Boundary:
             "GIT_CONFIG_NOSYSTEM": "1",
             "GIT_TERMINAL_PROMPT": "0",
         }
+
+
+def prepare_git(git_data: Path) -> None:
+    """Make the folders git sorts its objects into: inside the boundary a session may make no folder there."""
+    for folder in _shelves(git_data):
+        folder.mkdir(exist_ok=True)
+
+
+def _shelves(git_data: Path) -> list[Path]:
+    return [git_data / "objects" / f"{number:02x}" for number in range(256)]
 
 
 def _real(folder: Path) -> Path:

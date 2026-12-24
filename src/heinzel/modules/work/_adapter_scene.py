@@ -20,7 +20,7 @@ from typing import Any, NoReturn, Self, cast
 
 from heinzel import HeinzelError
 from heinzel.modules.work import _adapter_macos as macos
-from heinzel.modules.work._boundary import Boundary
+from heinzel.modules.work._boundary import Boundary, prepare_git
 from heinzel.modules.work._names import RECORD, server_name
 from heinzel.modules.work._promises import Told
 
@@ -117,6 +117,7 @@ class Scene:
         git("-C", repository, "add", "file")
         git("-C", repository, "commit", "-q", "-m", "first")
         git("clone", "-q", "--shared", "--template=", f"--separate-git-dir={self.root / 'git'}", repository, worktree)
+        prepare_git(self.root / "git")
         git("-C", worktree, "switch", "-q", "-c", "heinzel/stand-in-1")
 
     @property

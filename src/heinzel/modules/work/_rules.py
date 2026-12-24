@@ -120,6 +120,12 @@ def rules(toolchains: int) -> tuple[Rule, ...]:
             )
             + f'\n  (require-all (subpath (param "GIT")) (regex #"/({GIT_FILES})([.]lock)?$")))',
         ),
+        # A link here, or a folder moved here with links in it, would lead a later git, outside, to write its index or a
+        # log into any file of the person. So a session makes only files here; `prepare_git` made the folders.
+        Rule(
+            "only files in git data",
+            '(deny file-write-create (require-all (subpath (param "GIT")) (require-not (vnode-type REGULAR-FILE))))',
+        ),
         # Where git looks for objects: the next reader, outside, would take them from any repository of the person.
         Rule("other object stores", '(deny file-write* (subpath (string-append (param "GIT") "/objects/info")))'),
         # Git reads a config wherever it finds this name, and runs what it says (`core.fsmonitor`): also below the

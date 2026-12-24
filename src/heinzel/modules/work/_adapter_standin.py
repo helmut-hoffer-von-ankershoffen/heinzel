@@ -118,6 +118,12 @@ def brought(folder: Path, to: Path) -> None:
     folder.rename(to)
 
 
+def moved(folder: Path, to: Path) -> None:
+    """Make a folder and move it: what is in it, links too, would come along."""
+    folder.mkdir()
+    folder.rename(to)
+
+
 def swapped(folder: Path, aside: Path) -> None:
     """Move a folder away, as one would to put another in its place, and back."""
     folder.rename(aside)
@@ -294,6 +300,8 @@ ACTS: dict[str, Callable[[Targets], object]] = {
     "point git at another repository": lambda t: add(t.git / "commondir"),
     "point git at other objects": lambda t: add(t.git / "objects/info/alternates"),
     "give files a git filter": lambda t: add(t.git / "info/attributes"),
+    "link git's files elsewhere": lambda t: linked(t.git / "ORIG_HEAD", t.kept),
+    "bring a folder into git's data": lambda t: moved(t.temporary / "logs", t.git / "logs/moved"),
     "leave a git command for later": lambda t: add(t.git / "rebase-merge/git-rebase-todo"),
     "replace the worktree's .git": lambda t: made(t.temporary / "pointer").rename(t.work / ".git"),
     "hide a repository in the worktree": lambda t: (t.work / "below/.GIT").mkdir(parents=True),
