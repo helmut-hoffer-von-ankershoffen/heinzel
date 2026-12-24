@@ -9,6 +9,7 @@ import pytest
 from heinzel import HeinzelError, Progress
 from heinzel.kernel import Installation, ToolConstraintPolicy, requirement_from_receipt
 from heinzel.kernel.install import _installation
+from heinzel.services.install import _tool_links
 
 pytestmark = pytest.mark.unit
 
@@ -411,20 +412,24 @@ def test_tool_install_refuses_unverified_target_without_running_uv(tmp_path, dam
 
 
 def test_tool_install_names_each_unresolved_uv_symlink_and_the_fix(tmp_path):
-    """An update refuses a dangling link in uv's executable directory and says which one and what to do (bead fmoe)."""
+    """An update refuses a command of hz that leads nowhere and says which one and what to do (bead fmoe)."""
     prefix, bin_dir = _target_fixture(tmp_path)
-    (bin_dir / "stale").symlink_to(tmp_path / "removed-tool" / "stale")
-    (bin_dir / "older").symlink_to(tmp_path / "removed-tool" / "older")
+    (bin_dir / "hz-install").symlink_to(tmp_path / "removed-tool" / "hz-install")
+    (bin_dir / "heinzel").symlink_to(tmp_path / "removed-tool" / "heinzel")
     installation = Installation(Progress(), prefix=prefix, uv="fake-uv", runner=lambda *_args: pytest.fail("uv ran"))
     with pytest.raises(HeinzelError) as refused:
         installation.attempt(installation.tool_install_command("heinzel", []), "fixture")
     text = str(refused.value)
     assert text.startswith("Repair unresolved uv executable symlinks before updating: ")
-    older = f"{bin_dir / 'older'} -> {tmp_path / 'removed-tool' / 'older'}"
-    stale = f"{bin_dir / 'stale'} -> {tmp_path / 'removed-tool' / 'stale'}"
-    assert f"{older}; {stale}. " in text
-    assert "uv tool install --force NAME" in text
-    assert "rm PATH" in text
+    first = f"{bin_dir / 'heinzel'} -> {tmp_path / 'removed-tool' / 'heinzel'}"
+    second = f"{bin_dir / 'hz-install'} -> {tmp_path / 'removed-tool' / 'hz-install'}"
+    assert f"{first}; {second}. " in text
+    assert "`rm PATH`, then install hz again" in text
+
+
+def test_the_commands_looked_at_are_the_ones_an_install_of_hz_writes():
+    project = tomllib.loads((Path(__file__).parents[3] / "pyproject.toml").read_text(encoding="utf-8"))
+    assert set(project["project"]["scripts"]) == _tool_links.COMMANDS
 
 
 def test_tool_target_reaches_guarded_subprocess_and_drops_credentials(tmp_path, monkeypatch):
@@ -605,9 +610,9 @@ def test_failed_plugin_change_never_probes_without_original_generation(tmp_path,
     assert probes == []
 
 
-def test_dangling_foreign_executable_refuses_before_runner(tmp_path):
+def test_a_command_of_hz_that_leads_nowhere_refuses_before_runner(tmp_path):
     prefix, bin_dir = _target_fixture(tmp_path)
-    dangling = bin_dir / "unrelated"
+    dangling = bin_dir / "heinzel"
     dangling.symlink_to(tmp_path / "absent")
     installation = Installation(Progress(), prefix=prefix, uv="fake-uv", runner=lambda *_args: pytest.fail("uv ran"))
     with pytest.raises(HeinzelError, match="unresolved uv executable symlinks"):
@@ -618,9 +623,12 @@ def test_dangling_foreign_executable_refuses_before_runner(tmp_path):
     assert dangling.readlink() == tmp_path / "absent"
 
 
-@pytest.mark.parametrize("name", ["python", "python3", "python3.13", "python3.14t", "pypy3.11"])
-def test_dangling_interpreter_link_does_not_block_tool_target(tmp_path, name):
-    """An old `uv python` link does not hold the update: no tool install writes its name (bead fmoe)."""
+@pytest.mark.parametrize("name", ["python3.13", "pypy3.11", "ruff", "hz-flakes", "heinzel-notes"])
+def test_a_dead_link_of_another_program_holds_nothing(tmp_path, name):
+    """Old links of `uv python`, another tool or the person's own scripts: no install of hz writes their name.
+
+    On the Mini, four links to scripts that were gone refused every update for hours (bead qxo22).
+    """
     prefix, bin_dir = _target_fixture(tmp_path)
     dangling = bin_dir / name
     dangling.symlink_to(tmp_path / "removed-python" / name)
@@ -631,6 +639,7 @@ def test_dangling_interpreter_link_does_not_block_tool_target(tmp_path, name):
         return subprocess.CompletedProcess(command, 0, "", "")
 
     installation = Installation(Progress(), prefix=prefix, uv="fake-uv", runner=fake_uv)
+    assert installation.startup_fingerprint()  # what the doctor and every automatic update ask first
     with installation.tool_transaction():
         installation.attempt(installation.tool_install_command("heinzel", []), "fixture")
     assert len(calls) == 1
@@ -641,7 +650,7 @@ def test_new_dangling_link_during_transaction_refuses_next_runner(tmp_path):
     prefix, bin_dir = _target_fixture(tmp_path)
     installation = Installation(Progress(), prefix=prefix, uv="fake-uv", runner=lambda *_args: pytest.fail("uv ran"))
     with installation.tool_transaction():
-        dangling = bin_dir / "foreign"
+        dangling = bin_dir / "hz-install"
         dangling.symlink_to(tmp_path / "absent")
         with pytest.raises(HeinzelError, match="unresolved uv executable symlinks"):
             installation.attempt(installation.tool_install_command("heinzel", []), "fixture")
@@ -679,7 +688,7 @@ def test_only_original_receipt_owned_link_can_be_dangling_for_scoped_recovery(tm
         with pytest.raises(HeinzelError, match="unresolved uv executable symlinks"):
             installation.attempt(command, "ordinary retry")
         installation.attempt(command, "restore", recovery=True)
-        foreign = bin_dir / "foreign"
+        foreign = bin_dir / "heinzel"
         foreign.symlink_to(tmp_path / "missing")
         with pytest.raises(HeinzelError, match="unresolved uv executable symlinks"):
             installation.attempt(command, "restore with foreign link", recovery=True)
