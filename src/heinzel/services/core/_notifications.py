@@ -224,6 +224,11 @@ class Notifications:
         """Whether a user has enabled recording this kind of notice."""
         raise NotImplementedError
 
+    def switched_off(self, kind: NoticeKind) -> bool:
+        """Whether the settings could be read and say no to this kind; `enabled` also says no when they can't be."""
+        del kind
+        return False
+
     def emit(  # noqa: PLR0913 - what a notice is, all by keyword
         self,
         kind: NoticeKind,

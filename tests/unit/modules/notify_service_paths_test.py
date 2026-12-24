@@ -133,8 +133,10 @@ def heinzel_service(settings, clock, tmp_path, **answers) -> NotifyService:
 def test_unreadable_consent_fails_closed_and_a_readable_one_refreshes_the_policy(settings, clock):
     service = service_for(settings, clock)
     assert service.enabled(NoticeKind.DRAFT) is True
+    assert service.switched_off(NoticeKind.DRAFT) is False
     service._refresh_settings = lambda: NotifySettings(enabled=False)
     assert service.enabled(NoticeKind.DRAFT) is False
+    assert service.switched_off(NoticeKind.DRAFT) is True
 
     def unreadable() -> NotifySettings:
         msg = "hz.toml is gone"
@@ -142,6 +144,7 @@ def test_unreadable_consent_fails_closed_and_a_readable_one_refreshes_the_policy
 
     service._refresh_settings = unreadable
     assert service.enabled(NoticeKind.DRAFT) is False
+    assert service.switched_off(NoticeKind.DRAFT) is False  # nobody said no
 
 
 def test_a_failing_store_is_reported_not_raised_by_every_writer(settings, clock, caplog, monkeypatch):

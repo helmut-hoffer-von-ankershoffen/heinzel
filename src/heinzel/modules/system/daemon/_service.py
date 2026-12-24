@@ -1105,7 +1105,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
                     quarantine=quarantined.get(job.id),
                 )
             )
-        return infos
+        return self.with_passed(infos, heartbeat)
 
     def logs(self, lines: int) -> list[LogLine]:
         """The last lines of the daemon's log, oldest first."""

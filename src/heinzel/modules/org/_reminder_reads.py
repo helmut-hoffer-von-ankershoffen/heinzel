@@ -11,11 +11,11 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from heinzel import Calendar, Kernel, NoticeKind, Notifications
-from heinzel.kernel import CapabilityView
+from heinzel import Calendar, Config, HeinzelError, Kernel, NoticeKind, Notifications, Settings
+from heinzel.kernel import KERNEL_SECTION, CapabilityView, feature_enabled
 from heinzel.modules.org._agenda import Agenda, local_now, read_agenda
 from heinzel.modules.org._attention_old import read_at, read_since
-from heinzel.modules.org._attention_service import countdown_enabled
+from heinzel.modules.org._attention_service import FEATURE, countdown_enabled
 from heinzel.modules.org._models import OrgSettings
 from heinzel.modules.org._reminder_looks import Outages
 from heinzel.modules.org._reminder_service import Profile
@@ -27,6 +27,15 @@ from heinzel.services.core._meeting_events import is_meeting
 from heinzel.services.core._reminder_look import Around, Blind
 
 FRIDAY = 4
+
+
+def reminders_off(notifications: Notifications) -> bool:
+    """Whether the person's settings could be read and switch off both the countdown and the calendar's reminders."""
+    try:
+        settings = Config.load(Path.home()).settings(Settings, KERNEL_SECTION)
+    except (HeinzelError, OSError, ValueError):
+        return False
+    return not feature_enabled(settings, FEATURE) and notifications.switched_off(NoticeKind.CALENDAR)
 
 
 def online() -> bool:

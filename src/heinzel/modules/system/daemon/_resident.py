@@ -7,6 +7,7 @@ tick did, once per process. SIGTERM drains: no new runs, running children get a 
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.system.daemon",
     "heinzel.modules.system.daemon._children",
     "heinzel.modules.system.daemon._jobs",
     "heinzel.modules.system.daemon._ledger",
@@ -27,15 +28,17 @@ import sys
 import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from functools import cached_property, partial
+from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 from pydantic import TypeAdapter
 
-from heinzel import HeinzelError, JobInactive, JobLet, __version__
+from heinzel import HeinzelError, JobInactive, JobLet, NothingDue, __version__
 from heinzel.kernel._logging import log_event
+from heinzel.modules.system.daemon import _nothing_due
 from heinzel.modules.system.daemon._children import ProcessSpawner
 from heinzel.modules.system.daemon._jobs import Due, Job
 from heinzel.modules.system.daemon._ledger import Ledger
@@ -64,6 +67,7 @@ from heinzel.modules.system.daemon._task_state import Task
 from heinzel.modules.system.daemon._wakeups import Wakeups
 from heinzel.services.core import _activity_recorder as activity
 from heinzel.services.core._activity import sampling
+from heinzel.services.core._config import config_file_stamp
 from heinzel.services.core._durable_state import StateUnreadableError, load, refused_once
 from heinzel.services.core._error_kind import broke
 from heinzel.services.core._job_start import JobStart, job_starts, loaded_lets
@@ -71,10 +75,9 @@ from heinzel.services.install import _replaced_files, _start_check
 
 if TYPE_CHECKING:
     from datetime import tzinfo
-    from pathlib import Path
 
     from heinzel import Kernel
-    from heinzel.modules.system.daemon._models import DaemonSettings
+    from heinzel.modules.system.daemon._models import DaemonSettings, JobInfo
 
 logger = logging.getLogger(__name__)
 RESIDENT_INTERVAL_MINUTES = 1
@@ -154,6 +157,14 @@ class ResidentService:
         Raises:
             HeinzelError: If `job` names no registered job, or a resident job is given a slot.
         """
+        listening = _nothing_due.told_to()
+        said: list[NothingDue] = []
+        run = self._run_job(job, slot, said.append)
+        if listening is not None and said and run.disposition is not Disposition.FAILED:
+            _nothing_due.tell(listening, run.job, said[-1], self._clock())
+        return run
+
+    def _run_job(self, job: str, slot: datetime | None, nothing_due: Callable[[NothingDue], None]) -> JobRun:
         found = self._declared(job)
         if found is None:
             jobs = self._jobs()
@@ -162,7 +173,7 @@ class ResidentService:
         if found is None:
             msg = f"No job {job!r}; `hz system daemon jobs` lists them."
             raise HeinzelError(msg)
-        now = self._clock()
+        now, found = self._clock(), replace(found, nothing_due=nothing_due)
         if found.let.resident:
             if slot is not None:
                 msg = f"{job} is resident: it has no slots."
@@ -262,6 +273,12 @@ class ResidentService:
             )
             for task in stopped
         }
+
+    def with_passed(self, jobs: "list[JobInfo]", heartbeat: Mapping[str, object] | None = None) -> "list[JobInfo]":
+        """`jobs` with the newest slot of each that went by because nothing was due, from the service's heartbeat."""
+        view = resident_view(self._read_state("heartbeat.json") if heartbeat is None else heartbeat, self._clock())
+        passed = {task.id: task.passed.astimezone(self._zone) for task in view.tasks if task.passed is not None}
+        return [job.model_copy(update={"passed": passed[job.job]}) if job.job in passed else job for job in jobs]
 
     # The supervisor ---------------------------------------------------------------------------------------------------
 
@@ -440,7 +457,23 @@ class ResidentService:
             seed=seed,
             admit=admit,
             release=free,
+            common=self._common,
+            roots=self._own_folders(),
         )
+
+    def _common(self) -> object:
+        """The state of what every job may read: the settings files and which plugins are installed."""
+        receipt = Path(sys.prefix) / "uv-receipt.toml"
+        try:
+            installed = receipt.stat()
+        except OSError:
+            return config_file_stamp(self._kernel.config), None
+        return config_file_stamp(self._kernel.config), (installed.st_ino, installed.st_mtime_ns, installed.st_size)
+
+    def _own_folders(self) -> tuple[Path, ...]:
+        """Where a file lies that a job may name (`_nothing_due`)."""
+        settings = self._kernel.settings
+        return tuple(dict.fromkeys(folder.absolute() for folder in (settings.state_dir, settings.data_dir)))
 
     @property
     def alone(self) -> list[str]:
