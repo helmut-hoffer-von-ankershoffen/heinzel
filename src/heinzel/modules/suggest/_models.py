@@ -70,6 +70,9 @@ class Followed(BaseModel):
         description="Whether it was closed as done; one closed for another reason says which in `state`.",
     )
     released_in: str | None = Field(default=None, description="The first release it is in, e.g. `1.4.0`; none yet.")
+    outcome: str | None = Field(
+        default=None, description="What was done, or why not, as the tracker says it; none while it is open."
+    )
 
 
 class SuggestionList(BaseModel):

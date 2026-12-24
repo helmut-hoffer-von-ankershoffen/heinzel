@@ -30,6 +30,7 @@ const item = {
   closed_at: null,
   done: false,
   released_in: null,
+  outcome: null,
 };
 const closed = { closed_at: "2026-12-24T10:00:00Z", state: "closed" };
 const answers = (more: Record<string, unknown> = {}) => ({
@@ -123,11 +124,11 @@ it("points without pressing: the page hears neither the pointer nor the arrows",
   const said = within(picker).getByRole("status");
 
   fireEvent.pointerMove(button, { pointerType: "mouse", clientX: 5, clientY: 5 });
-  await waitFor(() => expect(said).toHaveTextContent("Next meeting: Join"));
+  await waitFor(() => expect(said).toHaveTextContent("Join (in Next meeting)"));
   await userEvent.keyboard("{ArrowUp}");
   expect(said.textContent).toMatch(/Next meeting$/);
   await userEvent.keyboard("{ArrowDown}");
-  expect(said).toHaveTextContent("Next meeting: Join");
+  expect(said).toHaveTextContent("Join (in Next meeting)");
 
   fireEvent.pointerDown(button, { pointerType: "mouse", button: 0 });
   fireEvent.mouseDown(button);
@@ -135,7 +136,7 @@ it("points without pressing: the page hears neither the pointer nor the arrows",
   fireEvent.click(button);
   await sheet();
   expect(heard).not.toHaveBeenCalled();
-  expect(point().draft?.place.element).toBe("Next meeting: Join");
+  expect(point().draft?.place.element).toBe("Join (in Next meeting)");
   fireEvent.click(button);
   expect(heard).toHaveBeenCalledTimes(1); // with the picker gone the page works as before
 });
@@ -151,18 +152,21 @@ it("reaches everything with the keys alone, and none of them reaches the page", 
   join.after(leave);
   const said = within(picker).getByRole("status");
   await userEvent.keyboard("{ArrowRight}");
-  expect(said).toHaveTextContent("Next meeting: Leave");
+  expect(said).toHaveTextContent("Leave (in Next meeting)");
   await userEvent.keyboard("{ArrowRight}"); // there is nothing beside it
-  expect(said).toHaveTextContent("Next meeting: Leave");
+  expect(said).toHaveTextContent("Leave (in Next meeting)");
   await userEvent.keyboard("{ArrowUp}{ArrowDown}{ArrowLeft}");
-  expect(said).toHaveTextContent("Next meeting: Join");
+  expect(said).toHaveTextContent("Join (in Next meeting)");
   await userEvent.keyboard("{ArrowUp}{ArrowLeft}{ArrowRight}{ArrowDown}"); // away and back, then to the first inside
 
+  const list = within(picker).getByRole("button", { name: "Your suggestions" });
   const end = within(picker).getByRole("button", { name: "End" });
   await userEvent.tab();
-  expect(end).toHaveFocus();
+  expect(list).toHaveFocus();
   await userEvent.tab();
   expect(end).toHaveFocus();
+  await userEvent.tab();
+  expect(list).toHaveFocus(); // round in the bar, never into the page
   await userEvent.tab({ shift: true });
   expect(end).toHaveFocus();
 
@@ -170,7 +174,7 @@ it("reaches everything with the keys alone, and none of them reaches the page", 
   for (const type of ["keydown", "keyup", "click"]) leave.addEventListener(type, heard);
   leave.focus(); // something on the page took the focus
   await userEvent.keyboard(" a{Tab}");
-  expect(end).toHaveFocus();
+  expect(list).toHaveFocus();
   leave.focus();
   await userEvent.keyboard("{Enter}");
   await sheet();
@@ -192,7 +196,7 @@ it("marks with the first tap and chooses with the second", async () => {
   tap(40); // a finger that moves scrolls the page: nothing else is marked
   expect(within(picker).getByRole("status")).not.toHaveTextContent("Leave");
   tap();
-  await waitFor(() => expect(within(picker).getByRole("status")).toHaveTextContent("Next meeting: Leave"));
+  await waitFor(() => expect(within(picker).getByRole("status")).toHaveTextContent("Leave (in Next meeting)"));
   expect(within(picker).getByRole("button", { name: "This one" })).toBeEnabled();
   expect(point().stage).toBe("pick");
   tap();
@@ -208,11 +212,11 @@ it("sends the words and all that goes along, and says where the issue is", async
   await expectAccessible(dialog);
   // All of it in short without opening anything; behind it the whole, with the title the issue gets.
   const short = within(dialog).getByText(/^Goes along: /);
-  expect(short).toHaveTextContent(/^Goes along: Today, the button “Next meeting: Join”, version 0\.9\.99/);
+  expect(short).toHaveTextContent(/^Goes along: Today, the button “Join \(in Next meeting\)”, version 0\.9\.99/);
   expect(short.closest("details")).not.toHaveAttribute("open");
   expect(within(dialog).getByText("Title").nextSibling).toHaveTextContent(/^Larger letters$/);
   const goes = within(dialog).getByText(
-    "It goes to ACME Tracker, where the work on this app is planned, and nowhere else. The bell tells you when it is done or declined.",
+    "It goes to ACME Tracker and nowhere else: the makers of this app take their work from there. The bell tells you when it is done or declined.",
   );
   expect(goes).toBeVisible(); // beside Send, without opening anything
   await userEvent.click(within(dialog).getByRole("radio", { name: "Bug" }));
@@ -309,7 +313,15 @@ it("shows how each suggestion stands, in plain words, and opens it", async () =>
         suggestions: [
           item,
           { ...item, key: "ACME-2", title: "A quiet bell", kind: "bug", ...closed, done: true },
-          { ...item, key: "ACME-3", title: "Seconds", ...closed, done: true, released_in: "1.4.0" },
+          {
+            ...item,
+            key: "ACME-3",
+            title: "Seconds",
+            ...closed,
+            done: true,
+            released_in: "1.4.0",
+            outcome: "They tick.",
+          },
           { ...item, key: "ACME-4", title: "No way", url: "javascript:alert(1)", state: "" },
           { ...item, key: "ACME-5", title: "A pony", ...closed, state: "not_planned", released_in: "1.4.0" },
         ],
@@ -322,7 +334,7 @@ it("shows how each suggestion stands, in plain words, and opens it", async () =>
   expect(rows.map((row) => row.textContent)).toEqual([
     expect.stringMatching(/^Larger lettersBeing worked onWishSent /),
     expect.stringMatching(/^A quiet bellDoneBugSent /),
-    expect.stringMatching(/^SecondsDone, in 1\.4\.0WishSent /),
+    expect.stringMatching(/^SecondsThey tick\.Done, in 1\.4\.0WishSent /),
     expect.stringMatching(/^No wayNot started yetWishSent /),
     expect.stringMatching(/^A ponyNot plannedWishSent /),
   ]);
@@ -331,7 +343,7 @@ it("shows how each suggestion stands, in plain words, and opens it", async () =>
     within(list)
       .getAllByRole("link")
       .map((link) => link.getAttribute("href")),
-  ).toEqual(Array(4).fill("https://acme.invalid/ACME-1"));
+  ).toEqual(Array(8).fill("https://acme.invalid/ACME-1"));
   await expectAccessible(list);
   await userEvent.click(within(list).getByRole("button", { name: "Suggest a change" }));
   await bar();
@@ -351,6 +363,17 @@ it("opens a web address outside, a path inside, and nothing else", () => {
     "/\t/acme.invalid",
   ])
     expect(wayTo(url)).toBeNull();
+});
+
+it("leads from the start to what was suggested before", async () => {
+  mockApi(answers({ "/api/suggest/list": { problem: null, suggestions: [item] } }));
+  const { router } = renderAt("/");
+  const picker = await started();
+  await userEvent.click(within(picker).getByRole("button", { name: "Your suggestions" }));
+  const list = await screen.findByRole("dialog", { name: "Your suggestions" });
+  expect(within(list).getByRole("link", { name: "Larger letters" })).toHaveAttribute("target", "_blank");
+  expect(point().stage).toBe("off");
+  expect(router.state.location.search).toBe("?panel=suggestions");
 });
 
 it("starts nothing new while a suggestion is on its way", () => {

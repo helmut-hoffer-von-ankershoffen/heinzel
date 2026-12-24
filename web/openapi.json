@@ -9212,6 +9212,18 @@
             "title": "Kind",
             "type": "string"
           },
+          "outcome": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What was done, or why not, as the tracker says it; none while it is open.",
+            "title": "Outcome"
+          },
           "released_in": {
             "anyOf": [
               {

@@ -310,6 +310,26 @@ def test_what_is_done_is_told_once_and_again_after_it_was_opened_again(tmp_path)
     assert one.told == ["Done", "Done"]
 
 
+@pytest.mark.parametrize(
+    ("says", "outcome"),
+    [
+        ("The letters are\n larger now", "The letters are larger now."),
+        ("They follow the system's size!", "They follow the system's size!"),
+        (" ", None),
+        (None, None),
+        ("word " * 100, f"{'word ' * 58}word…"),
+    ],
+)
+def test_the_one_who_asked_reads_what_was_done(tmp_path, says, outcome):
+    one = Story(tmp_path)
+    one.changes(MINUTE, state="in_progress", outcome="Half of it")
+    one.looks(2 * MINUTE)
+    assert one.suggestions.read().sent[0].shown.outcome is None
+    one.changes(HOUR, state="closed", closed_at=NOW + HOUR, outcome=says)
+    one.looks(2 * HOUR)
+    assert one.suggestions.read().sent[0].shown.outcome == outcome
+
+
 def test_a_notice_that_could_not_be_recorded_is_told_at_a_later_look_however_late(tmp_path):
     """The next look must ask for the time of the first one again: the tracker lists only what changed in the window."""
     one = Story(tmp_path)

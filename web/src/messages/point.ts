@@ -11,7 +11,7 @@ export const point = {
   "point.pick.end": "End",
   "point.private": "Private field",
   "point.page": "Heinzel",
-  "point.within": "{region}: {name}",
+  "point.within": "{name} (in {region})",
   "point.taking": "Taking the picture…",
   "point.picture": "Picture of {name}",
   "point.picture.none": "No picture goes along.",
@@ -41,7 +41,7 @@ export const point = {
   "point.along.picture.yes": "As shown above",
   "point.along.picture.no": "None",
   "point.goes":
-    "It goes to {tracker}, where the work on this app is planned, and nowhere else. The bell tells you when it is done or declined.",
+    "It goes to {tracker} and nowhere else: the makers of this app take their work from there. The bell tells you when it is done or declined.",
   "point.theme.dark": "dark",
   "point.theme.light": "light",
   "point.again": "Point again",

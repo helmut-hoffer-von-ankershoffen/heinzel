@@ -33,6 +33,8 @@ STANDS = {
     "on hold": "Set aside for now",
 }
 """What the usual words of trackers for an open issue mean for the one who sent it; any other word is shown as it is."""
+OUTCOME_LENGTH = 300
+"""The most characters of what was done: it stands in a notice."""
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s|\n")
 
 
@@ -44,6 +46,16 @@ def one_line(text: str) -> str:
 def is_done(issue: Issue) -> bool:
     """Whether the tracker closed the issue as done, not for another reason."""
     return issue.closed_at is not None and one_line(issue.state).casefold() in DONE
+
+
+def outcome_of(issue: Issue) -> str | None:
+    """What the tracker says was done, or why not, as one short sentence; none while the issue is open."""
+    said = one_line(issue.outcome or "") if issue.closed_at is not None else ""
+    if len(said) > OUTCOME_LENGTH:
+        said = f"{said[: OUTCOME_LENGTH - 1].rsplit(' ', 1)[0].rstrip(' ,;:-')}…"
+    if said and said[-1] not in ".!?…":
+        said += "."
+    return said or None
 
 
 def standing(shown: Followed) -> str:

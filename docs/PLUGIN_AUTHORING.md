@@ -413,13 +413,14 @@ your adapter's name as people write it, and the project. Your adapter needs:
 - `attach(key, name, data, media_type, actor)`: a PNG or JPEG of at most 3 MB. If it raises, the issue stays, and
   Heinzel adds a `note` that the picture is missing
 - `issues_updated(project, window)`: asked every ten minutes while a suggestion is open, and once a day for 14 days
-  after it was closed. List an issue whenever its `state`, `closed_at` or `released_in` changed in the window. The usual
+  after it was closed. List an issue whenever its `state`, `closed_at`, `outcome` or `released_in` changed in the window. The usual
   words of an open issue are said plainly: `open`, `new`, `todo` and `backlog` read "Not started yet", `in_progress`,
   `started` and `doing` "Being worked on", `in_review` "Being checked", `blocked` "Stuck", `deferred` "Set aside for
   now". Any other word is shown as you say it. `closed_at` says that it was closed; without it nobody hears of it.
   Leave it empty again when the issue is reopened. A closed issue reads "Done" only if its `state` is `done`,
   `closed`, `fixed`, `resolved`, `completed` or `released`; any other word is shown as you say it, such as "Not
-  planned", in the list and in the notice. `released_in` adds the version
+  planned", in the list and in the notice. `released_in` adds the version, and `outcome` says in a sentence what was
+  done, or why not: without it a person reads "Done" and has to find out for themselves
 
 #### A chat that can message its owner
 

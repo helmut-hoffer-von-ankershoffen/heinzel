@@ -18,7 +18,7 @@ def render_list(result: SuggestionList) -> RenderableType:
     table = Table("Suggestion", "Stands", "Sent", "Open")
     for shown in result.suggestions:
         table.add_row(
-            Text(one_line(shown.title)),
+            Text(f"{one_line(shown.title)}\n{shown.outcome}" if shown.outcome else one_line(shown.title)),
             Text(standing(shown), style="green" if shown.done else ""),
             Text(f"{shown.sent_at.astimezone():%Y-%m-%d}"),
             Text(one_line(shown.url)),

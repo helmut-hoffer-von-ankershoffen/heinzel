@@ -80,9 +80,17 @@ export default function Point() {
   const [, setParams] = useSearchParams();
   const choose = useCallback((element: Element) => void write(element), []);
   const end = useCallback(() => setPoint({ stage: point().draft?.text.trim() ? "write" : "off" }), []);
+  const list = useCallback(() => {
+    closeSheet();
+    setParams((current) => {
+      const next = new URLSearchParams(current);
+      next.set("panel", "suggestions");
+      return next;
+    });
+  }, [setParams]);
   return (
     <>
-      {stage === "pick" && <Picker onChoose={choose} onEnd={end} />}
+      {stage === "pick" && <Picker onChoose={choose} onEnd={end} onList={list} />}
       {stage === "write" && draft && (
         <Sheet
           draft={draft}
@@ -91,14 +99,7 @@ export default function Point() {
           onAgain={() => setPoint({ stage: "pick", error: null })}
           onClose={closeSheet}
           onSend={() => void send(queries)}
-          onList={() => {
-            closeSheet();
-            setParams((current) => {
-              const next = new URLSearchParams(current);
-              next.set("panel", "suggestions");
-              return next;
-            });
-          }}
+          onList={list}
         />
       )}
       {sent && <Sent issue={sent} />}

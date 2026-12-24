@@ -180,11 +180,9 @@ export function Sheet({
   );
 }
 
-/** "the card "Doctor"": what was pointed at, without the page's name before it; nothing for the page itself. */
-function aside({ page, element, sort }: Draft["place"]): string {
-  const name = element.startsWith(`${page}: `) ? element.slice(page.length + 2) : element;
-  return name === page ? "" : t(`point.sort.${sort}`, { name });
-}
+/** "the card "Doctor"": what was pointed at; nothing for the page itself. */
+const aside = ({ page, element, sort }: Draft["place"]): string =>
+  element === page ? "" : t(`point.sort.${sort}`, { name: element });
 
 /** Closing keeps the draft; the next start opens it again. */
 export const closeSheet = () => setPoint({ stage: "off", error: null });

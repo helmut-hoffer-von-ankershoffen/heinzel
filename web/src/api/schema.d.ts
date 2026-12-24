@@ -10555,6 +10555,11 @@ export interface components {
              */
             kind: "wish" | "bug";
             /**
+             * Outcome
+             * @description What was done, or why not, as the tracker says it; none while it is open.
+             */
+            outcome?: string | null;
+            /**
              * Released In
              * @description The first release it is in, e.g. `1.4.0`; none yet.
              */

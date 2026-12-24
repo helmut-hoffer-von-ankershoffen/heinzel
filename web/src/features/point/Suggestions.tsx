@@ -11,6 +11,7 @@ import {
   X,
 } from "lucide-react";
 import { useId } from "react";
+import { Link } from "react-router";
 import { useSuggestions } from "@/api/queries";
 import type { components } from "@/api/schema";
 import { Loaded } from "@/components/common";
@@ -89,6 +90,20 @@ export default function Suggestions({ onClose, onStart }: Readonly<{ onClose: ()
   );
 }
 
+/** The title leads to the issue, like the icon at the end of its row. */
+function WayIn({ children, ...way }: Readonly<{ children: string } & NonNullable<ReturnType<typeof wayTo>>>) {
+  const look = "rounded-sm hover:underline focus-visible:underline";
+  return "to" in way ? (
+    <Link to={way.to} className={look}>
+      {children}
+    </Link>
+  ) : (
+    <a href={way.href} target="_blank" rel="noreferrer" className={look}>
+      {children}
+    </a>
+  );
+}
+
 function Row({ item }: Readonly<{ item: Followed }>) {
   const Icon = item.done ? CircleCheck : item.closed_at ? CircleMinus : CircleDashed;
   const Kind = item.kind === "bug" ? Bug : Lightbulb;
@@ -97,7 +112,8 @@ function Row({ item }: Readonly<{ item: Followed }>) {
     <li className="flex min-w-0 items-start gap-3 rounded-lg px-2 py-2">
       <Icon aria-hidden className={cn("mt-0.5 size-5 shrink-0", item.done ? "text-ok" : "text-muted-foreground")} />
       <div className="min-w-0 flex-1">
-        <p className="break-words text-ui">{item.title}</p>
+        <p className="break-words text-ui">{way ? <WayIn {...way}>{item.title}</WayIn> : item.title}</p>
+        {item.outcome && <p className="mt-0.5 break-words text-sm">{item.outcome}</p>}
         <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
           <span className={cn("font-medium", item.done ? "text-ok" : "text-foreground/90")}>{standing(item)}</span>
           <span className="inline-flex items-center gap-1">

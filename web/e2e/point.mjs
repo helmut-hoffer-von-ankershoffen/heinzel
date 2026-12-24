@@ -147,13 +147,13 @@ async function send({ page, shot, accessible }) {
     .first();
   const before = page.url();
   await point(open);
-  await said.filter({ hasText: /: Open$/ }).waitFor({ state: "attached" });
+  await said.filter({ hasText: /^Open \(in / }).waitFor({ state: "attached" });
   assert.equal(page.url(), before);
   // The keys go to what stands beside it, and back.
   await page.keyboard.press("ArrowLeft");
-  await said.filter({ hasNotText: /: Open$/ }).waitFor({ state: "attached" });
+  await said.filter({ hasNotText: /^Open \(in / }).waitFor({ state: "attached" });
   await page.keyboard.press("ArrowRight");
-  await said.filter({ hasText: /: Open$/ }).waitFor({ state: "attached" });
+  await said.filter({ hasText: /^Open \(in / }).waitFor({ state: "attached" });
   if (phone) {
     await bar.getByRole("button", { name: "A bigger part" }).tap();
     for (const name of ["A bigger part", "A smaller part", "This one", "End"]) {
@@ -194,11 +194,24 @@ async function send({ page, shot, accessible }) {
       const tones = new Set();
       for (let index = 0; index < all.length; index += 4 * 97)
         tones.add(`${all[index]},${all[index + 1]},${all[index + 2]}`);
-      return { scale, lightest: Math.max(...seen.filter((_, index) => index % 4 !== 3)), tones: tones.size };
+      // The frame stands 3 px outside the card, in the colour of the picker's own.
+      const probe = document.createElement("canvas").getContext("2d");
+      probe.fillStyle = getComputedStyle(document.documentElement).getPropertyValue("--color-primary");
+      probe.fillRect(0, 0, 1, 1);
+      const [wanted] = [probe.getImageData(0, 0, 1, 1).data];
+      const line = context.getImageData(
+        (at.box.x - 3 - at.left) * real,
+        (at.box.y + at.box.height / 2 - at.top) * real,
+        1,
+        1,
+      ).data;
+      const framed = [0, 1, 2].every((tone) => Math.abs(line[tone] - wanted[tone]) < 24);
+      return { framed, scale, lightest: Math.max(...seen.filter((_, index) => index % 4 !== 3)), tones: tones.size };
     },
     cropOf(whole, secret, page.viewportSize()),
   );
   assert.equal(colours.lightest, 0, "the password field is black in the picture");
+  assert.ok(colours.framed, "the picture frames what was chosen");
   assert.ok(colours.tones > 8, `the picture shows the page (${colours.tones} tones)`);
 
   // A pen, a brush that blacks out, undo.
@@ -311,7 +324,7 @@ function cropOf(box, secret, view) {
   };
   const [left, right] = span(box.x, box.x + box.width, 360, view.width);
   const [top] = span(box.y, box.y + box.height, 200, view.height);
-  return { left, top, width: right - left, secret };
+  return { left, top, width: right - left, box, secret };
 }
 
 async function done({ page, shot, accessible }) {
@@ -319,14 +332,18 @@ async function done({ page, shot, accessible }) {
   await page.goto(new URL("/?panel=notifications", page.url()).href);
   const notice = page
     .getByRole("region", { name: "Notifications", exact: true })
-    .getByRole("button", { name: /Done: Say here what is wrong/ })
+    .getByRole("button", { name: /Done: Say here what is wrong.*The card names each check\./s })
     .first();
   await notice.waitFor();
   await page.locator("#splash").waitFor({ state: "hidden" });
   await shot("6-notice");
   await notice.click();
   const list = page.getByRole("dialog", { name: "Your suggestions" });
-  await list.getByRole("listitem").filter({ hasText: "Done" }).first().waitFor();
+  await list
+    .getByRole("listitem")
+    .filter({ hasText: /The card names each check\.Done/ })
+    .first()
+    .waitFor();
   await accessible('dialog[open][aria-modal="true"]');
   await shot("7-list");
   // From the list one can go on at once.
