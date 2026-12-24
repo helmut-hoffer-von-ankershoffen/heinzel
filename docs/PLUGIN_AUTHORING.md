@@ -462,6 +462,20 @@ for `post`, and pass every string you return through `clean_text`. These buttons
 write: keep them apart from any approval buttons your plugin has. A connector written before these methods doesn't
 offer them.
 
+#### A connector that waits to be chosen
+
+While a person has not chosen a connector for a capability, Heinzel uses the only one installed. With a second one
+nobody serves it until the person chooses. Does your connector come along with a plugin people install for something
+else? Register it with `automatic=False`, and the connector they have keeps serving:
+
+```python
+module.provides("tracker", modes={"read", "write"}, automatic=False)(AcmeTracker)
+```
+
+Settings and `hz system connector list` offer it like any other. It serves once the person chose it there or ran
+`hz system config set capabilities.tracker acme`. An older Heinzel refuses the argument. To support one, look first:
+`"automatic" in inspect.signature(Module.provides).parameters`.
+
 ## Check your adapters with the conformance kit
 
 Core can't test a private plugin, so your plugin's own CI runs Core's checks. The kit comes with Heinzelmännchen:

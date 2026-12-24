@@ -281,7 +281,7 @@ class CodeRegistrations:
                 raise ValueError(msg)
         return requirements
 
-    def provides[F: Callable[..., Any]](
+    def provides[F: Callable[..., Any]](  # noqa: PLR0913 - keyword-only options of a decorator
         self,
         capability: str,
         *,
@@ -289,6 +289,7 @@ class CodeRegistrations:
         hosts: Iterable[str] | Callable[..., Iterable[str]] = (),
         name: str | None = None,
         links: Iterable[str] | Callable[..., Iterable[str]] = (),
+        automatic: bool = True,
     ) -> Callable[[F], F]:
         """Advertise a class (or factory) as an adapter of a capability (ADR 0028); usable as a class decorator.
 
@@ -309,6 +310,10 @@ class CodeRegistrations:
             links: Hosts of the web addresses people open the adapter's items at, such as `docs.example.com`, as
                 host names or a function of settings like `hosts`. When several adapters serve a capability, a link
                 on one of these hosts goes to this adapter (ADR 0161); without links, its `hosts` decide.
+            automatic: Whether it may serve without a binding when it is the only adapter of the capability
+                (ADR 0055). With False it serves only once a person chose it: Settings offers it, and hz does not
+                count it when it looks whether exactly one is installed. Use it for an adapter that comes along
+                with a plugin people install for something else, so nobody loses the connector they have.
 
         Raises:
             ValueError: If the capability, a mode or the name is unknown or malformed, a host or link is not a host
@@ -333,6 +338,7 @@ class CodeRegistrations:
                     configured_hosts=configured,
                     links=static_links,
                     configured_links=configured_links,
+                    automatic=automatic,
                 )
             )
             return factory
