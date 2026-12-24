@@ -41,7 +41,12 @@ class GitHub:
 
     def __init__(self, monkeypatch):
         self.asked, self.status, self.limit = [], 200, {"X-RateLimit-Remaining": "9"}
-        monkeypatch.setattr(harness.urllib.request, "build_opener", lambda *_: SimpleNamespace(open=self.open))
+        monkeypatch.setattr(harness.urllib.request, "build_opener", self.opener)
+
+    def opener(self, *handlers):
+        # urllib's own handler hands the Authorization header on to whatever host a redirect names.
+        assert any(isinstance(handler, harness._NoRedirect) for handler in handlers)
+        return SimpleNamespace(open=self.open)
 
     def open(self, request, *, timeout):
         assert timeout
@@ -153,11 +158,11 @@ def test_no_environment_keeps_the_token_once_the_harness_runs():
         "token = h.take_token(os.environ, ['-c', os.environ['PROGRAM']])\n"
         "shown = open('/proc/self/environ').read() if sys.platform == 'linux' else subprocess.run(\n"
         "    ['/bin/ps', '-Eww', '-o', 'command=', '-p', str(os.getpid())], capture_output=True, text=True).stdout\n"
-        "print(token, 'KEPT=yes' in shown, token in shown, 'GH_TOKEN' in os.environ, h.TOKEN_PIPE in os.environ)\n"
+        "print(token, 'KEPT=yes' in shown, token in shown, h.LENT_TOKEN in os.environ, h.TOKEN_PIPE in os.environ)\n"
     )
     done = subprocess.run(
         [sys.executable, "-I", "-c", program],
-        env={"GH_TOKEN": TOKEN, "PROGRAM": program.replace(TOKEN, ""), "KEPT": "yes"},
+        env={harness.LENT_TOKEN: TOKEN, "PROGRAM": program.replace(TOKEN, ""), "KEPT": "yes"},
         capture_output=True,
         text=True,
         check=False,
@@ -170,17 +175,19 @@ def test_a_run_without_a_token_starts_only_once():
     def start(*_):
         pytest.fail("started again")
 
-    assert not harness.take_token({"GH_TOKEN": "", "HOME": "/x"}, [], start)
+    assert not harness.take_token({harness.LENT_TOKEN: "", "HOME": "/x"}, [], start)
+    assert not harness.take_token({"GH_TOKEN": "gho_ofAPerson", "HOME": "/x"}, [], start)  # on their own Mac
 
 
 def test_a_file_of_the_tested_hz_that_holds_the_token_is_found(login, tmp_path):
-    for name in ("data_dir/a.json", "logs/1.log", "uv-cache/big.whl"):
+    for name in ("data_dir/a.json", "logs/1.log", "uv-cache/big.whl", "data_dir/tools/b.json"):
         path = tmp_path / name
-        path.parent.mkdir()
+        path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("fine", encoding="utf-8")
     assert login.reached(tmp_path) == []
     (tmp_path / "data_dir/a.json").write_text(f'{{"token": "{TOKEN}"}}', encoding="utf-8")
-    assert login.reached(tmp_path) == ["data_dir/a.json"]
+    (tmp_path / "data_dir/tools/b.json").write_text(TOKEN, encoding="utf-8")
+    assert login.reached(tmp_path) == ["data_dir/a.json", "data_dir/tools/b.json"]
 
 
 def run_case(monkeypatch, tmp_path, action, github=None):
@@ -230,9 +237,32 @@ def test_a_forbidden_403_of_the_limit_is_named_as_the_limit(monkeypatch, tmp_pat
 
 
 def test_the_limit_of_the_jobs_own_token_is_named_as_that(monkeypatch, tmp_path):
-    github = SimpleNamespace(limited=True, stand_in=lambda _folder: None)
-    record = run_case(monkeypatch, tmp_path, lambda _case: harness.fail("no preview"), github)
+    github = SimpleNamespace(limited=False, stand_in=lambda _folder: None)
+
+    def action(_case):
+        github.limited = True
+        harness.fail("no preview")
+
+    record = run_case(monkeypatch, tmp_path, action, github)
     assert record["first_failure"]["refused"].startswith("GitHub's hourly limit for the job's token is used up. ")
+
+
+def test_the_limit_an_earlier_case_met_does_not_excuse_a_later_one(monkeypatch, tmp_path):
+    github = SimpleNamespace(limited=False, stand_in=lambda _folder: None)
+    record = run_case(monkeypatch, tmp_path, lambda _case: setattr(github, "limited", True), github)
+    assert record["status"] == "PASS"
+    (tmp_path / "second").mkdir()
+    record = run_case(monkeypatch, tmp_path / "second", lambda _case: harness.fail("broken"), github)
+    assert record["status"] == "FAIL"
+
+
+@pytest.mark.parametrize("until", ["1e999", "NaN", "1e20"])
+def test_a_damaged_note_of_the_limit_stops_no_acceptance(monkeypatch, tmp_path, until):
+    def action(case):
+        (case.root / "cache_dir").mkdir()
+        (case.root / "cache_dir/github-limit.json").write_text(f'{{"until": {until}}}', encoding="utf-8")
+
+    assert run_case(monkeypatch, tmp_path, action)["status"] == "PASS"
 
 
 def test_hz_that_coped_with_the_limit_passes_and_a_failure_without_it_stays_one(monkeypatch, tmp_path):
@@ -270,6 +300,7 @@ def test_the_receipt_says_what_the_run_cost_the_address_at_most(monkeypatch):
 
 def test_only_the_macos_shards_are_lent_the_read_only_token_and_only_the_harness_gets_it():
     text = (ROOT / ".github/workflows/acceptance.yml").read_text(encoding="utf-8")
+    assert text.count("github.token") == 1  # none for the whole workflow either: every shard would get that one
     jobs = yaml.safe_load(text)["jobs"]
     holders = [
         (name, step["name"])
@@ -279,7 +310,8 @@ def test_only_the_macos_shards_are_lent_the_read_only_token_and_only_the_harness
     ]
     assert holders == [("shard", "Run the acceptance harness")]
     step = next(step for step in jobs["shard"]["steps"] if step.get("name") == "Run the acceptance harness")
-    assert step["env"]["GH_TOKEN"] == "${{ runner.os == 'macOS' && github.token || '' }}"  # Linux: without a login
+    # Linux: without a login
+    assert step["env"][harness.LENT_TOKEN] == "${{ runner.os == 'macOS' && github.token || '' }}"
     assert step["run"].startswith('exec "$(uv python find 3.15)" -I scripts/acceptance/run_acceptance.py ')
     assert all("github.token" not in json.dumps(job.get("env", {})) for job in jobs.values())
     assert all(set(job["permissions"].values()) <= {"read"} for job in jobs.values())

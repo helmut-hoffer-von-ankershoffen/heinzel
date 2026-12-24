@@ -451,14 +451,12 @@ def test_a_failed_case_in_one_shard_rejects_the_whole_os():
     assert harness.exit_code(receipt["verdict"]) == 1
 
 
-def test_the_receipt_names_each_shards_way_to_github_and_linux_keeps_one_without_a_login():
+def test_the_receipt_names_each_shards_way_to_github_and_no_linux_shard_has_a_login():
     values = receipts(runner_os="Linux")
-    for receipt in values[1:]:
-        receipt["github"]["way"] = harness.SIGNED_IN
     receipt = reducer.release_receipt(reduce(values, "Linux"), supplied=True)
-    assert receipt["github"] == dict.fromkeys(harness.SHARDS, harness.SIGNED_IN) | {"public": harness.ANONYMOUS}
-    values[0]["github"]["way"] = harness.SIGNED_IN
-    with pytest.raises(ValueError, match="No Linux shard tested hz without a login"):
+    assert receipt["github"] == dict.fromkeys(harness.SHARDS, harness.ANONYMOUS)
+    values[-1]["github"]["way"] = harness.SIGNED_IN  # one is enough: the browser shard is the one that asks GitHub
+    with pytest.raises(ValueError, match="A Linux shard had a GitHub login"):
         reduce(values, "Linux")
     values[0]["github"]["way"] = "somehow"
     with pytest.raises(ValueError, match="Unknown way to GitHub"):

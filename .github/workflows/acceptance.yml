@@ -201,7 +201,7 @@ jobs:
         if: steps.host.outputs.second_host != 'true'
         env:
           TMPDIR: /tmp # short, because Chrome's socket path under it must fit the OS limit; each run's root is private
-          GH_TOKEN: ${{ runner.os == 'macOS' && github.token || '' }} # read-only; for the harness alone, see above
+          HZ_ACCEPTANCE_GH_TOKEN: ${{ runner.os == 'macOS' && github.token || '' }} # read-only; for the harness alone, see above
         # `exec`: no shell stays behind whose environment holds the token.
         run: >-
           exec "$(uv python find 3.15)" -I scripts/acceptance/run_acceptance.py

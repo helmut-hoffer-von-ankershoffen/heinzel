@@ -751,6 +751,7 @@ GITHUB_WAYS = {
     SIGNED_IN: "hz found a signed-in `gh`, which this harness stands in for: it asks GitHub with the job's read-only "
     "token and hands on the answer, never the token. hz's own release checks have no login either way (ADR 0031).",
 }
+LENT_TOKEN = "HZ_ACCEPTANCE_GH_TOKEN"  # not GH_TOKEN: a person's own one reads their private repositories
 TOKEN_PIPE = "HZ_ACCEPTANCE_TOKEN_PIPE"
 READABLE = re.compile(r"(?:repos|search)/[A-Za-z0-9_][A-Za-z0-9._~/?&=%:+,-]*")
 MAX_ANSWER = 4 * 1024 * 1024
@@ -794,12 +795,12 @@ def take_token(environ, arguments, start=os.execve):
     plugins too, also after the variable is deleted. So the harness starts itself again without it, and a pipe hands
     it over.
     """
-    if token := environ.get("GH_TOKEN"):
+    if token := environ.get(LENT_TOKEN):
         reader, writer = os.pipe()
         os.write(writer, token.encode())
         os.close(writer)
         os.set_inheritable(reader, True)
-        clean = {name: value for name, value in environ.items() if name != "GH_TOKEN"} | {TOKEN_PIPE: str(reader)}
+        clean = {name: value for name, value in environ.items() if name != LENT_TOKEN} | {TOKEN_PIPE: str(reader)}
         start(sys.executable, [sys.executable, "-I", *arguments], clean)
     if pipe := environ.pop(TOKEN_PIPE, ""):
         with os.fdopen(int(pipe)) as stream:
@@ -864,10 +865,12 @@ class GitHubLogin:
         """The files under `folder` that hold the token; there must be none. What uv put there is not looked at."""
         found = []
         for place, folders, files in os.walk(folder):
-            folders[:] = [name for name in folders if name not in ("uv-cache", "uv-python", "tools")]
+            if Path(place) == Path(folder):
+                folders[:] = [name for name in folders if name not in ("uv-cache", "uv-python", "tools")]
             for path in (Path(place, name) for name in files):
-                if path.is_file() and not path.is_symlink() and self._token.encode() in path.read_bytes():
-                    found.append(str(path.relative_to(folder)))
+                with contextlib.suppress(FileNotFoundError):  # gone since the walk
+                    if path.is_file() and not path.is_symlink() and self._token.encode() in path.read_bytes():
+                        found.append(str(path.relative_to(folder)))
         return sorted(found)
 
 
@@ -905,14 +908,14 @@ def limit_met(case):
     """
     try:
         until = float(json.loads((case.root / "cache_dir/github-limit.json").read_text())["until"])
-    except (OSError, ValueError, KeyError, TypeError):
-        until = None
+        when = datetime.datetime.fromtimestamp(until, datetime.UTC).strftime(" until %H:%M UTC")
+    except (OSError, ValueError, KeyError, TypeError, OverflowError):
+        until, when = None, ""
     github = case.ctx.get("github")
     if github and github.limited:
         return "GitHub's hourly limit for the job's token is used up."
     if until is None and not any(LIMIT_WORDS.search(log.read_text()) for log in (case.root / "logs").glob("*.log")):
         return ""
-    when = datetime.datetime.fromtimestamp(until, datetime.UTC).strftime(" until %H:%M UTC") if until else ""
     return f"GitHub's limit of 60 requests an hour without a login is used up for this machine's address{when}."
 
 
@@ -3184,6 +3187,8 @@ RUNNERS = {
 
 def run_case(ident, parent, ctx):
     case = Case(ident, parent, ctx)
+    if github := ctx.get("github"):
+        github.limited = False  # what an earlier case met says nothing about this one
     try:
         RUNNERS[ident](case)
         case.status = "FAIL" if case.hits else "PASS"

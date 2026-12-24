@@ -230,7 +230,7 @@ def reduce_receipts(receipts, runner_os, expected_ci, wheel_sha256, profile_sha2
     ways = {name: receipt["github"]["way"] for name, receipt in sources.items()}
     require(set(ways.values()) <= set(HARNESS.GITHUB_WAYS), "Unknown way to GitHub")
     # Without this nobody would notice that hz no longer works for a person without a login.
-    require(runner_os != "Linux" or HARNESS.ANONYMOUS in ways.values(), "No Linux shard tested hz without a login")
+    require(runner_os != "Linux" or set(ways.values()) == {HARNESS.ANONYMOUS}, "A Linux shard had a GitHub login")
     combined_case_verdict = HARNESS.verdict(args, combined)
     earliest = min(datetime.datetime.fromisoformat(r["started"]) for r in receipts)
     latest = max(datetime.datetime.fromisoformat(r["finished"]) for r in receipts)

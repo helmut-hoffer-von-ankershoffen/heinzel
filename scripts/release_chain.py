@@ -2117,7 +2117,8 @@ def judge(
 
     Raises:
         ChainError: No verdict exists, so no marker may be written: a rerun attempt, or a receipt is missing (a job
-            that never ran). Dispatching the Release workflow again runs acceptance afresh.
+            that never ran), or a platform could not be tested and the other one found no fault: that says nothing
+            about the release. Dispatching the Release workflow again runs acceptance afresh.
     """
     if attempt != "1":
         msg = f"attempt {attempt}: a verdict counts only from a run's first attempt; dispatch Release again"
@@ -2135,6 +2136,14 @@ def judge(
         why = receipt_ok(result, snap, run_id, attempt, os_name, candidate=candidate)
         good &= why is None
         lines.append(why or f"{os_name}: {result.get('verdict')}")
+    untested = [os_name for os_name, result in results.items() if result.get("verdict") == "REFUSED"]
+    if untested and all(
+        receipt_ok(result, snap, run_id, attempt, os_name, candidate=candidate) is None
+        for os_name, result in results.items()
+        if os_name not in untested
+    ):
+        msg = f"{'; '.join(lines)}: not tested, so no verdict, no marker: dispatch Release again"
+        raise ChainError(msg)
     return good, lines
 
 
