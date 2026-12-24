@@ -22,7 +22,11 @@ function fixture({ handle = async () => ({}), unknown, connection = () => ({ ori
       const socket = { url, origin, readyState: 0, sent: [], closed: null,
         addEventListener: (name, handler) => { handlers[name] = handler; },
         send: (data) => socket.sent.push(JSON.parse(data)),
-        close: (code, reason) => { socket.closed = [code, reason]; socket.readyState = 3; },
+        close: (code, reason) => {
+          if (code !== 1000 && !(code >= 3000 && code <= 4999)) throw new DOMException("invalid code", "InvalidAccessError"); // as the real one
+          socket.closed = [code, reason];
+          socket.readyState = 3;
+        },
         fire: (name, event = {}) => handlers[name]?.(event),
         open: () => { socket.readyState = 1; socket.fire("open"); },
         // hz's end of the exchange, for the token of the last attach unless another is given.
@@ -226,7 +230,7 @@ test("exact keys: a malformed command never reaches the engine", async () => {
   const target = big.ready();
   target.say(JSON.stringify({ id: "1", command: "tabs", agent: AGENT, args: { pad: "x".repeat(2 * 1024 * 1024) } }));
   target.fire("message", { data: new ArrayBuffer(4) });
-  assert.equal(target.closed[0], 1009);
+  assert.equal(target.closed[0], 4009);
   assert.deepEqual(big.handled, []);
 });
 
