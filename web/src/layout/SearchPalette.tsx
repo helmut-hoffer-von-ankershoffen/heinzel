@@ -7,6 +7,7 @@ import { type MenuAction, requestMenuAction } from "@/about/menu";
 import { useConfig, useContracts, useExpert, usePlaybooks } from "@/api/queries";
 import { Gnome } from "@/components/Gnome";
 import { Button } from "@/components/ui/button";
+import { POINT_KEY, SUGGESTIONS, usePointReady } from "@/features/point/entry";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { contractPath, listed, sections, visibleSections } from "./navigation";
@@ -28,6 +29,7 @@ function useEntries(): Entry[] {
   const contracts = useContracts();
   const playbooks = usePlaybooks();
   const expert = useExpert();
+  const suggest = usePointReady();
   return useMemo(() => {
     // Today and Doctor are screens the navigation reaches by the home button and the account menu, not as rows.
     const entries: Entry[] = [
@@ -36,6 +38,11 @@ function useEntries(): Entry[] {
       { label: t("calendar.openCalendar"), hint: "", to: "", action: "calendar" },
       { label: t("notify.title"), hint: "", to: "", action: "notifications" },
     ];
+    if (suggest)
+      entries.push(
+        { label: t("point.start"), hint: POINT_KEY, to: "", action: "suggest" },
+        { label: t("point.list"), hint: "", to: SUGGESTIONS },
+      );
     // The same screens the navigation lists: outside expert mode, the everyday ones (ADR 0041).
     for (const section of visibleSections(sections, expert.data)) {
       if (section.to) entries.push({ label: t(section.label), hint: "", to: section.to });
@@ -62,7 +69,7 @@ function useEntries(): Entry[] {
       }
     }
     return entries;
-  }, [config.data, contracts.data, playbooks.data, expert.data]);
+  }, [config.data, contracts.data, playbooks.data, expert.data, suggest]);
 }
 
 export function SearchPalette({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {

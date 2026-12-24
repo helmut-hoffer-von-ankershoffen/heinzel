@@ -1,0 +1,272 @@
+// "Suggest a change" (ADR 0141) from the first press to the notice, in a real hz with a made-up tracker plugin:
+//   node e2e/point.mjs URL SHOTS send|done ENGINE desktop|phone dark|light
+// `send` points at the health card, draws, writes and sends; the driver reads the issue from the tracker's own files.
+// `done` runs after the tracker closed that issue and the background job looked: the notice, and the list it opens.
+import assert from "node:assert/strict";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { join } from "node:path";
+import { chromium, webkit } from "playwright-core";
+import { openAppWithSetupClosed } from "./chat-ready.mjs";
+import { scaled } from "./timing.mjs";
+
+const [address, shots, phase, engine, size, scheme] = process.argv.slice(2);
+const tracker = process.env.ACME_TRACKER_DIR;
+const phone = size === "phone";
+const axe = readFileSync(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8");
+mkdirSync(shots, { recursive: true });
+const browser = await (engine === "webkit" ? webkit : chromium).launch({ headless: true });
+const problems = [];
+
+try {
+  const context = await browser.newContext({
+    serviceWorkers: "block",
+    viewport: phone ? { width: 390, height: 844 } : { width: 1440, height: 900 },
+    colorScheme: scheme,
+    deviceScaleFactor: 2,
+    hasTouch: phone,
+    ...(phone && { isMobile: true }),
+  });
+  const page = await context.newPage();
+  page.setDefaultTimeout(scaled(20_000));
+  page.on("pageerror", (error) => problems.push(String(error)));
+  await page.addInitScript((theme) => localStorage.setItem("hz.theme", theme), scheme);
+  const shot = (name) => page.screenshot({ path: join(shots, `${name}-${engine}-${size}-${scheme}.png`) });
+  const accessible = async (scope) => {
+    await page.evaluate(axe);
+    const found = await page.evaluate(
+      (selector) => window.axe.run(selector, { runOnly: ["wcag2a", "wcag2aa", "wcag21aa"] }),
+      scope,
+    );
+    assert.deepEqual(
+      found.violations.map(({ id, nodes }) => [id, nodes.map((node) => node.html.slice(0, 160))]),
+      [],
+      `${scope} in ${engine} ${size} ${scheme}`,
+    );
+  };
+  const url = new URL(address);
+  if (phase === "done") {
+    await openAppWithSetupClosed(page, url);
+    await done({ page, shot, accessible });
+  } else {
+    await openAppWithSetupClosed(page, url);
+    await send({ page, shot, accessible });
+  }
+  assert.deepEqual(problems, []);
+  console.log(JSON.stringify({ phase, engine, size, scheme, ok: true }));
+} finally {
+  await browser.close();
+}
+
+async function send({ page, shot, accessible }) {
+  const bar = page.getByRole("dialog", { name: "Pick what should be different" });
+  const frame = page.locator("[data-point-frame]");
+  const said = bar.getByRole("status");
+  const card = page
+    .getByRole("listitem")
+    .filter({ has: page.getByRole("heading", { name: /^Doctor:/ }) })
+    .first();
+  await card.waitFor();
+  // A field with a secret, where the picture will be: it must be black in it from the start.
+  await card.evaluate((element) => {
+    const field = document.createElement("input");
+    field.type = "password";
+    field.value = "correct horse battery";
+    field.setAttribute("aria-label", "Password");
+    field.dataset.testid = "secret";
+    field.style.cssText = "width:200px;height:28px;background:#fff;color:#000";
+    element.append(field);
+  });
+
+  // The ways in: the key, the account menu, the search. Escape ends it each time.
+  await page.keyboard.press("Control+Shift+U");
+  await bar.waitFor();
+  await page.keyboard.press("Escape");
+  await bar.waitFor({ state: "detached" });
+  await page.keyboard.press("Control+k");
+  const search = page.getByRole("dialog").getByRole("combobox");
+  await search.fill("suggest a change");
+  await page.keyboard.press("Enter");
+  await bar.waitFor();
+
+  // Pointing marks and never presses.
+  const open = card
+    .getByRole("link", { name: "Open" })
+    .or(card.getByRole("button", { name: "Open" }))
+    .first();
+  const before = page.url();
+  const middle = async (target) => {
+    const box = await target.boundingBox();
+    return [box.x + box.width / 2, box.y + box.height / 2];
+  };
+  const point = async (target) => {
+    const [x, y] = await middle(target);
+    if (phone) await page.touchscreen.tap(x, y);
+    else await page.mouse.move(x, y);
+  };
+  await point(open);
+  await said.filter({ hasText: /: Open$/ }).waitFor({ state: "attached" });
+  assert.equal(page.url(), before);
+  if (phone) {
+    await bar.getByRole("button", { name: "Wider" }).tap();
+    for (const name of ["Wider", "Narrower", "This one", "End"]) {
+      const box = await bar.getByRole("button", { name }).boundingBox();
+      assert.ok(box.width >= 44 && box.height >= 44, `${name} is ${box.width} x ${box.height}`);
+    }
+  } else await page.keyboard.press("ArrowUp");
+  await said.filter({ hasText: /attention$/ }).waitFor({ state: "attached" });
+  // The frame lies around the card itself, once it has stopped moving.
+  await frame.evaluate((element) => Promise.all(element.getAnimations().map((animation) => animation.finished)));
+  const [marked, whole] = [await frame.boundingBox(), await card.boundingBox()];
+  for (const edge of ["x", "y"]) assert.ok(Math.abs(marked[edge] + 2 - whole[edge]) < 2, `${edge} of the frame`);
+  assert.ok(Math.abs(marked.width - 4 - whole.width) < 2, `the frame is ${marked.width}, the card ${whole.width}`);
+  const strip = await bar.boundingBox();
+  const footer = await page.locator("footer.workspace-footer, [data-footer-width]").first().boundingBox();
+  if (!phone && footer) assert.ok(strip.y + strip.height <= footer.y, "the bar stands above the footer");
+  assert.ok(strip.x >= 0 && strip.x + strip.width <= page.viewportSize().width);
+  await accessible('[data-point="picker"]');
+  await shot("1-pick");
+  if (phone) await bar.getByRole("button", { name: "This one" }).tap();
+  else await page.keyboard.press("Enter");
+
+  // The sheet: the picture is there, what is secret in it is black, and the field has the focus.
+  const sheet = page.getByRole("dialog", { name: "Suggest a change" });
+  const canvas = sheet.getByRole("img", { name: /^Picture of / });
+  await canvas.waitFor();
+  const field = sheet.getByRole("textbox", { name: "What should be different?" });
+  assert.ok(await field.evaluate((element) => element === document.activeElement));
+  const secret = await page.getByTestId("secret").boundingBox();
+  const colours = await canvas.evaluate(
+    async (element, at) => {
+      // The picture begins 28 px outside the card, or at the window's edge.
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      const scale = element.width / element.clientWidth;
+      const context = element.getContext("2d");
+      const real = element.width / at.width;
+      const x = (at.secret.x - at.left) * real;
+      const y = (at.secret.y - at.top) * real;
+      const seen = context.getImageData(x + 4, y + 4, (at.secret.width - 8) * real, (at.secret.height - 8) * real).data;
+      const all = context.getImageData(0, 0, element.width, element.height).data;
+      const tones = new Set();
+      for (let index = 0; index < all.length; index += 4 * 97)
+        tones.add(`${all[index]},${all[index + 1]},${all[index + 2]}`);
+      return { scale, lightest: Math.max(...seen.filter((_, index) => index % 4 !== 3)), tones: tones.size };
+    },
+    cropOf(whole, secret, page.viewportSize()),
+  );
+  assert.equal(colours.lightest, 0, "the password field is black in the picture");
+  assert.ok(colours.tones > 8, `the picture shows the page (${colours.tones} tones)`);
+
+  // A pen, a brush that blacks out, undo.
+  const stroke = async (...spots) => {
+    const box = await canvas.boundingBox();
+    const at = ([x, y]) => [box.x + box.width * x, box.y + box.height * y];
+    await page.mouse.move(...at(spots[0]));
+    await page.mouse.down();
+    for (const spot of spots.slice(1)) await page.mouse.move(...at(spot), { steps: 5 });
+    await page.mouse.up();
+  };
+  const undo = sheet.getByRole("button", { name: "Undo" });
+  assert.ok(await undo.isDisabled());
+  await stroke([0.1, 0.5], [0.3, 0.7]);
+  await undo.click();
+  assert.ok(await undo.isDisabled());
+  await stroke([0.08, 0.32], [0.2, 0.22], [0.36, 0.3], [0.3, 0.46], [0.1, 0.46], [0.08, 0.32]);
+  await sheet.getByRole("radio", { name: "Black out" }).click();
+  await stroke([0.5, 0.3], [0.62, 0.3]);
+
+  const words = "Say here what is wrong, not only how much. I always have to open it.";
+  const send = sheet.getByRole("button", { name: "Send" });
+  assert.ok(await send.isDisabled());
+  await field.fill(words);
+  await accessible('[data-point="sheet"]');
+  await shot("2-write");
+  await sheet.getByText("What goes along").click();
+  for (const fact of ["Page", "Element", "Version", "Window", "Look", "Picture"])
+    assert.ok(await sheet.getByRole("term").filter({ hasText: fact }).isVisible(), fact);
+  await sheet.getByRole("term").filter({ hasText: "Picture" }).scrollIntoViewIfNeeded();
+  await shot("3-what-goes-along");
+
+  // Closed by accident, or the page loaded again: what was written is still there.
+  await page.keyboard.press("Escape");
+  await sheet.waitFor({ state: "detached" });
+  await page.keyboard.press("Control+Shift+U");
+  assert.equal(await field.inputValue(), words);
+  await canvas.waitFor();
+
+  // An error keeps everything typed.
+  writeFileSync(join(tracker, "refuse-issues"), "");
+  await send.click();
+  await sheet.getByRole("alert").waitFor();
+  assert.equal(await field.inputValue(), words);
+  await sheet.getByRole("alert").scrollIntoViewIfNeeded();
+  await shot("4-error");
+  rmSync(join(tracker, "refuse-issues"));
+
+  await send.click();
+  const sent = page.locator('[data-point="sent"]');
+  await sent
+    .getByRole("status")
+    .filter({ hasText: /^Sent as ACME-\d+\. / })
+    .waitFor();
+  assert.match(
+    await sent.getByRole("link", { name: /^Open ACME-/ }).getAttribute("href"),
+    /^https:\/\/acme\.invalid\/ACME-\d+$/,
+  );
+  await sheet.waitFor({ state: "detached" });
+  const room = await sent.boundingBox();
+  for (const action of await sent.getByRole("group").locator("a, button").all()) {
+    const box = await action.boundingBox();
+    assert.ok(box.x >= room.x && box.x + box.width <= room.x + room.width, "every action stands inside the notice");
+  }
+  await accessible('[data-point="sent"]');
+  await shot("5-sent");
+  await sent.getByRole("link", { name: "Your suggestions" }).click();
+  const list = page.getByRole("dialog", { name: "Your suggestions" });
+  await list
+    .getByRole("listitem")
+    .filter({ hasText: "Say here what is wrong" })
+    .first()
+    .getByText("Open", { exact: true })
+    .waitFor();
+  await page.keyboard.press("Escape");
+  await list.waitFor({ state: "detached" });
+}
+
+/** Where the picture lies in the window: the card with 28 px around it, at least 360 x 200 (features/point/picture.ts). */
+function cropOf(box, secret, view) {
+  const span = (from, to, least, all) => {
+    let start = Math.max(0, from - 28);
+    let end = Math.min(all, to + 28);
+    const missing = Math.min(least, all) - (end - start);
+    if (missing > 0) {
+      start = Math.max(0, start - missing / 2);
+      end = Math.min(all, start + Math.min(least, all));
+      start = Math.max(0, end - Math.min(least, all));
+    }
+    return [Math.floor(start), Math.ceil(end)];
+  };
+  const [left, right] = span(box.x, box.x + box.width, 360, view.width);
+  const [top] = span(box.y, box.y + box.height, 200, view.height);
+  return { left, top, width: right - left, secret };
+}
+
+async function done({ page, shot, accessible }) {
+  // The notice stands in the list of notifications; a press on it leads to the suggestions.
+  await page.goto(new URL("/?panel=notifications", page.url()).href);
+  const notice = page
+    .getByRole("region", { name: "Notifications", exact: true })
+    .getByRole("button", { name: /Done: Say here what is wrong/ })
+    .first();
+  await notice.waitFor();
+  await page.locator("#splash").waitFor({ state: "hidden" });
+  await shot("6-notice");
+  await notice.click();
+  const list = page.getByRole("dialog", { name: "Your suggestions" });
+  await list.getByRole("listitem").filter({ hasText: "Done" }).first().waitFor();
+  await accessible('[role="dialog"][aria-modal="true"]');
+  await shot("7-list");
+  // From the list one can go on at once.
+  await list.getByRole("button", { name: "Suggest a change" }).click();
+  await page.getByRole("dialog", { name: "Pick what should be different" }).waitFor();
+}

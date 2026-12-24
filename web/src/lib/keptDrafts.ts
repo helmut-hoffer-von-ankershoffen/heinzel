@@ -39,7 +39,15 @@ function eachKept(visit: (area: Storage, key: string) => void): void {
 /** Forget every kept message, in this tab and on disk. */
 export function forgetDrafts(): void {
   eachKept((area, key) => area.removeItem(key));
+  try {
+    sessionStorage.removeItem(POINT_DRAFT);
+  } catch {
+    // No storage, nothing kept.
+  }
 }
+
+/** Where "Suggest a change" keeps its one draft for this tab: its words, and a picture of the page. */
+export const POINT_DRAFT = "hz.point.draft";
 
 /** Remove what stands on disk for longer than a day, whatever chat it belongs to. */
 export function expireDrafts(now: number = Date.now()): void {

@@ -1,0 +1,269 @@
+// "Suggest a change" in the whole app, without a real screen: what is offered when, what the picker lets through, and
+// that nothing written is ever lost. The picture itself, touch and two engines: web/e2e/point.mjs.
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { forgetDrafts } from "@/lib/keptDrafts";
+import { base } from "@/test/chat";
+import { expectAccessible, mockApi } from "@/test/render";
+import { renderAt } from "@/test/renderApp";
+import { point, resetPoint, setPoint, startPointing } from "./store";
+import { wayTo } from "./way";
+
+const sent = {
+  key: "ACME-1",
+  title: "Larger letters",
+  url: "https://acme.invalid/ACME-1",
+  picture: "none",
+  problem: null,
+  followed: true,
+};
+const item = {
+  key: "ACME-1",
+  title: "Larger letters",
+  url: "https://acme.invalid/ACME-1",
+  kind: "wish",
+  sent_at: "2026-12-24T09:00:00Z",
+  state: "in_progress",
+  done_at: null,
+  released_in: null,
+};
+const answers = (more: Record<string, unknown> = {}) => ({
+  ...base,
+  "/api/suggest/ready": { ready: true, reason: null },
+  "/api/suggest/list": { suggestions: [], problem: null },
+  "/api/suggest/send": sent,
+  ...more,
+});
+const bar = () => screen.findByRole("dialog", { name: "Pick what should be different" });
+const sheet = () => screen.findByRole("dialog", { name: "Suggest a change" });
+
+let under: Element | null = null;
+beforeEach(() => {
+  resetPoint();
+  under = null;
+  document.elementsFromPoint = () => (under ? [under] : []);
+});
+afterEach(() => {
+  act(resetPoint);
+  Reflect.deleteProperty(document, "elementsFromPoint");
+});
+
+/** A meeting card with a button on the page; jsdom draws nothing, so both say their size themselves. */
+function card(): HTMLButtonElement {
+  const section = document.createElement("section");
+  section.innerHTML = "<h2>Next meeting</h2><button>Join</button>";
+  const button = section.querySelector("button") as HTMLButtonElement;
+  section.getBoundingClientRect = () => new DOMRect(10, 10, 300, 200);
+  button.getBoundingClientRect = () => new DOMRect(20, 60, 80, 30);
+  document.querySelector("#content")?.append(section);
+  under = button;
+  return button;
+}
+
+async function started() {
+  await screen.findByRole("button", { name: "Suggest a change" }); // in the footer: it can be offered
+  card(); // from the keyboard it begins with what lies in the middle
+  await userEvent.keyboard("{Control>}{Shift>}U{/Shift}{/Control}");
+  return bar();
+}
+async function written(words = "Larger letters. I sit far away.") {
+  await started();
+  await userEvent.keyboard("{Enter}");
+  const field = within(await sheet()).getByRole("textbox", { name: "What should be different?" });
+  await userEvent.type(field, words);
+  return field;
+}
+
+it("is offered nowhere while no tracker takes it", async () => {
+  const { calls } = mockApi(answers({ "/api/suggest/ready": { ready: false, reason: "No tracker" } }));
+  renderAt("/");
+  await waitFor(() => expect(calls.some((call) => call.url.endsWith("/api/suggest/ready"))).toBe(true));
+  await userEvent.keyboard("{Control>}{Shift>}U{/Shift}{/Control}");
+  expect(screen.queryByRole("button", { name: "Suggest a change" })).toBeNull();
+  await userEvent.keyboard("{Control>}k{/Control}");
+  const search = await screen.findByRole("combobox", { hidden: true });
+  await userEvent.type(search, "suggest");
+  expect(screen.queryByRole("option", { name: /Suggest a change|Your suggestions/, hidden: true })).toBeNull();
+  expect(point().stage).toBe("off");
+});
+
+it("starts from the footer, the search and the app's menu, and Escape ends it", async () => {
+  mockApi(answers());
+  renderAt("/");
+  await userEvent.click(await screen.findByRole("button", { name: "Suggest a change" }));
+  await expectAccessible(await bar());
+  await userEvent.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog", { name: "Pick what should be different" })).toBeNull();
+
+  await userEvent.keyboard("{Control>}k{/Control}");
+  await userEvent.type(await screen.findByRole("combobox", { hidden: true }), "suggest a change{Enter}");
+  await bar();
+  await userEvent.keyboard("{Escape}");
+  await userEvent.click(screen.getByRole("button", { name: /Mira/ }));
+  expect(screen.getByRole("menuitem", { name: "Your suggestions" })).toHaveAttribute("href", "/?panel=suggestions");
+  await userEvent.click(screen.getByRole("menuitem", { name: /^Suggest a change/ }));
+  await bar();
+});
+
+it("points without pressing: the page hears neither the pointer nor the arrows", async () => {
+  mockApi(answers());
+  renderAt("/");
+  const picker = await started();
+  const heard = vi.fn();
+  const button = under as HTMLButtonElement;
+  for (const type of ["pointerdown", "mousedown", "click"]) button.addEventListener(type, heard);
+  const said = within(picker).getByRole("status");
+
+  fireEvent.pointerMove(button, { pointerType: "mouse", clientX: 5, clientY: 5 });
+  await waitFor(() => expect(said).toHaveTextContent("Next meeting: Join"));
+  await userEvent.keyboard("{ArrowUp}");
+  expect(said.textContent).toMatch(/Next meeting$/);
+  await userEvent.keyboard("{ArrowDown}");
+  expect(said).toHaveTextContent("Next meeting: Join");
+
+  fireEvent.pointerDown(button, { pointerType: "mouse", button: 0 });
+  fireEvent.mouseDown(button);
+  fireEvent.pointerUp(button, { pointerType: "mouse", button: 0 });
+  fireEvent.click(button);
+  await sheet();
+  expect(heard).not.toHaveBeenCalled();
+  expect(point().draft?.place.element).toBe("Next meeting: Join");
+  fireEvent.click(button);
+  expect(heard).toHaveBeenCalledTimes(1); // with the picker gone the page works as before
+});
+
+it("marks with the first tap and chooses with the second", async () => {
+  mockApi(answers());
+  renderAt("/");
+  const picker = await started();
+  const button = under as HTMLButtonElement;
+  const tap = (to = 0) => {
+    fireEvent.pointerDown(button, { pointerType: "touch", clientX: 0, clientY: 0 });
+    fireEvent.pointerMove(button, { pointerType: "touch", clientX: 0, clientY: to });
+    fireEvent.pointerUp(button, { pointerType: "touch", clientX: 0, clientY: to });
+  };
+  const other = card();
+  other.textContent = "Leave";
+  tap(40); // a finger that moves scrolls the page: nothing else is marked
+  expect(within(picker).getByRole("status")).not.toHaveTextContent("Leave");
+  tap();
+  await waitFor(() => expect(within(picker).getByRole("status")).toHaveTextContent("Next meeting: Leave"));
+  expect(within(picker).getByRole("button", { name: "This one" })).toBeEnabled();
+  expect(point().stage).toBe("pick");
+  tap();
+  await sheet();
+});
+
+it("sends the words and all that goes along, and says where the issue is", async () => {
+  const { calls } = mockApi(answers());
+  renderAt("/");
+  await written();
+  const dialog = await sheet();
+  await within(dialog).findByText(/could not be taken/); // jsdom draws no picture: the words go without it
+  await expectAccessible(dialog);
+  await userEvent.click(within(dialog).getByRole("radio", { name: "Bug" }));
+  await userEvent.click(within(dialog).getByRole("button", { name: "Send" }));
+
+  await screen.findByText("Sent as ACME-1. A notice tells you when it is done.");
+  expect(screen.getByRole("link", { name: "Open ACME-1" })).toHaveAttribute("href", sent.url);
+  const request = calls.find((call) => call.url.endsWith("/api/suggest/send"));
+  expect(await request?.json()).toEqual({
+    text: "Larger letters. I sit far away.",
+    kind: "bug",
+    page: expect.stringContaining("(/)"),
+    element: expect.any(String),
+    window: `${window.innerWidth} x ${window.innerHeight}`,
+    theme: expect.stringMatching(/^(dark|light)$/),
+    picture: null,
+  });
+  expect(point().draft).toBeNull();
+  expect(sessionStorage.getItem("hz.point.draft")).toBeNull();
+});
+
+it("says when the picture is missing", async () => {
+  mockApi(answers({ "/api/suggest/send": { ...sent, picture: "missing", problem: "No room for files" } }));
+  renderAt("/");
+  await written();
+  await userEvent.click(within(await sheet()).getByRole("button", { name: "Send" }));
+  await screen.findByText("Sent as ACME-1, but without the picture: No room for files");
+});
+
+it("keeps everything typed after an error, a closed sheet and a reload", async () => {
+  mockApi(answers({ "/api/suggest/send": { status: 400, body: { error: "The tracker is full." } } }));
+  renderAt("/");
+  const field = await written();
+  await userEvent.click(within(await sheet()).getByRole("button", { name: "Send" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Not sent: The tracker is full.");
+  expect(field).toHaveValue("Larger letters. I sit far away.");
+
+  await userEvent.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog", { name: "Suggest a change" })).toBeNull();
+  await userEvent.keyboard("{Control>}{Shift>}U{/Shift}{/Control}");
+  expect(within(await sheet()).getByRole("textbox")).toHaveValue("Larger letters. I sit far away.");
+  expect(JSON.parse(sessionStorage.getItem("hz.point.draft") ?? "{}").text).toBe("Larger letters. I sit far away.");
+  forgetDrafts(); // signed out
+  expect(sessionStorage.getItem("hz.point.draft")).toBeNull();
+});
+
+it("sends once, however often Send is pressed", async () => {
+  let answer: (value: unknown) => void = () => {};
+  const { calls } = mockApi(answers({ "/api/suggest/send": () => new Promise((resolve) => (answer = resolve)) }));
+  renderAt("/");
+  await written();
+  const button = within(await sheet()).getByRole("button", { name: "Send" });
+  await userEvent.click(button);
+  await userEvent.click(button);
+  await userEvent.keyboard("{Control>}{Enter}{/Control}");
+  answer(sent);
+  await screen.findByText(/^Sent as ACME-1/);
+  expect(calls.filter((call) => call.url.endsWith("/api/suggest/send"))).toHaveLength(1);
+});
+
+it("shows how each suggestion stands, in plain words, and opens it", async () => {
+  mockApi(
+    answers({
+      "/api/suggest/list": {
+        problem: "The tracker is away",
+        suggestions: [
+          item,
+          { ...item, key: "ACME-2", title: "A quiet bell", kind: "bug", done_at: "2026-12-24T10:00:00Z" },
+          { ...item, key: "ACME-3", title: "Seconds", done_at: "2026-12-24T10:00:00Z", released_in: "1.4.0" },
+          { ...item, key: "ACME-4", title: "No way", url: "javascript:alert(1)", state: "" },
+        ],
+      },
+    }),
+  );
+  const { router } = renderAt("/?panel=suggestions");
+  const list = await screen.findByRole("dialog", { name: "Your suggestions" });
+  const rows = await within(list).findAllByRole("listitem");
+  expect(rows.map((row) => row.textContent)).toEqual([
+    expect.stringMatching(/^Larger lettersIn progressWishSent /),
+    expect.stringMatching(/^A quiet bellDoneBugSent /),
+    expect.stringMatching(/^SecondsDone, in 1\.4\.0WishSent /),
+    expect.stringMatching(/^No wayOpenWishSent /),
+  ]);
+  expect(within(list).getByText(/did not answer now: The tracker is away/)).toBeInTheDocument();
+  expect(
+    within(list)
+      .getAllByRole("link")
+      .map((link) => link.getAttribute("href")),
+  ).toEqual(Array(3).fill("https://acme.invalid/ACME-1"));
+  await expectAccessible(list);
+  await userEvent.click(within(list).getByRole("button", { name: "Suggest a change" }));
+  await bar();
+  expect(router.state.location.search).toBe("");
+});
+
+it("opens a web address outside, a path inside, and nothing else", () => {
+  expect(wayTo("https://acme.invalid/1")).toEqual({ href: "https://acme.invalid/1" });
+  expect(wayTo("/plugins/issues?open=1")).toEqual({ to: "/plugins/issues?open=1" });
+  for (const url of ["javascript:alert(1)", "//evil.example", "bd-12", "file:///etc/hosts", "", "/\\acme.invalid"])
+    expect(wayTo(url)).toBeNull();
+});
+
+it("starts nothing new while a suggestion is on its way", () => {
+  setPoint({ stage: "write", sending: true });
+  startPointing();
+  expect(point().stage).toBe("write");
+});

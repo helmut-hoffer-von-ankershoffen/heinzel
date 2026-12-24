@@ -20,6 +20,7 @@ export type MenuAction =
   | "close-tab"
   | "notifications"
   | "help"
+  | "suggest"
   | "calendar"
   | "go:today"
   | "go:heinzel"

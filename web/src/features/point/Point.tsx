@@ -1,0 +1,92 @@
+// The steps of "Suggest a change", loaded when it is first used: pick, write, send, and the notice at the end.
+import { type QueryClient, useQueryClient } from "@tanstack/react-query";
+import { useCallback } from "react";
+import { useSearchParams } from "react-router";
+import { api, unwrap } from "@/api/client";
+import { keys } from "@/api/keys";
+import { t } from "@/i18n";
+import { withMarks } from "./Markup";
+import { nameOf, pageName } from "./names";
+import { Picker } from "./Picker";
+import { packed, takePicture, windowSize } from "./picture";
+import { Sent } from "./Sent";
+import { closeSheet, Sheet } from "./Sheet";
+import { type Draft, point, setPoint, usePoint } from "./store";
+
+/** The element is chosen: open the sheet at once, and put the picture in when it is there. */
+async function write(element: Element): Promise<void> {
+  const before = point().draft;
+  const { width, height } = windowSize();
+  const draft: Draft = {
+    text: before?.text ?? "",
+    kind: before?.kind ?? "wish",
+    place: {
+      page: pageName(),
+      element: nameOf(element),
+      window: `${width} x ${height}`,
+      theme: document.documentElement.classList.contains("dark") ? "dark" : "light",
+    },
+    picture: "taking",
+    bare: false,
+    marks: [],
+  };
+  // The copy of the page is made before the sheet covers it; only drawing it takes a moment.
+  const picture = takePicture(element);
+  setPoint({ stage: "write", draft, error: null });
+  const taken = await picture.catch(() => "failed" as const);
+  const now = point().draft;
+  if (now?.picture === "taking") setPoint({ draft: { ...now, picture: taken } });
+}
+
+async function send(queries: QueryClient): Promise<void> {
+  const { draft, sending } = point();
+  if (!draft || sending) return;
+  setPoint({ sending: true, error: null });
+  try {
+    const { text, kind, place, picture, bare, marks } = draft;
+    const taken = typeof picture === "object" && !bare ? await withMarks(picture, marks, packed) : null;
+    const sent = await unwrap(
+      api.POST("/suggest/send", {
+        body: { text, kind, ...place, picture: taken?.slice(taken.indexOf(",") + 1) ?? null },
+      }),
+    );
+    setPoint({ stage: "off", draft: null, sending: false, sent });
+    void queries.invalidateQueries({ queryKey: keys.suggest.list });
+  } catch (error) {
+    // A network failure says nothing about whether the tracker got it: a second Send could file it twice.
+    const words = error instanceof TypeError ? t("point.unanswered") : (error as Error).message;
+    setPoint({ stage: "write", sending: false, error: words });
+  }
+}
+
+export default function Point() {
+  const { stage, draft, sending, error, sent } = usePoint();
+  const queries = useQueryClient();
+  const [, setParams] = useSearchParams();
+  const choose = useCallback((element: Element) => void write(element), []);
+  const end = useCallback(() => setPoint({ stage: point().draft?.text.trim() ? "write" : "off" }), []);
+  return (
+    <>
+      {stage === "pick" && <Picker onChoose={choose} onEnd={end} />}
+      {stage === "write" && draft && (
+        <Sheet
+          draft={draft}
+          sending={sending}
+          error={error}
+          onAgain={() => setPoint({ stage: "pick", error: null })}
+          onClose={closeSheet}
+          onSend={() => void send(queries)}
+          onList={() => {
+            closeSheet();
+            setParams((current) => {
+              const next = new URLSearchParams(current);
+              next.set("panel", "suggestions");
+              return next;
+            });
+          }}
+        />
+      )}
+      {sent && <Sent issue={sent} />}
+    </>
+  );
+}

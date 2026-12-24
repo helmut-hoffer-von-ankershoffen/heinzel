@@ -35,6 +35,9 @@ unmeasured = 90
 "tests/e2e/graphic_rows_test.py" = 71
 "tests/e2e/multi_documents_test.py" = 41
 "tests/e2e/onboarding_team_name_test.py" = 83
+# Not run on a hosted Mac yet: 15 s on a Mac of 18 cores, times 2.8, what calendar_event_detail and auto_update take
+# here and there.
+"tests/e2e/point_test.py" = 42
 "tests/e2e/private_skill_mobile_test.py" = 50
 "tests/e2e/read_set_approval_prototype_test.py" = 58
 "tests/e2e/scheduled_connected_test.py" = 236
