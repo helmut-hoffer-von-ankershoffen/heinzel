@@ -155,8 +155,11 @@ async function journey(page) {
   await sound(page, change, "approval");
   await press(change.getByRole("button", { name: "Don’t" }));
   await chat.getByText(/^All right, it did not file a work item/).waitFor({ timeout: scaled(20_000) });
-  await ask("File this as a bug: the export stops.");
+  await ask("File this as a bug, the title is enough: the export stops.");
   await change.waitFor({ timeout: scaled(30_000) });
+  const values = await change.locator("dl > div").allTextContents();
+  assert.deepEqual(values, ["TitleExport stops", "Textempty", "Kindbug", "ProjectApp"], "an empty value is said too");
+  await sound(page, change, "empty");
   await press(change.getByRole("button", { name: "Do it" }));
   await chat.getByText(/^Done: file a work item in your tracker/).waitFor({ timeout: scaled(20_000) });
   await ask(QUESTION);

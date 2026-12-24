@@ -44,7 +44,8 @@ async def _scripted(messages, info):
     call: tuple[str, dict[str, str]] | None = None
     text = "All right, then I leave them alone."
     if "bug" in asked:
-        call = ("tracker_file", {"title": "Export stops", "text": "It stops at row 40.\nSince Monday.", "kind": "bug"})
+        told = "" if "title is enough" in asked else "It stops at row 40.\nSince Monday."
+        call = ("tracker_file", {"title": "Export stops", "text": told, "kind": "bug"})
         text = "I wrote it down. It is filed once you press Do it below."
     elif "No, " not in asked:
         call = ("tracker_list", {})
