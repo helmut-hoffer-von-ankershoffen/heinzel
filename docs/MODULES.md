@@ -258,7 +258,7 @@ Suggest a change to Heinzel: it becomes an issue in your own tracker.
 | --- | --- | --- | --- | --- | --- | --- |
 | File a suggestion about Heinzel as an issue in your tracker, with its place and a picture. | `hz suggest send` | — | — | `POST /api/suggest/send` | yes | expert |
 | Show what you suggested from this computer and how each one stands in your tracker now. | `hz suggest list` | — | — | `GET /api/suggest/list` |  | expert |
-| Say whether a suggestion can be sent, and where it goes: the preview is on and a tracker takes new issues. | — | — | — | `GET /api/suggest/ready` |  | expert |
+| Say whether a suggestion can be sent now, and where it goes. | — | — | — | `GET /api/suggest/ready` |  | expert |
 
 Settings: [`[suggest]`](CONFIGURATION.md#suggest).
 

@@ -73,7 +73,7 @@ def render_list(result: SuggestionList) -> RenderableType:
 
 @module.operation(private=True, heads={"web"})
 def ready(kernel: Kernel, view: CapabilityView, settings: SuggestSettings) -> Readiness:
-    """Say whether a suggestion can be sent, and where it goes: the preview is on and a tracker takes new issues."""
+    """Say whether a suggestion can be sent now, and where it goes."""
     if not users_feature_enabled(FEATURE):
         return Readiness(ready=False, reason=OFF)
     adapter, problem = view.serves(TRACKER_WRITE)

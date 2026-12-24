@@ -35084,7 +35084,7 @@
     },
     "/suggest/ready": {
       "get": {
-        "description": "Say whether a suggestion can be sent, and where it goes: the preview is on and a tracker takes new issues.",
+        "description": "Say whether a suggestion can be sent now, and where it goes.",
         "operationId": "suggest_ready",
         "responses": {
           "200": {
@@ -35098,7 +35098,7 @@
             "description": "Successful Response"
           }
         },
-        "summary": "Say whether a suggestion can be sent, and where it goes: the preview is on and a tracker takes new issues.",
+        "summary": "Say whether a suggestion can be sent now, and where it goes.",
         "tags": [
           "suggest"
         ]

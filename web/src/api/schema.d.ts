@@ -2202,8 +2202,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Say whether a suggestion can be sent, and where it goes: the preview is on and a tracker takes new issues.
-         * @description Say whether a suggestion can be sent, and where it goes: the preview is on and a tracker takes new issues.
+         * Say whether a suggestion can be sent now, and where it goes.
+         * @description Say whether a suggestion can be sent now, and where it goes.
          */
         get: operations["suggest_ready"];
         put?: never;
