@@ -13096,7 +13096,7 @@
           "unread": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/Unread"
+                "$ref": "#/components/schemas/heinzel__services__core___attention_models__Unread"
               },
               {
                 "type": "null"
@@ -26327,35 +26327,6 @@
         "title": "Unmaintained",
         "type": "object"
       },
-      "Unread": {
-        "additionalProperties": false,
-        "description": "That a calendar can't be read now: its meetings are shown as they were known, and new ones are not seen.",
-        "properties": {
-          "every": {
-            "default": true,
-            "description": "Whether no calendar can be read, or only one of several.",
-            "title": "Every",
-            "type": "boolean"
-          },
-          "since": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "When it was last read, in epoch seconds; null when it never was.",
-            "title": "Since"
-          }
-        },
-        "required": [
-          "since"
-        ],
-        "title": "Unread",
-        "type": "object"
-      },
       "UpdatePlan": {
         "description": "What `hz system update` would change, shown before a person agrees.",
         "properties": {
@@ -27780,6 +27751,161 @@
         "title": "WidgetView",
         "type": "object"
       },
+      "WorkItem": {
+        "description": "A work item as it stands in your tracker.",
+        "properties": {
+          "assignee": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who works on it; none if nobody is assigned.",
+            "title": "Assignee"
+          },
+          "closed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it was closed; none while it is open.",
+            "title": "Closed At"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it was created; none if not said.",
+            "title": "Created At"
+          },
+          "key": {
+            "description": "Its key in your tracker, e.g. `APP-123`.",
+            "title": "Key",
+            "type": "string"
+          },
+          "labels": {
+            "description": "Its labels.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Labels",
+            "type": "array"
+          },
+          "project": {
+            "description": "The project it is in, by the tracker's own name.",
+            "title": "Project",
+            "type": "string"
+          },
+          "released_in": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The first release with it, e.g. `1.4.0`; none yet.",
+            "title": "Released In"
+          },
+          "reporter": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who asked for it; none if not said.",
+            "title": "Reporter"
+          },
+          "state": {
+            "description": "Where it stands, in the tracker's own words, e.g. `In Progress`.",
+            "title": "State",
+            "type": "string"
+          },
+          "title": {
+            "description": "Its title.",
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "description": "When it last changed.",
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "url": {
+            "description": "Where you open it, as the tracker names it.",
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "title",
+          "project",
+          "state",
+          "url",
+          "updated_at"
+        ],
+        "title": "WorkItem",
+        "type": "object"
+      },
+      "WorkItems": {
+        "description": "What changed in your projects lately.",
+        "properties": {
+          "items": {
+            "description": "The work items, the one that changed last first.",
+            "items": {
+              "$ref": "#/components/schemas/WorkItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "left_out": {
+            "default": 0,
+            "description": "How many more there are than the list shows.",
+            "title": "Left Out",
+            "type": "integer"
+          },
+          "since": {
+            "description": "What has not changed since then is not in the list.",
+            "format": "date-time",
+            "title": "Since",
+            "type": "string"
+          },
+          "unread": {
+            "description": "The projects that could not be read, each with its reason.",
+            "items": {
+              "$ref": "#/components/schemas/heinzel__modules__tracker___models__Unread"
+            },
+            "title": "Unread",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items",
+          "since"
+        ],
+        "title": "WorkItems",
+        "type": "object"
+      },
       "WorkingLocation": {
         "description": "Where the user works for a span of time: at home, in an office, or somewhere else they name.\n\nOn an `Event` of kind `working_location` its span is the event's `start` and `end`; at most one applies at a time.\n`Calendar.set_working_location` takes one for a whole day.",
         "properties": {
@@ -28319,6 +28445,56 @@
           "id"
         ],
         "title": "Waiting",
+        "type": "object"
+      },
+      "heinzel__modules__tracker___models__Unread": {
+        "description": "A project the tracker gave nothing for, and why.",
+        "properties": {
+          "problem": {
+            "description": "What the tracker said.",
+            "title": "Problem",
+            "type": "string"
+          },
+          "project": {
+            "description": "The project, by the name your settings have.",
+            "title": "Project",
+            "type": "string"
+          }
+        },
+        "required": [
+          "project",
+          "problem"
+        ],
+        "title": "Unread",
+        "type": "object"
+      },
+      "heinzel__services__core___attention_models__Unread": {
+        "additionalProperties": false,
+        "description": "That a calendar can't be read now: its meetings are shown as they were known, and new ones are not seen.",
+        "properties": {
+          "every": {
+            "default": true,
+            "description": "Whether no calendar can be read, or only one of several.",
+            "title": "Every",
+            "type": "boolean"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it was last read, in epoch seconds; null when it never was.",
+            "title": "Since"
+          }
+        },
+        "required": [
+          "since"
+        ],
+        "title": "Unread",
         "type": "object"
       },
       "heinzel_abandon_chat_turn_Input": {
@@ -30490,6 +30666,79 @@
           "state"
         ],
         "title": "system_ui_save_on_click_Input",
+        "type": "object"
+      },
+      "tracker_file_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "default": "task",
+            "description": "A task, a wish, or a bug: something that is broken.",
+            "enum": [
+              "task",
+              "wish",
+              "bug"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "project": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "One of the projects in your settings; the first one if left out.",
+            "title": "Project"
+          },
+          "text": {
+            "default": "",
+            "description": "What should happen, or what is broken and how to see it.",
+            "maxLength": 20000,
+            "title": "Text",
+            "type": "string"
+          },
+          "title": {
+            "description": "What it is about, in one line.",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "title": "tracker_file_Input",
+        "type": "object"
+      },
+      "tracker_note_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "description": "The work item's key, e.g. `APP-123`.",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Key",
+            "type": "string"
+          },
+          "text": {
+            "description": "What the note says.",
+            "maxLength": 20000,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "text"
+        ],
+        "title": "tracker_note_Input",
         "type": "object"
       },
       "ui_browser_cookie_import_Input": {
@@ -42542,6 +42791,228 @@
         "summary": "Show your team: its repository, checkout and members, and what is wrong with them.",
         "tags": [
           "team"
+        ]
+      }
+    },
+    "/tracker/file": {
+      "post": {
+        "description": "File a work item in your tracker, in your name.\n\nRaises:\n    HeinzelError: If your settings don't name the project, or the tracker refused it.",
+        "operationId": "tracker_file",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/tracker_file_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkItem"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "File a work item in your tracker, in your name.",
+        "tags": [
+          "tracker"
+        ]
+      }
+    },
+    "/tracker/list": {
+      "get": {
+        "description": "Show your work items: what is open, who works on it and how it stands.",
+        "operationId": "tracker_list",
+        "parameters": [
+          {
+            "description": "Open ones, closed ones, or all.",
+            "in": "query",
+            "name": "which",
+            "required": false,
+            "schema": {
+              "default": "open",
+              "description": "Open ones, closed ones, or all.",
+              "enum": [
+                "open",
+                "closed",
+                "all"
+              ],
+              "title": "Which",
+              "type": "string"
+            }
+          },
+          {
+            "description": "One of the projects in your settings; left out, a read looks in all of them.",
+            "in": "query",
+            "name": "project",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "One of the projects in your settings; left out, a read looks in all of them.",
+              "title": "Project"
+            }
+          },
+          {
+            "description": "Only what changed within this many days.",
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 90,
+              "description": "Only what changed within this many days.",
+              "title": "Days",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "At most this many, the one that changed last first.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "description": "At most this many, the one that changed last first.",
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkItems"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Show your work items: what is open, who works on it and how it stands.",
+        "tags": [
+          "tracker"
+        ]
+      }
+    },
+    "/tracker/note": {
+      "post": {
+        "description": "Add a note to a work item in your tracker, in your name.\n\nRaises:\n    HeinzelError: If none of your projects has the work item, or the tracker refused the note.",
+        "operationId": "tracker_note",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/tracker_note_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkItem"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add a note to a work item in your tracker, in your name.",
+        "tags": [
+          "tracker"
+        ]
+      }
+    },
+    "/tracker/show": {
+      "get": {
+        "description": "Show one work item: how it stands, who works on it, and where to open it.",
+        "operationId": "tracker_show",
+        "parameters": [
+          {
+            "description": "The work item's key, e.g. `APP-123`.",
+            "in": "query",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "description": "The work item's key, e.g. `APP-123`.",
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkItem"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Show one work item: how it stands, who works on it, and where to open it.",
+        "tags": [
+          "tracker"
         ]
       }
     },

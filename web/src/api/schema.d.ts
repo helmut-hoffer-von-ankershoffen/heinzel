@@ -5326,6 +5326,92 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tracker/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * File a work item in your tracker, in your name.
+         * @description File a work item in your tracker, in your name.
+         *
+         *     Raises:
+         *         HeinzelError: If your settings don't name the project, or the tracker refused it.
+         */
+        post: operations["tracker_file"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tracker/list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show your work items: what is open, who works on it and how it stands.
+         * @description Show your work items: what is open, who works on it and how it stands.
+         */
+        get: operations["tracker_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tracker/note": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add a note to a work item in your tracker, in your name.
+         * @description Add a note to a work item in your tracker, in your name.
+         *
+         *     Raises:
+         *         HeinzelError: If none of your projects has the work item, or the tracker refused the note.
+         */
+        post: operations["tracker_note"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tracker/show": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show one work item: how it stands, who works on it, and where to open it.
+         * @description Show one work item: how it stands, who works on it, and where to open it.
+         */
+        get: operations["tracker_show"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/ui/browser/cookie/import": {
         parameters: {
             query?: never;
@@ -12771,7 +12857,7 @@ export interface components {
              */
             unanswered: number;
             /** @description Since when a calendar can't be read, so that no empty screen looks like a free day. */
-            unread?: components["schemas"]["Unread"] | null;
+            unread?: components["schemas"]["heinzel__services__core___attention_models__Unread"] | null;
             /**
              * V
              * @description The body's version.
@@ -20502,23 +20588,6 @@ export interface components {
             why: string;
         };
         /**
-         * Unread
-         * @description That a calendar can't be read now: its meetings are shown as they were known, and new ones are not seen.
-         */
-        Unread: {
-            /**
-             * Every
-             * @description Whether no calendar can be read, or only one of several.
-             * @default true
-             */
-            every: boolean;
-            /**
-             * Since
-             * @description When it was last read, in epoch seconds; null when it never was.
-             */
-            since: number | null;
-        };
-        /**
          * UpdatePlan
          * @description What `hz system update` would change, shown before a person agrees.
          */
@@ -21277,6 +21346,101 @@ export interface components {
             widget: components["schemas"]["CardWidget"] | components["schemas"]["ListWidget"] | components["schemas"]["MetricWidget"] | components["schemas"]["ProgressWidget"] | components["schemas"]["GraphicWidget"] | components["schemas"]["ChartWidget"];
         };
         /**
+         * WorkItem
+         * @description A work item as it stands in your tracker.
+         */
+        WorkItem: {
+            /**
+             * Assignee
+             * @description Who works on it; none if nobody is assigned.
+             */
+            assignee?: string | null;
+            /**
+             * Closed At
+             * @description When it was closed; none while it is open.
+             */
+            closed_at?: string | null;
+            /**
+             * Created At
+             * @description When it was created; none if not said.
+             */
+            created_at?: string | null;
+            /**
+             * Key
+             * @description Its key in your tracker, e.g. `APP-123`.
+             */
+            key: string;
+            /**
+             * Labels
+             * @description Its labels.
+             */
+            labels?: string[];
+            /**
+             * Project
+             * @description The project it is in, by the tracker's own name.
+             */
+            project: string;
+            /**
+             * Released In
+             * @description The first release with it, e.g. `1.4.0`; none yet.
+             */
+            released_in?: string | null;
+            /**
+             * Reporter
+             * @description Who asked for it; none if not said.
+             */
+            reporter?: string | null;
+            /**
+             * State
+             * @description Where it stands, in the tracker's own words, e.g. `In Progress`.
+             */
+            state: string;
+            /**
+             * Title
+             * @description Its title.
+             */
+            title: string;
+            /**
+             * Updated At
+             * Format: date-time
+             * @description When it last changed.
+             */
+            updated_at: string;
+            /**
+             * Url
+             * @description Where you open it, as the tracker names it.
+             */
+            url: string;
+        };
+        /**
+         * WorkItems
+         * @description What changed in your projects lately.
+         */
+        WorkItems: {
+            /**
+             * Items
+             * @description The work items, the one that changed last first.
+             */
+            items: components["schemas"]["WorkItem"][];
+            /**
+             * Left Out
+             * @description How many more there are than the list shows.
+             * @default 0
+             */
+            left_out: number;
+            /**
+             * Since
+             * Format: date-time
+             * @description What has not changed since then is not in the list.
+             */
+            since: string;
+            /**
+             * Unread
+             * @description The projects that could not be read, each with its reason.
+             */
+            unread?: components["schemas"]["heinzel__modules__tracker___models__Unread"][];
+        };
+        /**
          * WorkingLocation
          * @description Where the user works for a span of time: at home, in an office, or somewhere else they name.
          *
@@ -21530,6 +21694,39 @@ export interface components {
              * @description Why there is no number: its source failed or can't work.
              */
             problem?: string | null;
+        };
+        /**
+         * Unread
+         * @description A project the tracker gave nothing for, and why.
+         */
+        heinzel__modules__tracker___models__Unread: {
+            /**
+             * Problem
+             * @description What the tracker said.
+             */
+            problem: string;
+            /**
+             * Project
+             * @description The project, by the name your settings have.
+             */
+            project: string;
+        };
+        /**
+         * Unread
+         * @description That a calendar can't be read now: its meetings are shown as they were known, and new ones are not seen.
+         */
+        heinzel__services__core___attention_models__Unread: {
+            /**
+             * Every
+             * @description Whether no calendar can be read, or only one of several.
+             * @default true
+             */
+            every: boolean;
+            /**
+             * Since
+             * @description When it was last read, in epoch seconds; null when it never was.
+             */
+            since: number | null;
         };
         /** heinzel_abandon_chat_turn_Input */
         heinzel_abandon_chat_turn_Input: {
@@ -22676,6 +22873,45 @@ export interface components {
              */
             state: "on" | "off";
         };
+        /** tracker_file_Input */
+        tracker_file_Input: {
+            /**
+             * Kind
+             * @description A task, a wish, or a bug: something that is broken.
+             * @default task
+             * @enum {string}
+             */
+            kind: "task" | "wish" | "bug";
+            /**
+             * Project
+             * @description One of the projects in your settings; the first one if left out.
+             */
+            project?: string | null;
+            /**
+             * Text
+             * @description What should happen, or what is broken and how to see it.
+             * @default
+             */
+            text: string;
+            /**
+             * Title
+             * @description What it is about, in one line.
+             */
+            title: string;
+        };
+        /** tracker_note_Input */
+        tracker_note_Input: {
+            /**
+             * Key
+             * @description The work item's key, e.g. `APP-123`.
+             */
+            key: string;
+            /**
+             * Text
+             * @description What the note says.
+             */
+            text: string;
+        };
         /** ui_browser_cookie_import_Input */
         ui_browser_cookie_import_Input: {
             /**
@@ -23126,7 +23362,6 @@ export type SchemaTurnLevel = components['schemas']['TurnLevel'];
 export type SchemaTurnStep = components['schemas']['TurnStep'];
 export type SchemaUninstalled = components['schemas']['Uninstalled'];
 export type SchemaUnmaintained = components['schemas']['Unmaintained'];
-export type SchemaUnread = components['schemas']['Unread'];
 export type SchemaUpdatePlan = components['schemas']['UpdatePlan'];
 export type SchemaUpdateResult = components['schemas']['UpdateResult'];
 export type SchemaUsageReport = components['schemas']['UsageReport'];
@@ -23146,6 +23381,8 @@ export type SchemaWeekLine = components['schemas']['WeekLine'];
 export type SchemaWidgetAction = components['schemas']['WidgetAction'];
 export type SchemaWidgetEntry = components['schemas']['WidgetEntry'];
 export type SchemaWidgetView = components['schemas']['WidgetView'];
+export type SchemaWorkItem = components['schemas']['WorkItem'];
+export type SchemaWorkItems = components['schemas']['WorkItems'];
 export type SchemaWorkingLocation = components['schemas']['WorkingLocation'];
 export type SchemaWorkspaceDaemonVersion = components['schemas']['WorkspaceDaemonVersion'];
 export type SchemaWorkspaceInstalledVersion = components['schemas']['WorkspaceInstalledVersion'];
@@ -23156,6 +23393,8 @@ export type SchemaAiAccessRemoveKeyInput = components['schemas']['ai_access_remo
 export type SchemaAiAccessSetKeyInput = components['schemas']['ai_access_set_key_Input'];
 export type SchemaHeinzelModulesGraphModelsWaiting = components['schemas']['heinzel__modules__graph___models__Waiting'];
 export type SchemaHeinzelModulesSystemUiModelsWaiting = components['schemas']['heinzel__modules__system__ui___models__Waiting'];
+export type SchemaHeinzelModulesTrackerModelsUnread = components['schemas']['heinzel__modules__tracker___models__Unread'];
+export type SchemaHeinzelServicesCoreAttentionModelsUnread = components['schemas']['heinzel__services__core___attention_models__Unread'];
 export type SchemaHeinzelAbandonChatTurnInput = components['schemas']['heinzel_abandon_chat_turn_Input'];
 export type SchemaHeinzelAcceptAgentContractInput = components['schemas']['heinzel_accept_agent_contract_Input'];
 export type SchemaHeinzelAmendScheduledAgentInput = components['schemas']['heinzel_amend_scheduled_agent_Input'];
@@ -23218,6 +23457,8 @@ export type SchemaSystemRunnerChatProposeReleaseDraftShareInput = components['sc
 export type SchemaSystemStatePushInput = components['schemas']['system_state_push_Input'];
 export type SchemaSystemStateResetInput = components['schemas']['system_state_reset_Input'];
 export type SchemaSystemUiSaveOnClickInput = components['schemas']['system_ui_save_on_click_Input'];
+export type SchemaTrackerFileInput = components['schemas']['tracker_file_Input'];
+export type SchemaTrackerNoteInput = components['schemas']['tracker_note_Input'];
 export type SchemaUiBrowserCookieImportInput = components['schemas']['ui_browser_cookie_import_Input'];
 export type SchemaUiBrowserCookieRemoveInput = components['schemas']['ui_browser_cookie_remove_Input'];
 export type $defs = Record<string, never>;
@@ -30932,6 +31173,142 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TeamShow"];
+                };
+            };
+        };
+    };
+    tracker_file: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["tracker_file_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkItem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    tracker_list: {
+        parameters: {
+            query?: {
+                /** @description Open ones, closed ones, or all. */
+                which?: "open" | "closed" | "all";
+                /** @description One of the projects in your settings; left out, a read looks in all of them. */
+                project?: string | null;
+                /** @description Only what changed within this many days. */
+                days?: number;
+                /** @description At most this many, the one that changed last first. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkItems"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    tracker_note: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["tracker_note_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkItem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    tracker_show: {
+        parameters: {
+            query: {
+                /** @description The work item's key, e.g. `APP-123`. */
+                key: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkItem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

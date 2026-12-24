@@ -166,3 +166,4 @@ set of modules truly needs a restart.
 | `team.repository` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
 | `team.checkout` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
 | `team.layer` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
+| `tracker.projects` | yes | Read once when the server starts, like every setting of a module without a reread. |

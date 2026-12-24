@@ -45,6 +45,7 @@ mode (`hz system expert on`); every one runs either way, and MCP and REST list t
 | [`system.ui`](#systemui) | List what modules add to the web app: status items, header actions and Today widgets. |
 | [`system.write`](#systemwrite) | See what agents changed, and allow a plugin's writes to run without asking. |
 | [`team`](#team) | Your team's repository: create one (`hz team new`), join one by its URL (`hz team join`), add people to it. |
+| [`tracker`](#tracker) | The work items in your own tracker: see, file and note them. |
 | [`ui`](#ui) | Open the web workspace or manage its optional persistent service. |
 | [`ui.browser`](#uibrowser) | Let a Heinzel or an outside agent use its own tabs in the desktop app's browser. |
 | [`ui.browser.cookie`](#uibrowsercookie) | Bring your Chrome sign-ins into the built-in browser, one site at a time. |
@@ -675,6 +676,19 @@ Your team's repository: create one (`hz team new`), join one by its URL (`hz tea
 Settings: [`[team]`](CONFIGURATION.md#team).
 
 Health checks: reported by `hz system doctor`.
+
+## `tracker`
+
+The work items in your own tracker: see, file and note them.
+
+| Operation | CLI | MCP tool | REST | Web | Changes state | Expert |
+| --- | --- | --- | --- | --- | --- | --- |
+| Show your work items: what is open, who works on it and how it stands. | `hz tracker list` | `tracker_list` | — | `GET /api/tracker/list` |  | expert |
+| Show one work item: how it stands, who works on it, and where to open it. | `hz tracker show` | `tracker_show` | — | `GET /api/tracker/show` |  | expert |
+| File a work item in your tracker, in your name. | `hz tracker file` | `tracker_file` | — | `POST /api/tracker/file` | yes | expert |
+| Add a note to a work item in your tracker, in your name. | `hz tracker note` | `tracker_note` | — | `POST /api/tracker/note` | yes | expert |
+
+Settings: [`[tracker]`](CONFIGURATION.md#tracker).
 
 ## `ui`
 

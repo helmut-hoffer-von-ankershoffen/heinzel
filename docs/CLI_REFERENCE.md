@@ -31,6 +31,7 @@ $ hz [OPTIONS] COMMAND [ARGS]...
 * `suggest`: (expert) Suggest a change to Heinzel: it...
 * `system`: Inspect, configure, diagnose and update...
 * `team`: Your team&#x27;s repository: create one (`hz...
+* `tracker`: (expert) The work items in your own...
 * `ui`: Open the web workspace or manage its...
 
 ## `hz ai`
@@ -5840,6 +5841,111 @@ Show your team: its repository, checkout and members, and what is wrong with the
 ```console
 $ hz team show [OPTIONS]
 ```
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+## `hz tracker`
+
+(expert) The work items in your own tracker: see, file and note them.
+
+**Usage**:
+
+```console
+$ hz tracker [OPTIONS] COMMAND [ARGS]...
+```
+
+**Options**:
+
+* `--help`: Show this message and exit.
+
+**Commands**:
+
+* `file`: (expert) File a work item in your tracker,...
+* `list`: (expert) Show your work items: what is...
+* `note`: (expert) Add a note to a work item in your...
+* `show`: (expert) Show one work item: how it...
+
+### `hz tracker file`
+
+(expert) File a work item in your tracker, in your name.
+
+**Usage**:
+
+```console
+$ hz tracker file [OPTIONS] {title}
+```
+
+**Arguments**:
+
+* `title <str>`: What it is about, in one line.  [required]
+
+**Options**:
+
+* `--text <str>`: What should happen, or what is broken and how to see it.
+* `--kind <task|wish|bug>`: A task, a wish, or a bug: something that is broken.  [default: task]
+* `--project <str>`: One of the projects in your settings; the first one if left out.
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz tracker list`
+
+(expert) Show your work items: what is open, who works on it and how it stands.
+
+**Usage**:
+
+```console
+$ hz tracker list [OPTIONS]
+```
+
+**Options**:
+
+* `--which <open|closed|all>`: Open ones, closed ones, or all.  [default: open]
+* `--project <str>`: One of the projects in your settings; left out, a read looks in all of them.
+* `--days <int>`: Only what changed within this many days.  [default: 90]
+* `--limit <int>`: At most this many, the one that changed last first.  [default: 50]
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz tracker note`
+
+(expert) Add a note to a work item in your tracker, in your name.
+
+**Usage**:
+
+```console
+$ hz tracker note [OPTIONS] {key} {text}
+```
+
+**Arguments**:
+
+* `key <str>`: The work item&#x27;s key, e.g. `APP-123`.  [required]
+* `text <str>`: What the note says.  [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz tracker show`
+
+(expert) Show one work item: how it stands, who works on it, and where to open it.
+
+**Usage**:
+
+```console
+$ hz tracker show [OPTIONS] {key}
+```
+
+**Arguments**:
+
+* `key <str>`: The work item&#x27;s key, e.g. `APP-123`.  [required]
 
 **Options**:
 

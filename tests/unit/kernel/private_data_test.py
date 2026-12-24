@@ -23,6 +23,8 @@ CONTAINED = {
     "system.doctor doctor",
     "system.expert expert",
     "team show",
+    "tracker list",
+    "tracker show",
     "ui.browser close",
     "ui.browser read",
     "ui.browser screenshot",
