@@ -183,6 +183,11 @@ import WebKit
             view.load(URLRequest(url: pages[0].endpoint.origin.appending(path: "slow")))
             try await wait { fixture.committed.contains(0) }
             precondition(!fixture.loaded.contains(0))
+            if signsInLate {
+                // Only now may the rest come, however busy the Mac is: the app has a moment to ask before it.
+                let rest = pages[0].endpoint.origin.appending(path: "rest")
+                Task { try await Task.sleep(for: .milliseconds(500)); _ = try await URLSession.shared.data(from: rest) }
+            }
             let issue = await WorkspaceWebSession.issue(in: view, for: pages[0].endpoint, arriving: true)
             precondition(issue == nil, "A page still on its way: \(String(describing: issue))")
             if !signsInLate {

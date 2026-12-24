@@ -5,7 +5,7 @@ import sys
 from contextlib import ExitStack
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
-from threading import Event, Thread, Timer
+from threading import Event, Thread
 
 import pytest
 
@@ -74,6 +74,9 @@ def _slow_page(asked: Event, done: Event, *, dies: bool) -> type[BaseHTTPRequest
                 self.wfile.write(body)
             elif self.path == "/":
                 self._start(200, "text/html")
+            elif self.path == "/rest":
+                asked.set()
+                self._start(200, "text/plain")
             elif self.path == "/slow":
                 self._start(200, "text/html")
                 self.wfile.write(b"<!doctype html><title>hz</title><!--" + b" " * 4096 + b"-->")
@@ -125,9 +128,8 @@ def test_a_page_on_its_way_is_asked_at_once_and_refused_only_when_it_has_arrived
 ) -> None:
     asked, done = Event(), Event()
     late = scenario == "signs-in-late"
-    if late:  # nothing to ask with at first: the rest of the page comes by itself
+    if late:  # nothing to ask with at first: the probe lets the rest of the page come once it asks
         done.set()
-        Timer(0.5, asked.set).start()
     with LoopbackThreadingHTTPServer(("127.0.0.1", 0), _slow_page(asked, done, dies=not late)) as server:
         Thread(target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
         try:
