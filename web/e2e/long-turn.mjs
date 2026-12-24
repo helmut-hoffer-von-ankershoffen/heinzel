@@ -28,6 +28,57 @@ async function accessible(page, selector) {
   assert.deepEqual(violations, [], `axe in ${selector}`);
 }
 
+/** Watches every frame of the running answer: what the line says, whether it jumps, and what stands beside it. */
+const watch = (page) =>
+  page.evaluate(() => {
+    const seen = { heights: [], hidden: [], twice: [], cut: false, offered: false, texts: [] };
+    window.lineSeen = seen;
+    const look = () => {
+      const line = document.querySelector("[data-working-line]");
+      if (line) {
+        const [doing, elapsed] = [line.querySelector("[data-doing]"), line.querySelector("[data-elapsed]")];
+        const row = (line.querySelector("summary") ?? doing.parentElement.parentElement).getBoundingClientRect();
+        if (!seen.heights.includes(Math.round(row.height))) seen.heights.push(Math.round(row.height));
+        const time = elapsed.getBoundingClientRect();
+        const text = `${doing.textContent}${elapsed.textContent}`;
+        if (time.width === 0 || time.right > row.right + 0.5 || time.right > innerWidth) seen.hidden.push(text);
+        if (doing.scrollWidth > doing.clientWidth) seen.cut = true;
+        if (document.querySelector('[data-message-state="sending"], [data-message-state="answering"]'))
+          seen.twice.push(text);
+        if (/Propose check-in/.test(document.body.textContent ?? "")) seen.offered = true;
+        if (seen.texts.at(-1) !== text) seen.texts.push(text);
+      }
+      requestAnimationFrame(look);
+    };
+    look();
+  });
+
+/** The contrast of a control's words against what is really behind them, whatever way its colours are written. */
+const contrast = (control) =>
+  control.evaluate((node) => {
+    const canvas = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+    const behind = [];
+    for (let at = node; at; at = at.parentElement) behind.unshift(getComputedStyle(at).backgroundColor);
+    canvas.fillStyle = "white";
+    canvas.fillRect(0, 0, 1, 1);
+    const luminance = () => {
+      const [r, g, b] = [...canvas.getImageData(0, 0, 1, 1).data].map((value) => {
+        const part = value / 255;
+        return part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const paint = (colour) => {
+      canvas.fillStyle = colour;
+      canvas.fillRect(0, 0, 1, 1);
+      return luminance();
+    };
+    const back = behind.map(paint).at(-1);
+    canvas.globalAlpha = Number(getComputedStyle(node).opacity);
+    const front = paint(getComputedStyle(node).color);
+    return (Math.max(back, front) + 0.05) / (Math.min(back, front) + 0.05);
+  });
+
 /** The whole journey at one width; the second one finds the Heinzel the first one made. */
 async function journey(page, width) {
   const phone = width < 700;
@@ -43,14 +94,53 @@ async function journey(page, width) {
   await openOrCreateHeinzel(page, "Read my thirty letters.");
 
   // Thirty steps, far more than the old limit of twelve, and the answer.
+  await watch(page);
+  const place = await send.boundingBox();
+  const asked = Date.now();
   await send.click();
   await stop.waitFor();
   assert.equal(await send.count(), 0, "Stop stands in the place of Send");
+  assert.deepEqual(await stop.boundingBox(), place, "nothing jumps when Send becomes Stop");
   await page.waitForTimeout(step * 8);
   await picture("running");
+  for (const colorScheme of ["dark", "light"]) {
+    await page.emulateMedia({ colorScheme });
+    await page.waitForFunction(
+      (dark) => document.documentElement.classList.contains("dark") === dark,
+      colorScheme === "dark",
+    );
+    await stop.evaluate((node) => Promise.all(node.getAnimations().map((animation) => animation.finished)));
+    const ratio = await contrast(stop);
+    assert.ok(ratio >= 4.5, `Stop has a contrast of ${ratio.toFixed(1)} in ${colorScheme}`);
+    if (colorScheme === "dark") await picture("running-dark");
+  }
   await accessible(page, '[aria-label="Chat"] form');
-  await shown("All thirty letters are read.").waitFor({ timeout: scaled(60_000) + step * 40 });
+  await chat
+    .locator("[data-doing]")
+    .getByText("Look up which of the letters")
+    .waitFor({ timeout: scaled(60_000) + step * 40 });
+  await picture("long-title");
+  await shown("All thirty letters are read.").waitFor({ timeout: scaled(60_000) });
   await send.waitFor();
+  const seconds = Math.round((Date.now() - asked) / 1000);
+  const seen = await page.evaluate(() => window.lineSeen);
+  assert.deepEqual(seen.heights.length, 1, `the line kept its height: ${seen.heights}`);
+  assert.deepEqual(seen.hidden, [], "the time is always in sight");
+  assert.deepEqual(seen.twice, [], "one state at a time");
+  assert.equal(seen.offered, false, "no check-in is offered while it works");
+  assert.equal(seen.cut, true, "a long title gives way, not the time");
+  assert.ok(
+    seen.texts.some((text) => /^Read a letter · step \d+ · \d+:\d\d$/.test(text)),
+    seen.texts.join("\n"),
+  );
+  // The steps stay with the answer, in plain words.
+  const taken = chat.getByText(/^30 steps · \d+:\d\d$/).last();
+  await taken.click();
+  const steps = chat.getByRole("region", { name: "Steps of this answer" }).getByRole("listitem");
+  await steps.nth(29).waitFor();
+  assert.equal(await steps.count(), 30);
+  await picture("steps");
+  await taken.click();
 
   // A Stop keeps the words that were written, and the next message is answered at once.
   const stopped = await chat.getByText("Stopped by you").count();
@@ -76,11 +166,43 @@ async function journey(page, width) {
   await send.click();
   await shown("I am here.").waitFor({ timeout: scaled(20_000) });
   assert.equal(await chat.getByText("Not answered").count(), 0, "nothing had to be set aside");
-  return took;
+  return { stopMs: took, seconds, heldAt: page.url() };
+}
+
+/** The page is closed while hz works: another one finds the line, and a third one the answer nobody waited for. */
+async function closedPage(page) {
+  const chat = (at) => at.getByRole("complementary", { name: "Chat" });
+  const answers = (at) => chat(at).getByText("All thirty letters are read.");
+  const before = await answers(page).count();
+  await heinzelComposer(page).fill("Read my letters again while I am away.");
+  await chat(page).getByRole("button", { name: "Send", exact: true }).click();
+  await chat(page)
+    .locator("[data-elapsed]")
+    .getByText("step 1")
+    .waitFor({ timeout: scaled(20_000) });
+  const context = page.context();
+  const session = new URL(page.url());
+  await page.close();
+  const second = await context.newPage();
+  await second.goto(session.href);
+  const elapsed = chat(second).locator("[data-elapsed]");
+  await elapsed.getByText(/step \d+/).waitFor({ timeout: scaled(20_000) });
+  assert.match(await elapsed.textContent(), /^ · step \d+ · \d+:\d\d$/);
+  assert.equal(await chat(second).getByRole("button", { name: "Stop", exact: true }).count(), 1);
+  if (pictures) await second.screenshot({ path: `${pictures}/reopened-${engine}-1440.png` });
+  await second.close();
+  await new Promise((done) => setTimeout(done, 6000 + step * 35)); // nobody looks
+  const third = await context.newPage();
+  await third.goto(session.href);
+  await answers(third)
+    .nth(before)
+    .waitFor({ timeout: scaled(20_000) });
+  assert.equal(await chat(third).getByText("Not answered").count(), 0);
+  return third;
 }
 
 const browser = await (engine === "webkit" ? webkit : chromium).launch({ headless: true });
-const stopMs = {};
+const found = {};
 let page;
 try {
   for (const width of [1440, 390]) {
@@ -93,11 +215,12 @@ try {
     page = await context.newPage();
     const errors = [];
     page.on("pageerror", (error) => errors.push(String(error)));
-    stopMs[width] = await journey(page, width);
+    found[width] = await journey(page, width);
+    if (!phone) page = await closedPage(page);
     assert.deepEqual(errors, []);
     await context.close();
   }
-  process.stdout.write(`${JSON.stringify({ longTurn: "verified", stopMs })}\n`);
+  process.stdout.write(`${JSON.stringify({ longTurn: "verified", found })}\n`);
 } catch (error) {
   await reportJourneyFailure(page, token, error);
 } finally {

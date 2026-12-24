@@ -1,4 +1,4 @@
-"""What a turn is told of the conversation before it: the earlier messages in order, and as many as fit.
+"""What a turn is told of the conversation before it: the newest messages that fit, after a summary of the older ones.
 
 A file of its own, which no published hz has loaded (ADR 0180).
 """
@@ -9,9 +9,15 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._turn_words",
 ]
 
+import contextlib
 import json
 from collections import Counter
-from typing import TYPE_CHECKING, Any
+from collections.abc import Iterable
+from dataclasses import dataclass
+from itertools import batched
+from typing import TYPE_CHECKING, Any, Self
+
+from pydantic import JsonValue, TypeAdapter, ValidationError
 
 from heinzel import HeinzelError, SessionEvent
 from heinzel.modules.heinzel._left_turns import heard
@@ -22,6 +28,10 @@ if TYPE_CHECKING:
     from heinzel.modules.heinzel._session_crud import SessionCrud
     from heinzel.modules.heinzel._session_models import SessionMessage
 
+SUMMARY = "interactive.summary"
+"""The event that keeps one summary, or says that it failed; older versions pass over it."""
+_MOST_READ = 96_000
+"""How many bytes of older conversation one summary reads at most; the newest of it, when there is more."""
 _MOST_TOOLS = 40
 """How many different tools of an unfinished answer the next turn is told of."""
 
@@ -101,38 +111,169 @@ def messages_before(events: list[SessionEvent], accepted: SessionEvent, owner: s
     return ordered
 
 
-def newest_that_fit(
-    crud: "SessionCrud", session_id: str, events: list[SessionEvent], earlier: list[SessionEvent], room: int
-) -> list[dict[str, Any]]:
-    """The newest of the earlier messages that fit into `room` bytes of JSON, oldest first."""
+@dataclass(frozen=True, slots=True)
+class Older:
+    """The exchanges a new summary covers: what the AI reads of them, oldest first."""
+
+    entries: list[dict[str, Any]]
+    through: int
+    """The journal position of the last covered message of the person."""
+    messages: int
+    incomplete: bool
+    """Whether the oldest ones were too many to read at once and are in no summary."""
+
+
+@dataclass(frozen=True, slots=True)
+class Summary:
+    """What an AI wrote down of the conversation up to `through`; as little to be trusted as the messages themselves."""
+
+    text: str
+    through: int
+    messages: int
+    incomplete: bool = False
+
+    @classmethod
+    def within(cls, room: int, text: str, older: Older) -> Self:
+        """A summary of `older` that takes at most `room` bytes, cut at its end if it was written longer."""
+        while _size(text) > room:
+            text = text[: len(text) * 9 // 10].rstrip() + "…"
+        return cls(text, older.through, older.messages, older.incomplete)
+
+    def entry(self) -> dict[str, Any]:
+        """How the next turns are told of it: as data in the conversation, never as a word of hz."""
+        note = {"some_messages_missing": True} if self.incomplete else {}
+        return {"role": "summary_of_older_messages", "text": self.text, "messages": self.messages, **note}
+
+    def body(self) -> dict[str, JsonValue]:
+        """How it is kept."""
+        return {
+            "text": self.text,
+            "through": self.through,
+            "messages": self.messages,
+            "incomplete": self.incomplete,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class Told:
+    """What a turn is told of the conversation before it."""
+
+    entries: list[dict[str, Any]]
+    summary: Summary | None = None
+    left_out: bool = False
+    """Whether messages that are in no summary did not fit."""
+
+
+def kept_summary(crud: "SessionCrud", session_id: str, events: list[SessionEvent]) -> Summary | None:
+    """The newest summary of this conversation that can still be read."""
+    for event in reversed(events):
+        if event.kind != SUMMARY or event.data.get("failed") is True:
+            continue
+        with contextlib.suppress(HeinzelError, OSError, TypeError, KeyError, ValidationError):
+            return _KEPT.validate_python(crud.read_body(session_id, event))
+    return None
+
+
+def newest_that_fit(  # noqa: PLR0913, PLR0917 - one conversation and its bound
+    crud: "SessionCrud",
+    session_id: str,
+    events: list[SessionEvent],
+    earlier: list[SessionEvent],
+    room: int,
+    summary: Summary | None = None,
+) -> Told:
+    """The newest of the earlier messages that fit into `room` bytes of JSON, oldest first, after the `summary`."""
     history: list[dict[str, Any]] = []
-    entry: dict[str, Any]
-    remaining = room
-    omitted = False
-    for previous_event in reversed(earlier):
-        if previous_event.kind == "interactive.abandoned":
-            entry = {"role": "system", "text": heard(previous_event, events)}
-            size = len(json.dumps(entry, ensure_ascii=True).encode()) + 2
-            if size > remaining:
-                omitted = True
-                break
-            history.insert(0, entry)
-            remaining -= size
-            continue
-        item = crud.read_message(session_id, previous_event)
-        if item.status == "expired":
+    remaining = room - (_size(summary.entry()) if summary is not None else 0)
+    omitted = left_out = False
+    for previous_event in reversed(_after(earlier, summary)):
+        entry = _entry(crud, session_id, events, previous_event)
+        if entry is None:
             omitted = True
             continue
-        entry = {"role": item.role, "text": item.text, **_steps_before_the_end(item, events)}
-        size = len(json.dumps(entry, ensure_ascii=True).encode()) + 2
+        size = _size(entry)
         if size > remaining:
-            omitted = True
+            omitted = left_out = True
             break
         history.insert(0, entry)
         remaining -= size
     if omitted:
         history.insert(0, {"role": "system", "text": "Some earlier conversation is omitted from this turn."})
-    return history
+    if summary is not None:
+        history.insert(0, summary.entry())
+    return Told(history, summary, left_out)
+
+
+def older_part(  # noqa: PLR0913, PLR0917 - one conversation and its bound
+    crud: "SessionCrud",
+    session_id: str,
+    events: list[SessionEvent],
+    earlier: list[SessionEvent],
+    room: int,
+    summary: Summary | None,
+) -> Older | None:
+    """What a new summary covers: all but the newest exchanges that fill half the room; None when that is nothing.
+
+    Half, so that the next summary is due only when the conversation has grown by about as much again.
+    """
+    exchanges = list(batched(_after(earlier, summary), 2, strict=True))
+    sizes = 0
+    kept = 0
+    for exchange in reversed(exchanges):
+        sizes += sum(_size(entry) for entry in _entries(crud, session_id, events, exchange))
+        if kept and sizes > room // 2:
+            break
+        kept += 1
+    covered = exchanges[: len(exchanges) - kept]
+    if not covered:
+        return None
+    entries: list[dict[str, Any]] = []
+    messages = read = 0
+    for exchange in reversed(covered):
+        told = _entries(crud, session_id, events, exchange)
+        read += sum(_size(entry) for entry in told)
+        if read > _MOST_READ and entries:
+            break
+        entries = [*told, *entries]
+        messages += 1
+    before = summary.messages if summary is not None else 0
+    return Older(
+        entries,
+        covered[-1][0].seq,
+        before + 2 * len(covered),
+        messages < len(covered) or (summary is not None and summary.incomplete),
+    )
+
+
+def _after(earlier: list[SessionEvent], summary: Summary | None) -> list[SessionEvent]:
+    """The exchanges behind the summary. A reply may be recorded after the next message came, so pairs stay pairs."""
+    if summary is None:
+        return earlier
+    pairs = batched(earlier, 2, strict=True)
+    return [event for pair in pairs if pair[0].seq > summary.through for event in pair]
+
+
+def _entries(
+    crud: "SessionCrud", session_id: str, events: list[SessionEvent], exchange: Iterable[SessionEvent]
+) -> list[dict[str, Any]]:
+    told = (_entry(crud, session_id, events, event) for event in exchange)
+    return [entry for entry in told if entry is not None]
+
+
+def _entry(
+    crud: "SessionCrud", session_id: str, events: list[SessionEvent], event: SessionEvent
+) -> dict[str, Any] | None:
+    """One earlier message as the model is told of it; None when its words are no longer kept."""
+    if event.kind == "interactive.abandoned":
+        return {"role": "system", "text": heard(event, events)}
+    item = crud.read_message(session_id, event)
+    if item.status == "expired":
+        return None
+    return {"role": item.role, "text": item.text, **_steps_before_the_end(item, events)}
+
+
+def _size(value: object) -> int:
+    return len(json.dumps(value, ensure_ascii=True).encode()) + 2
 
 
 def _steps_before_the_end(reply: "SessionMessage", events: list[SessionEvent]) -> dict[str, Any]:
@@ -146,3 +287,6 @@ def _steps_before_the_end(reply: "SessionMessage", events: list[SessionEvent]) -
     counted = Counter(steps_of(events, reply.turn_id))
     steps = [{"tool": name, "result": status, "times": times} for (name, status), times in counted.items()]
     return {"ended_early": reply.ending, "steps_already_made": steps[:_MOST_TOOLS]} if steps else {}
+
+
+_KEPT = TypeAdapter(Summary)

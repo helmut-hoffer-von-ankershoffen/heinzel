@@ -1955,7 +1955,7 @@ function DurableSessionView({
               {answering ? (
                 <Button
                   type="button"
-                  className="min-w-20 disabled:opacity-100"
+                  className="min-w-22 disabled:opacity-100"
                   // It stays readable while the line above says that it stops.
                   disabled={stopping}
                   // The second click of a double-click on Send lands here, and means nothing.
@@ -1969,7 +1969,7 @@ function DurableSessionView({
               ) : (
                 <Button
                   type="submit"
-                  className="min-w-20"
+                  className="min-w-22"
                   disabled={
                     sendBlocked ||
                     // A message that did not go through is retried under its bubble.

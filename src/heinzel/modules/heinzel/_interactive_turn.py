@@ -80,11 +80,12 @@ from heinzel.modules.heinzel._turn_activity import (
     interactive_turn_id,
 )
 from heinzel.modules.heinzel._turn_authority_fence import TurnAuthorityFence
-from heinzel.modules.heinzel._turn_history import messages_before, newest_that_fit
+from heinzel.modules.heinzel._turn_history import kept_summary, messages_before, newest_that_fit
 from heinzel.modules.heinzel._turn_pace import TurnPace
 from heinzel.modules.heinzel._turn_progress import seconds_since
 from heinzel.modules.heinzel._turn_skill_adapter import TurnSkillAdapter, skill_tool_schemas
 from heinzel.modules.heinzel._turn_stop import StopWatch, TurnWork
+from heinzel.modules.heinzel._turn_summary import sum_up
 from heinzel.modules.heinzel._turn_words import STATUS, TurnEnding, steps_of
 from heinzel.modules.heinzel._user_proposal_tools import UserProposalTools, user_proposal_schemas
 
@@ -322,8 +323,9 @@ class InteractiveTurn:
                 msg = "This message is too large for the selected chat bridge; shorten it before sending"
                 raise HeinzelError(msg)
             room = _MAX_HISTORY_JSON_BYTES if pace is None else pace.history_bytes
-            history = newest_that_fit(self._crud, session_id, events, earlier, room)
-            prompt = json.dumps([*history, current_item], ensure_ascii=True)
+            summary = kept_summary(self._crud, session_id, events) if pace is not None else None
+            told = newest_that_fit(self._crud, session_id, events, earlier, room, summary)
+            prompt = json.dumps([*told.entries, current_item], ensure_ascii=True)
             with repo.control_writer(session_id) as writer:
                 # Retire and launch share this lock: a Heinzel retired after its message was accepted never wakes.
                 # A turn whose start is already recorded finishes normally.
@@ -631,6 +633,21 @@ class InteractiveTurn:
                 waiting = result.status == "waiting"
             else:
                 async with work.watching(StopWatch(repo, session_id, turn).wanted):
+                    summed = await sum_up(
+                        self._crud,
+                        model,
+                        deps,
+                        work,
+                        told,
+                        events=events,
+                        earlier=earlier,
+                        room=room,
+                        limits=limits,
+                        capabilities=capabilities,
+                    )
+                    prompt = json.dumps([*summed.told.entries, current_item], ensure_ascii=True)
+                    if limits.total_tokens is not None:  # the cap that guards money counts the summary too
+                        limits = limits.model_copy(update={"total_tokens": max(1, limits.total_tokens - summed.tokens)})
                     ended = await run_long_turn(
                         model,
                         deps,
@@ -643,6 +660,7 @@ class InteractiveTurn:
                         dispatch=dispatch_watched,
                         capabilities=capabilities,
                         tools=direct,
+                        spent=summed.seconds,
                     )
                 work.closed = True
                 ending = ended.ending

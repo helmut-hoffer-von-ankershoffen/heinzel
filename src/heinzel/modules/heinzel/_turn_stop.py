@@ -97,6 +97,11 @@ class TurnWork:
                 self.ending = why
         self._tell()
 
+    def announce(self, name: str) -> None:
+        """Tell the window that waits what hz does between two steps; an empty name says that it is over."""
+        if self._tell_step is not None:
+            self._tell_step(0, name, False)  # noqa: FBT003 - a step is told by its place
+
     @property
     def halted(self) -> bool:
         """Whether nothing more may be asked of the model either: no closing answer of its own."""

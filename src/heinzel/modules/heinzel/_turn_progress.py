@@ -35,6 +35,7 @@ _WORDS: Mapping[str, str] = {
     "agent:current": "Read what this Heinzel does",
     "agent:propose": "Suggest what this Heinzel does",
     "artifact:associate": "Link a document",
+    "conversation:summary": "Sum up the older conversation",
     "connected_read": "Read an approved source",
     "connected_read_set": "Read the approved sources",
     "mcp:external-call": "Use a tool of an MCP server",
@@ -110,7 +111,7 @@ def step_teller(emit: Emit | None, titles: Titles, turn: str) -> Callable[[int, 
 
     def tell(step: int, name: str, writes: bool) -> None:
         with contextlib.suppress(Exception):  # nobody looks any more: the turn goes on
-            emit("step", {"turn": turn, "step": step, "title": titles(name), "writes": writes})
+            emit("step", {"turn": turn, "step": step, "title": titles(name) if name else "", "writes": writes})
 
     return tell
 

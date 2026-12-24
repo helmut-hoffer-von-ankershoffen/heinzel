@@ -8,6 +8,7 @@ import asyncio
 import json
 import os
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -37,8 +38,10 @@ async def _scripted(messages, info):
     asked = json.loads(next(part.content for part in parts if isinstance(part, UserPromptPart)))[-1]["text"]
     done = sum(isinstance(part, ToolReturnPart) for part in parts)
     if "letters" in asked and done < STEPS and info.function_tools:
-        await asyncio.sleep(STEP_SECONDS)
-        yield {0: DeltaToolCall(name="mcp__hz__letters_read", json_args=json.dumps({"number": done + 1}))}
+        last = done == STEPS - 1
+        await asyncio.sleep(max(STEP_SECONDS, 0.4 if last else 0.15 if "away" in asked else 0))
+        name = "mcp__hz__letters_waiting" if last else "mcp__hz__letters_read"
+        yield {0: DeltaToolCall(name=name, json_args=json.dumps({} if last else {"number": done + 1}))}
         return
     text = "All thirty letters are read. Two of them wait for an answer." if "letters" in asked else "I am here."
     if "poem" in asked:
@@ -63,6 +66,12 @@ def letters():
             number: Which letter.
         """
         return f"Letter {number}. {LETTER * 20}"
+
+    @module.operation(audience="everyday")
+    def waiting() -> str:
+        """Look up which of the letters on Mira's desk still wait for an answer."""
+        time.sleep(0.4)  # its long title is what the line shows meanwhile
+        return "Letters 4 and 17."
 
     return module
 

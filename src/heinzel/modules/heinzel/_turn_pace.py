@@ -12,8 +12,9 @@ from heinzel.modules.heinzel._models import HeinzelSettings
 
 CALLS_PER_REQUEST = 4
 """How many tool calls a turn may make for each model request it may make."""
-SPARE_REQUESTS = 3
-"""Requests the subscription admits beyond the turn's own: one refused for its size is sent once more, shorter."""
+SPARE_REQUESTS = 4
+"""Requests the subscription admits beyond the turn's own: a summary of the older conversation (`_turn_summary.py`), and
+one refused for its size is sent once more, shorter."""
 
 
 @dataclass(frozen=True, slots=True)

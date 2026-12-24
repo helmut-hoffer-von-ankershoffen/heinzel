@@ -140,8 +140,11 @@ async def run_long_turn(  # noqa: PLR0913 - the engine's own inputs, the pace an
     dispatch: Callable[[str, dict[str, JsonValue]], str],
     capabilities: Sequence[AbstractCapability[TurnDeps]],
     tools: Sequence[Tool[Any]],
+    spent: float = 0.0,
 ) -> LongTurn:
     """Run the work inside `work.watching`, then the closing answer if a bound ended it.
+
+    `spent` seconds of its time are gone already.
 
     Raises:
         HeinzelError: If the turn may no longer run, or the AI failed before it answered anything at all.
@@ -171,7 +174,7 @@ async def run_long_turn(  # noqa: PLR0913 - the engine's own inputs, the pace an
         )
     )
     try:
-        await work.finish(task, pace.work_seconds, pace.write_seconds)
+        await work.finish(task, max(1.0, pace.work_seconds - spent), pace.write_seconds)
         result = await _ended(task, work)
         if result is not None and result.outcome is not None and result.status in {"completed", "waiting"}:
             return LongTurn(result)

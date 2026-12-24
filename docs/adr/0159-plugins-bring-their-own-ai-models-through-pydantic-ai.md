@@ -179,8 +179,9 @@ Checkable statements:
     0700 folder, never through a symbolic link, and kept across a restart. It is capped at 60 % of the offer's
     `context_window`, at four characters a token, by dropping whole turns, oldest first; the newest turn is always
     kept. Without a known context window it keeps at most 200 messages within 60 % of a conservative 128k-token
-    window; the built-in Model API option has none, so it uses that cap. Chats on the interactive turn send at most
-    12 kB of earlier messages, far below any window, so they need no cap by window. A chat that sends a transcript continues the stored history only when the transcript's last
+    window; the built-in Model API option has none, so it uses that cap. Chats on the interactive turn send at
+    most 48 kB of earlier messages (`chat_history_kb`; a schedule's turn 12 kB), far below any window, so they need
+    no cap by window. A chat that sends a transcript continues the stored history only when the transcript's last
     answer matches it; otherwise the runner starts a fresh history from the whole transcript. A stopped reply keeps
     its partial answer, marked `[stopped: <why>]`.
 18. **Coding tools.** On the `engine` runner a coding session gets `read`, `grep` and `glob` (the read-only set of

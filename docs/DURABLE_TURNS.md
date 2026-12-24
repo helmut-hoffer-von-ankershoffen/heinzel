@@ -63,6 +63,19 @@ newest becomes one line at once: what was called, whether it worked and how larg
 stays the same, word for word, until the next such step, so a provider's prompt cache holds in between. A request the
 model still refuses for its size is shortened once more and sent once more. Checkpoints keep every result whole.
 
+Earlier messages go to the model word for word as long as they fit into `chat_history_kb`. When they no longer do, the
+turn's own model sums up all but the newest half first, in one request without tools (`_turn_summary.py`). The summary
+is kept as `interactive.summary` in the control journal, private like the messages, and later turns send it in front
+of the messages that follow it, as data and never as a word of hz. The next one is due only when those outgrow the
+room again; it reads the last summary and what came since. The saved conversation is not touched (ADR 0122). A summary
+may take a minute, its tokens count against the turn's cap, and if it fails the newest messages go alone and the next
+four turns do not ask again. An answer that ended early is followed by the names of the steps it had made, so "Go on"
+need not begin anew.
+
+While a turn works, `chat-turn-state` says which step it is at, what that step does and for how long the turn has run;
+`chat-turn-steps` lists every step (`_turn_progress.py`). The words are each operation's own title, looked up when they
+are read: the journal keeps names and outcomes only, never arguments (ADR 0162).
+
 The shared session models describe one stable hz-owned identity, message pagination, durable inbox requests and
 acknowledgements, question revisions, versioned contract artifacts, exact action previews and personal appearance.
 Heads must use one application service, never make their own transcript or infer recipients from role labels.
