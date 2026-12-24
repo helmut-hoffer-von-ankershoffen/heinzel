@@ -1,5 +1,7 @@
 // "Suggest a change" in the whole app, without a real screen: what is offered when, what the picker lets through, and
 // that nothing written is ever lost. The picture itself, touch and two engines: web/e2e/point.mjs.
+
+import { QueryClient } from "@tanstack/react-query";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -214,6 +216,7 @@ it("sends the words and all that goes along, and says where the issue is", async
   );
   expect(goes).toBeVisible(); // beside Send, without opening anything
   await userEvent.click(within(dialog).getByRole("radio", { name: "Bug" }));
+  const asksAgain = vi.spyOn(QueryClient.prototype, "invalidateQueries");
   await userEvent.click(within(dialog).getByRole("button", { name: "Send" }));
 
   await screen.findByText("Sent as ACME-1. You get a notice when it is done or declined.");
@@ -231,6 +234,8 @@ it("sends the words and all that goes along, and says where the issue is", async
   });
   expect(point().draft).toBeNull();
   expect(sessionStorage.getItem("hz.point.draft")).toBeNull();
+  // The page of the plugin that took it asks again: "Open it" finds it there.
+  expect(asksAgain).toHaveBeenCalledWith({ queryKey: ["view-data"] });
 });
 
 it("says when the picture is missing", async () => {

@@ -64,6 +64,8 @@ async function send(queries: QueryClient): Promise<void> {
     );
     setPoint({ stage: "off", draft: null, sending: false, sent });
     void queries.invalidateQueries({ queryKey: keys.suggest.list });
+    // An open page of the plugin that took it shows it at once, also behind "Open it".
+    void queries.invalidateQueries({ queryKey: ["view-data"] });
   } catch (error) {
     // A network failure says nothing about whether the tracker got it: a second Send could file it twice.
     const answered = !(error instanceof TypeError);
