@@ -472,10 +472,12 @@ def test_the_app_hears_whether_it_may_restart_itself(make_kernel, tmp_path, monk
         assert not may()
         held[0] = before
         assert may()
+    _app_here(monkeypatch, __version__, "native")
+    assert not may()  # it is as new as hz
+    _app_here(monkeypatch, "0.0.1", "native")
+    assert may()
     assert not may("cancelled")
     assert not may()  # said once in this Mac's page: it holds when the window shows another computer
-    _app_here(monkeypatch, __version__, "native")
-    assert not may()
     assert app.get("/api/update-status?app=whatever", headers=AUTH).status_code == 422
 
 

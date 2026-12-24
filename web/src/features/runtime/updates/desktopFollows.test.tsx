@@ -418,6 +418,21 @@ it("tells hz that someone cancelled the restart, until the next version", async 
   expect(new URL(urls.at(-1) ?? "").search).toBe("?app=free");
 });
 
+it("does not tell hz that someone cancelled when the page restarted the app itself", async () => {
+  const { restart, result } = follow();
+  const said = new Set<string | null>();
+  for (let second = 0; second < 60; second++) {
+    await wait(1_000);
+    if (restart.mock.calls.length) said.add(appWord());
+  }
+  expect(restart).toHaveBeenCalledTimes(1);
+  expect([...said]).toEqual(["free"]);
+  expect(result.current.manual).toBe(true);
+  act(() => result.current.cancel());
+  await wait(1_000);
+  expect(appWord()).toBe("cancelled");
+});
+
 it("says free only when the desktop has just answered as well", async () => {
   expect(appWord()).toBe("unknown"); // nobody asked it: something may be open in the built-in browser
   const { urls } = asking(async () => said(BEHIND));

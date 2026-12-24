@@ -8,8 +8,11 @@ const KEY = "hz.update.desktopCountdown";
 const COUNTDOWN_MS = 30_000;
 /** A restart the server refused (a chat had just begun) is tried again after this; a cancelled one never is. */
 const RETRY_MS = 10 * 60_000;
-/** `deadline` null: no countdown any more, the button only; from `retry` on, a countdown may open again. */
-type Decision = { target: string; deadline: number | null; retry?: number; unanswered?: number };
+/**
+ * `deadline` null: no countdown any more, the button only; from `retry` on, a countdown may open again. `tried`: the
+ * countdown ended and the page asked for the restart itself, nobody cancelled it.
+ */
+type Decision = { target: string; deadline: number | null; retry?: number; tried?: boolean; unanswered?: number };
 /** How often a countdown starts over for a window that only came into view; someone who acts there gets it every time. */
 const UNANSWERED = 3;
 /** A look this long after the one before is the first after a sleep of the page. */
@@ -158,7 +161,7 @@ export function useDesktopCountdown(target: string | null, enabled: boolean, idl
       askDesktop.current = enabled && idle && decision?.deadline !== null && !held();
       lookAtDesktop.current();
       setManual(decision?.deadline === null);
-      cancelled = decision?.deadline === null && !decision.retry;
+      cancelled = decision?.deadline === null && !decision.retry && !decision.tried;
       if (!enabled || decision?.deadline === null) {
         if (decision && decision.deadline !== null) store(null);
         setSeconds(null);
@@ -207,7 +210,7 @@ export function useDesktopCountdown(target: string | null, enabled: boolean, idl
       const attempt = () => {
         if (!active || read(target)?.deadline !== deadline) return;
         if (desktopUse.current() !== "free" || held()) return;
-        store({ target, deadline: null });
+        store({ target, deadline: null, tried: true });
         setSeconds(null);
         setManual(true);
         restart();
