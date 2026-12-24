@@ -296,16 +296,29 @@ def _schedule(automatic: "AutomaticUpdates") -> list[str]:
     return lines
 
 
+PUBLISHED = {
+    "stable": "published stable release (not a prerelease)",
+    "beta": "release for Beta, prereleases included,",
+    "dev": "release for Dev, prereleases included,",
+}
+"""What automatic updates install, by the channel followed; whoever follows `main` gets none."""
+
+
 def _automatic(automatic: "AutomaticUpdates") -> str:
     """What automatic updates install and when, whether they are on, and how to turn them on."""
+    channel = getattr(automatic, "channel", "stable")  # the hz that updates itself still has its own, older model
+    if (release := PUBLISHED.get(channel)) is None:
+        return f"Automatic updates follow Stable, Beta and Dev only; this installation follows {channel}."
+    minutes = automatic.check_every_minutes
+    often = "minute" if minutes == 1 else f"{minutes} minutes"
+    age = f"it is {automatic.core_min_age_hours} h old" if automatic.core_min_age_hours else "it is out"
     rule = (
-        f"The web server checks about every {automatic.check_every_minutes} minutes and installs the newest "
-        f"published stable release (not a prerelease) once it is {automatic.core_min_age_hours} h old (plugins "
-        f"{automatic.plugin_min_age_hours} h). An update run by hand installs that same release now."
+        f"The web server checks about every {often} and installs the newest {release} once {age} "
+        f"(plugins {automatic.plugin_min_age_hours} h). An update run by hand installs that same release now."
     )
     if automatic.enabled:
         return f"Automatic updates: on. {rule}"
-    return f"Automatic updates: off. Turn them on with `hz system config set auto_update true`. {rule}"
+    return f"Automatic updates: off. Turn them on with `hz system config set hz.auto_update true`. {rule}"
 
 
 def render_kept(report: KeptReport) -> RenderableType:
