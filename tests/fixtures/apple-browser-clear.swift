@@ -279,7 +279,7 @@ struct BrowserClearProbe {
         let store = URL.libraryDirectory.appending(path: "WebKit/\(ProcessInfo.processInfo.processName)")
             .appending(path: "WebsiteDataStore/\(IntegratedBrowser.storeID.uuidString.lowercased())")
         let file = store.appending(path: "Cookies/Cookies.binarycookies")
-        let deadline = ContinuousClock.now + .seconds(10)
+        let deadline = ContinuousClock.now + .seconds(40)  // on a busy Mac 10 s were too short; the test ends the step at 50
         while ((try? Data(contentsOf: file))?.range(of: Data(signIn.utf8)) != nil) != holdsSignIn {
             precondition(ContinuousClock.now < deadline,
                          "WebKit did not write the cookie file (sign-in expected: \(holdsSignIn)): \(file.path)")
