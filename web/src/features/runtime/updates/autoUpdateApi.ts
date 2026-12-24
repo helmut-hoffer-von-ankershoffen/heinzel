@@ -1,6 +1,7 @@
 // The server's automatic-update plan (ADR 0116), as every window and both switches read it.
 
 import { useQuery } from "@tanstack/react-query";
+import { fetchWorkspace } from "@/api/client";
 import { useConfig } from "@/api/queries";
 import { token } from "@/api/token";
 import { HEARTBEAT } from "@/lib/refreshFeedback";
@@ -59,7 +60,7 @@ export const KEY = ["web", "auto-update"] as const;
 
 export async function call(method: "GET" | "POST", path: string, signal?: AbortSignal): Promise<AutoUpdateStatus> {
   const read = async (signal?: AbortSignal): Promise<AutoUpdateStatus> => {
-    const response = await fetch(
+    const response = await fetchWorkspace(
       new Request(new URL(`/api/auto-update${path}`, window.location.origin), {
         method,
         cache: "no-store",

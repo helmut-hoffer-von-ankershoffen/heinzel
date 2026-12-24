@@ -35,7 +35,12 @@ export function failedWorkspaceRead(error: unknown): boolean {
   return typeof error === "object" && error !== null && readFailures.has(error);
 }
 
-async function fetchWorkspace(request: Request): Promise<Response> {
+/**
+ * One request to the workspace. A refused session gives way to this browser's device key, and a read is asked once more
+ * with it. A read that calls `fetch` itself leaves the page signed out until another one comes by, which behind a dark
+ * screen is never (heinzel-management-9iq5n).
+ */
+export async function fetchWorkspace(request: Request): Promise<Response> {
   const ordinaryRead =
     (request.method === "GET" || request.method === "HEAD") &&
     new URL(request.url).origin === window.location.origin &&
