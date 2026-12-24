@@ -2,19 +2,17 @@
 
 Stand-in wheels as in `auto_update_real_uv_test.py`, but hz has some hundred modules here, and its daemon is a process
 that imports them all and then runs a job every few hundredths of a second, except while an installation changes. What
-counts for a person is the pause between the old daemon's last job and the new one's first. The processor is slowed:
-every process this test starts is stopped for three quarters of the time.
+makes a person wait is a new daemon that compiles them itself, so the tests look at which modules were compiled before
+it started and that it compiled none. They don't time it: most of the pause is uv's, and how long it is says more about
+the machine than about that fault.
 """
 
 import base64
 import hashlib
 import json
 import logging
-import os
 import shutil
-import signal
 import subprocess
-import threading
 import time
 import zipfile
 from contextlib import contextmanager
@@ -22,7 +20,6 @@ from datetime import UTC, datetime, timedelta
 from functools import partial
 from pathlib import Path
 
-import psutil
 import pytest
 
 from heinzel import Progress
@@ -38,9 +35,6 @@ from tests.integration.auto_update_real_uv_test import needs_uv, private_python,
 pytestmark = [pytest.mark.integration, pytest.mark.timeout(180)]
 
 MODULES = 250
-PAUSE = 10.0
-"""The longest a person may wait for the next job, in seconds, on the slowed processor."""
-RUN, STOP = 0.02, 0.06
 DAEMON = """
 import importlib, os, pathlib, sys, time
 import heinzel
@@ -82,38 +76,6 @@ def big_release(folder: Path, version: str) -> None:
             archive.writestr(name, text)
 
 
-@contextmanager
-def slowed():
-    """Stop every process this one started for `STOP` of each `RUN + STOP` seconds: a quarter of the processor."""
-    over = threading.Event()
-
-    def children() -> list[int]:
-        return [child.pid for child in psutil.Process().children(recursive=True)]
-
-    def signal_all(pids: list[int], what: signal.Signals) -> None:
-        for pid in pids:
-            try:
-                os.kill(pid, what)
-            except ProcessLookupError:
-                continue
-
-    def beat() -> None:
-        while not over.is_set():
-            pids = children()
-            signal_all(pids, signal.SIGSTOP)
-            time.sleep(STOP)
-            signal_all(pids, signal.SIGCONT)
-            time.sleep(RUN)
-
-    thread = threading.Thread(target=beat, daemon=True)
-    thread.start()
-    try:
-        yield
-    finally:
-        over.set()
-        thread.join()
-
-
 class Daemon:
     """The daemon of the tool in `prefix`: its real process, and the seams an update hands it over with."""
 
@@ -147,10 +109,6 @@ class Daemon:
             assert time.monotonic() < deadline, "the daemon runs no job"
             time.sleep(scaled(0.02))
         return jobs[0]
-
-    def pause(self) -> float:
-        """Seconds from the last job of the process before to the first of the one started last."""
-        return self.first_job()[1] - self.jobs(self.processes[-2].pid)[-1][1]
 
     def close(self) -> None:
         for process in self.processes:
@@ -248,27 +206,20 @@ def tool(tmp_path, monkeypatch):
         daemon.close()
 
 
-def test_the_new_daemon_runs_its_first_job_soon_and_compiles_nothing(tool):
-    with slowed():
-        result = tool.update()
-        pause = tool.daemon.pause()
-    print(f"pause: {pause:.1f} s")  # noqa: T201 - shown with a failure
+def test_the_new_daemon_runs_its_first_job_and_compiles_nothing(tool):
+    result = tool.update()
     assert result.updated, result.message
     assert tool.daemon.first_job()[0] == "2.0.0"
     assert len(tool.daemon.compiled_before_start) == MODULES + 2 + 1  # one module is new in this version
     assert tool.daemon.compiled() == tool.daemon.compiled_before_start
-    assert pause < scaled(PAUSE)
 
 
 def test_the_daemon_of_a_version_put_back_compiles_nothing_either(tool):
-    with slowed():
-        result = tool.update(starts=False)
-        pause = tool.daemon.pause()
+    result = tool.update(starts=False)
     assert (result.updated, result.restored) == (False, True), result.message
     assert tool.daemon.first_job()[0] == "1.0.0"
     assert len(tool.daemon.compiled_before_start) == MODULES + 1 + 1
     assert tool.daemon.compiled() == tool.daemon.compiled_before_start
-    assert pause < scaled(PAUSE)
 
 
 def test_what_uv_itself_puts_back_is_compiled_as_well(tool):
