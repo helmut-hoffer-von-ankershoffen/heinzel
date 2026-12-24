@@ -19,6 +19,8 @@ type Options = {
   onClose: () => void;
   /** Its first control (a menu), the pane itself, whose name a screen reader then says, or none: a preview. */
   into?: "first" | "pane" | "none";
+  /** Below everything else that is open, whenever that opened: Escape reaches it last. */
+  last?: boolean;
 };
 
 type Layer = {
@@ -66,14 +68,15 @@ const onPress = (event: Event) => {
 };
 const PRESS = ["pointerdown", "mousedown", "pointerup", "mouseup", "pointercancel"] as const;
 
-function add(layer: Layer) {
+function add(layer: Layer, last: boolean) {
   if (!layers.length) {
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("focusin", onFocusIn);
     for (const type of PRESS) window.addEventListener(type, onPress, true);
   }
   layer.held = inside(layer, document.activeElement);
-  layers.push(layer);
+  if (last) layers.unshift(layer);
+  else layers.push(layer);
 }
 
 function remove(layer: Layer) {
@@ -109,7 +112,7 @@ export const focusInPane = () => layers.some((layer) => inside(layer, document.a
 
 /** The focus of one pane, menu or dialog, from opening to closing. */
 export function usePaneFocus(options: Options): void {
-  const { open, shown = open, pane, into = "pane" } = options;
+  const { open, shown = open, pane, into = "pane", last = false } = options;
   const latest = useRef(options);
   latest.current = options;
   const before = useRef<Before>({ focused: null });
@@ -130,7 +133,7 @@ export function usePaneFocus(options: Options): void {
         return button ? [button] : cameFrom(before.current);
       },
     };
-    add(layer);
+    add(layer, last);
     return () => {
       // A press beside a pane moves on, to what it lands on; one beside a dialog only closes it.
       const movedOn = !escaping && pressing && element?.getAttribute("aria-modal") !== "true";
@@ -153,7 +156,7 @@ export function usePaneFocus(options: Options): void {
       if (escaping) giveBack();
       else setTimeout(giveBack);
     };
-  }, [open, pane]);
+  }, [open, pane, last]);
   useEffect(() => {
     const element = pane.current;
     if (!open || !shown || into === "none" || !element || element.contains(document.activeElement)) return;

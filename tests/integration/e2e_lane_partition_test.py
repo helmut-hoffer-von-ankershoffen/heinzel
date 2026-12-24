@@ -120,6 +120,11 @@ def test_ci_lanes_preserve_every_original_node_once_including_supervised_paramet
         for engine in ("chromium", "webkit")
     )
     expected_supervised.update(
+        f"tests/e2e/daemon_install_ui_test.py::test_mounted_footer_installs_and_removes_the_daemon[{session}-{engine}]"
+        for session in ("Aqua", "Background")
+        for engine in ("chromium", "webkit")
+    )
+    expected_supervised.update(
         "tests/e2e/offline_uninstall_test.py::"
         f"test_installed_uninstall_needs_no_network_or_discovery_and_keeps_user_work[{change}]"
         for change in (

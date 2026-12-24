@@ -117,6 +117,9 @@ does not inherit it.
 | `session_max_usd` | `HZ_HEINZEL__SESSION_MAX_USD` | `2.0` | The most one saved chat with a Heinzel may cost in US dollars on direct API replies. Never read from a project's hz.toml. |
 | `message_max_usd` | `HZ_HEINZEL__MESSAGE_MAX_USD` | `0.2` | The most one direct API reply in a saved chat with a Heinzel may cost in US dollars. Never read from a project's hz.toml. |
 | `subscription_budget_mode` | `HZ_HEINZEL__SUBSCRIPTION_BUDGET_MODE` | `'plan-unknown'` | Subscription plans use provider limits and report unknown dollar cost; USD caps govern APIs. With a dollar cap, every turn must stay under the dollar limit, so subscription turns are blocked for now. Choices: usd-cap, plan-unknown. Never read from a project's hz.toml. |
+| `chat_requests` | `HZ_HEINZEL__CHAT_REQUESTS` | `40` | How often a Heinzel may ask its AI while it works on one message of yours. The last step is kept for its answer: what is done and what is left. Never read from a project's hz.toml. |
+| `chat_minutes` | `HZ_HEINZEL__CHAT_MINUTES` | `10` | How long a Heinzel may work on one message of yours. The last minute is kept for its answer. Never read from a project's hz.toml. |
+| `chat_history_kb` | `HZ_HEINZEL__CHAT_HISTORY_KB` | `48` | How much of the conversation so far goes to the AI word for word with each message, in kilobytes. The saved conversation always stays complete. Never read from a project's hz.toml. |
 | `retention_days` | `HZ_HEINZEL__RETENTION_DAYS` | `90` | How long drafts and the inputs they were made from are kept, counted from when they were made; 0 keeps them forever. Receipts are always kept, with a hash of the draft instead of its text. Never read from a project's hz.toml. |
 
 ## `[org]`

@@ -159,7 +159,7 @@ describe("Shell", () => {
       renderAt("/doctor");
       const user = userEvent.setup();
       await user.click(await screen.findByRole("tab", { name: "Chat" }));
-      await user.click(await screen.findByRole("button", { name: "More: search, about" }));
+      await user.click(await screen.findByRole("button", { name: "More: search, about, tools, check-in" }));
       await user.click(
         within(await screen.findByRole("dialog", { name: "More" })).getByRole("button", { name: /^About / }),
       );

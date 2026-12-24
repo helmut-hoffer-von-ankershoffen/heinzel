@@ -204,8 +204,9 @@ def test_changing_the_model_mid_turn_stops_it_before_the_next_request(tmp_path):
     with current.local("cli"):
         current, crud, session = setup_chat(current)
         chat = service(crud, current, Plugin(model_factory=factory), settings, [])
-        with pytest.raises(HeinzelError, match="changed during this turn"):
-            asyncio.run(chat.answer(session, "hello"))
+        message = asyncio.run(chat.answer(session, "hello")).message
+    assert message.ending == "provider"
+    assert "The selected AI access or model changed during this turn" in message.text
 
 
 def test_the_schedule_fingerprint_follows_plugin_version_and_model(tmp_path):
@@ -340,7 +341,7 @@ def test_an_anthropic_proxy_answers_a_chat_turn_with_the_effort_and_output_cap(t
         (500, "The provider failed the request (500); try again later."),
     ],
 )
-def test_a_provider_failure_is_a_clean_error_and_the_message_can_be_sent_again(tmp_path, monkeypatch, status, said):
+def test_a_provider_failure_is_a_clean_answer_and_the_conversation_goes_on(tmp_path, monkeypatch, status, said):
     monkeypatch.setattr("pydantic_ai.models.ALLOW_MODEL_REQUESTS", True)
     secret = "Bearer leaked-token in the proxy's error body"
 
@@ -351,12 +352,12 @@ def test_a_provider_failure_is_a_clean_error_and_the_message_can_be_sent_again(t
     with current.local("cli"):
         current, crud, session = setup_chat(current)
         chat = service(crud, current, Plugin(model_factory=anthropic_model(proxy)), Settings(), [])
-        with pytest.raises(HeinzelError) as failed:
-            asyncio.run(chat.answer(session, "hello"))
+        message = asyncio.run(chat.answer(session, "hello")).message
         state = chat.turn_state(session, "hello").status
-    assert str(failed.value) == said
-    assert "leaked" not in str(failed.value)
-    assert state == "abandoned", "nothing was answered and no tool ran: set aside, so the person can send it again"
+    assert message.ending == "provider"
+    assert f"finished: {said}\n\nNothing was done yet." in message.text
+    assert "leaked" not in message.text
+    assert state == "completed", "no tool ran, so nothing is uncertain: the next message works at once"
 
 
 @pytest.mark.parametrize(
@@ -378,12 +379,13 @@ def test_a_too_long_prompt_says_so_without_the_provider_s_words(tmp_path, monkey
     with current.local("cli"):
         current, crud, session = setup_chat(current)
         chat = service(crud, current, Plugin(model_factory=anthropic_model(proxy)), Settings(), [])
-        with pytest.raises(HeinzelError) as failed:
-            asyncio.run(chat.answer(session, "hello"))
-    assert str(failed.value) == (
+        message = asyncio.run(chat.answer(session, "hello")).message
+    assert message.ending == "provider"
+    assert (
         f"The conversation is longer than the model can read ({status}): start a new chat, or pick a model with a "
         "larger context window."
-    )
+    ) in message.text
+    assert "leaked" not in message.text
 
 
 def test_an_unknown_model_at_the_provider_names_it_unavailable(tmp_path, monkeypatch):
@@ -396,5 +398,6 @@ def test_an_unknown_model_at_the_provider_names_it_unavailable(tmp_path, monkeyp
     with current.local("cli"):
         current, crud, session = setup_chat(current)
         chat = service(crud, current, Plugin(model_factory=anthropic_model(proxy)), Settings(), [])
-        with pytest.raises(ModelUnavailableError, match="the provider doesn't know it"):
-            asyncio.run(chat.answer(session, "hello"))
+        message = asyncio.run(chat.answer(session, "hello")).message
+    assert message.ending == "provider"
+    assert "the provider doesn't know it" in message.text

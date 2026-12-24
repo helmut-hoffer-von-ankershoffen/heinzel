@@ -1,5 +1,5 @@
 import { chromium, webkit } from "playwright-core";
-import { openAppWithSetupClosed, openDetails } from "./chat-ready.mjs";
+import { openAppWithSetupClosed, openDetails, openFromMore } from "./chat-ready.mjs";
 import { fetchOnce } from "./fetch-once.mjs";
 
 const supplied = process.argv[2];
@@ -103,6 +103,8 @@ try {
   if (await page.getByRole("button", { name: "Confirm", exact: true }).count())
     throw new Error("An unverified runner produced an approval action");
 
+  // A new check-in begins in the chat's More menu; once there is one, its card stands in the chat.
+  await openFromMore(page, "Five-minute check-in");
   await page.getByRole("button", { name: "Propose check-in schedule" }).click();
   await page.getByText("proposed", { exact: true }).waitFor();
   const inactive = await readSchedule();

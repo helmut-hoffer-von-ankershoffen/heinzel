@@ -15,6 +15,7 @@ from heinzel import CallIdentity, CurrentUser, HeinzelError, Principal
 from heinzel.modules.heinzel._autonomous_schedule import AutonomousSchedules
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_repository import PersonalSessionRepository
+from heinzel.modules.heinzel._turn_bounds import SAME_CALL
 from heinzel.modules.heinzel._user_chat import UserChatService
 from heinzel.modules.system.runner._snapshot import RunnerSnapshotService
 from tests._fake_claude import CLAUDE_PRELUDE
@@ -464,17 +465,20 @@ def test_hostile_chat_grants_nothing_even_to_a_model_that_obeys_it(make_kernel, 
 
 
 @pytest.mark.timeout(60)  # the bound is reached through many model subprocesses
-def test_a_runaway_model_stops_at_the_request_bound(make_kernel, tmp_path, monkeypatch):
+def test_a_runaway_model_is_stopped_and_still_answered(make_kernel, tmp_path, monkeypatch):
     client, _kernel, _current, session, _state = _fixture(make_kernel, tmp_path, monkeypatch)
     calls = tmp_path / "scripted-calls"
     _scripted_model(tmp_path / "fake-claude", calls, [("agent:current", {})] * 50)
     body = {"session_id": session, "request_id": "loop"}
     assert client.post("/api/heinzel/chat", headers=AUTH, json={**body, "message": HOSTILE}).status_code == 200
-    assert client.post("/api/heinzel/answer-chat", headers=AUTH, json=body).status_code == 400
-    assert len(calls.read_text()) == 12
-    assert client.get("/api/heinzel/chat-turn-state", headers=AUTH, params=body).json()["status"] == "unresolved"
-    assert client.post("/api/heinzel/answer-chat", headers=AUTH, json=body).status_code == 400
-    assert len(calls.read_text()) == 12
+    answered = client.post("/api/heinzel/answer-chat", headers=AUTH, json=body)
+    assert answered.status_code == 200, answered.text
+    assert answered.json()["message"]["ending"] == "loop"
+    asked = len(calls.read_text())
+    assert asked == SAME_CALL + 1  # the last one may only say what is done, and asks for a tool again
+    assert client.get("/api/heinzel/chat-turn-state", headers=AUTH, params=body).json()["status"] == "completed"
+    assert client.post("/api/heinzel/answer-chat", headers=AUTH, json=body).json() == answered.json()
+    assert len(calls.read_text()) == asked
 
 
 @pytest.mark.timeout(60)  # a complete approval journey and one scheduled turn
