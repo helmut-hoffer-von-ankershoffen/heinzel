@@ -163,7 +163,7 @@ describe("OperationDialog", () => {
     const dialog = await screen.findByRole("dialog", { name: "Pause the background service?" });
     expect(within(dialog).getByRole("button", { name: "Pause" })).toBeInTheDocument();
     expect(within(dialog).queryByRole("button", { name: "Run it" })).not.toBeInTheDocument();
-    expect(dialog).toHaveTextContent("Scheduled work and meeting reminders wait until you resume it.");
+    expect(dialog).toHaveTextContent("Scheduled work and reminders wait until you resume it.");
     expect(dialog).not.toHaveTextContent("This changes something");
     expect(dialog).not.toHaveTextContent("hz system daemon pause");
     expect(fetchMock).not.toHaveBeenCalledWith(expect.stringContaining("/daemon/pause"), expect.anything());
