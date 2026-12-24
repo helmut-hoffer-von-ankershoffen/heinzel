@@ -2,10 +2,11 @@
 
 from typing import ClassVar, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from heinzel import Icon, ModuleSettings, Navigate, NavSettings, Slot, StatusItem, Widget, WidgetView
 from heinzel.kernel import Badge, Effect, OperationCall, ViewSlot
+from heinzel.spec._model import BaseModel
 
 Kind = Literal["status", "action", "widget"]
 

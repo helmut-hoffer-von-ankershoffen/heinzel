@@ -3,13 +3,14 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue
+from pydantic import ConfigDict, Field, JsonValue
 
 from heinzel.services.core._attention_choices import Act, Choice, Level, Mode
 from heinzel.services.core._attention_next import After, Price
 from heinzel.services.core._attention_overlap import Chain, LongRun, Overlap
 from heinzel.services.core._invitations import Card
 from heinzel.spec._calendar import Event
+from heinzel.spec._model import BaseModel
 from heinzel.spec._org import CalendarSpeaker
 
 DoneKind = Literal["joined", "declined", "ended", "missed"]

@@ -9,7 +9,7 @@ is the one choice; `hz ai access use <name>` sets it, and binds the agent runner
 import logging
 from typing import Annotated
 
-from pydantic import BaseModel, Field, SecretStr
+from pydantic import Field, SecretStr
 from rich.console import Group, RenderableType
 from rich.table import Table
 from rich.text import Text
@@ -36,6 +36,7 @@ from heinzel.modules.ai.access._plugin_models import PluginModelOptions
 from heinzel.modules.ai.access._pydantic import API_KEY, PydanticAiAccess, model_hosts
 from heinzel.modules.ai.access._pydantic import NAME as PYDANTIC_AI
 from heinzel.modules.ai.access._service import AccessService
+from heinzel.spec._model import BaseModel
 
 logger = logging.getLogger(__name__)
 

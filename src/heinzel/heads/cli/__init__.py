@@ -187,11 +187,11 @@ def main_banner(kernel: HeadKernel) -> None:
     _banner(kernel)
 
 
-def main() -> None:
-    """Entry point of the `hz` executable."""
+def main(loaded: Callable[[], object] | None = None) -> None:
+    """Entry point of the `hz` executable; `loaded` is called when all is loaded, right before the command runs."""
     from heinzel.heads.cli import _main  # noqa: PLC0415 - entry implementation
 
-    _main.main()
+    _main.main(loaded)
 
 
 def plugin_line(origin: Origin) -> str | None:

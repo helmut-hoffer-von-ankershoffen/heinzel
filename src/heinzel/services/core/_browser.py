@@ -39,10 +39,11 @@ from dataclasses import dataclass, field
 from threading import Lock
 from typing import Final, Literal
 
-from pydantic import BaseModel, ConfigDict, JsonValue
+from pydantic import ConfigDict, JsonValue
 
 from heinzel.services import _resident
 from heinzel.spec._errors import HeinzelError
+from heinzel.spec._model import BaseModel
 
 BROWSER_MODULE: Final = "ui.browser"
 """The module whose operations are the browser tools; the chat's tool policy runs them through its commit seam."""

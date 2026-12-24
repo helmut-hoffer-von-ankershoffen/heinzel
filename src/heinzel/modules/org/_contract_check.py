@@ -7,11 +7,12 @@ withhold it on purpose, then lists problems. The connector's own tests can call 
 import re
 from collections.abc import Iterable
 
-from pydantic import BaseModel, Field
+from pydantic import Field
 from rich.console import RenderableType
 from rich.table import Table
 
 from heinzel import CALENDAR_CONTRACT, Event
+from heinzel.spec._model import BaseModel
 
 MAX_ROOMS = 8
 MAX_NOTES = 2000

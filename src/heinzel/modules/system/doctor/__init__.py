@@ -12,7 +12,7 @@ from pathlib import Path
 from socket import gethostname
 from typing import Annotated
 
-from pydantic import BaseModel, Field
+from pydantic import Field
 from rich.console import Group, RenderableType
 from rich.table import Table
 from rich.text import Text
@@ -34,6 +34,7 @@ from heinzel.services.core._settings import unknown_update_channel
 from heinzel.services.install import _chosen_wheel
 from heinzel.services.install._channels import shown_version
 from heinzel.spec._activity import WINDOWS, ActivityReport
+from heinzel.spec._model import BaseModel
 
 MINIMUM_PYTHON = (3, 15)
 STARTUP_STATE = ".heinzel-startup-state"

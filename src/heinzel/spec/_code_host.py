@@ -3,8 +3,9 @@
 from datetime import datetime
 from typing import Protocol
 
-from pydantic import BaseModel, Field
+from pydantic import Field
 
+from heinzel.spec._model import BaseModel
 from heinzel.spec._window import Window
 
 

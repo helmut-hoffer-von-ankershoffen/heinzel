@@ -8,11 +8,12 @@ from datetime import datetime, time, timedelta
 from typing import Literal
 from zoneinfo import ZoneInfo
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import ConfigDict, Field
 
 from heinzel.services.core._meeting_events import has_others, link_of, meetings, people, title_of, titled
 from heinzel.services.core._meeting_place import is_somewhere, street_address
 from heinzel.spec._calendar import Event
+from heinzel.spec._model import BaseModel
 
 FOLLOWS = timedelta(minutes=15)
 """What starts this soon after an end comes right after it."""

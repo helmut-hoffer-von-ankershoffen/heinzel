@@ -5,7 +5,9 @@ A file of its own: an older hz that finishes its update loads the new schedule b
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import Field
+
+from heinzel.spec._model import BaseModel
 
 TrialOutcome = Literal[
     "started", "ended", "wrong-answer", "missing", "stopped", "starved", "slow", "stalled", "unprepared"

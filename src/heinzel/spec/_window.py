@@ -5,9 +5,10 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Literal
 
-from pydantic import AwareDatetime, BaseModel, Field
+from pydantic import AwareDatetime, Field
 
 from heinzel.spec._duration import format_duration, parse_duration
+from heinzel.spec._model import BaseModel
 
 MAX_WINDOW = timedelta(days=366)
 """The longest window a read may ask for, back or ahead: a year, so one read can't page through a whole history."""

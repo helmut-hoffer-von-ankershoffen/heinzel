@@ -43,7 +43,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, cast
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import Field, ValidationError
 
 from heinzel import HeinzelError, Notice, NoticeKind
 from heinzel.kernel._logging import get_logger, log_event
@@ -60,6 +60,7 @@ from heinzel.modules.system.notify._push_seal import b64, load_cipher, open_seal
 from heinzel.modules.system.notify._text import silent
 from heinzel.services.core._paired_devices import StillPaired, paired_in, recorded_in
 from heinzel.services.core._remembered import remembered
+from heinzel.spec._model import BaseModel
 
 __all__ = ["HttpRelay", "RelayAnswer", "b64", "open_sealed", "seal", "signed_headers", "unb64"]
 

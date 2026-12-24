@@ -81,6 +81,12 @@ def discover(
     return records, errors
 
 
+def core_names() -> frozenset[str]:
+    """The names of Core's own packages, read from their folder alone: none of them is loaded for it."""
+    package = importlib.import_module(BUILTIN_PACKAGE)
+    return frozenset(info.name for info in pkgutil.iter_modules(package.__path__) if info.ispkg)
+
+
 def _skip(errors: dict[str, str], name: str, problem: str) -> None:
     log_event(logger, "kernel.discovery.skipped", level=logging.WARNING, plugin=name, problem=problem)
     errors[name] = problem

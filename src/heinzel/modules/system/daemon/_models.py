@@ -6,10 +6,11 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Annotated, ClassVar, Literal
 
-from pydantic import BaseModel, Field, JsonValue, field_validator
+from pydantic import Field, JsonValue, field_validator
 from pydantic_settings import NoDecode
 
 from heinzel import CatchUp, ModuleSettings
+from heinzel.spec._model import BaseModel
 
 
 def unit_dir(platform: str) -> Path:

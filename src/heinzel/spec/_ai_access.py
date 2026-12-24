@@ -15,9 +15,10 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Annotated, Any, Literal, Protocol, cast
 
-from pydantic import BaseModel, Field, StringConstraints, model_validator
+from pydantic import Field, StringConstraints, model_validator
 
 from heinzel.spec._agent_models import AgentResult, Billing, Effort
+from heinzel.spec._model import BaseModel
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable

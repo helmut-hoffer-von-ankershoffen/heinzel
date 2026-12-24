@@ -23,7 +23,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import cast
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, JsonValue
+from pydantic import AwareDatetime, ConfigDict, JsonValue
 
 from heinzel import Calendar, Event, HeinzelError, Kernel, Window
 from heinzel.kernel import CapabilityView, SignInLet
@@ -36,6 +36,7 @@ from heinzel.services.core._attention import Blind, CalendarEvents, Unread
 from heinzel.services.core._meeting_events import has_others
 from heinzel.services.core._remembered import remembered
 from heinzel.services.core._reminder_look import GOOD_FOR, REACH, Source
+from heinzel.spec._model import BaseModel
 from heinzel.spec._text import clean_text
 
 HELD_FIELDS = frozenset(

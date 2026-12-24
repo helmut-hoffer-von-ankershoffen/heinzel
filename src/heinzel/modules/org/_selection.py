@@ -12,11 +12,12 @@ import tempfile
 from pathlib import Path
 from typing import Annotated
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import Field, ValidationError
 
 from heinzel import HeinzelError
 from heinzel.kernel import Kernel
 from heinzel.services.core._durable_state import load
+from heinzel.spec._model import BaseModel
 
 MAX_CALENDARS = 100
 MAX_ID = 1024

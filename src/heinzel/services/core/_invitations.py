@@ -10,11 +10,12 @@ from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import ConfigDict, Field
 
 from heinzel.services.core._meeting_events import is_meeting, meetings, titled
 from heinzel.services.core._meeting_place import meeting_place
 from heinzel.spec._calendar import Event
+from heinzel.spec._model import BaseModel
 from heinzel.spec._text import clean_text
 
 FAR = timedelta(days=7)

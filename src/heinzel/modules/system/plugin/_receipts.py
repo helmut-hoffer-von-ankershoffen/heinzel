@@ -15,11 +15,12 @@ from functools import partial
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, ValidationError
+from pydantic import ValidationError
 
 from heinzel import HeinzelError
 from heinzel.modules.system.plugin._models import PluginCandidate, PluginChange, PluginOperation
 from heinzel.modules.system.plugin._stall_guard import StallGuard
+from heinzel.spec._model import BaseModel
 
 PRIVATE_DIR = 0o700
 PRIVATE_FILE = 0o600

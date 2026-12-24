@@ -18,7 +18,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator, model_validator
+from pydantic import ConfigDict, Field, JsonValue, field_validator, model_validator
 
 from heinzel import CurrentUser, HeinzelError, NoticeKind, Notifications, SessionEvent, SessionWriter
 from heinzel.kernel._approval import arguments_hash
@@ -30,6 +30,7 @@ from heinzel.modules.heinzel._notification_proposals import NotificationProposal
 from heinzel.modules.heinzel._session_bodies import immutable_body
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import SessionId
+from heinzel.spec._model import BaseModel
 
 _MAX_PAGE = 100
 _INCONSISTENT_OUTCOME = "The scheduled notification outcome is inconsistent"

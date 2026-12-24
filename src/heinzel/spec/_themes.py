@@ -15,17 +15,10 @@ import stat
 import sys as _sys
 from typing import Annotated, Literal, cast
 
-from pydantic import (
-    AfterValidator,
-    BaseModel,
-    ConfigDict,
-    Field,
-    StringConstraints,
-    ValidationError,
-    model_validator,
-)
+from pydantic import AfterValidator, ConfigDict, Field, StringConstraints, ValidationError, model_validator
 
 from heinzel.spec._look_signals import Daypart, Weather
+from heinzel.spec._model import BaseModel
 
 THEME_SUFFIX = ".toml"
 DEFAULT = "default"

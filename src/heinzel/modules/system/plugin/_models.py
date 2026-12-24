@@ -3,11 +3,12 @@
 from datetime import datetime
 from typing import Annotated, ClassVar, Literal
 
-from pydantic import AliasChoices, BaseModel, Field, SecretStr, StringConstraints
+from pydantic import AliasChoices, ConfigDict, Field, SecretStr, StringConstraints
 from pydantic_settings import SettingsConfigDict
 
 from heinzel import ModuleSettings
 from heinzel.kernel import HeadRefresh
+from heinzel.spec._model import BaseModel
 
 Source = Literal["pypi", "git", "path", "unknown"]
 """Where a plugin's code comes from: a package index (PyPI), a git repository, a directory on this machine, or
@@ -270,6 +271,9 @@ class PluginBinding(BaseModel):
 
 class PluginCandidate(BaseModel):
     """What `hz system plugin add` would install: the code, where it comes from and who publishes it."""
+
+    model_config = ConfigDict(defer_build=False)
+    """Built later, the REST document would lose what `PluginOperation.candidate` says about it."""
 
     spec: str = Field(description="What was asked for, as given.")
     requirement: str = Field(

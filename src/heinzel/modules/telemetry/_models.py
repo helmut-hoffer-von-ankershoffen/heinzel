@@ -3,10 +3,11 @@
 from pathlib import Path
 from typing import ClassVar
 
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from heinzel import ModuleSettings, TelemetryEntry
 from heinzel.kernel import HeinzelError
+from heinzel.spec._model import BaseModel
 
 HANDLE_PATTERN = r"^[a-z0-9]+(?:-[a-z0-9]+)*$"
 

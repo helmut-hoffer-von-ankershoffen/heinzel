@@ -3,11 +3,12 @@
 import datetime as dt
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from heinzel.kernel import HeadRefresh
 from heinzel.kernel._desktop_app import DesktopApp
 from heinzel.modules.system._trial_start import TrialStart
+from heinzel.spec._model import BaseModel
 
 
 class ModuleInfo(BaseModel):

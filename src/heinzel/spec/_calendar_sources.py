@@ -7,9 +7,10 @@ their `__module__`, and a process that holds them there (0.9.57) keeps its own c
 import sys
 from typing import Protocol, cast
 
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from heinzel.spec._calendar import Event
+from heinzel.spec._model import BaseModel
 from heinzel.spec._window import Window
 
 _PUBLISHED_MODULE = "heinzel.kernel._calendar_sources"

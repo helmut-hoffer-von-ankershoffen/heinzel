@@ -10,12 +10,13 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
-from pydantic import AwareDatetime, BaseModel, Field
+from pydantic import AwareDatetime, Field
 
 from heinzel.services.core._meeting_events import has_others, titled
 from heinzel.services.core._meeting_names import anchor_name, anchor_of
 from heinzel.services.core._remembered import remembered
 from heinzel.spec._calendar import Event
+from heinzel.spec._model import BaseModel
 
 GOOD_FOR = timedelta(hours=12)
 """How long the last good read of a calendar that fails is used."""

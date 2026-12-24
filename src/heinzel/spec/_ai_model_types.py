@@ -29,11 +29,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Literal, Protocol
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import ConfigDict, Field, StringConstraints
 
 from heinzel.spec._agent_models import Effort
 from heinzel.spec._config import ModuleSettings
 from heinzel.spec._errors import HeinzelError
+from heinzel.spec._model import BaseModel
 
 if TYPE_CHECKING:
     from heinzel.spec._ai_access import AiAccess

@@ -3,11 +3,12 @@
 from datetime import datetime
 from typing import ClassVar, Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import Field, field_validator
 
 from heinzel import ModuleSettings
 from heinzel.kernel import Effort
 from heinzel.kernel.ai._ai_models import MODEL_ID_PATTERN
+from heinzel.spec._model import BaseModel
 
 ADAPTER_PATTERN = r"^[a-z][a-z0-9-]*$"
 DEFAULT_MODELS = (

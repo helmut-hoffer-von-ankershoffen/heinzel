@@ -71,11 +71,23 @@ the names stay where they were, and Python resolves them on first use.
    After two hours of holding it takes the next minute in which no countdown counts and no meeting card is up.
    A person who asks for a restart gets it. The 12 hours between two restarts on Stable (ADR 0137) are for what
    automatic updates install; an hz that a person installed is loaded without that wait.
+10. (Amended 24 December 2026.) A model of Core is built when it is first used, not when its file is imported:
+    it derives from `heinzel.spec._model.BaseModel`. A plugin's model is still built at once, so that a broken one
+    is named when the plugin loads.
+11. (Amended 24 December 2026.) A person's command of Core that declares that it only reads starts without the
+    plugins, with the kernel of a job's run ([ADR 0169](0169-the-background-service-is-a-resident-scheduler.md)):
+    whatever a plugin may change loads them all first. Commands that change something, servers, help, completion and
+    a plugin's own commands have every plugin from the start: an update replaces files, and a plugin loaded after it
+    would be a new one in an old hz.
 
 ### Consequences
 
 - Good: `hz --version` loads about a third fewer built-in files; the CLI start is faster on every call and head.
 - Good: the declaration files say in one place which implementation modules they defer.
+- Good: a command that asks for no plugin takes about half the time with seven of them installed.
+- Neutral: with a broken plugin a reading command of Core no longer writes the bare event name
+  `kernel.discovery.skipped` to stderr, also where it loads the plugins later. `hz system info`, the doctor and the
+  plugin list name the plugin and its error as before.
 - Bad: an import error in a deferred file surfaces at the first call, not at boot; a test resolves every lazy
   binding of every built-in module so that it surfaces in CI.
 - Bad: a module whose import has side effects must not be listed; the test keeps listed modules to those whose
@@ -88,6 +100,8 @@ the names stay where they were, and Python resolves them on first use.
 `tests/unit/kernel/lazy_modules_test.py` fails when a module-level built-in import used only by functions is missing
 from `__lazy_modules__`, when a listed module is not imported, when a lazy binding does not resolve, and when the
 CLI start loads a sentinel implementation. Ruff's TID255 fails when a listed module is resolved at import anyway.
+`tests/unit/model_build_test.py` builds every model of Core and limits how many a start builds.
+`tests/unit/heads/command_start_test.py` compares commands with really installed plugins with a full start.
 
 ## More Information
 
