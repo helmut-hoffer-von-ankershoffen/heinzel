@@ -31,6 +31,9 @@ HOME_STORIES = 3
 TOUR_STORIES = 3
 TOUR_SLIDES = 3
 PHONE_WIDTH = 390
+PICTURE_HEIGHT = 32_000
+"""WebKit on Linux takes no picture taller than 32,767 pixels; a long guide on a phone is. Only the picture ends there:
+layout, links and accessibility are checked over the whole page."""
 HOUSE_STOPS = 6
 FITS_VIEWPORT = "document.documentElement.scrollWidth <= innerWidth + 1"
 SITE_URL = urlsplit(re.search(r"^site_url:\s*(\S+)", (ROOT / "mkdocs.yml").read_text(), re.MULTILINE)[1])
@@ -774,7 +777,9 @@ def sweep(browser: "Browser", engine: str, base: str, axe: Path, snapshot: dict[
                 audit(page, axe, identity)
                 if name == "home":
                     home_flow(page, mode, axe, identity)
-                page.screenshot(path=str(REPORTS / f"{identity}.png"), full_page=True)
+                height = min(PICTURE_HEIGHT, page.evaluate("document.documentElement.scrollHeight"))
+                shown = {"x": 0, "y": 0, "width": width, "height": height}
+                page.screenshot(path=str(REPORTS / f"{identity}.png"), full_page=True, clip=shown)
                 drawer_flow(page, identity)
                 if name == "catalog":
                     catalog_flow(page, total)
