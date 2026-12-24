@@ -41,28 +41,33 @@ Chosen option: **a stored question for each kind of data**, because a press on h
 text can imitate.
 
 1. **An operation names its kind.** `@module.operation(private=True, data="work-items")`; the kinds are `work-items`,
-   `mail`, `calendar` and `documents`. An operation without it stays as private as today, also a plugin's. The name is
-   the plugin's word, so hz bounds it: one that asks for the capability `tracker`, `mail`, `calendar` or `documents`
-   can only name that capability's kind, and a new kind is a change of this record.
+   `mail`, `calendar` and `documents`. A private operation without it stays as private as today, also a plugin's. The
+   name is the plugin's word, so hz bounds it: one that asks for the capability `tracker`, `mail`, `calendar` or
+   `documents` can only name that capability's kind. One that names none is treated in a Heinzel's turn by what it asks
+   for, and the conformance kit (ADR 0159) warns its author. A new kind is a change of this record.
 2. **It is offered to the owner's Heinzel only**: in the turn that runs inside hz, for the installation's owner. For the
    command line, MCP, the tool pipe, other agents, plugins and a chat without a Heinzel a kind changes nothing: what
-   they could call they still can, what was private stays private.
+   they could call they still can, what was private stays private. A turn whose answer leaves hz, such as the draft a
+   published workflow writes into a document, has no rights either and is not told what was read before: only a chat
+   answer, an answer from the connected chat and an approved schedule can read.
 3. **The first read asks.** hz looks up the right before the operation runs. Without one nothing is read, the question
    is written into the conversation's journal, and the model hears only that the person is being asked. A missing
    connector is said before the question, for it is no secret and a yes would be wasted.
 4. **The card is hz's.** "Pip wants to read your work items.", one line that says what the Heinzel then sees and which AI
    gets it, and *Always*, *This time*, *No*, none of them preselected. The journal keeps the kind; every word comes from
-   hz. A question is open until it is answered or the person writes something else; at most one for each kind.
+   hz. A question is open until it is answered or the person writes something else in hz; at most one for each kind.
 5. **The answer is a press.** One operation takes it, from the signed-in app (`web-session`, `web-device`) and nowhere
    else: not over MCP, not with an API token, not on the command line, never from an agent. It names the question, and
-   a second, different answer is refused. The answer from a connected chat (ADR 0160) is a message like any other.
+   a second, different answer is refused. What the person writes in their connected chat (ADR 0160) is no answer to it:
+   the question stays open, and the Heinzel says there that it is answered on the card in the app.
 6. **Then the Heinzel goes on.** hz writes the press into the conversation as the person's message ("Yes, you may read my
    work items this time.") and answers it. Several questions of one turn go on together, after the last one.
    *This time* holds in exactly that answer, *Always* until it is taken back, and *No* for that answer, so that the
    Heinzel does not ask twice for the same thing; a later message may bring the question again.
 7. **Always is shown and taken back on the Heinzel's page**, with its date. The right is looked up at every call and once
    more before the result is handed over, so taking it back also ends it for a running turn. What the model has read by
-   then stays read.
+   then stays read. Retiring the Heinzel ends *Always* too, as it ends the approval of its schedules; once restored it
+   asks again.
 8. **Nobody at the desk, nobody to ask, and reading ends sending.** A scheduled turn and one that nobody watches read
    what *Always* covers and ask nothing; the card says that *Always* covers them. No time limit answers a question.
    - What such a turn was refused for want of a yes stands on the Heinzel's page, and the model is told to say it in
@@ -70,16 +75,28 @@ text can imitate.
    - Nobody sees the tab there and nobody can press Stop. So once something of a kind was read, every tool that could
      carry the model's words out of hz is refused for the rest of that turn, with a plain sentence: opening an address,
      typing into a page, a tool of a found server, a search in a connected service.
+   - The journal keeps which turn read which kind. The same holds from its start for a turn that nobody watches while
+     its history holds an answer of a turn that read something, watched or not; a summary counts for all it sums up.
+   - One of hz's saved drafts was made from such data, so reading one counts as having read. It needs no press.
+   - When its answer ends with a question to the person, that question still goes to their own connected chat (ADR 0160)
+     and as a notice to their own devices, like every other; to nobody else.
    - An operation says that it carries nothing out with `contained=True`: no text from its arguments leaves hz, except
      a choice from what hz already holds. One that does not say so counts as sending. A proposal is no sending, for it
      waits for the person. The provider of the Heinzel's AI is not meant.
 9. **A yes to read never covers a change.** A write with a kind is offered as a proposal without any question, since
    it shows the Heinzel nothing, and waits on the approval card whatever its `agents=` says. A write that may save on a
    click (ADR 0186) is the person's own click and never an agent's.
-10. **The approval card speaks plainly**: "Pip wants to file a work item in your tracker.", every value in full with its
-    name, *Do it* and *Don't*. hz makes the sentence from the operation's declaration; command, ids and operation names
+10. **The approval card speaks plainly, and what it shows is what is kept and sent**: "Pip wants to file a work item in
+    your tracker.", every value in full with its name, *Do it* and *Don't*. hz makes the sentence from the operation's
+    declaration, or takes one of its own where that only describes the command line; command, ids and operation names
     are in the details.
-11. **What was read is data.** The model gets it in the frame for foreign text, like a found server's answer (ADR 0146).
+    - Every argument is there, an empty one as "empty" and null as "nothing", in a look that no value has.
+    - Characters nobody sees are taken out once, when the change is proposed, also in nested values; an emoji keeps what
+      joins it. A found server gets its arguments unchanged, so there the card writes such a character out.
+    - What the person's settings decide is settled and shown when it is proposed, such as the project of a new work
+      item. A setting changed in between sends it nowhere else.
+11. **What was read is data.** The model gets it in the frame for foreign text, like a found server's answer (ADR 0146),
+    and what a failed read says as well.
     Logs and diagnostics hold the kind and the outcome, never the arguments, the result or the text of an error.
 12. **Core brings `hz tracker`**: list, show, file and note over the capability `tracker` (ADR 0141), for the projects a
     setting names. The calendar and documents operations that exist get their kind. No operation reads mail yet.
@@ -93,8 +110,10 @@ text can imitate.
   into carrying what it read to a website it opens or to a found server's reading tool, for both run without a question
   (ADR 0162). In a turn the person watches, the kinds, the visible tab and Stop limit that; they do not prevent it.
 - Bad: the rule for a turn that nobody watches also stops harmless steps: the weather at the place of a meeting has to
-  be looked up before the calendar is read, or not at all. What an earlier answer already says in the conversation is
-  outside the rule.
+  be looked up before the calendar is read, or not at all. A recurring task that reads and looks something up on the web
+  can do both only in its first run, for the next one hears the answer.
+- Bad: the rule follows the answers of turns that read, not every later sentence. Once such an answer has left the
+  history, one that repeated a part of it counts as any other.
 - Bad: what was read goes to the provider of the AI and stays in the conversation's private record, as every tool
   result does.
 - Bad: a plugin's page is trusted code in the app (ADR 0186) and could press for the person; so could an agent with a
@@ -105,8 +124,10 @@ text can imitate.
 
 Unit and integration tests hold each statement and fail without its code: the paths that must not answer, the turn a yes
 is valid in, a right taken back in the middle of a read, the unwatched turn that may not ask and, after a read, may not
-send, also through a tool that says nothing about itself. A test refuses a core operation that reads one of the four
-capabilities for agents and names no kind, and a browser journey walks through No, This time, Always and taking it back.
+send, also in a later run and through a tool that says nothing about itself, and the published draft that holds nothing
+of what was read. One table compares what the card shows with what the operation and a found server get. A test refuses
+a core operation that reads one of the four capabilities for agents and names no kind, another a card's sentence that
+does not say what the press does, and a browser journey walks through No, This time, Always and taking it back.
 
 ## More Information
 
