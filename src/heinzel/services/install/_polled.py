@@ -10,9 +10,9 @@ the entry points and the interpreter link, `site-packages`, the `.pth` files and
 in-place edit of a file inside a package (Heinzel's or a plugin's) or an interpreter replaced outside the folder leaves
 it unchanged; such an edit is found only when the answer's lifetime ends.
 
-What a running process asks over and over, for hours, is `checked_core_version`, and `polled_fingerprint` for a view.
-They look at every entry of the tool each time, but read the files again only when one of them is no longer the one
-this process read.
+What a running process asks over and over, for hours, is `checked_core_version`. It looks at every entry of the tool
+each time, which costs about 70 ms, but reads the files again only when one of them is no longer the one this process
+read.
 """
 
 import contextlib
@@ -90,7 +90,7 @@ class PolledViews:
 
     prefix: Path
     _polled_version: Polled[str]
-    _looking: threading.Lock
+    _polled_fingerprint: Polled[str]
 
     def startup_fingerprint(self) -> str:
         """The installation's own verification; supplied by `Installation`."""
@@ -106,22 +106,25 @@ class PolledViews:
 
     def _init_polled(self) -> None:
         self._polled_version = Polled[str](lifetime=300)
-        self._looking = threading.Lock()  # several windows look at once: one reads the files, the others find them read
+        self._polled_fingerprint = Polled[str](lifetime=10)
 
     def polled_fingerprint(self) -> str:
         """`startup_fingerprint` for a status that is shown; never to gate or admit a change.
 
-        A changed file shows at the next look, one written through an open memory mapping once that is flushed.
+        A changed file shows after ten seconds at most, one written through an open memory mapping once that is flushed.
 
         Raises:
             HeinzelError: If the installation cannot be inspected safely.
         """
-        with self._looking:
-            _installation_continuity.seen.add(self.prefix)  # as in `checked_core_version`
-            read = _installation_continuity.settled.get(self.prefix)
-            if read is not None and self._unchanged_since(read[0], read[1]):
-                return read[2]
-            return self.startup_fingerprint()
+        return self._polled_fingerprint.get(self.prefix, self._checked_fingerprint)
+
+    def _checked_fingerprint(self) -> str:
+        """`startup_fingerprint`, reading the files as `checked_core_version` does: once, and after one changed."""
+        _installation_continuity.seen.add(self.prefix)
+        read = _installation_continuity.settled.get(self.prefix)
+        if read is not None and self._unchanged_since(read[0], read[1]):
+            return read[2]
+        return self.startup_fingerprint()
 
     def polled_core_version(self) -> str:
         """`installed_core_version` for a view that is asked every few seconds; never to start or change anything.

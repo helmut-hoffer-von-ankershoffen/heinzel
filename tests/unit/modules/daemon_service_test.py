@@ -1499,6 +1499,8 @@ def test_the_shown_status_reads_the_files_once_and_a_check_in_reads_all_of_them(
     service = _hand_over(make, jobs, bin_dir, monkeypatch, with_a_module)
     attestation = _attestation(service)  # what the check-in gate reads
     assert not service.status(polled=True).version_mismatch
+    kept = service._quiescence_installation._polled_fingerprint
+    monkeypatch.setattr(kept, "_clock", lambda: now[0] / 1e9)
     for _ in range(3):
         now[0] += 61 * 10**9  # a fingerprint is used again for a minute at most
         reads.clear()
@@ -1515,9 +1517,10 @@ def test_the_shown_status_reads_the_files_once_and_a_check_in_reads_all_of_them(
     before = module.stat()
     module.write_bytes(module.read_bytes()[::-1])
     os.utime(module, ns=(before.st_atime_ns, before.st_mtime_ns))
-    assert service.status(polled=True).version_mismatch  # its next look
     assert service.status().version_mismatch
-    assert attestation.status().version_mismatch  # and no check-in passes
+    assert attestation.status().version_mismatch  # no check-in passes from now on
+    now[0] += 10 * 10**9
+    assert service.status(polled=True).version_mismatch  # and it is shown after ten seconds at most
 
 
 def test_admission_paths_verify_the_marker_anew_every_time(handed_over):
