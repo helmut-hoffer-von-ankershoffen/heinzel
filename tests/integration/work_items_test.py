@@ -1,6 +1,7 @@
 """`hz tracker` through the heads (ADR 0193): the person's own work items, from the projects their settings name,
 through whatever tracker is bound; a Heinzel reads them once the person pressed yes, and proposes every change."""
 
+import json
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
@@ -107,6 +108,8 @@ def test_a_project_the_settings_do_not_name_never_reaches_the_tracker(booted):
         assert "Nobody asked" not in str(refused.detail)
     assert "Secret" not in Reads.asked
     assert [event for _, _, event in AcmeTracker.events if "Hello" in event] == []
+    said = json.loads(str(operate("cli", kernel, "tracker.list", project="Secret").detail))["error"]
+    assert """`hz system config set tracker.projects '["App", "Site", "NAME"]'`""" in said
 
 
 def test_a_project_that_fails_hides_no_other_and_says_so_in_one_plain_line(booted):

@@ -9,7 +9,7 @@ import json
 import re
 import shlex
 from collections.abc import Mapping
-from typing import Annotated, Any, Final, get_args, get_origin
+from typing import Annotated, Final, cast, get_args, get_origin
 
 from pydantic import JsonValue
 from pydantic.fields import FieldInfo
@@ -84,8 +84,9 @@ def _text(value: JsonValue) -> str:
 
 def _left_out(annotation: object) -> str | None:
     for extra in get_args(annotation)[1:] if get_origin(annotation) is Annotated else ():
-        if isinstance(extra, FieldInfo) and isinstance(extra.json_schema_extra, Mapping):
-            said: Any = extra.json_schema_extra.get(LEFT_OUT)
+        more: object = cast("object", extra.json_schema_extra) if isinstance(extra, FieldInfo) else None
+        if isinstance(more, dict):
+            said = cast("dict[str, object]", more).get(LEFT_OUT)
             return said if isinstance(said, str) else None
     return None
 

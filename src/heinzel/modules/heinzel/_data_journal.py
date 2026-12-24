@@ -30,7 +30,7 @@ if TYPE_CHECKING:
     from pydantic import JsonValue
 
 ASKED: Final = "data.asked"
-"""hz asked the person whether the Heinzel may read a kind of their data, in the turn the record names."""
+"""The person was asked whether the Heinzel may read a kind of their data, in the turn the record names."""
 ANSWERED: Final = "data.answered"
 """The person pressed an answer; `turn` is the answer it belongs to, the one hz begins with their press."""
 TAKEN_BACK: Final = "data.taken-back"

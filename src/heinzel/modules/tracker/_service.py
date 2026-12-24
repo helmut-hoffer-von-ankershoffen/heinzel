@@ -1,5 +1,7 @@
 """Read and write the work items of the projects your settings name, through whatever provides the tracker."""
 
+import json
+import shlex
 from datetime import datetime, timedelta
 
 from heinzel import HeinzelError, Issue, NotSupportedError, Tracker, Window
@@ -11,7 +13,6 @@ TYPES: dict[Kind, str] = {"task": "task", "wish": "feature", "bug": "bug"}
 """The tracker's `type` field for each kind (ADR 0178)."""
 AHEAD = timedelta(minutes=5)
 """The tracker's clock may be ahead of this computer's: what just changed there is in the list too."""
-SETTING = "hz system config set tracker.projects"
 
 
 def chosen(projects: list[str], project: str | None) -> list[str]:
@@ -26,7 +27,11 @@ def chosen(projects: list[str], project: str | None) -> list[str]:
     if project is None:
         return list(dict.fromkeys(projects))
     if project not in projects:
-        msg = f"Your settings name no such project. They name: {', '.join(projects)}. Change them with `{SETTING}`."
+        names = shlex.quote(json.dumps([*projects, "NAME"], ensure_ascii=False))
+        msg = (
+            f"Your settings name no such project. They name: {', '.join(projects)}. "
+            f"Add one with `hz system config set tracker.projects {names}`."
+        )
         raise HeinzelError(msg)
     return [project]
 
