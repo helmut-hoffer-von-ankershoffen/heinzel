@@ -18,7 +18,54 @@ die() { echo "error: $*" >&2; exit 1; }
 
 [[ "${INTRO:-}" =~ [^[:space:]] ]] || die 'INTRO is required: summarize what changed for users, e.g. make release INTRO="Clearer settings and improved search."'
 work="$(mktemp -d)"
-trap 'rm -rf "$work"' EXIT
+reading="" # the process group of a git that reads from the remote right now
+stop_reading() {
+  [[ -z "$reading" ]] || kill "-$1" -- "-$reading" 2>/dev/null || true
+}
+trap 'stop_reading TERM; rm -rf "$work"' EXIT
+
+# How git and ssh say that the remote gave no answer. Every other failure is an answer.
+silence='(HTTP|returned error:) (408|429|5[0-9][0-9])|bad gateway|service unavailable|gateway time-?out'
+silence+='|internal server error|timed? ?out|connection (was )?(reset|refused|closed)|closed by remote host'
+silence+='|could(n.t| not) (resolve host|connect to server)|network is unreachable|no route to host|hung up'
+silence+='|send disconnect|read from remote host|unexpected disconnect|unexpected eof'
+silence+='|empty reply from server|ssl_error_syscall|early eof|HTTP/2 stream [0-9]+ was not closed cleanly'
+
+# Run a git command that only reads from the remote, three times at most while no answer comes. An answer takes seconds,
+# so only the last try gets long; macOS has no `timeout`. A try is a process group of its own, so that its ssh ends with
+# it, and it is asked to end before it is killed, so that git removes its lock files. No answer at all ends this script
+# with 75 (wait, as release_cut.py), which is right only while nothing has been changed. A clear no is returned.
+read_remote() {
+  local limit end status said=""
+  for limit in 40 40 300; do
+    [[ -z "$said" ]] || sleep 2
+    set -m
+    LC_ALL=C git "$@" 2>"$work/said" &
+    reading=$!
+    set +m
+    end=$((SECONDS + limit))
+    while kill -0 "$reading" 2>/dev/null && ((SECONDS < end)); do sleep 0.2; done
+    if kill -0 "$reading" 2>/dev/null; then
+      said="timed out after $limit s"
+      {
+        stop_reading TERM
+        end=$((SECONDS + 5))
+        while kill -0 -- "-$reading" && ((SECONDS < end)); do sleep 0.2; done
+        stop_reading KILL
+        wait "$reading" || true
+      } 2>/dev/null # bash reports there which job was terminated
+      reading=""
+    else
+      status=0
+      wait "$reading" 2>/dev/null || status=$?
+      reading=""
+      said="$(grep -iE "$silence" "$work/said" | tail -n 1)" || true
+      if ((status == 0)) || [[ -z "$said" ]]; then return "$status"; fi
+    fi
+  done
+  echo "error: GitHub did not answer git $1, asked 3 times: $said; nothing was changed, run the same command later" >&2
+  exit 75
+}
 
 version_re='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(rc[1-9][0-9]*)?$'
 [[ "$bump" =~ ^(auto|patch|minor|major)$ || "$bump" =~ $version_re ]] ||
@@ -26,7 +73,7 @@ version_re='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(rc[1-9][0-9]*)?$'
 [[ -z "$(git status --porcelain)" ]] || die "working tree is not clean"
 [[ "$(git rev-parse --abbrev-ref HEAD)" == "main" ]] || die "releases are prepared from main"
 
-git fetch --tags --quiet origin 2>/dev/null || true
+read_remote fetch --tags --quiet origin || true # a clear no does not stop it: no remote, or a tag that differs here
 
 current="$(uv run --frozen --no-sync --no-build bump-my-version show current_version)"
 if [[ "$current" == *rc* && ! "$bump" =~ $version_re ]]; then
