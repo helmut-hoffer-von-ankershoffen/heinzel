@@ -41,6 +41,23 @@ describe("what tells the splash", () => {
     expect(splash.get().checks).toBe(1);
   });
 
+  it("the notice stream opening again makes it check: hz may be another one, though no call failed", async () => {
+    sessionStorage.setItem("hz.token", "test-token");
+    const { calls } = mockApi({ "/api/system/notify/stream": () => new Response("event: changed\ndata: {}\n\n") });
+    const controller = new AbortController();
+    const checks: number[] = [];
+    await follow(() => undefined, {
+      popups: false,
+      signal: controller.signal,
+      wait: async () => {
+        checks.push(splash.get().checks);
+        if (checks.length === 2) controller.abort();
+      },
+    });
+    expect(calls).toHaveLength(2);
+    expect(checks).toEqual([0, 1]);
+  });
+
   it("a restart shows its line, and the fix when hz didn't come back", async () => {
     mockApi({
       "/api/restart": { status: 202, body: { restarting: true, message: "Restarting" } },

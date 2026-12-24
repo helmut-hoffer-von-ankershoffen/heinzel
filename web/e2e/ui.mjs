@@ -61,6 +61,26 @@ async function axeViolations(page, target = null) {
   );
 }
 
+/** The next start in the same browser: hz answers one light question, and everything else only once the splash left. */
+async function secondStart(page) {
+  const asked = [];
+  let release = () => undefined;
+  const held = new Promise((resolve) => {
+    release = resolve;
+  });
+  await page.route(API, async (route) => {
+    asked.push(new URL(route.request().url()).pathname);
+    if (asked.at(-1) !== "/api/lifecycle") await held;
+    await route.continue().catch(() => undefined);
+  });
+  await page.goto(new URL("/", url).href);
+  await page.locator("#splash").waitFor({ state: "hidden", timeout: 15_000 });
+  const open = await page.getByRole("contentinfo").isVisible();
+  release();
+  await page.unroute(API);
+  return { first: asked[0], open, waited: asked.includes("/api/system/theme/list") };
+}
+
 /** The splash, in a context of its own: its aborted requests are meant to fail, so they aren't the app's errors. A CSP
  * violation by its inline script still shows in the main context, which loads the same page. */
 async function splash() {
@@ -88,6 +108,7 @@ async function splash() {
     await page.locator("#splash").waitFor({ state: "hidden", timeout: 15_000 });
     await page.getByRole("heading", { name: "Today" }).waitFor();
     result.splash[colorScheme].gone = true;
+    if (colorScheme === "light") result.splash.again = await secondStart(page);
     await context.close();
   }
   // hz isn't running: after a few seconds, the fix instead of a spinner.

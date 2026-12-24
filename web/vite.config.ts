@@ -4,6 +4,7 @@
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
+import { packedAssets } from "./src/pwa/packed.ts";
 import { shellBuild } from "./src/pwa/shellBuild.ts";
 
 const api = process.env.HZ_API_PORT;
@@ -12,7 +13,8 @@ const vite = process.env.HZ_VITE_ORIGIN ?? "http://localhost:5173";
 
 export default defineConfig({
   // shellBuild stamps public/sw.js with the build's id: a new build is a new worker with a fresh shell cache.
-  plugins: [react(), tailwindcss(), shellBuild()],
+  // packedAssets packs the scripts and styles once, for hz to send to a phone far away.
+  plugins: [react(), tailwindcss(), shellBuild(), packedAssets()],
   resolve: { alias: { "@": new URL("./src", import.meta.url).pathname } },
   build: {
     outDir: "../src/heinzel/heads/web/static",

@@ -187,6 +187,97 @@ def test_caching_api_answers_never_and_hashed_assets_forever(client):
     assert client.get("/").headers["Cache-Control"] == "no-store"
 
 
+# The page's own scripts and styles, packed once by the build (web/src/pwa/packed.ts): sent as they are to a browser
+# that takes Brotli. The packed bytes are made up here: hz only passes them on.
+PLAIN, PACKED = b"console.log('hz');" * 100, b"packed by the build"
+
+
+@pytest.fixture
+def packed(static, client):
+    (static / "compressed").mkdir()
+    (static / "assets" / "app-5678.js").write_bytes(PLAIN)
+    (static / "compressed" / "app-5678.js.br").write_bytes(PACKED)
+    return lambda method="GET", path="/assets/app-5678.js", **headers: client.request(
+        method, path, headers={name.replace("_", "-"): value for name, value in headers.items()}
+    )
+
+
+@pytest.mark.parametrize("accept", ["br", "gzip, deflate, br", "gzip;q=0.5, BR;q=0.9, zstd"])
+@pytest.mark.parametrize("method", ["GET", "HEAD"])
+def test_a_browser_that_takes_brotli_gets_the_file_the_build_packed(packed, method, accept):
+    response = packed(method, accept_encoding=accept)
+    assert response.status_code == 200
+    assert response.headers["Content-Encoding"] == "br"
+    assert response.headers["Content-Length"] == str(len(PACKED))
+    assert response.headers["Vary"] == "Accept-Encoding"
+    assert response.headers["Content-Type"] == "text/javascript; charset=utf-8"
+    assert response.headers["Content-Security-Policy"] == web.CSP
+    assert "immutable" in response.headers["Cache-Control"]
+    assert response.content == (PACKED if method == "GET" else b"")
+
+
+@pytest.mark.parametrize("accept", ["", "identity", "gzip, deflate", "br;q=0, gzip", "br; q=0.0", "br;q=nonsense"])
+def test_every_other_client_gets_the_plain_file(packed, accept):
+    response = packed(accept_encoding=accept)
+    assert response.content == PLAIN
+    assert "Content-Encoding" not in response.headers
+    assert response.headers["Vary"] == "Accept-Encoding"
+    assert response.headers["Accept-Ranges"] == "bytes"
+
+
+def test_a_file_without_a_packed_one_is_plain_for_everybody(packed):
+    response = packed(path="/assets/app-1234.js", accept_encoding="br")
+    assert response.text == "console.log('hz')"
+    assert "Content-Encoding" not in response.headers
+
+
+def test_each_form_has_its_own_etag_and_a_304(packed):
+    tags = {}
+    for accept in ("br", "gzip"):
+        tags[accept] = packed(accept_encoding=accept).headers["ETag"]
+        same = packed(accept_encoding=accept, if_none_match=tags[accept])
+        assert (same.status_code, same.content) == (304, b"")
+        assert same.headers["ETag"] == tags[accept]
+        assert same.headers["Vary"] == "Accept-Encoding"
+    assert tags["br"] != tags["gzip"]
+    assert packed(accept_encoding="gzip", if_none_match=tags["br"]).content == PLAIN
+
+
+def test_a_part_is_always_a_part_of_the_plain_file(packed):
+    part = packed(accept_encoding="br", range="bytes=0-9")
+    assert (part.status_code, part.content) == (206, PLAIN[:10])
+    assert part.headers["Content-Range"] == f"bytes 0-9/{len(PLAIN)}"
+    # What a client holds of the packed form is no start of the plain one: it gets the whole file.
+    held = packed(accept_encoding="br").headers["ETag"]
+    whole = packed(accept_encoding="br", range="bytes=10-", if_range=held)
+    assert (whole.status_code, whole.content) == (200, PLAIN)
+
+
+@pytest.mark.parametrize("name", ["a%00b.js", "%00", *("a" * length + ".js" for length in (247, 250, 252, 253, 300))])
+@pytest.mark.parametrize("signed_in", [True, False])
+@pytest.mark.parametrize("accept", ["br", "identity"])
+def test_a_name_no_file_can_have_is_not_found_for_everybody(packed, name, signed_in, accept):
+    headers = AUTH if signed_in else {}
+    assert packed(path=f"/assets/{name}", accept_encoding=accept, **headers).status_code == 404
+
+
+def test_the_packed_files_have_no_address_of_their_own(packed, static):
+    assert PACKED not in packed(path="/compressed/app-5678.js.br").content  # a route of the app, so its page
+    assert packed(path="/assets/app-5678.js.br").status_code == 404
+    (static.parent / "secret.br").write_bytes(b"outside")
+    for path in ("/assets/../../secret", "/assets/%2e%2e/%2e%2e/secret", "/assets/..%2f..%2fsecret"):
+        assert b"outside" not in packed(path=path, accept_encoding="br").content
+
+
+def test_the_built_app_has_its_packed_files():
+    built = REPO / "src/heinzel/heads/web/static"
+    if not (built / "index.html").is_file():
+        pytest.skip("the web app isn't built here; the test-web lane runs `make web-build` first")
+    names = {file.name.removesuffix(".br") for file in (built / "compressed").iterdir()}
+    assert any(name.endswith(".js") for name in names), "the build is stale: make web-build"
+    assert names <= {file.name for file in (built / "assets").iterdir()}
+
+
 def test_the_app_is_served_at_every_route_it_has(client):
     for path in ("/", "/doctor", "/contracts/me%3Aweekly-digest", "/settings?q=hz"):
         response = client.get(path)
