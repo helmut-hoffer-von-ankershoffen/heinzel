@@ -11,9 +11,11 @@ in-place edit of a file inside a package (Heinzel's or a plugin's) or an interpr
 it unchanged; such an edit is found only when the answer's lifetime ends.
 
 What a running process asks over and over, for hours, is `checked_core_version`. It looks at every entry of the tool
-each time, but reads the files again only when one of them is no longer the one this process read.
+each time, which costs about 70 ms, but reads the files again only when one of them is no longer the one this process
+read.
 """
 
+import contextlib
 import threading
 import time
 from collections.abc import Callable
@@ -104,15 +106,25 @@ class PolledViews:
 
     def _init_polled(self) -> None:
         self._polled_version = Polled[str](lifetime=300)
-        self._polled_fingerprint = Polled[str](lifetime=60)
+        self._polled_fingerprint = Polled[str](lifetime=10)
 
     def polled_fingerprint(self) -> str:
-        """`startup_fingerprint` for a status that is asked every few seconds; never to gate or admit a change.
+        """`startup_fingerprint` for a status that is shown; never to gate or admit a change.
+
+        A changed file shows after ten seconds at most, one written through an open memory mapping once that is flushed.
 
         Raises:
             HeinzelError: If the installation cannot be inspected safely.
         """
-        return self._polled_fingerprint.get(self.prefix, self.startup_fingerprint)
+        return self._polled_fingerprint.get(self.prefix, self._checked_fingerprint)
+
+    def _checked_fingerprint(self) -> str:
+        """`startup_fingerprint`, reading the files as `checked_core_version` does: once, and after one changed."""
+        _installation_continuity.seen.add(self.prefix)
+        read = _installation_continuity.settled.get(self.prefix)
+        if read is not None and self._unchanged_since(read[0], read[1]):
+            return read[2]
+        return self.startup_fingerprint()
 
     def polled_core_version(self) -> str:
         """`installed_core_version` for a view that is asked every few seconds; never to start or change anything.
@@ -135,16 +147,18 @@ class PolledViews:
         """
         _installation_continuity.seen.add(self.prefix)  # the next whole read is kept: two walks enclose it
         read = _installation_continuity.settled.get(self.prefix)
-        version = None if read is None else self._version_since(read[0], read[1])
-        return self.installed_core_version() if version is None else version
+        if read is not None:
+            with contextlib.suppress(HeinzelError):  # the whole read says what is wrong
+                version = inspect_core_version(self.prefix)
+                if self._unchanged_since(read[0], read[1]):  # looked at last: nothing changed while it was read
+                    return version
+        return self.installed_core_version()
 
-    def _version_since(self, target: object, walk: str) -> str | None:
-        """The version while authority and entries are those of that whole read; None in any doubt."""
+    def _unchanged_since(self, target: object, walk: str) -> bool:
+        """Whether authority and entries are those of that whole read; in any doubt the files are read again."""
         try:
-            version = inspect_core_version(self.prefix)
             _installation_continuity.physical(self.prefix, private=True)
-            now = _installation_continuity.metadata(self.prefix)  # after the version: nothing changed while it was read
-            same = now is not None and now[0] == walk and self._continuity_authority() == target
+            now = _installation_continuity.metadata(self.prefix)
+            return now is not None and now[0] == walk and self._continuity_authority() == target
         except (HeinzelError, OSError, ValueError):
-            return None  # the whole read says what is wrong
-        return version if same else None
+            return False

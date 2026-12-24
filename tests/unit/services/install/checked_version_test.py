@@ -3,6 +3,7 @@
 import mmap
 import os
 import shutil
+import threading
 from pathlib import Path
 
 import pytest
@@ -10,12 +11,15 @@ import pytest
 from heinzel import HeinzelError, Progress
 from heinzel.services.install import _installation_continuity, _polled
 from heinzel.services.install._installation import Installation
+from heinzel.testing import scaled
 
 pytestmark = pytest.mark.unit
 
 SITE = "lib/python3.15/site-packages"
 RELEASED, INFO, MODULE = f"{SITE}/heinzel/_released.py", f"{SITE}/heinzel-1.0.0.dist-info", f"{SITE}/other/module.py"
 WEEK = 7 * 24 * 60 * 60
+WHOLE_READ = {"checked_core_version": "installed_core_version", "polled_fingerprint": "startup_fingerprint"}
+"""What reads every file, for each question that does not."""
 
 
 def metadata(version: str) -> str:
@@ -63,9 +67,27 @@ def reads(monkeypatch) -> list[Path]:
     return found
 
 
-def later(monkeypatch, seconds: float) -> None:
+@pytest.fixture
+def walks(monkeypatch) -> list[Path]:
+    """The tools whose entries were all looked at, once per time."""
+    found: list[Path] = []
+    look = _installation_continuity.metadata
+
+    def counted(prefix):
+        found.append(prefix)
+        return look(prefix)
+
+    monkeypatch.setattr(_installation_continuity, "metadata", counted)
+    return found
+
+
+def later(monkeypatch, seconds: float, tool: Installation | None = None) -> None:
+    """Move the clock on, for `tool` also that of the answers it keeps for views."""
     now = _installation_continuity.time.monotonic_ns
     monkeypatch.setattr(_installation_continuity.time, "monotonic_ns", lambda: now() + int(seconds * 1e9))
+    for kept in (tool._polled_fingerprint, tool._polled_version) if tool else ():
+        clock = kept._clock
+        monkeypatch.setattr(kept, "_clock", lambda clock=clock: clock() + seconds)
 
 
 def answer(ask) -> str:
@@ -84,8 +106,42 @@ def test_the_files_are_read_at_the_first_question_and_not_again_in_a_week(tool, 
     assert len(reads) == 2
 
 
+def test_a_status_that_is_shown_for_a_week_reads_the_files_once(tool, reads, monkeypatch):
+    shown = tool.polled_fingerprint()
+    assert len(reads) == 2
+    for _ in range(3):
+        later(monkeypatch, WEEK, tool)
+        assert tool.polled_fingerprint() == shown
+    assert len(reads) == 2
+
+
+def test_pages_that_ask_every_three_seconds_share_one_look_at_all_files_in_ten(tool, walks, monkeypatch):
+    """A chat with check-ins and the daemon settings do: a look at all files at each question costs 70 ms of CPU."""
+    pages, questions = 3, 20
+    tool.polled_fingerprint()
+    walks.clear()
+    for _ in range(questions):  # a minute
+        later(monkeypatch, 3, tool)
+        for _ in range(pages):
+            tool.polled_fingerprint()
+    assert 0 < len(walks) <= 6
+
+
+def test_windows_that_look_at_the_same_time_read_the_files_once(tool, reads):
+    shown: list[str] = []
+    windows = [threading.Thread(target=lambda: shown.append(tool.polled_fingerprint())) for _ in range(4)]
+    for window in windows:
+        window.start()
+    for window in windows:
+        window.join(scaled(5))
+    assert len(shown) == 4
+    assert len(set(shown)) == 1
+    assert len(reads) == 2
+
+
 def test_whoever_changes_or_starts_something_reads_the_files_as_ever(tool, reads, monkeypatch):
     tool.checked_core_version()
+    tool.polled_fingerprint()
     for ask in (tool.installed_core_version, tool.startup_fingerprint):
         later(monkeypatch, 61)
         reads.clear()
@@ -149,16 +205,23 @@ CHANGES = {
 
 
 @pytest.mark.parametrize("change", CHANGES.values(), ids=CHANGES)
-def test_every_change_is_found_by_the_next_question_as_a_whole_read_finds_it(tool, reads, change):
+@pytest.mark.parametrize("asked", WHOLE_READ)
+def test_every_change_is_found_by_the_next_question_as_a_whole_read_finds_it(tool, reads, change, asked, monkeypatch):
     """The same answer or the same refusal as of a process that knows nothing yet, and never from what was kept."""
-    assert tool.checked_core_version() == "1.0.0"
+    whole = getattr(tool, WHOLE_READ[asked])
+    before = whole()
+    assert getattr(tool, asked)() == before
     reads.clear()
+    assert getattr(tool, asked)() == before
+    assert reads == []
     change(tool.prefix)
-    found = answer(tool.checked_core_version)
+    if asked == "polled_fingerprint":  # shown after ten seconds at most
+        later(monkeypatch, 10, tool)
+    found = answer(getattr(tool, asked))
     assert reads or found.startswith("refused")
     _installation_continuity.settled.pop(tool.prefix, None)
     _installation_continuity.seen.discard(tool.prefix)
-    assert found == answer(tool.installed_core_version)
+    assert found == answer(whole)
 
 
 def test_a_refusal_lasts_as_long_as_its_cause(tool):
