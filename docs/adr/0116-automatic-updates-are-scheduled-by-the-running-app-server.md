@@ -121,7 +121,9 @@ place (ADR 0047, 0083) and runs whether or not a window is open.
 - The server that applies the update never asks the service manager to restart itself, also when its own control
   channel does not answer: that would end its session, and every open window would be refused from then on. If a
   session is lost some other way, the native Mac app attaches again and hands the open page the new one, also in the
-  background.
+  background. A page that also holds a device key goes on with that one instead. The questions about updates move it
+  there like any other refused read, for a hidden page asks nothing else, and the app's own check once a minute does
+  the same: it is content only with the key that the page uses.
 - **The desktop app follows.** An open page of the local app counts 30 seconds down and then asks the server to run
   `hz app install --restart`. It waits for `app_idle` (no chat answer, no install); a daemon job does not hold it off,
   because the app's restart leaves the daemon and the server running. It never starts over typing, unsent or unsaved
