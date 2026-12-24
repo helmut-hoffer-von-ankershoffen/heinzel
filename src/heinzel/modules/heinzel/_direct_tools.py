@@ -9,15 +9,16 @@ the person confirms it there with the chat's card.
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._lazy_mcp",
+    "heinzel.modules.heinzel._turn_stop",
+    "heinzel.modules.heinzel._turn_words",
 ]
 
 import contextlib
-import re
 import threading
 import time
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Mapping
 from dataclasses import dataclass, field
-from typing import Any, Final
+from typing import Any, Final, Literal
 
 from heinzel.kernel import (
     ActionGate,
@@ -30,11 +31,32 @@ from heinzel.kernel import (
     pydantic_ai_tools,
 )
 from heinzel.modules.heinzel._lazy_mcp import ExternalTools
+from heinzel.modules.heinzel._turn_stop import TurnWork
+from heinzel.modules.heinzel._turn_words import activity_name
 
 READS: Final = "mcp-stdio"
 """The identity the tool set is built with: the one every chat tool reads with (`kernel/session/_chat_tools.py`)."""
 REFUSED = "Error: "
 """How the policy hands a refusal or a failure to the model (`direct_result`)."""
+PROPOSED: Final = "Not run"
+"""How the answer to a change begins that waits for the person (`services/session/_chat_policy.py`)."""
+ENDING: Final = f"{REFUSED}this turn is ending; nothing was done."
+"""What a call hears that came after the turn was stopped; nobody reads it but the turn's own record."""
+OWN_READS: Final = frozenset(
+    {
+        "agent:current",
+        "connected_read",
+        "connected_read_set",
+        "playbook:list",
+        "playbook:preview",
+        "profile:current",
+        "schedule:current",
+        "source-set:current",
+        "source:current",
+    }
+)
+"""The turn's own tools that only read (`use_tool`); every other one leaves a suggestion for the person."""
+_EXTERNAL = "mcp__external__"
 INSTRUCTIONS = (
     "Your tools named mcp__hz__* are hz's own; mcp__hz__ui_browser_* drive your own tabs in the person's browser; "
     "External MCP servers are available through mcp__external__servers, tools, schema and call: list servers, "
@@ -68,15 +90,29 @@ class TurnToolbox:
         with self.sessions.answering(self.actions):
             yield
 
-    def pydantic_tools(self, *, pictures: bool, record: Callable[[int, str, str], None]) -> list[Any]:
-        """The tools for the turn's agent; `record(call, name, status)` hears requested, then completed or denied.
+    def reads(self) -> frozenset[str]:
+        """The operations that only read, each by both of its names."""
+        return frozenset(name for tool in self.tools if tool.read_only for name in (tool.name, f"mcp__hz__{tool.name}"))
+
+    def pydantic_tools(
+        self, *, pictures: bool, record: Callable[[int, str, str], None], work: TurnWork | None = None
+    ) -> list[Any]:
+        """The tools for the turn's agent; `record(call, name, status)` hears requested, then how it ended.
 
         `call` numbers the turn's direct calls from 1; `name` is the activity name (`activity_name`), never the
         arguments. `pictures` False gives a model that takes text only (the Claude Code subscription) a
-        screenshot's caption.
+        screenshot's caption. `work` is told of every call, so a turn that ends begins none and waits for a change.
         """
+        reads = self.reads()
+        watched = work if work is not None else TurnWork()
 
         def observe(name: str, run: Callable[[], object]) -> object:
+            # An external server's tool runs only when it reads; anything else becomes a proposal at once.
+            writes = name not in reads and not name.startswith(_EXTERNAL)
+            with watched.step(activity_name(name), writes=writes) as wanted:
+                return called(name, run, wanted) if wanted is not None else ENDING
+
+        def called(name: str, run: Callable[[], object], wanted: Callable[[], bool]) -> object:
             shown = activity_name(name)
             with self._lock:  # tools run on worker threads: one number per call
                 self._calls += 1
@@ -86,14 +122,15 @@ class TurnToolbox:
             try:
                 result = run()
             except BaseException:
-                record(call, shown, "failed")  # a bug past the policy: the call still has its end
+                if wanted():
+                    record(call, shown, "failed")  # a bug past the policy: the call still has its end
                 raise
             finally:
                 if self.measure is not None:
                     with contextlib.suppress(Exception):  # observation must never change a tool result or refusal
                         self.measure(name, (time.monotonic() - started) * 1000)
-            refused = isinstance(result, str) and result.startswith(REFUSED)
-            record(call, shown, "denied" if refused else "completed")
+            if wanted():
+                record(call, shown, _ended(result, read=name in reads))
             return result
 
         tools = pydantic_ai_tools(self.tools, pictures=pictures, observe=observe)
@@ -160,7 +197,7 @@ class TurnToolbox:
             return invoke
 
         for short, description, params, required, function in specs:
-            name = f"mcp__external__{short}"
+            name = f"{_EXTERNAL}{short}"
             schema = {
                 "type": "object",
                 "properties": {key: fields[key] for key in params},
@@ -169,19 +206,6 @@ class TurnToolbox:
             }
             result.append(Tool.from_schema(wrap(name, function, params), name, description, schema))
         return result
-
-
-def activity_name(name: str) -> str:
-    """A tool's name as the turn's activity shows it: `hz:system-doctor`, `mcp:<server>-<tool>`.
-
-    The activity accepts `source:name` in lowercase letters, digits and dashes only, so a server's own name is
-    reduced to that; it is a label, never used to call anything.
-    """
-    _, server, tool = [*name.split("__", 2), "", ""][:3] if name.startswith("mcp__") else ("", "", name)
-    source = "hz" if server == "hz" else "mcp"
-    label = (tool if source == "hz" else f"{server}-{tool}").lower()
-    label = re.sub(r"[^a-z0-9-]+", "-", label).strip("-")[:120] or "tool"
-    return f"{source}:{label if label[0].isalpha() else 't-' + label}"
 
 
 def turn_toolbox(kernel: Kernel, session: str, owner: str, *, attended: bool) -> TurnToolbox | None:
@@ -207,3 +231,29 @@ def turn_toolbox(kernel: Kernel, session: str, owner: str, *, attended: bool) ->
         else None
     )
     return TurnToolbox(actions, tools, sessions, external)
+
+
+def _ended(result: object, *, read: bool) -> str:
+    """How a call ended, from its answer; a read that only quotes such words is still a read."""
+    if not isinstance(result, str):
+        return "completed"
+    if result.startswith(REFUSED):
+        return "denied"
+    return "proposed" if result.startswith(PROPOSED) and not read else "completed"
+
+
+def what_it_did(
+    toolbox: TurnToolbox | None, tool: str, arguments: Mapping[str, object], answer: str
+) -> Literal["read", "change", "proposal"]:
+    """What one of the turn's calls did, told by the operation it called; `answer` only says if hz proposed it.
+
+    A page or a letter may begin with any words, so those of a read say nothing.
+    """
+    if tool == "use_tool":
+        return "read" if arguments.get("name") in OWN_READS else "proposal"
+    if toolbox is not None and tool in toolbox.reads():
+        return "read"
+    if answer.removeprefix(REFUSED).startswith(PROPOSED):  # also a refusal that names the command to run oneself
+        return "proposal"
+    # An external server's tool runs only when it reads, and what it says stands in a frame of hz's own words.
+    return "read" if tool.startswith(_EXTERNAL) else "change"

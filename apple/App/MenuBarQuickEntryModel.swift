@@ -43,9 +43,10 @@ final class QuickEntryRecents {
 
 /// What the quick entry says about the last send, from the shared composer's state.
 enum QuickEntryState: Equatable {
-    case composing, sending, sent, replied, failed(String)
+    case composing, sending, sent, working, replied, failed(String)
 
-    static func of(sending: Bool, delivered: Bool, accepted: Bool, message: String?) -> Self {
+    static func of(sending: Bool, delivered: Bool, accepted: Bool, working: Bool, message: String?) -> Self {
+        if working { return .working }
         if accepted { return .replied }
         if delivered { return .sent }
         if sending { return .sending }
@@ -58,6 +59,7 @@ enum QuickEntryState: Equatable {
         case .composing: nil
         case .sending: "Sending"
         case .sent: "Sent"
+        case .working: "Sent. The Heinzel is still working on it."
         case .replied: "Sent. The Heinzel replied."
         case .failed(let message): "Not sent. \(message)"
         }

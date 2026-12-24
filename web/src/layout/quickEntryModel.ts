@@ -63,18 +63,19 @@ export function keyAction(event: {
   return event.shiftKey ? "newline" : "send";
 }
 
-export type SendOutcome = "replied" | "unavailable" | "sign-in" | "unconfirmed" | "rejected";
+export type SendOutcome = "replied" | "working" | "unavailable" | "sign-in" | "unconfirmed" | "rejected";
 
 export type QuickEntryState =
   | { kind: "composing" }
   | { kind: "sending" }
   | { kind: "sent" }
+  | { kind: "working" }
   | { kind: "replied" }
   | { kind: "failed"; message: string };
 
 /** What the entry says after a send, from whether the inbox took it and how the reply ended. */
 export function settle(outcome: SendOutcome, delivered: boolean): QuickEntryState {
-  if (outcome === "replied") return { kind: "replied" };
+  if (outcome === "replied" || outcome === "working") return { kind: outcome };
   if (delivered) return { kind: "sent" };
   const message = {
     unavailable: "The workspace isn’t ready. Try again.",
@@ -98,6 +99,34 @@ const post = (path: string, body: unknown, signal?: AbortSignal) =>
     }),
   );
 
+const get = (path: string, query: Record<string, string>) =>
+  fetch(
+    new Request(new URL(`${path}?${new URLSearchParams(query)}`, window.location.origin), {
+      cache: "no-store",
+      credentials: "omit",
+      redirect: "error",
+      signal: AbortSignal.timeout(15_000),
+      headers: { Authorization: `Bearer ${token() ?? ""}` },
+    }),
+  );
+
+/** How long the entry waits for the reply; an answer may take longer, and hz works on it either way. */
+const WAIT_MS = 300_000;
+
+/** The reply did not come while the entry waited: hz says whether it is still being worked on. */
+async function howItStands(sessionId: string, requestId: string, lookImpl: typeof get): Promise<SendOutcome> {
+  try {
+    const looked = await lookImpl("/api/heinzel/chat-turn-state", { session_id: sessionId, request_id: requestId });
+    if (!looked.ok) return "unconfirmed";
+    const state = (await looked.json()) as { request_id?: string; status?: string; running?: boolean };
+    if (state.request_id !== requestId) return "unconfirmed";
+    if (state.status === "completed") return "replied";
+    return state.running === true ? "working" : "unconfirmed";
+  } catch {
+    return "unconfirmed";
+  }
+}
+
 /**
  * Write the message to the Heinzel's inbox, report that, then wait for the reply. The same request id makes a retry
  * safe: the host never takes it twice. The host finishes the turn even if this page goes away meanwhile.
@@ -108,12 +137,14 @@ export async function sendQuickEntry({
   text,
   onDelivered,
   fetchImpl = post,
+  lookImpl = get,
 }: {
   sessionId: string;
   requestId: string;
   text: string;
   onDelivered: () => void;
   fetchImpl?: typeof post;
+  lookImpl?: typeof get;
 }): Promise<SendOutcome> {
   if (!token()) return "sign-in";
   try {
@@ -147,7 +178,7 @@ export async function sendQuickEntry({
     const reply = await fetchImpl(
       "/api/heinzel/answer-chat",
       { session_id: sessionId, request_id: requestId },
-      AbortSignal.timeout(300_000),
+      AbortSignal.timeout(WAIT_MS),
     );
     if (!reply.ok) return "unconfirmed";
     const answer = (await reply.json()) as { session_id?: string; request_id?: string; message?: { role?: string } };
@@ -155,6 +186,6 @@ export async function sendQuickEntry({
       ? "replied"
       : "unconfirmed";
   } catch {
-    return "unconfirmed";
+    return howItStands(sessionId, requestId, lookImpl);
   }
 }

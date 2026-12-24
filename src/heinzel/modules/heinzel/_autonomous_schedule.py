@@ -42,7 +42,7 @@ from heinzel.modules.heinzel._session_bodies import immutable_body
 from heinzel.modules.heinzel._session_crud import SessionCrud, is_retired, retired_after
 from heinzel.modules.heinzel._session_models import MessageRequest, RequestId, SessionId
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
-from heinzel.modules.heinzel._user_chat import MAX_TURN_SECONDS, UserChatService
+from heinzel.modules.heinzel._user_chat import UserChatService
 from heinzel.spec._model import BaseModel
 
 _MAX_PAGE = 100
@@ -87,6 +87,10 @@ class ScheduleQuietHours(BaseModel):
         return start <= local < end if start < end else local >= start or local < end
 
 
+MAX_SCHEDULED_SECONDS = 120
+"""The longest a scheduled turn may run, whatever a chat turn may: nobody watches it."""
+
+
 class ScheduleBinding(BaseModel):
     """Exact reviewed private schedule; no external tools or account permissions are granted."""
 
@@ -102,7 +106,7 @@ class ScheduleBinding(BaseModel):
     )
     max_requests: int = Field(ge=1, le=4, strict=True, description="Maximum model requests per turn.")
     timeout_seconds: int = Field(
-        ge=1, le=MAX_TURN_SECONDS, strict=True, description="Maximum turn duration in seconds."
+        ge=1, le=MAX_SCHEDULED_SECONDS, strict=True, description="Maximum turn duration in seconds."
     )
     access: Literal["claude-code-subscription", "plugin-models"] = Field(
         default="claude-code-subscription",

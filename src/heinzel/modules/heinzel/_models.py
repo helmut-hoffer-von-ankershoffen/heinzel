@@ -528,6 +528,33 @@ class HeinzelSettings(ModuleSettings):
         json_schema_extra={"x-live": True},  # read again with every chat turn
     )
 
+    chat_requests: int = Field(
+        default=40,
+        ge=2,
+        le=90,
+        title="Most steps per answer",
+        description="How often a Heinzel may ask its AI while it works on one message of yours. The last step is kept "
+        "for its answer: what is done and what is left.",
+        json_schema_extra={"x-live": True},  # read again with every chat turn
+    )
+    chat_minutes: int = Field(
+        default=10,
+        ge=2,
+        le=60,
+        title="Longest work on one message",
+        description="How long a Heinzel may work on one message of yours. The last minute is kept for its answer.",
+        json_schema_extra={"x-unit": "minutes", "x-live": True},  # read again with every chat turn
+    )
+    chat_history_kb: int = Field(
+        default=48,
+        ge=4,
+        le=96,
+        title="Conversation the AI rereads",
+        description="How much of the conversation so far goes to the AI word for word with each message, in kilobytes. "
+        "The saved conversation always stays complete.",
+        json_schema_extra={"x-expert": True, "x-live": True},  # read again with every chat turn
+    )
+
     retention_days: int = Field(
         default=90,
         ge=0,
@@ -547,6 +574,9 @@ class HeinzelSettings(ModuleSettings):
             "session_max_usd",
             "message_max_usd",
             "subscription_budget_mode",
+            "chat_requests",
+            "chat_minutes",
+            "chat_history_kb",
             "retention_days",
         }
     )

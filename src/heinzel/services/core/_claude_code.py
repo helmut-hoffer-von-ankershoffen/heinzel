@@ -50,6 +50,8 @@ _proven: set[tuple[str, str]] = set()
 _proven_lock = threading.Lock()
 _MAX_EXECUTABLE_BYTES = 512 * 1024 * 1024
 _RATE_LIMIT_STATUS = 429
+_TOO_LONG = re.compile(r"Prompt is too long|Input is too long for requested model|Request too large")
+"""How Claude Code's documented errors for a request over its size begin; matched, never shown."""
 _FLAGS = (
     "-p",
     "--output-format",
@@ -178,6 +180,7 @@ class Denial(StrEnum):
     OUTPUT_INVALID = "output-invalid"
     CLI_ERROR = "cli-error"
     LOGIN_UNCONFIRMED = "login-unconfirmed"
+    TOO_LONG = "too-long"
     MODEL_OVERRIDE = "model-override"
 
 
@@ -203,6 +206,7 @@ _DENIALS: dict[str, str] = {
         "Claude Code reported an error, so this answer is uncertain and was not repeated. Check the conversation, "
         "then send the message again if it is still needed."
     ),
+    "too-long": "This is more than Claude Code reads at once. Send a shorter message, or start a new chat.",
     "login-unconfirmed": (
         "Claude Code is not signed in with a Claude subscription. Run `claude auth login`, then re-check AI access "
         "in Settings."
@@ -318,6 +322,8 @@ def structured_result(outcome: "Outcome") -> _Wire:
             (type(status) is int and status == _RATE_LIMIT_STATUS) or (type(status) is str and status == "429")
         ) and result.get("api_error") == "usage_limit_reached":
             raise SubscriptionUsageLimitError
+        if _TOO_LONG.match(str(result.get("result", ""))):
+            raise SubscriptionDeniedError(Denial.TOO_LONG)
         raise SubscriptionDeniedError(Denial.CLI_ERROR)
     if outcome.returncode != 0:
         raise SubscriptionDeniedError(Denial.PROCESS_FAILED)

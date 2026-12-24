@@ -27,6 +27,9 @@ retention implementation must default to keeping them indefinitely, while honori
 retention choice. It must not silently change an existing owner's explicit choice, delete existing history, or treat
 model-context omission as consent to deletion. A model turn may receive a bounded recent selection and indicate
 when earlier material was omitted; authoritative journals and message bodies remain separate from that selection.
+A person's own chat turn may put a summary of the omitted messages in front of it. The summary is a private record of
+its own that points at the last message it covers; it replaces no message, is never shown as one, and whatever
+deletes the messages it covers must delete it with them.
 
 Existing retention settings for workflow drafts, fetched inputs and other non-chat data retain their own meanings.
 This decision does not widen access, override an owner's deletion choice, or promise that damaged or externally
@@ -50,5 +53,5 @@ session-pruning feature, a live provider, or recovery of deleted content.
 
 This continuation salvages the original owner-private bounded search, disposable FTS cache, catalog traversal and
 anchored navigation. The `connected_history` flag is retired and the search is on, reached from an icon button in the chat header; no search is offered to the model, and model
-context remains the existing bounded same-conversation tail. The current activity projector remains authoritative.
+context remains the bounded same-conversation tail, after a kept summary of what no longer fits. The current activity projector remains authoritative.
 CLI navigation acceptance remains separate work.
