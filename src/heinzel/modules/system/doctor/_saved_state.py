@@ -19,6 +19,12 @@ LIST_SUFFIXES = (".json", ".jsonl", ".txt", ".done")
 """The files that are read once to see that they can be: hz's lists. Caches and wheels are not."""
 MAX_LIST = 8 * 1024 * 1024
 """A list larger than this is not read; only its rights are looked at."""
+_sound: set[int] = set()
+"""The lists the last look found readable and yours, each as a hash of its path and state.
+
+An open page asks every half minute, and a job's receipts are tens of thousands of files that never change again. A
+file is looked at anew once its content, owner or rights change, since each of them moves its change time.
+"""
 
 
 class _Found:
@@ -30,6 +36,7 @@ class _Found:
         self.unread: list[Path] = []  # lists that are open to you and still fail to read
         self.kept: list[Path] = []  # copies of damaged files
         self.cut = False  # the walk ended at its limit
+        self.sound: set[int] = set()  # the next `_sound`
 
 
 def _listed(folder: Path, found: _Found) -> list[os.DirEntry[str]]:
@@ -60,9 +67,10 @@ def _walk(roots: Sequence[Path], found: _Found, me: int | None) -> None:
             seen[0] += 1
             path = Path(entry.path)
             try:
-                mode = entry.stat(follow_symlinks=False).st_mode
+                info = entry.stat(follow_symlinks=False)
             except OSError:
                 continue
+            mode = info.st_mode
             if stat.S_ISDIR(mode):
                 _judge(path, found, me, is_folder=True)
                 if depth < DEPTH:
@@ -70,7 +78,20 @@ def _walk(roots: Sequence[Path], found: _Found, me: int | None) -> None:
             elif ".damaged-" in entry.name:
                 found.kept.append(path)
             elif stat.S_ISREG(mode) or stat.S_ISLNK(mode):
-                _judge(path, found, me, is_folder=False)
+                _judge_file(path, info, found, me)
+
+
+def _judge_file(path: Path, info: os.stat_result, found: _Found, me: int | None) -> None:
+    """Judge a file, unless the last look found it sound and nothing about it has changed since."""
+    if stat.S_ISLNK(info.st_mode):  # what it leads to can change without it
+        _judge(path, found, me, is_folder=False)
+        return
+    state = hash((str(path), me, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns))
+    faults = len(found.closed) + len(found.unread)
+    if state not in _sound:
+        _judge(path, found, me, is_folder=False)
+    if len(found.closed) + len(found.unread) == faults:
+        found.sound.add(state)
 
 
 def _judge(path: Path, found: _Found, me: int | None, *, is_folder: bool) -> None:
@@ -113,6 +134,12 @@ def _other(path: Path, me: int | None) -> bool:
         return False
 
 
+def _remember(found: _Found) -> None:
+    """Keep only what this look saw: files that are gone or changed drop out."""
+    global _sound  # noqa: PLW0603 - replaced whole, so a look that runs beside this one reads one or the other
+    _sound = found.sound
+
+
 def saved_state_checks(roots: Path | Sequence[Path]) -> list[Check]:
     """`saved files`: files and folders of hz's state, data and config that belong to another user or are closed to you.
 
@@ -124,6 +151,7 @@ def saved_state_checks(roots: Path | Sequence[Path]) -> list[Check]:
     me = os.getuid() if hasattr(os, "getuid") else None
     found = _Found()
     _walk(folders_of_hz, found, me)
+    _remember(found)
     checks: list[Check] = []
     if found.closed:
         closed = sorted(set(found.closed))
