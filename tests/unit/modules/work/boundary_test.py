@@ -1,0 +1,167 @@
+"""A boundary is checked before anything starts: no folder in it may open something of the person's or of hz."""
+
+import os
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+
+from heinzel import HeinzelError
+from heinzel.modules.work._boundary import Boundary, prepare_git
+
+pytestmark = pytest.mark.unit
+
+
+@pytest.fixture
+def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    home = (tmp_path / "home").resolve()
+    (home / ".ssh").mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(home))
+    return home
+
+
+@pytest.fixture
+def boundary(home: Path) -> Boundary:
+    """A session's folders as they must be, in hz's own data folder, and a repository of the person."""
+    root, repository = home / "hz/sessions/one", home / "code/project"
+    for folder in ("work", "git/objects/info", "temporary"):
+        (root / folder).mkdir(parents=True)
+    (repository / ".git/objects").mkdir(parents=True)
+    (home / "tools/bin").mkdir(parents=True)
+    (root / "work/.git").write_text(f"gitdir: {root / 'git'}\n")
+    (root / "git/config").write_text("")
+    (root / "git/objects/info/alternates").write_text(f"{repository / '.git/objects'}\n")
+    prepare_git(root / "git")
+    return Boundary(
+        worktree=root / "work",
+        git_data=root / "git",
+        temporary=root / "temporary",
+        borrowed=repository / ".git/objects",
+        toolchains=(home / "tools",),
+        hosts=("api.example.com",),
+    )
+
+
+def refusal(boundary: Boundary, *private: Path) -> str:
+    with pytest.raises(HeinzelError, match="No work session") as refused:
+        boundary.checked(private)
+    return str(refused.value)
+
+
+def test_a_session_in_hz_s_own_data_folder_is_fine(boundary, home):
+    assert boundary.checked([home / "hz"]) == boundary
+
+
+def test_the_real_paths_count_not_the_names(boundary, home):
+    (home / "link").symlink_to(home / "tools")
+    double = replace(boundary, toolchains=(home / "link", home / "tools", home / "code/../tools"))
+    assert double.checked().toolchains == (home / "tools",)
+
+
+@pytest.mark.parametrize("folder", ["", "..", ".ssh", ".ssh/keys", "hz", "hz/tokens"])
+def test_no_tool_folder_may_open_the_home_folder_sign_ins_or_hz_s_data(boundary, home, folder):
+    (home / folder).mkdir(exist_ok=True)
+    assert "folder" in refusal(replace(boundary, toolchains=(home / folder,)), home / "hz")
+
+
+def test_a_link_to_the_home_folder_is_the_home_folder(boundary, home):
+    (home / "innocent").symlink_to(home)
+    assert "not for it" in refusal(replace(boundary, toolchains=(home / "innocent",)))
+
+
+def test_the_folders_may_not_lie_in_each_other(boundary):
+    inner = boundary.worktree / "inner"
+    inner.mkdir()
+    assert "in each other" in refusal(replace(boundary, temporary=inner))
+    assert "in each other" in refusal(replace(boundary, toolchains=(inner,)))
+    assert "in each other" in refusal(replace(boundary, temporary=boundary.worktree))
+
+
+def test_a_worktree_in_a_folder_named_git_is_refused(boundary):
+    inner = boundary.worktree.parent / ".GIT/work"
+    inner.parent.mkdir()
+    boundary.worktree.rename(inner)
+    assert "named .git" in refusal(replace(boundary, worktree=inner))
+
+
+def test_git_data_needs_its_folders_before_a_session(boundary):
+    (boundary.git_data / "objects/7f").rmdir()
+    assert "not prepared" in refusal(boundary)
+
+
+def test_a_missing_folder_or_a_name_nobody_can_read_is_refused(boundary, home):
+    assert "no folder" in refusal(replace(boundary, temporary=home / "none"))
+    assert "no folder" in refusal(replace(boundary, temporary=Path("relative")))
+    (home / "two\nlines").mkdir()
+    assert "can't be used" in refusal(replace(boundary, temporary=home / "two\nlines"))
+
+
+@pytest.mark.parametrize(
+    "host",
+    ["", "localhost", "127.0.0.1", "[::1]", "*.example.com", "a.example:443", "a.example.", "A.example", "a..example",
+     "a.example\n", "-a.example", "a.example/x", "10.0.0.256", "a.1"],
+)  # fmt: skip
+def test_only_plain_host_names_are_hosts(boundary, host):
+    assert "host name" in refusal(replace(boundary, hosts=("api.example.com", host)))
+
+
+def test_the_worktree_must_have_git_data_of_its_own(boundary):
+    git = boundary.git_data
+    (git / "commondir").write_text("elsewhere")  # what a linked worktree has
+    assert "git data of its own" in refusal(boundary)
+    (git / "commondir").unlink()
+    (git / "objects/info/alternates").write_text(f"{boundary.borrowed}\n/another/repository\n")
+    assert "borrows not only" in refusal(boundary)
+    (git / "objects/info/alternates").unlink()
+    assert "borrows not only" in refusal(boundary) or "git data" in refusal(boundary)
+
+
+@pytest.mark.parametrize("pointer", ["gitdir: /elsewhere", "", None])
+def test_the_worktree_must_point_at_that_git_data(boundary, pointer):
+    file = boundary.worktree / ".git"
+    file.unlink()
+    if pointer is None:
+        file.symlink_to(boundary.git_data)
+    else:
+        file.write_text(pointer)
+    assert "git data of its own" in refusal(boundary)
+
+
+def test_a_file_that_is_also_a_file_elsewhere_is_refused(boundary, home):
+    (home / "code/project/notes").write_text("mine")
+    os.link(home / "code/project/notes", boundary.worktree / "notes")
+    assert "notes is also a file elsewhere" in refusal(boundary)
+
+
+def test_a_file_with_all_its_names_inside_is_fine(boundary):
+    (boundary.worktree / "one").write_text("")
+    os.link(boundary.worktree / "one", boundary.temporary / "two")
+    assert boundary.checked() == boundary
+
+
+def test_a_folder_that_cannot_be_looked_at_is_refused(boundary):
+    closed = boundary.worktree / "closed"
+    closed.mkdir(mode=0)
+    try:
+        assert "can't be read" in refusal(boundary)
+    finally:
+        closed.chmod(0o700)
+
+
+def test_the_environment_is_a_short_list_and_nothing_else(boundary):
+    own = {
+        "LANG": "de_DE.UTF-8",
+        "HZ_TOKEN": "t",
+        "GH_TOKEN": "t",
+        "SSH_AUTH_SOCK": "/s",
+        "PATH": "/evil",
+        "HOME": "/h",
+    }
+    environment = boundary.environment(4711, own | {"DYLD_INSERT_LIBRARIES": "/x", "GIT_DIR": "/g"})
+    assert sorted(environment) == [
+        "ALL_PROXY", "GIT_CONFIG_NOSYSTEM", "GIT_TERMINAL_PROMPT", "HOME", "HTTPS_PROXY", "HTTP_PROXY", "LANG",
+        "NODE_USE_ENV_PROXY", "PATH", "TMPDIR", "http_proxy", "https_proxy",
+    ]  # fmt: skip
+    assert environment["PATH"] == f"{boundary.toolchains[0]}/bin:/usr/bin:/bin"
+    assert environment["HOME"] == environment["TMPDIR"] == str(boundary.temporary)
+    assert environment["HTTPS_PROXY"] == "http://127.0.0.1:4711"
