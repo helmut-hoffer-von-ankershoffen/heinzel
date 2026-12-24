@@ -14,7 +14,8 @@ from typing import Annotated
 from pydantic import Field, JsonValue
 from rich.console import RenderableType
 
-from heinzel import CurrentUser, HeinzelError, JobInactive, Kernel, Module, NothingDue, Notifications, Settings, Tracker
+import heinzel  # NothingDue: an older hz that updates itself finds this module in the new files and lacks the name
+from heinzel import CurrentUser, HeinzelError, JobInactive, Kernel, Module, Notifications, Settings, Tracker
 from heinzel.kernel import CapabilityView, Requirement
 from heinzel.modules.suggest._followed import (
     Kept,
@@ -177,14 +178,14 @@ def look_now(tracker: Tracker, suggestions: Suggestions) -> list[Kept]:
 @module.job(every="10m", name="progress", timeout="2m")
 def progress(
     kernel: Kernel, suggestions: Suggestions, notifications: Notifications, view: CapabilityView
-) -> JsonValue | JobInactive | NothingDue:
+) -> JsonValue | JobInactive | heinzel.NothingDue:
     """Look how your suggestions stand in your tracker, and tell you when one is done or closed otherwise."""
     if not users_feature_enabled(FEATURE):
-        return NothingDue(result=JobInactive(reason=OFF))
+        return heinzel.NothingDue(result=JobInactive(reason=OFF))
     now = datetime.now(UTC)
     if not waiting(book := suggestions.read(), now):
         nobody = JobInactive(reason="No suggestion is open.")
-        return NothingDue(result=nobody, until=next_look(book, now), unless=(suggestions.path,))
+        return heinzel.NothingDue(result=nobody, until=next_look(book, now), unless=(suggestions.path,))
     adapter, problem = view.serves(TRACKER_READ)
     if adapter is None or problem is not None:
         return JobInactive(reason="No tracker can be asked.")
