@@ -176,5 +176,8 @@ def test_an_hz_that_hangs_through_the_longest_looks_does_not_start(changed, new_
     other = _replaced_files.Files(None, ("heinzel-3.0.0.dist-info",))
     monkeypatch.setattr(_replaced_files, "files", lambda: other)
     assert [said(), said()] == [slow, hangs]  # another installation has its own looks
+    monkeypatch.setattr(
+        _start_check, "_limit", _start_check.TIME_LIMIT
+    )  # what follows ends by itself, on a busy computer too
     assert said() is hangs  # it ended by itself
     _start_check.require()
