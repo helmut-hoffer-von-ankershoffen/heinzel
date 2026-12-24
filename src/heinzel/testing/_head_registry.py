@@ -4,7 +4,7 @@ from collections.abc import Collection, Mapping, Sequence
 
 from heinzel.kernel import Module, ModuleRecord, Origin
 from heinzel.kernel._lets import Let
-from heinzel.kernel._module_names import ModuleNames
+from heinzel.services.core._module_names import ModuleNames
 
 
 def fixture_records(lets: Mapping[str, Sequence[Let]]) -> tuple[ModuleRecord, ...]:

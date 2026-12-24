@@ -40,6 +40,16 @@ def _settle(path: Path) -> None:
         time.sleep(scaled(0.005))
 
 
+def _starts_now(root: Path) -> datetime:
+    """When a run starts whose files come after it: Linux stamps a file with its last tick, up to 10 ms ago."""
+    began, tick = datetime.now(UTC), root.parent / "tick"
+    while True:
+        tick.write_text("")
+        if tick.stat().st_ctime >= began.timestamp():
+            return began
+        time.sleep(scaled(0.001))
+
+
 @pytest.fixture(autouse=True)
 def fine_clock(monkeypatch):
     """The tests' file system tells times finely, so they need not wait two seconds for each file."""
@@ -131,7 +141,7 @@ def test_something_that_is_no_file_is_not_believed(root):
 
 
 def test_a_file_that_changed_while_the_job_ran_is_not_believed(root):
-    began = datetime.now(UTC)
+    began = _starts_now(root)
     draft = root / "example" / "drafts.json"
     draft.write_text("[]")
     os.utime(draft, (1, 1))  # moved into place with an old time
@@ -143,7 +153,7 @@ def test_a_file_that_went_while_the_job_ran_is_not_believed(root):
     draft = root / "example" / "drafts.json"
     draft.write_text("[]")
     _settle(draft)
-    began = datetime.now(UTC)
+    began = _starts_now(root)
     draft.unlink()
     with pytest.raises(OddError, match="changed"):
         believed(word(unless=[draft]), root, began)

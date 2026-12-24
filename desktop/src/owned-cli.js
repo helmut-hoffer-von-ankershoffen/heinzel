@@ -195,6 +195,7 @@ export function createOwnedCli({
   let renewed = null; // the process of the service `renew` attached to last, and how often it tried
   let tries = 0;
   let recent = []; // when `renew` attached in the last minute
+  let attachedAt = 0;
 
   function start() {
     startPromise ??= attach().then((printed) => {
@@ -216,9 +217,11 @@ export function createOwnedCli({
    * update another process answers; the one before it may have been too old to take the token. The mark on the token
    * stays: without it an older hz would hand the token on where other programs can read it (`BROWSER_BRIDGE` in
    * heads/web), and hz could not tell who may use it. The app's connection and its window stay as they are.
+   * Right after an attach nothing is asked: the same process says the same, and the app's first page waits for one
+   * verification only.
    */
   async function renew() {
-    if (!connection || !probe || detached || renewing) return;
+    if (!connection || !probe || detached || renewing || Math.abs(Date.now() - attachedAt) < probeIntervalMs) return;
     renewing = true;
     try {
       const { instance } = await probe(connection);
@@ -292,6 +295,7 @@ export function createOwnedCli({
           return;
         }
         settled = true;
+        attachedAt = Date.now();
         bridge?.registered(!stderr.includes("holds the browser bridge")); // `BRIDGE_REFUSED` in _web_support.py
         clearTimeout(timer);
         resolve(printed);

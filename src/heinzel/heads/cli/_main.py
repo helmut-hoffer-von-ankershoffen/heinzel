@@ -110,9 +110,10 @@ def _tree(kernel: "HeadKernel", words: list[str], *, later: bool, completing: bo
         only = None if completing else command_at(kernel, words)
         found = None if only is None else cli.build(kernel, only=only)
         writes = later and only is not None and not only_reads(kernel, only)
-    if writes and isinstance(kernel, JobKernel):
+    job = kernel if isinstance(kernel, JobKernel) else None
+    if writes and job is not None:
         # An update replaces files: plugins loaded after it would be new ones in an old hz.
-        kernel.complete("a command that changes something")
+        job.complete("a command that changes something")
     return cli.build(kernel) if found is None else found
 
 

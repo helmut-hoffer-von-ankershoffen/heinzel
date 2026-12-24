@@ -284,12 +284,12 @@ test("a probe that fails and then answers again resets the count: a restart blip
 });
 
 // What `renew` needs: a service whose process the test chooses, and each `hz ui attach` as a child of its own.
-async function renewable() {
+async function renewable({ probeIntervalMs = 0 } = {}) {
   const children = [], taken = [];
-  const service = { instance: "before", answers: true };
+  const service = { instance: "before", answers: true, asked: 0 };
   const bridge = { offer: () => `${children.length}\nproven\n`, registered: (value) => taken.push(value) };
   const owned = createOwnedCli({ bridge, spawn: () => { children.push(makeChild()); return children.at(-1); }, setInterval: () => 1, clearInterval: () => {},
-    probe: async () => { if (!service.answers) throw new Error("refused"); return { instance: service.instance }; } });
+    probeIntervalMs, probe: async () => { service.asked += 1; if (!service.answers) throw new Error("refused"); return { instance: service.instance }; } });
   const started = owned.start();
   children[0].finish(`${url}\n`);
   await started;
@@ -348,6 +348,20 @@ test("whatever answers on hz's port, the app attaches six times a minute at most
   assert.equal(await another(), 0);
   t.mock.timers.tick(1);
   assert.equal(await f.renew(), 1, "the process it had no room for is still new to it");
+});
+
+test("a service attached to a moment ago is not asked again, so the first page waits for one verification", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"] });
+  const f = await renewable({ probeIntervalMs: 5_000 });
+  t.mock.timers.tick(4_999);
+  assert.equal(await f.renew(), 0);
+  assert.equal(f.service.asked, 0);
+  t.mock.timers.tick(1);
+  assert.equal(await f.renew(), 1);
+  f.service.instance = "after";
+  assert.equal(await f.renew(), 0, "nor right after attaching again");
+  t.mock.timers.tick(5_000);
+  assert.equal(await f.renew(), 1);
 });
 
 test("one attach at a time, and none before the first or after quitting", async () => {
