@@ -255,6 +255,14 @@ describe("measured footer controls", () => {
 });
 
 describe("single-instance overflow", () => {
+  it("leaves an item in More while the pane that was opened there is open", async () => {
+    const { resize, popup, trigger } = await pinnedInMore();
+    await resize(220);
+    await act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+    expect(popup).toContainElement(trigger);
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+  });
+
   it("opens More and pins a pane the owner asks for while it is hidden", async () => {
     measuredFooter(220, <Asked />);
     await screen.findByRole("button", { name: "More status items" });
