@@ -5,7 +5,7 @@ Everything here is a pure view over an `ActivityReport`; `read_report` is the on
 
 from pathlib import Path
 
-from pydantic import BaseModel, Field
+from pydantic import Field
 from rich.console import Group, RenderableType
 from rich.table import Table
 from rich.text import Text
@@ -23,6 +23,7 @@ from heinzel.spec._activity import (
     WindowSeconds,
 )
 from heinzel.spec._contributions import MAX_GRAPHIC_DETAIL, MAX_TEXT, MAX_VALUE, ShareBar, ShareSegment, Tone
+from heinzel.spec._model import BaseModel
 
 QUIET_BELOW = 10.0
 """Percent of one core under which a process is called quiet."""

@@ -5,6 +5,7 @@ commands to retain the CLI's existing monkeypatch boundaries.
 """
 
 import inspect
+import os
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from functools import partial
@@ -16,6 +17,7 @@ from heinzel.heads import cli
 from heinzel.heads._exposure import collapses, owns_path, restricts
 from heinzel.heads.cli._progress import ConsoleProgress
 from heinzel.kernel import ModuleRecord, OperationLet
+from heinzel.kernel._discovery import core_names
 
 if TYPE_CHECKING:
     from heinzel.kernel import _head_view
@@ -242,6 +244,22 @@ MOVED = "system.runner.chat"
 """The one module whose group the head moves elsewhere (`hz chat`), so its own path runs nothing."""
 
 
+ASK_ANYWAY = (("system", "daemon"), ("system", "serve"))
+"""Core's groups that run or list what plugins bring, so nothing is won by loading those later."""
+
+
+def looks_like_core(arguments: Sequence[str]) -> bool:
+    """Whether `arguments` look like a command of Core, judged by its package's name before anything is loaded.
+
+    A guess: what isn't found among Core's commands loads every plugin then, so a wrong one costs time, not the answer.
+    """
+    if not arguments or arguments[0] in OF_THE_HEAD or tuple(arguments[:2]) in ASK_ANYWAY:
+        return False
+    if not {"--help", "-h"}.isdisjoint(arguments) or "_HZ_COMPLETE" in os.environ:
+        return False
+    return arguments[0] in core_names()
+
+
 def command_at(kernel: "_head_view.HeadKernel", arguments: Sequence[str]) -> frozenset[str] | None:
     """The one command that `arguments` run and the groups above it, by qualified name; None to need the whole tree.
 
@@ -268,6 +286,13 @@ def command_at(kernel: "_head_view.HeadKernel", arguments: Sequence[str]) -> fro
             return frozenset(taken) if _operations(kernel, record) else None
         above = record
     return None
+
+
+def only_reads(kernel: "_head_view.HeadKernel", only: frozenset[str]) -> bool:
+    """Whether the command that `command_at` found declares that it changes nothing; a group run as one: all of it."""
+    command = max(only, key=len, default="")  # what is above it begins its name
+    lets = kernel.lets(OperationLet)
+    return all(let.read_only for owner, let in lets if command in {owner.qualname, f"{owner.qualname}.{let.name}"})
 
 
 def _count(operation: OperationLet) -> Count:

@@ -16,7 +16,9 @@ from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any, cast
 
-from pydantic import BaseModel, Field
+from pydantic import Field
+
+from heinzel.spec._model import BaseModel
 
 SENT_SUFFIX = ".sent.json"
 """What `hz heinzel sent` recorded about a draft, next to it."""

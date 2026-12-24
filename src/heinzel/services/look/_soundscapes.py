@@ -18,11 +18,12 @@ from pathlib import Path
 from typing import Annotated, Literal, Protocol, Self, cast
 from urllib.parse import urlsplit
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import AfterValidator, ConfigDict, Field, ValidationError, model_validator
 
 from heinzel.services.core._notifications import NoticeKind
 from heinzel.services.look._assets import read_regular as _read_regular
 from heinzel.services.look._theme_signals import DAYPARTS
+from heinzel.spec._model import BaseModel
 from heinzel.spec._signals import NUMERIC_SIGNALS
 
 SOUNDSCAPE_SUFFIX = ".toml"

@@ -10,13 +10,14 @@ import base64
 import hashlib
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
+from pydantic import ConfigDict, Field, TypeAdapter, ValidationError
 
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._history_fts import indexed_search_step
 from heinzel.modules.heinzel._history_search import HistorySearchRequest, validate_history_terms
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import SessionId, SessionMessage
+from heinzel.spec._model import BaseModel
 
 _SESSION = TypeAdapter(SessionId)
 

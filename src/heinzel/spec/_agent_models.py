@@ -10,7 +10,9 @@ from datetime import timedelta
 from pathlib import Path
 from typing import Annotated, Literal, Protocol
 
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import Field, StringConstraints
+
+from heinzel.spec._model import BaseModel
 
 # The original 0.9.52 and 0.9.53 path also lets those running processes reuse these models after a wheel swap.
 # Newly created objects retain the serialized path used by 0.9.54 and later.

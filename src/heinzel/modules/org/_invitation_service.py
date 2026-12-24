@@ -25,7 +25,7 @@ from datetime import datetime, timedelta
 from http import HTTPStatus
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
+from pydantic import ConfigDict, Field, JsonValue, ValidationError
 
 from heinzel import Calendar, Event, HeinzelError, Kernel, NotSupportedError
 from heinzel.kernel import CapabilityView
@@ -42,6 +42,7 @@ from heinzel.modules.org._read_age import FRESH as ANSWERABLE
 from heinzel.modules.org._selection import CalendarChoice
 from heinzel.services.core._attention import AttentionAnswer, CalendarEvents, Unread, anchor_of
 from heinzel.services.core._invitations import FAR, Card, Invitation, card, key, listed, remember
+from heinzel.spec._model import BaseModel
 
 AHEAD = FAR + timedelta(days=2)
 """How far ahead invitations are read: what may pop up, and the day after for the morning's review."""

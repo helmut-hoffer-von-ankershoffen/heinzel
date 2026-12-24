@@ -71,7 +71,7 @@ export async function follow(
       if (response.ok && response.body) {
         // Open once more: hz ends the stream when it stops, and one that is back within a second fails no call. The
         // splash asks which hz it is.
-        if (opened) splash.send({ type: "suspect" });
+        if (opened) splash.send({ type: "reopened" });
         opened = true;
         delay = 1_000;
         const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();

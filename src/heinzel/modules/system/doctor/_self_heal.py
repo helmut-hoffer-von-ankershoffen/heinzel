@@ -23,13 +23,14 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import Field, ValidationError
 
 from heinzel import HeinzelError
 from heinzel.kernel import private_directory, private_read, private_write
 from heinzel.kernel._lifecycle_repair import LifecycleRepair
 from heinzel.modules.system.doctor._repair_walk import FixStep
 from heinzel.services.core._logging import log_event
+from heinzel.spec._model import BaseModel
 
 log = logging.getLogger(__name__)
 

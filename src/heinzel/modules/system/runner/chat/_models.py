@@ -3,10 +3,11 @@
 from datetime import datetime
 from typing import Annotated, ClassVar, Literal
 
-from pydantic import BaseModel, Field, JsonValue, StringConstraints
+from pydantic import Field, JsonValue, StringConstraints
 
 from heinzel import ModuleSettings
 from heinzel.kernel import Billing, Effort
+from heinzel.spec._model import BaseModel
 
 ContextKind = Literal["route", "contract", "draft", "event", "text", "check-in", "heinzel"]
 SessionId = Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{16}$")]

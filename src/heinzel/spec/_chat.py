@@ -4,9 +4,10 @@ import threading
 from collections.abc import Sequence
 from typing import Protocol, Self
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
+from pydantic import AwareDatetime, ConfigDict, Field, model_validator
 
 from heinzel.spec._contacts import Participant
+from heinzel.spec._model import BaseModel
 from heinzel.spec._published import published_provider
 from heinzel.spec._window import Window
 

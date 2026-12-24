@@ -8,13 +8,14 @@ from pathlib import Path, PurePosixPath
 from typing import Annotated, Literal, cast
 
 import yaml
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, ValidationError
+from pydantic import AfterValidator, ConfigDict, Field, StringConstraints, ValidationError
 
 import heinzel.services.ai._skill_files as _files
 import heinzel.services.ai._skill_runtime as _runtime
 import heinzel.spec._skill_declarations as _declarations
 import heinzel.spec._text as _text_helpers
 from heinzel.kernel._lets import Let
+from heinzel.spec._model import BaseModel
 from heinzel.spec._published import PatchPoints, keep_patch_points
 
 __all__ = [

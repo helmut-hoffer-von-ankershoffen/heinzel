@@ -3,10 +3,11 @@
 from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
+from pydantic import ConfigDict, Field, JsonValue, model_validator
 
 from heinzel import ConnectedReadReview
 from heinzel.modules.heinzel._session_models import RequestId, SessionId
+from heinzel.spec._model import BaseModel
 
 
 class ConnectedGrantProposal(BaseModel):

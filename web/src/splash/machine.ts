@@ -39,6 +39,8 @@ export type SplashState = {
   lost: boolean;
   /** Bumped when something suspects hz went away, so the controller asks it. */
   checks: number;
+  /** The last of them came with an answer: hz is there, but may be another one than before. */
+  reopened: boolean;
 };
 
 export type SplashEvent =
@@ -50,6 +52,7 @@ export type SplashEvent =
   | { type: "unreachable"; at: number }
   | { type: "themed" }
   | { type: "suspect" }
+  | { type: "reopened" }
   | { type: "timeout" }
   | { type: "restart"; at: number }
   | { type: "restart-failed" }
@@ -67,6 +70,7 @@ export const initial: SplashState = {
   asked: false,
   lost: false,
   checks: 0,
+  reopened: false,
 };
 
 /** The phase the facts lead to, outside a restart and a problem. */
@@ -101,7 +105,9 @@ export function reduce(state: SplashState, event: SplashEvent): SplashState {
       return state.phase === "ready" ? { ...next, since: event.at } : next;
     }
     case "suspect":
-      return state.phase === "error" ? state : { ...state, checks: state.checks + 1 };
+    case "reopened":
+      if (state.phase === "error") return state;
+      return { ...state, checks: state.checks + 1, reopened: event.type === "reopened" };
     case "timeout":
       // Not before hz was asked: a page that took long to load hasn't waited for hz yet.
       if (state.phase === "ready" || state.phase === "error" || !state.asked) return state;

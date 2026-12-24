@@ -20,6 +20,7 @@ from heinzel.heads.cli import build
 from heinzel.heads.mcp._http_check import _PROBE, check_http
 from heinzel.kernel._logging import record_fields
 from heinzel.modules.system.client._mcp_tokens import McpTokens
+from heinzel.services.install._own_python import isolated
 from tests.fixtures.local_http import LoopbackThreadingHTTPServer
 
 pytestmark = pytest.mark.integration
@@ -71,7 +72,7 @@ def probe_exit_codes(monkeypatch):
     def tracked_run(*args, **kwargs):
         result = original_run(*args, **kwargs)
         command = args[0]
-        if isinstance(command, (tuple, list)) and command[1:3] == ["-I", _PROBE]:
+        if isinstance(command, (tuple, list)) and command[1:-1] == [*isolated(), _PROBE]:
             codes.append(result.returncode)
         return result
 

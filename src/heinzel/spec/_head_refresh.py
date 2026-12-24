@@ -15,8 +15,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import Field
 
+from heinzel.spec._model import BaseModel
 from heinzel.spec._published import publish_namespace as _publish_namespace
 
 HeadName = Literal["daemon", "web", "notifier", "desktop"]

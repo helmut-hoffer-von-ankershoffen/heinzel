@@ -13,10 +13,11 @@ import stat
 from contextlib import suppress
 from pathlib import Path
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import Field, ValidationError
 
 from heinzel.services import _resident
 from heinzel.services.core._remembered import remembered
+from heinzel.spec._model import BaseModel
 
 UPDATE_FAILED = Path(".config/heinzel/desktop-update-failed.json")
 """Under the home folder."""

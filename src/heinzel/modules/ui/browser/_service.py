@@ -29,7 +29,7 @@ from threading import Lock
 from typing import Final
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, JsonValue, ValidationError
+from pydantic import JsonValue, ValidationError
 
 from heinzel.kernel._browser import (
     QUOTED_NOTICE,
@@ -45,6 +45,7 @@ from heinzel.kernel._logging import get_logger, log_event
 from heinzel.kernel._text import clean_text
 from heinzel.modules.ui.browser._gate import Input, Target, chord_key, decide
 from heinzel.modules.ui.browser._models import BrowserTab, BrowserTabs, InputDone, PageContent, TabClosed
+from heinzel.spec._model import BaseModel
 
 audit = get_logger("browser")
 

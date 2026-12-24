@@ -11,10 +11,11 @@ A choice carries a `word`, the key of its text in each client's message file, ne
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import ConfigDict, Field
 
 from heinzel.services.core._meeting_place import is_somewhere, street_address
 from heinzel.spec._calendar import Event
+from heinzel.spec._model import BaseModel
 
 Mode = Literal["free", "meet-none", "meet-follow", "going"]
 Act = Literal[

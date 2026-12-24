@@ -25,7 +25,7 @@ from http import HTTPStatus
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import Field, ValidationError
 from rich.console import RenderableType
 
 from heinzel import (
@@ -130,6 +130,7 @@ from heinzel.services.core._attention import (
     AttentionRead,
     CalendarEvents,
 )
+from heinzel.spec._model import BaseModel
 
 
 def render_agenda(agenda: Agenda) -> RenderableType:

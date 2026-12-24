@@ -504,6 +504,8 @@ export function Splash({
         if (back || (before !== undefined && before !== answering.current)) void client.invalidateQueries();
         return false;
       }
+      // The host says so itself when hz is gone from an open workspace: no picture over it.
+      if (store.get().phase === "ready" && nativeWorkspaces()) return false;
       if (answer.kind === "refused") {
         store.send({ type: "refused" });
         return false;
@@ -605,15 +607,16 @@ export function Splash({
     };
   }, []);
 
-  // Something suspects hz went away (a call couldn't reach it): ask once; the loop above takes over if it is gone.
+  // Something suspects hz went away (a call couldn't reach it) or was replaced: ask once; the loop above takes over if
+  // it is gone.
   const handled = useRef(0);
   useEffect(() => {
     if (state.checks === handled.current) return;
     handled.current = state.checks;
-    // The host monitors an established workspace and owns its Pause/Resume controls.
-    if (state.booted && nativeWorkspaces()) return;
+    // The host monitors an established workspace and owns its Pause/Resume controls: only which hz it is, is asked here.
+    if (state.booted && !state.reopened && nativeWorkspaces()) return;
     if (!asking) void ask(true); // a blip (a laptop waking up) doesn't bring the overlay back
-  }, [state.checks, state.booted, asking, ask]);
+  }, [state.checks, state.booted, state.reopened, asking, ask]);
 
   // Give up after GIVE_UP_MS of waiting: the fix instead of a spinner forever.
   useEffect(() => {

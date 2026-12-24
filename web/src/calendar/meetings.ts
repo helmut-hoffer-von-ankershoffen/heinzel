@@ -3,7 +3,7 @@
 // from it and the clock, and runs the countdown's actions (the app's host handler, or the signed-in web session).
 //
 // The types below are the generated answer (`SchemaMeetingCards`) with its optional lists filled in by `normalise`.
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
 import type {
   SchemaAfter,
@@ -275,15 +275,18 @@ export function meetingsInterval(cards: MeetingCards | undefined, now = Date.now
   return edges.some((edge) => Math.abs(edge - now) <= AROUND) ? NEAR : FAR;
 }
 
+const meetings = queryOptions<MeetingCards>({
+  queryKey: keys.org.meetings,
+  queryFn: ({ signal }) => readMeetings(signal),
+  retry: false,
+});
+
+/** Ask before a surface is drawn: the first one takes the answer over, also while it is still on its way. */
+export const askMeetings = (client: QueryClient): void => void client.prefetchQuery(meetings);
+
 /** The one meeting answer every surface draws; `enabled=false` keeps a hidden surface from asking. */
 export function useMeetings(enabled = true) {
-  return useQuery<MeetingCards>({
-    queryKey: keys.org.meetings,
-    queryFn: ({ signal }) => readMeetings(signal),
-    refetchInterval: (query) => meetingsInterval(query.state.data),
-    enabled,
-    retry: false,
-  });
+  return useQuery({ ...meetings, refetchInterval: (query) => meetingsInterval(query.state.data), enabled });
 }
 
 /** The client clock at `interval` resolution. */

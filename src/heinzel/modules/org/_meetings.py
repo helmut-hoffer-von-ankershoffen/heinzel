@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, time, timedelta
 from typing import Literal
 
-from pydantic import AwareDatetime, BaseModel, Field
+from pydantic import AwareDatetime, Field
 
 from heinzel import Event, Invitee
 from heinzel.kernel import clean_text
@@ -25,6 +25,7 @@ from heinzel.services.core._attention_overlap import Chain, LongRun, Overlap
 from heinzel.services.core._meeting_events import COUNTED_KINDS, is_meeting, titled
 from heinzel.services.core._meeting_names import end_key, start_key
 from heinzel.services.core._meeting_place import meeting_place, near_places
+from heinzel.spec._model import BaseModel
 
 LATE_WINDOW = timedelta(minutes=15)
 """A meeting that started less than this long ago, with its join still offered, is one the person is late for."""

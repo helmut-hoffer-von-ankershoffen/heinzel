@@ -174,9 +174,16 @@ def current(static: Path = STATIC, web: Path = WEB) -> bool:
 
 
 def build(static: Path = STATIC) -> Path:
-    """Build the app into `static` and stamp it with the digest of its sources."""
+    """Build the app into `static` and stamp it with the digest of its sources.
+
+    Raises:
+        WebError: a tool failed, or the build didn't pack each script and style.
+    """
     ensure_installed()
     pnpm("exec", "vite", "build", "--outDir", str(static), "--emptyOutDir", "--logLevel", "warn")
+    if not packed(static):
+        msg = "the build didn't pack each script and style with Brotli: is `packedAssets` still in web/vite.config.ts?"
+        raise WebError(msg)
     (static / STAMP).write_text(source_digest() + "\n", encoding="utf-8")
     return static
 

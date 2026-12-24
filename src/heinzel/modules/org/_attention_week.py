@@ -12,7 +12,7 @@ __lazy_modules__ = [
 
 from datetime import datetime, timedelta
 
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from heinzel import Event
 from heinzel.modules.org._attention_choosing import day_of
@@ -20,6 +20,7 @@ from heinzel.modules.org._attention_effects import ENDING
 from heinzel.modules.org._attention_store import Ran, Store
 from heinzel.services.core._attention import CalendarEvents, Known, anchor_of, ending, going
 from heinzel.services.core._meeting_events import has_others
+from heinzel.spec._model import BaseModel
 
 ON_TIME = 60
 """Seconds after the planned end, or the start, that still count as in time."""

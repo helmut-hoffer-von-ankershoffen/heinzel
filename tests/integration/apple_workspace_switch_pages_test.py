@@ -5,7 +5,7 @@ import sys
 from contextlib import ExitStack
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
-from threading import Thread
+from threading import Event, Thread
 
 import pytest
 
@@ -56,6 +56,47 @@ def _handler(
     return Fixture
 
 
+def _slow_page(asked: Event, done: Event, *, dies: bool) -> type[BaseHTTPRequestHandler]:
+    """`/slow` as on a slow line: its root arrives once `asked` is set, its picture not before the test is `done`.
+
+    A line that `dies` answers the app's first question only.
+    """
+
+    class Slow(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            if self.path == "/api/lifecycle":
+                if dies and asked.is_set():
+                    return
+                asked.set()
+                signed_in = self.headers.get("Authorization") == "Bearer fixture-value"
+                body = b'{"instance":"fixture","version":"1"}' if signed_in else b"{}"
+                self._start(200 if signed_in else 401, "application/json")
+                self.wfile.write(body)
+            elif self.path == "/":
+                self._start(200, "text/html")
+            elif self.path == "/rest":
+                asked.set()
+                self._start(200, "text/plain")
+            elif self.path == "/slow":
+                self._start(200, "text/html")
+                self.wfile.write(b"<!doctype html><title>hz</title><!--" + b" " * 4096 + b"-->")
+                self.wfile.flush()
+                asked.wait(process_hang())
+                self.wfile.write(b"<div id='root'></div><img src='/late.png'>")
+                self.wfile.write(b"<script>localStorage.setItem('hz.device', 'fixture-value');")
+                self.wfile.write(b"root.innerHTML = '<main data-testid=app-shell></main>'</script>")
+            else:
+                done.wait(process_hang())
+                self._start(404, "text/plain")
+
+        def _start(self, status: int, mime: str) -> None:
+            self.send_response(status)
+            self.send_header("Content-Type", mime)
+            self.end_headers()
+
+    return Slow
+
+
 @pytest.fixture(scope="module")
 def switch_probe(tmp_path_factory: pytest.TempPathFactory) -> Path:
     binary = tmp_path_factory.mktemp("workspace-switch") / "probe"
@@ -79,6 +120,40 @@ def switch_probe(tmp_path_factory: pytest.TempPathFactory) -> Path:
         timeout=scaled(90),
     )
     return binary
+
+
+@pytest.mark.parametrize("scenario", ["first-bytes", "signs-in-late"])
+def test_a_page_on_its_way_is_asked_at_once_and_refused_only_when_it_has_arrived(
+    switch_probe: Path, scenario: str
+) -> None:
+    asked, done = Event(), Event()
+    late = scenario == "signs-in-late"
+    if late:  # nothing to ask with at first: the probe lets the rest of the page come once it asks
+        done.set()
+    with LoopbackThreadingHTTPServer(("127.0.0.1", 0), _slow_page(asked, done, dies=not late)) as server:
+        Thread(target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
+        try:
+            result = subprocess.run(
+                [str(switch_probe), scenario, f"http://127.0.0.1:{server.server_port}"],
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=process_hang(),
+            )
+        finally:
+            done.set()
+            server.shutdown()
+    assert result.returncode == 0, result.stderr
+
+
+def test_the_app_asks_once_for_each_page_as_soon_as_its_first_bytes_are_here() -> None:
+    navigation = (Path(__file__).resolve().parents[2] / "apple/App/Navigation.swift").read_text()
+    committed = navigation.split("didCommit navigation:", 1)[1].split("func webView(", 1)[0]
+    assert "if requiresVerification() { verify(webView, navigation) }" in committed
+    finished = navigation.split("didFinish navigation:", 1)[1].split("private func verify(", 1)[0]
+    assert finished.index("if verifying === navigation {") < finished.index("verify(webView, navigation)")
+    failed = navigation.split("didFail navigation:", 1)[1].split("func webView", 1)[0]
+    assert failed.index("verifying = nil") < failed.index("pageFailed(")
 
 
 def test_late_lifecycle_results_follow_the_current_document_authority(switch_probe: Path) -> None:

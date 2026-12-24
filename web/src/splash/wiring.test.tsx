@@ -45,17 +45,20 @@ describe("what tells the splash", () => {
     sessionStorage.setItem("hz.token", "test-token");
     const { calls } = mockApi({ "/api/system/notify/stream": () => new Response("event: changed\ndata: {}\n\n") });
     const controller = new AbortController();
-    const checks: number[] = [];
+    const checks: [number, boolean][] = [];
     await follow(() => undefined, {
       popups: false,
       signal: controller.signal,
       wait: async () => {
-        checks.push(splash.get().checks);
+        checks.push([splash.get().checks, splash.get().reopened]);
         if (checks.length === 2) controller.abort();
       },
     });
     expect(calls).toHaveLength(2);
-    expect(checks).toEqual([0, 1]);
+    expect(checks).toEqual([
+      [0, false],
+      [1, true],
+    ]);
   });
 
   it("a restart shows its line, and the fix when hz didn't come back", async () => {

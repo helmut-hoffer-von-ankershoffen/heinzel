@@ -540,6 +540,7 @@ describe("the splash", () => {
     ["the same version, started again", { instance: "b", version: "0.9.1" }, true],
     ["a server that names no instance, of another version", { version: "0.9.2" }, true],
     ["the very same server", { instance: "a", version: "0.9.1" }, false],
+    ["a server that tells neither", undefined, false],
   ])("reads everything again when %s answers, though no question failed", async (_name, info, again) => {
     let answer: ProbeResult = { kind: "ok", info: { instance: "a", version: "0.9.1" } };
     const store = createSplashStore();
@@ -553,6 +554,31 @@ describe("the splash", () => {
     await passes(1_000);
     expect(store.get().phase).toBe("ready");
     expect(refresh).toHaveBeenCalledTimes(again ? 1 : 0);
+    answer = { kind: "ok", info: { instance: "a", version: "0.9.1" } };
+    act(() => store.send({ type: "suspect" }));
+    await passes(1_000);
+    expect(refresh).toHaveBeenCalledTimes(again ? 2 : 0); // compared with the last one that said who it is
+  });
+
+  it("in the Mac and iPhone apps notices a replaced hz too, and leaves an hz that is gone to the app", async () => {
+    vi.stubGlobal("heinzelDesktop", { workspaces: { open: async () => true, currentName: async () => "Mine" } });
+    let answer: ProbeResult = { kind: "ok", info: { instance: "a", version: "0.9.1" } };
+    const store = createSplashStore();
+    const { refresh } = mount(async () => answer, store);
+    act(() => store.send({ type: "themed" }));
+    await passes(1_000);
+    for (const other of [{ kind: "unreachable" }, { kind: "refused" }] satisfies ProbeResult[]) {
+      answer = other;
+      act(() => store.send({ type: "reopened" }));
+      await passes(2_000);
+      expect(store.get().phase).toBe("ready");
+      expect(document.getElementById("splash")).not.toBeVisible();
+    }
+    expect(refresh).not.toHaveBeenCalled();
+    answer = { kind: "ok", info: { instance: "b", version: "0.9.2" } };
+    act(() => store.send({ type: "reopened" }));
+    await passes(1_000);
+    expect(refresh).toHaveBeenCalledTimes(1);
   });
 
   it("shows the version of an hz that was replaced between two questions", async () => {

@@ -8,13 +8,14 @@ __lazy_modules__ = [
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import ConfigDict, Field
 
 from heinzel import CurrentUser, HeinzelError, SessionWriter
 from heinzel.kernel._approval import arguments_hash
 from heinzel.modules.heinzel._session_bodies import immutable_body
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import RequestId, SessionId
+from heinzel.spec._model import BaseModel
 
 _MAX_PAGE = 100
 

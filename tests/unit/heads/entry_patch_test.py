@@ -1,8 +1,10 @@
 """Moved head entry points still resolve their historical facade hooks at call time (refactor K6, K7)."""
 
 import contextlib
+import gc
 import inspect
 import os
+import runpy
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
@@ -149,8 +151,16 @@ def test_cli_main_dispatch_waits_for_the_patched_update_check(monkeypatch):
     monkeypatch.setattr(cli, "start_check", lambda actual: SimpleNamespace(wait=lambda: seen.append("waited")))
     monkeypatch.setattr(cli, "_banner", lambda actual: pytest.fail("only a bare run shows the banner"))
     monkeypatch.setattr(cli, "build", lambda actual, **kwargs: lambda: seen.append(("ran", kwargs)))
-    cli.main()
-    assert seen == [("ran", {}), "waited"]
+    cli.main(loaded=lambda: seen.append("loaded"))
+    assert seen == ["loaded", ("ran", {}), "waited"]
+
+
+def test_the_program_sets_aside_what_the_start_loaded(monkeypatch):
+    """Not `cli.main` itself: tests call that, and would never give their memory back."""
+    asked = []
+    monkeypatch.setattr(cli, "main", lambda **options: asked.append(options))
+    runpy.run_module("heinzel", run_name="__main__")
+    assert asked == [{"loaded": gc.freeze}]
 
 
 def test_cli_main_uninstall_parses_before_boot(monkeypatch):

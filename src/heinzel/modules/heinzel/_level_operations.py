@@ -12,7 +12,7 @@ __lazy_modules__ = [
 
 from typing import Annotated
 
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from heinzel import HeinzelError, Module
 from heinzel.kernel import Effort
@@ -20,6 +20,7 @@ from heinzel.modules.heinzel._levels import Level, LevelChange, TurnLevel
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import RequestId, SessionId
 from heinzel.modules.heinzel._user_chat import NO_CHAT_ACCESS, UserChatService
+from heinzel.spec._model import BaseModel
 
 Request = Annotated[RequestId, Field(description="A stable client request id; reuse it only for an exact retry.")]
 Identity = Annotated[SessionId, Field(description="The stable personal session id returned by new-chat or sessions.")]

@@ -9,7 +9,7 @@ __lazy_modules__ = [
 import secrets
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, TypeAdapter, model_validator
+from pydantic import ConfigDict, Field, JsonValue, TypeAdapter, model_validator
 
 from heinzel import ConnectedReadReview, CurrentUser, HeinzelError, SessionEvent
 from heinzel.kernel import PRIVATE_WRITE
@@ -19,6 +19,7 @@ from heinzel.modules.heinzel._connected_grants import ConnectedReadGrants
 from heinzel.modules.heinzel._session_bodies import immutable_body
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import Digest, RequestId, SessionId
+from heinzel.spec._model import BaseModel
 
 _MAX_SET_ENTRIES = 4
 _HEADS = frozenset({"cli", "api-bearer", "web-session", "web-device"})
