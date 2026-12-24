@@ -6,6 +6,7 @@ script runs inside a published interpreter, standard library only, with its own 
 
     resident MODULE NAME...        a module in memory after the CLI boot, with its runtime names
     define MODULE CLASS...         the classes a resident module defines itself (`__module__` is the module)
+    fields MODULE CLASS NAME...    the fields of such a class that is a pydantic model
     takes METHOD ARGUMENT,...      what a method of `heinzel.Module` can be called with; `Module` itself for a new one
     lazy IMPORTER TARGET NAME,...  an import the published code makes inside a function, or a module-level
                                    PEP 810 lazy import (`__lazy_modules__`) still unresolved after the boot
@@ -87,6 +88,12 @@ def _defined_class(module: object, name: str) -> bool:
     return isinstance(value, type) and value.__module__ == getattr(module, "__name__", None)
 
 
+def _model_fields(module: str, classes: list[str]) -> Iterator[str]:
+    for name in classes:
+        if fields := getattr(vars(sys.modules[module])[name], "model_fields", None):
+            yield " ".join(["fields", module, name, *fields])
+
+
 def _takes() -> Iterator[str]:
     from heinzel import Module
 
@@ -141,6 +148,7 @@ def _record() -> None:
         classes = [n for n in names if _defined_class(sys.modules[name], n)]
         if classes:
             lines.append(" ".join(["define", name, *classes]))
+        lines += _model_fields(name, classes)
     lines += _takes()
     root = Path(heinzel.__file__).parent.parent
     for path in sorted((root / "heinzel").rglob("*.py")):

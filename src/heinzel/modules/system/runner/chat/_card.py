@@ -17,7 +17,8 @@ from pydantic_core import to_jsonable_python
 from heinzel import Kernel, OperationLet, clean_text
 from heinzel.kernel import FOUND_MODULE, command_words, operation_path, public_parameters
 from heinzel.kernel._browser import BROWSER_MODULE
-from heinzel.modules.system.runner.chat._models import ActionValue, ChatAction
+from heinzel.modules.system.runner.chat._action_value import ActionValue
+from heinzel.modules.system.runner.chat._models import ChatAction
 from heinzel.services.session._tool_presentation import whole_command
 from heinzel.spec._unseen import show_unseen
 

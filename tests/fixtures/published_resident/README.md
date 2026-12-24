@@ -4,7 +4,8 @@
 cross-version tests use these manifests to check what a process can still import after updating in place.
 
 Updates start from 0.9.66 or later ([ADR 0180](../../../docs/adr/0180-updates-start-from-0-9-66-or-later.md)), so the update
-checks read the manifest of that release, and of 0.9.99rc33, the last one with the earlier names of the channel Dev.
+checks read the manifest of that release, of 0.9.99rc33, the last one with the earlier names of the channel Dev, and of
+0.9.99rc62, a recent one whose app shows the cards of a chat.
 
 ## Core 0.9.66
 
@@ -30,9 +31,24 @@ checks read the manifest of that release, and of 0.9.99rc33, the last one with t
 update by another process replaces beneath it until it restarts. It records 652 resident modules, 358 defining
 modules and 585 lazy imports; its SHA-256 is `f4a3ccead051d69ce245303aed50fca536ab9a5f48d587b6e119bd7e1521e2e0`.
 
+## Core 0.9.99rc62
+
+- PyPI wheel `heinzel-0.9.99rc62-py3-none-any.whl` has SHA-256
+  `f12d5b9e3eeb89bc469d0cc9efbe64c3d0d2463fbff8f4b4dd908ba163cc74ed`, as the
+  [PyPI release metadata](https://pypi.org/pypi/heinzel/0.9.99rc62/json) says; uv installed it from there.
+- Two runs of `record.py` and two of `record.py web` with CPython 3.15, isolated uv environments and fresh private homes
+  each produced identical text.
+- `0.9.99rc62` records 547 resident modules, 296 defining modules and 664 lazy imports. Compressed with `gzip -n -9`,
+  its SHA-256 is `87a76740a1fdecf8032ee5a49019f931706761270da99389f23c294ad4d3d303`.
+- `0.9.99rc62-web` records 717 resident modules, 408 defining modules and 668 lazy imports; its SHA-256 is
+  `af88e691a9d4db8e91c8ec45e25768230b40ddf4a40e880b3818ebc35e1d33d8`.
+
 ## What an older hz can be asked for
 
 The `takes` lines say what the methods of `heinzel.Module` accepted in that release (26 in each record). They were
 added on 24 December 2026, read by `record.py` from the same published wheels; the other lines stayed as they were.
 An hz that updates itself loads a new built-in module while its own `Module` is still in memory, so the module may
 pass a newer argument only where it is known.
+
+The `fields` lines name the fields of the pydantic models a resident module defines; `record.py` writes them, and the
+older records are without. A file which such an hz loads later reads a newer field of an older object with a default.

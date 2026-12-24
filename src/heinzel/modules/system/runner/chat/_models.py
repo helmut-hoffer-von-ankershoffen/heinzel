@@ -7,6 +7,7 @@ from pydantic import Field, JsonValue, StringConstraints
 
 from heinzel import ModuleSettings
 from heinzel.kernel import Billing, Effort
+from heinzel.modules.system.runner.chat._action_value import ActionValue
 from heinzel.spec._model import BaseModel
 
 ContextKind = Literal["route", "contract", "draft", "event", "text", "check-in", "heinzel"]
@@ -83,14 +84,6 @@ class ChatContext(BaseModel):
     timezone: str | None = Field(
         default=None, max_length=128, description="The user's selected time zone for a proposed check-in schedule."
     )
-
-
-class ActionValue(BaseModel):
-    """One value an action would run with, as a person reads it."""
-
-    name: str = Field(description="What it is, in plain words, e.g. `Title`.")
-    value: str = Field(description="The value, in full; a character nobody sees is written out, e.g. `⟨U+202E⟩`.")
-    own: bool = Field(default=False, description="Whether `value` is hz's word for none: `empty` or `nothing`.")
 
 
 class ChatAction(BaseModel):

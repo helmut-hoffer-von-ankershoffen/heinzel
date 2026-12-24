@@ -30,9 +30,10 @@ REPO = Path(__file__).resolve().parents[2]
 SOURCE = REPO / "src"
 MANIFESTS = REPO / "tests/fixtures/published_resident"
 # What users update from.
-VERSIONS = ("0.9.66", "0.9.99rc33", "0.9.99rc33-web")
-"""The oldest release users update from (ADR 0180), and the last one with the channel Dev's earlier names: a command
-after boot, and its web server after a window opened, whose files another process replaces."""
+VERSIONS = ("0.9.66", "0.9.99rc33", "0.9.99rc33-web", "0.9.99rc62", "0.9.99rc62-web")
+"""The oldest release users update from (ADR 0180), the last one with the channel Dev's earlier names, and a recent
+one, whose web app shows a chat's cards: each as a command after boot, the later two also as the web server after a
+window opened, whose files another process replaces."""
 DEFINING = VERSIONS  # recorded with their `define` lines
 # Packages the kernel move (KERNEL-HARNESS-056) fills: loading a moved resident class here
 # after a swap bypasses its compatibility facade. Helper and package loads alone are harmless.
