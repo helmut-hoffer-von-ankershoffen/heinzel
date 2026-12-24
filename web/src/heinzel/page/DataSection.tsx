@@ -1,0 +1,66 @@
+// What this Heinzel may read of your data (ADR 0193): each Always with its date and a way to take it back, and what it
+// went without while nobody was there to ask. A new Always is only given in the chat, on hz's own card.
+import { useId, useRef } from "react";
+import { useDataRights, useTakeBackData } from "@/api/queries";
+import { Button } from "@/components/ui/button";
+import { t } from "@/i18n";
+import { when } from "./when";
+
+const named = (kind: string) => kind.slice(0, 1).toUpperCase() + kind.slice(1);
+
+export function DataSection({ sessionId }: { readonly sessionId: string }) {
+  const heading = useId();
+  const title = useRef<HTMLHeadingElement>(null);
+  const rights = useDataRights(sessionId);
+  const back = useTakeBackData(sessionId);
+  const { allowed = [], missed = [] } = rights.data ?? {};
+  return (
+    <section aria-labelledby={heading} className="flex flex-col gap-2">
+      <h2 id={heading} ref={title} tabIndex={-1} className="text-base font-semibold outline-none">
+        {t("page.data")}
+      </h2>
+      {rights.isPending && <p className="text-sm text-muted-foreground">{t("state.loading")}</p>}
+      {rights.isError && (
+        <p role="alert" className="text-sm">
+          {t("page.dataLoadError")}
+        </p>
+      )}
+      {rights.data && allowed.length === 0 && <p className="text-sm text-muted-foreground">{t("page.dataNone")}</p>}
+      {allowed.length > 0 && (
+        <ul className="flex flex-col gap-2">
+          {allowed.map(({ kind, since }) => (
+            <li key={kind} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+              <span className="font-medium">{named(t(`data.kind.${kind}`))}</span>
+              <span className="text-muted-foreground">{t("page.dataSince", { when: when(since) ?? "" })}</span>
+              <Button
+                type="button"
+                size="sm"
+                className="ml-auto"
+                aria-label={t("page.dataTakeBackLabel", { kind: t(`data.kind.${kind}`) })}
+                disabled={back.isPending}
+                onClick={() => back.mutate(kind, { onSuccess: () => title.current?.focus() })}
+              >
+                {t("page.dataTakeBack")}
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {missed.map(({ kind, at }) => (
+        <p key={kind} className="text-sm text-warn">
+          {t("page.dataMissed", { when: when(at) ?? "", kind: t(`data.kind.${kind}`) })}
+        </p>
+      ))}
+      {back.isSuccess && (
+        <p role="status" className="text-sm text-muted-foreground">
+          {t("page.dataTakenBack")}
+        </p>
+      )}
+      {back.isError && (
+        <p role="alert" className="text-sm">
+          {t("page.dataTakeBackError")}
+        </p>
+      )}
+    </section>
+  );
+}

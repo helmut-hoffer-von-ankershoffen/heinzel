@@ -23,6 +23,7 @@ import { ActionCard } from "@/chat/ActionCard";
 import { ChatDiagnostics, type Diagnostics, diagnosticsEvent } from "@/chat/ChatDiagnostics";
 import { ChatSearch } from "@/chat/ChatSearch";
 import { setConversationBusy } from "@/chat/conversationBusy";
+import { DataQuestions } from "@/chat/DataQuestions";
 import { rememberHeinzel } from "@/chat/defaultHeinzel";
 import {
   COMPOSER_LENGTH,
@@ -1599,6 +1600,14 @@ function DurableSessionView({
               />
             )),
           )}
+        <DataQuestions
+          sessionId={sessionId}
+          name={query.data?.name}
+          newest={newestKey}
+          // An own message that is not settled yet comes first: going on would take its place.
+          busy={busy || pending !== null}
+          onGoOn={(request) => void send({ ...request, accepted: true })}
+        />
         <HeinzelActions sessionId={sessionId} name={query.data?.name} refresh={newestKey} />
         {pendingAgentActions.length > 0 && (
           <ol className="space-y-2">

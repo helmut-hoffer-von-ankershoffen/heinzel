@@ -10,6 +10,7 @@ import { queueDurableSend } from "@/chat/durableDraft";
 import { preserveUpdateWork } from "@/features/runtime/updates/work";
 import { HeinzelPage } from "@/heinzel/HeinzelPage";
 import { frame } from "@/test/chat";
+import { dataRights } from "@/test/dataRights";
 import { config, shell } from "@/test/fixtures";
 import { ownComputer } from "@/test/ownComputer";
 import { expectAccessible, mockApi } from "@/test/render";
@@ -773,6 +774,7 @@ describe("personal conversation links", () => {
         ],
       },
       "/api/system/runner/chat/heinzel-actions": () => [],
+      ...dataRights(sessionId),
       "/api/heinzel/tool-activity": {
         session_id: sessionId,
         items: [{ seq: 3, at: "2026-10-30T00:00:00Z", turn_id: "turn-1", tool: "example:read", status: "completed" }],

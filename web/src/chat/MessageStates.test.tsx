@@ -1,6 +1,7 @@
 // A message without an answer has one line (ADR 0157): what happened, "Try again" and "Leave it". The chat goes on
 // either way and nothing is sent twice. The server here keeps a small journal, as the real one does, so each test asks
 // what was really accepted, begun and set aside, not which button was pressed.
+
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router";
@@ -10,6 +11,7 @@ import { dropSessionToken } from "@/api/token";
 import { Providers, queryClient } from "@/app/providers";
 import { queueDurableSend, withoutWords, withWords } from "@/chat/durableDraft";
 import { base } from "@/test/chat";
+import { dataRights } from "@/test/dataRights";
 import { ownComputer } from "@/test/ownComputer";
 import { expectAccessible, mockApi } from "@/test/render";
 import { renderAt } from "@/test/renderApp";
@@ -51,6 +53,7 @@ function journal(
   const { calls } = mockApi({
     ...base,
     "/api/system/runner/chat/heinzel-actions": () => [],
+    ...dataRights(helmi),
     "/api/heinzel/sessions": {
       sessions: [
         { session_id: helmi, name: "Helmi", state: "awake", activity: "working", last_seq: 1, updated_at: at },
