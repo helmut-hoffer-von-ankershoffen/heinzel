@@ -22,6 +22,7 @@ from heinzel.heads.web._auto_update import Activity, as_work, counts_as_work
 from heinzel.heads.web._browser_bridge import BridgeSlots  # noqa: TC001 - get_type_hints resolves the string annotation
 from heinzel.heads.web._chatgpt_signin import local_callback_navigation
 from heinzel.heads.web._compress import ViewCompression, view_sources
+from heinzel.heads.web._packed import PackedFiles
 from heinzel.heads.web._ranges import FILMS, film_response
 from heinzel.heads.web._removed import DeviceStreams
 from heinzel.heads.web._shutdown import Stopping
@@ -112,7 +113,7 @@ def router(
     if static is None:
         return app
     if (static / "assets").is_dir():
-        app.mount("/assets", StaticFiles(directory=static / "assets"), name="assets")
+        app.mount("/assets", PackedFiles(static), name="assets")
     if (static / "icons").is_dir():  # the installed app's icons (manifest.webmanifest)
         app.mount("/icons", StaticFiles(directory=static / "icons"), name="icons")
     index = static / "index.html"
