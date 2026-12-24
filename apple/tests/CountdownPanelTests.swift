@@ -708,6 +708,13 @@ struct CountdownPanelTests {
         away.locked = true
         precondition(away.holdsRestart, "nobody sees it behind the locked screen, and it counts all the same")
         precondition(model(Fixture.object(.free), at: -30).holdsRestart, "a countdown that is up")
+        // A break ends half an hour before the meeting (`goAt`): from ten minutes ahead of that until the meeting starts.
+        var leaves = Fixture.object(.free, skip: true)
+        leaves.goAt = start - 30 * 60
+        for (minutes, holds) in [(-41.0, false), (-40, true), (-29, true), (-11, true)] {
+            let soon = model(leaves, at: minutes)
+            precondition(!soon.windowShown && soon.holdsRestart == holds, "\(minutes) minutes, with 30 minutes to go there")
+        }
         // hz names the next meeting and the end of the running one long before it counts them down.
         for running in [false, true] {
             let read = model(nil, at: -30)

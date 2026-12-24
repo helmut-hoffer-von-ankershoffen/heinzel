@@ -147,6 +147,8 @@ struct LocalServiceProbe {
         }
         // Leaving the workspace never ends the owned service: it still answers afterwards.
         service.selectWorkspace(nil)
+        // A copy that hz did not install, as this one, never asks for its own update.
+        guard !service.asksForItself else { throw ProbeFailure.follows }
         do {
             try await expectFixture(endpoint)
         } catch {
