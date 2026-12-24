@@ -114,7 +114,12 @@ def _replied_and_last(events: Sequence[SessionEvent], turn: str) -> bool:
 
 
 def questions(events: Sequence[SessionEvent]) -> list[Question]:
-    """The questions the person can answer now, oldest first: those of the last answer they have not answered yet."""
+    """The questions the person can answer now, oldest first: those of the last answer they have not answered yet.
+
+    A retired Heinzel asks nothing.
+    """
+    if is_retired(list(events)):
+        return []
     answered = {e.key for e in events if e.kind == ANSWERED}
     asked = [
         Question(event.key, kind, event.turn, event.ts)
@@ -182,7 +187,7 @@ def press(crud: SessionCrud, session: str, question: str, answer: Answer) -> Mes
             raise HeinzelError(msg)
         request = follow_up_id(asked.turn)
         if question not in answers:
-            if is_retired(events) or not any(open_.id == question for open_ in questions(events)):
+            if not any(open_.id == question for open_ in questions(events)):
                 msg = "The conversation went on, so this question is closed; the Heinzel asks again when it needs to"
                 raise HeinzelError(msg)
             writer.append(

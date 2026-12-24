@@ -434,6 +434,19 @@ def test_a_question_closes_when_the_conversation_goes_on(chat):
     assert always_since(chat.events) == {}
 
 
+def test_a_retired_heinzel_asks_nothing_and_a_late_press_gives_it_nothing(chat):
+    turn = chat.begin("first")
+    refused(turn, "errands_items")
+    chat.end(turn.turn)
+    assert chat.asks() == ["work-items"]
+    with chat.crud.repository.control_writer(chat.session) as writer:
+        writer.append("heinzel.retired", key="lifecycle-retire-1", data={})
+    assert chat.asks() == []
+    with pytest.raises(HeinzelError, match="question is closed"):
+        press(chat.crud, chat.session, question_id(turn.turn, "work-items"), "always")
+    assert always_since(chat.events) == {}
+
+
 def test_a_scheduled_message_leaves_the_question_open(chat, person):
     turn = chat.begin("first")
     refused(turn, "errands_items")
