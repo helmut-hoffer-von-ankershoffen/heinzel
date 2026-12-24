@@ -4,6 +4,7 @@ import asyncio
 import json
 import os
 import re
+import signal
 import sys
 import threading
 import time
@@ -48,6 +49,21 @@ def test_runs_the_shell_and_resizes_it(client):
         output = read_until(socket, b"31 97")
         assert b"hz-42" in output
         assert b"controlling-2" in output
+
+
+def test_signals_reach_the_programs_though_the_server_ignores_them(client):
+    before = signal.signal(signal.SIGINT, signal.SIG_IGN)  # as a server that a script started with `&`
+    try:
+        with client.websocket_connect("/api/terminal", headers={"origin": ORIGIN}) as socket:
+            socket.send_text(json.dumps({"token": TOKEN}))
+            for name in ("INT", "PIPE"):  # Python ignores SIGPIPE by itself
+                socket.send_bytes(f"sh -c 'kill -{name} $$; echo {name}-is-ignored'; echo {name}-do''ne\n".encode())
+                socket.send_bytes(f"echo {name}-ne''xt\n".encode())
+            output = read_until(socket, b"PIPE-next")
+    finally:
+        signal.signal(signal.SIGINT, before)
+    assert b"INT-is-ignored\r" not in output
+    assert b"PIPE-is-ignored\r" not in output
 
 
 @pytest.mark.parametrize("headers", [{"origin": "http://evil.example"}, {}], ids=["other origin", "no origin"])
