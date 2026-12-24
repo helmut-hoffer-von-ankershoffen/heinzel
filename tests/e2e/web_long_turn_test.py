@@ -15,6 +15,7 @@ import pytest
 
 from heinzel import Config, Module, Settings
 from heinzel.modules.ai import dummy
+from heinzel.testing import scaled
 from tests.e2e._browser_result import check_browser, require_browser, wait_browser
 from tests.e2e._mounted import MountedServer
 from tests.e2e._person import known_person
@@ -32,7 +33,7 @@ LETTER = "Dear Mira, the garden gate is painted and the apples are in. Yours, Em
 def _until_seen(gate: str) -> None:
     """Hold the turn until the browser has looked, however slow it is; it says so with a file."""
     seen = Path(os.environ["HZ_LONG_TURN_GATES"]) / gate
-    deadline = time.monotonic() + 60
+    deadline = time.monotonic() + scaled(60)
     while not seen.exists() and time.monotonic() < deadline:
         time.sleep(0.02)
     seen.unlink(missing_ok=True)
