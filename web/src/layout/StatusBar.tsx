@@ -237,7 +237,7 @@ export function StatusBar({
         >
           {/* On a phone the items stand at the right edge, whichever of them are there. */}
           {navigation && <span aria-hidden="true" className="ml-auto" />}
-          <FooterPart id="@version" priority={navigation ? 5 : 950} className={navigation ? undefined : "mr-auto"}>
+          <FooterPart id="@version" priority={navigation ? 5 : 950}>
             {info.data && (
               <FooterItem
                 label={`v${shownVersion(info.data.version)}`}
@@ -251,6 +251,10 @@ export function StatusBar({
               </FooterItem>
             )}
           </FooterPart>
+          {/* On the desktop this gap, not the version, keeps the other items at the right edge: also while the answer
+              that names the version is out, and when the version is under More. An open pane stays with its icon. The
+              negative margin takes back the second space between items. */}
+          {!navigation && <span aria-hidden="true" className="-mr-2 ml-auto" />}
           <FooterPart id="@plugins-pending" priority={110} label={t("pluginsPending.title")}>
             <PluginsPending />
           </FooterPart>
