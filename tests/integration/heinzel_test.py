@@ -484,6 +484,7 @@ def test_the_daemon_runs_a_contract_and_writes_a_receipt_naming_the_draft(kernel
     code, jobs = hz(kernel, "system", "daemon", "jobs")
     assert code == 0
     assert [j["job"] for j in jobs] == [
+        "heinzel:job-runs-left",
         "heinzel:prune",
         "org:calendar-reminders",
         "suggest:progress",
@@ -554,6 +555,7 @@ def test_a_project_file_cant_point_discovery_at_its_own_contracts(make_kernel, t
     assert (code, listed["heinzelmaennchen"]) == (0, [])
     assert listed["directories"][0]["path"] == str(user / "workflows")
     assert [job["job"] for job in hz(kernel, "system", "daemon", "jobs")[1]] == [
+        "heinzel:job-runs-left",
         "heinzel:prune",
         "org:calendar-reminders",
         "suggest:progress",
@@ -578,6 +580,7 @@ def test_one_bad_schedule_leaves_the_other_jobs_and_matrix_rows_and_fails_check(
     assert code == 1
     assert [(d["code"], d["field"]) for d in report["diagnostics"]] == [("HZC011", "hz.schedule")]
     assert [job["job"] for job in hz(kernel, "system", "daemon", "jobs")[1]] == [
+        "heinzel:job-runs-left",
         "heinzel:prune",
         "org:calendar-reminders",
         "suggest:progress",
