@@ -3,17 +3,20 @@
 export default function createView(sdk) {
   if (sdk.abi !== 1) throw new Error("This view needs Heinzel plugin SDK 1");
   const h = sdk.React.createElement;
-  return function Inspector({ data, loading, onClose, submit }) {
+  return function Inspector({ data, loading, onClose, submit, pressDoes }) {
     const [greeting, setGreeting] = sdk.React.useState("");
     // `set-greeting` declares consent="click": a host with "save-on-click" saves it on this click, with a toast;
     // any other host asks first. Either way the promise settles with the result.
+    // `pressDoes` tells which of the two it is now, so the button's words say it: "…" where the host asks first. An
+    // older host has no such answer.
+    const words = pressDoes?.("greeting") === "asks" ? "Save greeting…" : "Save greeting";
     const save = () => void submit?.("greeting", { greeting }).catch(() => undefined);
     return h("section", { "aria-label": "[[ plugin_name ]]", className: "p-4" },
       h("h2", null, "[[ plugin_name ]]"),
       h("p", { role: "status" }, loading ? "Loading…" : `Version ${data?.version ?? "unknown"}`),
       h("label", null, "Greeting ",
         h("input", { value: greeting, maxLength: 40, onChange: (event) => setGreeting(event.target.value) })),
-      h(sdk.Button, { onClick: save, disabled: !greeting.trim() }, "Save greeting"),
+      h(sdk.Button, { onClick: save, disabled: !greeting.trim() }, words),
       h(sdk.Button, { onClick: onClose }, "Close"));
   };
 }

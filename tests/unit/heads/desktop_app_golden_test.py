@@ -6,9 +6,7 @@ The installer runs for real against a fake home and a fake system Applications f
 """
 
 import os
-import plistlib
 import re
-import struct
 import sys
 from pathlib import Path
 
@@ -20,6 +18,7 @@ from heinzel.heads import _desktop_installation as desktop
 from heinzel.heads import _desktop_messages as copy
 from heinzel.heads._desktop_report import SILENT, Reporter
 from heinzel.heads.cli import _app
+from tests._desktop_app import extract_native, no_native_processes
 
 pytestmark = pytest.mark.unit
 
@@ -41,7 +40,7 @@ class Clock:
 
 
 def _fetcher(clock: Clock):
-    def fetch(version: str, directory: Path, reporter: Reporter = SILENT) -> Path:
+    def fetch(version: str, directory: Path, reporter: Reporter = SILENT, **_flavor: object) -> Path:
         with reporter.phase(copy.RESOLVE.format(tag=f"v{version}")):
             clock.now += 1
         with reporter.phase(copy.FETCH_MANIFEST):
@@ -58,26 +57,6 @@ def _fetcher(clock: Clock):
         return archive
 
     return fetch
-
-
-def _extract(archive: Path, staging: Path) -> Path:
-    version = archive.read_text()
-    bundle = staging / desktop.BUNDLE_NAME
-    macos = bundle / "Contents" / "MacOS"
-    macos.mkdir(parents=True)
-    (bundle / "Contents" / "Info.plist").write_bytes(
-        plistlib.dumps(
-            {
-                "CFBundleIdentifier": "org.heinzelmaennchen.desktop",
-                "CFBundleExecutable": "Heinzelmaennchen",
-                "CFBundleShortVersionString": version,
-            }
-        )
-    )
-    executable = macos / "Heinzelmaennchen"
-    executable.write_bytes(struct.pack("<8I", 0xFEEDFACF, 0x0100000C, 0, 2, 0, 0, 0, 0))
-    executable.chmod(0o700)
-    return bundle
 
 
 def _rename(source: Path, target: Path, *, swap: bool = False) -> None:
@@ -107,12 +86,12 @@ def mac(monkeypatch, tmp_path):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(desktop, "SYSTEM_APPLICATIONS", system)
     monkeypatch.setattr(desktop, "_check_platform", lambda: None)
-    monkeypatch.setattr(desktop, "NEW_INSTALL_FLAVOR", desktop.DesktopFlavor.ELECTRON)  # the transcripts are Electron
     monkeypatch.setattr(desktop, "fetch_archive", _fetcher(clock))
-    monkeypatch.setattr(desktop, "extract_bundle", _extract)
+    monkeypatch.setattr(desktop, "extract_bundle", extract_native)
     monkeypatch.setattr(desktop, "_prepare_for_gatekeeper", lambda _bundle, **_options: None)
     monkeypatch.setattr(desktop, "require_download", lambda _bundle: None)
     monkeypatch.setattr(desktop, "_in_use", lambda _bundle: False)
+    no_native_processes(monkeypatch)
     if (
         sys.platform != "darwin"
     ):  # renamex_np is macOS only: Linux CI swaps with plain renames, as the location tests do
