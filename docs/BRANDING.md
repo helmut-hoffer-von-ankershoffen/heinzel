@@ -23,8 +23,7 @@ This page fixes the names, taglines and claims of Heinzelmännchen. `tests/unit/
 ## We do not claim what we have not shown
 
 - We do not yet say autonomous, automatically, while you sleep, sends, publishes, delivers, secure or reliable.
-- No run has been proven unattended with a live provider. Only the release-draft workflow writes into a shared
-  document, after a person's approval.
+- No run has been proven unattended with a live provider. Only an approved release draft enters a shared document.
 - A claim needs a receipt beside it: a test, a release note or a recording that shows it.
 - Heinzels draft, and a person approves. Write "drafts" where the product does not yet do more.
 

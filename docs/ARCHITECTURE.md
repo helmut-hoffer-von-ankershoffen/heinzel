@@ -234,7 +234,7 @@ See [ADR 0094](adr/0094-plugins-own-features-and-independent-delivery.md) and
 | --- | --- |
 | `heads/` | the CLI, MCP, REST, web and daemon heads, and the installer |
 | `modules/` | the built-in modules |
-| `kernel/` | the published import paths, discovery, injection and `boot()`; about half its files only re-export `services/` |
+| `kernel/` | the published import paths, discovery, injection and `boot()`; many of its files only re-export `services/` |
 | `services/` | what the kernel composes: configuration, capabilities, installation, themes, sessions |
 | `spec/` | the declarations: lets, models and protocols, without behaviour |
 | `ports.py` | the interfaces to the operating system |
