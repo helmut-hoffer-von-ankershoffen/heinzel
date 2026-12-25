@@ -19,10 +19,12 @@ function chat({
   selected,
   provider = null,
   problem = null,
+  limit = null,
 }: {
   selected: string | null;
   provider?: string | null;
   problem?: string | null;
+  limit?: string | null;
 }) {
   const api = mockApi({
     "/api/heinzel/session": {
@@ -41,6 +43,7 @@ function chat({
       profile_revision: 1,
       runs_as: problem ? null : runs_as,
       problem,
+      limit,
     },
     "/api/ai/access/list": {
       selected,
@@ -61,6 +64,8 @@ const settings = `/heinzel/${pip}?settings=ai`;
 const codex = "Heinzels can't work through Codex yet. Choose another AI in Settings, AI.";
 const own = "Heinzels can't work through Codex yet. Choose another AI on this Heinzel's page.";
 const none = "No AI is chosen yet. Choose one in Settings, AI.";
+const spent = "This Heinzel has reached your limit of $10.00 a month. It goes on next month, or when you raise it.";
+const month = "heinzel.session_max_usd";
 const keyless = "Keyed has no key yet. Add one in Settings, AI.";
 
 it.each([
@@ -70,6 +75,7 @@ it.each([
   [{ selected: "keyed", problem: keyless }, "Open Settings, AI", settings],
   [{ selected: "claude-code", provider: "keyed", problem: keyless }, "Open Settings, AI", settings], // signed in to there
   [{ selected: "gone", problem: codex }, "Open Settings, AI", settings], // its plugin was removed
+  [{ selected: "acme", problem: spent, limit: month }, "Change the limit", `/heinzel/${pip}?settings=&q=${month}`],
 ])("says before anybody types that no message can be answered: %j", async (given, press, where) => {
   chat(given);
   expect(await screen.findByText(given.problem)).toBeVisible();

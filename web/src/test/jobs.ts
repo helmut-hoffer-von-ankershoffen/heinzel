@@ -114,6 +114,7 @@ export const run = (more: Partial<JobRun> = {}): JobRun => ({
   unread: [],
   reason: "",
   report: "The blog is well. The page answers, and all 212 links work.\n\nThe last text went out yesterday evening.",
+  limit: null,
   ...more,
 });
 

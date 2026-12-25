@@ -14,7 +14,7 @@ import logging
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from pydantic_ai import ModelRequestContext, RunContext
 from pydantic_ai.capabilities import AbstractCapability
@@ -29,6 +29,9 @@ from heinzel.kernel._logging import log_event
 from heinzel.kernel.ai._ai_models import PluginModelError, effort_settings, model_failure
 from heinzel.modules.heinzel._engine import TurnDeps
 from heinzel.services.ai._spent import fresh_input, list_price
+
+if TYPE_CHECKING:
+    from heinzel.modules.heinzel._key_limit import KeyLimit
 
 logger = logging.getLogger(__name__)
 
@@ -56,6 +59,8 @@ class PluginTurnGuard(AbstractCapability[TurnDeps]):
     """The provider whose list prices hold for the model; None when the plugin names none."""
     billing: Billing | None = None
     """Whether a plan or an account pays, as the plugin says."""
+    limit: "KeyLimit | None" = None
+    """What the person allows it to cost, when a key pays for each answer."""
     responses: int = field(default=0, init=False)
 
     def get_model_settings(self) -> ModelSettings:
@@ -76,6 +81,7 @@ class PluginTurnGuard(AbstractCapability[TurnDeps]):
                 `ModelUnavailableError`), never with the provider's own words.
             PluginModelError: If the provider failed the request.
             TurnNoLongerHoldsError: If the turn no longer holds.
+            LimitReachedError: If the person's limit in dollars is reached.
             AgentRunError: Pydantic AI's own outcomes, such as a limit or invalid output, for the engine to judge.
             asyncio.CancelledError: If the turn was stopped.
         """
@@ -84,16 +90,18 @@ class PluginTurnGuard(AbstractCapability[TurnDeps]):
             await asyncio.to_thread(self.verify)
         except HeinzelError as exc:  # before the first response nothing ran: the turn can be set aside
             raise TurnNoLongerHoldsError(str(exc), before_response=self.responses == 0) from None
+        if self.limit is not None:
+            await asyncio.to_thread(self.limit.check)
         try:
             response = await handler(request_context)
         except asyncio.CancelledError:  # stopped while the model worked: it was asked, and nobody knows for how much
-            self._note(None)
+            self._note(None)  # nothing is awaited here: the turn is ending
             raise
         except (HeinzelError, AgentRunError) as exc:
             if isinstance(
                 unused := getattr(exc, "response", None), ModelResponse
             ):  # it came, was paid for, is no answer
-                self._note(unused)
+                await asyncio.to_thread(self._note, unused)
             if not isinstance(exc, ModelAPIError):  # the engine's own outcomes: limits, invalid output, cancellation
                 raise
             mapped = failure(exc, self.offer.id, before_response=self.responses == 0)
@@ -102,7 +110,7 @@ class PluginTurnGuard(AbstractCapability[TurnDeps]):
             mapped = failure(exc, self.offer.id, before_response=self.responses == 0)
             raise mapped from None
         self.responses += 1
-        self._note(response)
+        await asyncio.to_thread(self._note, response)
         return response
 
     def _note(self, response: ModelResponse | None) -> None:
@@ -122,6 +130,8 @@ class PluginTurnGuard(AbstractCapability[TurnDeps]):
                     "cost_usd": list_price(response, self.prices),
                 }
             )
+        if self.limit is not None and entry.cost_usd is not None:
+            self.limit.add(entry.cost_usd)
         try:
             self.record(entry)
         except Exception as exc:  # noqa: BLE001 - a failing usage log never fails a good answer
@@ -138,6 +148,7 @@ def guard(  # noqa: PLR0913 - every part of the turn's policy, by keyword
     cause: UsageCause,
     prices: str | None = None,
     billing: Billing | None = None,
+    limit: "KeyLimit | None" = None,
 ) -> PluginTurnGuard:
     """The capability for one turn on `offer` through the AI access option `access`."""
-    return PluginTurnGuard(access, offer, effort_settings(offer, effort), verify, record, cause, prices, billing)
+    return PluginTurnGuard(access, offer, effort_settings(offer, effort), verify, record, cause, prices, billing, limit)

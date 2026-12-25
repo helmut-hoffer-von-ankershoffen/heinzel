@@ -199,6 +199,9 @@ class JobRun(BaseModel):
         "the report and never as Markdown.",
     )
     read: list[DataWord] = Field(default_factory=list[DataWord], description="The kinds of your data it read.")
+    limit: str | None = Field(
+        default=None, description="The setting whose limit in dollars ended it, e.g. `heinzel.message_max_usd`."
+    )
 
 
 class JobView(BaseModel):

@@ -12764,6 +12764,18 @@
             "title": "Job Id",
             "type": "string"
           },
+          "limit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The setting whose limit in dollars ended it, e.g. `heinzel.message_max_usd`.",
+            "title": "Limit"
+          },
           "meant_for": {
             "anyOf": [
               {
@@ -13499,6 +13511,18 @@
             ],
             "title": "Level",
             "type": "string"
+          },
+          "limit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The setting whose limit in dollars is that reason, e.g. `heinzel.session_max_usd`.",
+            "title": "Limit"
           },
           "model": {
             "anyOf": [
@@ -22333,20 +22357,20 @@
         "description": "The same visible budget for every head and backend, with plan estimates labelled separately.",
         "properties": {
           "message_max_usd": {
-            "description": "The current allowed cap for the next model turn.",
+            "description": "The most the next answer may cost when a key pays, in US dollars.",
             "minimum": 0.0,
             "title": "Message Max Usd",
             "type": "number"
           },
           "session_max_usd": {
-            "description": "The current policy cap for the whole conversation.",
+            "description": "The most it may cost in a month when a key pays, in US dollars.",
             "exclusiveMinimum": 0.0,
             "title": "Session Max Usd",
             "type": "number"
           },
           "spent_usd": {
             "default": 0,
-            "description": "Accounted usage in US dollars across this conversation.",
+            "description": "What a key paid for this Heinzel this month, in US dollars at list prices.",
             "minimum": 0.0,
             "title": "Spent Usd",
             "type": "number"
@@ -22504,6 +22528,18 @@
               }
             ],
             "description": "The job's run this message belongs to; null for everything else."
+          },
+          "limit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The setting whose limit in dollars ended it, e.g. `heinzel.message_max_usd`.",
+            "title": "Limit"
           },
           "origin": {
             "default": "unknown",

@@ -504,19 +504,22 @@ class HeinzelSettings(ModuleSettings):
     )
 
     session_max_usd: float = Field(
-        default=2.0,
+        default=10.0,
         gt=0,
         allow_inf_nan=False,
-        title="Most per durable chat",
-        description="The most one saved chat with a Heinzel may cost in US dollars on direct API replies.",
+        title="Most per Heinzel and month",
+        description="The most one Heinzel may cost in US dollars in a calendar month when a key pays for each answer: "
+        "its chat and its jobs together. Then it says so and asks the AI nothing more until next month, or until you "
+        "raise this. What a plan covers doesn't count.",
         json_schema_extra={"x-unit": "usd", "x-live": True},  # read again with every chat turn
     )
     message_max_usd: float = Field(
-        default=0.2,
+        default=1.0,
         ge=0,
         allow_inf_nan=False,
         title="Most per message",
-        description="The most one direct API reply in a saved chat with a Heinzel may cost in US dollars.",
+        description="The most one answer of a Heinzel may cost in US dollars when a key pays for it, also in a run of "
+        "a job. Then it stops and says so; it may pass this by its last step.",
         json_schema_extra={"x-unit": "usd", "x-live": True},  # read again with every chat turn
     )
 

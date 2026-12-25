@@ -29,6 +29,7 @@ from heinzel.kernel import ModelUnavailableError, SubscriptionUsageLimitError
 from heinzel.kernel._claude_code import Denial, SubscriptionDeniedError
 from heinzel.kernel.ai._ai_models import PluginModelError
 from heinzel.modules.heinzel._engine import EngineCheckpoint, EngineResult, Outcome, TurnDeps, TurnLimits, run_turn
+from heinzel.modules.heinzel._key_limit import LimitReachedError
 from heinzel.modules.heinzel._plugin_turn import TurnNoLongerHoldsError
 from heinzel.modules.heinzel._reply_stream import ReplyStream
 from heinzel.modules.heinzel._turn_bounds import Did, RequestTimedOutError, TurnBounds, reopen
@@ -68,6 +69,8 @@ class LongTurn:
     problem: str = ""
     written: str = ""
     """What the person had already read of an answer that was stopped in the middle."""
+    limit: LimitReachedError | None = None
+    """The person's limit in dollars that ended it."""
 
     @property
     def outcome(self) -> Outcome | None:
@@ -228,6 +231,8 @@ async def run_long_turn(  # noqa: PLR0913 - the engine's own inputs, the pace an
             raise
         if work.ending is not None:  # only its closing answer failed
             return LongTurn(None, work.ending)
+        if isinstance(exc, LimitReachedError):
+            return LongTurn(None, "tokens", str(exc), _written(capabilities), exc)
         return LongTurn(None, "provider", _said(exc))
     finally:
         saved.closed = True
@@ -248,6 +253,9 @@ def answer_text(turn: LongTurn, pace: TurnPace, work: TurnWork, steps: Sequence[
     unknown = unknown_text(work.writing())
     outcome = turn.outcome
     text = turn.written if outcome is None else outcome.summary or outcome.question or outcome.report
+    if turn.limit is not None:  # why it stopped is said in any case: what it had written may look complete
+        closing = closing_text("tokens", pace, steps, turn.problem, unknown, turn.limit.then)
+        return f"{text}\n\n{closing}" if text else closing
     if not text:
         return closing_text(turn.ending or "provider", pace, steps, turn.problem, unknown)
     return f"{text}\n\n{unknown}" if unknown else text

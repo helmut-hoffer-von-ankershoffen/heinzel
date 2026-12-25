@@ -673,6 +673,7 @@ function DurableSessionView({
       "latest-schedule-suggestion",
       "latest-source-suggestion",
       "connected-read-set",
+      "level", // it may have reached a limit in dollars
       "records",
     ])
       await client.invalidateQueries({ queryKey: ["heinzel", kind, sessionId] });
@@ -1441,8 +1442,9 @@ function DurableSessionView({
               {message.ending ? (
                 <TurnEnding
                   ending={message.ending}
+                  limit={message.limit}
                   onGoOn={
-                    message.id === lastMessage?.id && !query.data?.has_more && !composerDisabled
+                    message.id === lastMessage?.id && !query.data?.has_more && !composerDisabled && !wrongAi?.limit
                       ? () => void send(anew(t("chat.goOn")))
                       : undefined
                   }

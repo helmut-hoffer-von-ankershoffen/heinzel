@@ -669,6 +669,7 @@ class InteractiveTurn:
                 "The host runs these for you; call each through use_tool: " + json.dumps(offered, ensure_ascii=True)
             )
             ending: TurnEnding | None = None
+            limit: str | None = None
             if pace is None:
                 result = await run_turn(
                     model,
@@ -723,6 +724,7 @@ class InteractiveTurn:
                     )
                 work.closed = True
                 ending = ended.ending
+                limit = ended.limit.setting if ended.limit is not None else None
                 text = answer_text(ended, pace, work, steps_of(repo.control_read(session_id).events, turn))
                 # Nobody answers a run, and its question could carry what it read into a connected chat.
                 asks = ended.outcome.question if ended.outcome is not None and job is None else None
@@ -737,6 +739,7 @@ class InteractiveTurn:
                 at=datetime.now(UTC),
                 status=STATUS[ending] if ending is not None else "completed",
                 ending=ending,
+                limit=limit,
                 steps=len(steps_of(record, turn)),
                 seconds=seconds_since(record, turn),
                 backend_binding=backend_binding,

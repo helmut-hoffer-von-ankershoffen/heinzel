@@ -13106,6 +13106,11 @@ export interface components {
              */
             job_id: string;
             /**
+             * Limit
+             * @description The setting whose limit in dollars ended it, e.g. `heinzel.message_max_usd`.
+             */
+            limit?: string | null;
+            /**
              * Meant For
              * @description The time it was due; null for the first one after a yes and for Try it now.
              */
@@ -13526,6 +13531,11 @@ export interface components {
              * @enum {string}
              */
             level: "auto" | "low" | "medium" | "high";
+            /**
+             * Limit
+             * @description The setting whose limit in dollars is that reason, e.g. `heinzel.session_max_usd`.
+             */
+            limit?: string | null;
             /**
              * Model
              * @description Its exact model, an advanced choice that wins over the level; none for none.
@@ -18639,17 +18649,17 @@ export interface components {
         SessionCosts: {
             /**
              * Message Max Usd
-             * @description The current allowed cap for the next model turn.
+             * @description The most the next answer may cost when a key pays, in US dollars.
              */
             message_max_usd: number;
             /**
              * Session Max Usd
-             * @description The current policy cap for the whole conversation.
+             * @description The most it may cost in a month when a key pays, in US dollars.
              */
             session_max_usd: number;
             /**
              * Spent Usd
-             * @description Accounted usage in US dollars across this conversation.
+             * @description What a key paid for this Heinzel this month, in US dollars at list prices.
              * @default 0
              */
             spent_usd: number;
@@ -18716,6 +18726,11 @@ export interface components {
             id: string;
             /** @description The job's run this message belongs to; null for everything else. */
             job_run?: components["schemas"]["MessageJobRun"] | null;
+            /**
+             * Limit
+             * @description The setting whose limit in dollars ended it, e.g. `heinzel.message_max_usd`.
+             */
+            limit?: string | null;
             /**
              * Origin
              * @description Authenticated acceptance channel if recorded; not proof of human authorship or permission.

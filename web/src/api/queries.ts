@@ -217,6 +217,8 @@ export const useSetSetting = () => {
         ...(variables.key.startsWith("suggest.")
           ? [keys.suggest.ready, keys.suggest.list].map((queryKey) => client.invalidateQueries({ queryKey }))
           : []),
+        // A limit raised: the Heinzel that had reached it can be spoken to at once.
+        ...(variables.key.startsWith("heinzel.") ? [client.invalidateQueries({ queryKey: keys.heinzel.levels })] : []),
       ]);
     },
   });

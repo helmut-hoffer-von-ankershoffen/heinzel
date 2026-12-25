@@ -13,6 +13,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._connected_read_set_approvals",
     "heinzel.modules.heinzel._connected_read_set_reviews",
     "heinzel.modules.heinzel._connected_read_sets",
+    "heinzel.modules.heinzel._key_limit",
     "heinzel.modules.heinzel._left_turns",
     "heinzel.modules.heinzel._levels",
     "heinzel.modules.heinzel._models",
@@ -26,7 +27,6 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._turn_pace",
     "heinzel.modules.heinzel._turn_progress",
     "heinzel.modules.heinzel._turn_stop",
-    "heinzel.services.ai._sign_in",
 ]
 
 import asyncio
@@ -56,6 +56,7 @@ from heinzel.modules.heinzel._connected_grants import ConnectedReadGrants
 from heinzel.modules.heinzel._connected_read_set_approvals import ConnectedReadSetApprovals
 from heinzel.modules.heinzel._connected_read_set_reviews import ConnectedReadSetReviews
 from heinzel.modules.heinzel._connected_read_sets import ConnectedReadSets
+from heinzel.modules.heinzel._key_limit import KeyLimit, month_used_up
 from heinzel.modules.heinzel._left_turns import leaving, tools_called
 from heinzel.modules.heinzel._levels import HeinzelIntelligence, LevelChoice, declared_levels, resolve
 from heinzel.modules.heinzel._models import HeinzelSettings
@@ -223,7 +224,8 @@ class UserChatService:
                 return None
             source = self._models.source(str(held[0]))
             mode = self._load().settings(HeinzelSettings, "heinzel").subscription_budget_mode
-            return no_price(source, mode) or signed_out(source)
+            spent = month_used_up(self._crud, session) if session is not None and source.billing == "api" else None
+            return no_price(source, mode) or signed_out(source) or spent
         except HeinzelError as exc:
             return str(exc)
 
@@ -446,7 +448,7 @@ class UserChatService:
             model, unchanged, binding = await self._claude_model(session, turn, verify, admitted, duration)
         else:
             cause: UsageCause = "chat" if user_proposals else "scheduled"
-            model, unchanged, binding, hook = await self._plugin_model(plugin, verify, cause)
+            model, unchanged, binding, hook = await self._plugin_model(plugin, verify, cause, session, turn)
             hooks.append(hook)
             limits = limits.model_copy(update={"total_tokens": PLUGIN_TURN_TOKENS})
         from heinzel.modules.heinzel._reply_stream import reply_streams  # noqa: PLC0415 - model execution only during a turn
@@ -631,7 +633,7 @@ class UserChatService:
         return model, unchanged, binding
 
     async def _plugin_model(
-        self, plugin: "PluginTurnChoice", verify: Callable[[], None], cause: UsageCause
+        self, plugin: "PluginTurnChoice", verify: Callable[[], None], cause: UsageCause, session: str, turn: str
     ) -> "tuple[Model, Callable[[], bool], BackendBinding, PluginTurnGuard]":
         """The plugin's own Pydantic AI model and hz's capability for the turn (ADR 0159).
 
@@ -665,6 +667,7 @@ class UserChatService:
             cause=cause,
             prices=plugin.source.prices,
             billing=plugin.source.billing,
+            limit=KeyLimit(self._crud, session, turn) if plugin.source.billing == "api" else None,
         )
         binding = BackendBinding(
             backend=plugin.source.name,

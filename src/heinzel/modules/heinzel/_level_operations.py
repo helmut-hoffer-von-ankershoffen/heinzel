@@ -5,6 +5,7 @@ request id, like the name and the look.
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._key_limit",
     "heinzel.modules.heinzel._levels",
     "heinzel.modules.heinzel._session_crud",
     "heinzel.modules.heinzel._user_chat",
@@ -16,6 +17,7 @@ from pydantic import Field
 
 from heinzel import HeinzelError, Module
 from heinzel.kernel import Effort
+from heinzel.modules.heinzel._key_limit import limit_behind
 from heinzel.modules.heinzel._levels import Level, LevelChange, TurnLevel
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import RequestId, SessionId
@@ -49,6 +51,9 @@ class LevelView(BaseModel):
         description="What a turn runs on now; none when it can't start, and `problem` says why."
     )
     problem: str | None = Field(description="Why a turn couldn't start on this choice now; none when it can.")
+    limit: str | None = Field(
+        default=None, description="The setting whose limit in dollars is that reason, e.g. `heinzel.session_max_usd`."
+    )
 
 
 def level_view(chat: UserChatService, crud: SessionCrud, session_id: str) -> LevelView:
@@ -79,6 +84,7 @@ def level_view(chat: UserChatService, crud: SessionCrud, session_id: str) -> Lev
         profile_revision=revision,
         runs_as=runs_as,
         problem=problem,
+        limit=limit_behind(crud, session_id, problem),
     )
 
 
