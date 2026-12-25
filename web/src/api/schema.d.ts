@@ -145,8 +145,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Give a plugin's option the key you typed, for its keychain; it is never shown again.
-         * @description Give a plugin's option the key you typed, for its keychain; it is never shown again.
+         * Give a plugin's option the key you typed; the plugin keeps it in your keychain and it is never shown again.
+         * @description Give a plugin's option the key you typed; the plugin keeps it in your keychain and it is never shown again.
          *
          *     Raises:
          *         HeinzelError: If nothing takes a key by that name, or it can't be kept; never with the key in the message.
@@ -18745,6 +18745,12 @@ export interface components {
              * @enum {string}
              */
             origin: "unknown" | "cli" | "mcp-stdio" | "daemon" | "api-bearer" | "web-session" | "web-device" | "self-chat";
+            /**
+             * Problem
+             * @description What was wrong when the AI ended it, as the end of a sentence.
+             * @default
+             */
+            problem: string;
             /**
              * Role
              * @description Who produced this visible message.

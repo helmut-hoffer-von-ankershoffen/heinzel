@@ -50,7 +50,7 @@ from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from decimal import Decimal
 from functools import partial
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import JsonValue, TypeAdapter
 from pydantic_ai.capabilities import AbstractCapability
@@ -104,7 +104,7 @@ from heinzel.modules.heinzel._turn_progress import own_step, seconds_since
 from heinzel.modules.heinzel._turn_skill_adapter import TurnSkillAdapter, skill_tool_schemas
 from heinzel.modules.heinzel._turn_stop import StopWatch, TurnWork
 from heinzel.modules.heinzel._turn_summary import SummedUp, sum_up
-from heinzel.modules.heinzel._turn_words import STATUS, TurnEnding, steps_of
+from heinzel.modules.heinzel._turn_words import steps_of
 from heinzel.modules.heinzel._user_proposal_tools import UserProposalTools, user_proposal_schemas
 
 _MAX_ARGUMENT_BYTES = 16000
@@ -668,8 +668,7 @@ class InteractiveTurn:
                 "propose its contract with agent:propose if that is listed, before anything that depends on it. "
                 "The host runs these for you; call each through use_tool: " + json.dumps(offered, ensure_ascii=True)
             )
-            ending: TurnEnding | None = None
-            limit: str | None = None
+            end: dict[str, Any] = {"status": "completed"}
             if pace is None:
                 result = await run_turn(
                     model,
@@ -723,12 +722,11 @@ class InteractiveTurn:
                         spent=summed.seconds,
                     )
                 work.closed = True
-                ending = ended.ending
-                limit = ended.limit.setting if ended.limit is not None else None
+                end = ended.said()
                 text = answer_text(ended, pace, work, steps_of(repo.control_read(session_id).events, turn))
                 # Nobody answers a run, and its question could carry what it read into a connected chat.
                 asks = ended.outcome.question if ended.outcome is not None and job is None else None
-                waiting = ending is None and asks is not None
+                waiting = ended.ending is None and asks is not None
             record = repo.control_read(session_id).events
             reply = SessionMessage(
                 id="reply-" + hashlib.sha256(request_id.encode()).hexdigest(),
@@ -737,13 +735,11 @@ class InteractiveTurn:
                 role="assistant",
                 text=text if job_tools is None else job_tools.with_changes(text),
                 at=datetime.now(UTC),
-                status=STATUS[ending] if ending is not None else "completed",
-                ending=ending,
-                limit=limit,
                 steps=len(steps_of(record, turn)),
                 seconds=seconds_since(record, turn),
                 backend_binding=backend_binding,
                 billing=_billing(backend_binding) if backend_binding else None,
+                **end,
             )
             self._check_owner()
             with repo.control_writer(session_id) as writer:

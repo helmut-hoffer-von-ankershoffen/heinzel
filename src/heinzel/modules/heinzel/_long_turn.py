@@ -35,7 +35,7 @@ from heinzel.modules.heinzel._reply_stream import ReplyStream
 from heinzel.modules.heinzel._turn_bounds import Did, RequestTimedOutError, TurnBounds, reopen
 from heinzel.modules.heinzel._turn_pace import TurnPace
 from heinzel.modules.heinzel._turn_stop import HALTS, TurnWork
-from heinzel.modules.heinzel._turn_words import Step, TurnEnding, closing_text, reason_of, unknown_text
+from heinzel.modules.heinzel._turn_words import STATUS, Step, TurnEnding, closing_text, reason_of, unknown_text
 
 _PROVIDER = frozenset(
     {
@@ -76,6 +76,13 @@ class LongTurn:
     def outcome(self) -> Outcome | None:
         """The answer the model gave, if it gave a valid one."""
         return self.result.outcome if self.result is not None else None
+
+    def said(self) -> dict[str, Any]:
+        """What the reply keeps of its end: `status`, and when the work was not finished `ending` and what was wrong."""
+        if self.ending is None:
+            return {"status": "completed"}
+        limit = self.limit.setting if self.limit is not None else None
+        return {"status": STATUS[self.ending], "ending": self.ending, "limit": limit, "problem": self.problem}
 
 
 def _provider_failed(error: HeinzelError) -> bool:

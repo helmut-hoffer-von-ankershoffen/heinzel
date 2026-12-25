@@ -309,6 +309,7 @@ class SessionMessage(BaseModel):
     limit: str | None = Field(
         default=None, description="The setting whose limit in dollars ended it, e.g. `heinzel.message_max_usd`."
     )
+    problem: str = Field(default="", description="What was wrong when the AI ended it, as the end of a sentence.")
     steps: int | None = Field(
         default=None, ge=0, description="How many steps the turn of this reply took, if recorded."
     )

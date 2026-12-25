@@ -29,6 +29,7 @@ from heinzel.modules.heinzel._job_tools import JobTools, look_for
 from heinzel.modules.heinzel._session_models import MessageRequest
 from heinzel.modules.heinzel._turn_activity import TurnActivityProjection
 from heinzel.modules.system.runner._snapshot import RunnerSnapshotService
+from heinzel.spec._ai_model_types import PluginModelError
 from heinzel.testing import scaled
 from tests.unit.modules.user_chat_plugin_test import Plugin, Settings, service
 from tests.unit.modules.user_chat_test import FixtureConfig, fake_claude, setup_chat
@@ -777,3 +778,19 @@ def test_the_list_says_what_the_heinzel_has(house):
     assert (said["jobs"][0]["state"], said["you_may_use"]) == ("on", [])
     with pytest.raises(HeinzelError, match="no such tool"):
         tools.dispatch("job_tell", {"text": "Hello"})
+
+
+def test_a_run_says_what_was_wrong_with_the_ai(house):
+    """A key that was refused is what its person has to mend, so the run says that and not that something failed."""
+
+    def refuses(_messages, _info):
+        msg = "ACME refused the API key. Add a new one in Settings, AI"
+        raise PluginModelError(msg)
+
+    house.chat._models.plugin.model_factory = lambda name: FunctionModel(refuses, model_name=name)
+    house.job(tell="every-time")
+    assert house.due()["outcome"] == "failed"
+    said = "ACME refused the API key. Add a new one in Settings, AI"
+    assert house.last().reason == f"The Heinzel did not finish its report: {said}."
+    [reply] = [each for each in house.crud.recent_history(house.session) if each.role == "assistant"]
+    assert (reply.ending, reply.problem.rstrip(".")) == ("provider", said)

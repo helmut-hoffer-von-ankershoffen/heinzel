@@ -55,11 +55,11 @@ from heinzel.modules.heinzel._job_times import crons, interval
 from heinzel.modules.heinzel._job_tools import JobTools
 from heinzel.modules.heinzel._job_turn import PACE, REQUESTS, JobTurn, kinds_of, line_of, said_to
 from heinzel.modules.heinzel._job_unread import called
-from heinzel.modules.heinzel._key_limit import limit_behind, reason_for
+from heinzel.modules.heinzel._key_limit import limit_behind
 from heinzel.modules.heinzel._self_chat_questions import short_lived_process
 from heinzel.modules.heinzel._session_bodies import immutable_body
 from heinzel.modules.heinzel._session_crud import SessionCrud
-from heinzel.modules.heinzel._session_models import MessageRequest, SessionCosts, SessionMessage
+from heinzel.modules.heinzel._session_models import MessageRequest, SessionMessage
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 from heinzel.modules.heinzel._turn_stop import process_ends
 from heinzel.modules.heinzel._turn_words import reason_of
@@ -83,13 +83,11 @@ _LOOKED_BACK: Final = 10
 """The runs of the same job that say what it usually reads, and when its last report was made."""
 
 
-def _not_done(message: SessionMessage, tools: JobTools, costs: SessionCosts) -> str:
+def _not_done(message: SessionMessage, tools: JobTools) -> str:
     """Why a run that came to its end did not do its job; empty when it did."""
     if message.ending is not None:
-        if message.limit:
-            return f"The Heinzel did not finish its report: {reason_for(message.limit, costs)}."
         unknown = "" if message.ending == "tokens" else "the AI gave no answer that hz could use"
-        why = reason_of(message.ending, PACE, unknown)
+        why = reason_of(message.ending, PACE, message.problem[:500] or unknown)
         return f"The Heinzel did not finish its report: {why}."
     if nothing := tools.unread.nothing():
         return nothing
@@ -212,7 +210,7 @@ class JobRuns:
                 )
                 message = asyncio.run(self._turn(session, job, run, access, tools, ends))
             report, unread, read = tools.report, tools.missing(), tools.unread.read()
-            why, limit = _not_done(message, tools, self._crud.costs()), message.limit
+            why, limit = _not_done(message, tools), message.limit
             outcome = "failed" if why else "done"
             if not why and (never := tools.unread.never_looked_at(tools.expected)):
                 outcome, why = "partly", f"It did not look at your {' and your '.join(called(kind) for kind in never)}."

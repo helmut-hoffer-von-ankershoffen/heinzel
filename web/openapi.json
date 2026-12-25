@@ -22565,6 +22565,12 @@
             "title": "Origin",
             "type": "string"
           },
+          "problem": {
+            "default": "",
+            "description": "What was wrong when the AI ended it, as the end of a sentence.",
+            "title": "Problem",
+            "type": "string"
+          },
           "role": {
             "description": "Who produced this visible message.",
             "enum": [
@@ -33244,7 +33250,7 @@
     },
     "/ai/access/set-plugin-key": {
       "post": {
-        "description": "Give a plugin's option the key you typed, for its keychain; it is never shown again.\n\nRaises:\n    HeinzelError: If nothing takes a key by that name, or it can't be kept; never with the key in the message.",
+        "description": "Give a plugin's option the key you typed; the plugin keeps it in your keychain and it is never shown again.\n\nRaises:\n    HeinzelError: If nothing takes a key by that name, or it can't be kept; never with the key in the message.",
         "operationId": "ai_access_set_plugin_key",
         "requestBody": {
           "content": {
@@ -33278,7 +33284,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Give a plugin's option the key you typed, for its keychain; it is never shown again.",
+        "summary": "Give a plugin's option the key you typed; the plugin keeps it in your keychain and it is never shown again.",
         "tags": [
           "ai"
         ]
