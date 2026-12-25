@@ -14,6 +14,7 @@ mode (`hz system expert on`); every one runs either way, and MCP and REST list t
 | [`document`](#document) | Open and search your documents in every documents connector that is on. |
 | [`graph`](#graph) | Are your team's contracts kept? Artifacts and Heinzelmännchen, and where the flow waits. |
 | [`heinzel`](#heinzel) | Your Heinzelmännchen: durable Heinzels that draft your team's recurring work for your approval. |
+| [`mail`](#mail) | Your new mail as one list: who wrote, about what, and how it begins. |
 | [`org`](#org) | Your profile, and the team, org and company you work with. |
 | [`org.countdown`](#orgcountdown) | What extending a meeting in the countdown also does: a Slack message, calendar moves. |
 | [`report`](#report) | Telemetry: log what a Heinzelmännchen did, for your team's graph (`hz report published <id> <url>`). |
@@ -218,6 +219,14 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 Settings: [`[heinzel]`](CONFIGURATION.md#heinzel).
 
 Health checks: reported by `hz system doctor`.
+
+## `mail`
+
+Your new mail as one list: who wrote, about what, and how it begins.
+
+| Operation | CLI | MCP tool | REST | Web | Changes state | Expert |
+| --- | --- | --- | --- | --- | --- | --- |
+| Show what came into your inbox lately: who wrote, about what, whether you read it, and how it begins. | `hz mail new` | `mail_new` | — | `GET /api/mail/new` |  | expert |
 
 ## `org`
 

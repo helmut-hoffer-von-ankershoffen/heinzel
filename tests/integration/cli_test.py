@@ -292,6 +292,7 @@ def test_system_info_json(app):
         "system.capability": {
             "ai.access test → ai-access:read": "claude-code → api.anthropic.com",
             "document read → documents:read": "optional: not connected: no adapter bound",
+            "mail new → mail:read": "optional: not connected: no adapter bound",
             "document search → documents:read": "optional: not connected: no adapter bound",
             "org agenda → calendar:read": "optional: not connected: no adapter bound",
             "org calendar-contract → calendar:read": "optional: not connected: no adapter bound",

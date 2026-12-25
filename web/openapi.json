@@ -13795,6 +13795,76 @@
         "title": "LongRun",
         "type": "object"
       },
+      "MailLine": {
+        "description": "One mail.",
+        "properties": {
+          "beginning": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its first words, without what it quotes; none if it was not opened.",
+            "title": "Beginning"
+          },
+          "mailing_list": {
+            "default": false,
+            "description": "Whether it came through a mailing list or a newsletter.",
+            "title": "Mailing List",
+            "type": "boolean"
+          },
+          "others": {
+            "default": 0,
+            "description": "How many it went to besides one: 0 is a mail to you alone.",
+            "title": "Others",
+            "type": "integer"
+          },
+          "received_at": {
+            "description": "When it came.",
+            "format": "date-time",
+            "title": "Received At",
+            "type": "string"
+          },
+          "sender": {
+            "description": "Who wrote: the name, or only where the mail comes from. Never the address.",
+            "title": "Sender",
+            "type": "string"
+          },
+          "subject": {
+            "description": "Its subject; empty if it has none.",
+            "title": "Subject",
+            "type": "string"
+          },
+          "unread": {
+            "description": "Whether you have not opened it yet.",
+            "title": "Unread",
+            "type": "boolean"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where you open it; none if it has no web address.",
+            "title": "Url"
+          }
+        },
+        "required": [
+          "sender",
+          "subject",
+          "received_at",
+          "unread"
+        ],
+        "title": "MailLine",
+        "type": "object"
+      },
       "ManualInstall": {
         "additionalProperties": false,
         "description": "Owner-provided instructions and an optional HTTPS link; these are displayed, never executed.",
@@ -15190,6 +15260,51 @@
           "jobs"
         ],
         "title": "NewHeinzel",
+        "type": "object"
+      },
+      "NewMail": {
+        "description": "What came into your inbox.",
+        "properties": {
+          "left_out": {
+            "default": 0,
+            "description": "How many more came than the list shows.",
+            "title": "Left Out",
+            "type": "integer"
+          },
+          "mails": {
+            "description": "The mails, the newest first.",
+            "items": {
+              "$ref": "#/components/schemas/MailLine"
+            },
+            "title": "Mails",
+            "type": "array"
+          },
+          "since": {
+            "description": "What came before is not in the list.",
+            "format": "date-time",
+            "title": "Since",
+            "type": "string"
+          },
+          "unread": {
+            "default": 0,
+            "description": "How many of all that came you have not opened yet.",
+            "title": "Unread",
+            "type": "integer"
+          },
+          "warnings": {
+            "description": "What could not be read, a sentence each; say it when you report.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "since",
+          "mails"
+        ],
+        "title": "NewMail",
         "type": "object"
       },
       "Node": {
@@ -37900,6 +38015,52 @@
         "summary": "Verify expected settings against this instance's startup snapshot without exposing their values.",
         "tags": [
           "web"
+        ]
+      }
+    },
+    "/mail/new": {
+      "get": {
+        "description": "Show what came into your inbox lately: who wrote, about what, whether you read it, and how it begins.",
+        "operationId": "mail_new",
+        "parameters": [
+          {
+            "description": "How far back to look, in hours, at most three days.",
+            "in": "query",
+            "name": "hours",
+            "required": false,
+            "schema": {
+              "default": 24,
+              "description": "How far back to look, in hours, at most three days.",
+              "title": "Hours",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NewMail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Show what came into your inbox lately: who wrote, about what, whether you read it, and how it begins.",
+        "tags": [
+          "mail"
         ]
       }
     },
