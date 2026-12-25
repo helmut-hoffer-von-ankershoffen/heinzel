@@ -24,6 +24,8 @@ export const useHeinzelChanges = (sessionId: string, follow = false) =>
       mine(sessionId, await unwrap(api.GET("/heinzel/changes", { params: { query: { session_id: sessionId } } }))),
     retry: false,
     refetchInterval: ({ state }) => (follow && !state.error ? RESTING_MS : false),
+    // The list the chat has may be from before this very answer.
+    refetchOnMount: "always",
     meta: HEARTBEAT,
   });
 

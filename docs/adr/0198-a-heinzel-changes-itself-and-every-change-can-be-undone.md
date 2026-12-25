@@ -50,6 +50,8 @@ all is well, and one press when it is not.
    back. A job that comes back works with what the Heinzel may use now.
 5. **Only the person undoes**, in the app, at a terminal or over the API. No agent sees the list: words that were taken
    back must not be heard again as if they counted.
+6. **A chat hears how the Heinzel stands now**: what it is there for and its jobs, before each answer. Its history says
+   how things stood when it was said, so after an Undo it would go on from words that no longer count.
 
 ### What a stranger wrote, and what stops it
 

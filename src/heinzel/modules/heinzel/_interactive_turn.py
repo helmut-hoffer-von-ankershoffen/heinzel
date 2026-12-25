@@ -5,6 +5,7 @@ Only the deterministic local tool below can execute. Other requests become priva
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._about_itself",
     "heinzel.modules.heinzel._budget_reservation",
     "heinzel.modules.heinzel._claude_subscription_model",
     "heinzel.modules.heinzel._connected_grants",
@@ -57,6 +58,7 @@ from pydantic_ai.capabilities import AbstractCapability
 from pydantic_ai.models import Model
 
 from heinzel import ConfiguredApiAccess, CurrentUser, HeinzelError, Kernel
+from heinzel.modules.heinzel._about_itself import about_itself
 from heinzel.modules.heinzel._budget_reservation import initialize_budget
 from heinzel.modules.heinzel._claude_subscription_model import ClaudeSubscriptionModel
 from heinzel.modules.heinzel._connected_grants import ConnectedReadFailedError, ConnectedReadGrants
@@ -357,7 +359,9 @@ class InteractiveTurn:
             # A summary, also one made during the turn, may repeat any earlier answer.
             summary = kept_summary(self._crud, session_id, events) if pace is not None and not untold else None
             why = rights.why_untold() if rights is not None and untold else None
-            note = [{"role": "system", "text": text} for text in (why, None if job else here_and_now()) if text]
+            itself = about_itself(self._crud, session_id) if job is None and user_proposal_policy is not None else None
+            now = None if job else here_and_now()
+            note = [{"role": "system", "text": text} for text in (why, itself, now) if text]
             room -= len(json.dumps(note, ensure_ascii=True)) if note else 0
             told = newest_that_fit(self._crud, session_id, events, earlier, room, summary, untold)
             if rights is not None and not untold:

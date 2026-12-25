@@ -3,7 +3,12 @@
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
-__lazy_modules__ = ["heinzel.modules.heinzel._changes", "heinzel.modules.heinzel._session_crud"]
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._changes",
+    "heinzel.modules.heinzel._job_operations",
+    "heinzel.modules.heinzel._job_records",
+    "heinzel.modules.heinzel._session_crud",
+]
 
 from typing import Annotated
 

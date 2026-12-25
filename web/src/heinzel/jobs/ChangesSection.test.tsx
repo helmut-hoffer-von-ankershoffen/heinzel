@@ -1,6 +1,7 @@
 // What changed about a Heinzel, on its page and below the answer in which it changed itself, and the one press that
 // takes a change back (ADR 0194). Helga's morning, on made-up data.
-import { screen, waitFor, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it } from "vitest";
 import { dataRights } from "@/test/dataRights";
@@ -11,6 +12,7 @@ import { expectAccessible, mockApi } from "@/test/render";
 import { renderAt } from "@/test/renderApp";
 import { ChangesSection } from "./ChangesSection";
 import type { HeinzelChange, HeinzelChanges } from "./changes";
+import { TurnChanges } from "./UndoChange";
 
 const earlier = (more: Partial<HeinzelChange> = {}): HeinzelChange => ({
   change_id: "change-12",
@@ -170,4 +172,26 @@ it("puts Undo below the answer in which the Heinzel changed itself, and asks for
   await userEvent.click(await screen.findByRole("button", { name: /^Undo: “Morning brief”/ }));
   expect(await screen.findByText("Undone")).toBeInTheDocument();
   expect(posted(calls, "/undo-change")).toHaveLength(1);
+});
+
+it("has an Undo for the next change too, also seconds after the one before", async () => {
+  let now = listed(earlier());
+  mockApi({ "/api/heinzel/changes": () => now });
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: 30_000 } } }); // as the app keeps answers
+  const chat = (...turns: string[]) => (
+    <QueryClientProvider client={client}>
+      {turns.map((turn) => (
+        <TurnChanges key={turn} sessionId={pip} turnId={turn} />
+      ))}
+    </QueryClientProvider>
+  );
+  const { rerender } = render(chat("turn-1"));
+  // Its place is taken from the start, so that nothing moves below the message box.
+  expect(screen.getByRole("button", { name: "Undo" })).toBeDisabled();
+  expect(await screen.findByRole("button", { name: /06:30/ })).toBeEnabled();
+  const next = earlier({ change_id: "change-14", turn_id: "turn-2", line: "“Morning brief”: runs every day at 09:00" });
+  now = listed(next, earlier());
+  rerender(chat("turn-1", "turn-2"));
+  expect(screen.getByRole("button", { name: "Undo" })).toBeDisabled();
+  expect(await screen.findByRole("button", { name: /09:00/ })).toBeEnabled();
 });

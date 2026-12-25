@@ -645,6 +645,25 @@ def test_in_the_chat_a_heinzel_changes_the_words_and_times_of_its_own_job_at_onc
         tools.dispatch("job_change", {"may": [{"kind": "read", "data": "mail"}]})
 
 
+def test_a_chat_hears_how_its_jobs_stand_now_and_not_only_what_was_said_of_them(house):
+    """After an Undo it said "instead of 06:30, and the newsletters stay out": neither was true any more."""
+    chat(house)
+    assert "How you stand right now" not in house.prompts[-1]
+    house.job()
+    chat_again(house, ("job_change", {"task": "Say hello."}))
+    assert "Say whether the blog is well." in house.prompts[-1]
+    changes = Changes(house.crud, house.session)
+    with house.user.local("web-session"):
+        changes.undo(changes.seen().changes[0].change_id, [])
+    house.crud.accept(house.session, MessageRequest(request_id="third", text="And now?"))
+    house.steps = []
+    asyncio.run(house.chat.answer(house.session, "third"))
+    told = house.prompts[-1].partition("How you stand right now")[2]
+    assert "Say whether the blog is well." in told
+    assert "every day at 08:00" in told
+    assert "Say hello." not in told
+
+
 def test_hz_says_under_the_answer_what_it_changed_whatever_the_answer_says(house):
     house.job()
     task = {"task": "Say\nhello. " + "And more. " * 40}

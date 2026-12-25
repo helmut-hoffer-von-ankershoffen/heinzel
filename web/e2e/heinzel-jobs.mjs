@@ -62,7 +62,7 @@ const asked = (letter, rest = {}) => ({
   ...rest,
 });
 /** What a press for a finger is looked at in, when a state is looked at as a whole. */
-const PARTS = /^(Jobs|What it may use|Waiting for|Pip asks)/;
+const PARTS = /^(Jobs|What it may use|Changes|Waiting for|Pip asks)/;
 const at = (hours) => new Date(Date.now() + hours * 3_600_000).toISOString();
 /** The next full hour of `every` hours, counted from 06:00 UTC, which is 07:00 in Berlin in winter. */
 const nextFull = (every, more = 0, from = 6) => {
@@ -85,6 +85,27 @@ const run = (id, rest = {}) => ({
   ...rest,
 });
 
+/** What a Heinzel changed about its job in one answer, as the list says it. */
+const changed = (id, rest = {}) => ({
+  change_id: `change-${id}`,
+  at: at(-1),
+  by: "heinzel",
+  asked: false,
+  after_reading: false,
+  why: "You want to read it before the train leaves.",
+  turn_id: "t1",
+  kind: "changed",
+  job_id: blog.job_id,
+  title: blog.title,
+  line: `“${blog.title}”: runs every day at 06:30`,
+  parts: [{ what: "when", was: "every day at 00:25 and 07:25", now: "every day at 06:30" }],
+  undoes: [],
+  undone: false,
+  undo: { also: [] },
+  no_undo: "",
+  ...rest,
+});
+
 const NOT_YET = "hz can't do this yet; you can say no, or leave the question open";
 
 /** hz as the page sees it: one Heinzel, its jobs, and what a press does. */
@@ -101,7 +122,7 @@ function workspace({
   widgets = [],
 } = {}) {
   const none = () => ({ session_id: pip, items: [], next_cursor: null });
-  const now = { jobs, asks, access, role, service, runs: jobs.length ? [run("run-1")] : [], saved: [] };
+  const now = { jobs, asks, access, role, service, runs: jobs.length ? [run("run-1")] : [], saved: [], changes: [] };
   const problem =
     ai === "claude-code"
       ? null
@@ -277,6 +298,23 @@ function workspace({
     "/api/heinzel/resume-job": () => {
       now.jobs = now.jobs.map((view) => ({ ...view, state: "on", next_run: at(5) }));
       return state();
+    },
+    "/api/heinzel/changes": () => ({ session_id: pip, changes: now.changes, more: false }),
+    // The press names every change that goes with it; that one and those are undone, and the Undo is a change itself.
+    "/api/heinzel/undo-change": ({ change_id, also }) => {
+      const wanted = now.changes.find((one) => one.change_id === change_id);
+      assert.deepEqual(
+        also,
+        wanted.undo.also.map((one) => one.change_id),
+        "the press names what was shown",
+      );
+      now.changes = [
+        changed(`${change_id}0`, { by: "person", why: "", turn_id: null, undoes: [change_id, ...also] }),
+        ...now.changes.map((one) =>
+          [change_id, ...also].includes(one.change_id) ? { ...one, undone: true, undo: null } : one,
+        ),
+      ];
+      return { session_id: pip, changes: now.changes, more: false };
     },
     "/api/heinzel/remove-job": () => {
       now.jobs = [];
@@ -1029,6 +1067,47 @@ async function meet(options) {
   await context.close();
 }
 
+/** What changed stands on its page and below the answer; one press takes it back, and what goes with it is named first. */
+async function undo(options) {
+  const later = changed("9", { at: at(-0.5), line: `“${blog.title}”: runs every day at 09:00`, turn_id: "t2" });
+  const both = [later, changed("5", { undo: { also: [{ change_id: later.change_id, line: later.line }] } })];
+  const said = "Done: your blog is looked after at 06:30 now, without the newsletters. ".repeat(12);
+  const messages = [
+    { id: "m1", seq: 1, role: "user", text: "Make it 06:30", status: "completed", at: at(-1) },
+    { id: "m2", seq: 2, role: "assistant", text: said, status: "completed", turn_id: "t1", at: at(-1), changed: true },
+  ];
+  const jobs = [{ job: blog, state: "on", next_run: nextFull(24), last_run: null }];
+  const hz = workspace({ jobs, messages });
+  hz.now.changes = both;
+  const { page, context, press, sound, errors } = await opened(options.browser, { ...options, view: "undo", hz });
+  const list = page.getByRole("region", { name: "Changes", exact: true });
+  await list.getByText("You want to read it before the train leaves.").first().waitFor();
+  await press(list.getByText("Before and after").last());
+  await sound("changes", list);
+  await press(list.getByRole("button", { name: /^Undo: .* 06:30/ }));
+  const question = page.locator("dialog[open]");
+  await says(question, ["Undo this too?", "09:00"]);
+  await sound("goes-too", question);
+  await press(question.getByRole("button", { name: "Undo all of it" }));
+  await list.getByText("You took a change back", { exact: false }).waitFor();
+  assert.equal(await list.getByText("Undone", { exact: true }).count(), 2);
+  assert.deepEqual(errors, []);
+  await context.close();
+
+  hz.now.changes = [changed("5")];
+  const talk = await opened(options.browser, { ...options, view: "chat", name: "undo-chat", hz });
+  const back = talk.page.getByRole("button", { name: /^Undo: .* 06:30/ });
+  await back.waitFor();
+  // It stands whole above the message box, without a hand on the page.
+  const [button, box] = [await back.boundingBox(), await talk.page.locator("textarea").last().boundingBox()];
+  assert.ok(button.y + button.height <= box.y, `Undo ends at ${button.y + button.height}, the box begins at ${box.y}`);
+  await talk.sound("below-the-answer", back);
+  await talk.press(back);
+  await talk.page.getByText("Undone", { exact: true }).waitFor();
+  assert.deepEqual(talk.errors, []);
+  await talk.context.close();
+}
+
 /** Each width and each engine sees light and dark once; for pictures, or for one alone, all of them. */
 const modes = (engine, width) =>
   pictures || only ? ["light", "dark"] : [(engine === "chromium") === (width === 390) ? "light" : "dark"];
@@ -1052,7 +1131,7 @@ try {
         for (const mode of modes(engine, width)) {
           const options = { browser, engine, width, mode };
           try {
-            for (const walk of [first, created, otherAi, report, reports, day, watch, today, change, chat, meet])
+            for (const walk of [first, created, otherAi, report, reports, day, watch, today, change, undo, chat, meet])
               if (!walked || walk.name === walked) await walk(options);
           } catch (error) {
             // What stood on the screen says more than the line that waited.
