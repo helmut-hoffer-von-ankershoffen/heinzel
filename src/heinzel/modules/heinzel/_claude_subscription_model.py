@@ -422,8 +422,9 @@ class ClaudeSubscriptionModel(Model):
             outputs = model_request_parameters.output_tools
             # The real CLI can omit the name of the only output: that delivers a validated result, never a host tool.
             name = wire.name if wire.name is not None or len(outputs) != 1 else outputs[0].name
-            if wire.kind == "tool" and name is not None and wire.text is None:
+            if wire.kind == "tool" and name is not None and (wire.text is None or wire.arguments):
                 # Without arguments it is the call with none: the tool says what it needs, and the model asks again.
+                # A sentence beside a call that has them, such as "The report is in the field.", is for nobody.
                 parts = [_call(name, wire.arguments or {}, names)]
             elif wire.kind == "text" and wire.text and wire.name is None and wire.arguments is None:
                 parts = [

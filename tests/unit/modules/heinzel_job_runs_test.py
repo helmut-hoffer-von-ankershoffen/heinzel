@@ -595,6 +595,8 @@ def test_a_heinzel_proposes_another_one_as_one_card_and_nothing_happens_before_t
     [ask] = house.journal.standing(house.session).asks
     assert (ask.by, ask.access, ask.heinzel.name, ask.heinzel.access.may) == ("heinzel", None, "Tick", [])
     assert ask.heinzel.appearance == look_for("Tick", {})
+    assert ask.heinzel.appearance.beard == "none"  # unless somebody said so: "Anna" had a full beard
+    assert look_for("Otto", {"beard": "long"}).beard == "long"
     [job] = ask.heinzel.jobs
     assert (job.task, job.when.every_minutes, job.tell) == (CLOCK["task"], 60, "every-time")
     assert len(house.crud.repository.heads()) == 1

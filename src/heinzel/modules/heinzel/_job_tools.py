@@ -63,6 +63,17 @@ if TYPE_CHECKING:
 
 _HATS: Final = ("red", "rust", "ochre", "green", "teal", "blue", "purple", "slate")
 _SHIRTS: Final = ("green", "blue", "purple", "red-brown", "ochre", "teal", "slate", "rose")
+_LOOK: Final[JsonValue] = {
+    "type": "object",
+    "properties": {
+        "beard": {"type": "string", "enum": ["none", "short", "medium", "long"]},
+        "hat": {"type": "string", "enum": [*_HATS]},
+        "shirt": {"type": "string", "enum": [*_SHIRTS]},
+    },
+    "additionalProperties": False,
+    "description": "How it looks. A beard only for a man's name, like Otto, or if the person said so; if you are not "
+    "sure, leave it out: then it has none. Colours only if they named them.",
+}
 _CARD: Final = (
     "It stands on a card right below your answer. Nothing of it happens before the person presses the button on it; "
     "words in the chat are no yes. Say in one short sentence that the card is there and that its button starts it, and "
@@ -208,6 +219,7 @@ def look_for(name: str, said: "Mapping[str, JsonValue]") -> HeinzelAppearance:
     """A look for a new Heinzel: what was said, and colours picked by its name for the rest."""
     number = int(hashlib.sha256(name.casefold().encode()).hexdigest()[:8], 16)
     picked: dict[str, JsonValue] = {
+        "beard": "none",  # else the age decides, and a grown one has a full beard, whatever it is called
         "hat": _HATS[number % len(_HATS)],
         "shirt": _SHIRTS[number // len(_HATS) % len(_SHIRTS)],
     }
@@ -301,7 +313,6 @@ class JobTools:
             "maxLength": 600,
             "description": "What it is there for, in a sentence.",
         }
-        look: JsonValue = {"type": "object", "description": "Leave it out unless the person said how it looks."}
         job: dict[str, JsonValue] = {"title": _TITLE, "task": _TASK, **_TIMES, "tell": _TELLS, "today": _TODAY}
         access = _access(readable(self._kernel) if self._kernel is not None else None)
         change: dict[str, JsonValue] = {
@@ -331,7 +342,7 @@ class JobTools:
                 "Its reports stand in its own chat, and on Today if they want that. "
                 "Write every text in the language of your person's last message: English for an English one, wherever "
                 "they are.",
-                {"name": name, "role": role, **job, "look": look, **access, "why": _WHY},
+                {"name": name, "role": role, **job, "look": _LOOK, **access, "why": _WHY},
                 ["name", "role", "title", "task"],
             ),
             _short(
