@@ -130,7 +130,8 @@ folder the person gave.
   stays alive and is named in the result. One that the system gives no clear answer about stays alive as well, and hz
   can't name it, for nothing shows whose it is. It still has nothing but its sandbox, and no gate any more.
 - Bad: tools that need the whole home folder or their own daemon (Docker, a simulator) do not work at first, nor does
-  a local server, `git init`, a submodule, a new branch with a slash in its name or `git gc` inside a session.
+  a local server, `git init`, a submodule, a new branch with a slash in its name or `git gc` inside a session, nor
+  what swaps two files in one step.
 - Bad: this stays open, and a review has to weigh it. A session can send what it reads to a listed host, also to
   somebody else's account there. It reads every object of the repository, so all branches. It can find out whether a
   path exists, and reads the Mac's name and hardware. What it leaves in the worktree is run by whoever builds there
