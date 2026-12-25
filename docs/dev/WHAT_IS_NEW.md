@@ -26,7 +26,7 @@ missing or wrong, and stays green; it runs again whenever the title or text is e
 `TITLE="feat(web): ..." BODY="$(cat text.md)" make news-line`.
 
 For a pull request that is merged already, `scripts/what_is_new.toml` holds its sentences by its number. They count
-instead of the line in its text.
+instead of the line in its text; `[]` says nothing about it, as for a change behind a flag.
 
 ## Where the sentences go
 
