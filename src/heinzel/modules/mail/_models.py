@@ -5,11 +5,14 @@ from pydantic import AwareDatetime, Field
 from heinzel.spec._model import BaseModel
 
 MAX_HOURS = 72
-LISTED = 60
+LISTED = 40
 """The newest mails a list shows; the rest is counted."""
-OPENED = 25
+OPENED = 20
 """The mails of a list that are opened for their first words: a mailbox answers one at a time."""
-BEGINNING = 600
+BEGINNING = 400
+"""Together a full list stays under the 20,000 characters a Heinzel's AI gets of one answer."""
+OPENING_SECONDS = 60
+"""A mailbox that opens slowly gives fewer first words, not a run that ends without a report."""
 
 
 class MailLine(BaseModel):
@@ -30,13 +33,13 @@ class MailLine(BaseModel):
 class NewMail(BaseModel):
     """What came into your inbox."""
 
-    mails: list[MailLine] = Field(description="The mails, the newest first.")
+    warnings: list[str] = Field(
+        default_factory=list, description="What could not be read, a sentence each; say it when you report."
+    )
     since: AwareDatetime = Field(description="What came before is not in the list.")
     left_out: int = Field(default=0, description="How many more came than the list shows.")
     unread: int = Field(default=0, description="How many of all that came you have not opened yet.")
-    problem: str | None = Field(
-        default=None, description="What could not be read, in one sentence; say it when you report. None if nothing."
-    )
+    mails: list[MailLine] = Field(description="The mails, the newest first.")
 
 
-__all__ = ["BEGINNING", "LISTED", "MAX_HOURS", "OPENED", "MailLine", "NewMail"]
+__all__ = ["BEGINNING", "LISTED", "MAX_HOURS", "OPENED", "OPENING_SECONDS", "MailLine", "NewMail"]

@@ -86,20 +86,21 @@ def test_says_who_wrote_about_what_and_how_it_begins_and_never_an_address():
         ("somebody at example.net", "Mail 5", True, 2, False),
     ]
     assert found.mails[0].beginning == "Lunch tomorrow? Ada"
-    assert (found.unread, found.left_out, found.problem, found.since) == (2, 0, None, NOW - timedelta(hours=24))
+    assert (found.unread, found.left_out, found.warnings, found.since) == (2, 0, [], NOW - timedelta(hours=24))
     assert "@" not in found.model_dump_json()
     assert Mailbox.asked == ["label:INBOX"]  # the same question whatever a Heinzel has read before
 
 
 def test_a_full_inbox_opens_what_is_unread_first_and_counts_the_rest():
     for number in range(LISTED + 7):
-        came(number, "word " * 400, unread=number % 2 == 1, received_at=NOW - timedelta(minutes=number))
+        came(number, "word " * 400, unread=number % 2 == 1, received_at=NOW - timedelta(minutes=number), url="u" * 60)
     found = read_new(Mailbox(), 24, NOW)
     assert (len(found.mails), found.left_out, found.unread) == (LISTED, 7, (LISTED + 7) // 2)
     opened = [each for each in found.mails if each.beginning]
     assert len(opened) == OPENED == len(Mailbox.opened)
     assert all(each.unread for each in opened)
     assert len(opened[0].beginning or "") <= BEGINNING
+    assert len(found.model_dump_json()) < 20_000  # what a Heinzel's AI gets of one answer
 
 
 def test_too_much_for_the_mailbox_gives_the_newest_part_and_says_so():
@@ -108,9 +109,9 @@ def test_too_much_for_the_mailbox_gives_the_newest_part_and_says_so():
         came(number)
     found = read_new(Mailbox(), 12, NOW)
     assert [each.subject for each in found.mails] == ["Mail 1", "Mail 2", "Mail 3"]
-    assert found.problem == (
+    assert found.warnings == [
         "Only the newest part of the 12 hours was read: The window holds more than 3 matching messages"
-    )
+    ]
     Mailbox.most = 0
     with pytest.raises(HeinzelError, match="more than 0"):
         read_new(Mailbox(), 12, NOW)
@@ -122,7 +123,16 @@ def test_a_mail_that_cannot_be_opened_is_listed_all_the_same():
     Mailbox.broken = {"m1"}
     found = read_new(Mailbox(), 24, NOW)
     assert [each.beginning for each in found.mails] == [None, "Hello."]
-    assert found.problem == "1 mail could not be opened; sender and subject are listed."
+    assert found.warnings == ["1 mail was not opened; sender and subject are listed."]
+
+
+def test_a_slow_mailbox_gives_fewer_first_words_not_an_endless_wait(monkeypatch):
+    came(1)
+    came(2)
+    monkeypatch.setattr("heinzel.modules.mail._service.OPENING_SECONDS", -1)
+    found = read_new(Mailbox(), 24, NOW)
+    assert (Mailbox.opened, [each.subject for each in found.mails]) == ([], ["Mail 1", "Mail 2"])
+    assert found.warnings == ["2 mails were not opened; sender and subject are listed."]
 
 
 def test_a_run_may_read_it_and_without_a_mailbox_hz_says_how_to_connect_one(make_kernel):

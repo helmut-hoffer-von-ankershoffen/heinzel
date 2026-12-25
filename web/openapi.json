@@ -14981,18 +14981,6 @@
             "title": "Mails",
             "type": "array"
           },
-          "problem": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "What could not be read, in one sentence; say it when you report. None if nothing.",
-            "title": "Problem"
-          },
           "since": {
             "description": "What came before is not in the list.",
             "format": "date-time",
@@ -15004,11 +14992,19 @@
             "description": "How many of all that came you have not opened yet.",
             "title": "Unread",
             "type": "integer"
+          },
+          "warnings": {
+            "description": "What could not be read, a sentence each; say it when you report.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
           }
         },
         "required": [
-          "mails",
-          "since"
+          "since",
+          "mails"
         ],
         "title": "NewMail",
         "type": "object"

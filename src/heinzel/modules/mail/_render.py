@@ -9,7 +9,7 @@ from heinzel.modules.mail._models import NewMail
 
 def render_new(result: NewMail) -> RenderableType:
     """One row per mail, then what is missing."""
-    notes = [Text(result.problem, style="yellow")] if result.problem else []
+    notes = [Text(each, style="yellow") for each in result.warnings]
     if not result.mails:
         return Group(*notes, Text(f"No new mail since {result.since.astimezone():%Y-%m-%d %H:%M}."))
     table = Table("Came", "From", "Subject")

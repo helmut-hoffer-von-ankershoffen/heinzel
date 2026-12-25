@@ -14156,11 +14156,6 @@ export interface components {
              */
             mails: components["schemas"]["MailLine"][];
             /**
-             * Problem
-             * @description What could not be read, in one sentence; say it when you report. None if nothing.
-             */
-            problem?: string | null;
-            /**
              * Since
              * Format: date-time
              * @description What came before is not in the list.
@@ -14172,6 +14167,11 @@ export interface components {
              * @default 0
              */
             unread: number;
+            /**
+             * Warnings
+             * @description What could not be read, a sentence each; say it when you report.
+             */
+            warnings?: string[];
         };
         /**
          * Node
