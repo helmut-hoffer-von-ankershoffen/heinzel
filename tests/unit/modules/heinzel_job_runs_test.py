@@ -436,8 +436,13 @@ def test_the_service_has_one_entry_for_each_time_of_a_job(house):
 @pytest.mark.parametrize("zone", ["Europe/Berlin", "Asia/Kolkata", "Asia/Kathmandu"])
 def test_every_hour_is_the_full_hour_of_the_workspace_s_clock(monkeypatch, zone):
     monkeypatch.setenv("TZ", zone)
+    time.tzset()  # Linux takes a new zone only when it is told to
     now = datetime(2026, 12, 25, 11, 58, 30, tzinfo=UTC)
-    due = next_time(JobWhen(every_minutes=60), now).astimezone(ZoneInfo(zone))
+    try:
+        due = next_time(JobWhen(every_minutes=60), now).astimezone(ZoneInfo(zone))
+    finally:
+        monkeypatch.undo()
+        time.tzset()
     assert (due.minute, due.second) == (0, 0)
     assert timedelta(0) < due - now <= timedelta(hours=1)
     assert when_in_words(JobWhen(every_minutes=60)) == "every hour, on the hour, day and night"

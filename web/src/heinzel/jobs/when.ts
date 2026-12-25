@@ -9,6 +9,9 @@ const list = new Intl.ListFormat("en-GB", { type: "conjunction" });
 /** "a, b and c". */
 export const together = (items: readonly string[]): string => list.format(items);
 
+/** "07:00" before "19:00": times of the day are written with two digits each. */
+const byClock = (one: string, other: string): number => one.localeCompare(other);
+
 const isSet = (days: readonly Weekday[], wanted: readonly Weekday[]) =>
   days.length === wanted.length && wanted.every((day) => days.includes(day));
 
@@ -40,7 +43,7 @@ export function whenWords({ times, days, every_minutes: every }: JobWhen): strin
       : t("jobs.when.everyMinutes", { count: every });
   }
   if (times.length === 0) return t("jobs.when.asked");
-  const sorted = [...times].sort();
+  const sorted = [...times].sort(byClock);
   const row = hourly(sorted);
   if (row && everyDay(days)) return t("jobs.when.hourly", row);
   if (row) return t("jobs.when.hourlyOn", { ...row, days: dayWords(days) });
@@ -53,7 +56,7 @@ export const inSentence = (words: string): string =>
 
 /** "Every hour, on the hour, day and night" says enough of an only job; a time of the day comes with the job's name. */
 export function timeWords({ title, when }: HeinzelJob, only: boolean): string {
-  const often = when.every_minutes !== null || hourly([...when.times].sort()) !== null;
+  const often = when.every_minutes !== null || hourly([...when.times].sort(byClock)) !== null;
   return only && often ? whenWords(when) : t("jobs.new.jobAt", { title, when: inSentence(whenWords(when)) });
 }
 

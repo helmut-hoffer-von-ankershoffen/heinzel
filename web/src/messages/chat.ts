@@ -46,6 +46,7 @@ export const chat = {
   "chatSearch.incomplete": "Results may be incomplete if old messages have expired.",
   "chatSearch.opened": "Search result",
   "messageBox.label": "Say what you want done.",
+  "messageBox.first": "Message your first Heinzel",
   "messageBox.help":
     "For example: “Tell me the time every hour.” hz picks a name and a look for your Heinzel. You can change both later.",
   "messageBox.send": "Send",

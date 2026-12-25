@@ -7,6 +7,7 @@ __lazy_modules__ = [
     "heinzel.modules.system.ui._models",
     "heinzel.modules.system.ui._pages",
     "heinzel.modules.system.ui._shapes",
+    "heinzel.modules.system.ui._texts",
     "heinzel.modules.system.ui._waiting",
 ]
 
