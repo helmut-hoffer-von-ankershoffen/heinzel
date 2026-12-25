@@ -72,7 +72,10 @@ async function drive(page, where) {
   await pull(-200);
   await page.mouse.up();
   await rests(2, "the last page stays");
-  await pull(260);
+  // This pull ends beside the strip, where a browser scrolls by itself for somebody who marks text.
+  await pull(260, { pause: 400 });
+  const pulled = await left();
+  assert.ok(Math.abs(pulled - (2 * step - 260)) < 2, `${where}: it stays with the pointer: ${pulled}, ${2 * step}`);
   await page.mouse.up();
   await rests(1, "a pull back turns back");
 

@@ -35,6 +35,8 @@ type Pull = {
   x: number;
   y: number;
   from: number;
+  /** Where the pointer has put the strip, within its ends. */
+  to: number;
   taken: boolean;
   /** The strip's own values of `HELD`. */
   own: [name: string, value: string][];
@@ -103,6 +105,7 @@ export function grabStrips(): () => void {
       x: event.clientX,
       y: event.clientY,
       from: strip.scrollLeft,
+      to: strip.scrollLeft,
       taken: false,
       own: [],
       trail: [{ x: event.clientX, at: event.timeStamp }],
@@ -138,14 +141,17 @@ export function grabStrips(): () => void {
     const { trail } = pull;
     trail.push({ x: event.clientX, at: event.timeStamp });
     while (trail.length > 2 && event.timeStamp - (trail[1]?.at ?? 0) >= RECENT) trail.shift();
-    pull.strip.scrollLeft = pull.from - across;
+    const end = pull.strip.scrollWidth - pull.strip.clientWidth;
+    pull.to = Math.max(0, Math.min(end, pull.from - across));
+    pull.strip.scrollLeft = pull.to;
   };
   const letGo = (event: PointerEvent) => {
     const held = pull;
     if (!held || event.pointerId !== held.id) return;
     pull = null;
     if (!held.taken) return;
-    const { strip, from } = held;
+    const { strip, from, to } = held;
+    strip.scrollLeft = to;
     if (strip.hasPointerCapture?.(held.id)) strip.releasePointerCapture(held.id);
     // The click that ends a pull presses nothing.
     const swallow = (click: MouseEvent) => {
@@ -157,7 +163,7 @@ export function grabStrips(): () => void {
 
     const speed = speedOf(held.trail, event.timeStamp);
     const places = pages(strip);
-    const goal = settlesOn(places, { from, to: strip.scrollLeft, speed, width: strip.clientWidth });
+    const goal = settlesOn(places, { from, to, speed, width: strip.clientWidth });
     const arrived = () => {
       if (Math.abs(strip.scrollLeft - goal) < 1) settle?.();
     };
@@ -179,6 +185,11 @@ export function grabStrips(): () => void {
   const drag = (event: DragEvent) => {
     if (pull) event.preventDefault();
   };
+  // WebKit takes a pull for marking text: once the pointer is beside the strip, it scrolls the strip by itself, back
+  // against the pull. This runs before the strip's own listeners and before anything is painted.
+  const hold = () => {
+    if (pull?.taken && Math.abs(pull.strip.scrollLeft - pull.to) >= 1) pull.strip.scrollLeft = pull.to;
+  };
 
   window.addEventListener("pointerdown", press, true);
   window.addEventListener("mousedown", again, true);
@@ -186,6 +197,7 @@ export function grabStrips(): () => void {
   window.addEventListener("pointerup", letGo, true);
   window.addEventListener("pointercancel", letGo, true);
   window.addEventListener("dragstart", drag, true);
+  window.addEventListener("scroll", hold, true);
   window.addEventListener("wheel", finish, { capture: true, passive: true });
   window.addEventListener("keydown", finish, true);
   return () => {
@@ -196,6 +208,7 @@ export function grabStrips(): () => void {
     window.removeEventListener("pointerup", letGo, true);
     window.removeEventListener("pointercancel", letGo, true);
     window.removeEventListener("dragstart", drag, true);
+    window.removeEventListener("scroll", hold, true);
     window.removeEventListener("wheel", finish, true);
     window.removeEventListener("keydown", finish, true);
   };

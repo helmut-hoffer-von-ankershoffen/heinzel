@@ -165,6 +165,23 @@ describe("a strip pulled with the mouse", () => {
     }
   });
 
+  it("stays with the pointer although the browser scrolls it by itself, and is free again afterwards", () => {
+    const scrolled = (left: number) => {
+      strip.scrollLeft = left;
+      strip.dispatchEvent(new Event("scroll"));
+      return strip.scrollLeft;
+    };
+    strip.scrollLeft = 600;
+    pointer("pointerdown", strip, 100);
+    expect(scrolled(610)).toBe(610); // only a press so far
+    pointer("pointermove", strip, 360);
+    expect(scrolled(600)).toBe(340);
+    strip.scrollLeft = 600; // no scroll event came before the button did
+    pointer("pointerup", strip, 360);
+    expect(strip.scrollLeft).toBe(300);
+    expect(scrolled(420)).toBe(420);
+  });
+
   it("leaves a finger, a text field and a strip that does not snap alone", () => {
     const finger = new MouseEvent("pointerdown", { bubbles: true, clientX: 200, buttons: 1 });
     Object.defineProperties(finger, { pointerId: { value: 1 }, pointerType: { value: "touch" } });
