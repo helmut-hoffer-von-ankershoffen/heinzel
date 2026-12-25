@@ -10,6 +10,7 @@ A local path comes only from what the person typed, never from a catalog or a re
 
 __lazy_modules__ = [
     "heinzel.modules.system",
+    "heinzel.modules.system._gh_kept",
     "heinzel.modules.system._github",
     "heinzel.modules.system.plugin._github_errors",
     "heinzel.modules.system.plugin._local_git",

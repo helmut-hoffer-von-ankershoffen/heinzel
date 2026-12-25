@@ -8,7 +8,7 @@ With the gh CLI the answers come through it, and it keeps them on disk for every
 Whatever is kept, a look a person asks for reads nothing from before it (`ask_again`).
 """
 
-__lazy_modules__ = ["heinzel.modules.system._github"]
+__lazy_modules__ = ["heinzel.modules.system._gh_kept", "heinzel.modules.system._github"]
 
 import re
 import urllib.error
