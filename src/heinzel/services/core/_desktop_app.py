@@ -95,15 +95,6 @@ def installed_desktop_app(home: Path, system: Path | None = None) -> DesktopApp 
     return None
 
 
-SWITCH_TO_NATIVE = "`hz app install --flavor native` switches to the Native app"
-"""Said under an Electron app on a Mac: an update keeps it Electron, this command switches."""
-
-
-def app_hint(head: object) -> str:
-    """What an Electron app's update row adds: how to switch to the native app; nothing for any other."""
-    return f"; {SWITCH_TO_NATIVE}" if getattr(head, "variant", None) == "electron" else ""
-
-
 def desktop_app_here() -> DesktopApp | None:
     """The desktop app on this Mac, for `hz --version` and the about API; None elsewhere or when there is none."""
     if platform.system() != "Darwin":

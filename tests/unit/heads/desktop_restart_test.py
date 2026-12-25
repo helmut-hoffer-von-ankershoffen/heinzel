@@ -105,7 +105,7 @@ def patched(monkeypatch, *, installed, open_now, quit_ok=True):
 
 def quit_for_update(error):
     """Close the open app for an update; whether it was quit."""
-    closing = _app_closing.Closing(error, None, restart=True, switching=False, reopen=lambda: None)
+    closing = _app_closing.Closing(error, restart=True, switching=False, reopen=lambda: None)
     try:
         closing.early(installer.SILENT)
     finally:

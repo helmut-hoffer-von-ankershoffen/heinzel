@@ -38,6 +38,7 @@ from heinzel.modules.system.updater._update_rules import (
     REASON_LENGTH,
     log,
 )
+from heinzel.services.core._desktop_update_settled import desktop_update_settled
 from heinzel.services.install._channels import app_stays, without_app
 
 
@@ -96,22 +97,22 @@ class UpdateHeads(UpdateCore):
         if not isinstance(release, str):
             release = found.version if found is not None else None
         variant = self._variant(found, recorded)
-        # A native app hz did not record updates itself: hz app install never swaps it for Electron.
+        # A native app hz did not record updates itself.
         own = found is not None and found.variant == "native" and recorded != "native"
         return App(release, self._running(), variant, self_updating=own)
 
     def _app_head(self, result: UpdateResult, app: "App", asked: tuple[bool, bool, bool]) -> HeadRefresh:
         """The desktop app's outcome: left alone, already newest, deferred until it is quit, or updated."""
         head = self._app_outcome(result, app, asked)
-        return head.model_copy(update={"variant": app.variant})
+        return head if head.variant else head.model_copy(update={"variant": app.variant})
 
     def _app_outcome(self, result: UpdateResult, app: "App", asked: tuple[bool, bool, bool]) -> HeadRefresh:
         desktop, restart, from_app = asked
         release, running = app.release, app.running
         target = result.after
         known = (release, running)
-        if without_app(target):
-            return self._app_stays(app)
+        if (stays := self._app_stays(target, app)) is not None:
+            return stays
         if app.self_updating:
             return HeadRefresh(
                 head="desktop",
@@ -146,21 +147,33 @@ class UpdateHeads(UpdateCore):
             return HeadRefresh(head="desktop", status="pending", detail=detail, before=release, was_running=running)
         return self._desktop_install(target, restart=running and restart, known=known)
 
-    @staticmethod
-    def _app_stays(app: "App") -> HeadRefresh:
-        """A build of Dev has no Mac app: the installed one stays, and nothing is left to do."""
+    def _app_stays(self, target: str, app: "App") -> HeadRefresh | None:
+        """That the installed Mac app stays although hz moves to `target`; None when it may follow.
+
+        A build of Dev has none, and one that needs a newer macOS is not for this Mac: nothing is left to do. One that
+        did not start here is tried again only by a person.
+        """
+        settled = desktop_update_settled(self._home or Path.home(), target)
+        if without_app(target):
+            detail = app_stays(app.release)
+        elif settled is None or app.self_updating or app.release == target:
+            return None
+        else:
+            again = "" if settled.macos else " To try it again, run `hz app install --restart`."
+            detail = app_stays(app.release, f": {settled.reason}{again}")
         return HeadRefresh(
             head="desktop",
-            status="verified",
+            status="pending" if settled is not None and settled.macos is None else "verified",
             version=app.release,
-            detail=app_stays(app.release),
+            detail=detail,
             before=app.release,
             was_running=app.running,
         )
 
     def _app_comes_along(self, version: str) -> bool:
         """Whether an update to hz `version` brings the installed desktop app along."""
-        return self._desktop_installed() and not without_app(version)
+        settled = desktop_update_settled(self._home or Path.home(), version)
+        return self._desktop_installed() and not without_app(version) and settled is None
 
     def _app_failure(self, target: str) -> str:
         """Why the app's own update to `target` failed, as a sentence to append; nothing without a failure."""
@@ -183,6 +196,7 @@ class UpdateHeads(UpdateCore):
                 status="verified",
                 version=target,
                 detail="Updated by `hz app install`.",
+                variant="native",  # the only one hz installs, also in place of its Electron app
                 reopened=restart,
                 before=known[0],
                 was_running=known[1],
@@ -196,6 +210,8 @@ class UpdateHeads(UpdateCore):
                 before=known[0],
                 was_running=known[1],
             )
+        if (stays := self._app_stays(target, App(*known))) is not None:
+            return stays
         lines = [line.strip() for line in output.splitlines() if line.strip()]
         said = " ".join(lines[-2:])[:REASON_LENGTH] if lines else "It gave no reason."
         return HeadRefresh(
@@ -223,9 +239,10 @@ class UpdateHeads(UpdateCore):
                         "`hz ui status`.",
                     )
                 )
-        if without_app(target) and (app := self._desktop_state()) is not None:
-            heads.append(self._app_stays(app).model_copy(update={"variant": app.variant}))
-        elif self._desktop_installed():
+        app = self._desktop_state()
+        if app is not None and (stays := self._app_stays(target, app)) is not None:
+            heads.append(stays.model_copy(update={"variant": app.variant}))
+        elif app is not None:
             heads.append(
                 HeadRefresh(
                     head="desktop",

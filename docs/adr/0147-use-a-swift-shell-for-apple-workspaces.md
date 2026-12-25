@@ -4,7 +4,7 @@ date: 2026-11-15
 implementation: partial
 decision-makers: maintainer
 amends: 0135, 0140
-amends-0135: add Swift as a managed Mac flavor and promote it after acceptance
+amends-0135: the managed Mac app is the Swift app, and replaces the Electron app that hz installed
 amends-0140: support the Browser panel in the Apple WebKit shell
 related: 0003, 0129
 ---
@@ -44,8 +44,18 @@ and authenticated host operations.
 - Ask for microphone access when the workspace enables capture. Mac system audio uses a private Core Audio tap.
   The mobile shell uses the system capture picker where its SDK and device support it. The simulator does not qualify
   mobile system audio.
-- Expose `--flavor=electron` and `--flavor=swift` for the managed Mac application. Keep Swift opt-in until the managed
-  install/update, workspace features and supported native services pass acceptance. Set Swift as the default after that.
+- The managed Mac application is the Swift app only (owner, 24 Dec 2026; until then `--flavor` chose, with Electron as
+  the release default at first). Releases still build, sign and publish the Electron app for macOS until the build
+  follows; only an hz from before this change installs it. Linux keeps it.
+  A Mac that has the Electron app, hz's own or a downloaded one, gets the Swift app with its next install or update, in
+  the same place, by the rules of every update of an open app. The replaced app is kept until the new one ran, however
+  many versions come in between, and then goes to the Trash; hz deletes none. If the new one does not start when hz
+  opens it, the Electron app goes back with its record, and only a person or the next version tries again. One that
+  was changed since, or is from before hz signed its apps, goes to the Trash instead. Nobody watches a start from Finder
+  or the Dock; `hz app open` brings the old app back then. A Mac whose macOS is older than the Swift app needs (15) keeps
+  its Electron app, which gets no more updates; hz says so once, downloads no later version only to refuse it, and brings
+  the app once the Mac runs that macOS; `hz app install` tries at any time. `--flavor electron` on a Mac says that there
+  is no such app any more.
 
 ### Consequences
 
