@@ -88,8 +88,9 @@ export function PullSign({ page, box, alone }: Readonly<Props>) {
       <p
         role="status"
         className={cn(
+          // Under the note of a page that says since when it is not fresh (`NotFresh`).
           failed && words
-            ? "absolute top-3 left-1/2 w-max max-w-[calc(100%-2rem)] -translate-x-1/2 rounded-xl border border-border bg-popover px-3 py-2 text-sm shadow-xl"
+            ? "absolute top-10 left-1/2 w-max max-w-[calc(100%-2rem)] -translate-x-1/2 rounded-xl border border-border bg-popover px-3 py-2 text-sm shadow-xl"
             : "sr-only",
         )}
       >

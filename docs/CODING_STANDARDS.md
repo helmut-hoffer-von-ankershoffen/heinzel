@@ -248,6 +248,10 @@ including long provider labels. Exercise advanced settings as well as basic sett
 An expanded menu must not hide its own trigger or dismiss control. A pointer press inside the workspace stops its active
 programmatic scroll, so that reveal animation cannot carry the pressed control away before release.
 
+A finger that pulls a page down from its top reads it again, on every page and every plugin's (`layout/PullSign.tsx`).
+What stands in the page's `Outlet` is read; a page adds nothing. An element that follows a finger up and down itself says
+so with `touch-action`, and the pull leaves it alone.
+
 Scrollbars are styled once in `web/src/index.css`: thin, transparent track, thumb shown only on hover or focus inside the
 scroll container. Do not add per-component scrollbar styles or hide scrolling with `overflow: hidden`.
 
