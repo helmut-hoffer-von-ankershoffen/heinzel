@@ -152,10 +152,19 @@ def outcome_of(started: SessionEvent, ended: SessionEvent | None, now: datetime)
 def with_runs(
     messages: "Iterable[SessionMessage]", events: Iterable[SessionEvent], now: datetime
 ) -> "list[SessionMessage]":
-    """The messages, each with the job's run it belongs to: by its own id if it asked, by its turn if it answered."""
-    runs = _message_runs(events, now)
+    """The messages, each with the job's run it belongs to: by its own id if it asked, by its turn if it answered.
+
+    An answer also says whether the Heinzel changed itself or a job in its turn, so that Undo can stand below it.
+    """
+    found = list(events)
+    runs, changed = _message_runs(found, now), {e.turn for e in found if e.data.get("by") == "heinzel"} - {None}
     return [
-        message.model_copy(update={"job_run": runs.get(message.id) or runs.get(message.turn_id or "")})
+        message.model_copy(
+            update={
+                "job_run": runs.get(message.id) or runs.get(message.turn_id or ""),
+                "changed": message.role == "assistant" and message.turn_id in changed,
+            }
+        )
         for message in messages
     ]
 

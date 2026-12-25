@@ -28,6 +28,7 @@ from typing import TYPE_CHECKING, Annotated, Any, Final, get_args
 from pydantic import ConfigDict, Field, JsonValue, ValidationError
 
 from heinzel import HeinzelError, Kernel
+from heinzel.modules.heinzel._change_models import MAX_WHY, Author
 from heinzel.modules.heinzel._job_journal import JobJournal, StandingJob
 from heinzel.modules.heinzel._job_models import (
     Access,
@@ -138,6 +139,7 @@ class _Change(_Times):
     task: str | None = None
     today: bool | None = None
     paused: bool | None = None
+    why: str = Field(default="", max_length=MAX_WHY)
 
 
 class _Uses(_Words):
@@ -255,10 +257,11 @@ class JobTools:
         *,
         run: bool = False,
         rights: "TurnDataRights | None" = None,
+        turn: str | None = None,
     ) -> None:
         """`run`: this turn is a run of a job, which may send `notice` if there is one; `rights`: what a chat read."""
         self._journal, self._session, self._kernel = JobJournal(crud), session, kernel
-        self._notice, self._run, self._rights = notice, run, rights
+        self._notice, self._run, self._rights, self._turn = notice, run, rights, turn
         self._changes: dict[str, tuple[StandingJob, StandingJob]] = {}
         self.unread = Unread()
 
@@ -297,6 +300,7 @@ class JobTools:
             **_TIMES,
             "today": _TODAY,
             "paused": {"type": "boolean", "description": "true: it stops for now; false: it goes on."},
+            "why": _WHY,
         }
         return [
             _short(
@@ -394,9 +398,10 @@ class JobTools:
         job = HeinzelJob.model_validate(before.job.model_dump() | fields)
         if self._heard_a_stranger() and (fields or change.paused is not True):
             return self._ask_change(job, change)
-        job = self._journal.save(self._session, job)
+        author = Author("heinzel", change.why, self._turn, after_reading=self._heard_a_stranger())
+        job = self._journal.save(self._session, job, author)
         if change.paused is not None:
-            self._journal.change(self._session, wanted, PAUSED if change.paused else RESUMED)
+            self._journal.change(self._session, wanted, PAUSED if change.paused else RESUMED, author)
         self._changed()
         now = StandingJob(job, before.paused if change.paused is None else change.paused)
         self._changes[wanted] = (self._changes.get(wanted, (before, before))[0], now)

@@ -82,6 +82,10 @@ def _owner(current: CurrentUser) -> str:
     return context.authentication
 
 
+owner_only = _owner
+"""The same, for the operations beside these."""
+
+
 def _pressed(current: CurrentUser) -> None:
     """Hold a yes to a press in the signed-in app; a script can press at a terminal, too.
 

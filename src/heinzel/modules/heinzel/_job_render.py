@@ -1,4 +1,4 @@
-"""How the terminal shows a Heinzel's jobs, its questions and its runs (ADR 0194).
+"""How the terminal shows a Heinzel's jobs, its questions, its runs and what changed (ADR 0194).
 
 The yes is a press in the app; here a question shows the same words. All of it is text, never markup: a Heinzel wrote
 parts of it.
@@ -20,6 +20,7 @@ from rich.cells import cell_len, chop_cells
 from rich.console import Group, RenderableType
 from rich.text import Text
 
+from heinzel.modules.heinzel._change_models import ChangePart, HeinzelChange, HeinzelChanges, What
 from heinzel.modules.heinzel._data_journal import WORDS
 from heinzel.modules.heinzel._job_models import (
     Access,
@@ -188,3 +189,61 @@ def _report_lines(each: JobReport) -> list[str]:
 def render_run(run: JobRun) -> RenderableType:
     """How it went, and the report."""
     return Text("\n".join([_run_line(run), *([run.report] if run.report else [])]))
+
+
+# What changed ---------------------------------------------------------------------------------------------------------
+
+_LABELS: Final[dict[What, str]] = {
+    "role": "There for",
+    "name": "Name",
+    "look": "Look",
+    "title": "Name",
+    "task": "What to do",
+    "when": "Runs",
+    "tell": "Tells you",
+    "today": "On Today",
+    "state": "State",
+}
+
+
+def _who(change: HeinzelChange) -> str:
+    if change.undoes:
+        return "You took a change back"
+    if change.by == "person":
+        return "You"
+    read = " after it had read your private data" if change.after_reading else ""
+    return f"The Heinzel{read}{', with your yes' if change.asked else ''}"
+
+
+def _part_lines(part: ChangePart) -> list[str]:
+    now = _said(f"{_LABELS[part.what]}:", part.now or "nothing")
+    return [*now, *_said("Before:", part.was, "    ")] if part.was else now
+
+
+def _undo_lines(change: HeinzelChange, session: str) -> list[str]:
+    if change.undone:
+        return ["  Undone."]
+    if change.undo is None:
+        return [f"  No Undo: {change.no_undo}."] if change.no_undo else []
+    also = "".join(f" --also {each.change_id}" for each in change.undo.also)
+    return [
+        *(line for each in change.undo.also for line in _said("Undo takes back too:", each.line)),
+        f"  Undo: hz heinzel undo-change {session} {change.change_id}{also}",
+    ]
+
+
+def _change_lines(change: HeinzelChange, session: str) -> list[str]:
+    return [
+        *_said(f"{_local(change.at)}  {_who(change)}:", change.line, ""),
+        *(_said("Why, in its own words:", change.why) if change.why else []),
+        *(line for part in change.parts if change.kind == "changed" for line in _part_lines(part)),
+        *_undo_lines(change, session),
+    ]
+
+
+def render_changes(result: HeinzelChanges) -> RenderableType:
+    """Each change with what was there before, and how to take it back."""
+    if not result.changes:
+        return Text("Nothing has changed yet.")
+    parts = ["\n".join(_change_lines(each, result.session_id)) for each in result.changes]
+    return Text("\n\n".join([*parts, *(["There are older ones: --limit 200"] if result.more else [])]))

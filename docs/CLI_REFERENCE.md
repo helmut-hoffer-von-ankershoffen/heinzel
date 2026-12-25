@@ -851,6 +851,7 @@ $ hz heinzel [OPTIONS] COMMAND [ARGS]...
 * `ask-access`: Ask for what a Heinzel may use in its...
 * `associate-artifact`: Associate a Google file locally; no...
 * `calendar-heinzel-choose`: (expert) Choose which personal Heinzel...
+* `changes`: Show what changed about a Heinzel and its...
 * `chat`: Durably queue a message for this Heinzel;...
 * `chat-turn-state`: Read the recorded turn state; unresolved...
 * `chat-turn-steps`: Show every step of one turn in plain...
@@ -903,6 +904,7 @@ $ hz heinzel [OPTIONS] COMMAND [ARGS]...
 * `take-access`: Take back all a Heinzel may use; its jobs...
 * `take-back-data`: Take back that this Heinzel may always...
 * `tool-activity`: Show owner-private host-observed tool...
+* `undo-change`: Take one change back: the old words, times...
 * `wake`: Wake a Heinzelmännchen now: fetch its...
 
 ### `hz heinzel abandon-chat-turn`
@@ -1075,6 +1077,27 @@ $ hz heinzel calendar-heinzel-choose [OPTIONS]
 **Options**:
 
 * `--session-id <str>`: The personal Heinzel that keeps your calendar; none returns to the first one created.
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel changes`
+
+Show what changed about a Heinzel and its jobs: when, who did it, why, before and after.
+
+**Usage**:
+
+```console
+$ hz heinzel changes [OPTIONS] {session_id}
+```
+
+**Arguments**:
+
+* `session_id <str>`: [required]
+
+**Options**:
+
+* `--limit <int>`: How many, newest first.  [default: 50]
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
@@ -2160,6 +2183,28 @@ $ hz heinzel tool-activity [OPTIONS] {session_id}
 **Options**:
 
 * `--limit <int>`: Maximum recent recorded tool events to return.  [default: 30]
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel undo-change`
+
+Take one change back: the old words, times or look count again at once. Undo that, too, if you like.
+
+**Usage**:
+
+```console
+$ hz heinzel undo-change [OPTIONS] {session_id} {change_id}
+```
+
+**Arguments**:
+
+* `session_id <str>`: [required]
+* `change_id <str>`: The change, as `changes` names it.  [required]
+
+**Options**:
+
+* `--also <list[str]>`: Every later change that goes with it, as `changes` names them.
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.

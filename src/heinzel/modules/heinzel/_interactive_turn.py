@@ -430,7 +430,7 @@ class InteractiveTurn:
             job_tools = (
                 job.tools
                 if job is not None
-                else JobTools(self._crud, session_id, playbook_kernel, rights=rights)
+                else JobTools(self._crud, session_id, playbook_kernel, rights=rights, turn=turn)
                 if user_proposal_policy is not None
                 else None
             )

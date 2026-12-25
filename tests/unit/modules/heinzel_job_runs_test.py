@@ -17,6 +17,7 @@ from pydantic_ai.models.function import FunctionModel
 from heinzel import CallIdentity, CurrentUser, HeinzelError, JobInactive, Notifications
 from heinzel.kernel import Progress
 from heinzel.modules.heinzel import _job_left, _job_runs
+from heinzel.modules.heinzel._changes import Changes
 from heinzel.modules.heinzel._data_rights import TurnDataRights
 from heinzel.modules.heinzel._job_journal import JobJournal
 from heinzel.modules.heinzel._job_left import LeftRun, RunFile, born, folder_of, left_runs
@@ -629,6 +630,10 @@ def test_in_the_chat_a_heinzel_changes_the_words_and_times_of_its_own_job_at_onc
     assert "every 30 minutes" in house.heard
     [now] = house.journal.standing(house.session).jobs
     assert (now.job.when.every_minutes, now.job.task) == (30, "Say whether the blog is well.")
+    asked, answer = house.crud.snapshot(house.session).messages
+    change, _ = Changes(house.crud, house.session).seen().changes
+    assert (change.by, change.turn_id) == ("heinzel", answer.turn_id)
+    assert (asked.changed, answer.changed) == (False, True)
     tools = JobTools(house.crud, house.session, None)
     tools.dispatch("job_change", {"task": "Say hello.", "paused": True})
     [now] = house.journal.standing(house.session).jobs

@@ -588,6 +588,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/heinzel/changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show what changed about a Heinzel and its jobs: when, who did it, why, before and after.
+         * @description Show what changed about a Heinzel and its jobs: when, who did it, why, before and after.
+         *
+         *     Raises:
+         *         HeinzelError: If an agent asks.
+         */
+        get: operations["heinzel_changes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/heinzel/chat": {
         parameters: {
             query?: never;
@@ -2254,6 +2277,26 @@ export interface paths {
         get: operations["heinzel_tool_activity"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/heinzel/undo-change": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take one change back: the old words, times or look count again at once. Undo that, too, if you like.
+         * @description Take one change back: the old words, times or look count again at once. Undo that, too, if you like.
+         */
+        post: operations["heinzel_undo_change"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7934,6 +7977,44 @@ export interface components {
             until: number;
         };
         /**
+         * ChangePart
+         * @description One thing that is different.
+         */
+        ChangePart: {
+            /**
+             * Now
+             * @description After, in full; empty when there is nothing.
+             */
+            now: string;
+            /**
+             * Was
+             * @description Before, in full; empty when there was nothing.
+             */
+            was: string;
+            /**
+             * What
+             * @description What it is.
+             * @enum {string}
+             */
+            what: "role" | "name" | "look" | "title" | "task" | "when" | "tell" | "today" | "state";
+        };
+        /**
+         * ChangeRef
+         * @description Another change, in one line.
+         */
+        ChangeRef: {
+            /**
+             * Change Id
+             * @description That change.
+             */
+            change_id: string;
+            /**
+             * Line
+             * @description What it changed.
+             */
+            line: string;
+        };
+        /**
          * Changed
          * @description The meeting shown a moment ago changed: said once, quietly.
          */
@@ -12118,6 +12199,120 @@ export interface components {
              * @default
              */
             why: string;
+        };
+        /**
+         * HeinzelChange
+         * @description One change of what a Heinzel is there for, its name, its look or one of its jobs.
+         */
+        HeinzelChange: {
+            /**
+             * After Reading
+             * @description Whether the Heinzel had read or heard private data when it wrote this: a mail or a calendar entry may hold a stranger's words.
+             * @default false
+             */
+            after_reading: boolean;
+            /**
+             * Asked
+             * @description Whether the person said yes to it on a card.
+             * @default false
+             */
+            asked: boolean;
+            /**
+             * At
+             * Format: date-time
+             * @description When it happened.
+             */
+            at: string;
+            /**
+             * By
+             * @description Who did it.
+             * @enum {string}
+             */
+            by: "person" | "heinzel";
+            /**
+             * Change Id
+             * @description This change.
+             */
+            change_id: string;
+            /**
+             * Job Id
+             * @description The job; null for the Heinzel itself.
+             */
+            job_id?: string | null;
+            /**
+             * Kind
+             * @description Whether a job came or went, or was changed.
+             * @enum {string}
+             */
+            kind: "changed" | "made" | "removed";
+            /**
+             * Line
+             * @description What changed, in one line.
+             */
+            line: string;
+            /**
+             * No Undo
+             * @description Why there is no Undo, when that is not plain.
+             * @default
+             */
+            no_undo: string;
+            /**
+             * Parts
+             * @description Each thing, before and after.
+             */
+            parts?: components["schemas"]["ChangePart"][];
+            /**
+             * Title
+             * @description The job's name then.
+             * @default
+             */
+            title: string;
+            /**
+             * Turn Id
+             * @description The turn of its chat in which it happened.
+             */
+            turn_id?: string | null;
+            /** @description What Undo would do; null when there is none. */
+            undo?: components["schemas"]["UndoOffer"] | null;
+            /**
+             * Undoes
+             * @description The changes this one took back.
+             */
+            undoes?: string[];
+            /**
+             * Undone
+             * @description Whether it was taken back.
+             * @default false
+             */
+            undone: boolean;
+            /**
+             * Why
+             * @description Why, in the Heinzel's own words; empty when nobody said.
+             * @default
+             */
+            why: string;
+        };
+        /**
+         * HeinzelChanges
+         * @description What changed about a Heinzel, the newest first. What it may use is not among it, and no Undo gives that back.
+         */
+        HeinzelChanges: {
+            /**
+             * Changes
+             * @description Each change.
+             */
+            changes?: components["schemas"]["HeinzelChange"][];
+            /**
+             * More
+             * @description Whether there are older ones.
+             * @default false
+             */
+            more: boolean;
+            /**
+             * Session Id
+             * @description The Heinzel.
+             */
+            session_id: string;
         };
         /**
          * HeinzelJob
@@ -18515,6 +18710,12 @@ export interface components {
              */
             blocks?: (components["schemas"]["TextBlock"] | components["schemas"]["RendererBlock"] | components["schemas"]["ReferenceBlock"])[];
             /**
+             * Changed
+             * @description Whether the Heinzel changed itself or its jobs in the turn of this answer; `changes` says what.
+             * @default false
+             */
+            changed: boolean;
+            /**
              * Cost Usd
              * @description Reported or priced cost in US dollars; absent when unknown.
              */
@@ -21695,6 +21896,17 @@ export interface components {
             title: string;
         };
         /**
+         * UndoOffer
+         * @description What one press on Undo would do.
+         */
+        UndoOffer: {
+            /**
+             * Also
+             * @description Later changes of the same thing that go too, newest first; the press must name exactly these.
+             */
+            also?: components["schemas"]["ChangeRef"][];
+        };
+        /**
          * Uninstalled
          * @description What `uninstall` removed.
          */
@@ -23964,6 +24176,24 @@ export interface components {
              */
             session_id: string;
         };
+        /** heinzel_undo_change_Input */
+        heinzel_undo_change_Input: {
+            /**
+             * Also
+             * @description Every later change that goes with it, as `changes` names them.
+             */
+            also?: string[] | null;
+            /**
+             * Change Id
+             * @description The change, as `changes` names it.
+             */
+            change_id: string;
+            /**
+             * Session Id
+             * @description The stable personal session id returned by new-chat or sessions.
+             */
+            session_id: string;
+        };
         /** org_attention_web_act_Input */
         org_attention_web_act_Input: {
             /**
@@ -24374,6 +24604,8 @@ export type SchemaCapabilityUse = components['schemas']['CapabilityUse'];
 export type SchemaCardWidget = components['schemas']['CardWidget'];
 export type SchemaCatchUp = components['schemas']['CatchUp'];
 export type SchemaChain = components['schemas']['Chain'];
+export type SchemaChangePart = components['schemas']['ChangePart'];
+export type SchemaChangeRef = components['schemas']['ChangeRef'];
 export type SchemaChanged = components['schemas']['Changed'];
 export type SchemaChannel = components['schemas']['Channel'];
 export type SchemaChannelReport = components['schemas']['ChannelReport'];
@@ -24486,6 +24718,8 @@ export type SchemaHeadShare = components['schemas']['HeadShare'];
 export type SchemaHealthReport = components['schemas']['HealthReport'];
 export type SchemaHeinzelAppearance = components['schemas']['HeinzelAppearance'];
 export type SchemaHeinzelAsk = components['schemas']['HeinzelAsk'];
+export type SchemaHeinzelChange = components['schemas']['HeinzelChange'];
+export type SchemaHeinzelChanges = components['schemas']['HeinzelChanges'];
 export type SchemaHeinzelJob = components['schemas']['HeinzelJob'];
 export type SchemaHeinzelJobs = components['schemas']['HeinzelJobs'];
 export type SchemaHeinzelList = components['schemas']['HeinzelList'];
@@ -24753,6 +24987,7 @@ export type SchemaToolActivity = components['schemas']['ToolActivity'];
 export type SchemaToolReference = components['schemas']['ToolReference'];
 export type SchemaTurnLevel = components['schemas']['TurnLevel'];
 export type SchemaTurnStep = components['schemas']['TurnStep'];
+export type SchemaUndoOffer = components['schemas']['UndoOffer'];
 export type SchemaUninstalled = components['schemas']['Uninstalled'];
 export type SchemaUnmaintained = components['schemas']['Unmaintained'];
 export type SchemaUpdatePlan = components['schemas']['UpdatePlan'];
@@ -24844,6 +25079,7 @@ export type SchemaHeinzelShareDraftLinkInput = components['schemas']['heinzel_sh
 export type SchemaHeinzelStopChatTurnInput = components['schemas']['heinzel_stop_chat_turn_Input'];
 export type SchemaHeinzelTakeAccessInput = components['schemas']['heinzel_take_access_Input'];
 export type SchemaHeinzelTakeBackDataInput = components['schemas']['heinzel_take_back_data_Input'];
+export type SchemaHeinzelUndoChangeInput = components['schemas']['heinzel_undo_change_Input'];
 export type SchemaOrgAttentionWebActInput = components['schemas']['org_attention_web_act_Input'];
 export type SchemaOrgCalendarAnswerInput = components['schemas']['org_calendar_answer_Input'];
 export type SchemaOrgCalendarChooseInput = components['schemas']['org_calendar_choose_Input'];
@@ -25731,6 +25967,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CalendarSpeaker"] | null;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_changes: {
+        parameters: {
+            query: {
+                session_id: string;
+                /** @description How many, newest first. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HeinzelChanges"];
                 };
             };
             /** @description Validation Error */
@@ -28414,6 +28683,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UserToolActivity"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_undo_change: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["heinzel_undo_change_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HeinzelChanges"];
                 };
             };
             /** @description Validation Error */
