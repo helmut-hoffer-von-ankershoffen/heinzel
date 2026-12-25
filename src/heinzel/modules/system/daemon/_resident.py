@@ -72,6 +72,7 @@ from heinzel.services.core._config import config_file_stamp
 from heinzel.services.core._durable_state import StateUnreadableError, load, refused_once
 from heinzel.services.core._error_kind import broke
 from heinzel.services.core._job_start import JobStart, job_starts, loaded_lets
+from heinzel.services.core._user_features import users_feature_enabled
 from heinzel.services.install import _replaced_files, _start_check
 
 if TYPE_CHECKING:
@@ -128,7 +129,6 @@ class ResidentService:
         state_dir: Path
         receipts_dir: Path
         log_path: Path
-        packs_receipts: bool
 
         @property
         def paused(self) -> bool: ...
@@ -176,6 +176,11 @@ class ResidentService:
         ledger = Ledger(self.receipts_dir)
         _run_receipts.RunReceipts(self.receipts_dir, self.state_dir / _run_receipts.FILE).found_broken(ledger.broken())
         return ledger
+
+    @property
+    def packs_receipts(self) -> bool:
+        """Whether old receipts are packed, by the person's own settings."""
+        return users_feature_enabled("pack_receipts")
 
     def pack_receipts(self) -> "JsonValue | JobInactive":
         """Pack some of the old receipts (`_packing`): never while the background service starts.

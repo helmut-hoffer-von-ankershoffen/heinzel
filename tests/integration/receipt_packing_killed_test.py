@@ -22,11 +22,10 @@ from heinzel.testing import process_hang
 
 pytestmark = pytest.mark.integration
 
-JOBS = ("example:job", "example:other")
+JOBS = {"example:job": 6, "example:other": 2}
+"""The jobs and how many receipts each has, one a day from three days before December on, all of them old."""
 NOW = datetime(2026, 12, 24, 5, tzinfo=UTC)
 START = datetime(2026, 11, 28, 5, tzinfo=UTC)
-COUNT = 6
-"""Receipts of each job, one a day: three of November, three of December, all of them old."""
 
 ENDS_AT_EACH_STEP = """
 import errno, os, shutil, signal, sys
@@ -35,7 +34,7 @@ from pathlib import Path
 from heinzel import HeinzelError
 from heinzel.modules.system.daemon import _packing as packing, _run_receipts as run_receipts
 
-how, whole, copies, now = sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3]), datetime.fromisoformat(sys.argv[4])
+whole, copies, now = Path(sys.argv[1]), Path(sys.argv[2]), datetime.fromisoformat(sys.argv[3])
 packing.ENOUGH, packing.FEW, packing.PAUSE = 1, 2, 0
 packing._to_disk = os.fsync  # waiting for the disk itself is no step of its own
 
@@ -52,7 +51,7 @@ def is_step(event, args):
         return bool(args[2] & (os.O_WRONLY | os.O_RDWR | os.O_CREAT))
     return event.startswith(("os.", "fcntl.", "tempfile.", "sqlite3.", "time."))
 
-def ends_at(step):
+def ends_at(step, how):
     seen = 0
     def hook(event, args):
         nonlocal seen
@@ -65,25 +64,26 @@ def ends_at(step):
             raise OSError(errno.ENOSPC, "No space left on device")
     return hook
 
-step, ended = 0, None
-while ended != 0:
-    step += 1
-    place = copies / f"{step:04}"
+def ended(step, how):
+    place = copies / f"{step:04}-{how}"
     shutil.copytree(whole, place)
     child = os.fork()
     if child == 0:
-        sys.addaudithook(ends_at(step))
+        sys.addaudithook(ends_at(step, how))
         try:
             pack(place)
         except HeinzelError:
             os._exit(3)
         except BaseException:
             os._exit(4)
-        os._exit(0 if how == "killed" else 5)
-    ended = os.waitstatus_to_exitcode(os.waitpid(child, 0)[1])
-    print(ended, flush=True)
-    if how == "refused" and step == int(sys.argv[5]):
-        break
+        os._exit(0)
+    return os.waitstatus_to_exitcode(os.waitpid(child, 0)[1])
+
+step, killed = 0, None
+while killed != 0:
+    step += 1
+    killed = ended(step, "killed")
+    print(killed, ended(step, "refused"), flush=True)
 """
 
 
@@ -93,9 +93,9 @@ def whole(tmp_path) -> Path:
     place = tmp_path / "whole"
     folder = place / "receipts"
     folder.mkdir(parents=True)
-    for job in JOBS:
+    for job, count in JOBS.items():
         prev = None
-        for n in range(COUNT):
+        for n in range(count):
             at = START + timedelta(days=n)
             stored = {"prev": prev, "job": job, "wake": "schedule", "disposition": "rendered", "as_of": at.isoformat()}
             stored |= {"idempotency_key": f"{job}@{n}", "error": None, "result": {"n": n}}
@@ -124,12 +124,14 @@ def state_of(place: Path) -> frozenset[tuple[str, bytes]]:
     return frozenset((str(path.relative_to(place)).partition(".jsonl.")[0], path.read_bytes()) for path in files)
 
 
-def ends(how: str, whole: Path, copies: Path, steps: int = 0) -> list[int]:
+def ends(whole: Path, copies: Path) -> tuple[list[int], list[int]]:
+    """How the packing of a copy ended, killed at the first step, the second and so on, and refused there."""
     copies.mkdir()
-    command = [sys.executable, "-c", ENDS_AT_EACH_STEP, how, whole, copies, NOW.isoformat(), str(steps)]
+    command = [sys.executable, "-c", ENDS_AT_EACH_STEP, whole, copies, NOW.isoformat()]
     done = subprocess.run(command, capture_output=True, text=True, check=False, timeout=process_hang())
     assert done.returncode == 0, done.stderr
-    return [int(line) for line in done.stdout.split()]
+    killed, refused = zip(*(map(int, line.split()) for line in done.stdout.splitlines()), strict=True)
+    return list(killed), list(refused)
 
 
 def assert_nothing_lost(place: Path, before: Counter[str], monkeypatch: pytest.MonkeyPatch) -> None:
@@ -138,7 +140,7 @@ def assert_nothing_lost(place: Path, before: Counter[str], monkeypatch: pytest.M
     there = copies_of(folder)
     assert there.keys() == before.keys(), place.name
     assert set(there.values()) <= {1, 2}, place.name
-    chains = {job: [f"{job}@{n}" for n in range(COUNT)] for job in JOBS}
+    chains = {job: [f"{job}@{n}" for n in range(count)] for job, count in JOBS.items()}
     fresh = Ledger(folder)
     assert fresh.broken() == {}, place.name
     assert {job: [one.idempotency_key for one in fresh.chain(job)] for job in JOBS} == chains, place.name
@@ -167,17 +169,15 @@ def test_no_receipt_is_lost_wherever_the_packing_ends(packed_before, whole, tmp_
             some.setattr(packing, "ENOUGH", 1)
             some.setattr(packing, "PAUSE", 0)
             assert packing.pack_some(receipts, START + timedelta(days=6))  # two of November
-    assert receipts.rendered(JOBS[0], f"{JOBS[0]}@0")
-    killed = ends("killed", whole, tmp_path / "killed")
+    assert receipts.rendered("example:job", "example:job@0")
+    killed, refused = ends(whole, tmp_path / "copies")
     assert set(killed[:-1]) == {-9}
     assert killed[-1] == 0
     assert len(killed) > 30
-    refused = ends("refused", whole, tmp_path / "refused", len(killed) - 1)
-    assert set(refused) <= {3, 5}  # said, or not needed: never another error
-    assert refused.count(3) > 10
+    assert set(refused) == {0, 3}  # the refusal was said, or did no harm: never another error
+    assert refused.count(3) > 20
     twice = set()
-    places = sorted([*(tmp_path / "killed").iterdir(), *(tmp_path / "refused").iterdir()])
-    for place in {state_of(place): place for place in places}.values():  # reading a file changes nothing
+    for place in {state_of(place): place for place in sorted((tmp_path / "copies").iterdir())}.values():
         there = copies_of(place / "receipts")
         twice.add(there.total() - len(there))
         assert_nothing_lost(place, before, monkeypatch)

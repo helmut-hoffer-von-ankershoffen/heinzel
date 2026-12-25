@@ -65,7 +65,6 @@ from heinzel.kernel import (
     DaemonMutationScope,
     Installation,
     ProcessOutcome,
-    feature_enabled,
     host_maintenance_gate,
     private_directory,
     private_lock,
@@ -296,7 +295,6 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Pausing, _Resident
         self.receipts_dir = settings.data_dir / "receipts"
         self.state_dir = settings.state_dir / "daemon"
         self.log_path = settings.log_dir / "daemon.jsonl"
-        self.packs_receipts = feature_enabled(settings, "pack_receipts")
 
     @classmethod
     def for_user(cls, kernel: Kernel) -> "DaemonService":
@@ -1577,7 +1575,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Pausing, _Resident
         return [
             Job(id=f"{module}:{let.name}", let=let)
             for module, let in (*declared, *compiled)
-            if self._kernel.available(let.func) and (self.packs_receipts or f"{module}:{let.name}" != PACKING)
+            if self._kernel.available(let.func) and (f"{module}:{let.name}" != PACKING or self.packs_receipts)
         ]
 
     def _last_tick(self) -> datetime | None:

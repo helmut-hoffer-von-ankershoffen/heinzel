@@ -519,10 +519,10 @@ def service(make_kernel, settings, tmp_path, monkeypatch) -> Callable[..., Daemo
         example = Module("example", "Jobs for tests.")
         for name in ("job", "other"):
             example.job(schedule="0 * * * *", name=name)(_nothing)
-        monkeypatch.setenv("HZ_FEATURES", "pack_receipts" if flag else "")  # for the service a job gets
+        monkeypatch.setenv("HZ_FEATURES", "pack_receipts" if flag else "")
         return DaemonService(
             make_kernel(example=example, system=Module("system", "System."), system__daemon=daemon_module),
-            settings.model_copy(update={"features": frozenset({"pack_receipts"} if flag else ())}),
+            settings,
             DaemonSettings(unit_dir=tmp_path / "units"),
             platform="darwin",
             clock=lambda: NOW,
