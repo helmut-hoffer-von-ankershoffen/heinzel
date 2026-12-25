@@ -66,7 +66,7 @@ def run_of_a_job(text: str) -> tuple[str, str]:
     job = HeinzelJob(job_id="blog", title="Blog", task="Look.", when=JobWhen(), may=may)
     run = JobRun(run_id="r", job_id="blog", started_at=datetime(2026, 12, 22, tzinfo=UTC), outcome="running")
     ran = Ran(CommandAnswer(says="Look", command="look", outcome="answered", exit_code=0), text)
-    before, _, after = said_to(job, "", run, [ran], text).partition("\n\nhz ran the ")
+    before, _, after = said_to(job, "", run, [ran], text).partition("\n\nBefore this turn hz itself ran the ")
     return before, after.rpartition("\n\n")[0]
 
 

@@ -8,11 +8,14 @@ __lazy_modules__ = ["heinzel.modules.heinzel._turn_activity"]
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, Final, cast
+from typing import TYPE_CHECKING, Any, Final, cast
 
 from heinzel import SessionEvent
 from heinzel.modules.heinzel._message_run import MessageJobRun
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
+
+if TYPE_CHECKING:
+    from heinzel.modules.heinzel._session_models import SessionMessage
 
 ROLE: Final = "job.role"
 ASKED: Final = "job.asked"
@@ -108,8 +111,18 @@ def outcome_of(started: SessionEvent, ended: SessionEvent | None, now: datetime)
     return "running" if now <= datetime.fromisoformat(str(started.data["until"])) else "failed"
 
 
-def message_runs(events: Iterable[SessionEvent], now: datetime) -> dict[str, MessageJobRun]:
-    """The run each message belongs to, by the id of the message that asked and by the turn that answered it."""
+def with_runs(
+    messages: "Iterable[SessionMessage]", events: Iterable[SessionEvent], now: datetime
+) -> "list[SessionMessage]":
+    """The messages, each with the job's run it belongs to: by its own id if it asked, by its turn if it answered."""
+    runs = _message_runs(events, now)
+    return [
+        message.model_copy(update={"job_run": runs.get(message.id) or runs.get(message.turn_id or "")})
+        for message in messages
+    ]
+
+
+def _message_runs(events: Iterable[SessionEvent], now: datetime) -> dict[str, MessageJobRun]:
     found = list(events)
     ended = {event.key: event for event in found if event.kind == ENDED}
     runs: dict[str, MessageJobRun] = {}

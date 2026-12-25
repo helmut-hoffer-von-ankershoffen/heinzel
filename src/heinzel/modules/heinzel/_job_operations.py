@@ -40,7 +40,7 @@ from heinzel.modules.heinzel._job_models import (
     MayCommands,
     TakesOver,
 )
-from heinzel.modules.heinzel._job_reads import refuse_unreadable
+from heinzel.modules.heinzel._job_reads import readable, refuse_unreadable
 from heinzel.modules.heinzel._job_records import PAUSED, REMOVED, RESUMED
 from heinzel.modules.heinzel._job_runs import JobRuns
 from heinzel.modules.heinzel._job_times import next_time, zone_name
@@ -144,6 +144,7 @@ def jobs_view(crud: SessionCrud, kernel: Kernel, session: str) -> HeinzelJobs:
         zone=zone_name(),
         home=str(Path.home()),
         service=_service_runs(kernel),
+        readable=sorted(readable(kernel)),
         together_minutes=int(TOGETHER.total_seconds() // 60),
     )
 
@@ -296,7 +297,7 @@ def _register_runs(module: Module) -> None:
         private=True, read_only=False, heads=HEADS, audience="everyday", agents="never", render=_render("render_run")
     )
     def run_job_now(runs: JobRuns, kernel: Kernel, current: CurrentUser, session_id: Identity, job_id: JobId) -> JobRun:
-        """Try an approved job now. The app gets the run as it begins and asks `job-run` how it goes; a terminal waits.
+        """Try an approved job now; the app then asks `job-run` how it goes, a terminal waits for the end.
 
         Raises:
             HeinzelError: If it isn't you, or the job can't run now.

@@ -11115,6 +11115,20 @@
             "title": "Jobs",
             "type": "array"
           },
+          "readable": {
+            "description": "The kinds of data a job can read here now; a job that names another one is refused.",
+            "items": {
+              "enum": [
+                "work-items",
+                "mail",
+                "calendar",
+                "documents"
+              ],
+              "type": "string"
+            },
+            "title": "Readable",
+            "type": "array"
+          },
           "role": {
             "default": "",
             "description": "What it is there for, in plain words.",
@@ -11148,6 +11162,7 @@
           "zone",
           "home",
           "service",
+          "readable",
           "together_minutes"
         ],
         "title": "HeinzelJobs",
@@ -13518,6 +13533,7 @@
           "kind": {
             "const": "commands",
             "default": "commands",
+            "description": "This entry runs commands.",
             "title": "Kind",
             "type": "string"
           }
@@ -13547,6 +13563,7 @@
           "kind": {
             "const": "read",
             "default": "read",
+            "description": "This entry reads a kind of data.",
             "title": "Kind",
             "type": "string"
           }
@@ -36203,7 +36220,7 @@
     },
     "/heinzel/run-job-now": {
       "post": {
-        "description": "Try an approved job now. The app gets the run as it begins and asks `job-run` how it goes; a terminal waits.\n\nRaises:\n    HeinzelError: If it isn't you, or the job can't run now.",
+        "description": "Try an approved job now; the app then asks `job-run` how it goes, a terminal waits for the end.\n\nRaises:\n    HeinzelError: If it isn't you, or the job can't run now.",
         "operationId": "heinzel_run_job_now",
         "requestBody": {
           "content": {
@@ -36237,7 +36254,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Try an approved job now. The app gets the run as it begins and asks `job-run` how it goes; a terminal waits.",
+        "summary": "Try an approved job now; the app then asks `job-run` how it goes, a terminal waits for the end.",
         "tags": [
           "heinzel"
         ]

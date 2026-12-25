@@ -17,13 +17,14 @@ import hashlib
 import json
 import os
 import secrets
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final, cast
 
 from pydantic import ValidationError
 
-from heinzel import HeinzelError, SessionEvent
+from heinzel import HeinzelError, SessionEvent, SessionWriter
 from heinzel.modules.heinzel._job_models import HeinzelAsk, HeinzelJob, JobRun, MayCommands, Move, NewHeinzel, TakesOver
 from heinzel.modules.heinzel._job_records import (
     ANSWERED,
@@ -359,18 +360,23 @@ class JobJournal:
             writer.append(kind, data={"job_id": job_id, **self._who()})
 
     def start_run(self, session: str, run: JobRun, longest: "Callable[[HeinzelJob], timedelta]") -> HeinzelJob | None:
-        """Record that a run begins, before anything of it happens; the job to run, or None when it began before.
+        """Record that a run begins, before anything of it happens; the job to run, or None when there is nothing to do.
 
-        `longest` says how long the job may take at most: a run without an end after that was cut off.
+        That is so when this run began before, or when its time came while the run before it still goes on: then it is
+        recorded as skipped. `longest` says how long the job may take at most: a run without an end after that was cut
+        off.
 
         Raises:
-            HeinzelError: If the job may not run now (`approved`).
+            HeinzelError: If the job may not run now (`approved`), or a press finds it running already.
         """
         with self.crud.repository.control_writer(session) as writer:
             events = self._events(session)
             if any(e.kind == STARTED and e.key == run.run_id for e in events):
                 return None
-            job = self.approved(session, run.job_id)
+            job, busy = self.approved(session, run.job_id), _goes_on(events, run.job_id)
+            if busy and run.meant_for is None:
+                msg = "This job is running already; wait for its report"
+                raise HeinzelError(msg)
             writer.append(
                 STARTED,
                 key=run.run_id,
@@ -384,19 +390,11 @@ class JobJournal:
                     **self._who(),
                 },
             )
-            return job
-
-    def goes_on(self, session: str, job_id: str) -> bool:
-        """Whether a run of the job has begun and neither ended nor used up its longest time."""
-        events, now = self._events(session), datetime.now(UTC)
-        ended = {event.key for event in events if event.kind == ENDED}
-        return any(
-            event.kind == STARTED
-            and event.data.get("job_id") == job_id
-            and event.key not in ended
-            and outcome_of(event, None, now) == "running"
-            for event in events
-        )
+            if not busy:
+                return job
+            skipped = {"outcome": "skipped", "reason": "The run before it was still going."}
+            _end(writer, run.model_copy(update=skipped))
+            return None
 
     def cut_off(self, session: str, run_id: str) -> tuple[JobRun, HeinzelJob | None]:
         """A run without an end, for whoever ends it now, and its job if the person still has it.
@@ -424,12 +422,7 @@ class JobJournal:
         with self.crud.repository.control_writer(session) as writer:
             if any(e.kind == ENDED and e.key == run.run_id for e in self._events(session)):
                 return
-            body = immutable_body(writer, "job-run", run.model_dump(mode="json"), control=True)
-            writer.append(
-                ENDED,
-                key=run.run_id,
-                data={**body.model_dump(mode="json"), "job_id": run.job_id, "outcome": run.outcome},
-            )
+            _end(writer, run)
 
     def runs(self, session: str, job_id: str | None = None, limit: int = 1) -> list[JobRun]:
         """The latest runs, newest first, without the commands' answers."""
@@ -467,13 +460,32 @@ class JobJournal:
             if outcome_of(started, None, datetime.now(UTC)) == "running":
                 return run
             return run.model_copy(
-                update={"outcome": "failed", "reason": "hz stopped before this run ended, so its result is not known."}
+                update={"outcome": "failed", "reason": "It was cut off when hz stopped, so its result is not known."}
             )
         try:
             return JobRun.model_validate(self.crud.read_body(session, ended))
         except (FileNotFoundError, ValidationError):
             gone = "The report of this run is not kept any more."
             return run.model_copy(update={"outcome": ended.data.get("outcome", "failed"), "reason": gone})
+
+
+def _goes_on(events: Iterable[SessionEvent], job_id: str) -> bool:
+    """Whether a run of the job has begun and neither ended nor used up its longest time."""
+    found, now = list(events), datetime.now(UTC)
+    ended = {event.key for event in found if event.kind == ENDED}
+    return any(
+        event.kind == STARTED
+        and event.data.get("job_id") == job_id
+        and event.key not in ended
+        and outcome_of(event, None, now) == "running"
+        for event in found
+    )
+
+
+def _end(writer: SessionWriter, run: JobRun) -> None:
+    body = immutable_body(writer, "job-run", run.model_dump(mode="json"), control=True)
+    data = {**body.model_dump(mode="json"), "job_id": run.job_id, "outcome": run.outcome}
+    writer.append(ENDED, key=run.run_id, data=data)
 
 
 def _beside(ask: HeinzelAsk, approved: "Mapping[str, HeinzelJob | None]") -> HeinzelAsk:
