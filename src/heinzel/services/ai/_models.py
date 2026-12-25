@@ -93,17 +93,19 @@ def model_failure(exc: Exception, model: str, *, before_response: bool = False) 
 def effort_settings(offer: ModelOffer, effort: Effort | None) -> dict[str, Any]:
     """Model settings for one request on `offer`: hz's output cap, prompt caching, Anthropic's settings for `effort`.
 
-    The output cap leaves room for a `budget` model's thinking, which Anthropic counts within `max_tokens`. With no
+    The output cap leaves room for a model's thinking, which Anthropic counts within `max_tokens`; an `adaptive` model
+    may think without being asked for an effort too. Pydantic AI lowers a cap above what a model can write. With no
     effort, or a model that takes none, no thinking settings: the plugin's model keeps its own.
     """
-    if effort is None or offer.thinking is None:
+    if offer.thinking is None or (effort is None and offer.thinking == "budget"):
         return {"max_tokens": OUTPUT_TOKENS, **PROMPT_CACHE}
+    room = EFFORT_BUDGETS[effort or "high"]
+    capped = {"max_tokens": room + OUTPUT_TOKENS, **PROMPT_CACHE}
+    if effort is None:
+        return capped
     if offer.thinking == "budget":
-        budget = EFFORT_BUDGETS[effort]
-        thinking = {"type": "enabled", "budget_tokens": budget}
-        return {"max_tokens": budget + OUTPUT_TOKENS, "anthropic_thinking": thinking, **PROMPT_CACHE}
-    adaptive = {"anthropic_thinking": {"type": "adaptive"}, "anthropic_effort": effort}
-    return {"max_tokens": OUTPUT_TOKENS, **adaptive, **PROMPT_CACHE}
+        return {**capped, "anthropic_thinking": {"type": "enabled", "budget_tokens": room}}
+    return {**capped, "anthropic_thinking": {"type": "adaptive"}, "anthropic_effort": effort}
 
 
 logger = logging.getLogger(_PUBLISHED_MODULE)
