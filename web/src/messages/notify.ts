@@ -36,6 +36,8 @@ export const notify = {
   "sound.resize": "Resize the player (drag, or arrow keys)",
   "sound.fullScreen": "Full screen",
   "sound.share": "Share",
+  "sound.trackPage": "Open this track's page",
+  "sound.albumPage": "Open the album's page",
   "sound.shareCopied": "Link copied",
   "sound.shareFailed": "Could not share or copy the link",
   "sound.exitFullScreen": "Exit full screen",

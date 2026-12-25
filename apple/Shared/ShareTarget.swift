@@ -1,9 +1,9 @@
 import Foundation
 
-/// A link the page may hand to the system share sheet: only the album's public listening pages, over HTTPS, with no
+/// A link the page may hand to the system share sheet: only the albums' public listening pages, over HTTPS, with no
 /// credentials, port or fragment. Anything else is refused before any sheet opens.
 struct ShareTarget: Equatable {
-    static let hosts: Set<String> = ["soundcloud.com", "music.youtube.com"]
+    static let hosts: Set<String> = ["soundcloud.com", "music.youtube.com", "latent-heinzels.com"]
     let title: String
     let url: URL
 

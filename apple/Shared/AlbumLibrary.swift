@@ -2,6 +2,95 @@ import CryptoKit
 import Foundation
 import Darwin
 
+/// The band's albums the apps can play, newest first: the one list behind the picker, the saved files, the widgets and
+/// the system player. The words are the web's (web/src/sound/albums.ts).
+struct SoundscapeAlbum: Identifiable, Equatable, Sendable {
+    let id: String
+    let title: String
+    let line: String
+    /// Owner-approved artwork identity, independent of the mutable catalogue: the cover and, by track id, each poster.
+    let cover: String
+    let posters: [String: String]
+    /// The most a catalogue may ask this device to keep for the album.
+    let maxTracks: Int
+    let maxBytes: Int
+    var maxObjects: Int { 2 * maxTracks + 1 }
+
+    static let artist = "Latent Heinzels"
+    static let all = [stayClose, electricSnow]
+    /// Meant wherever a saved state, a page or a widget from before there were two names no album.
+    static let first = electricSnow
+
+    static func named(_ id: String?) -> Self { all.first { $0.id == id } ?? first }
+    /// Track ids are unique over both albums, so a track names its album.
+    static func of(track id: String?) -> Self? { id.flatMap { id in all.first { $0.posters[id] != nil } } }
+
+    private static let stayClose = Self(
+        id: "stay-close-until-we-see-the-light", title: "Stay Close Until We See the Light",
+        line: "A DJ set: 14 midnights",
+        cover: "f3ed7db29c0a95d5d7ceaa3df0de08db851c2d8d8793ec571ee41fb8a5576da7",
+        posters: [
+            "kiritimati-were-not-alone": "4d9b042b5189738bf2e296333eac3dd563de36fc9ede3f7b2a2304f6f04e3069",
+            "melbourne-can-i-pay-for-your-drink": "f4a554290275a6da59d757f5d4c816ebdf6c7101a0518fee045b369cde9a9269",
+            "tokyo-bounce": "5314781cbb4ab38b0d57aae4691b2ed70e0ab3e993058b459201a1e2791d93ce",
+            "shanghai-whisper": "328473b4899b84e96d1bcd112dcd312115844a62232ed05089c1de8914cb0191",
+            "goa-summit": "df905bf960594cba664e51ffe910dfb6ab48c626c7bfba53987e4bfa6d71defc",
+            "tbilisi-fusion": "8e44f7c58d1d91465d2f048082c199c34f869a0f74364f07d6c5e0996436fc0d",
+            "johannesburg-three-two-one-and": "8add6355c5b6ee7d2653e9531e8a3238bbd5e9dffb713571f513c5ba9390be97",
+            "berlin-sisyphos-is-out-of-work": "f7efb10647476c0acfff85d5bf3cf2911e0d5e4d96ce3747b4a83dc3acf376f1",
+            "london-can-they-kiss": "2008e4cdc38d994ed05ca81ce3e6cc7ede7350371da3e9c2e614ed43b30191d5",
+            "sao-paulo-hold-my-hand": "eecc576d7bdf022e9bb784e59b450fe32257f718e47b9d6021c64d0e788d3083",
+            "new-york-the-perfect-song-at-output": "5f902eadaff6b61d0ee3146cc3387cc8c89475d1c3cf12b0d8129cbf9ee7b83f",
+            "san-francisco-drive-me-home-from-the-endup": "157209dcd6b5166b262e06605dd0c4085796eb11afd2a18886cc0d667c7bf650",
+            "honolulu-fireworks-over-waikiki": "0e2bad43c8170f49b42ca6880c5b819360e975e04c60463fce54f2eec8a0f090",
+            "berlin-breakfast-at-bar-25": "393eeb9a8087920f0b1dafa2bc6ddb1ec1ef9d4437a121af8aacb29c00843869",
+        ], maxTracks: 16, maxBytes: 1_000_000_000)
+
+    private static let electricSnow = Self(
+        id: "dreaming-of-electric-snow", title: "Dreaming of Electric Snow",
+        line: "One winter day in four cities",
+        cover: "bb465f44cecd01f1f84b3353704ca9fa7b2bdc995ff495a8879b1dcaf570d84c",
+        posters: [
+            "berlin-morning": "763a964cc4c38c240d3bfabce097cd44ebaa695484e7f41a682b06bbfb453003",
+            "berlin-morning-to-lunch": "81318ff897b886d388923de0d9ebfc9c0d4d4c762356d4ff1a3f0512abb507a9",
+            "berlin-lunch": "7ebd70158e2cbe0683aca0c50fe7abc4e48db4db2fcf0a98a1535da3723215a8",
+            "berlin-lunch-to-afternoon": "c48ba40358a0da807e901035a07635240c6a5071d8b48dca7b4799ac11ffd73e",
+            "berlin-afternoon": "dee805ba6ca7b94c5bfb95d3256f110dae6dcda618979d4ee4bb62444f3a90a8",
+            "berlin-afternoon-to-evening": "48931a8b4600171dc40645f95e85a2af3412ed17808f4fa11ce778beb2a6b563",
+            "berlin-evening": "87d8cf437c37e1f55d35022031df2e2519c78dc96fc46bd5f7ed267ac38bf1af",
+            "berlin-evening-to-night": "04fb7562010cfb021b0b9214bd92b75f31397cac4011fd58ff7eb8df1225407f",
+            "berlin-night": "530686fad27106b58fb3b41ea9b0cdb85650c0cdbdcb9c71ca152834bb6327ab",
+            "paris-morning": "103f9481b1173a0337a630e9909a40a59aae22b5e4b6ad6f4bc532e306b5b35a",
+            "paris-morning-to-lunch": "a6c004830a9f5bdee497aeb9a37ffd96bb6e134c14635282226da85540c39e7d",
+            "paris-lunch": "94427927713e2171b2636f1779852a584f473a403ee040989ab73320087471a9",
+            "paris-lunch-to-afternoon": "c9a3648deb83bf069d5ced888f30213b187aed6ad6e8b0ca9fc13aa669a90a4c",
+            "paris-afternoon": "35dbe174890f0945fbb3386ca6c109b2ab02f1b6dbc2cf20f344cc2c95242350",
+            "paris-afternoon-to-evening": "87e829792c340d4bb82882126b255028994164fa6ae3ee7034d80d950e1ccb0c",
+            "paris-evening": "c1f093f198bbf7c831e966ba032e56be255d3bc08e76b786188ff0d66084a409",
+            "paris-evening-to-night": "853d6aaabe54502278ea28e1298b3efca55f2208d481459740cdbdf314e3e5cc",
+            "paris-night": "7838f64760efa9fd6938693869522f2f979e521bd8da3a21f9ba866c108c654e",
+            "san-francisco-morning": "97d21864bbc52ab9413a904fe06914fdacc2019eb9799fa8b3339a0004ae89b0",
+            "san-francisco-morning-to-lunch": "592fe6991fb07603f20ba005cfe7970cd683c9ec142ce991d799dfd9d9f5e7b8",
+            "san-francisco-lunch": "ca35ddbfcefc75110c29f89b14d927dbe2f754219bbfabb7d7b9c6079cb2f4e4",
+            "san-francisco-lunch-to-afternoon": "3012738645c1f4674aaac1b4b30178f9175980331b926eb46c14448f302b578f",
+            "san-francisco-afternoon": "9176233de641eaa8e69f77aedf615618106102fff7dcee6e9e850d2f4655c644",
+            "san-francisco-afternoon-to-evening": "4c0eb70cce17c5d3d691470ab4cd70f3a46ffcc1782ca653906e11a44bc4462f",
+            "san-francisco-evening": "20afdea76065f9b2d0d8bc85f2944c3dfaf13c65bd1119104320c3d56fd3d330",
+            "san-francisco-evening-to-night": "d9c7b5964d98a48212ce5213dae05beb99ee67317eef45c1cecf259dc015ef43",
+            "san-francisco-night": "daf79e91a4f6e6b653f61433305273eb2d24f7b85a1fa29f1642522e592694b9",
+            "shenzhen-morning": "f1fc601ebbbcd37dd704ad596b91dd5670f957f39859be7ec7f5bee84ee9430e",
+            "shenzhen-morning-to-lunch": "02caeb3c6d092024245a7b1a8d9b95690ff43d33712dc630fc5c7f7f65ad4f62",
+            "shenzhen-lunch": "b9ede73c18cbd8eb821445db03dae61ffde555efdbe70aa7ba059b8510e9fb06",
+            "shenzhen-lunch-to-afternoon": "4e6afceb36a156d8c56c27907650a3e4f4e1ef6919211406007ba59d473d583c",
+            "shenzhen-afternoon": "fc7c6e7ae84295099d69a2a9b4a7c236732352d3bffd732444fcd65419842ccb",
+            "shenzhen-afternoon-to-evening": "4169c51b1d5dec55a06dd65d2e212c1c57529671470f8629905a71cd07a31f25",
+            "shenzhen-evening": "641e851af8d35b10357c8e8a8ff29a461c71ed4c380fc711c0ae36e2fb27b3f3",
+            "shenzhen-evening-to-night": "f25af4e995206af1bd6c37f286a2e8ee6fef83ed83de81f187d1f0f7407745dd",
+            "shenzhen-night": "caacf566f916d60e8a8947bdb5b955fa1f3da71e8b4e3f9d9d1dbcd3c7a34654",
+            "berlin-evening-extended": "57f977d38e0a9aefa81ad0a5559ac9559a6dadee62c0363045d3716203a08802",
+        ], maxTracks: 40, maxBytes: 2_000_000_000)
+}
+
 struct AlbumPlayableTrack {
     let id: String
     let title: String
@@ -53,8 +142,8 @@ private struct SoundAlbum: Codable, Sendable {
         return (tracks.flatMap { [$0.media, $0.poster] } + [cover]).filter { seen.insert($0.key).inserted }
     }
 
-    func validate() throws {
-        guard !id.isEmpty, id == "dreaming-of-electric-snow", (1...40).contains(tracks.count), Set(tracks.map(\.id)).count == tracks.count
+    func validate(as album: SoundscapeAlbum) throws {
+        guard id == album.id, (1...album.maxTracks).contains(tracks.count), Set(tracks.map(\.id)).count == tracks.count
         else { throw AlbumFailure.catalog }
         try cover.validate(video: false)
         var sizes = [String: Int]()
@@ -67,7 +156,7 @@ private struct SoundAlbum: Codable, Sendable {
                 sizes[item.key] = item.bytes
             }
         }
-        guard objects.count <= 81, objects.reduce(0, { $0 + $1.bytes }) <= 2_000_000_000 else {
+        guard objects.count <= album.maxObjects, objects.reduce(0, { $0 + $1.bytes }) <= album.maxBytes else {
             throw AlbumFailure.catalog
         }
     }
@@ -121,25 +210,39 @@ private struct AlbumReceipt: Codable, Sendable {
     let identity: AlbumIdentity
 }
 
+/// One album's saved files, catalogue entry and download. Each album has its own, so one never touches the other's.
 @MainActor
 final class AlbumLibrary {
     static let changed = Notification.Name("HeinzelAlbumChanged")
     static let progress = Notification.Name("HeinzelAlbumProgress")
-    static let shared: AlbumLibrary = {
+    /// One library per album, newest first.
+    static let all: [AlbumLibrary] = {
         let root = URL.applicationSupportDirectory.appending(path: "Heinzel/SoundAlbums", directoryHint: .isDirectory)
         let config = URLSessionConfiguration.ephemeral
         config.httpCookieStorage = nil
         config.urlCredentialStorage = nil
         config.urlCache = nil
-        return AlbumLibrary(root: root, catalogURL: URL(string: "https://latent-heinzels.heinzel.team/media/catalog.json")!,
-                            session: URLSession(configuration: config))
+        let session = URLSession(configuration: config)
+        return SoundscapeAlbum.all.map {
+            AlbumLibrary(root: folder(for: $0, in: root),
+                         catalogURL: URL(string: "https://latent-heinzels.heinzel.team/media/catalog.json")!,
+                         session: session, album: $0)
+        }
     }()
+
+    /// The first album keeps the folder it always had; every other one gets its own inside it.
+    static func folder(for album: SoundscapeAlbum, in root: URL) -> URL {
+        album == .first ? root : root.appending(path: album.id, directoryHint: .isDirectory)
+    }
+
+    static func of(_ album: SoundscapeAlbum) -> AlbumLibrary { all.first { $0.album == album } ?? all[0] }
 
     private struct Journal: Codable {
         var album: SoundAlbum
         var phase: Phase
     }
     private enum Phase: String, Codable { case idle, downloading, paused, cancelled, ready, failed }
+    let album: SoundscapeAlbum
     private let root: URL
     private let catalogURL: URL
     private let session: URLSession
@@ -157,7 +260,8 @@ final class AlbumLibrary {
     private var intent: Phase = .idle
     private var verificationTail: Task<AlbumReceipt?, Never>?
 
-    init(root: URL, catalogURL: URL, session: URLSession) {
+    init(root: URL, catalogURL: URL, session: URLSession, album: SoundscapeAlbum = .first) {
+        self.album = album
         self.root = root
         self.catalogURL = catalogURL
         self.session = session
@@ -176,7 +280,7 @@ final class AlbumLibrary {
         guard FileManager.default.fileExists(atPath: file.path) else { return }
         do {
             let previous = try JSONDecoder().decode(Journal.self, from: Data(contentsOf: file))
-            try previous.album.validate()
+            try previous.album.validate(as: album)
             journal = previous
             if intent == .idle || intent == .downloading {
                 phase = previous.phase == .downloading ? .paused : previous.phase
@@ -246,13 +350,13 @@ final class AlbumLibrary {
 
     func approvedSavedCover() -> URL? {
         guard let cover = journal?.album.cover,
-              cover.sha256 == "bb465f44cecd01f1f84b3353704ca9fa7b2bdc995ff495a8879b1dcaf570d84c" else { return nil }
+              cover.sha256 == album.cover else { return nil }
         return available(cover)
     }
 
     func approvedSavedPoster(for id: String?) -> URL? {
         guard let id, let track = journal?.album.tracks.first(where: { $0.id == id }),
-              Self.approvedPosters[id] == track.poster.sha256 else { return nil }
+              album.posters[id] == track.poster.sha256 else { return nil }
         return available(track.poster)
     }
 
@@ -283,10 +387,10 @@ final class AlbumLibrary {
             data.append(byte)
         }
         let catalog = try JSONDecoder().decode(Catalog.self, from: data)
-        guard catalog.schemaVersion == 1, let album = catalog.albums.first(where: { $0.id == "dreaming-of-electric-snow" }),
+        guard catalog.schemaVersion == 1, let entry = catalog.albums.first(where: { $0.id == album.id }),
               Set(catalog.albums.map(\.id)).count == catalog.albums.count else { throw AlbumFailure.catalog }
-        try album.validate()
-        return album
+        try entry.validate(as: album)
+        return entry
     }
 
     func catalogTracks() async throws -> [AlbumPlayableTrack] {
@@ -528,47 +632,6 @@ final class AlbumLibrary {
     }
 
     static let approvedFilmHash = "306c4b7f00c9f89aa80b624f7dcaeace22c52a14ece3b3f7a1e9b107d6c0f126"
-    // Owner-approved artwork identity, independent of the mutable catalogue.
-    private static let approvedPosters: [String: String] = [
-        "berlin-morning": "763a964cc4c38c240d3bfabce097cd44ebaa695484e7f41a682b06bbfb453003",
-        "berlin-morning-to-lunch": "81318ff897b886d388923de0d9ebfc9c0d4d4c762356d4ff1a3f0512abb507a9",
-        "berlin-lunch": "7ebd70158e2cbe0683aca0c50fe7abc4e48db4db2fcf0a98a1535da3723215a8",
-        "berlin-lunch-to-afternoon": "c48ba40358a0da807e901035a07635240c6a5071d8b48dca7b4799ac11ffd73e",
-        "berlin-afternoon": "dee805ba6ca7b94c5bfb95d3256f110dae6dcda618979d4ee4bb62444f3a90a8",
-        "berlin-afternoon-to-evening": "48931a8b4600171dc40645f95e85a2af3412ed17808f4fa11ce778beb2a6b563",
-        "berlin-evening": "87d8cf437c37e1f55d35022031df2e2519c78dc96fc46bd5f7ed267ac38bf1af",
-        "berlin-evening-to-night": "04fb7562010cfb021b0b9214bd92b75f31397cac4011fd58ff7eb8df1225407f",
-        "berlin-night": "530686fad27106b58fb3b41ea9b0cdb85650c0cdbdcb9c71ca152834bb6327ab",
-        "paris-morning": "103f9481b1173a0337a630e9909a40a59aae22b5e4b6ad6f4bc532e306b5b35a",
-        "paris-morning-to-lunch": "a6c004830a9f5bdee497aeb9a37ffd96bb6e134c14635282226da85540c39e7d",
-        "paris-lunch": "94427927713e2171b2636f1779852a584f473a403ee040989ab73320087471a9",
-        "paris-lunch-to-afternoon": "c9a3648deb83bf069d5ced888f30213b187aed6ad6e8b0ca9fc13aa669a90a4c",
-        "paris-afternoon": "35dbe174890f0945fbb3386ca6c109b2ab02f1b6dbc2cf20f344cc2c95242350",
-        "paris-afternoon-to-evening": "87e829792c340d4bb82882126b255028994164fa6ae3ee7034d80d950e1ccb0c",
-        "paris-evening": "c1f093f198bbf7c831e966ba032e56be255d3bc08e76b786188ff0d66084a409",
-        "paris-evening-to-night": "853d6aaabe54502278ea28e1298b3efca55f2208d481459740cdbdf314e3e5cc",
-        "paris-night": "7838f64760efa9fd6938693869522f2f979e521bd8da3a21f9ba866c108c654e",
-        "san-francisco-morning": "97d21864bbc52ab9413a904fe06914fdacc2019eb9799fa8b3339a0004ae89b0",
-        "san-francisco-morning-to-lunch": "592fe6991fb07603f20ba005cfe7970cd683c9ec142ce991d799dfd9d9f5e7b8",
-        "san-francisco-lunch": "ca35ddbfcefc75110c29f89b14d927dbe2f754219bbfabb7d7b9c6079cb2f4e4",
-        "san-francisco-lunch-to-afternoon": "3012738645c1f4674aaac1b4b30178f9175980331b926eb46c14448f302b578f",
-        "san-francisco-afternoon": "9176233de641eaa8e69f77aedf615618106102fff7dcee6e9e850d2f4655c644",
-        "san-francisco-afternoon-to-evening": "4c0eb70cce17c5d3d691470ab4cd70f3a46ffcc1782ca653906e11a44bc4462f",
-        "san-francisco-evening": "20afdea76065f9b2d0d8bc85f2944c3dfaf13c65bd1119104320c3d56fd3d330",
-        "san-francisco-evening-to-night": "d9c7b5964d98a48212ce5213dae05beb99ee67317eef45c1cecf259dc015ef43",
-        "san-francisco-night": "daf79e91a4f6e6b653f61433305273eb2d24f7b85a1fa29f1642522e592694b9",
-        "shenzhen-morning": "f1fc601ebbbcd37dd704ad596b91dd5670f957f39859be7ec7f5bee84ee9430e",
-        "shenzhen-morning-to-lunch": "02caeb3c6d092024245a7b1a8d9b95690ff43d33712dc630fc5c7f7f65ad4f62",
-        "shenzhen-lunch": "b9ede73c18cbd8eb821445db03dae61ffde555efdbe70aa7ba059b8510e9fb06",
-        "shenzhen-lunch-to-afternoon": "4e6afceb36a156d8c56c27907650a3e4f4e1ef6919211406007ba59d473d583c",
-        "shenzhen-afternoon": "fc7c6e7ae84295099d69a2a9b4a7c236732352d3bffd732444fcd65419842ccb",
-        "shenzhen-afternoon-to-evening": "4169c51b1d5dec55a06dd65d2e212c1c57529671470f8629905a71cd07a31f25",
-        "shenzhen-evening": "641e851af8d35b10357c8e8a8ff29a461c71ed4c380fc711c0ae36e2fb27b3f3",
-        "shenzhen-evening-to-night": "f25af4e995206af1bd6c37f286a2e8ee6fef83ed83de81f187d1f0f7407745dd",
-        "shenzhen-night": "caacf566f916d60e8a8947bdb5b955fa1f3da71e8b4e3f9d9d1dbcd3c7a34654",
-        "berlin-evening-extended": "57f977d38e0a9aefa81ad0a5559ac9559a6dadee62c0363045d3716203a08802",
-    ]
-
     func approvedFilm(for id: String?) -> Bool {
         guard id == "berlin-evening-extended",
               let track = journal?.album.tracks.first(where: { $0.id == id }) else { return false }
@@ -593,8 +656,8 @@ final class AlbumLibrary {
     }
 
     func mediaSnapshot(selectedID: String?) -> [String: Any] {
-        let album = journal?.album
-        let selected = album?.tracks.first { $0.id == selectedID }
+        let entry = journal?.album
+        let selected = entry?.tracks.first { $0.id == selectedID }
         let film = approvedFilm(for: selectedID)
         // Expose only catalogue-derived HTTPS URLs, never native filesystem paths.
         func publicURL(_ object: AlbumObject?) -> Any {
@@ -603,11 +666,12 @@ final class AlbumLibrary {
             guard url.scheme == "https", AlbumHosts.band.contains(url.host ?? "") else { return NSNull() }
             return url.absoluteString
         }
-        let still = selected.flatMap { Self.approvedPosters[$0.id] == $0.poster.sha256 ? $0.poster : nil }
-        let cover = album?.cover.sha256 == "bb465f44cecd01f1f84b3353704ca9fa7b2bdc995ff495a8879b1dcaf570d84c" ? album?.cover : nil
-        return ["albumID": album?.id as Any? ?? NSNull(),
+        let still = selected.flatMap { album.posters[$0.id] == $0.poster.sha256 ? $0.poster : nil }
+        let cover = entry?.cover.sha256 == album.cover ? entry?.cover : nil
+        // The album is known before its catalogue is.
+        return ["albumID": album.id,
                 "selectedTrackID": selected?.id as Any? ?? NSNull(),
-                "tracks": album?.tracks.map { ["id": $0.id, "title": $0.title] } ?? [],
+                "tracks": entry?.tracks.map { ["id": $0.id, "title": $0.title] } ?? [],
                 "standardMediaID": selected?.media.sha256 as Any? ?? NSNull(),
                 "extendedMediaID": film ? Self.approvedFilmHash as Any : NSNull(),
                 "cover": publicURL(cover), "still": publicURL(still),

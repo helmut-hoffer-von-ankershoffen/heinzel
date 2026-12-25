@@ -16,7 +16,8 @@ import { usePaneFocus } from "@/lib/paneFocus";
 import { placePopover, popoverHeight } from "@/lib/placement";
 import { cn } from "@/lib/utils";
 import { viewportBounds, watchViewport } from "@/lib/viewport";
-import { ALBUM_TITLE, albumAction, nativeAlbum, useAlbum } from "./album";
+import { albumStill } from "./AlbumVisual";
+import { albumAction, hostAlbums, nativeAlbum, playAlbum, useAlbum, usePickedAlbum } from "./album";
 import { setDocked, setMinimized, setPhoneDocked, useDockPref, useMinimizedPlayer } from "./dock";
 import { effective, isProgramme, pendingResume, useSetSound, useSoundSetting, useSoundscapes } from "./queries";
 import { inDesktop } from "./StreamPlayer";
@@ -54,7 +55,7 @@ function detail(soundscape: SchemaSoundscapeView): string | null {
 
 /**
  * Claude FM and the plugins' soundscapes, the configured one checked, as a group of radios. Picking one plays it at
- * once (switching from what plays). The native album hands over to the player when picked.
+ * once (switching from what plays). The albums, newest first, hand over to the player when picked.
  */
 export function SoundChoices({
   list,
@@ -62,6 +63,7 @@ export function SoundChoices({
 }: Readonly<{ list: SchemaSoundList; onActivate?: (player: boolean) => void }>) {
   const choose = useSetSound();
   const sound = useSound();
+  const picked = usePickedAlbum();
   const themes = useThemes().data?.themes ?? [];
   return (
     <div role="radiogroup" aria-label={t("sound.title")} className="flex flex-col gap-0.5">
@@ -115,28 +117,34 @@ export function SoundChoices({
             </button>
           );
         })}
-      {nativeAlbum() && (
-        <Button
-          type="button"
-          variant="ghost"
-          role="radio"
-          aria-checked={sound.albumSelected}
-          onClick={() => {
-            setDocked(true);
-            setMinimized(false);
-            selectAlbum();
-            void albumAction("play");
-            onActivate?.(true);
-          }}
-          className="h-auto w-full justify-start gap-2 rounded-lg px-2.5 py-1.5 text-left text-ui font-normal hover:bg-accent"
-        >
-          <span className="min-w-0 flex-1">
-            <span className="block truncate">{ALBUM_TITLE}</span>
-            <span className="block text-xs text-muted-foreground">Latent Heinzels</span>
-          </span>
-          <Check aria-hidden className={cn("size-4 shrink-0", !sound.albumSelected && "invisible")} />
-        </Button>
-      )}
+      {hostAlbums().map((album) => {
+        const checked = sound.albumSelected && album.id === picked.id;
+        return (
+          <Button
+            key={album.id}
+            type="button"
+            variant="ghost"
+            role="radio"
+            aria-checked={checked}
+            onClick={() => {
+              setDocked(true);
+              setMinimized(false);
+              selectAlbum();
+              void playAlbum(album.id);
+              onActivate?.(true);
+            }}
+            className="h-auto w-full justify-start gap-2 rounded-lg px-2.5 py-1.5 text-left text-ui font-normal hover:bg-accent"
+          >
+            {/* One square for a square and an upright cover, each whole: the titles line up. */}
+            <img src={albumStill(album.id)} alt="" className="size-10 shrink-0 object-contain" />
+            <span className="min-w-0 flex-1 whitespace-normal">
+              <span className="block">{album.title}</span>
+              <span className="block text-xs text-muted-foreground">{album.line}</span>
+            </span>
+            <Check aria-hidden className={cn("size-4 shrink-0", !checked && "invisible")} />
+          </Button>
+        );
+      })}
     </div>
   );
 }
@@ -287,10 +295,11 @@ function Popover({
 export function usePlayToggle(): { playing: boolean; label: string; act: () => void } | null {
   const sound = useSound();
   const album = useAlbum();
+  const picked = usePickedAlbum();
   const current = effective(useSoundscapes().data);
   if (!sound.albumSelected && !current) return null;
   const playing = sound.albumSelected ? Boolean(album?.playing) : sound.playing;
-  const title = sound.albumSelected ? ALBUM_TITLE : (current?.title ?? "");
+  const title = sound.albumSelected ? picked.title : (current?.title ?? "");
   return {
     playing,
     label: t(playing ? "sound.pause" : "sound.play", { title }),

@@ -1,14 +1,17 @@
 import { isOwnedUiNavigation } from "./ui-navigation.js";
 
 const BAND_PAGES = ["https://latent-heinzels.heinzel.team/", "https://latent-heinzels.com/", "https://hard-felt.com/"];
+/** The second album's page and the numbered page of each of its tracks. */
+export const albumPage = url =>
+  /^https:\/\/latent-heinzels\.com\/stay-close-until-we-see-the-light\/(?:movie\/(?:[1-9]|1[0-4])\/)?$/.test(url);
 
-/** Only canonical captures, YouTube watch identities and the album credit can leave through this handoff. */
+/** Only canonical captures, YouTube watch identities, the album credit and album pages can leave through this handoff. */
 export function publicMediaUrl(target) {
   if (typeof target !== "string" || target.length > 1024) return null;
   try {
     const url = new URL(target);
     if (url.href !== target || url.protocol !== "https:" || url.username || url.password || url.port || url.hash) return null;
-    if (BAND_PAGES.includes(target)) return target;
+    if (BAND_PAGES.includes(target) || albumPage(target)) return target;
     const video = /^\?v=([A-Za-z0-9_-]{11})$/.exec(url.search);
     if (url.hostname === "www.youtube.com" && url.pathname === "/watch" && video) {
       const watch = new URL("https://www.youtube.com/watch");

@@ -15,6 +15,11 @@ test("only bounded canonical immutable rasters and exact soundscape links may re
     assert.equal(publicMediaUrl(url), url);
   for (const page of [artist, "https://latent-heinzels.com/", "https://hard-felt.com/"])
     assert.equal(publicMediaUrl(page), page);
+  const album = "https://latent-heinzels.com/stay-close-until-we-see-the-light/";
+  for (const page of [album, album + "movie/1/", album + "movie/14/"]) assert.equal(publicMediaUrl(page), page);
+  for (const page of [album + "movie/0/", album + "movie/15/", album + "movie/1", album + "other/", album + "?x=1",
+    album.replace("latent-heinzels.com", "evil.example"), "https://latent-heinzels.com/other-album/"])
+    assert.equal(publicMediaUrl(page), null);
   for (const url of ["https://www.latent-heinzels.com/", "https://www.hard-felt.com/", "https://latent-heinzels.com.evil.example/",
     "https://hard-felt.com/other", "http://hard-felt.com/", "https://evil.hard-felt.com/"]) assert.equal(publicMediaUrl(url), null);
   for (const url of ["https://latentheinzels.heinzel.team/", artist + "other", artist + "?other", null, {}, "x".repeat(1025), "file:///tmp/a.png", "javascript:alert(1)",
@@ -94,7 +99,7 @@ test("the isolated preload exposes no opener and requires trusted activated prim
   });
   vm.runInContext(readFileSync(new URL("../src/preload.cjs", import.meta.url), "utf8"), context);
   assert.deepEqual(Object.keys(exposed), [
-    "workspaces", "album", "clientFlavor",
+    "workspaces", "album", "albums", "clientFlavor",
     "workspaceAudio", "browserPlayerChrome", "albumSurface", "titlebar", "browser", "onPlayerIntent", "player", "linkMode", "lifecycle", "about", "systemAudio", "audioSource",
     "onFullscreen",
   ]);

@@ -162,7 +162,7 @@ async function launch(scenario) {
       })(), 15_000, "The attached service's periodic lifecycle probe did not reach the isolated service.")
         .finally(() => { probeDeadline = true; });
       assert.deepEqual(await page.evaluate(() => Object.keys(window.heinzelDesktop)), [
-        "workspaces", "album", "clientFlavor",
+        "workspaces", "album", "albums", "clientFlavor",
         "workspaceAudio", "browserPlayerChrome", "albumSurface", "titlebar", "browser", "onPlayerIntent", "player", "linkMode", "lifecycle", "about",
         "systemAudio", "audioSource",
         "onFullscreen",
