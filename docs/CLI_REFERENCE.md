@@ -2310,7 +2310,7 @@ $ hz setup [OPTIONS] [MODULE]
 
 ## `hz suggest`
 
-(expert) Suggest a change to Heinzel: it becomes an issue in your own tracker.
+(expert) Suggest a change to Heinzel: it becomes an issue in the tracker you choose for it.
 
 **Usage**:
 
@@ -2329,7 +2329,7 @@ $ hz suggest [OPTIONS] COMMAND [ARGS]...
 
 ### `hz suggest list`
 
-(expert) Show what you suggested from this computer and how each one stands in your tracker now.
+(expert) Show what you suggested from this computer and how each one stands now in the tracker that got it.
 
 **Usage**:
 
@@ -2345,7 +2345,7 @@ $ hz suggest list [OPTIONS]
 
 ### `hz suggest send`
 
-(expert) File a suggestion about Heinzel as an issue in your tracker, with its place and a picture.
+(expert) File a suggestion about Heinzel as an issue in the tracker you chose, with its place and a picture.
 
 **Usage**:
 
@@ -2366,6 +2366,8 @@ $ hz suggest send [OPTIONS] {text}
 * `--window <str>`: The window&#x27;s size, e.g. `1440 x 900`.
 * `--theme <str>`: The app&#x27;s look, e.g. `dark`.
 * `--picture <str>`: A PNG or JPEG of at most 3 MB: the path of the file; the app sends it as base64.
+* `--to-tracker <str>`: Send it only if this is the tracker it goes to, e.g. `issues`.
+* `--to-project <str>`: Send it only if this is the project it goes to.
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.

@@ -12,6 +12,11 @@ UNKNOWN_HOSTS = "unknown (configured)"
 """What the matrix says for an adapter whose hosts depend on its configuration and aren't known."""
 
 
+def _module(use: CapabilityUse) -> str:
+    """The module `use` belongs to: the first word of its requester (`Requester.label`)."""
+    return use.requester.partition(" ")[0]
+
+
 class CapabilityService:
     """Reports capabilities, adapters, bindings and requirements; never calls an adapter."""
 
@@ -33,6 +38,8 @@ class CapabilityService:
                 problem=use.problem,
                 optional=use.optional,
                 health_on_demand=use.health_on_demand,
+                setting=use.setting,
+                chosen=use.chosen,
             )
             for use in self.capabilities.matrix()
         ]
@@ -71,10 +78,13 @@ class CapabilityService:
         """Whether `use` is optional and unmet only because nothing is bound: no finding, unlike a broken binding.
 
         For the requirement of a preview feature or of a kind of data, a connected adapter that lacks the mode is no
-        finding either: whoever asks hears it then.
+        finding either: whoever asks hears it then. Where a module's own setting names the adapter, only an empty
+        setting is none.
         """
         if not use.optional or use.problem is None:
             return False
+        if use.setting is not None:
+            return use.chosen is None
         if self.capabilities.bound(use.capability) is None:
             return True
         return use.adapter is not None and self.capabilities.offered_only_when_served(use.requester)
@@ -129,7 +139,10 @@ class CapabilityService:
         checks.extend(self._overlap_checks())
         uses = self.uses()
         checks.extend(self._host_checks(uses))
+        checks.extend(self._choice_checks(uses))
         for use in uses:
+            if self._misnamed(use):
+                continue  # one finding for the setting says it for all of them
             name = f"{use.requirement} for {use.requester}"
             if use.problem is None:
                 checks.append(Check(name=name, status=Status.UP, detail=f"served by {use.adapter}"))
@@ -137,7 +150,7 @@ class CapabilityService:
                 checks.append(Check(name=name, status=Status.UP, detail="on-demand: intentionally not configured"))
             elif self.unconnected(use):
                 why = "not connected" if use.adapter is None else f"not offered: {use.problem}"
-                detail = f"optional: {why}; to use it: {self.capabilities.command(use.capability)}"
+                detail = f"optional: {why}; to use it: {self.capabilities.command(use.capability, _module(use))}"
                 checks.append(Check(name=name, status=Status.UP, detail=detail))
             else:
                 fix, cause, action = self._serve(use.capability)
@@ -152,6 +165,42 @@ class CapabilityService:
                     )
                 )
         return checks or [Check(name="requirements", status=Status.UP, detail="no module declares capabilities")]
+
+    @staticmethod
+    def _misnamed(use: CapabilityUse) -> bool:
+        """Whether a module's own setting names an adapter that can't serve `use`."""
+        return use.setting is not None and use.chosen is not None and use.problem is not None
+
+    def _choice_checks(self, uses: list[CapabilityUse]) -> list[Check]:
+        """A finding per setting that names an adapter which is not installed or can't do what is needed (ADR 0141)."""
+        wrong = {use.setting: use for use in reversed(uses) if self._misnamed(use)}
+        checks: list[Check] = []
+        for setting, use in sorted(wrong.items(), key=lambda item: str(item[0])):
+            bound = self.capabilities.bound(use.capability)
+            others = [
+                f"{name} (your work is in it)" if name == bound else name
+                for name in self.capabilities.takers(_module(use), use.capability)
+            ]
+            checks.append(
+                Check(
+                    name=str(setting),
+                    status=Status.DEGRADED,
+                    detail=use.problem or "",
+                    fix=(
+                        f"Choose another connector in {setting} ({' or '.join(others)})"
+                        if others
+                        else f"Install a connector that serves {use.capability}"
+                    ),
+                    cause=f"{setting}: {use.chosen} can't be used",
+                    action=CheckAction(
+                        kind="settings" if others else "install",
+                        connector=_module(use) if others else None,
+                        capability=None if others else use.capability,
+                        command=self.capabilities.command(use.capability, _module(use)),
+                    ),
+                )
+            )
+        return checks
 
     def _serve(self, capability: str, cause: str | None = None) -> tuple[str, str, CheckAction]:
         """The fix, cause and one action of a check whose capability nobody serves: by cause, never a command.

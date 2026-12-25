@@ -49,7 +49,9 @@ class CapabilityUse(BaseModel):
     requirement: str = Field(description="As declared, e.g. `documents:read` or `github:tracker:read`.")
     capability: str = Field(description="The capability, e.g. `tracker`.")
     modes: list[Mode] = Field(description="The modes declared.")
-    adapter: str | None = Field(description="The adapter that serves it: the pinned or bound one; none if none can.")
+    adapter: str | None = Field(
+        description="The adapter that serves it: the pinned or bound one, or the one in `setting`; none if none can."
+    )
     hosts: list[str] = Field(
         description="Hosts that adapter sends data to; `unknown (configured)` when its configuration decides."
     )
@@ -60,6 +62,14 @@ class CapabilityUse(BaseModel):
 
     health_on_demand: bool = Field(
         default=False, description="Health-only explicit deferral; the execution requirement remains mandatory."
+    )
+    setting: str | None = Field(
+        default=None,
+        description="The requester's own setting that names the adapter, e.g. `suggest.tracker`; none if the binding "
+        "decides.",
+    )
+    chosen: str | None = Field(
+        default=None, description="The adapter `setting` names, installed or not; none while it names none."
     )
 
 

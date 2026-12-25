@@ -62,6 +62,7 @@ from heinzel.services.core._config_problem import wrong
 from heinzel.services.core._live_settings import LiveSettings, merged_bindings
 from heinzel.services.core._module_names import ModuleNames
 from heinzel.services.core._operation_requester import operation_requester
+from heinzel.services.core._own_adapters import own_adapters
 from heinzel.services.install import _replaced_files
 from heinzel.spec._signatures import parameter_signature
 
@@ -204,19 +205,21 @@ class Kernel:
         }
         self.capability_settings = self.config.settings(CapabilitySettings, CAPABILITIES_SECTION)
         requesters, owners = self._requesters()
-        unknown = [
-            k for k in self.config.section(CAPABILITIES_SECTION) if _field(k) not in CapabilitySettings.model_fields
-        ]
         self._capabilities = Capabilities(
             self._adapters(),
             requesters,
             owners,
             self.capability_settings,
             partial(self._live.build, self.call),
-            unknown_keys=sorted(unknown),
+            unknown_keys=CapabilitySettings.unknown(self.config.section(CAPABILITIES_SECTION)),
             compiled=self._compiled_requesters,
             # Settings only, not `call`: hosts are read from configuration, never from services or credentials.
             settings_of=self.resolve,
+            own=own_adapters(
+                ((record.qualname, record.origin.builtin, let.model) for record, let in self.lets(SettingsLet)),
+                self.resolve,
+                self.errors,
+            ),
         )
         # Modules get a view that reports; handles come only through declarations and injection (ADR 0028).
         self._instances[CapabilityView] = self._capabilities.view
@@ -938,10 +941,6 @@ def _missing_methods(let: ProviderLet) -> list[str]:
         for name, mode in capability.methods.items()
         if mode in let.modes and name not in unsupported and not callable(getattr(let.factory, name, None))
     ]
-
-
-def _field(key: str) -> str:
-    return key.replace("-", "_")
 
 
 def _service_contract(kind: object) -> bool:
