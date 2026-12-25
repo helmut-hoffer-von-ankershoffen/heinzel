@@ -90,7 +90,7 @@ describe("Heinzelmännchen", () => {
     },
     "/api/heinzel/sessions": { sessions: [] },
   };
-  const box = { name: "Say what you want done." };
+  const box = { name: /Say what you want done\.$/ };
   const alpha = { session_id: "hz-01ARZ3NDEKTSV4RRFFQ69G5FAV", name: "Alpha", state: "proposed" };
 
   it("shows a message box when there is nobody to talk to, and nothing else to choose", async () => {

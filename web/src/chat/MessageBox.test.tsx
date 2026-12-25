@@ -46,7 +46,7 @@ beforeEach(() => {
   sessionStorage.clear();
 });
 
-const box = () => screen.findByRole("textbox", { name: "Say what you want done." });
+const box = () => screen.findByRole("textbox", { name: /Say what you want done\.$/ });
 
 it("makes the first Heinzel and gives it the words", async () => {
   const { wanted, sent } = fresh();
