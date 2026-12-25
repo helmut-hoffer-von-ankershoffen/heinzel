@@ -2,6 +2,7 @@
 
 __lazy_modules__ = [
     "heinzel.modules.system._recovery_boot",
+    "heinzel.modules.system.updater._adapter_alone",
     "heinzel.modules.system.updater._announced",
     "heinzel.modules.system.updater._busy",
     "heinzel.modules.system.updater._room",
@@ -18,13 +19,12 @@ from pathlib import Path
 from heinzel import HeinzelError
 from heinzel.kernel import (
     Installation,
-    MaintenanceLocks,
-    host_maintenance_lock,
     installation_mutation_paths,
 )
 from heinzel.kernel._private_control import private_directory, private_write
 from heinzel.kernel.install._installation_continuity import tool_python
 from heinzel.modules.system._recovery_boot import NAME, file_digest, owned_path, path_absent, seal_tree
+from heinzel.modules.system.updater._adapter_alone import alone
 from heinzel.modules.system.updater._announced import KEPT, sync_directory, sync_tree
 from heinzel.modules.system.updater._busy import InstallationBusyError
 from heinzel.modules.system.updater._room import OtherDiskError, room_for
@@ -150,7 +150,7 @@ def supervised_recovery(
         return
     installation = installation.for_interrupted_update()
     state = folder.parent.resolve()
-    with MaintenanceLocks((host_maintenance_lock(installation.prefix), state / "ui/lifecycle.lock")):
+    with alone(installation, state):
         if not _requires_recovery(state, launcher_ready):
             yield
             return

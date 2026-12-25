@@ -17,7 +17,7 @@ import pytest
 
 from heinzel import HeinzelError, Progress
 from heinzel.modules.system.daemon import DaemonService, DaemonSettings
-from heinzel.modules.system.daemon._runtime import lock
+from heinzel.modules.system.daemon._runtime import held, lock
 from heinzel.testing import scaled
 from tests.fixtures.daemon_manager import RecordedManager as Runner
 from tests.fixtures.daemon_manager import record_tool
@@ -156,6 +156,60 @@ def test_an_update_gives_up_after_the_bounded_wait_with_a_plain_retry_hint(servi
     assert outcome.waited_seconds >= 0.2
 
 
+@contextlib.contextmanager
+def running_jobs(service: DaemonService, *, until: Callable[[], bool] = lambda: False):
+    """Hold the tick lock alone, as the resident service does while jobs it started run; release once `until` holds."""
+    with lock(service.state_dir / "lifecycle.lock"):  # makes the folder
+        pass
+    release, holding = threading.Event(), threading.Event()
+
+    def hold() -> None:
+        with lock(service.state_dir / "tick.lock") as tick:
+            assert tick
+            holding.set()
+            end = time.monotonic() + scaled(60)
+            while not until() and not release.wait(scaled(0.02)) and time.monotonic() < end:
+                pass
+
+    thread = threading.Thread(target=hold)
+    thread.start()
+    holding.wait(scaled(5))
+    try:
+        yield
+    finally:
+        release.set()
+        thread.join(scaled(5))
+
+
+def test_an_installation_waits_for_the_jobs_that_run_and_lets_no_other_start(service, tasks, caplog):
+    """The Pro, 25 Dec, 08:10:28: files were replaced while weather:watch was loading them (bead fk3pl)."""
+    caplog.set_level(logging.INFO)
+    entered = []
+
+    def jobs_end() -> bool:
+        assert not entered  # nothing is installed while a job runs
+        return _waiting(tasks) and held(service.state_dir / "lifecycle.lock")
+
+    with running_jobs(service, until=jobs_end), service.mutation_guard(lambda: True, lambda: "b" * 64) as scope:
+        entered.append(held(service.state_dir / "tick.lock"))
+        scope.capture()
+        scope.abort_unchanged()
+    assert entered == [False]
+    assert tasks.tasks == ["Waiting for the background service's current run of its jobs to finish (up to 60 s)"]
+    waited = next(record for record in caplog.records if record.getMessage() == "daemon.jobs.wait")
+    assert waited.outcome == "ended"
+
+
+def test_a_job_that_goes_on_does_not_hold_an_installation_up_for_good(service, caplog):
+    service.jobs_wait_seconds = 0.2
+    caplog.set_level(logging.INFO)
+    with running_jobs(service):
+        _attempt_update(service)
+    waited = next(record for record in caplog.records if record.getMessage() == "daemon.jobs.wait")
+    assert waited.levelno == logging.WARNING
+    assert waited.outcome == "still running"
+
+
 def test_a_free_lock_with_a_pending_marker_is_not_waited_for_and_says_recovery(service, tasks):
     service.lifecycle_wait_seconds = 30.0
     service._write_state("mutation-pending.json", {"token": "a" * 64})  # an earlier attempt's, in this boot
@@ -225,7 +279,7 @@ def test_another_update_holding_only_the_lifecycle_lock_is_named_as_a_change(ser
 
 @pytest.mark.parametrize(("seconds", "label"), [(15.0, "15 s"), (89.0, "89 s"), (90.0, "2 min"), (180.0, "3 min")])
 def test_the_wait_budget_reads_in_seconds_below_ninety_and_minutes_above(seconds, label):
-    from heinzel.modules.system.daemon._service import _budget
+    from heinzel.modules.system.daemon._adapter_lifecycle_wait import _budget
 
     assert _budget(seconds) == label
 
