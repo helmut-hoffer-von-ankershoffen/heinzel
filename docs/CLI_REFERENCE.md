@@ -25,6 +25,7 @@ $ hz [OPTIONS] COMMAND [ARGS]...
 * `graph`: Show your team&#x27;s contracts: who keeps...
 * `heinzel`: Your Heinzelmännchen: durable Heinzels...
 * `join`: Join a team from its invite line: finds...
+* `mail`: (expert) Your new mail as one list: who...
 * `org`: Your profile, and the team, org and...
 * `report`: Telemetry: log what a Heinzelmännchen did,...
 * `setup`: Set up what is still missing, wizard...
@@ -860,6 +861,7 @@ $ hz heinzel [OPTIONS] COMMAND [ARGS]...
 * `drafts`: List the drafts runs saved locally, newest...
 * `graph`: (expert) Show the workflow your contracts...
 * `input-snapshot-history`: Show recent private exact-result...
+* `job-reports`: Show the latest reports of the jobs that...
 * `job-run`: Show one run with its report.
 * `job-runs`: List the latest runs of a job with their...
 * `jobs`: Show a Heinzel&#x27;s jobs with their times,...
@@ -1249,6 +1251,22 @@ $ hz heinzel input-snapshot-history [OPTIONS] {session_id}
 **Options**:
 
 * `--limit <int>`: Maximum recent observations to return.  [default: 20]
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel job-reports`
+
+Show the latest reports of the jobs that stand on Today.
+
+**Usage**:
+
+```console
+$ hz heinzel job-reports [OPTIONS]
+```
+
+**Options**:
+
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
@@ -2192,6 +2210,41 @@ $ hz join [OPTIONS] {URL}
 * `--json`: Print what happened as JSON on stdout.
 * `--help`: Show this message and exit.
 
+## `hz mail`
+
+(expert) Your new mail as one list: who wrote, about what, and how it begins.
+
+**Usage**:
+
+```console
+$ hz mail [OPTIONS] COMMAND [ARGS]...
+```
+
+**Options**:
+
+* `--help`: Show this message and exit.
+
+**Commands**:
+
+* `new`: (expert) Show what came into your inbox...
+
+### `hz mail new`
+
+(expert) Show what came into your inbox lately: who wrote, about what, if you read it, and how it begins.
+
+**Usage**:
+
+```console
+$ hz mail new [OPTIONS]
+```
+
+**Options**:
+
+* `--hours <int>`: How far back to look, in hours, at most three days.  [default: 24]
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
 ## `hz org`
 
 Your profile, and the team, org and company you work with.
@@ -2215,6 +2268,8 @@ $ hz org [OPTIONS] COMMAND [ARGS]...
 * `calendar-reminders-install`: (expert) Install a supervised worker;...
 * `calendar-reminders-status`: (expert) Show calendar reminder consent...
 * `calendar-reminders-uninstall`: (expert) Stop and remove the supervised...
+* `calendars`: (expert) List the calendars hz reads for...
+* `coming`: (expert) Show what is coming up in all...
 * `show`: Show your profile: who you are, your role,...
 * `sync`: Show what your team recommends beside what...
 
@@ -2330,6 +2385,39 @@ $ hz org calendar-reminders-uninstall [OPTIONS]
 **Options**:
 
 * `--confirm / --no-confirm`: Confirm removing this profile&#x27;s reminder login worker.  [default: no-confirm]
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz org calendars`
+
+(expert) List the calendars hz reads for you, by name, and the ones you have switched off.
+
+**Usage**:
+
+```console
+$ hz org calendars [OPTIONS]
+```
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz org coming`
+
+(expert) Show what is coming up in all your calendars, today and the next days, and what could not be read.
+
+**Usage**:
+
+```console
+$ hz org coming [OPTIONS]
+```
+
+**Options**:
+
+* `--days <int>`: How many days, today included; at least two are read.  [default: 2]
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.

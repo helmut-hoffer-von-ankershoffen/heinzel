@@ -35,6 +35,10 @@ export const useHeinzelJobs = (sessionId: string, enabled = true) =>
     refetchInterval: ({ state }) => (state.error ? false : running(state.data) ? WORKING_MS : RESTING_MS),
   });
 
+/** The calendars hz reads by name, and those that are switched off; asked only while a card speaks of them. */
+export const useCalendars = (enabled: boolean) =>
+  useQuery({ queryKey: keys.org.calendars, queryFn: () => unwrap(api.GET("/org/calendars")), retry: false, enabled });
+
 /** An open chat reads itself again when a run begins or ends: its line and its report stand there, whoever began it. */
 export function useChatFollowsRuns(sessionId: string) {
   const client = useQueryClient();

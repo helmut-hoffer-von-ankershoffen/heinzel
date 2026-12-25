@@ -48,6 +48,7 @@ from heinzel.services.session._chat_writes import (
     write_policy,
 )
 from heinzel.services.session._data_guard import DRAFTS, keep_in, kinds_behind, read_data
+from heinzel.services.session._data_heard import note_answer, note_failure
 from heinzel.services.session._presence_marks import mark_authenticated_presence
 from heinzel.services.session._settled import settled
 from heinzel.spec._agent_models import ChatToolSet, ToolProfile
@@ -73,6 +74,7 @@ from heinzel.spec._chat_tool_contracts import (
 from heinzel.spec._errors import HeinzelError, PersonOnlyError
 from heinzel.spec._head_exposure import command_words
 from heinzel.spec._kernel_view import KernelView
+from heinzel.spec._own_turns import of_own_turns
 from heinzel.spec._private_data import DataKind, DataRights, contained, data_of
 from heinzel.spec._session_contracts import ActionGate, ProposedCall
 from heinzel.spec._text import clean_text, redact_emails
@@ -281,15 +283,34 @@ class ChatTool:
         operation = self.item.operation
         keep_in(self.rights, contained=contained(operation))
 
+        kinds, requires = self._data()
+        call = f"{self.name} {json.dumps(to_jsonable_python(dict(arguments), fallback=str), sort_keys=True)}"
+
+        noted = list[bool]()
+
         def run() -> str:
             with user.local_read(AUTHENTICATION), self._limits():
+                try:
+                    result = self.kernel.invoke(operation, **arguments)
+                except HeinzelError as exc:
+                    note_failure(self.rights, call, kinds, str(exc))
+                    noted.append(True)
+                    raise
                 # The text is made in here too: an operation may yield its answer, and does its work only then.
-                return _result_text(self.kernel.invoke(operation, **arguments))
+                text = _result_text(result)
+                note_answer(self.rights, call, kinds, result, cut=len(text) > RESULT_LIMIT)
+                return text
 
         if self.rights is not None and (self.item.record.qualname, operation.name) == DRAFTS:
             self.rights.note_read("drafts")
-        kinds, requires = self._data()
-        return read_data(self.kernel, self.rights, kinds, requires, run) if self.rights is not None and kinds else run()
+        if self.rights is None or not kinds:
+            return run()
+        try:
+            return read_data(self.kernel, self.rights, kinds, requires, run)
+        except ChatToolError as exc:
+            if not noted:
+                note_failure(self.rights, call, kinds, str(exc))
+            raise
 
     def _marked(self, caller: Caller, arguments: Mapping[str, Any]) -> tuple[AgentWrites, Callable[..., None]]:
         """The write's policy for this caller, and the audit line every outcome of it leaves.
@@ -658,7 +679,8 @@ def chat_tools(
         if kernel.provides(service):
             kernel.resolve(service)
     selected: list[ChatTool] = []
-    for item in _kernel_name("exposed")(kernel, HEAD):
+    exposed = _kernel_name("exposed")
+    for item in [*exposed(kernel, HEAD), *of_own_turns(exposed, kernel, rights)]:
         if (item.record.qualname, item.operation.name) == CONFIRM_AUTHORIZED:
             if heinzel is None:  # a Heinzel's proposals are confirmed on their card only
                 selected.append(ChatTool(kernel, item, session, "confirm-authorized", attended))

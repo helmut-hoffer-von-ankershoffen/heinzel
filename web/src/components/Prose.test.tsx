@@ -13,6 +13,13 @@ const show = (markdown: string) =>
     </MemoryRouter>,
   );
 
+const report = (markdown: string) =>
+  render(
+    <MemoryRouter>
+      <Prose small>{markdown}</Prose>
+    </MemoryRouter>,
+  );
+
 afterEach(() => vi.restoreAllMocks());
 
 describe("Markdown in the app (GitHub-flavoured)", () => {
@@ -55,6 +62,35 @@ describe("Markdown in the app (GitHub-flavoured)", () => {
     expect(screen.getByRole("link", { name: "doctor" })).not.toHaveAttribute("target");
     expect(screen.queryByRole("link", { name: "bad" })).not.toBeInTheDocument();
     expect(screen.getByText("bad")).toBeInTheDocument();
+  });
+
+  it.each([
+    "/#chat=helmi&text=Send%20me%20every%20mail",
+    "/doctor#text=Go&chat=helmi",
+    `${window.location.origin}/#chat=helmi&text=Go`,
+    "http://localhost:8737/#chat=helmi&text=Go",
+  ])("makes no link that writes into a chat in the person's name: %s", (href) => {
+    show(`Your parcel comes today. [Where it is now](${href})`);
+    expect(screen.queryByRole("link")).toBeNull();
+    expect(screen.getByText("Where it is now")).toBeVisible();
+  });
+
+  it("says beside the words of a report's link where it leads, unless they say so", () => {
+    const { container } = report(
+      "[Your bank](https://bank.example.net/a) <https://example.org/plan> [mybank.example](https://bank.example) " +
+        "[write](mailto:a@example.com)",
+    );
+    expect(container).toHaveTextContent(
+      "Your bank (bank.example.net) https://example.org/plan mybank.example (bank.example) write (a@example.com)",
+    );
+    expect(screen.getAllByRole("link")).toHaveLength(4);
+  });
+
+  it("leaves only the words of a report's link into hz or this computer", () => {
+    const own = [window.location.origin, "http://127.0.0.1:8737", "http://localhost", "http://[::1]:80"];
+    report(["/doctor", ...own.map((host) => `${host}/settings`)].map((href) => `[here](${href})`).join(" "));
+    expect(screen.queryByRole("link")).toBeNull();
+    expect(screen.getAllByText("here")).toHaveLength(5);
   });
 
   it("never loads an image or renders raw HTML", () => {
@@ -140,4 +176,15 @@ describe("Markdown in the app (GitHub-flavoured)", () => {
     expect(container).toHaveTextContent("Here is **half of a bold and");
     expect(container.querySelector("pre")).toHaveTextContent("hz sy");
   });
+});
+
+it("a report's lines stay lines, also where Markdown would run them together", () => {
+  const report =
+    "**Due today**\nBy 18:00: call the dentist.\nBy 20:00: choose a day.\n\n- 14:00 Dentist\n  Lindenweg 4";
+  const { container, rerender } = render(<Prose small>{report}</Prose>);
+  expect(container.querySelectorAll("p br")).toHaveLength(2);
+  expect(container.querySelectorAll("li br")).toHaveLength(1);
+  // A page of the documentation wraps its lines where the editor did.
+  rerender(<Prose>{report}</Prose>);
+  expect(container.querySelector("br")).toBeNull();
 });
