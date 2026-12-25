@@ -188,10 +188,11 @@ known flake cannot block every merge and release:
 - One logical change per commit; the body says *why*.
 - `main` changes only through pull requests ([ADR 0013](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/blob/main/docs/adr/0013-pull-request-based-development-and-releases.md)).
   They are squash-merged; the PR title must be a conventional commit and becomes the commit on `main`.
-- The text of a `feat`, `fix` or `perf` pull request has a line of its own for the person who uses hz:
-  `What is new: <one sentence>`, or `What is new: nothing`. The app shows these sentences as "What's new".
-  `scripts/pr.sh` wants the line, CI only says that it is missing ([the rule](dev/WHAT_IS_NEW.md)). The sentence says
-  what a person can do, or no longer has to put up with, without our words for parts of the program.
+- In Heinzelmännchen itself the text of a `feat`, `fix` or `perf` pull request has a line of its own for the person who
+  uses hz: `What is new: <one sentence>`, or `What is new: nothing`. The app shows these sentences as "What's new".
+  `scripts/pr.sh` wants the line, CI only says that it is missing
+  ([the rule](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/blob/main/docs/dev/WHAT_IS_NEW.md)). The
+  sentence says what a person can do, or no longer has to put up with, without our words for parts of the program.
 - Releases are pull requests too, opened by the workflow `prepare-release.yml`; merging one tags and publishes it.
 - An integration pull request (a branch `integrate/*`, one squash commit) lists every change in its body, so the changelog
   gets one entry each. In Heinzelmännchen itself `scripts/integration_changelog.py` prints that block; its docstring says how.

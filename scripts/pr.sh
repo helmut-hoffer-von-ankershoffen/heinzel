@@ -21,8 +21,9 @@ if [ -n "${BODY_FILE:-}" ]; then
 fi
 # hz shows people a sentence of the description as "What's new" (docs/dev/WHAT_IS_NEW.md); plugins have no such check.
 says_what_is_new() {
-  [ ! -f scripts/changelog_news.py ] ||
+  if [ -f scripts/changelog_news.py ]; then
     BODY="$1" uv run --quiet --frozen --no-sync --no-build python scripts/changelog_news.py --check "$title" || exit 2
+  fi
 }
 [ -z "${BODY_FILE:-}" ] || says_what_is_new "$(cat "$BODY_FILE")"
 [ -z "${BODY:-}" ] || says_what_is_new "$BODY"

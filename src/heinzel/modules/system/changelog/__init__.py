@@ -175,7 +175,7 @@ def news(
         Field(description="Show what the newer releases of your update channel bring instead; asks PyPI and GitHub."),
     ] = False,
 ) -> list[PlainNotes]:
-    """Show what is new for you: for your version and the ones before it, at most eight plain sentences each.
+    """Show what is new in your version and the ones before it, in at most eight plain sentences each.
 
     They are the sentences the pull requests were merged with, not a summary: nothing is asked and nothing is made up.
     What only a programmer needs, such as tests and builds, is left out; `hz system changelog` has every change.
