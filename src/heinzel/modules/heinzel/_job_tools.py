@@ -97,10 +97,6 @@ _TELLS: Final[JsonValue] = {
     "enum": list(get_args(Tell)),
     "description": "When it sends a notification. With every-time its report is the notification.",
 }
-_TODAY: Final[JsonValue] = {
-    "type": "boolean",
-    "description": "true if they speak of Today, a widget or their start page: its latest report stands there.",
-}
 _QUOTED: Final = 200
 """How much of a job's words hz repeats when it says what it changed."""
 _WHY: Final[JsonValue] = {"type": "string", "maxLength": 600, "description": "Why, in one sentence the person reads."}
@@ -158,7 +154,6 @@ class _Propose(_Times, _Uses):
     title: str
     task: str
     tell: Tell = "needs-you"
-    today: bool = False
     look: dict[str, JsonValue] = Field(default_factory=dict[str, JsonValue])
     why: str = Field(default="", max_length=600)
 
@@ -277,7 +272,7 @@ class JobTools:
             "description": "What it is there for, in a sentence.",
         }
         look: JsonValue = {"type": "object", "description": "Leave it out unless the person said how it looks."}
-        job: dict[str, JsonValue] = {"title": _TITLE, "task": _TASK, **_TIMES, "tell": _TELLS, "today": _TODAY}
+        job: dict[str, JsonValue] = {"title": _TITLE, "task": _TASK, **_TIMES, "tell": _TELLS}
         access = _access(readable(self._kernel) if self._kernel is not None else None)
         change: dict[str, JsonValue] = {
             "job_id": {"type": "string", "description": "Which one; leave it out if you have only one."},
@@ -302,6 +297,9 @@ class JobTools:
                 "nobody is there. The person gets one card and one press; then it runs for the first time at once. "
                 "Use it when they ask for a Heinzel, or for something new to happen again and again; what is about "
                 "your own jobs is job_change. Don't ask back: choose what was not said, and they see it on the card. "
+                "Its reports stand in its own chat. They can't stand on Today, the start page, or in a widget yet: "
+                "if your person asked for that, say so in your answer, and use every-time for tell, so that they hear "
+                "of them. "
                 "Write every text in the language of your person's last message: English for an English one, wherever "
                 "they are.",
                 {"name": name, "role": role, **job, "look": look, **access, "why": _WHY},
@@ -319,7 +317,10 @@ class JobTools:
         from pydantic_ai import Tool  # noqa: PLC0415 - only a turn needs the engine
 
         def one(name: str) -> "Callable[..., str]":
-            return lambda **arguments: call(name, arguments)
+            def called(**arguments: JsonValue) -> str:
+                return call(name, arguments)
+
+            return called
 
         return [
             Tool.from_schema(one(each.name), each.name, each.description, dict(each.takes), sequential=True)
@@ -411,9 +412,7 @@ class JobTools:
         if not when.times and when.every_minutes is None:
             msg = "Say when it runs: every_minutes, or at"
             raise HeinzelError(msg)
-        job = HeinzelJob(
-            job_id=job_id_for(new.title), title=new.title, task=new.task, when=when, tell=new.tell, today=new.today
-        )
+        job = HeinzelJob(job_id=job_id_for(new.title), title=new.title, task=new.task, when=when, tell=new.tell)
         access = Access(may=new.access())
         look = look_for(new.name, new.look)
         asked = NewHeinzel(name=new.name, role=new.role, appearance=look, jobs=[job], access=access)
