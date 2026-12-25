@@ -161,6 +161,9 @@ class PluginChoice(PluginReleases):
                     self._needs[key] = self.release_requires(name, release, timeout)
                 except LookupError:  # its commit has no such project: one release, never the whole look
                     self._needs[key] = None
+                except OSError:  # not reached now: this plugin waits for the next look, the others go on
+                    why.setdefault(name, f"{name} {release.version} waits: its release couldn't be read just now.")
+                    return
             needs = self._needs[key]
             if needs is None:
                 why.setdefault(

@@ -172,6 +172,10 @@ class JobInfo(BaseModel):
         default=None,
         description="The newest slot that went by without a run, because the job had said that nothing is due yet.",
     )
+    tried: datetime | None = Field(
+        default=None,
+        description="When the background service last started it, or saw it end, even if that run left no receipt.",
+    )
 
 
 class Installed(BaseModel):
