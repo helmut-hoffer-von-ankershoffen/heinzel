@@ -15,7 +15,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
 from datetime import datetime
-from itertools import pairwise
+from itertools import pairwise, zip_longest
 from operator import itemgetter
 from pathlib import Path
 from typing import Protocol, cast
@@ -33,7 +33,7 @@ MOST = 10
 HEAD = 131_072
 """Bytes read of a changelog: its first section is the release's own, everything older follows."""
 FILENAME = "release-notes.json"
-_SECTION = re.compile(r"^## \[(?P<version>[^\]]+)\][^\n]*\n(?P<notes>.*?)(?=^## \[|\Z)", re.MULTILINE | re.DOTALL)
+_HEADING = re.compile(r"^## \[(?P<version>[^\]]+)\].*$", re.MULTILINE)
 
 
 def _open(url: str, timeout: float) -> bytes:
@@ -51,9 +51,10 @@ def _open(url: str, timeout: float) -> bytes:
 
 def own_section(changelog: str, version: Version) -> str | None:
     """What `changelog` says about `version`, without its heading; None when it has no such section."""
-    for found in _SECTION.finditer(changelog):
+    headings = list(_HEADING.finditer(changelog))
+    for found, following in zip_longest(headings, headings[1:]):
         if found["version"] == str(version):
-            return found["notes"].strip()
+            return changelog[found.end() : following.start() if following else None].strip()
     return None
 
 
