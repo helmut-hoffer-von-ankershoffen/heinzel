@@ -31,7 +31,11 @@ class Clock:
         self.now += seconds
 
 
-def quit_with(*, open_for: float, run=None, wait: float = 20.0):
+REFUSED = b"0:43: execution error: Heinzel got an error: User cancelled. (-128)\n"
+"""What osascript writes for an app that refuses: AppKit answers the quit with error -128."""
+
+
+def quit_with(*, open_for: float, run=None, wait: float = 20.0, error: bytes = b""):
     """`quit_app` where the app stays open for `open_for` seconds after the quit was asked; the commands it ran."""
     clock, commands = Clock(), []
 
@@ -39,7 +43,7 @@ def quit_with(*, open_for: float, run=None, wait: float = 20.0):
         commands.append(command)
         if run is not None:
             raise run
-        return SimpleNamespace(returncode=0)
+        return SimpleNamespace(returncode=1 if error else 0, stderr=error)
 
     gone = installer.quit_app(
         BUNDLE, wait=wait, clock=clock, sleep=clock.sleep, run=fake_run, running=lambda _bundle: clock() < open_for
@@ -54,12 +58,25 @@ def test_an_app_that_quits_in_time_is_gone_after_one_apple_event_and_nothing_els
     assert command[0] == "/usr/bin/osascript"
     assert command[-1] == str(BUNDLE)  # the path is an argument, never part of the script
     assert "tell application (item 1 of argv) to quit" in command
+    follower = Path(__file__).parents[3] / "apple/App/AppFollower.swift"
+    assert f'"{command[0]}"' in follower.read_text(encoding="utf-8")  # the app knows the installer's quit by its sender
 
 
 def test_an_app_still_open_after_the_wait_is_reported_open_and_never_signalled():
     gone, commands = quit_with(open_for=1e9, wait=20.0)
     assert gone is False
     assert [command[0] for command in commands] == ["/usr/bin/osascript"]  # no kill, no signal, no second try
+
+
+def test_an_app_that_refuses_is_left_at_once_and_a_later_quit_is_the_persons_own():
+    gone, commands = quit_with(open_for=8.0, error=REFUSED)  # someone presses Cmd-Q eight seconds later
+    assert gone is None
+    assert len(commands) == 1
+
+
+def test_an_app_hz_may_not_control_still_gets_the_wait():
+    gone, _ = quit_with(open_for=8.0, error=b"execution error: Not authorised to send Apple events. (-1743)\n")
+    assert gone is True
 
 
 def test_an_app_that_cannot_be_asked_still_gets_the_wait_and_is_then_deferred():

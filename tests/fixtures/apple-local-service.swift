@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 @main
 struct LocalServiceProbe {
@@ -122,6 +122,10 @@ struct LocalServiceProbe {
             try await renewBehindLockedScreen(service)
             return
         }
+        if CommandLine.arguments.last == "follow" {
+            try await asksAboutItsOwnUpdate(service)
+            return
+        }
         if CommandLine.arguments.last == "lost" {
             try await reattachAfterLoss(service)
             return
@@ -143,6 +147,8 @@ struct LocalServiceProbe {
         }
         // Leaving the workspace never ends the owned service: it still answers afterwards.
         service.selectWorkspace(nil)
+        // A copy that hz did not install, as this one, never asks for its own update.
+        guard !service.asksForItself else { throw ProbeFailure.follows }
         do {
             try await expectFixture(endpoint)
         } catch {
@@ -347,6 +353,81 @@ struct LocalServiceProbe {
         service.selectWorkspace(nil)
     }
 
+    /// Another computer is in the window: the app asks this Mac's hz about its own update, with no page between them.
+    @MainActor static func asksAboutItsOwnUpdate(_ service: LocalService) async throws {
+        func answers(_ status: Int, _ body: String) throws {
+            try "\(status) \(body)".write(toFile: "answer", atomically: true, encoding: .utf8)
+        }
+        func app(_ version: String = "1.0", _ variant: String = "native", _ rest: String = #","may_restart":true"#) -> String {
+            #"{"current":"2.0","desktop":{"version":"\#(version)","variant":"\#(variant)","behind":true\#(rest)}}"#
+        }
+        func asks(_ word: String? = nil) async -> Bool? { await service.appStatus(saying: word)?.mayRestart }
+        func expect(_ holds: Bool, line: UInt = #line) throws {
+            guard !holds else { return }
+            FileHandle.standardError.write(Data("line \(line)\n".utf8))
+            throw ProbeFailure.follows
+        }
+        service.expectedBackendVersion = "1.0"
+        try answers(200, app())
+        let early = await asks()
+        try expect(early == nil && !service.asksForItself)  // hz never answered this app: it is not started for this
+        let endpoint = try await service.start()
+        try expect(!service.asksForItself)  // the page of this Mac's own workspace asks
+        service.selectWorkspace(Endpoint("https://wren.example"))
+        try expect(service.asksForItself)
+        let may = await asks("away")
+        try expect(may == true)
+        for answer in [app("0.9"), app("1.0", "electron"), app("1.0", "native", ""), #"{"desktop":null}"#, "{}", "no"] {
+            try answers(200, answer)  // another copy of the app, or an hz that leaves the restart to a page
+            let other = await asks()
+            try expect(other == nil)
+        }
+        for status in [403, 422, 500] {
+            try answers(status, app())
+            let refused = await asks()
+            try expect(refused == nil)
+        }
+        try answers(409, "{}")
+        let busy = await service.restartApp()
+        try expect(!busy)
+        // hz restarted without its session: it runs, so one attach reads the new one.
+        try answers(200, app())
+        try Data().write(to: URL(fileURLWithPath: "rotation"))
+        let again = await asks()
+        try expect(again == true)
+        try answers(202, "{}")
+        let accepted = await service.restartApp()
+        try expect(accepted)
+        try answers(0, "")  // hz has the request, and its answer is lost: the quit may come all the same
+        let unanswered = await service.restartApp()
+        try expect(unanswered)
+        // While the app stays for whoever came back, a quit is refused and nothing of the app is let go.
+        service.staysOpen = { true }
+        try expect(service.applicationShouldTerminate(.shared) == .terminateCancel && service.asksForItself)
+        service.staysOpen = { false }
+        try answers(202, "{}")
+        // A key never leaves this Mac: another computer is not even asked.
+        let key = String(repeating: "k", count: 43)
+        for address in ["https://wren.example/#token=" + key, "https://127.0.0.1:\(endpoint.origin.port ?? 0)/#token=" + key] {
+            do {
+                _ = try await Endpoint(address)!.readAppStatus(saying: nil)
+                throw ProbeFailure.follows
+            } catch ConnectionError.unverifiedWorkspace {}
+            do {
+                try await Endpoint(address)!.restartApp()
+                throw ProbeFailure.follows
+            } catch ConnectionError.unverifiedWorkspace {}
+        }
+        // hz stops: the app leaves it so (the test counts the attaches).
+        guard let pid = Int32(try String(contentsOfFile: "service.pid", encoding: .utf8)) else { throw ProbeFailure.follows }
+        kill(pid, SIGKILL)
+        try FileManager.default.removeItem(atPath: "service.pid")  // no longer the test's to end
+        try await Task.sleep(for: .milliseconds(200))
+        let gone = await asks(), restarted = await service.restartApp()
+        try expect(gone == nil && !restarted)
+        try expect(service.applicationShouldTerminate(.shared) == .terminateNow)
+    }
+
     /// The app attached before hz's update reached the service: the bridge is not open. It attaches once more to that
     /// one, or three times if it fails (`attaches` commands in all, the first included), and then to the one after it.
     @MainActor static func bridgeAfterUpdate(_ service: LocalService, attaches: Int) async throws {
@@ -396,7 +477,7 @@ struct LocalServiceProbe {
     }
 
     enum ProbeFailure: Error {
-        case spawnsAServer, unexpectedStartup, unexpectedLifecycle, serviceStopped, lossUnnoticed, falseLoss, backoff
+        case spawnsAServer, unexpectedStartup, unexpectedLifecycle, serviceStopped, lossUnnoticed, falseLoss, backoff, follows
     }
 }
 

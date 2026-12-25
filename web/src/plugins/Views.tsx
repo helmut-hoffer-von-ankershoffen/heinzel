@@ -161,6 +161,7 @@ export const viewSDK = {
   // `confirm-summary`: `run` and `submit` take `{ summary }`, the confirmation's line under its headline.
   // `save-on-click`: a write declared `consent="click"` saves on the person's click with a toast (ADR 0186).
   // `save-retry`: `submit` settles as the toast's Retry ends, instead of failing before the person pressed it.
+  // `key-press`: the key a button names in `aria-keyshortcuts` counts as a press of it while the focus is in the view.
   features: [
     "form-long-values",
     "settings-diagnostics",
@@ -168,6 +169,7 @@ export const viewSDK = {
     "confirm-summary",
     "save-on-click",
     "save-retry",
+    "key-press",
   ] as readonly string[],
   React,
   ReactDOM,
@@ -376,6 +378,8 @@ export function InstalledView({
         },
       });
     });
+  /** What the person just let save on click, until the server's own list says so: their next press may come sooner. */
+  const chosenNow = React.useRef(new Set<string>());
   /**
    * Run a write without the dialog: the server allowed it and a real press in this view asked for it now. One click
    * save at a time across all views; Retry waits its turn too, and never runs while the dialog asks or runs a write.
@@ -406,19 +410,22 @@ export function InstalledView({
    * the dialog asks or runs another write, a click action says so in the toast: the dialog can't take it either.
    */
   const start = async (call: SchemaOperationCall, pressed: boolean): Promise<unknown> => {
-    if (call.consent === "click" && pressed && clickSaveFree()) return save(call);
-    if (call.consent === "click" && writeRunning())
-      return offerRetry(told(call), new Error(CLICK_SAVE_BUSY), () => start(call, pressed));
+    const saves = call.consent === "click" || chosenNow.current.has(call.consent_operation ?? "");
+    if (saves && pressed && clickSaveFree()) return save(call);
+    if (saves && writeRunning()) return offerRetry(told(call), new Error(CLICK_SAVE_BUSY), () => start(call, pressed));
     if (!call.consent_operation) return confirmOperation(call);
     // A copy: the mark and the person's choice belong to this question, not to the call the server listed.
     const shown = plainCall({ ...call });
     const result = await confirmOperation(shown);
     if (shown.consent === "offer" && saveOnClickChosen(shown) && shown.consent_plugin && shown.consent_operation) {
-      void api
-        .POST("/system/ui/save-on-click", {
-          body: { plugin: shown.consent_plugin, state: "on", operation: shown.consent_operation },
-        })
-        .then(() => queries.invalidateQueries({ queryKey: keys.ui.all }));
+      const operation = shown.consent_operation;
+      chosenNow.current.add(operation);
+      void unwrap(
+        api.POST("/system/ui/save-on-click", { body: { plugin: shown.consent_plugin, state: "on", operation } }),
+      )
+        .then(() => queries.invalidateQueries({ queryKey: keys.ui.all }))
+        .catch(() => undefined) // not kept: the next press asks again
+        .finally(() => chosenNow.current.delete(operation));
     }
     return result;
   };

@@ -309,4 +309,12 @@ final class NativePromptDrafts {
         drafts[scope] = draft
         return draft
     }
+
+    /// Whether a restart would lose a text nobody sent yet, or interrupt one on its way. A prompt that waits for its
+    /// confirmation is kept on disk.
+    var unsent: Bool {
+        drafts.values.contains { draft in
+            draft.sending || draft.pending == nil && !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+    }
 }
