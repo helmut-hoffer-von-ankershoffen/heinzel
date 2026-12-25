@@ -219,6 +219,46 @@ describe("measured footer controls", () => {
     expect(screen.queryByRole("button", { name: "More status items" })).not.toBeInTheDocument();
   });
 
+  it("has no words in a phone's bar, and hides nothing for one that still stands there", async () => {
+    const updates = (
+      <FooterItem label="Updates are off here" state="off" icon={RefreshCw}>
+        <p>Nothing to do.</p>
+      </FooterItem>
+    );
+    const { container, rerender, resize } = measuredFooter(340, undefined, updates);
+    const shown = () => container.querySelector<HTMLElement>("[data-footer-word]")?.parentElement?.style.width === "";
+    await waitFor(() => expect(shown()).toBe(true));
+    const hidden = new Set<string>();
+    const watch = new MutationObserver(() => {
+      for (const part of container.querySelectorAll<HTMLElement>('[data-footer-hidden="overflow"]'))
+        hidden.add(part.dataset.footerPart ?? "");
+    });
+    watch.observe(container, { subtree: true, attributes: true, attributeFilter: ["data-footer-hidden"] });
+    // The phone's wider gaps leave room for every icon, but not for the word that is there from before.
+    rerender(
+      <FooterLayout thumb style={{ columnGap: 20, padding: 0, borderWidth: 0 }}>
+        {["version", "daemon"].map((id) => (
+          <FooterPart key={id} id={id} pinned>
+            <button type="button">{id}</button>
+          </FooterPart>
+        ))}
+        <FooterPart key="update" id="update" priority={100}>
+          {updates}
+        </FooterPart>
+        {["health", "clock"].map((id) => (
+          <FooterPart key={id} id={id}>
+            <button type="button">{id}</button>
+          </FooterPart>
+        ))}
+        <FooterMore />
+      </FooterLayout>,
+    );
+    await resize(340);
+    await waitFor(() => expect(shown()).toBe(false));
+    watch.disconnect();
+    expect([...hidden]).toEqual([]);
+  });
+
   it("says a name under More once, also of an item that had it beside its icon in the bar", async () => {
     const { resize } = measuredFooter(
       520,

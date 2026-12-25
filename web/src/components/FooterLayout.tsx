@@ -137,18 +137,17 @@ export function FooterLayout({
       ];
     });
     // Names beside icons (FooterWord). Their order goes by what an item says, not by whether its pane is open: the bar
-    // must not move under the pointer that opened it. A phone's bar is all icons, like the navigation beside it.
-    const words = thumb
-      ? []
-      : measured.flatMap(({ id, width, rank }) => {
-          const word = registered.current.get(id)?.element.querySelector<HTMLElement>("[data-footer-word]");
-          if (!word) return [];
-          const own = word.getBoundingClientRect().width;
-          const compact = width - (word.parentElement?.style.width === "0px" ? 0 : own);
-          const first = word.dataset.footerWord === "first";
-          return [{ id, compact, expanded: compact + own, rank: first ? Number.MAX_SAFE_INTEGER : rank }];
-        });
-    const variants = footerWidths(available, measured, gap, words);
+    // must not move under the pointer that opened it.
+    const words = measured.flatMap(({ id, width, rank }) => {
+      const word = registered.current.get(id)?.element.querySelector<HTMLElement>("[data-footer-word]");
+      if (!word) return [];
+      const own = word.getBoundingClientRect().width;
+      const compact = width - (word.parentElement?.style.width === "0px" ? 0 : own);
+      const first = word.dataset.footerWord === "first";
+      return [{ id, compact, expanded: compact + own, rank: first ? Number.MAX_SAFE_INTEGER : rank }];
+    });
+    // A phone's bar is all icons, like the navigation beside it: no room for words, and none counted that still stand.
+    const variants = footerWidths(thumb ? 0 : available, measured, gap, words);
     const moreWidth = registered.current.get(FOOTER_MORE)?.element.getBoundingClientRect().width ?? 32;
     const next = fitFooter(available, variants.items, gap, moreWidth);
     const measuredIds = measured.map((item) => item.id);
