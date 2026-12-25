@@ -11,21 +11,23 @@ __lazy_modules__ = ["heinzel.modules.suggest._service"]
 
 from datetime import UTC, datetime
 from inspect import signature
-from typing import Annotated, TypedDict
+from typing import Annotated, NamedTuple, TypedDict
 
 from pydantic import Field, JsonValue
 from rich.console import RenderableType
 
 import heinzel  # NothingDue: an older hz that updates itself finds this module in the new files and lacks the name
 from heinzel import CurrentUser, HeinzelError, JobInactive, Kernel, Module, Notifications, Settings, Tracker
-from heinzel.kernel import CapabilityView, ProviderLet, Requirement
+from heinzel.kernel import NO_ADAPTER, CapabilityView, ProviderLet, Requirement
 from heinzel.kernel._text import display_name
 from heinzel.modules.suggest._followed import (
-    Kept,
+    Look,
     Suggestions,
     closed_key,
     followed,
+    left_behind,
     listed,
+    listed_now,
     look,
     next_look,
     sent_to,
@@ -47,10 +49,8 @@ from heinzel.modules.suggest._service import body_of, file_suggestion, one_line,
 from heinzel.services.core._user_features import users_feature_enabled
 
 FEATURE = "point_at_it"
-OFF = (
-    f"Suggesting a change is a preview and switched off. Add {FEATURE} to Preview features in Settings, or run "
-    f"`hz system config set hz.features '[\"{FEATURE}\"]'`."
-)
+OFF_IN_THE_APP = f"Suggesting a change is a preview and switched off. Add {FEATURE} to Preview features in Settings."
+OFF = f"{OFF_IN_THE_APP[:-1]}, or run `hz system config set hz.features '[\"{FEATURE}\"]'`."
 TRACKER_READ = Requirement.parse("tracker:read")
 TRACKER_WRITE = Requirement.parse("tracker:write")
 TEXT_LENGTH = 8000
@@ -71,17 +71,45 @@ PREVIEW: _Preview = {"health_feature": FEATURE} if "health_feature" in signature
 # An hz from before `suggest.tracker` that updates itself would hand out the tracker bound for the person's work.
 OWN_TRACKER = "module" in signature(CapabilityView.serves).parameters
 RESTART = "Heinzel was updated: restart it, then suggest a change."
+CHANGED = "Another tracker was chosen for your suggestions just now: look again."
+UNSAID = "The page did not show where it goes. Load it again, then press Send."
+AS_BEFORE = "This is how they stood before."
 
 
-def _taker(view: CapabilityView, need: Requirement) -> tuple[str | None, str]:
-    """The tracker `suggest.tracker` names, or none and in one sentence what to choose and how."""
+class _Missing(NamedTuple):
+    """Why no tracker takes a suggestion, in one sentence with what to do about it."""
+
+    terminal: str
+    app: str
+    settings: str | None = None
+    """The page of Settings that puts it right."""
+
+
+def _taker(view: CapabilityView, settings: SuggestSettings, need: Requirement) -> str | _Missing:
+    """The tracker `suggest.tracker` names, or why there is none."""
     if not OWN_TRACKER:
-        return None, RESTART
+        return _Missing(RESTART, RESTART)
     adapter, problem = view.serves(need, module.name)
     if adapter is not None and problem is None:
-        return adapter, ""
+        return adapter
     why = problem or "no tracker is chosen"
-    return None, f"{why[:1].upper()}{why[1:]}: {view.fix(need.capability, module.name)}."
+    terminal = f"{why[:1].upper()}{why[1:]}: {view.fix(need.capability, module.name)}."
+    page = "suggest" if view.takers(module.name, need.capability) else "plugins"
+    do = "Choose one in Settings." if page == "suggest" else "Add a plugin in Settings that takes new issues."
+    name = settings.tracker
+    if name in {None, "", NO_ADAPTER}:
+        return _Missing(terminal, f"No tracker is chosen for your suggestions. {do}", page)
+    if adapter is not None:
+        why = "can only be read" if "write" in need.modes else "can't be read"
+    else:
+        why = "comes from several plugins" if name in view.installed(need.capability) else "is not installed"
+    return _Missing(terminal, f"The tracker chosen for your suggestions, {name}, {why}. {do}", page)
+
+
+def _asked(view: CapabilityView, settings: SuggestSettings) -> str | _Missing:
+    """The tracker an injected `Tracker` asks: `settings` were read before it, so none was chosen in between."""
+    adapter = _taker(view, settings, TRACKER_READ)
+    return adapter if isinstance(adapter, _Missing) or adapter == settings.tracker else _Missing(CHANGED, CHANGED)
 
 
 def _shown_name(kernel: Kernel, adapter: str) -> str:
@@ -118,11 +146,11 @@ def render_list(result: SuggestionList) -> RenderableType:
 def ready(kernel: Kernel, view: CapabilityView, settings: SuggestSettings) -> Readiness:
     """Say whether a suggestion can be sent now, and where it goes."""
     if not users_feature_enabled(FEATURE):
-        return Readiness(ready=False, reason=OFF)
-    adapter, reason = _taker(view, TRACKER_WRITE)
-    if adapter is None:
-        return Readiness(ready=False, reason=reason)
-    return Readiness(ready=True, tracker=_shown_name(kernel, adapter), project=settings.project)
+        return Readiness(ready=False, reason=OFF_IN_THE_APP)
+    adapter = _taker(view, settings, TRACKER_WRITE)
+    if isinstance(adapter, _Missing):
+        return Readiness(ready=False, reason=adapter.app, settings=adapter.settings)
+    return Readiness(ready=True, tracker=_shown_name(kernel, adapter), adapter=adapter, project=settings.project)
 
 
 # The person's own click on Send confirms it, after they saw all that goes along. Never an agent: the issue is filed
@@ -137,10 +165,11 @@ def ready(kernel: Kernel, view: CapabilityView, settings: SuggestSettings) -> Re
     request_body_limit=BODY_LIMIT,
 )
 def send(  # noqa: PLR0913, PLR0917 - the injected lets, then what the person sends
+    settings: SuggestSettings,  # before the tracker they name: `_stays` compares them with what is chosen after it
     tracker: Tracker,
+    kernel: Kernel,
     view: CapabilityView,
     user: CurrentUser,
-    settings: SuggestSettings,
     suggestions: Suggestions,
     text: Annotated[str, Field(min_length=1, max_length=TEXT_LENGTH, description="What should be different.")],
     title: Annotated[
@@ -160,19 +189,35 @@ def send(  # noqa: PLR0913, PLR0917 - the injected lets, then what the person se
             description="A PNG or JPEG of at most 3 MB: the path of the file; the app sends it as base64.",
         ),
     ] = None,
+    to_tracker: Annotated[
+        str | None,
+        Field(max_length=200, description="Send it only if this is the tracker it goes to, e.g. `issues`."),
+    ] = None,
+    to_project: Annotated[
+        str | None, Field(max_length=200, description="Send it only if this is the project it goes to.")
+    ] = None,
 ) -> Suggested:
     """File a suggestion about Heinzel as an issue in the tracker you chose, with its place and a picture.
 
     Raises:
-        HeinzelError: If the preview is off, no tracker is chosen, the text or the picture can't be used, or the
-            tracker refused the issue.
+        HeinzelError: If the preview is off, no tracker is chosen, it would go elsewhere than the page said, the text
+            or the picture can't be used, or the tracker refused the issue.
     """
-    if not users_feature_enabled(FEATURE):
-        raise HeinzelError(OFF)
-    adapter, reason = _taker(view, TRACKER_WRITE)
-    if adapter is None:
-        raise HeinzelError(reason)
     caller = user.context()
+    terminal = caller.authentication == "cli"
+    if not users_feature_enabled(FEATURE):
+        raise HeinzelError(OFF if terminal else OFF_IN_THE_APP)
+    adapter = _taker(view, settings, TRACKER_WRITE)
+    if isinstance(adapter, _Missing):
+        raise HeinzelError(adapter.terminal if terminal else adapter.app)
+    if not terminal and not (to_tracker and to_project):
+        raise HeinzelError(UNSAID)
+    goes = (adapter, kernel.resolve(SuggestSettings).project)
+    # `tracker` is the one of `settings`; the page may have shown an earlier choice.
+    if {(settings.tracker, settings.project), (to_tracker or goes[0], to_project or goes[1])} != {goes}:
+        again = "" if terminal else " Press Send again and it goes there."
+        msg = f"It would go to {_shown_name(kernel, adapter)}, project {goes[1]}, now.{again}"
+        raise HeinzelError(msg)
     data = None
     if picture:
         # Only the person's own terminal names a file: a path from the network could be any file of this computer.
@@ -200,61 +245,97 @@ def send(  # noqa: PLR0913, PLR0917 - the injected lets, then what the person se
     **PREVIEW,
     render=render_list,
 )
-def list_(tracker: Tracker, view: CapabilityView, suggestions: Suggestions) -> SuggestionList:
+def list_(  # noqa: PLR0913, PLR0917 - the injected lets
+    settings: SuggestSettings,  # before the tracker they name (`_asked`)
+    tracker: Tracker,
+    kernel: Kernel,
+    view: CapabilityView,
+    user: CurrentUser,
+    suggestions: Suggestions,
+) -> SuggestionList:
     """Show what you suggested from this computer and how each one stands now in the tracker that got it."""
     book = suggestions.read()
     if not followed(book, now := datetime.now(UTC)):
         return listed(book)
-    adapter, reason = _taker(view, TRACKER_READ)
-    if adapter is None:
-        return listed(book, problem=reason)
-    try:
-        return listed(book, look(tracker, followed(sent_to(adapter, book), now), now))
-    except HeinzelError as exc:
-        return listed(book, problem=one_line(str(exc)))
+    adapter = _asked(view, settings)
+    if isinstance(adapter, _Missing):
+        why = adapter.terminal if user.context().authentication == "cli" else adapter.app
+        return listed(book, f"{why} {AS_BEFORE}")
+    looked = look(tracker, adapter, followed(sent_to(adapter, book), now), now)
+    before = "Some are shown as they stood before." if looked.seen else AS_BEFORE
+    away = f"{before} Your tracker did not answer now: {looked.problem.rstrip('.')}." if looked.problem else ""
+    moved = [kept.tracker for kept in left_behind(adapter, book, now) if kept.tracker is not None]
+    said = " ".join(filter(None, [away, _moved(kernel, moved)]))
+    return listed_now(book, adapter, looked, now, said or None)
+
+
+def _moved(kernel: Kernel, trackers: list[str]) -> str:
+    """How many suggestions went to other `trackers` than the one chosen now, one name for each suggestion."""
+    if not trackers:
+        return ""
+    names = " and ".join(_shown_name(kernel, adapter) for adapter in dict.fromkeys(trackers))
+    stands = "it stood" if len(trackers) == 1 else "they stood"
+    are = "is" if len(set(trackers)) == 1 else "are"
+    return f"{len(trackers)} of these went to {names}, which {are} not chosen any more: this is how {stands} before."
 
 
 @module.operation(name="look", private=True, heads=set(), requires=["tracker:read"], optional=True, **PREVIEW)
-def look_now(tracker: Tracker, view: CapabilityView, suggestions: Suggestions) -> list[Kept]:
+def look_now(
+    settings: SuggestSettings,  # before the tracker they name (`_asked`)
+    tracker: Tracker,
+    view: CapabilityView,
+    suggestions: Suggestions,
+) -> Look:
     """How your suggestions stand now in the tracker that got them, for the background job.
 
     Raises:
-        HeinzelError: If no tracker is chosen, or it can't be asked.
+        HeinzelError: If no tracker is chosen.
     """
-    adapter, reason = _taker(view, TRACKER_READ)
-    if adapter is None:
-        raise HeinzelError(reason)
+    adapter = _asked(view, settings)
+    if isinstance(adapter, _Missing):
+        raise HeinzelError(adapter.terminal)
     now = datetime.now(UTC)
-    return look(tracker, waiting(sent_to(adapter, suggestions.read()), now), now)
+    return look(tracker, adapter, waiting(sent_to(adapter, suggestions.read()), now), now)
 
 
 # While nothing you sent is open it rests until the list changes or a closed one has its daily look (ADR 0169); a
 # changed setting, such as another tracker, wakes it too.
 @module.job(every="10m", name="progress", timeout="2m")
 def progress(
-    kernel: Kernel, suggestions: Suggestions, notifications: Notifications, view: CapabilityView
+    kernel: Kernel,
+    settings: SuggestSettings,
+    suggestions: Suggestions,
+    notifications: Notifications,
+    view: CapabilityView,
 ) -> JsonValue | JobInactive | heinzel.NothingDue:
     """Look how your suggestions stand where they were sent, and tell you when one is done or closed otherwise."""
     if not users_feature_enabled(FEATURE):
         return heinzel.NothingDue(result=JobInactive(reason=OFF))
     now = datetime.now(UTC)
-    book = suggestions.read()
+    book, left = suggestions.read(), 0
     if waiting(book, now):
-        adapter, reason = _taker(view, TRACKER_READ)
-        if adapter is None:
-            return JobInactive(reason=reason)
+        adapter = _taker(view, settings, TRACKER_READ)
+        if isinstance(adapter, _Missing):
+            return JobInactive(reason=adapter.terminal)
+        left = len(left_behind(adapter, book, now))
         book = sent_to(adapter, book)
     if not waiting(book, now):
-        nobody = JobInactive(reason="No suggestion is open.")
+        others = f" in the tracker chosen now; {left} from before {'is' if left == 1 else 'are'} not followed any more"
+        nobody = JobInactive(reason=f"No suggestion is open{others if left else ''}.")
         return heinzel.NothingDue(result=nobody, until=next_look(book, now), unless=(suggestions.path,))
     try:
         looked = kernel.call(look_now)
-    except HeinzelError as exc:  # a tracker that is away is no fault of this job: the next look finds it again
+    except HeinzelError as exc:  # no tracker is chosen any more: the next run says so
         return {"told": 0, "problem": one_line(str(exc))}
     told = suggestions.settle(looked, lambda shown: tell_closed(notifications, shown))
     if told:
         notifications.forget_completed({closed_key(shown) for shown in told})
-    return {"told": len(told)}
+    result: dict[str, JsonValue] = {"told": len(told)}
+    if left:
+        result["not_followed"] = left
+    if looked.problem:  # a tracker that is away is no fault of this job: the next look finds it again
+        result["problem"] = looked.problem
+    return result
 
 
 __all__ = ["Followed", "Readiness", "SuggestSettings", "Suggested", "SuggestionList", "module"]

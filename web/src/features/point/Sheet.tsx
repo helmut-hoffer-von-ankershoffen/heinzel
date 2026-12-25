@@ -9,7 +9,7 @@ import { SegmentedControl } from "@/components/ui/segmented";
 import { shownVersion, t } from "@/i18n";
 import { Markup } from "./Markup";
 import { Pane } from "./Pane";
-import { changeDraft, type Draft, setPoint } from "./store";
+import { changeDraft, type Draft, type Goes, setPoint } from "./store";
 import { titleOf } from "./title";
 
 /** The server takes this many characters. */
@@ -29,7 +29,8 @@ export function Sheet({
   error: string | null;
   onAgain: () => void;
   onClose: () => void;
-  onSend: () => void;
+  /** With what the sheet shows about where it goes. */
+  onSend: (goes: Goes | undefined) => void;
   onList: () => void;
 }>) {
   const titleId = useId();
@@ -126,7 +127,7 @@ export function Sheet({
             value={draft.text}
             onChange={(event) => changeDraft({ text: event.target.value })}
             onKeyDown={(event) => {
-              if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && ready) onSend();
+              if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && ready) onSend(goes);
             }}
             className="block w-full resize-y rounded-lg border border-border bg-input px-3 py-2 text-base outline-none focus:border-muted-foreground/50 sm:text-sm pointer-coarse:text-base"
           />
@@ -172,7 +173,7 @@ export function Sheet({
         <PaneAction key="again" icon={MousePointerClick} disabled={sending} onClick={onAgain}>
           {t("point.again")}
         </PaneAction>
-        <PaneAction key="send" icon={Send} primary disabled={!ready} spinning={sending} onClick={onSend}>
+        <PaneAction key="send" icon={Send} primary disabled={!ready} spinning={sending} onClick={() => onSend(goes)}>
           {t(sending ? "point.sending" : "point.send")}
         </PaneAction>
       </PaneActions>

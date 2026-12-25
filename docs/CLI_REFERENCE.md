@@ -2322,6 +2322,8 @@ $ hz suggest send [OPTIONS] {text}
 * `--window <str>`: The window&#x27;s size, e.g. `1440 x 900`.
 * `--theme <str>`: The app&#x27;s look, e.g. `dark`.
 * `--picture <str>`: A PNG or JPEG of at most 3 MB: the path of the file; the app sends it as base64.
+* `--to-tracker <str>`: Send it only if this is the tracker it goes to, e.g. `issues`.
+* `--to-project <str>`: Send it only if this is the project it goes to.
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.

@@ -627,7 +627,10 @@ describe("Settings: Preferences, Customize, This computer", () => {
       "/api/system/capability/list": {
         capabilities: [{ name: "tracker", summary: "Issues.", modes: ["read", "write"], bound: "work" }],
         adapters: [],
-        uses: [{ ...use, requester: "suggest send", adapter: "issues", problem: null, setting: "suggest.tracker" }],
+        uses: [
+          { ...use, requester: "suggest send", adapter: "issues", problem: null, setting: "suggest.tracker" },
+          { ...use, requester: "acme read", adapter: "idle", problem: null, setting: null }, // the binding decides
+        ],
       },
     });
     renderAt("/doctor?settings=connectors");

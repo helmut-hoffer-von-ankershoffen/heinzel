@@ -178,7 +178,9 @@ export const useSetSetting = () => {
         client.invalidateQueries({ queryKey: keys.system.config.show }),
         ...(variables.key.startsWith("org.") ? [client.invalidateQueries({ queryKey: keys.org.show })] : []),
         // Another tracker chosen: "Suggest a change" is offered, or no longer, without waiting for the next look.
-        ...(variables.key.startsWith("suggest.") ? [client.invalidateQueries({ queryKey: keys.suggest.ready })] : []),
+        ...(variables.key.startsWith("suggest.")
+          ? [keys.suggest.ready, keys.suggest.list].map((queryKey) => client.invalidateQueries({ queryKey }))
+          : []),
       ]);
     },
   });

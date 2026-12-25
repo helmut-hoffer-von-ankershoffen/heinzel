@@ -667,7 +667,7 @@ class Capabilities:
     def fix(self, capability: str, module: str | None = None) -> str:
         """What to do so that `capability` is served, for `module`, ending with the command line that does it."""
         if module is not None and (own := self._own.get((module, capability))):
-            return own.fix(self.takers(module, capability))
+            return own.fix(self.takers(module, capability), self.bound(capability))
         installed = self.installed(capability)
         if not installed:
             return f"Find a plugin that provides {capability}: {self.command(capability)}"

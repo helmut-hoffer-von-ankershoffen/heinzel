@@ -175,7 +175,11 @@ class CapabilityService:
         wrong = {use.setting: use for use in reversed(uses) if self._misnamed(use)}
         checks: list[Check] = []
         for setting, use in sorted(wrong.items(), key=lambda item: str(item[0])):
-            others = self.capabilities.takers(_module(use), use.capability)
+            bound = self.capabilities.bound(use.capability)
+            others = [
+                f"{name} (your work is in it)" if name == bound else name
+                for name in self.capabilities.takers(_module(use), use.capability)
+            ]
             checks.append(
                 Check(
                     name=str(setting),

@@ -1,5 +1,6 @@
 """A built-in module's own setting names its connector, whatever is bound; a plugin's never does (ADR 0141)."""
 
+import re
 from collections.abc import Mapping
 from typing import ClassVar
 
@@ -111,9 +112,10 @@ def test_everything_the_module_asks_goes_to_the_connector_its_setting_names(boxe
 @pytest.mark.parametrize("nothing", [{}, {"shelf": ""}, {"shelf": "none"}, {"shelf": "mine", "size": "wrong"}])
 def test_while_the_setting_names_none_nothing_serves_the_module(boxed, nothing):
     kernel = boxed(**nothing)
-    sentence = r"^No documents is chosen for box: choose mine or work with `hz system config set box\.shelf NAME`\.$"
+    command = "`hz system config set box.shelf NAME`"
+    sentence = f"No documents is chosen for box: choose mine or work (your work is in it) with {command}."
     for name in ALL:
-        with pytest.raises(HeinzelError, match=sentence):
+        with pytest.raises(HeinzelError, match=f"^{re.escape(sentence)}$"):
             run(kernel, name)
     assert Shelf.asked == []
     view = kernel.resolve(CapabilityView)
@@ -141,7 +143,7 @@ def test_a_plugin_cannot_choose_a_connector_for_itself(boxed):
     assert view.serves(WRITE, "box") == ("work", None)
     assert {(use.adapter, use.setting) for use in view.matrix()} == {("work", None)}
     assert kernel.errors["box"] == (
-        "Setting skipped: only a built-in module may choose a connector of its own for documents"
+        "Setting skipped: only a built-in module may choose a connector of its own (`own_adapters`)"
     )
 
 

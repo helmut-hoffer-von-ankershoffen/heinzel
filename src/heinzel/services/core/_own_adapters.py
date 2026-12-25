@@ -73,12 +73,16 @@ class OwnAdapter:
             return f"hz system plugin search --text {self.capability}"
         return f"hz system config set {self.setting} {found[0] if len(found) == 1 else NAME}"
 
-    def fix(self, names: Iterable[str]) -> str:
-        """What to do, as the end of a sentence: which of `names` to choose, and the command line that does it."""
+    def fix(self, names: Iterable[str], bound: str | None) -> str:
+        """What to do, as the end of a sentence: which of `names` to choose, and the command line that does it.
+
+        The one `bound` for everything else is named as that: nobody chooses it by mistake.
+        """
         found = list(names)
         if not found:
             return f"no installed {self.kind} fits, so find a plugin with `{self.command(found)}`"
-        listed = " or ".join(filter(None, [", ".join(found[:-1]), found[-1]]))
+        said = [f"{name} (your work is in it)" if name == bound else name for name in found]
+        listed = " or ".join(filter(None, [", ".join(said[:-1]), said[-1]]))
         return f"choose {listed} with `{self.command(found)}`"
 
 
@@ -89,15 +93,17 @@ def own_adapters(
 ) -> list[OwnAdapter]:
     """The connectors named by the settings `declared`: each a module's name, whether it is built in, and its class.
 
-    A plugin's are left out and reported in `errors`: what it needs is served by the binding, as before.
+    A plugin's are left out unread, whatever they hold, and reported in `errors`: what it needs is served by the
+    binding, as before.
     """
     found: list[OwnAdapter] = []
     for module, builtin, model in declared:
-        for capability, field in model.own_adapters.items():
-            if builtin:
-                found.append(OwnAdapter(module, capability, field, model, read))
-                continue
-            problem = f"only a built-in module may choose a connector of its own for {capability}"
+        if builtin:
+            found += [
+                OwnAdapter(module, capability, field, model, read) for capability, field in model.own_adapters.items()
+            ]
+        elif model.own_adapters != {}:
+            problem = "only a built-in module may choose a connector of its own (`own_adapters`)"
             log_event(logger, "kernel.requirement.skipped", level=logging.WARNING, qualname=module, problem=problem)
             errors[module] = f"Setting skipped: {problem}"
     return found

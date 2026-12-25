@@ -2268,8 +2268,8 @@ export interface paths {
          * @description File a suggestion about Heinzel as an issue in the tracker you chose, with its place and a picture.
          *
          *     Raises:
-         *         HeinzelError: If the preview is off, no tracker is chosen, the text or the picture can't be used, or the
-         *             tracker refused the issue.
+         *         HeinzelError: If the preview is off, no tracker is chosen, it would go elsewhere than the page said, the text
+         *             or the picture can't be used, or the tracker refused the issue.
          */
         post: operations["suggest_send"];
         delete?: never;
@@ -10639,6 +10639,11 @@ export interface components {
              */
             title: string;
             /**
+             * Unfollowed
+             * @description Why it is shown as it last stood and nobody looks after it: `moved`, it went to another tracker than the one chosen now; `older`, an older hz sent it and the tracker chosen now does not have it.
+             */
+            unfollowed?: ("moved" | "older") | null;
+            /**
              * Url
              * @description Where you open it, as the tracker names it.
              */
@@ -15913,6 +15918,11 @@ export interface components {
          */
         Readiness: {
             /**
+             * Adapter
+             * @description The same by its name in `suggest.tracker`, for Send to say where the page said it goes.
+             */
+            adapter?: string | null;
+            /**
              * Project
              * @description The project there that gets it.
              */
@@ -15927,6 +15937,11 @@ export interface components {
              * @description What is missing; none when it is ready.
              */
             reason?: string | null;
+            /**
+             * Settings
+             * @description The page of Settings that puts it right, e.g. `suggest`; none if no page does.
+             */
+            settings?: string | null;
             /**
              * Tracker
              * @description Who takes it, by the name people see, e.g. `Issues`.
@@ -18901,7 +18916,7 @@ export interface components {
         SuggestionList: {
             /**
              * Problem
-             * @description Why the tracker could not be asked now, so this is how they stood before; else none.
+             * @description Why some are shown as they stood before, in whole sentences; none if all are new.
              */
             problem?: string | null;
             /**
@@ -22358,6 +22373,16 @@ export interface components {
              * @description The issue's title; your first sentence if left out.
              */
             title?: string | null;
+            /**
+             * To Project
+             * @description Send it only if this is the project it goes to.
+             */
+            to_project?: string | null;
+            /**
+             * To Tracker
+             * @description Send it only if this is the tracker it goes to, e.g. `issues`.
+             */
+            to_tracker?: string | null;
             /**
              * Window
              * @description The window's size, e.g. `1440 x 900`.

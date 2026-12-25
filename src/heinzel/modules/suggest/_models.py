@@ -88,6 +88,11 @@ class Followed(BaseModel):
     outcome: str | None = Field(
         default=None, description="What was done, or why not, as the tracker says it; none while it is open."
     )
+    unfollowed: Literal["moved", "older"] | None = Field(
+        default=None,
+        description="Why it is shown as it last stood and nobody looks after it: `moved`, it went to another tracker "
+        "than the one chosen now; `older`, an older hz sent it and the tracker chosen now does not have it.",
+    )
 
 
 class SuggestionList(BaseModel):
@@ -95,7 +100,7 @@ class SuggestionList(BaseModel):
 
     suggestions: list[Followed] = Field(description="Newest first, at most the last 200.")
     problem: str | None = Field(
-        default=None, description="Why the tracker could not be asked now, so this is how they stood before; else none."
+        default=None, description="Why some are shown as they stood before, in whole sentences; none if all are new."
     )
 
 
@@ -104,5 +109,12 @@ class Readiness(BaseModel):
 
     ready: bool = Field(description="The preview is on and the tracker you chose takes new issues.")
     reason: str | None = Field(default=None, description="What is missing; none when it is ready.")
+    settings: str | None = Field(
+        default=None, description="The page of Settings that puts it right, e.g. `suggest`; none if no page does."
+    )
     tracker: str | None = Field(default=None, description="Who takes it, by the name people see, e.g. `Issues`.")
+    adapter: str | None = Field(
+        default=None,
+        description="The same by its name in `suggest.tracker`, for Send to say where the page said it goes.",
+    )
     project: str | None = Field(default=None, description="The project there that gets it.")

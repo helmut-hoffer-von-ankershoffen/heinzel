@@ -35,7 +35,13 @@ const item = {
 const closed = { closed_at: "2026-12-24T10:00:00Z", state: "closed" };
 const answers = (more: Record<string, unknown> = {}) => ({
   ...base,
-  "/api/suggest/ready": { ready: true, reason: null, tracker: "ACME Tracker", project: "ACME" },
+  "/api/suggest/ready": {
+    ready: true,
+    reason: null,
+    tracker: "ACME Tracker",
+    adapter: "acme-tracker",
+    project: "ACME",
+  },
   "/api/system/info": { version: "0.9.99", modules: [] },
   "/api/suggest/list": { suggestions: [], problem: null },
   "/api/suggest/send": sent,
@@ -97,14 +103,15 @@ it("is offered nowhere while no tracker takes it", async () => {
 });
 
 it("says in the list what to choose while nothing can be sent, and offers it as soon as a tracker is chosen", async () => {
-  const reason =
-    "No tracker is chosen for Suggest a change: choose issues with `hz system config set suggest.tracker issues`.";
+  const reason = "No tracker is chosen for your suggestions. Choose one in Settings.";
   let tracker: string | null = null;
   const { calls } = mockApi(
     answers({
       "/api/suggest/ready": () =>
-        tracker ? { ready: true, tracker: "Issues", project: "heinzel" } : { ready: false, reason },
-      "/api/suggest/list": { suggestions: [item], problem: reason },
+        tracker
+          ? { ready: true, tracker: "Issues", project: "heinzel" }
+          : { ready: false, reason, settings: "suggest" },
+      "/api/suggest/list": { suggestions: [item], problem: null },
       "/api/system/config/show": () => ({
         files: [],
         settings: [
@@ -145,6 +152,16 @@ it("says in the list what to choose while nothing can be sent, and offers it as 
   await screen.findByRole("button", { name: "Suggest a change", hidden: true }); // in the footer, without a restart
   const saved = calls.find((call) => call.url.includes("/api/system/config/set"));
   expect(saved?.url).toContain("key=suggest.tracker&value=issues");
+});
+
+it("offers Settings only where they help", async () => {
+  const reason = "Heinzel was updated: restart it, then suggest a change.";
+  mockApi(answers({ "/api/suggest/ready": { ready: false, reason, settings: null } }));
+  renderAt("/?panel=suggestions");
+  const list = await screen.findByRole("dialog", { name: "Your suggestions" });
+  expect(await within(list).findByText(reason)).toBeInTheDocument();
+  expect(within(list).queryByRole("link")).toBeNull();
+  expect(within(list).queryByRole("button", { name: "Suggest a change" })).toBeNull();
 });
 
 it("starts from the footer, the search and the app's menu, and Escape ends it", async () => {
@@ -286,11 +303,61 @@ it("sends the words and all that goes along, and says where the issue is", async
     window: `${window.innerWidth} x ${window.innerHeight}`,
     theme: expect.stringMatching(/^(dark|light)$/),
     picture: null,
+    to_tracker: "acme-tracker", // what the page said, so that nothing goes elsewhere
+    to_project: "ACME",
   });
   expect(point().draft).toBeNull();
   expect(sessionStorage.getItem("hz.point.draft")).toBeNull();
   // The page of the plugin that took it asks again: "Open it" finds it there.
   expect(asksAgain).toHaveBeenCalledWith({ queryKey: ["view-data"] });
+});
+
+it("sends nothing elsewhere than it said, shows the new place, and sends there with the next press", async () => {
+  let goes = { ready: true, tracker: "ACME Tracker", adapter: "acme-tracker", project: "ACME" };
+  const refusal = "It would go to Other, project heinzel, now. Press Send again and it goes there.";
+  const bodies: Record<string, unknown>[] = [];
+  mockApi(
+    answers({
+      "/api/suggest/ready": () => goes,
+      "/api/suggest/send": async (request: Request) => {
+        const body = await request.json();
+        bodies.push(body);
+        return body.to_tracker === goes.adapter ? sent : { status: 400, body: { error: refusal } };
+      },
+    }),
+  );
+  renderAt("/");
+  const field = await written();
+  goes = { ready: true, tracker: "Other", adapter: "other", project: "heinzel" }; // in a terminal, meanwhile
+  const press = async () => userEvent.click(within(await sheet()).getByRole("button", { name: "Send" }));
+  await press();
+  expect(await screen.findByRole("alert")).toHaveTextContent(`Not sent: ${refusal}`);
+  expect(field).toHaveValue("Larger letters. I sit far away.");
+  expect(within(await sheet()).getByText(/^It goes to Other and nowhere else/)).toBeVisible();
+  await press();
+  await screen.findByText(/^Sent\. /);
+  expect(bodies.map(({ to_tracker, to_project }) => [to_tracker, to_project])).toEqual([
+    ["acme-tracker", "ACME"],
+    ["other", "heinzel"],
+  ]);
+});
+
+it("says in the app's own words when no tracker is chosen any more, and keeps the draft", async () => {
+  const reason = "No tracker is chosen for your suggestions. Choose one in Settings.";
+  let goes: object = { ready: true, tracker: "ACME Tracker", adapter: "acme-tracker", project: "ACME" };
+  mockApi(
+    answers({
+      "/api/suggest/ready": () => goes,
+      "/api/suggest/send": { status: 400, body: { error: "No tracker …: choose one with `hz system config set …`." } },
+    }),
+  );
+  renderAt("/");
+  const field = await written();
+  goes = { ready: false, reason, settings: "suggest" };
+  await userEvent.click(within(await sheet()).getByRole("button", { name: "Send" }));
+  expect((await screen.findByRole("alert")).textContent).toBe(`Not sent: ${reason}`);
+  expect(field).toHaveValue("Larger letters. I sit far away.");
+  expect(screen.queryByText(/^It goes to /)).toBeNull();
 });
 
 it("says when the picture is missing", async () => {
@@ -360,7 +427,7 @@ it("shows how each suggestion stands, in plain words, and opens it", async () =>
   mockApi(
     answers({
       "/api/suggest/list": {
-        problem: "The tracker is away",
+        problem: "This is how they stood before. Your tracker did not answer now: The tracker is away.",
         suggestions: [
           item,
           { ...item, key: "ACME-2", title: "A quiet bell", kind: "bug", ...closed, done: true },
@@ -375,6 +442,8 @@ it("shows how each suggestion stands, in plain words, and opens it", async () =>
           },
           { ...item, key: "ACME-4", title: "No way", url: "javascript:alert(1)", state: "" },
           { ...item, key: "ACME-5", title: "A pony", ...closed, state: "not_planned", released_in: "1.4.0" },
+          { ...item, key: "OLD-1", title: "Went elsewhere", state: "open", unfollowed: "moved" },
+          { ...item, key: "OLD-2", title: "Long ago", state: "open", unfollowed: "older" },
         ],
       },
     }),
@@ -387,14 +456,18 @@ it("shows how each suggestion stands, in plain words, and opens it", async () =>
     expect.stringMatching(/^A quiet bellDoneBugSent /),
     expect.stringMatching(/^SecondsThey tick\.Done, in 1\.4\.0WishSent /),
     expect.stringMatching(/^No wayNot started yetWishSent /),
-    expect.stringMatching(/^A ponyNot plannedWishSent /),
+    expect.stringMatching(/^A ponyNot plannedWishSent \D*\d+\D*Open$/),
+    expect.stringMatching(/^Went elsewhereNot started yetWishSent .*Not followed any moreOpen$/),
+    expect.stringMatching(/^Long agoNot started yetWishSent .*Sent with an older hzOpen$/),
   ]);
-  expect(within(list).getByText(/did not answer now: The tracker is away/)).toBeInTheDocument();
+  expect(within(list).getByRole("status").textContent).toBe(
+    "This is how they stood before. Your tracker did not answer now: The tracker is away.",
+  );
   expect(
     within(list)
       .getAllByRole("link")
       .map((link) => link.getAttribute("href")),
-  ).toEqual(Array(4).fill("https://acme.invalid/ACME-1"));
+  ).toEqual(Array(6).fill("https://acme.invalid/ACME-1"));
   await expectAccessible(list);
   await userEvent.click(within(list).getByRole("button", { name: "Suggest a change" }));
   await bar();

@@ -64,7 +64,10 @@ tracker be the system of record, and gives every head and every agent the same b
   read, nothing is sent and one sentence says what to choose. The kernel resolves it where a requester's requirement is
   resolved, from `ModuleSettings.own_adapters`, so the heads, `doctor` and the matrix of who reads and writes what see
   the same adapter. Only a built-in module may name one: a plugin would write into a connector the person did not bind
-  for it. Each entry of the list keeps the adapter it went to and is looked up only there.
+  for it. Each entry of the list keeps the adapter it went to and is looked up only there. One that an older hz sent
+  without writing the adapter down is taken up by the chosen adapter only if that has an issue at the same address; a
+  key alone may be a stranger's. Send from the app names the adapter and the project the page showed, and is refused if
+  they are others by then.
 
 ### Consequences
 

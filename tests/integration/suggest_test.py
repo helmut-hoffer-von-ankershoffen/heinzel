@@ -29,7 +29,10 @@ pytestmark = pytest.mark.integration
 TOKEN = "s3ssion-token-for-tests"
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
 PNG = b"\x89PNG\r\n\x1a\n" + b"made up"
-WISH = {"text": "Show the seconds. I count them.", "page": "Today", "element": "Clock", "theme": "dark"}
+SAID = {"to_tracker": "acme", "to_project": "heinzel"}
+"""Where the page said it goes; Send repeats it."""
+WISH = {"text": "Show the seconds. I count them.", "page": "Today", "element": "Clock", "theme": "dark", **SAID}
+UNCHOSEN = "No tracker is chosen for your suggestions. Choose one in Settings."
 
 
 class WorkTracker:
@@ -99,11 +102,14 @@ def test_the_app_files_a_wish_with_its_place_and_picture_in_the_owners_name(boot
     assert web.get("/api/suggest/ready", headers=AUTH).json() == {
         "ready": True,
         "reason": None,
+        "settings": None,
         "tracker": "ACME",
+        "adapter": "acme",
         "project": "ACME",
     }
 
-    answer = web.post("/api/suggest/send", headers=AUTH, json={**WISH, "picture": base64.b64encode(PNG).decode()})
+    wish = {**WISH, "to_project": "ACME", "picture": base64.b64encode(PNG).decode()}
+    answer = web.post("/api/suggest/send", headers=AUTH, json=wish)
 
     assert answer.status_code == 200, answer.text
     assert answer.json() == {
@@ -149,8 +155,12 @@ def test_without_the_preview_nothing_is_offered_and_nothing_is_filed(booted, mon
     web = client(booted(acme()))
     ready = web.get("/api/suggest/ready", headers=AUTH).json()
     assert ready["ready"] is False
-    assert "switched off" in ready["reason"]
-    assert web.post("/api/suggest/send", headers=AUTH, json=WISH).status_code == 400
+    assert ready["reason"].endswith("switched off. Add point_at_it to Preview features in Settings.")
+    assert ready["settings"] is None
+    answer = web.post("/api/suggest/send", headers=AUTH, json=WISH)
+    assert (answer.status_code, answer.json()["error"]) == (400, ready["reason"])
+    terminal = operate("cli", booted(acme()), "suggest.send", text="Larger letters.")
+    assert "or run `hz system config set hz.features" in terminal.detail
     assert AcmeTracker.issues == {}
 
 
@@ -169,32 +179,34 @@ def findings(kernel: Kernel) -> list[tuple[str, str, str]]:
     ]
 
 
-def refused(kernel: Kernel) -> str:
-    """Why nothing can be suggested: the app offers nothing, and it and a terminal refuse with the same sentence."""
+def refused(kernel: Kernel) -> tuple[str, str, str | None]:
+    """Why nothing can be suggested: in a terminal, in the app, and the page of Settings the app opens for it."""
     web = client(kernel)
     ready = web.get("/api/suggest/ready", headers=AUTH).json()
-    assert (ready["ready"], ready["tracker"]) == (False, None)
-    answer = web.post("/api/suggest/send", headers=AUTH, json=WISH)
+    assert (ready["ready"], ready["tracker"], ready["adapter"]) == (False, None, None)
+    assert "hz " not in ready["reason"]
+    assert web.post("/api/suggest/send", headers=AUTH, json=WISH).status_code == 400
     terminal = operate("cli", kernel, "suggest.send", text="Larger letters.")
-    assert (answer.status_code, answer.json()["error"]) == (400, ready["reason"])
     assert terminal.status != 0
-    assert ready["reason"] in terminal.detail
     assert AcmeTracker.issues == {}
-    return ready["reason"]
+    return json.loads(terminal.detail)["error"], ready["reason"], ready["settings"]
 
 
 @pytest.mark.parametrize(
     ("chosen", "fix"),
     [
-        ({"tracker": ""}, "choose acme or work with `hz system config set suggest.tracker NAME`"),
-        ({"tracker": "none"}, "choose acme or work with `hz system config set suggest.tracker NAME`"),
-        ({}, "choose work with `hz system config set suggest.tracker work`"),
+        ({"tracker": ""}, "acme or work (your work is in it) with `hz system config set suggest.tracker NAME`"),
+        (
+            {"tracker": "none"},
+            "acme or work (your work is in it) with `hz system config set suggest.tracker NAME`",
+        ),
+        ({}, "work (your work is in it) with `hz system config set suggest.tracker work`"),
     ],
     ids=["empty", "none", "only-the-bound-one"],
 )
 def test_with_no_tracker_chosen_nothing_is_sent_and_the_bound_one_never_steps_in(booted, chosen, fix):
     kernel = booted(acme() if chosen else None, **chosen)
-    assert refused(kernel) == f"No tracker is chosen for Suggest a change: {fix}."
+    assert refused(kernel) == (f"No tracker is chosen for Suggest a change: choose {fix}.", UNCHOSEN, "suggest")
     assert client(kernel).get("/api/suggest/list", headers=AUTH).json() == {"suggestions": [], "problem": None}
     assert isinstance(job(kernel), NothingDue)
     [use] = [use for use in kernel.resolve(CapabilityService).uses() if use.requester == "suggest send"]
@@ -204,24 +216,29 @@ def test_with_no_tracker_chosen_nothing_is_sent_and_the_bound_one_never_steps_in
 
 @pytest.mark.parametrize(
     ("installed", "why"),
-    [
-        (None, "`suggest.tracker` names acme, which is not installed"),
-        (read_only(), "`suggest.tracker` names acme, which can only be read"),
-    ],
+    [(None, "is not installed"), (read_only(), "can only be read")],
     ids=["not-installed", "read-only"],
 )
 def test_a_chosen_tracker_that_cannot_take_it_is_named_once_and_no_other_one_is_used(booted, installed, why):
     kernel = booted(installed, tracker="acme")
-    command = "hz system config set suggest.tracker work"
-    assert refused(kernel) == f"{why}: choose work with `{command}`."
-    assert findings(kernel) == [("suggest.tracker", why, command)]
+    command, named = "hz system config set suggest.tracker work", f"`suggest.tracker` names acme, which {why}"
+    assert refused(kernel) == (
+        f"{named}: choose work (your work is in it) with `{command}`.",
+        f"The tracker chosen for your suggestions, acme, {why}. Choose one in Settings.",
+        "suggest",
+    )
+    assert findings(kernel) == [("suggest.tracker", named, command)]
+    [check] = [each for each in kernel.resolve(CapabilityService).checks() if each.name == "suggest.tracker"]
+    assert check.fix == "Choose another connector in suggest.tracker (work (your work is in it))"
 
 
 def test_without_any_tracker_that_takes_issues_it_says_how_to_find_one(make_kernel, monkeypatch):
     monkeypatch.setenv("HZ_FEATURES", FEATURE)
     find = "`hz system plugin search --text tracker`"
     assert refused(make_kernel(builtins=True, config=Config(files=(), data={}), acme=read_only())) == (
-        f"No tracker is chosen for Suggest a change: no installed tracker fits, so find a plugin with {find}."
+        f"No tracker is chosen for Suggest a change: no installed tracker fits, so find a plugin with {find}.",
+        "No tracker is chosen for your suggestions. Add a plugin in Settings that takes new issues.",
+        "plugins",
     )
 
 
@@ -267,26 +284,12 @@ def test_what_one_tracker_got_is_never_looked_up_in_another(booted):
     other.provides("tracker", modes={"read", "write"}, hosts=["other.invalid"], name="other")(AcmeTracker)
     moved = booted(other, tracker="other")
     assert states(client(moved)) == [("heinzel-1", "open", False)]
-    assert job(moved) == NothingDue(
-        result=JobInactive(reason="No suggestion is open."), unless=(moved.resolve(Suggestions).path,)
-    )
+    reason = "No suggestion is open in the tracker chosen now; 1 from before is not followed any more."
+    assert job(moved) == NothingDue(result=JobInactive(reason=reason), unless=(moved.resolve(Suggestions).path,))
     assert notices(client(moved)) == []
     back = booted(acme())
     assert states(client(back)) == [("heinzel-1", "closed", True)]
     assert job(back) == {"told": 1}
-
-
-def test_a_list_from_before_trackers_were_written_down_is_read_and_asked_where_suggestions_go(booted):
-    kernel = booted(acme())
-    web = client(kernel)
-    web.post("/api/suggest/send", headers=AUTH, json=WISH)
-    file = kernel.resolve(Suggestions).path
-    book = json.loads(file.read_text(encoding="utf-8"))
-    assert book["sent"][0].pop("tracker") == "acme"
-    file.write_text(json.dumps(book), encoding="utf-8")
-    AcmeTracker().close("heinzel-1", "builder", "Shown now.")
-    assert states(web) == [("heinzel-1", "closed", True)]
-    assert job(kernel) == {"told": 1}
 
 
 def test_another_choice_counts_at_once_without_a_restart(booted, tmp_path: Path):
@@ -307,10 +310,11 @@ def test_another_choice_counts_at_once_without_a_restart(booted, tmp_path: Path)
     assert ready() == (False, None, None)
     choose('tracker = "acme"\nproject = "ACME"')
     assert ready() == (True, "ACME", "ACME")
-    assert web.post("/api/suggest/send", headers=AUTH, json=WISH).json()["key"] == "ACME-1"
+    wish = {**WISH, "to_project": "ACME"}
+    assert web.post("/api/suggest/send", headers=AUTH, json=wish).json()["key"] == "ACME-1"
     choose('project = "ACME"')
     assert ready() == (False, None, None)
-    assert web.post("/api/suggest/send", headers=AUTH, json=WISH).status_code == 400
+    assert web.post("/api/suggest/send", headers=AUTH, json=wish).status_code == 400
     assert list(AcmeTracker.issues) == ["ACME-1"]
 
 
@@ -392,7 +396,7 @@ def test_a_tracker_that_is_away_is_named_and_is_no_failed_job(booted, monkeypatc
     monkeypatch.setattr(AcmeTracker, "issues_updated", away)
     assert job(kernel) == {"told": 0, "problem": "The tracker is away"}
     answer = web.get("/api/suggest/list", headers=AUTH).json()
-    assert answer["problem"] == "The tracker is away"
+    assert answer["problem"] == "This is how they stood before. Your tracker did not answer now: The tracker is away."
     assert [shown["key"] for shown in answer["suggestions"]] == ["heinzel-1"]
 
 
@@ -401,8 +405,10 @@ def test_without_the_preview_or_a_tracker_the_job_asks_nobody(booted, monkeypatc
     without = booted()
     listed = client(without).get("/api/suggest/list", headers=AUTH).json()
     assert [shown["key"] for shown in listed["suggestions"]] == ["heinzel-1"]
-    assert listed["problem"].startswith("No tracker is chosen for Suggest a change: ")
-    assert job(without) == JobInactive(reason=listed["problem"])
+    assert listed["problem"] == f"{UNCHOSEN} This is how they stood before."
+    command = "No tracker is chosen for Suggest a change: choose work (your work is in it) with `hz system config set "
+    assert operate("cli", without, "suggest.list").payload["problem"].startswith(command)
+    assert job(without).reason.startswith(command)
     monkeypatch.setenv("HZ_FEATURES", "")
     assert isinstance(job(booted(acme())), NothingDue)
 
@@ -412,7 +418,8 @@ def test_an_older_hz_that_updates_itself_files_nothing_until_it_is_restarted(boo
     monkeypatch.setattr(suggest, "OWN_TRACKER", False)
     monkeypatch.setattr(SuggestSettings, "own_adapters", {})
     kernel = booted(acme())
-    assert refused(kernel) == "Heinzel was updated: restart it, then suggest a change."
+    restart = "Heinzel was updated: restart it, then suggest a change."
+    assert refused(kernel) == (restart, restart, None)
     assert set(WorkTracker.asked) == {"built"}  # by that kernel for `send`, which then asked it for nothing
     WorkTracker.asked.clear()
 

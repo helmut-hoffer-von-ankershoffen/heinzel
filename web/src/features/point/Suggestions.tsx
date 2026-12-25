@@ -50,7 +50,7 @@ export default function Suggestions({ onClose, onStart }: Readonly<{ onClose: ()
   const titleId = useId();
   const list = useSuggestions();
   const answer = usePointAnswer().data;
-  const missing = answer?.ready === false ? answer.reason : null;
+  const missing = answer?.ready === false ? answer : null;
   return (
     <Pane titleId={titleId} onClose={onClose} className="w-[min(36rem,100%)]">
       <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border pr-2 pl-4">
@@ -67,9 +67,9 @@ export default function Suggestions({ onClose, onStart }: Readonly<{ onClose: ()
         <Loaded query={list}>
           {({ suggestions, problem }) => (
             <>
-              {(missing || problem) && (
+              {(problem || missing?.reason) && (
                 <p role="status" className="px-2 pt-1 pb-2 text-sm text-muted-foreground">
-                  {missing || t("point.list.before", { problem: problem ?? "" })}
+                  {problem || missing?.reason}
                 </p>
               )}
               {suggestions.length === 0 && (
@@ -86,9 +86,11 @@ export default function Suggestions({ onClose, onStart }: Readonly<{ onClose: ()
       </div>
       <PaneActions words="all" align="end" className="mt-0 shrink-0 px-3 py-3">
         {missing ? (
-          <PaneAction key="settings" icon={Settings} to="?settings=suggest">
-            {t("point.list.settings")}
-          </PaneAction>
+          missing.settings && (
+            <PaneAction key="settings" icon={Settings} to={`?settings=${missing.settings}`}>
+              {t("point.list.settings")}
+            </PaneAction>
+          )
         ) : (
           <PaneAction key="start" icon={MousePointerClick} onClick={onStart}>
             {t("point.start")}
@@ -116,6 +118,7 @@ function Row({ item }: Readonly<{ item: Followed }>) {
             {t(`point.${item.kind}`)}
           </span>
           <span>{t("point.list.sent", { day: day(item.sent_at) })}</span>
+          {item.unfollowed && <span>{t(`point.list.${item.unfollowed}`)}</span>}
         </p>
       </div>
       {way && (

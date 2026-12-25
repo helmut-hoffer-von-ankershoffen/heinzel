@@ -9282,6 +9282,22 @@
             "title": "Title",
             "type": "string"
           },
+          "unfollowed": {
+            "anyOf": [
+              {
+                "enum": [
+                  "moved",
+                  "older"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it is shown as it last stood and nobody looks after it: `moved`, it went to another tracker than the one chosen now; `older`, an older hz sent it and the tracker chosen now does not have it.",
+            "title": "Unfollowed"
+          },
           "url": {
             "description": "Where you open it, as the tracker names it.",
             "title": "Url",
@@ -18599,6 +18615,18 @@
       "Readiness": {
         "description": "Whether a suggestion can be sent now.",
         "properties": {
+          "adapter": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The same by its name in `suggest.tracker`, for Send to say where the page said it goes.",
+            "title": "Adapter"
+          },
           "project": {
             "anyOf": [
               {
@@ -18627,6 +18655,18 @@
             ],
             "description": "What is missing; none when it is ready.",
             "title": "Reason"
+          },
+          "settings": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The page of Settings that puts it right, e.g. `suggest`; none if no page does.",
+            "title": "Settings"
           },
           "tracker": {
             "anyOf": [
@@ -23608,7 +23648,7 @@
                 "type": "null"
               }
             ],
-            "description": "Why the tracker could not be asked now, so this is how they stood before; else none.",
+            "description": "Why some are shown as they stood before, in whole sentences; none if all are new.",
             "title": "Problem"
           },
           "suggestions": {
@@ -29973,6 +30013,32 @@
             "description": "The issue's title; your first sentence if left out.",
             "title": "Title"
           },
+          "to_project": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Send it only if this is the project it goes to.",
+            "title": "To Project"
+          },
+          "to_tracker": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Send it only if this is the tracker it goes to, e.g. `issues`.",
+            "title": "To Tracker"
+          },
           "window": {
             "anyOf": [
               {
@@ -35475,7 +35541,7 @@
     },
     "/suggest/send": {
       "post": {
-        "description": "File a suggestion about Heinzel as an issue in the tracker you chose, with its place and a picture.\n\nRaises:\n    HeinzelError: If the preview is off, no tracker is chosen, the text or the picture can't be used, or the\n        tracker refused the issue.",
+        "description": "File a suggestion about Heinzel as an issue in the tracker you chose, with its place and a picture.\n\nRaises:\n    HeinzelError: If the preview is off, no tracker is chosen, it would go elsewhere than the page said, the text\n        or the picture can't be used, or the tracker refused the issue.",
         "operationId": "suggest_send",
         "requestBody": {
           "content": {

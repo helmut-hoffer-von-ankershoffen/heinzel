@@ -411,7 +411,8 @@ goes: your adapter's name as people write it, and the project. Your adapter need
 - `create(project, title, body, reporter, labels, fields=...)`: `project` is the person's setting `suggest.project`, the
   labels are `from-hz` and `wish` or `bug`, and `fields` is `{"type": "feature"}` or `{"type": "bug"}`. An adapter that
   raises `NotSupportedError` for `fields` is asked again without them. Return the issue with a stable `key` and a `url`
-  people can open: a web address, or a path of your plugin's page such as `/plugins/acme`
+  people can open: a web address, or a path of your plugin's page such as `/plugins/acme`. `issues_updated` names the
+  same `url`: a suggestion that an older Heinzel sent is found again by it
 - `attach(key, name, data, media_type, actor)`: a PNG or JPEG of at most 3 MB. If it raises, the issue stays, and
   Heinzel adds a `note` that the picture is missing
 - `issues_updated(project, window)`: asked every ten minutes while a suggestion is open, and once a day for 14 days
