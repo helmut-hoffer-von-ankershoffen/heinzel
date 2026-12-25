@@ -151,8 +151,8 @@ def meter_of(  # noqa: PLR0913, PLR0917 - whose turn it is, and where its reques
 
 
 def paid_by(binding: "BackendBinding") -> Literal["plan", "api"]:
-    """A plugin's models (mode `api`) bill per token at no known price; a CLI model is a subscription plan."""
-    return "api" if binding.mode == "api" else "plan"
+    """What the way to the AI says; else a plugin's models (mode `api`) bill per token and a CLI model is a plan."""
+    return getattr(binding, "billing", None) or ("api" if binding.mode == "api" else "plan")
 
 
 def price_of(meter: TurnMeter | None, binding: "BackendBinding | None") -> dict[str, Any]:

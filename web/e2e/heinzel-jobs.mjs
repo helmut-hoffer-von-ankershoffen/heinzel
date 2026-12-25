@@ -151,9 +151,7 @@ function workspace({
   const runs = jobs.length ? [run("run-1")] : [];
   const now = { limit, jobs, asks, access, role, service, runs, saved: [], changes: [] };
   const problem =
-    ai === "claude-code"
-      ? null
-      : "Heinzels work through Claude Code for now. This hz uses Codex. Choose Claude Code in Settings, AI.";
+    ai === "claude-code" ? null : "Heinzels can't work through Codex yet. Choose another AI in Settings, AI.";
   const presses = [];
   const state = () => ({
     session_id: pip,
@@ -227,7 +225,7 @@ function workspace({
       selected: ai,
       options: [
         { name: "claude-code", title: "Claude Code", core_engine: false, plugin: null, models: [] },
-        { name: "codex", title: "Codex", core_engine: false, plugin: null, models: [] },
+        { name: "codex", title: "Codex", core_engine: false, plugin: null, models: [], heinzels: false },
       ],
     }),
     "/api/org/calendars": () => ({ provider: "larch-days", read: ["Ada", "Family"], switched_off: [], problem: null }),
@@ -1120,8 +1118,8 @@ async function reports(options) {
 async function otherAi(options) {
   const hz = workspace({ ai: "codex" });
   const { page, context, sound, errors } = await opened(options.browser, { ...options, view: "chat", name: "ai", hz });
-  await page.getByText("Heinzels work through Claude Code for now. This hz uses Codex.").waitFor();
-  const choose = page.getByRole("link", { name: "Choose Claude Code" });
+  await page.getByText("Heinzels can't work through Codex yet.").waitFor();
+  const choose = page.getByRole("link", { name: "Open Settings, AI" });
   assert.match(await choose.getAttribute("href"), /[?&]settings=ai$/);
   assert.ok(await page.getByRole("textbox", { name: "Message Pip" }).isEnabled());
   await sound("other", choose);
@@ -1130,8 +1128,8 @@ async function otherAi(options) {
   // On its page the jobs wait for the same reason, said once, with the same way out.
   const waiting = workspace({ ai: "codex", jobs: [{ job: talks, state: "on", next_run: at(5), last_run: null }] });
   const its = await opened(options.browser, { ...options, view: "page", name: "ai-page", hz: waiting });
-  await its.page.getByText("Heinzels work through Claude Code for now. This hz uses Codex.").first().waitFor();
-  await its.page.getByRole("link", { name: "Choose Claude Code" }).waitFor();
+  await its.page.getByText("Heinzels can't work through Codex yet.").first().waitFor();
+  await its.page.getByRole("link", { name: "Open Settings, AI" }).waitFor();
   assert.equal(await its.page.getByText(/^Runs next/).count(), 0, "no next run is promised");
   await its.sound("waits");
   assert.deepEqual(its.errors, []);

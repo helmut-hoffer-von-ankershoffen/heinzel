@@ -216,14 +216,17 @@ def test_one_press_makes_the_heinzel_and_starts_its_first_run_at_once(through, p
 
 @pytest.mark.parametrize(
     ("chosen", "says"),
-    [(("codex", "codex"), "uses Codex"), (("claude-code", "codex"), "uses Codex"), (("", ""), "has no AI chosen")],
+    [
+        (("codex", "codex"), "Heinzels can't work through Codex yet. Choose another AI in Settings, AI."),
+        (("claude-code", "codex"), "Heinzels can't work through Codex yet. Choose another AI in Settings, AI."),
+        (("", ""), "No AI is chosen yet. Choose one in Settings, AI."),
+    ],
 )
 def test_a_heinzel_that_can_not_work_says_so_before_anybody_types(through, proposed, monkeypatch, chosen, says):
     monkeypatch.setenv("HZ_CAPABILITIES__AI_ACCESS", chosen[0])
     monkeypatch.setenv("HZ_CAPABILITIES__AGENT_RUNNER", chosen[1])
     now = through("jobs")
-    assert says in now.problem
-    assert "Choose Claude Code in Settings, AI." in now.problem
+    assert now.problem == says
     assert [ask.problem for ask in now.asks] == [now.problem]
     assert through("level").problem == now.problem
     made = through("jobs", session=answer(through, proposed).created)

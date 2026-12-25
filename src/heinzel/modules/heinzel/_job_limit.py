@@ -17,6 +17,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_journal",
     "heinzel.modules.heinzel._job_models",
     "heinzel.modules.heinzel._job_records",
+    "heinzel.modules.heinzel._key_bills",
     "heinzel.modules.heinzel._notice_identity",
 ]
 
@@ -31,6 +32,7 @@ from heinzel.modules.heinzel._job_day import DayAsk, DayLimit
 from heinzel.modules.heinzel._job_journal import digest_of
 from heinzel.modules.heinzel._job_models import HeinzelAsk
 from heinzel.modules.heinzel._job_records import ANSWERED, ENDED
+from heinzel.modules.heinzel._key_bills import ASKED, BILLED, billed
 from heinzel.modules.heinzel._notice_identity import notice_helper
 from heinzel.services.core._error_kind import broke
 from heinzel.services.core._logging import log_event
@@ -51,8 +53,8 @@ WENT_ON: Final = "job.went-on"
 LIMIT_ASKED: Final = "job.limit-asked"
 """The Heinzel asks for another limit, or to go on today; the newest question counts, by its key."""
 USUAL: Final = 1.0
-"""What the jobs of a Heinzel may use in a day unless its person says something else: an hourly look at a calendar
-through a middle model fits, every five minutes does not."""
+"""What the jobs of a Heinzel may use in a day unless its person says something else (`heinzel.jobs_day_max_usd`): an
+hourly look at a calendar through a middle model fits, every five minutes does not."""
 LEAST: Final = 0.01
 """A cent: less than that could not be said in a sentence, and a job that may use nothing is paused."""
 
@@ -80,28 +82,38 @@ def keep_use(crud: "SessionCrud", session: str, job: str, run: str, usd: float |
 
 def used_by(events: Iterable[SessionEvent], run: str) -> float | None:
     """What the requests of one run were worth so far; None when none of them has a price."""
-    known = [_number(event.data.get("usd")) for event in events if event.kind == USED and event.data["run_id"] == run]
-    costs = [usd for usd in known if usd is not None]
-    return round(sum(costs), 6) if costs else None
+    of_run = [event for event in events if event.data.get("run_id") == run]
+    known = [usd for event in of_run if event.kind == USED and (usd := _number(event.data.get("usd"))) is not None]
+    paid = any(event.kind in {ASKED, BILLED} for event in of_run)
+    return round(sum(known) + billed(of_run), 6) if known or paid else None
 
 
-def day_limit(events: Iterable[SessionEvent], now: datetime | None = None) -> DayLimit:
-    """How the day stands on the clock of the workspace."""
+def day_limit(events: Iterable[SessionEvent], now: datetime | None = None, *, usual: float = USUAL) -> DayLimit:
+    """How the day stands on the clock of the workspace; `usual` holds until the person chooses for this Heinzel.
+
+    A request that a key pays for counts by its own two lines (`ASKED`, `BILLED`), every other one by `USED`.
+    """
+    events = list(events)
     today = (now or datetime.now(UTC)).astimezone().date()
     midnight, until = (datetime.combine(day, time.min).astimezone() for day in (today, today + timedelta(days=1)))
-    limit: float | None = USUAL
+    limit: float | None = usual
+    priced = {event.key for event in events if event.kind == BILLED}
     used, since, went_on, unpriced = 0.0, 0.0, 0, False
-    said = dict[
-        object, float
-    ]()  # what the requests of each run came to; its end repeats them, and has any that is lost
+    # What the requests of each run came to. Its end repeats them, and has any whose line was lost.
+    said = dict[object, float]()
     for event in events:
         cost = 0.0
         if event.kind == LIMIT:
-            usd = event.data.get("usd", USUAL)
-            limit = None if usd is None else _number(usd) or USUAL
+            usd = event.data.get("usd", usual)
+            limit = None if usd is None else _number(usd) or usual
         elif event.kind == USED:
-            priced, run = _number(event.data.get("usd")), event.data.get("run_id")
-            cost, unpriced = priced or 0.0, priced is None
+            known, run = _number(event.data.get("usd")), event.data.get("run_id")
+            cost, unpriced = known or 0.0, known is None
+            said[run] = said.get(run, 0.0) + cost
+        elif event.kind in {ASKED, BILLED} and event.data.get("job") is True:
+            replaced = event.kind == ASKED and event.key in priced
+            cost, unpriced = 0.0 if replaced else _number(event.data.get("usd")) or 0.0, False
+            run = event.data.get("run_id")
             said[run] = said.get(run, 0.0) + cost
         elif event.kind == ENDED:
             cost = max((_number(event.data.get("cost_usd")) or 0.0) - said.pop(event.key, 0.0), 0.0)
@@ -123,7 +135,9 @@ def day_limit(events: Iterable[SessionEvent], now: datetime | None = None) -> Da
 
 def limit_of(crud: "SessionCrud", session: str) -> DayLimit:
     """How the day of this Heinzel's jobs stands, read afresh."""
-    return day_limit(crud.repository.control_read(session).events)
+    # An hz that has replaced its files while it runs has no such setting yet.
+    usual = getattr(crud.costs(), "jobs_day_max_usd", USUAL)
+    return day_limit(crud.repository.control_read(session).events, usual=usual)
 
 
 # What the person decides ---------------------------------------------------------------------------------------------

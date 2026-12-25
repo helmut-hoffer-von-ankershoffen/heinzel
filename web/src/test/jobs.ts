@@ -122,6 +122,7 @@ export const run = (more: Partial<JobRun> = {}): JobRun => ({
   reason: "",
   report: "The blog is well. The page answers, and all 212 links work.\n\nThe last text went out yesterday evening.",
   cost_usd: 0.03,
+  limit: null,
   ...more,
 });
 

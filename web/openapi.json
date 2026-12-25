@@ -125,6 +125,18 @@
             "title": "Fix",
             "type": "string"
           },
+          "goes_to": {
+            "default": "",
+            "description": "Who gets what you write and what your Heinzels read, e.g. `Anthropic`; empty when it doesn't say.",
+            "title": "Goes To",
+            "type": "string"
+          },
+          "heinzels": {
+            "default": false,
+            "description": "Whether Heinzels can chat, use hz's tools and do their jobs through it.",
+            "title": "Heinzels",
+            "type": "boolean"
+          },
           "hosts": {
             "description": "Hosts it passes prompts to, when known.",
             "items": {
@@ -138,6 +150,22 @@
             "title": "In Use",
             "type": "boolean"
           },
+          "key": {
+            "anyOf": [
+              {
+                "enum": [
+                  "kept",
+                  "missing"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether the API key a plugin's option takes is kept; none when it takes none.",
+            "title": "Key"
+          },
           "last_test": {
             "anyOf": [
               {
@@ -148,6 +176,12 @@
               }
             ],
             "description": "The last `hz ai access test` of it, if any."
+          },
+          "limits": {
+            "default": false,
+            "description": "Whether each answer is billed and hz knows its price, so your limits in dollars hold.",
+            "title": "Limits",
+            "type": "boolean"
           },
           "model": {
             "anyOf": [
@@ -160,6 +194,14 @@
             ],
             "description": "The model it runs now, when it says.",
             "title": "Model"
+          },
+          "model_titles": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "What a person reads for a model it lists, e.g. `Claude Sonnet 5.6`; its id where it has none.",
+            "title": "Model Titles",
+            "type": "object"
           },
           "models": {
             "description": "Models it offers or is configured with.",
@@ -2204,6 +2246,22 @@
             "description": "The selected installed AI backend.",
             "title": "Backend",
             "type": "string"
+          },
+          "billing": {
+            "anyOf": [
+              {
+                "enum": [
+                  "plan",
+                  "api"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who pays for the turn, when the plugin's models run on a subscription plan.",
+            "title": "Billing"
           },
           "capabilities": {
             "description": "Capabilities the selected adapter has proved it supports.",
@@ -13396,6 +13454,18 @@
             "title": "Job Id",
             "type": "string"
           },
+          "limit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The setting whose limit in dollars ended it, e.g. `heinzel.message_max_usd`.",
+            "title": "Limit"
+          },
           "meant_for": {
             "anyOf": [
               {
@@ -13763,10 +13833,10 @@
         "type": "object"
       },
       "KeyState": {
-        "description": "Whether the Model API's key is stored in the credentials store; never the key itself.",
+        "description": "Whether a key is stored in the credentials store; never the key itself.",
         "properties": {
           "stored": {
-            "description": "Whether a key is kept for the Model API (`ai.access api-key`).",
+            "description": "Whether a key is kept for the Model API or a plugin's option.",
             "title": "Stored",
             "type": "boolean"
           }
@@ -14163,6 +14233,18 @@
             ],
             "title": "Level",
             "type": "string"
+          },
+          "limit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The setting whose limit in dollars is that reason, e.g. `heinzel.session_max_usd`.",
+            "title": "Limit"
           },
           "model": {
             "anyOf": [
@@ -23072,21 +23154,35 @@
       "SessionCosts": {
         "description": "The same visible budget for every head and backend, with plan estimates labelled separately.",
         "properties": {
+          "all_month_max_usd": {
+            "default": 20.0,
+            "description": "The most all Heinzels together may cost in a month when a key pays, in US dollars.",
+            "exclusiveMinimum": 0.0,
+            "title": "All Month Max Usd",
+            "type": "number"
+          },
+          "jobs_day_max_usd": {
+            "default": 1.0,
+            "description": "The most its jobs may cost in a day when a key pays, in US dollars.",
+            "exclusiveMinimum": 0.0,
+            "title": "Jobs Day Max Usd",
+            "type": "number"
+          },
           "message_max_usd": {
-            "description": "The current allowed cap for the next model turn.",
+            "description": "The most the next answer may cost when a key pays, in US dollars.",
             "minimum": 0.0,
             "title": "Message Max Usd",
             "type": "number"
           },
           "session_max_usd": {
-            "description": "The current policy cap for the whole conversation.",
+            "description": "The most it may cost in a month when a key pays, in US dollars.",
             "exclusiveMinimum": 0.0,
             "title": "Session Max Usd",
             "type": "number"
           },
           "spent_usd": {
             "default": 0,
-            "description": "Accounted usage in US dollars across this conversation.",
+            "description": "What a key paid for this Heinzel this month, in US dollars at list prices.",
             "minimum": 0.0,
             "title": "Spent Usd",
             "type": "number"
@@ -23251,6 +23347,18 @@
             ],
             "description": "The job's run this message belongs to; null for everything else."
           },
+          "limit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The setting whose limit in dollars ended it, e.g. `heinzel.message_max_usd`.",
+            "title": "Limit"
+          },
           "origin": {
             "default": "unknown",
             "description": "Authenticated acceptance channel if recorded; not proof of human authorship or permission.",
@@ -23265,6 +23373,12 @@
               "self-chat"
             ],
             "title": "Origin",
+            "type": "string"
+          },
+          "problem": {
+            "default": "",
+            "description": "What was wrong when the AI ended it, as the end of a sentence.",
+            "title": "Problem",
             "type": "string"
           },
           "role": {
@@ -30962,6 +31076,23 @@
         "title": "ai_access_remove_key_Input",
         "type": "object"
       },
+      "ai_access_remove_plugin_key_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "option": {
+            "description": "The plugin's option the key is for.",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Option",
+            "type": "string"
+          }
+        },
+        "required": [
+          "option"
+        ],
+        "title": "ai_access_remove_plugin_key_Input",
+        "type": "object"
+      },
       "ai_access_set_key_Input": {
         "additionalProperties": false,
         "properties": {
@@ -30979,6 +31110,33 @@
           "value"
         ],
         "title": "ai_access_set_key_Input",
+        "type": "object"
+      },
+      "ai_access_set_plugin_key_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "option": {
+            "description": "The plugin's option the key is for.",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Option",
+            "type": "string"
+          },
+          "value": {
+            "description": "The API key, as the vendor shows it.",
+            "format": "password",
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "Value",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "option",
+          "value"
+        ],
+        "title": "ai_access_set_plugin_key_Input",
         "type": "object"
       },
       "heinzel__modules__graph___models__Waiting": {
@@ -34102,6 +34260,48 @@
         ]
       }
     },
+    "/ai/access/remove-plugin-key": {
+      "post": {
+        "description": "Remove the key a plugin's option keeps in your keychain.\n\nRaises:\n    HeinzelError: If nothing takes a key by that name, or the keychain can't remove it.",
+        "operationId": "ai_access_remove_plugin_key",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ai_access_remove_plugin_key_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KeyState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove the key a plugin's option keeps in your keychain.",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
     "/ai/access/set-key": {
       "post": {
         "description": "Keep the Model API key you typed in your keychain, replacing any before; it is never shown again.\n\nRaises:\n    HeinzelError: If the key is empty or the keychain can't keep it; never with the key in the message.",
@@ -34139,6 +34339,48 @@
           }
         },
         "summary": "Keep the Model API key you typed in your keychain, replacing any before; it is never shown again.",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/ai/access/set-plugin-key": {
+      "post": {
+        "description": "Give a plugin's option the key you typed; it is kept in your keychain and never shown again.\n\nRaises:\n    HeinzelError: If nothing takes a key by that name, or it can't be kept; never with the key in the message.",
+        "operationId": "ai_access_set_plugin_key",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ai_access_set_plugin_key_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KeyState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Give a plugin's option the key you typed; it is kept in your keychain and never shown again.",
         "tags": [
           "ai"
         ]
@@ -34277,7 +34519,7 @@
     },
     "/ai/usage": {
       "get": {
-        "description": "Show what AI runs used today, this week and this month, by model, Heinzel, job, cause or access.",
+        "description": "Show what AI runs used and cost today, this week and this month, by model, Heinzel, job, cause or access.",
         "operationId": "ai_usage",
         "parameters": [
           {
@@ -34339,7 +34581,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Show what AI runs used today, this week and this month, by model, Heinzel, job, cause or access.",
+        "summary": "Show what AI runs used and cost today, this week and this month, by model, Heinzel, job, cause or access.",
         "tags": [
           "ai"
         ]

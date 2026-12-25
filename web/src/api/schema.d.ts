@@ -89,6 +89,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/ai/access/remove-plugin-key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Remove the key a plugin's option keeps in your keychain.
+         * @description Remove the key a plugin's option keeps in your keychain.
+         *
+         *     Raises:
+         *         HeinzelError: If nothing takes a key by that name, or the keychain can't remove it.
+         */
+        post: operations["ai_access_remove_plugin_key"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/ai/access/set-key": {
         parameters: {
             query?: never;
@@ -106,6 +129,29 @@ export interface paths {
          *         HeinzelError: If the key is empty or the keychain can't keep it; never with the key in the message.
          */
         post: operations["ai_access_set_key"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ai/access/set-plugin-key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Give a plugin's option the key you typed; it is kept in your keychain and never shown again.
+         * @description Give a plugin's option the key you typed; it is kept in your keychain and never shown again.
+         *
+         *     Raises:
+         *         HeinzelError: If nothing takes a key by that name, or it can't be kept; never with the key in the message.
+         */
+        post: operations["ai_access_set_plugin_key"];
         delete?: never;
         options?: never;
         head?: never;
@@ -184,8 +230,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Show what AI runs used today, this week and this month, by model, Heinzel, job, cause or access.
-         * @description Show what AI runs used today, this week and this month, by model, Heinzel, job, cause or access.
+         * Show what AI runs used and cost today, this week and this month, by model, Heinzel, job, cause or access.
+         * @description Show what AI runs used and cost today, this week and this month, by model, Heinzel, job, cause or access.
          */
         get: operations["ai_usage"];
         put?: never;
@@ -6049,6 +6095,18 @@ export interface components {
              */
             fix: string;
             /**
+             * Goes To
+             * @description Who gets what you write and what your Heinzels read, e.g. `Anthropic`; empty when it doesn't say.
+             * @default
+             */
+            goes_to: string;
+            /**
+             * Heinzels
+             * @description Whether Heinzels can chat, use hz's tools and do their jobs through it.
+             * @default false
+             */
+            heinzels: boolean;
+            /**
              * Hosts
              * @description Hosts it passes prompts to, when known.
              */
@@ -6058,13 +6116,31 @@ export interface components {
              * @description Whether it is the AI access in use.
              */
             in_use: boolean;
+            /**
+             * Key
+             * @description Whether the API key a plugin's option takes is kept; none when it takes none.
+             */
+            key?: ("kept" | "missing") | null;
             /** @description The last `hz ai access test` of it, if any. */
             last_test?: components["schemas"]["LastTest"] | null;
+            /**
+             * Limits
+             * @description Whether each answer is billed and hz knows its price, so your limits in dollars hold.
+             * @default false
+             */
+            limits: boolean;
             /**
              * Model
              * @description The model it runs now, when it says.
              */
             model?: string | null;
+            /**
+             * Model Titles
+             * @description What a person reads for a model it lists, e.g. `Claude Sonnet 5.6`; its id where it has none.
+             */
+            model_titles?: {
+                [key: string]: string;
+            };
             /**
              * Models
              * @description Models it offers or is configured with.
@@ -7210,6 +7286,11 @@ export interface components {
              * @description The selected installed AI backend.
              */
             backend: string;
+            /**
+             * Billing
+             * @description Who pays for the turn, when the plugin's models run on a subscription plan.
+             */
+            billing?: ("plan" | "api") | null;
             /**
              * Capabilities
              * @description Capabilities the selected adapter has proved it supports.
@@ -13535,6 +13616,11 @@ export interface components {
              */
             job_id: string;
             /**
+             * Limit
+             * @description The setting whose limit in dollars ended it, e.g. `heinzel.message_max_usd`.
+             */
+            limit?: string | null;
+            /**
              * Meant For
              * @description The time it was due; null for the first one after a yes and for Try it now.
              */
@@ -13733,12 +13819,12 @@ export interface components {
         };
         /**
          * KeyState
-         * @description Whether the Model API's key is stored in the credentials store; never the key itself.
+         * @description Whether a key is stored in the credentials store; never the key itself.
          */
         KeyState: {
             /**
              * Stored
-             * @description Whether a key is kept for the Model API (`ai.access api-key`).
+             * @description Whether a key is kept for the Model API or a plugin's option.
              */
             stored: boolean;
         };
@@ -13971,6 +14057,11 @@ export interface components {
              * @enum {string}
              */
             level: "auto" | "low" | "medium" | "high";
+            /**
+             * Limit
+             * @description The setting whose limit in dollars is that reason, e.g. `heinzel.session_max_usd`.
+             */
+            limit?: string | null;
             /**
              * Model
              * @description Its exact model, an advanced choice that wins over the level; none for none.
@@ -19123,18 +19214,30 @@ export interface components {
          */
         SessionCosts: {
             /**
+             * All Month Max Usd
+             * @description The most all Heinzels together may cost in a month when a key pays, in US dollars.
+             * @default 20
+             */
+            all_month_max_usd: number;
+            /**
+             * Jobs Day Max Usd
+             * @description The most its jobs may cost in a day when a key pays, in US dollars.
+             * @default 1
+             */
+            jobs_day_max_usd: number;
+            /**
              * Message Max Usd
-             * @description The current allowed cap for the next model turn.
+             * @description The most the next answer may cost when a key pays, in US dollars.
              */
             message_max_usd: number;
             /**
              * Session Max Usd
-             * @description The current policy cap for the whole conversation.
+             * @description The most it may cost in a month when a key pays, in US dollars.
              */
             session_max_usd: number;
             /**
              * Spent Usd
-             * @description Accounted usage in US dollars across this conversation.
+             * @description What a key paid for this Heinzel this month, in US dollars at list prices.
              * @default 0
              */
             spent_usd: number;
@@ -19208,12 +19311,23 @@ export interface components {
             /** @description The job's run this message belongs to; null for everything else. */
             job_run?: components["schemas"]["MessageJobRun"] | null;
             /**
+             * Limit
+             * @description The setting whose limit in dollars ended it, e.g. `heinzel.message_max_usd`.
+             */
+            limit?: string | null;
+            /**
              * Origin
              * @description Authenticated acceptance channel if recorded; not proof of human authorship or permission.
              * @default unknown
              * @enum {string}
              */
             origin: "unknown" | "cli" | "mcp-stdio" | "daemon" | "api-bearer" | "web-session" | "web-device" | "self-chat";
+            /**
+             * Problem
+             * @description What was wrong when the AI ended it, as the end of a sentence.
+             * @default
+             */
+            problem: string;
             /**
              * Role
              * @description Who produced this visible message.
@@ -23573,8 +23687,30 @@ export interface components {
         };
         /** ai_access_remove_key_Input */
         ai_access_remove_key_Input: Record<string, never>;
+        /** ai_access_remove_plugin_key_Input */
+        ai_access_remove_plugin_key_Input: {
+            /**
+             * Option
+             * @description The plugin's option the key is for.
+             */
+            option: string;
+        };
         /** ai_access_set_key_Input */
         ai_access_set_key_Input: {
+            /**
+             * Value
+             * Format: password
+             * @description The API key, as the vendor shows it.
+             */
+            value: string;
+        };
+        /** ai_access_set_plugin_key_Input */
+        ai_access_set_plugin_key_Input: {
+            /**
+             * Option
+             * @description The plugin's option the key is for.
+             */
+            option: string;
             /**
              * Value
              * Format: password
@@ -25661,7 +25797,9 @@ export type SchemaWorkspaceMachine = components['schemas']['WorkspaceMachine'];
 export type SchemaWorkspaceVersion = components['schemas']['WorkspaceVersion'];
 export type SchemaWorkspaceWebVersion = components['schemas']['WorkspaceWebVersion'];
 export type SchemaAiAccessRemoveKeyInput = components['schemas']['ai_access_remove_key_Input'];
+export type SchemaAiAccessRemovePluginKeyInput = components['schemas']['ai_access_remove_plugin_key_Input'];
 export type SchemaAiAccessSetKeyInput = components['schemas']['ai_access_set_key_Input'];
+export type SchemaAiAccessSetPluginKeyInput = components['schemas']['ai_access_set_plugin_key_Input'];
 export type SchemaHeinzelModulesGraphModelsWaiting = components['schemas']['heinzel__modules__graph___models__Waiting'];
 export type SchemaHeinzelModulesHeinzelJobModelsAccess = components['schemas']['heinzel__modules__heinzel___job_models__Access'];
 export type SchemaHeinzelModulesSystemConnectorModelsAccess = components['schemas']['heinzel__modules__system__connector___models__Access'];
@@ -25843,6 +25981,39 @@ export interface operations {
             };
         };
     };
+    ai_access_remove_plugin_key: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ai_access_remove_plugin_key_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeyState"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     ai_access_set_key: {
         parameters: {
             query?: never;
@@ -25853,6 +26024,39 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ai_access_set_key_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeyState"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ai_access_set_plugin_key: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ai_access_set_plugin_key_Input"];
             };
         };
         responses: {

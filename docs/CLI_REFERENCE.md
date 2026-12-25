@@ -54,7 +54,7 @@ $ hz ai [OPTIONS] COMMAND [ARGS]...
 
 * `access`: (expert) Pick how hz reaches AI: Claude...
 * `models`: (expert) List the models and efforts of...
-* `usage`: (expert) Show what AI runs used today,...
+* `usage`: (expert) Show what AI runs used and cost...
 
 ### `hz ai access`
 
@@ -182,7 +182,7 @@ $ hz ai models [OPTIONS]
 
 ### `hz ai usage`
 
-(expert) Show what AI runs used today, this week and this month, by model, Heinzel, job, cause or access.
+(expert) Show what AI runs used and cost today, this week and this month, by model, Heinzel, job, cause or access.
 
 **Usage**:
 

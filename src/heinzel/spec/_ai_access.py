@@ -58,10 +58,29 @@ class AccessStatus(BaseModel):
     model: str | None = Field(
         default=None, description="The model it runs now, one of `models`, when it says; none when it doesn't."
     )
+    goes_to: str = Field(
+        default="",
+        description="Who gets what a person writes and what a Heinzel reads: a company, e.g. `Anthropic`, or an "
+        "address; empty when the option doesn't say.",
+    )
+    limits: bool = Field(
+        default=False, description="Whether each answer is billed and hz knows its price, so limits in dollars hold."
+    )
+    needs: str = Field(default="", description="The one thing missing, in a few words; empty when nothing is.")
+    key: Literal["kept", "missing"] | None = Field(
+        default=None, description="Whether the API key it can take is kept; none when it takes none here."
+    )
     core_engine: bool = Field(
         default=False,
         description="Whether hz's own Pydantic AI engine runs chat, drafts and schedules on its models (a plugin's "
         "`ai-models`, ADR 0159), so no agent runner is involved.",
+    )
+    heinzels: bool = Field(
+        default=False, description="Whether Heinzels can chat, use hz's tools and do their jobs through it."
+    )
+    model_titles: dict[str, str] = Field(
+        default_factory=dict[str, str],
+        description="What a person reads for a model in `models`, e.g. `Claude Sonnet 5.6`; its id where it has none.",
     )
     unavailable_models: list[str] = Field(
         default_factory=list[str],

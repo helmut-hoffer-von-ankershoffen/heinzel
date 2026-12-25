@@ -93,6 +93,6 @@ it.each([
   expect(createdWords("Helga", { ...base, jobs, service: false }, now)).toMatch(
     /\. Nothing starts by itself yet, because the background service is off\.$/,
   );
-  const problem = "Heinzels work through Claude Code for now. This hz uses Codex.";
+  const problem = "Heinzels can't work through Codex yet. Choose another AI in Settings, AI.";
   expect(createdWords("Helga", { ...base, jobs, problem }, now)).toBe(`Created, but it can't work yet. ${problem}`);
 });

@@ -258,6 +258,9 @@ class JobRun(BaseModel):
         default=None,
         description="What it cost in US dollars, on a plan what it is worth at list prices; null when not known.",
     )
+    limit: str | None = Field(
+        default=None, description="The setting whose limit in dollars ended it, e.g. `heinzel.message_max_usd`."
+    )
 
 
 class JobView(BaseModel):

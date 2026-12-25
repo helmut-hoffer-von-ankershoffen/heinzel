@@ -84,7 +84,7 @@ def reason_of(ending: TurnEnding, pace: "TurnPace", problem: str = "") -> str:
         "requests": f"it reached its limit of {pace.requests} steps",
         "calls": f"it reached its limit of {pace.calls} tool calls",
         "time": f"it reached its limit of {pace.seconds / 60:g} minutes",
-        "tokens": "it reached the most one answer may use of a paid model",
+        "tokens": problem or "it reached the most one answer may use of a paid model",
         "loop": "it asked for the very same thing again and again",
         "stopped": "you stopped it",
         "restart": "hz was restarted",
@@ -106,10 +106,15 @@ def unknown_text(names: Sequence[str]) -> str:
     return "\n".join(["I don't know whether this happened:", "", *_listed(names)]) if names else ""
 
 
-def closing_text(
-    ending: TurnEnding, pace: "TurnPace", steps: Sequence[Step], problem: str = "", unknown: str = ""
+def closing_text(  # noqa: PLR0913, PLR0917 - what ended the turn, what it did and how it goes on
+    ending: TurnEnding,
+    pace: "TurnPace",
+    steps: Sequence[Step],
+    problem: str = "",
+    unknown: str = "",
+    then: str = 'Say "Go on" to carry on from here.',
 ) -> str:
-    """The closing answer hz writes itself: the reason, the recorded steps, and how to go on.
+    """The closing answer hz writes itself: the reason, the recorded steps, and how to go on (`then`).
 
     A step without an end is a read that was dropped, or a change that `unknown` names. Once a suggestion stands on its
     card there is nothing to go on with: a second one would follow.
@@ -135,5 +140,5 @@ def closing_text(
         blocks.append(unknown)
     if not done and not waiting and not missed and not unknown:
         blocks.append("Nothing was done yet.")
-    blocks.append(_CARD if asked else 'The rest is still open. Say "Go on" to carry on from here.')
+    blocks.append(_CARD if asked else f"The rest is still open. {then}")
     return "\n\n".join(blocks)

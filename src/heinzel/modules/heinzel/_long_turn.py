@@ -29,12 +29,13 @@ from heinzel.kernel import ModelUnavailableError, SubscriptionUsageLimitError
 from heinzel.kernel._claude_code import Denial, SubscriptionDeniedError
 from heinzel.kernel.ai._ai_models import PluginModelError
 from heinzel.modules.heinzel._engine import EngineCheckpoint, EngineResult, Outcome, TurnDeps, TurnLimits, run_turn
+from heinzel.modules.heinzel._key_limit import LimitReachedError
 from heinzel.modules.heinzel._plugin_turn import TurnNoLongerHoldsError
 from heinzel.modules.heinzel._reply_shown import ReplyShown
 from heinzel.modules.heinzel._turn_bounds import Did, RequestTimedOutError, TurnBounds, reopen
 from heinzel.modules.heinzel._turn_pace import TurnPace
 from heinzel.modules.heinzel._turn_stop import HALTS, TurnWork
-from heinzel.modules.heinzel._turn_words import Step, TurnEnding, closing_text, reason_of, unknown_text
+from heinzel.modules.heinzel._turn_words import STATUS, Step, TurnEnding, closing_text, reason_of, unknown_text
 
 _PROVIDER = frozenset(
     {
@@ -68,11 +69,20 @@ class LongTurn:
     problem: str = ""
     written: str = ""
     """What the person had already read of an answer that was stopped in the middle."""
+    limit: LimitReachedError | None = None
+    """The person's limit in dollars that ended it."""
 
     @property
     def outcome(self) -> Outcome | None:
         """The answer the model gave, if it gave a valid one."""
         return self.result.outcome if self.result is not None else None
+
+    def said(self) -> dict[str, Any]:
+        """What the reply keeps of its end: `status`, and when the work was not finished `ending` and what was wrong."""
+        if self.ending is None:
+            return {"status": "completed"}
+        limit = self.limit.setting if self.limit is not None else None
+        return {"status": STATUS[self.ending], "ending": self.ending, "limit": limit, "problem": self.problem}
 
 
 def _provider_failed(error: HeinzelError) -> bool:
@@ -228,6 +238,8 @@ async def run_long_turn(  # noqa: PLR0913 - the engine's own inputs, the pace an
             raise
         if work.ending is not None:  # only its closing answer failed
             return LongTurn(None, work.ending)
+        if isinstance(exc, LimitReachedError):
+            return LongTurn(None, "tokens", str(exc), _written(capabilities), exc)
         return LongTurn(None, "provider", _said(exc))
     finally:
         saved.closed = True
@@ -248,6 +260,9 @@ def answer_text(turn: LongTurn, pace: TurnPace, work: TurnWork, steps: Sequence[
     unknown = unknown_text(work.writing())
     outcome = turn.outcome
     text = turn.written if outcome is None else outcome.summary or outcome.question or outcome.report
+    if turn.limit is not None:  # why it stopped is said in any case: what it had written may look complete
+        closing = closing_text("tokens", pace, steps, turn.problem, unknown, turn.limit.then)
+        return f"{text}\n\n{closing}" if text else closing
     if not text:
         return closing_text(turn.ending or "provider", pace, steps, turn.problem, unknown)
     return f"{text}\n\n{unknown}" if unknown else text

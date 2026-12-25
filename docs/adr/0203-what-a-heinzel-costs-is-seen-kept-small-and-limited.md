@@ -75,7 +75,9 @@ miss.
 **Limited**
 
 7. **A Heinzel's jobs may use one dollar a day** at list prices, on a plan too, until its person says another amount or
-   none. It is the only limit for the day of a Heinzel's jobs, whoever pays. Each request of a run is written into the
+   none. It is the only limit for the day of a Heinzel's jobs, whoever pays. The amount for all stands in the settings
+   (`heinzel.jobs_day_max_usd`); what the person chose for one Heinzel counts instead of it, and the limits of a month
+   for a key (ADR 0202) hold above both. Each request of a run is written into the
    Heinzel's journal as soon as it is over, so a run that failed, was cut off or ended with hz counts too, but for the
    one request that was under way when hz itself was killed. Where hz
    knows no price for the AI, the page, the terminal and the Heinzel say that the limit can't hold its jobs, and never

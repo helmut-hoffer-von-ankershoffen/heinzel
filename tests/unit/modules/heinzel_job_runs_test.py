@@ -31,6 +31,7 @@ from heinzel.modules.heinzel._job_tools import JobTools, look_for
 from heinzel.modules.heinzel._session_models import MessageRequest
 from heinzel.modules.heinzel._turn_activity import TurnActivityProjection
 from heinzel.modules.system.runner._snapshot import RunnerSnapshotService
+from heinzel.spec._ai_model_types import PluginModelError
 from heinzel.testing import scaled
 from tests.unit.modules.user_chat_plugin_test import Models, Plugin, Settings, service
 from tests.unit.modules.user_chat_test import FixtureConfig, fake_claude, setup_chat
@@ -264,7 +265,7 @@ def test_a_failure_says_so_in_the_chat_and_in_a_notice(house):
     assert house.notices.sent == [("Look after my blog", said)]
 
 
-CODEX = "Heinzels work through Claude Code for now. This hz uses Codex. Choose Claude Code in Settings, AI."
+CODEX = "Heinzels can't work through Codex yet. Choose another AI in Settings, AI."
 
 
 @pytest.mark.parametrize("tell", ["every-time", "needs-you"])
@@ -273,7 +274,7 @@ def test_a_job_waits_and_says_why_once_while_another_ai_is_chosen(house, tell):
     house.due()
     house.notices.sent.clear()
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(house.chat, "access_problem", lambda _session=None: CODEX)
+        patch.setattr(house.chat, "access_problem", lambda _session=None, **_due: CODEX)
         house.due()
         waits = [house.due() for _ in range(3)]
     assert waits == [JobInactive(reason=CODEX)] * 3
@@ -876,3 +877,19 @@ def test_the_list_says_what_the_heinzel_has(house):
     assert (said["jobs"][0]["state"], said["you_may_use"]) == ("on", [])
     with pytest.raises(HeinzelError, match="no such tool"):
         tools.dispatch("job_tell", {"text": "Hello"})
+
+
+def test_a_run_says_what_was_wrong_with_the_ai(house):
+    """A key that was refused is what its person has to mend, so the run says that and not that something failed."""
+
+    def refuses(_messages, _info):
+        msg = "ACME refused the API key. Add a new one in Settings, AI"
+        raise PluginModelError(msg)
+
+    house.chat._models.plugin.model_factory = lambda name: FunctionModel(refuses, model_name=name)
+    house.job(tell="every-time")
+    assert house.due()["outcome"] == "failed"
+    said = "ACME refused the API key. Add a new one in Settings, AI"
+    assert house.last().reason == f"The Heinzel did not finish its report: {said}."
+    [reply] = [each for each in house.crud.recent_history(house.session) if each.role == "assistant"]
+    assert (reply.ending, reply.problem.rstrip(".")) == ("provider", said)

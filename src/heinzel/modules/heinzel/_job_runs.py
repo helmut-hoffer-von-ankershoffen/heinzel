@@ -19,6 +19,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_times",
     "heinzel.modules.heinzel._job_tools",
     "heinzel.modules.heinzel._job_turn",
+    "heinzel.modules.heinzel._key_limit",
     "heinzel.modules.heinzel._self_chat_questions",
     "heinzel.modules.heinzel._session_bodies",
     "heinzel.modules.heinzel._session_crud",
@@ -56,6 +57,7 @@ from heinzel.modules.heinzel._job_sources import not_asked
 from heinzel.modules.heinzel._job_times import crons, interval
 from heinzel.modules.heinzel._job_tools import JobTools
 from heinzel.modules.heinzel._job_turn import PACE, REQUESTS, JobTurn, clock_words, kinds_of, line_of, said_to
+from heinzel.modules.heinzel._key_limit import limit_behind
 from heinzel.modules.heinzel._self_chat_questions import short_lived_process
 from heinzel.modules.heinzel._session_bodies import immutable_body
 from heinzel.modules.heinzel._session_crud import SessionCrud
@@ -97,7 +99,8 @@ def _worth(meters: "list[TurnMeter]") -> float | None:
 def _not_done(message: SessionMessage, tools: JobTools) -> str:
     """Why a run that came to its end did not do its job; empty when it did."""
     if message.ending is not None:
-        why = reason_of(message.ending, PACE, "the AI gave no answer that hz could use")
+        unknown = "" if message.ending == "tokens" else "the AI gave no answer that hz could use"
+        why = reason_of(message.ending, PACE, message.problem[:500] or unknown)
         return f"The Heinzel did not finish its report: {why}."
     if nothing := tools.unread.nothing():
         return nothing
@@ -202,7 +205,7 @@ class JobRuns:
         file = RunFile(self._kernel.settings.state_dir, session, run.run_id)
         meters: list[TurnMeter] = []
         outcome, why, report = "failed", "It was stopped", ""  # what stays when Ctrl-C ends it at a terminal
-        unread, read = list[str](), list[DataKind]()
+        unread, read, limit = list[str](), list[DataKind](), None
 
         def finish() -> JobRun:
             ended = run.model_copy(
@@ -214,6 +217,7 @@ class JobRuns:
                     "read": read,
                     "seconds": round(time.monotonic() - began, 1),
                     "cost_usd": _worth(meters),
+                    "limit": limit,
                 }
             )
             self._finish(session, job, ended, notice)
@@ -227,7 +231,7 @@ class JobRuns:
                 )
                 message = asyncio.run(self._turn(session, job, run, access, tools, ends, meters))
             report, unread, read = tools.report, tools.missing(), tools.unread.read()
-            why = _not_done(message, tools)
+            why, limit = _not_done(message, tools), message.limit
             outcome = "failed" if why else "done"
             if not why and (left := tools.unread.left_out(tools.expected)):
                 outcome, why = "partly", left
@@ -235,6 +239,7 @@ class JobRuns:
             outcome, why = "skipped", str(exc)
         except HeinzelError as exc:
             outcome, why, report = "failed", str(exc)[:600], ""
+            limit = limit_behind(self._crud, session, why)
         except Exception as exc:  # noqa: BLE001 - a run always ends with a word to its person
             log_event(logger, "heinzel.job.broke", level=logging.ERROR, error=broke(exc))
             outcome, why, report = "failed", "Something in hz broke; its log has more", ""

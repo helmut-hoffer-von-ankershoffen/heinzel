@@ -31,6 +31,7 @@ import { Button } from "@/components/ui/button";
 import { ApplySteps, applyWithSteps } from "@/features/runtime/lifecycle/applySteps";
 import { RestartApplyError, type RestartObservation } from "@/features/runtime/lifecycle/controller";
 import { type MessageKey, t } from "@/i18n";
+import { PluginKey } from "@/layout/PluginKey";
 import {
   acknowledgePluginRestart,
   acquirePluginChange,
@@ -159,6 +160,8 @@ function Option({ option, busy, testing, result, onSelect, onTest, onSetUp }: Op
         </span>
         <span id={detailId} className="block text-sm text-muted-foreground">
           {option.summary}
+          {option.heinzels === false && ` ${t("aiAccess.notForHeinzels")}`}
+          <span className="block">{goesTo(option)}</span>
         </span>
         {result && <TestResult result={result} />}
       </button>
@@ -172,7 +175,7 @@ function Option({ option, busy, testing, result, onSelect, onTest, onSetUp }: Op
       <PaneActions>
         {settable && (
           <PaneAction key="setup" icon={Settings2} onClick={onSetUp}>
-            {option.setup === "plugin-model"
+            {option.setup === "plugin-model" && !signsInHere(option)
               ? t("aiAccess.pickModel", { title: option.title })
               : t("aiAccess.setUpOne", { title: option.title })}
           </PaneAction>
@@ -286,15 +289,36 @@ function current(setting: SchemaAccessOption, options: SchemaAccessOption[]): Sc
 
 function SetUpDialog({ option, onClose }: { option: SchemaAccessOption; onClose: () => void }) {
   const plugin = option.setup === "plugin-model";
-  const title = t(plugin ? "aiAccess.pickModel" : "aiAccess.setUpOne", { title: option.title });
+  const title = t(plugin && !signsInHere(option) ? "aiAccess.pickModel" : "aiAccess.setUpOne", { title: option.title });
   let body: ReactNode = <FormSetup option={option} />;
   if (option.setup === "sign-in") body = <SignInSetup option={option} />;
-  else if (plugin) body = <PluginModelSetup option={option} />;
+  else if (plugin)
+    body = (
+      <>
+        {option.key ? (
+          <PluginKey option={option} />
+        ) : (
+          option.status === "not signed in" && <SignInSetup option={option} />
+        )}
+        <PluginModelSetup option={option} />
+      </>
+    );
   return (
     <Modal title={title} onClose={onClose}>
+      <p className="text-sm">{goesTo(option)}</p>
       {body}
     </Modal>
   );
+}
+
+/** Which company reads along, said before anybody chooses the option or gives it a key. */
+function goesTo(option: SchemaAccessOption): string {
+  return option.goes_to ? t("aiAccess.goesTo", { who: option.goes_to }) : t("aiAccess.goesToUnknown");
+}
+
+/** Whether a plugin's option is signed in from here, so its button says "Set up" and not only "Pick a model". */
+function signsInHere(option: SchemaAccessOption): boolean {
+  return option.key != null || option.status === "not signed in";
 }
 
 /** A plugin's own models (ADR 0159): one radio per model it lists, an unavailable one marked but still pickable. */
@@ -340,11 +364,12 @@ function PluginModelSetup({ option }: { option: SchemaAccessOption }) {
               disabled={save.isPending}
               onClick={() => void pick(model).catch(() => undefined)}
               className={cn(
-                "w-full justify-start font-mono text-ui-sm font-normal",
+                "w-full justify-start text-ui-sm font-normal",
+                !option.model_titles?.[model] && "font-mono",
                 chosen === model && "border-primary bg-accent/40",
               )}
             >
-              <span className="flex-1 text-left [overflow-wrap:anywhere]">{model}</span>
+              <span className="flex-1 text-left [overflow-wrap:anywhere]">{option.model_titles?.[model] ?? model}</span>
               {down && <span className="font-sans text-warn">{t("aiAccess.models.unavailable")}</span>}
             </Button>
           );

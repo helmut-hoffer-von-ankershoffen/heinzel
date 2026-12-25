@@ -31,10 +31,11 @@ from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Literal, Protocol
 
 from pydantic import ConfigDict, Field, StringConstraints
 
-from heinzel.spec._agent_models import Effort
+from heinzel.spec._agent_models import Billing, Effort
 from heinzel.spec._config import ModuleSettings
 from heinzel.spec._errors import HeinzelError
 from heinzel.spec._model import BaseModel
+from heinzel.spec._text import clean_text
 
 if TYPE_CHECKING:
     from heinzel.spec._ai_access import AiAccess
@@ -138,9 +139,15 @@ class AiModels(Protocol):
     """A plugin's models, run by hz's Pydantic AI engine (capability `ai-models`, interface 1.0, ADR 0159).
 
     Provide it with `module.provides("ai-models", modes={"read"}, hosts=[...], name="acme")`. Optional plain
-    attributes `title` and `summary` (str) name the AI access option; the adapter's name is used when absent.
+    attributes `title` and `summary` (str) name the AI access option; the adapter's name is used when absent. Two more
+    say what an answer costs: `billing`, `"plan"` when a subscription pays and else `"api"`, and `prices`, the provider
+    whose list prices hold for these models, e.g. `"anthropic"`; without it hz records tokens and no dollars.
     Optional method: `test(model_id: str) -> AccessTest`, the plugin's own live check; without it, hz sends one short
-    request through `model()`.
+    request through `model()`. Optional method: `sign_in()`, a mapping of what hz shows of the sign-in, answered offline
+    and at once: `signed_in` (true, false or none when unsure), `says` (which one it uses, or how to get one), `needs`
+    (the one thing missing, in a few words), `fix` (a command) and `key` (`"kept"` or `"missing"` when it takes a key).
+    One that takes a key also has `keep_key(key: str)` and `forget_key()`, which hz calls when the person types a key in
+    Settings or removes it; keep it with your module's own credentials.
     """
 
     def models(self) -> list[ModelOffer]:
@@ -186,6 +193,8 @@ class PluginModelError(HeinzelError):
         self.before_response = before_response
 
 
+GOES_TO_LIMIT = 80
+
 OUTPUT_TOKENS = 16384
 """The most a plugin's model may write in one response besides its thinking, hz's cap on that path (ADR 0159)."""
 
@@ -217,6 +226,26 @@ class AiModelsSource:
     unanswered: Path | None = None
     """Where hz keeps the ids of models that didn't answer `hz ai access test --all`, a private file in the profile's
     state; none: nothing is kept and no model is marked."""
+
+    @property
+    def billing(self) -> Billing:
+        """Who pays for an answer: `plan` when the plugin says a subscription does, else `api`."""
+        return "plan" if getattr(self.adapter, "billing", None) == "plan" else "api"
+
+    @property
+    def prices(self) -> str | None:
+        """The provider whose list prices hold for these models; None when the plugin names none."""
+        named = getattr(self.adapter, "prices", None)
+        return named if isinstance(named, str) and named else None
+
+    @property
+    def goes_to(self) -> str:
+        """Who gets what is sent: a company, or an address; empty when the plugin doesn't say."""
+        try:
+            named = getattr(self.adapter, "goes_to", None)
+        except Exception:  # noqa: BLE001 - the plugin's own code; hz then says that it doesn't know
+            return ""
+        return " ".join(clean_text(named).split())[:GOES_TO_LIMIT] if isinstance(named, str) else ""
 
 
 class AiModelOptions:

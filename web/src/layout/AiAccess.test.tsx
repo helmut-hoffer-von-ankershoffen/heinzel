@@ -41,9 +41,12 @@ function option(name: string, fields: Partial<SchemaAccessOption> = {}): SchemaA
     hosts: [],
     last_test: null,
     needs: "",
+    goes_to: "",
     setup: null,
     client: null,
     core_engine: false,
+    heinzels: false,
+    limits: false,
     ...fields,
   };
 }
@@ -169,6 +172,246 @@ describe("AI access", () => {
     const model = container.querySelector('[data-option="pydantic-ai"] details');
     expect(model?.textContent).toContain("hz system config set ai.access.model");
     expect(container.textContent).not.toMatch(/restart `?hz ui serve/);
+    expect(model?.closest("[data-option]")?.textContent).toContain("It doesn't say who gets what you write");
+  });
+
+  it("keeps the key a plugin's option takes, says so, and removes it again", async () => {
+    let kept = false;
+    const bridge = () =>
+      option("bridge", {
+        title: "Example bridge",
+        status: kept ? "signed in" : "not signed in",
+        needs: kept ? "" : "Add an API key",
+        goes_to: "Example Inc",
+        key: kept ? "kept" : "missing",
+        setup: "plugin-model",
+        models: ["bridge-fast"],
+        model: "bridge-fast",
+      });
+    const { calls } = mockApi({
+      ...shell,
+      "/api/ai/access/list": () => ({ ...listing("claude-code"), options: [bridge()] }),
+      "/api/ai/access/set-plugin-key": () => {
+        kept = true;
+        return { stored: true };
+      },
+      "/api/ai/access/remove-plugin-key": () => {
+        kept = false;
+        return { stored: false };
+      },
+    });
+    const user = userEvent.setup();
+    renderAt("/doctor?settings=ai");
+    expect(await screen.findByText("Not signed in: Add an API key")).toBeInTheDocument();
+    // Who reads along stands there before the choice, and again before the key.
+    const reads = "What you write and what your Heinzels read goes to Example Inc.";
+    expect(screen.getByText(reads)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Set up Example bridge" }));
+    const dialog = await screen.findByRole("dialog", { name: "Set up Example bridge" });
+    expect(within(dialog).getByText(reads)).toBeInTheDocument();
+    const field = within(dialog).getByLabelText("API key");
+    expect(field).toHaveAttribute("type", "password");
+    expect(within(dialog).getByRole("button", { name: "Keep this key" })).toBeDisabled();
+    await user.type(field, "sk-fixture-typed");
+    await user.click(within(dialog).getByRole("button", { name: "Keep this key" }));
+    expect(await within(dialog).findByText("A key is kept in your keychain.")).toBeInTheDocument();
+    expect(field).toHaveValue("");
+    const set = calls.find((call) => call.url.includes("/ai/access/set-plugin-key"));
+    expect(await set?.clone().json()).toEqual({ option: "bridge", value: "sk-fixture-typed" });
+    expect(calls.filter((call) => call.url.includes("sk-fixture"))).toEqual([]);
+    expect(within(dialog).getByRole("radio", { name: "bridge-fast" })).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Remove the kept key" }));
+    expect(await within(dialog).findByText(/Your API key goes in your keychain/)).toBeInTheDocument();
+  });
+
+  it("has all four limits beside the key, and saves them before the key", async () => {
+    let kept = false;
+    const usd: Record<string, number> = {
+      all_month_max_usd: 20,
+      session_max_usd: 10,
+      message_max_usd: 1,
+      jobs_day_max_usd: 1,
+    };
+    const { calls } = mockApi({
+      ...shell,
+      "/api/system/config/show": () => ({
+        ...config,
+        settings: Object.entries(usd).map(([key, value]) => ({
+          ...config.settings[0],
+          section: "heinzel",
+          key,
+          value,
+          default: value,
+          source: "default",
+        })),
+      }),
+      "/api/system/config/set": (request: Request) => {
+        const { key, value } = Object.fromEntries(new URL(request.url).searchParams);
+        usd[String(key).replace("heinzel.", "")] = Number(value);
+        return "config.toml";
+      },
+      "/api/ai/access/list": () => ({
+        ...listing("claude-code"),
+        options: [
+          option("bridge", {
+            title: "Example bridge",
+            key: kept ? "kept" : "missing",
+            limits: true,
+            setup: "plugin-model",
+            models: ["bridge-fast"],
+          }),
+        ],
+      }),
+      "/api/ai/access/set-plugin-key": () => {
+        kept = true;
+        return { stored: true };
+      },
+    });
+    const user = userEvent.setup();
+    renderAt("/doctor?settings=ai");
+    await user.click(await screen.findByRole("button", { name: "Set up Example bridge" }));
+    const dialog = await screen.findByRole("dialog", { name: "Set up Example bridge" });
+    const limits = await within(dialog).findByRole("group", {
+      name: "The most it may cost, in US dollars",
+    });
+    // What all of them may cost stands first, then what one may; the other two are folded away.
+    const values = () =>
+      within(limits)
+        .getAllByRole("textbox", { hidden: true })
+        .map((field) => (field as HTMLInputElement).value);
+    expect(values()).toEqual(["20", "10", "1", "1"]);
+    const all = within(limits).getByLabelText("All Heinzels together, a month");
+    const each = within(limits).getByLabelText("Each Heinzel, a month");
+    const fold = limits.querySelector("details");
+    expect(fold).not.toHaveAttribute("open");
+    await user.click(within(limits).getByText("More limits: $1 an answer, $1 a day for a Heinzel's jobs"));
+    expect(fold).toHaveAttribute("open");
+    const one = within(limits).getByLabelText("One answer");
+    const day = within(limits).getByLabelText("Each Heinzel's jobs, a day");
+    expect(
+      within(limits).getByText(/ask for nothing more until next month, or until you raise it here/),
+    ).toBeInTheDocument();
+    expect(
+      within(limits).getByText(/no job starts by itself until tomorrow; one that has begun is finished/),
+    ).toBeVisible();
+    expect(within(limits).getByText(/Another one with the same key counts for itself/)).toHaveTextContent(
+      "A test isn't counted, nor is a contract file",
+    );
+    const keep = within(dialog).getByRole("button", { name: "Keep this key" });
+    const write = async (field: HTMLElement, value: string) => {
+      await user.clear(field);
+      if (value) await user.type(field, value);
+    };
+    await user.type(within(dialog).getByLabelText("API key"), "sk-fixture-typed");
+    expect(keep).toBeEnabled();
+    await write(all, "");
+    expect(within(dialog).getByText("Give an amount above zero, such as 20.")).toBeInTheDocument();
+    expect(keep).toBeDisabled();
+    await write(all, "150");
+    await write(each, "120");
+    await write(one, "2.5");
+    await write(day, "4");
+    await user.click(keep);
+    expect(await within(dialog).findByText("A key is kept in your keychain.")).toBeInTheDocument();
+    expect(values()).toEqual(["150", "120", "2.5", "4"]);
+    expect(within(limits).getByText("More limits: $2.50 an answer, $4 a day for a Heinzel's jobs")).toBeInTheDocument();
+    const sent = calls.filter((call) => /config\/set|set-plugin-key/.test(call.url)).map((call) => new URL(call.url));
+    expect(sent.map((url) => url.searchParams.get("key") ?? url.pathname)).toEqual([
+      "heinzel.all_month_max_usd",
+      "heinzel.session_max_usd",
+      "heinzel.message_max_usd",
+      "heinzel.jobs_day_max_usd",
+      "/api/ai/access/set-plugin-key",
+    ]);
+    expect(sent.slice(0, 4).map((url) => url.searchParams.get("value"))).toEqual(["150", "120", "2.5", "4"]);
+    await write(all, "180");
+    expect(within(dialog).getByRole("button", { name: "Save" })).toBeEnabled();
+  });
+
+  it("says which limit is higher than the one it lies within, and keeps no key until it is right", async () => {
+    const usd = { all_month_max_usd: 20, session_max_usd: 10, message_max_usd: 1, jobs_day_max_usd: 1 };
+    mockApi({
+      ...shell,
+      "/api/system/config/show": () => ({
+        ...config,
+        settings: Object.entries(usd).map(([key, value]) => ({
+          ...config.settings[0],
+          section: "heinzel",
+          key,
+          value,
+          default: value,
+          source: "default",
+        })),
+      }),
+      "/api/ai/access/list": () => ({
+        ...listing("claude-code"),
+        options: [option("bridge", { title: "Example bridge", key: "missing", limits: true, setup: "plugin-model" })],
+      }),
+    });
+    const user = userEvent.setup();
+    renderAt("/doctor?settings=ai");
+    await user.click(await screen.findByRole("button", { name: "Set up Example bridge" }));
+    const dialog = await screen.findByRole("dialog", { name: "Set up Example bridge" });
+    await within(dialog).findByLabelText("All Heinzels together, a month");
+    await user.type(within(dialog).getByLabelText("API key"), "sk-fixture-typed");
+    const keep = within(dialog).getByRole("button", { name: "Keep this key" });
+    const each = within(dialog).getByLabelText("Each Heinzel, a month");
+    for (const [label, value, usual, words] of [
+      ["Each Heinzel, a month", "21", "10", "Each Heinzel can't have a higher limit than all Heinzels together."],
+      [
+        "All Heinzels together, a month",
+        "9",
+        "20",
+        "Each Heinzel can't have a higher limit than all Heinzels together.",
+      ],
+      ["One answer", "11", "1", "One answer can't have a higher limit than each Heinzel has for a month."],
+      [
+        "Each Heinzel's jobs, a day",
+        "11",
+        "1",
+        "A day of jobs can't have a higher limit than each Heinzel has for a month.",
+      ],
+    ] as const) {
+      const field = within(dialog).getByLabelText(label);
+      await user.clear(field);
+      await user.type(field, value);
+      expect(within(dialog).getByText(words)).toBeInTheDocument();
+      expect(keep).toBeDisabled();
+      await user.clear(field);
+      await user.type(field, usual);
+      expect(within(dialog).queryByText(words)).not.toBeInTheDocument();
+      expect(keep).toBeEnabled();
+    }
+    // A folded one that is wrong because of what was typed above it shows itself.
+    await user.clear(each);
+    await user.type(each, "0.5");
+    expect(dialog.querySelector("details[data-more-limits]")).toHaveAttribute("open");
+    expect(within(dialog).getByLabelText("One answer")).toBeInvalid();
+  });
+
+  it("says how to sign in to a plugin's option that takes no key", async () => {
+    mockApi({
+      ...shell,
+      "/api/ai/access/list": {
+        ...listing("claude-code"),
+        options: [
+          option("bridge", {
+            title: "Example bridge",
+            status: "not signed in",
+            needs: "Sign in to Example bridge",
+            fix: "bridge login",
+            setup: "plugin-model",
+            models: ["bridge-fast"],
+          }),
+        ],
+      },
+    });
+    const user = userEvent.setup();
+    renderAt("/doctor?settings=ai");
+    await user.click(await screen.findByRole("button", { name: "Set up Example bridge" }));
+    const dialog = await screen.findByRole("dialog", { name: "Set up Example bridge" });
+    expect(within(dialog).getByText(/Sign in to Example bridge in your browser/)).toBeInTheDocument();
+    expect(within(dialog).queryByLabelText("API key")).not.toBeInTheDocument();
   });
 
   it("lets a plugin's own models be picked, an unavailable one marked but pickable (ADR 0159)", async () => {
@@ -179,6 +422,7 @@ describe("AI access", () => {
       setup: "plugin-model",
       core_engine: true,
       models: ["bridge-fast", "bridge-slow", "bridge-retired"],
+      model_titles: { "bridge-fast": "Bridge Fast 2" },
       unavailable_models: ["bridge-retired"],
       model: "bridge-fast",
     });
@@ -191,7 +435,7 @@ describe("AI access", () => {
     renderAt("/doctor?settings=ai");
     await user.click(await screen.findByRole("button", { name: "Pick a model of Example bridge" }));
     const dialog = await screen.findByRole("dialog", { name: "Pick a model of Example bridge" });
-    expect(within(dialog).getByRole("radio", { name: "bridge-fast" })).toHaveAttribute("aria-checked", "true");
+    expect(within(dialog).getByRole("radio", { name: "Bridge Fast 2" })).toHaveAttribute("aria-checked", "true");
     const retired = within(dialog).getByRole("radio", { name: /^bridge-retired/ });
     expect(retired).toHaveTextContent("unavailable");
     expect(within(dialog).getByText(/didn't answer when Example bridge or a test last checked/)).toBeVisible();

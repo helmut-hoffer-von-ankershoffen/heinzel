@@ -9,7 +9,7 @@ import logging
 import pytest
 from fastapi.testclient import TestClient
 
-from heinzel import CredentialLet, Credentials
+from heinzel import CredentialLet, Credentials, ModelOffer, Module
 from heinzel.heads import api
 from heinzel.testing import MemoryBackend
 
@@ -95,3 +95,100 @@ def test_a_backend_that_refuses_logs_the_failure_without_the_key(make_kernel, ca
     assert SECRET not in "\n".join(f"{r.getMessage()} {r.__dict__}" for r in caplog.records)
     events = [(r.event, r.outcome) for r in caplog.records if getattr(r, "event", "").startswith("ai.access.key")]
     assert events == [("ai.access.key.set", "error")]
+
+
+keyed = Module("keyed", "A made-up plugin whose models need a key.")
+KEY = keyed.credential("api-key", purpose="The made-up key.", required=False)
+
+
+@keyed.provides("ai-models", modes={"read"}, hosts=["ai.example.invalid"], name="keyed-models")
+class KeyedModels:
+    title = "Keyed models"
+    summary = "Shown when the plugin says nothing about its sign-in."
+
+    def __init__(self, credentials: Credentials) -> None:
+        self.credentials = credentials
+
+    def models(self) -> list[ModelOffer]:
+        return [ModelOffer(id="one")]
+
+    def model(self, model_id: str) -> object:
+        raise AssertionError(model_id)
+
+    def sign_in(self) -> dict[str, object]:
+        kept = self.credentials.has(KEY)
+        return {
+            "signed_in": kept,
+            "says": "Uses the key from your keychain." if kept else "Add a key first.",
+            "needs": "" if kept else "Add an API key",
+            "key": "kept" if kept else "missing",
+            "new-in-a-later-interface": 1,
+        }
+
+    def keep_key(self, key: str) -> None:
+        self.credentials.set(KEY, key)
+
+    def forget_key(self) -> None:
+        self.credentials.delete(KEY)
+
+
+@pytest.fixture
+def plugin_web(make_kernel):
+    def build(module: Module):
+        kernel = make_kernel(builtins=True, keyed=module)
+        backend = MemoryBackend()
+        kernel.bind(Credentials, Credentials(backend, [(r.qualname, let) for r, let in kernel.lets(CredentialLet)]))
+        client = TestClient(api.build(kernel, head="web", token="fixture-session"), base_url="http://localhost")
+        return client, backend
+
+    return build
+
+
+def row(client: TestClient, name: str) -> dict[str, object]:
+    options = client.get("/ai/access/list", headers=HEADERS).json()["options"]
+    return next(option for option in options if option["name"] == name)
+
+
+def test_a_plugins_option_says_how_it_is_signed_in_and_takes_its_key_in_settings(plugin_web, caplog):
+    client, backend = plugin_web(keyed)
+    before = row(client, "keyed-models")
+    assert (before["status"], before["needs"], before["key"]) == ("not signed in", "Add an API key", "missing")
+    assert (before["summary"], before["setup"]) == ("Add a key first.", "plugin-model")
+    body = {"value": f" {SECRET} ", "option": "keyed-models"}
+    with caplog.at_level(logging.DEBUG):
+        kept = client.post("/ai/access/set-plugin-key", headers=HEADERS, json=body)
+        assert kept.json() == {"stored": True}
+        assert backend.get("keyed", "api-key") == SECRET
+        assert backend.get("ai.access", "api-key") is None, "the Model API's key is another one"
+        after = row(client, "keyed-models")
+        assert (after["status"], after["needs"], after["key"]) == ("signed in", "", "kept")
+        removed = client.post("/ai/access/remove-plugin-key", headers=HEADERS, json={"option": "keyed-models"})
+    assert removed.json() == {"stored": False}
+    assert backend.get("keyed", "api-key") is None
+    assert SECRET not in kept.text
+    assert SECRET not in "\n".join(f"{r.getMessage()} {r.__dict__}" for r in caplog.records)
+
+
+def test_a_plugin_that_fails_or_takes_no_key_answers_without_the_key(plugin_web, caplog, monkeypatch):
+    def broken(_self, key: str = "") -> None:
+        msg = f"cannot keep {key}"
+        raise RuntimeError(msg)
+
+    client, _backend = plugin_web(keyed)
+    monkeypatch.setattr(KeyedModels, "sign_in", broken)
+    monkeypatch.setattr(KeyedModels, "keep_key", broken)
+    told = row(client, "keyed-models")
+    assert (told["summary"], told["status"]) == (KeyedModels.summary, "not tested"), "it is listed as before"
+    body = {"value": SECRET, "option": "keyed-models"}
+    with caplog.at_level(logging.DEBUG):
+        refused = client.post("/ai/access/set-plugin-key", headers=HEADERS, json=body)
+        monkeypatch.delattr(KeyedModels, "keep_key")
+        none = client.post("/ai/access/set-plugin-key", headers=HEADERS, json=body)
+        missing = client.post("/ai/access/set-plugin-key", headers=HEADERS, json={"value": SECRET, "option": "nobody"})
+    assert "was not kept" in refused.text
+    assert "takes no key" in none.text
+    assert missing.status_code >= 400
+    for answer in (refused, none, missing):
+        assert answer.status_code >= 400
+        assert SECRET not in answer.text
+    assert SECRET not in "\n".join(f"{r.getMessage()} {r.__dict__}" for r in caplog.records)

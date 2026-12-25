@@ -3,6 +3,7 @@ status: proposed
 date: 2026-11-14
 implementation: partial
 decision-makers: maintainer (decision), architect (shape)
+amended-by: 0202
 related: 0026, 0028, 0029, 0045, 0050, 0055, 0057, 0062, 0141, 0146
 ---
 
@@ -14,9 +15,9 @@ A company wants Heinzels to use the models it reaches its own way, for example t
 sign-in and its own list of models. It ships that as a private plugin whose code Core never sees. So Core needs a
 well-defined interface a plugin implements to bring its models, and every AI feature has to run on them.
 
-Before this record, a plugin could add an AI access option ([ADR 0057](0057-ai-access-is-a-module-one-choice-like-the-theme.md))
-that reported status and ran a test, but chat, drafts and schedules ran only on Claude Code, and several paths
-named `claude-code` or `pydantic-ai` outright.
+Before this record, a plugin could add an AI access option ([ADR
+0057](0057-ai-access-is-a-module-one-choice-like-the-theme.md)) that reported status and ran a test, but chat, drafts
+and schedules ran only on Claude Code, and several paths named `claude-code` or `pydantic-ai` outright.
 
 ## Decision Drivers
 
@@ -56,7 +57,11 @@ Checkable statements:
    - `model(model_id) -> pydantic_ai.models.Model` returns a ready model built however the plugin likes, without
      calling it; for an id it doesn't know or can't serve it raises `ModelUnavailableError`.
    - Optional: `test(model_id) -> AccessTest`, its own live check. Optional plain `title` and `summary` name its
-     option. The docstrings in `heinzel/kernel/ai/_ai_models.py` are the reference; the author guide quotes them.
+     option, `billing` (`plan` or `api`) says who pays, and `prices` names the provider whose list prices hold. The
+     docstrings in `heinzel/kernel/ai/_ai_models.py` are the reference; the author guide quotes them.
+   - Optional: `sign_in()` says offline whether the plugin is signed in, which sign-in it uses and what is missing, and
+     Settings shows that. A plugin that takes an API key also has `keep_key(key)` and `forget_key()`: a person types the
+     key in Settings and hz hands it over. The plugin keeps it with its own credentials; hz never reads it back.
 2. **`ModelOffer` needs only an id.** It is a frozen Pydantic model that ignores fields it doesn't know. The id
    matches `^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,199}$`. Optional: `title`, `description`, `aliases`,
    `context_window`, `efforts`, `tools` (default true), `thinking` (`adaptive`, `budget` or none), `available`
@@ -79,9 +84,9 @@ Checkable statements:
 4. **Within interface 1.x changes are additive only.** `ModelOffer` gains optional fields with defaults, and an
    unknown enum value in a newer plugin's row skips that row. The protocol gains optional methods only, which Core
    detects before calling (like `test`). Required parameters are never added. `ModelOffer.level` came this way:
-   an optional field, so `AI_MODELS_INTERFACE` stays `1.0`. A breaking change is interface 2.0,
-   follows [ADR 0026](0026-plugin-api-versioned-with-semver.md)'s deprecation rule, and Core keeps 1.x working for
-   one minor release.
+   an optional field, so `AI_MODELS_INTERFACE` stays `1.0`; so did `billing` and `prices`. A breaking change is
+   interface 2.0, follows [ADR 0026](0026-plugin-api-versioned-with-semver.md)'s deprecation rule, and Core keeps 1.x
+   working for one minor release.
 5. **Pydantic AI is part of the contract.** Core pins `pydantic-ai-slim==2.61.0`. A Core release that moves to a
    Pydantic AI version changing `Model`, `Provider` or their HTTP client (`httpx2`) is a plugin-API change: it is
    named in the changelog. Plugins should depend on the Pydantic AI range their Core supports, and pin `heinzel`
@@ -113,11 +118,12 @@ Checkable statements:
    each request itself.
 9. **Effort is checked per model and mapped to its style.** An effort the offer doesn't list is refused before
    the turn. For `thinking: adaptive`, Core passes Anthropic's `thinking: {type: adaptive}` and
-   `output_config.effort`. For `budget`, it passes `thinking: {type: enabled, budget_tokens}`: 2k, 8k, 16k, 32k or
-   64k tokens from low to max, with `max_tokens` above the budget. With `thinking` unset, Core passes no effort.
-   Every request also sets Pydantic AI's own `anthropic_cache_instructions` and `anthropic_cache_tool_definitions`,
-   so the requests of a multi-tool turn read instructions and tool definitions from Anthropic's prompt cache;
-   models of other APIs ignore `anthropic_*` settings. Core adds no cache layer of its own.
+   `output_config.effort`, with room for that thinking in `max_tokens`, where the API counts it. For `budget`, it passes
+   `thinking: {type: enabled, budget_tokens}`: 2k, 8k, 16k, 32k or 64k tokens from low to max, with `max_tokens` above
+   the budget. With `thinking` unset, Core passes no effort. Every request also sets Pydantic AI's own
+   `anthropic_cache_instructions` and `anthropic_cache_tool_definitions`, so the requests of a multi-tool turn read
+   instructions and tool definitions from Anthropic's prompt cache; models of other APIs ignore `anthropic_*` settings.
+   Core adds no cache layer of its own.
 10. **Chat, drafts and schedules run on the plugin's model through Core's engine.** Durable chats, drafts and
     schedules all go through `UserChatService.dispatch`, which runs the same `InteractiveTurn` as for Claude Code,
     with a Pydantic AI capability (`PluginTurnGuard`) instead of a model wrapper. Before each request, off the event
@@ -144,17 +150,20 @@ Checkable statements:
     with a larger context window. In a person's own chat turn the failure is the turn's answer, also at its first
     request, and the next message works at once. Pydantic AI's own outcomes (limits, invalid output) keep their
     meaning in the engine.
-13. **Billing and usage.** A plugin's models report tokens, not dollars. A turn is recorded with `billing: api`,
-    `cost_usd: null` and the tokens of each response, under cause `chat` or `scheduled`, and counts as a turn of
-    unknown cost. A dollar-capped budget mode (`usd-cap`) refuses it before `model()` is called. `UsageCause` also
-    takes a plugin's own causes, namespaced `<plugin>.<cause>`.
+13. **Billing and usage.** A plugin's models report tokens; hz records those of each response, under cause `chat` or
+    `scheduled`, with what came from the prompt cache and went into it counted apart. A plugin that names a provider
+    in `prices` gets dollars at that provider's list prices as well, from the list Pydantic AI brings; without it, or
+    for a model that list doesn't know, `cost_usd` is null. A turn is recorded with `billing: api`, or `plan` when the
+    plugin says a subscription pays, and counts as a turn of unknown cost. A dollar-capped budget mode (`usd-cap`)
+    refuses it before `model()` is called. `UsageCause` also takes a plugin's own causes, namespaced `<plugin>.<cause>`.
 
 **The trust boundary**
 
 14. **What the plugin owns and what Core guarantees.** The plugin owns how it reaches its models: endpoint,
     sign-in, tokens, HTTP client, proxy, its list and cache, and what `available` means. Core provides no auth
-    helper, never asks for, stores or logs a credential or header, and records counts and ids only, never prompts
-    or answers. It holds the adapter only in trusted core code (`Kernel.ai_models`), never in a requester's handle.
+    helper, stores and logs no credential or header, and records counts and ids only, never prompts or answers. The
+    one it touches is a key a person types in Settings for a plugin that takes one: it goes to the plugin at once and
+    never back. Core holds the adapter only in trusted core code (`Kernel.ai_models`), never in a requester's handle.
     A plugin must not put secrets into exception messages: Core shows a plugin's own failure text (a list that
     failed, a model it couldn't build) cleaned and cut to 300 characters.
 15. **Untrusted content.** What a connector or an MCP server returns reaches any model, a plugin's or not, only as
@@ -287,3 +296,7 @@ paths, and builds the `engine` runner of statement 11. **Head A ships only toget
 and one release, 0.9.43: without the `engine` runner the chat with the picker can't serve a plugin's models. The
 public `heinzel-acme-connectors` plugin, in the `heinzel-acme` repository of the made-up reference company, implements
 every connector capability and `ai-models` with made-up parts and runs the conformance kit.
+
+Amended 2026-12-25: a plugin's models may say who pays, whose prices hold and how they are signed in, and take a
+typed key; limits in dollars hold a key, and a model without a price is not asked on one
+([ADR 0202](0202-a-heinzel-works-through-any-ai-that-can-run-it.md)).
