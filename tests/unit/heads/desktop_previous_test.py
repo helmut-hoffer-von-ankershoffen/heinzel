@@ -673,6 +673,33 @@ def test_an_uninstall_with_a_note_that_can_not_be_read_deletes_no_app(mac, monke
     assert (Path(where) / "release").read_text() == OLD
 
 
+@pytest.mark.parametrize("trash", [True, False], ids=["the Trash takes it", "the Trash does not"])
+@pytest.mark.parametrize("why", ["a later hz wrote it", "others may read it"])
+def test_an_app_whose_note_can_not_be_read_is_not_forgotten_for_the_next_one(mac, monkeypatch, why, trash):
+    mac.open = False
+    assert desktop.install_desktop(__version__, mac.executable, update_only=True) == "updated"
+    [folder] = mac.kept()
+    note = mac.config / previous.RECORD
+    if why == "a later hz wrote it":
+        note.write_text(note.read_text().replace("{", '{"new": 1, ', 1))
+    else:
+        note.chmod(0o644)
+    shutil.rmtree(mac.bundle)
+    make_bundle(mac.bundle.parent, "0.0.3", "electron")  # the person puts another one there, and hz takes it over
+    downloaded(mac, monkeypatch)
+    if not trash:
+        (mac.home / ".Trash").rmdir()
+        for _ in range(2):
+            code, said = hz_app("install")
+            assert (code, mac.release, mac.kept()) == (1, "0.0.3", [folder])
+            assert f"could not be moved to the Trash: {folder}/app" in said
+        (mac.home / ".Trash").mkdir()
+    assert hz_app("install")[0] == 0
+    assert (mac.native, mac.trashed()) == (True, [OLD])
+    assert previous.put_back(__version__) == mac.bundle  # the note is about the second one now
+    assert (mac.release, mac.kept()) == ("0.0.3", [])
+
+
 def test_a_kill_and_a_note_that_can_not_be_read_delete_no_app_later(mac, monkeypatch, unreadable):
     def killed(*_arguments, **_options):
         raise SystemExit

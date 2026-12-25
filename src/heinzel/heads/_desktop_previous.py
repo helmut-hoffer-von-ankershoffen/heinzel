@@ -100,15 +100,23 @@ def unreadable(config: Path) -> bool:
 def set_aside(record: Receipt, staging: Path, config: Path) -> None:
     """Note that the app of `record` is kept in `staging` once the native one is in its place.
 
+    What the note before was about goes to the Trash first, also if that one can't be read: nothing names it later.
+
     Raises:
         HeinzelError: If that can't be noted, or an app kept before can't go. Nothing is replaced then.
         OSError: If the disk refuses the note.
     """
-    if place(config) is not None and drop(config) is None:
-        msg = "The app kept before could not be moved to the Trash."
-        raise HeinzelError(msg)
+    before = place(config)
+    for app in doubtful(config) if before is None else [before]:
+        if _leaves(app, config) is None:
+            shutil.rmtree(staging / BUNDLE_NAME, ignore_errors=True)  # the new one: `clear` could not tell whose it is
+            msg = f"The app kept before could not be moved to the Trash: {app}"
+            raise HeinzelError(msg)
     note = _Previous(folder=staging.name, applications=str(staging.parent), record=record)
-    private_write(config / RECORD, note.model_dump_json())
+    fresh = config / f"{RECORD}.new"
+    private_write(fresh, note.model_dump_json())
+    fresh.replace(config / RECORD)  # also over one that hz may not write to; it marks its app until then
+    sync_directory(config)
 
 
 def tidy(config: Path) -> Path | None:
@@ -158,18 +166,23 @@ def doubtful(config: Path) -> list[Path]:
     return [app for folder in beside for app in folder.glob(f"{STAGE_PREFIX}*/{_KEPT}")]
 
 
-def drop(config: Path) -> Path | None:
-    """Move the kept app to the Trash and say where it is there; None if there is none, or macOS refused: it stays.
-
-    With none, the note stays too: it is the mark of the app that is back in its place, however often that runs.
-    """
-    if (app := place(config)) is None:
-        return None
+def _leaves(app: Path, config: Path) -> Path | None:
+    """Move `app` out of its hidden folder to the Trash and say where it is there; None if macOS refused: it stays."""
     try:
         trashed = to_trash(app, config.parent.parent)
     except OSError:
         return None
     shutil.rmtree(app.parent, ignore_errors=True)
+    return trashed
+
+
+def drop(config: Path) -> Path | None:
+    """Move the kept app to the Trash and say where it is there; None if there is none, or macOS refused: it stays.
+
+    With none, the note stays too: it is the mark of the app that is back in its place, however often that runs.
+    """
+    if (app := place(config)) is None or (trashed := _leaves(app, config)) is None:
+        return None
     with suppress(OSError):
         (config / RECORD).unlink()
     return trashed
