@@ -1,9 +1,12 @@
 """The storage contract is independent of a module's event vocabulary or model provider."""
 
+import fcntl
 import hashlib
 import json
 import os
+import shutil
 import sqlite3
+import threading
 from datetime import UTC, datetime
 
 import pytest
@@ -694,3 +697,107 @@ def test_directory_permission_failure_fallback_does_not_hide_private_or_replaced
         if replacement != "private-directory":
             path.unlink()
             (sessions.root / "saved").rename(path)
+
+
+@pytest.fixture
+def looked_into(monkeypatch):
+    """The names of the folders that were opened, in order."""
+    names, real = [], os.open
+
+    def opened(path, flags, *args, **kwargs):
+        if flags & os.O_DIRECTORY and isinstance(path, str):
+            names.append(path)
+        return real(path, flags, *args, **kwargs)
+
+    monkeypatch.setattr(os, "open", opened)
+    return names
+
+
+@pytest.mark.parametrize("many", [3, 12])
+def test_a_question_about_one_session_looks_into_no_other_folder(tmp_path, looked_into, many):
+    sessions = store(tmp_path)
+    for number in range(many):
+        append(sessions, session=f"s-{number}")
+    looked_into.clear()
+
+    assert len(sessions.read("s-1").events) == 1
+    assert sessions.indexed_page("s-1", position=(0, None), anchor=None, limit=5)[1][0] == 1
+    append(sessions, session="s-1", kind="turn.finished")
+    assert set(looked_into) == {"s-1"}
+
+    looked_into.clear()
+    assert {head.session: head.seq for head in sessions.heads()} == {f"s-{n}": 1 + (n == 1) for n in range(many)}
+    assert sorted(looked_into) == sorted(f"s-{number}" for number in range(many))
+
+
+def test_what_another_hand_changed_shows_at_the_next_read(tmp_path):
+    sessions, other = store(tmp_path), store(tmp_path)
+    first = append(sessions)
+    assert sessions.read("one").events == [first]
+    second = append(other, kind="turn.finished")
+    assert sessions.read("one").events == [first, second]
+    append(other, session="two")
+    assert [(head.session, head.seq) for head in sessions.heads()] == [("one", 2), ("two", 1)]
+
+    path = sessions.root / "one/session.jsonl"
+    path.write_bytes(path.read_bytes().splitlines(keepends=True)[0])
+    assert "differs" in sessions.read("one").problem
+    assert [bool(head.problem) for head in sessions.heads()] == [True, False]
+    path.unlink()
+    assert "missing" in sessions.read("one").problem
+    shutil.rmtree(path.parent)
+    with pytest.raises(FileNotFoundError):
+        sessions.read("one")
+    assert [head.problem for head in sessions.heads()] == ["Session spine is missing", None]
+
+
+def test_a_question_about_one_session_leaves_the_damage_of_another_to_be_found(tmp_path):
+    sessions = store(tmp_path)
+    append(sessions)
+    append(sessions, session="two")
+    (sessions.root / "two/session.jsonl").write_bytes(b"")
+    (sessions.root / "index.sqlite").touch()
+    append(sessions, kind="turn.finished")
+    assert sessions.read("one").problem is None
+    assert "differs" in sessions.read("two").problem
+
+
+def test_readers_wait_for_no_other_reader(tmp_path):
+    sessions = store(tmp_path)
+    event = append(sessions)
+    done = []
+
+    def ask():
+        done.append(sessions.read("one").events)
+        done.append([head.seq for head in sessions.heads()])
+        done.append(sessions.indexed_page("one", position=(0, None), anchor=None, limit=5)[0].events)
+
+    with (sessions.root / "index.lock").open("rb") as other:
+        fcntl.flock(other, fcntl.LOCK_SH)
+        asking = threading.Thread(target=ask, daemon=True)
+        asking.start()
+        asking.join(3)
+        assert done == [[event], [1], [event]]
+
+
+def test_a_reader_shows_no_line_before_it_is_confirmed(tmp_path, monkeypatch):
+    sessions = store(tmp_path)
+    first = append(sessions)
+    scan, meanwhile = _session_store.scan, []
+
+    def late(folder):
+        if not meanwhile:
+            meanwhile.append(None)
+            meanwhile.append(append(sessions, kind="turn.finished"))
+        return scan(folder)
+
+    monkeypatch.setattr(_session_store, "scan", late)
+    assert sessions.read("one").events == [first]
+    assert sessions.read("one").events == [first, meanwhile[1]]
+
+
+def test_a_spine_cut_off_between_the_look_and_the_read_is_damage(tmp_path, monkeypatch):
+    sessions = store(tmp_path)
+    append(sessions)
+    monkeypatch.setattr(_session_store, "scan", lambda _folder: session_records.SessionRead())
+    assert "differs" in sessions.read("one").problem

@@ -1,8 +1,13 @@
 """Durable generic sessions, with a rebuildable SQLite metadata index (ADR 0049).
 
 Spines are authoritative. The index is committed only after a spine append is durable; stale watermarks are repaired
-on open. The private root is controlled by its owner: defending against that same user replacing directories while
-SQLite opens them is outside the boundary, just as an installed plugin already executes with that user's rights.
+when their session is next asked for. The private root is controlled by its owner: defending against that same user
+replacing directories while SQLite opens them is outside the boundary, just as an installed plugin already executes with
+that user's rights.
+
+A question about one session looks into that one folder, however many there are. Readers share the index lock, and hold
+it only while they ask the index; that its answer still describes the spine on disk is checked afterwards, by stat. In
+any doubt the reader takes the lock for itself, brings the index up to date and asks again.
 """
 
 import contextlib
@@ -13,7 +18,7 @@ import os
 import re
 import sqlite3
 import stat
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Iterable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Final, cast
@@ -42,6 +47,9 @@ from heinzel.spec._session import SessionEvent, SessionHead, SessionProjector, S
 
 _MAX_INDEXED_PAGE = 200
 _PUBLISHED_MODULE = "heinzel.kernel.session._session_store"
+_EXACT_LINES: Final = "exact-lines-v2"
+_NOT_PRIVATE: Final = "Session directory is not private or not owned by you"
+_CHANGED: Final = "Session differs from its previously indexed checkpoint"
 
 _BEGIN_SCHEMA = """
 BEGIN;
@@ -78,6 +86,101 @@ def _read_spine(folder: int) -> SessionRead:
         return scan(folder)
     except (OSError, HeinzelError):
         return SessionRead(problem="Session spine is not a readable private regular file")
+
+
+def _names(root: int, session: str | None) -> list[str]:
+    """The folders to look into: the one of `session` if there is one, or with None all of them in order."""
+    if session is not None:
+        with contextlib.suppress(FileNotFoundError):
+            if stat.S_ISDIR(os.stat(session, dir_fd=root, follow_symlinks=False).st_mode):
+                return [session]
+        return []
+    with os.scandir(root) as entries:
+        return sorted(each.name for each in entries if ID.fullmatch(each.name) and each.is_dir(follow_symlinks=False))
+
+
+@contextlib.contextmanager
+def _spine(root: int, session: str) -> Generator[tuple[int, os.stat_result] | str | None]:
+    """One session's open folder and the stat of its spine; else what is wrong with the folder, or None without a spine.
+
+    Ownership and permissions are validated on the O_NOFOLLOW descriptor itself, without a separate pathname stat.
+
+    Yields:
+        The descriptor, closed when the context exits, with the stat; or the words; or None.
+
+    Raises:
+        PermissionError: If a private folder of this user cannot be read.
+        OSError: If the storage cannot be read.
+    """
+    try:
+        folder = os.open(session, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=root)
+    except PermissionError:
+        # Unreadable unsafe directories used to be isolated before open. Keep the ordinary path stat-free;
+        # only classify this failure by no-follow metadata, never conceal a private directory IO failure.
+        info = os.stat(session, dir_fd=root, follow_symlinks=False)
+        if not stat.S_ISDIR(info.st_mode) or (info.st_uid == os.getuid() and stat.S_IMODE(info.st_mode) == PRIVATE_DIR):
+            raise
+        yield _NOT_PRIVATE
+        return
+    try:
+        info = os.fstat(folder)
+        if info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != PRIVATE_DIR:
+            yield _NOT_PRIVATE
+            return
+        try:
+            info = os.stat("session.jsonl", dir_fd=folder, follow_symlinks=False)
+        except FileNotFoundError:
+            yield None
+            return
+        yield folder, info
+    finally:
+        os.close(folder)
+
+
+def _unchanged(row: sqlite3.Row, info: os.stat_result) -> bool:
+    return not row["problem"] and (row["size"], row["mtime"], row["inode"]) == (
+        info.st_size,
+        info.st_mtime_ns,
+        info.st_ino,
+    )
+
+
+type _Rows = dict[str, sqlite3.Row]
+
+
+def _rows(index: sqlite3.Connection, session: str | None) -> _Rows:
+    if session is None:
+        found = index.execute("SELECT * FROM sessions")
+    else:
+        found = index.execute("SELECT * FROM sessions WHERE session = ?", (session,))
+    return {str(row["session"]): row for row in found}
+
+
+def _describes(root: int, rows: _Rows, names: Iterable[str]) -> bool:
+    """Whether the index's `rows` are what stands on disk under these `names`, neither more nor less."""
+    left = dict(rows)
+    for name in names:
+        row = left.pop(name, None)
+        with _spine(root, name) as spine:
+            if spine is None and row is None:
+                continue
+            if row is None or not isinstance(spine, tuple) or not _unchanged(row, spine[1]):
+                return False
+    return not left
+
+
+def _as_indexed(result: SessionRead, row: sqlite3.Row | None) -> SessionRead:
+    """The spine up to the confirmed line the index knows; one written meanwhile shows at the next read."""
+    if row is not None and row["problem"]:
+        result.problem = str(row["problem"])
+        return result
+    seq, digest = (int(row["seq"]), row["hash"]) if row is not None else (0, None)
+    if len(result.events) < seq or (seq and result.hashes[seq - 1] != digest):
+        result.problem = result.problem or _CHANGED
+        return result
+    del result.events[seq:], result.hashes[seq:]
+    result.problem = None
+    return result
 
 
 def _line_digest(raw: object, digest: object) -> str:
@@ -216,11 +319,11 @@ class SessionBusyError(HeinzelError):
 
 
 @contextlib.contextmanager
-def _lock(parent: int, name: str, *, wait: bool) -> Generator[None]:
+def _lock(parent: int, name: str, *, wait: bool, shared: bool = False) -> Generator[None]:
     descriptor = open_file(parent, name, os.O_RDWR | os.O_CREAT)
     try:
         try:
-            fcntl.flock(descriptor, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
+            fcntl.flock(descriptor, (fcntl.LOCK_SH if shared else fcntl.LOCK_EX) | (0 if wait else fcntl.LOCK_NB))
         except BlockingIOError:
             msg = "This session has another writer; retry after its current turn finishes"
             raise SessionBusyError(msg) from None
@@ -281,8 +384,8 @@ class SessionStore:
             HeinzelError: If storage is unsafe or the projection fails.
             OSError: If storage cannot be read.
         """
-        with directory(self.root) as root, self._index(root) as index:
-            return [self._head(row) for row in index.execute("SELECT * FROM sessions ORDER BY session")]
+        with directory(self.root) as root:
+            return self._asked(root, None, self._heads)
 
     def read(self, session: str, *, kinds: set[str] | None = None) -> SessionRead:
         """Read a verified prefix and damage report, filtering unknown kinds only after chain verification.
@@ -292,12 +395,10 @@ class SessionStore:
             OSError: If the private storage cannot be read.
         """
         identifier(session)
-        with directory(self.root) as root, self._index(root) as index:
-            row = index.execute("SELECT problem FROM sessions WHERE session = ?", (session,)).fetchone()
+        with directory(self.root) as root:
+            row = self._asked(root, session, lambda _index, rows: rows.get(session))
             with child(root, session) as folder:
-                result = _read_spine(folder)
-            if row and row["problem"]:
-                result.problem = str(row["problem"])
+                result = _as_indexed(_read_spine(folder), row)
             if kinds is not None:
                 pairs = [
                     (event, digest)
@@ -326,9 +427,13 @@ class SessionStore:
         ):
             msg = "Invalid indexed session page"
             raise HeinzelError(msg)
-        with directory(self.root) as root, self._index(root) as index:
+
+        def page(index: sqlite3.Connection, _rows: _Rows) -> tuple[SessionRead, tuple[int, str | None]]:
             chosen = _page_anchor(index, session, position, anchor)
             return _page_events(index, session, position, chosen, limit), chosen
+
+        with directory(self.root) as root:
+            return self._asked(root, session, page)
 
     def reindex(self) -> list[SessionHead]:
         """Rebuild metadata from all spines, preserving damage reports and the original files.
@@ -340,7 +445,7 @@ class SessionStore:
         with directory(self.root) as root, self._index(root) as index:
             self._sync(root, index, force=True)
             index.commit()
-            return [self._head(row) for row in index.execute("SELECT * FROM sessions ORDER BY session")]
+            return self._heads(index, _rows(index, None))
 
     def body_inventory(
         self, session: str, *, known: tuple[int, int, int, int] | None
@@ -400,41 +505,63 @@ class SessionStore:
         with directory(self.root) as root, child(root, session) as folder:
             return _read_body(folder, turn, expected_hash)
 
+    def _asked[Answer](
+        self, root: int, session: str | None, question: Callable[[sqlite3.Connection, _Rows], Answer]
+    ) -> Answer:
+        """The index's answer about one session, or with None about all, as it stands on disk at this moment."""
+        with contextlib.suppress(FileNotFoundError, sqlite3.DatabaseError, HeinzelError):
+            with _lock(root, "index.lock", wait=True, shared=True), contextlib.ExitStack() as opened:
+                index = self._open(root, opened, os.O_RDWR)
+                versions = index.execute("SELECT (SELECT version FROM meta), (SELECT version FROM digest_meta)")
+                known = tuple(versions.fetchone()) == (self.projection_version, _EXACT_LINES)
+                rows = _rows(index, session)
+                answer = question(index, rows)
+            # Rows first, then the disk: a spine that still matches has not changed since they were read.
+            if known and _describes(root, rows, _names(root, session)):
+                return answer
+        with self._index(root, session) as index:
+            return question(index, _rows(index, session))
+
     @contextlib.contextmanager
-    def _index(self, root: int) -> Generator[sqlite3.Connection]:
+    def _index(self, root: int, session: str | None = None) -> Generator[sqlite3.Connection]:
         # Lock order: an optional session lock, then this short global index lock. Reindex takes no session locks.
+        # With a session only its spine is brought up to date: each of the others is when somebody asks for it.
         with _lock(root, "index.lock", wait=True), contextlib.ExitStack() as opened:
             index = self._connect(root, opened)
-            self._sync(root, index)
+            self._sync(root, index, session=session)
             marker = index.execute("SELECT version FROM digest_meta").fetchone()
-            if marker is None or marker["version"] != "exact-lines-v2":
+            if marker is None or marker["version"] != _EXACT_LINES:
                 index.execute("DELETE FROM digest_meta")
-                index.execute("INSERT INTO digest_meta VALUES ('exact-lines-v2')")
+                index.execute("INSERT INTO digest_meta VALUES (?)", (_EXACT_LINES,))
             # Publish schema, versions and synchronized checkpoints in one fully durable transaction.
             index.commit()
             yield index
             index.commit()
 
+    def _open(self, root: int, opened: contextlib.ExitStack, flags: int) -> sqlite3.Connection:
+        descriptor = open_file(root, "index.sqlite", flags)
+        try:
+            before = os.fstat(descriptor)
+            root_before = os.fstat(root)
+            index = sqlite3.connect(self.root / "index.sqlite", timeout=30)
+            opened.callback(index.close)
+            after = os.stat("index.sqlite", dir_fd=root, follow_symlinks=False)
+            root_after = self.root.stat(follow_symlinks=False)
+            if (before.st_dev, before.st_ino) != (after.st_dev, after.st_ino) or (
+                root_before.st_dev,
+                root_before.st_ino,
+            ) != (root_after.st_dev, root_after.st_ino):
+                msg = "The session index changed while it was being opened"
+                raise HeinzelError(msg)
+        finally:
+            os.close(descriptor)
+        index.row_factory = sqlite3.Row
+        return index
+
     def _connect(self, root: int, opened: contextlib.ExitStack) -> sqlite3.Connection:
         for _attempt in range(2):
-            descriptor = open_file(root, "index.sqlite", os.O_RDWR | os.O_CREAT)
+            index = self._open(root, opened, os.O_RDWR | os.O_CREAT)
             try:
-                before = os.fstat(descriptor)
-                root_before = os.fstat(root)
-                index = sqlite3.connect(self.root / "index.sqlite", timeout=30)
-                opened.callback(index.close)
-                after = os.stat("index.sqlite", dir_fd=root, follow_symlinks=False)
-                root_after = self.root.stat(follow_symlinks=False)
-                if (before.st_dev, before.st_ino) != (after.st_dev, after.st_ino) or (
-                    root_before.st_dev,
-                    root_before.st_ino,
-                ) != (root_after.st_dev, root_after.st_ino):
-                    msg = "The session index changed while it was being opened"
-                    raise HeinzelError(msg)
-            finally:
-                os.close(descriptor)
-            try:
-                index.row_factory = sqlite3.Row
                 index.execute("PRAGMA synchronous = FULL")
                 had_lines = (
                     index.execute(
@@ -444,7 +571,7 @@ class SessionStore:
                 )
                 index.executescript(_BEGIN_SCHEMA)
                 digest_revision = index.execute("SELECT version FROM digest_meta").fetchone()
-                if not had_lines or digest_revision is None or digest_revision["version"] != "exact-lines-v2":
+                if not had_lines or digest_revision is None or digest_revision["version"] != _EXACT_LINES:
                     index.execute("UPDATE sessions SET mtime = -1")
                 revision = index.execute("SELECT version FROM meta").fetchone()
                 if revision is None or revision["version"] != self.projection_version:
@@ -462,51 +589,18 @@ class SessionStore:
         msg = "The session index cannot be rebuilt; check free disk space and directory permissions"
         raise HeinzelError(msg)
 
-    def _sync(self, root: int, index: sqlite3.Connection, *, force: bool = False) -> None:
-        known = {str(row["session"]): row for row in index.execute("SELECT * FROM sessions")}
+    def _sync(self, root: int, index: sqlite3.Connection, *, session: str | None = None, force: bool = False) -> None:
+        known = _rows(index, session)
         found: set[str] = set()
-        # Directory entries identify candidate folders without a separate pathname stat. Validate ownership and
-        # permissions on the O_NOFOLLOW descriptor itself, then still stat every spine for checkpoint freshness.
-        with os.scandir(root) as entries:
-            for entry in sorted(entries, key=lambda item: item.name):
-                session = entry.name
-                if not ID.fullmatch(session) or not entry.is_dir(follow_symlinks=False):
-                    continue
-                try:
-                    folder = os.open(session, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=root)
-                except PermissionError:
-                    # Unreadable unsafe directories used to be isolated before open. Keep the ordinary path stat-free;
-                    # only classify this failure by no-follow metadata, never conceal a private directory IO failure.
-                    info = os.stat(session, dir_fd=root, follow_symlinks=False)
-                    if not stat.S_ISDIR(info.st_mode) or (
-                        info.st_uid == os.getuid() and stat.S_IMODE(info.st_mode) == PRIVATE_DIR
-                    ):
-                        raise
-                    if session in known:
-                        found.add(session)
-                        index.execute(
-                            "UPDATE sessions SET problem = ?, mtime = -1 WHERE session = ?",
-                            ("Session directory is not private or not owned by you", session),
-                        )
-                    continue
-                try:
-                    info = os.fstat(folder)
-                    if info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != PRIVATE_DIR:
-                        if session in known:
-                            found.add(session)
-                            index.execute(
-                                "UPDATE sessions SET problem = ?, mtime = -1 WHERE session = ?",
-                                ("Session directory is not private or not owned by you", session),
-                            )
-                        continue
-                    try:
-                        info = os.stat("session.jsonl", dir_fd=folder, follow_symlinks=False)
-                    except FileNotFoundError:
-                        continue
-                    found.add(session)
-                    self._refresh(index, session, folder, info, known.get(session), force=force)
-                finally:
-                    os.close(folder)
+        for name in _names(root, session):
+            with _spine(root, name) as spine:
+                if isinstance(spine, str):
+                    if name in known:
+                        found.add(name)
+                        index.execute("UPDATE sessions SET problem = ?, mtime = -1 WHERE session = ?", (spine, name))
+                elif spine is not None:
+                    found.add(name)
+                    self._refresh(index, name, *spine, known.get(name), force=force)
         for missing in known.keys() - found:
             index.execute("UPDATE sessions SET problem = ? WHERE session = ?", ("Session spine is missing", missing))
 
@@ -520,23 +614,13 @@ class SessionStore:
         *,
         force: bool,
     ) -> None:
-        if (
-            not force
-            and previous
-            and not previous["problem"]
-            and (previous["size"], previous["mtime"], previous["inode"])
-            == (
-                info.st_size,
-                info.st_mtime_ns,
-                info.st_ino,
-            )
-        ):
+        if not force and previous and _unchanged(previous, info):
             return
         result = _read_spine(folder)
         if previous and int(previous["seq"]) > 0:
             watermark = int(previous["seq"])
             if len(result.events) < watermark or result.hashes[watermark - 1] != previous["hash"]:
-                result.problem = "Session differs from its previously indexed checkpoint"
+                result.problem = _CHANGED
         raw_lines = _raw_lines(folder, result)
         projection: dict[str, JsonValue] = {}
         index.execute("DELETE FROM events WHERE session = ?", (session,))
@@ -553,6 +637,9 @@ class SessionStore:
             )
         else:
             self._save_head(index, session, result, projection, info)
+
+    def _heads(self, _index: sqlite3.Connection, rows: _Rows) -> list[SessionHead]:
+        return [self._head(rows[session]) for session in sorted(rows)]
 
     @staticmethod
     def _head(row: sqlite3.Row) -> SessionHead:
@@ -650,7 +737,7 @@ class SessionWriter:
         """
         self._require_active()
         payload = PROJECTION.validate_python({} if data is None else data, strict=True)
-        with self.store._index(self.root) as index:  # pyright: ignore[reportPrivateUsage]  # noqa: SLF001 - scoped writer
+        with self.store._index(self.root, self.session) as index:  # pyright: ignore[reportPrivateUsage]  # noqa: SLF001 - scoped writer
             row = index.execute("SELECT * FROM sessions WHERE session = ?", (self.session,)).fetchone()
             if row and row["problem"]:
                 raise HeinzelError(str(row["problem"]))
