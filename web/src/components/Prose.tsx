@@ -263,10 +263,28 @@ const small: Components = {
 const SMALL =
   "a blockquote br code del em h1 h2 h3 h4 h5 h6 hr input li ol p strong table tbody td th thead tr ul".split(" ");
 
+type MarkdownNode = { type: string; value?: string; children?: MarkdownNode[] };
+/** A report is a letter: a new line in it is a new line, where Markdown alone would run "18:00 ..." and "20:00 ..."
+ * together into one paragraph. */
+const keepLines = () => (tree: MarkdownNode) => {
+  const visit = (node: MarkdownNode) => {
+    node.children = node.children?.flatMap((child) => {
+      visit(child);
+      if (child.type !== "text" || !child.value?.includes("\n")) return [child];
+      return child.value
+        .split("\n")
+        .flatMap((value, at) => [...(at ? [{ type: "break" }] : []), ...(value ? [{ type: "text", value }] : [])]);
+    });
+  };
+  visit(tree);
+};
+const PLUGINS = [remarkGfm];
+const REPORT_PLUGINS = [remarkGfm, keepLines];
+
 /**
  * `text` as Markdown; an unfinished one (an answer still streaming) renders as far as it goes. `small` is for a
  * Heinzel's report, on a card or in its chat: no pictures, not even their links, no code block with buttons, no link
- * into hz, and beside every other link the place it leads to.
+ * into hz, beside every other link the place it leads to, and its lines stay lines.
  */
 export function Prose({
   children,
@@ -280,7 +298,7 @@ export function Prose({
   return (
     <div className={cn(STYLE, onCard && "[&>:first-child]:mt-0 [&>:last-child]:mb-0", className)}>
       <Markdown
-        remarkPlugins={[remarkGfm]}
+        remarkPlugins={onCard ? REPORT_PLUGINS : PLUGINS}
         components={onCard ? small : components}
         allowedElements={onCard ? SMALL : undefined}
         unwrapDisallowed={onCard}

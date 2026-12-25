@@ -177,3 +177,14 @@ describe("Markdown in the app (GitHub-flavoured)", () => {
     expect(container.querySelector("pre")).toHaveTextContent("hz sy");
   });
 });
+
+it("a report's lines stay lines, also where Markdown would run them together", () => {
+  const report =
+    "**Due today**\nBy 18:00: call the dentist.\nBy 20:00: choose a day.\n\n- 14:00 Dentist\n  Lindenweg 4";
+  const { container, rerender } = render(<Prose small>{report}</Prose>);
+  expect(container.querySelectorAll("p br")).toHaveLength(2);
+  expect(container.querySelectorAll("li br")).toHaveLength(1);
+  // A page of the documentation wraps its lines where the editor did.
+  rerender(<Prose>{report}</Prose>);
+  expect(container.querySelector("br")).toBeNull();
+});
