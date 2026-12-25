@@ -22,8 +22,7 @@ export const usePointReady = (): boolean => usePointAnswer().data?.ready === tru
 
 /** Mounted once by the shell. */
 export function PointHost() {
-  const { data, isPending: asking } = usePointAnswer();
-  const ready = data?.ready === true;
+  const ready = usePointReady();
   const { stage, sent } = usePoint();
   const [params, setParams] = useSearchParams();
   const closeList = useCallback(
@@ -39,32 +38,17 @@ export function PointHost() {
     offerPointing(ready);
     return () => offerPointing(false);
   }, [ready]);
-  // The shortcut pressed before hz knows whether it can be offered counts once it can, unless the person went on.
-  const early = useRef(false);
   useEffect(() => {
-    const wanted = early.current;
-    early.current = false;
-    if (!ready && !asking) return;
-    if (ready && wanted) startPointing();
-    const pressed = (event: KeyboardEvent) => {
-      if (["Control", "Meta", "Shift"].includes(event.key)) return;
-      early.current = false;
+    if (!ready) return;
+    const start = (event: KeyboardEvent) => {
       if (!(event.metaKey || event.ctrlKey) || !event.shiftKey || event.altKey || event.key.toLowerCase() !== "u")
         return;
       event.preventDefault();
-      if (ready) startPointing();
-      else early.current = true;
+      startPointing();
     };
-    const wentOn = () => {
-      early.current = false;
-    };
-    window.addEventListener("keydown", pressed);
-    window.addEventListener("pointerdown", wentOn, { capture: true, passive: true });
-    return () => {
-      window.removeEventListener("keydown", pressed);
-      window.removeEventListener("pointerdown", wentOn, { capture: true });
-    };
-  }, [ready, asking]);
+    window.addEventListener("keydown", start);
+    return () => window.removeEventListener("keydown", start);
+  }, [ready]);
   // Once used it stays loaded: the notice at the end belongs to it too.
   const used = useRef(false);
   used.current ||= stage !== "off" || sent !== null;

@@ -50,18 +50,8 @@ try {
     await openAppWithSetupClosed(page, url);
     await done({ page, shot, accessible });
   } else {
-    // hz says whether it can be offered only after the shortcut was pressed: such an early press counts too.
-    let pressed;
-    const early = new Promise((resolve) => {
-      pressed = resolve;
-    });
-    const held = async (route) => {
-      await early;
-      await route.continue();
-    };
-    await page.route("**/api/suggest/ready", held, { times: 1 });
     await openAppWithSetupClosed(page, url);
-    await send({ page, shot, accessible, pressed });
+    await send({ page, shot, accessible });
   }
   assert.deepEqual(problems, []);
   console.log(JSON.stringify({ phase, engine, size, scheme, ok: true }));
@@ -69,7 +59,7 @@ try {
   await browser.close();
 }
 
-async function send({ page, shot, accessible, pressed }) {
+async function send({ page, shot, accessible }) {
   const bar = page.getByRole("dialog", { name: "Pick what should be different" });
   const frame = page.locator("[data-point-frame]");
   const said = bar.getByRole("status");
@@ -111,7 +101,6 @@ async function send({ page, shot, accessible, pressed }) {
   await page.keyboard.press("Control+k");
   await search.fill("doctor");
   await page.keyboard.press("Control+Shift+U");
-  pressed();
   await bar.waitFor();
   await point(search);
   await said.filter({ hasText: /Search/ }).waitFor({ state: "attached" });
