@@ -139,6 +139,11 @@ def test_the_same_limit_again_and_a_press_without_need_write_nothing(dear):
     assert len(dear.crud.repository.control_read(dear.session).events) == before
 
 
+def test_a_limit_is_a_cent_at_least(dear):
+    set_limit(dear.crud, dear.session, 0.0001)
+    assert limit_of(dear.crud, dear.session).usd == 0.01
+
+
 def test_a_person_says_it_in_a_sentence_and_hz_says_what_changed(dear):
     dear.job(tell="never")
     tools = JobTools(dear.crud, dear.session, None)

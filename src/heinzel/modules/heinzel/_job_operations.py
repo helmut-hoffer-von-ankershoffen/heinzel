@@ -281,7 +281,9 @@ def _register_limit(module: Module) -> None:
         session_id: Identity,
         usd: Annotated[
             float | None,
-            Field(gt=0, le=1000, allow_inf_nan=False, description="US dollars a day, at list prices; empty: no limit."),
+            Field(
+                ge=0.01, le=1000, allow_inf_nan=False, description="US dollars a day, at list prices; empty: no limit."
+            ),
         ] = None,
     ) -> HeinzelJobs:
         """Say how much a Heinzel's jobs may use in a day; then they pause until tomorrow."""

@@ -34,6 +34,8 @@ WENT_ON: Final = "job.went-on"
 USUAL: Final = 1.0
 """What the jobs of a Heinzel may use in a day unless its person says something else: an hourly look at a calendar
 through a middle model fits, every five minutes does not."""
+LEAST: Final = 0.01
+"""A cent: less than that could not be said in a sentence."""
 
 
 def dollars(usd: float) -> str:
@@ -67,7 +69,8 @@ def limit_of(crud: "SessionCrud", session: str) -> DayLimit:
 
 
 def set_limit(crud: "SessionCrud", session: str, usd: float | None) -> None:
-    """Keep how much the jobs may use in a day; None: no limit. The same again changes nothing."""
+    """Keep how much the jobs may use in a day, a cent at least; None: no limit. The same again changes nothing."""
+    usd = usd if usd is None else max(usd, LEAST)
     with crud.repository.control_writer(session) as writer:
         if limit_of(crud, session).usd != usd:
             writer.append(LIMIT, data={"usd": usd, "owner": crud.repository.principal_id})
