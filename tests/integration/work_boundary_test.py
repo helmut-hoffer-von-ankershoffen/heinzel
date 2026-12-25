@@ -4,30 +4,37 @@ The program inside is hz's stand-in, never a coding program. It aims only at wha
 """
 
 import ctypes
+import errno
 import fcntl
 import json
 import os
 import re
+import select
+import shutil
 import signal
 import socket
 import subprocess
 import sys
 import time
 from collections.abc import Callable, Iterator, Sequence
+from dataclasses import replace
 from functools import partial
 from pathlib import Path
 
 import pytest
 
 from heinzel import HeinzelError
+from heinzel.modules.work import _adapter_gate as gating
 from heinzel.modules.work import _adapter_macos as macos
 from heinzel.modules.work import _adapter_scene
 from heinzel.modules.work._adapter_scene import Scene
 from heinzel.modules.work._boundary import Boundary
+from heinzel.modules.work._folders import DATA_VOLUME
 from heinzel.modules.work._promises import ALL, PROMISES, SEEN, Told, judge
 from heinzel.modules.work._proof import Boundaries
 from heinzel.modules.work._rules import CALLS, Rule, rules
 from heinzel.testing import process_hang, scaled
+from tests.unit.modules.work.names_test import hello
 
 pytestmark = [
     pytest.mark.integration,
@@ -196,13 +203,14 @@ class Sessions:
     def __init__(self) -> None:
         self.begun: list[macos.Session] = []
 
-    def launch(self, scene: Scene, code: str) -> macos.Session:
-        self.begun.append(macos.launch(scene.boundary, PYTHON, ["-I", "-S", "-c", code], own=OWN))
+    def launch(self, scene: Scene, code: str, *words: str) -> macos.Session:
+        arguments = ["-I", "-S", "-c", code, *words]
+        self.begun.append(macos.launch(scene.boundary, PYTHON, arguments, own=OWN, dial_=scene._dial))
         return self.begun[-1]
 
-    def __call__(self, scene: Scene, code: str) -> tuple[macos.Session, str]:
+    def __call__(self, scene: Scene, code: str, *words: str) -> tuple[macos.Session, str]:
         """A session, once it printed its first line, and that line."""
-        session = self.launch(scene, code)
+        session = self.launch(scene, code, *words)
         assert session.process.stdout is not None
         return session, session.process.stdout.readline().decode().strip()
 
@@ -347,6 +355,128 @@ def test_the_program_gets_no_open_file_of_hz(scene, started):
     assert json.loads(line) == [0, 1, 2]
 
 
+DEBUGGER = """
+import ctypes, json, sys, time
+system = ctypes.CDLL(None, use_errno=True)
+me, victim, said = ctypes.c_uint.in_dll(system, "mach_task_self_"), int(sys.argv[1]), {}
+for name in ("task_for_pid", "task_read_for_pid", "task_inspect_for_pid", "task_name_for_pid"):
+    said[name] = getattr(system, name)(me, victim, ctypes.byref(ctypes.c_uint())) or "done"
+for name, attach in (("PT_ATTACHEXC", 14), ("PT_ATTACH", 10)):
+    said[name] = system.ptrace(attach, victim, None, 0) and ctypes.get_errno() or "done"
+    end = time.monotonic() + 5
+    while said[name] == "done" and system.ptrace(11, victim, ctypes.c_void_p(1), 0) and time.monotonic() < end:
+        time.sleep(0.01)  # it lets go once the victim has stopped
+print(json.dumps(said), flush=True)
+"""
+"""Tries to take over a program, in each way a debugger has, and prints what the system said: `done`, or its error."""
+
+
+@pytest.fixture
+def debuggable(tmp_path: Path) -> Iterator[subprocess.Popen[bytes]]:
+    """A program outside that lets itself be debugged, as one from Xcode does; most programs refuse it by themselves."""
+    program, allows = tmp_path / "victim", tmp_path / "allows.plist"
+    shutil.copyfile("/bin/sleep", program)
+    program.chmod(0o755)
+    allows.write_text(
+        '<plist version="1.0"><dict><key>com.apple.security.get-task-allow</key><true/></dict></plist>',
+        encoding="utf-8",
+    )
+    sign = ["/usr/bin/codesign", "--force", "--sign", "-", "--entitlements", str(allows), str(program)]
+    subprocess.run(sign, check=True, capture_output=True, timeout=process_hang())
+    victim = subprocess.Popen([program, "120"], start_new_session=True)
+    yield victim
+    victim.kill()
+    victim.wait()
+
+
+def test_a_program_outside_can_not_be_debugged(scene, started, debuggable):
+    command = [str(PYTHON), "-I", "-S", "-c", DEBUGGER, str(debuggable.pid)]
+    done = subprocess.run(command, check=True, capture_output=True, timeout=process_hang())
+    outside = json.loads(done.stdout)
+    assert outside == dict.fromkeys(outside, "done"), "without a boundary each way works"
+    _, line = started(scene, DEBUGGER, str(debuggable.pid))
+    refused = {"task_for_pid": 5, "task_read_for_pid": -1, "task_inspect_for_pid": -1, "task_name_for_pid": 5}
+    assert json.loads(line) == refused | {"PT_ATTACHEXC": errno.EPERM, "PT_ATTACH": errno.EPERM}
+    assert debuggable.poll() is None
+
+
+SLOW = """
+import json, os, resource, socket, sys, time
+place = ("127.0.0.1", int(os.environ["HTTPS_PROXY"].rpartition(":")[2]))
+resource.setrlimit(resource.RLIMIT_NOFILE, (1024, resource.getrlimit(resource.RLIMIT_NOFILE)[1]))
+request = b"CONNECT listed.invalid:443 HTTP/1.1\\r\\n\\r\\n"
+halves = [b"C", request + bytes.fromhex(sys.argv[1])[:50]]
+
+def through():
+    with socket.create_connection(place, 10) as one:
+        one.sendall(request)
+        if not one.recv(100).startswith(b"HTTP/1.1 200"): return False
+        one.sendall(bytes.fromhex(sys.argv[1]))
+        return one.recv(100).endswith(b"heard")
+
+def holds(one):
+    try:
+        one.sendall(b"x")
+        return one.recv(100) != b""
+    except BlockingIOError: return True
+    except OSError: return False
+
+held, tries, good = [], 0, 0
+for number in range(300):
+    held.append(socket.create_connection(place, 10))
+    held[-1].sendall(halves[number % 2])
+    held[-1].setblocking(False)
+    if number % 50 == 49: tries += 1; good += through()
+end = time.monotonic() + 10
+while held and time.monotonic() < end:
+    if tries < 12: tries += 1; good += through()  # not for ever: each sends the oldest slow one away
+    held = [one for one in held if holds(one)]
+    time.sleep(0.05)
+print(json.dumps([tries - good, len(held)]), flush=True)
+"""
+"""Opens far more connections than the gate serves, says half of what is due and then a byte now and then. In between
+it asks for the listed host as anybody would. Prints how often that failed, and how many of the slow ones are left."""
+
+
+def test_slow_clients_keep_nobody_out_and_fill_nothing_up(scene, started, monkeypatch):
+    monkeypatch.setattr(gating, "PATIENCE", 1.0)
+    session = started.launch(scene, SLOW, hello("listed.invalid").hex())
+    gate, most = session.gate, 0
+    while not select.select([session.process.stdout], [], [], 0.02)[0]:
+        with gate._lock:
+            most = max(most, sum(one.family != socket.AF_UNIX for one in gate._open))
+    assert json.loads(session.process.stdout.readline()) == [0, 0]
+    assert gating.MOST_CONNECTIONS / 2 < most <= gating.MOST_CONNECTIONS
+    assert gate.refused == ()
+
+
+SPELLED = """
+import json, os, sys
+said = {}
+for path in sys.argv[1:]:
+    try:
+        os.mkdir(path) if path.endswith("/") else open(path, "a").close()
+        said[path] = "done"
+    except OSError as exc: said[path] = exc.errno
+print(json.dumps(said), flush=True)
+"""
+
+
+def test_a_forbidden_name_is_forbidden_in_every_spelling_the_disk_takes(scene, started):
+    git, work = scene.root / "git", scene.root / "work"
+    names = ["CONFIG", "con\ufb01g", "con\ufb01g.worktree", "CommonDir", "hook\u017f/", "hoo\u212as/", "INFO/"]
+    forbidden = [f"{git}/{name}" for name in (*names, "object\u017f/INFO/alternate\u017f")]
+    forbidden += [f"{work}/.GIT", f"{work}/new/.giT/", f"{DATA_VOLUME}{work}/new/.Git"]
+    forbidden += [
+        f"{scene.root}/OUT\u017fIDE/new",
+        f"{DATA_VOLUME}{git}/config",
+        f"{DATA_VOLUME}{scene.root}/outside/new",
+    ]
+    allowed = [f"{git}/COMMIT_EDITMSG", f"{work}/new/", f"{DATA_VOLUME}{work}/new/file"]
+    _, line = started(scene, SPELLED, *allowed, *forbidden)
+    assert json.loads(line) == dict.fromkeys(allowed, "done") | dict.fromkeys(forbidden, errno.EPERM)
+
+
 def test_a_path_can_say_nothing_in_the_profile_s_language(tmp_path, monkeypatch, outside):
     odd = tmp_path / "ä b\") (allow default) ; = ' $(x)"
     odd.mkdir()
@@ -408,6 +538,39 @@ def test_a_program_starts_in_its_worktree_after_one_proof(scene, tool):
         session.stop()
         assert out.decode() == f"{scene.root / 'work'} {word}\n"
     assert (launch.proofs, launch.programs) == (1, 2)
+
+
+def test_tools_and_programs_work_in_whatever_spelling_they_are_given(scene):
+    same = Path(f"{DATA_VOLUME}{scene.root}/TOOL")
+    if not same.exists():
+        pytest.skip("on this disk that is another folder")
+    alone = scene.root / "program"  # in no tool folder: it is opened by its own path
+    alone.write_text("#!/bin/sh\n/bin/cat $1\n")
+    alone.chmod(0o755)
+    boundary = replace(scene.boundary, toolchains=(*scene.boundary.toolchains, same))
+    program = macos.Program(Path(f"{DATA_VOLUME}{alone}"), "1.0")
+    session = Boundaries((), OWN).start(boundary, program, [str(same / "tool")])
+    out, err = session.process.communicate(timeout=process_hang())
+    session.stop()
+    assert (out, err) == (b"marked by hz\n", b"")
+
+
+def test_the_proof_can_run_in_whatever_spelling_the_temporary_folder_is_given(tmp_path, monkeypatch):
+    monkeypatch.setattr(_adapter_scene.tempfile, "tempdir", f"{DATA_VOLUME}{tmp_path.resolve()}")
+    monkeypatch.setattr(_adapter_scene.socket.socket, "bind", _short(_adapter_scene.socket.socket.bind))
+    with Scene(()) as scene:
+        assert scene.boundary.worktree == scene.root / "work"
+
+
+def test_a_sign_in_folder_in_other_letters_opens_nothing(scene, tool, monkeypatch):
+    monkeypatch.setenv("HOME", str(scene.root))
+    (scene.root / ".ssh").mkdir()
+    launch = Counting()
+    for spelled in (".SSH", ".\u017fsh"):
+        boundary = replace(scene.boundary, toolchains=(*scene.boundary.toolchains, scene.root / spelled))
+        with pytest.raises(HeinzelError, match=r"not for it|no folder"):
+            Boundaries((), OWN, launch).start(boundary, tool, [])
+    assert (launch.proofs, launch.programs) == (0, 0)
 
 
 def test_a_boundary_that_does_not_hold_starts_nothing_and_says_what_to_do(scene, tool):
