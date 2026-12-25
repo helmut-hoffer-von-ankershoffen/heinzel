@@ -1,5 +1,6 @@
 """A notice a person ordered with a time comes at its time, only then, and never as one of a pile (ADR 0043, 0194)."""
 
+import time
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -22,8 +23,13 @@ WEEKDAY = datetime(2026, 12, 23, 10, 0, 20, tzinfo=BERLIN)
 
 
 @pytest.fixture(autouse=True)
-def berlin(monkeypatch):
-    monkeypatch.setenv("TZ", "Europe/Berlin")
+def berlin():
+    """This computer's own zone is Berlin; Linux takes a new `TZ` only when it is told to."""
+    with pytest.MonkeyPatch.context() as local:
+        local.setenv("TZ", "Europe/Berlin")
+        time.tzset()
+        yield
+    time.tzset()
 
 
 def tell(service, now: datetime, when: JobWhen = HOURLY, *, ordered: bool = True, job: str = "job") -> str:

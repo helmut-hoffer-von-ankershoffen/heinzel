@@ -361,7 +361,7 @@ describe("Desktop menu actions", () => {
     expect(await screen.findByRole("button", { name: /^Personal Heinzel, .+\. Switch Heinzel$/ })).toBeInTheDocument();
     act(() => requestMenuAction("new-chat"));
     // No Heinzel is listed: the message box that makes the first one takes the cursor.
-    await waitFor(() => expect(screen.getByRole("textbox", { name: "Say what you want done." })).toHaveFocus());
+    await waitFor(() => expect(screen.getByRole("textbox", { name: /Say what you want done\.$/ })).toHaveFocus());
     expect(screen.queryByRole("button", { name: /^Personal Heinzel, .+\. Switch Heinzel$/ })).not.toBeInTheDocument();
     expect(calls.some((request) => request.url.endsWith("/heinzel/new-chat"))).toBe(false);
   });
