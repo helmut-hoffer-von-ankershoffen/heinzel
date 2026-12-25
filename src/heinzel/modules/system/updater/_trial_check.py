@@ -20,6 +20,7 @@ from heinzel.modules.system.updater._schedule_slow import SLOW_TRIES
 from heinzel.modules.system.updater._trial import trial_reason
 
 NAME = "automatic update"
+CAUSE = "The last update didn't start, so Heinzel went back to the version before"
 _LIMIT = 1024 * 1024
 
 
@@ -40,8 +41,11 @@ def update_trial_checks(state_dir: Path) -> list[Check]:
         detail += f"; it was at {', '.join(trial.where)}"
     if trial.broken:
         fix = "It is not tried again; a newer release is"
-        return [Check(name=NAME, status=Status.DEGRADED, detail=detail, fix=fix)]
+        by_itself = "Heinzel skips it and takes the next one by itself"
+        return [Check(name=NAME, status=Status.DEGRADED, detail=detail, fix=fix, cause=CAUSE, by_itself=by_itself)]
     if plan.slow_starts < SLOW_TRIES:
         return [Check(name=NAME, status=Status.UP, detail=f"{detail}; it is tried again")]
     detail += f"; {plan.slow_starts} times in a row, so it is tried once a day"
-    return [Check(name=NAME, status=Status.DEGRADED, detail=detail, fix="hz system update")]
+    by_itself = "Heinzel tries it again by itself once a day"
+    fix = "hz system update"
+    return [Check(name=NAME, status=Status.DEGRADED, detail=detail, fix=fix, cause=CAUSE, by_itself=by_itself)]

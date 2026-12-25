@@ -158,6 +158,7 @@ class ClaudeService:
                     status=Status.DEGRADED,
                     detail="The file that remembers switched-off MCP servers cannot be read; every server is off",
                     fix="hz system claude list",
+                    cause="All of Claude's tools are off, because Heinzel can't read which ones you switched off",
                 )
             )
         broken = [s for s in scan.skipped if s.reason != LINK]  # a refused link is listed, not a fault
@@ -168,6 +169,7 @@ class ClaudeService:
                     status=Status.DEGRADED,
                     detail=f"{len(broken)} Claude file(s) could not be read: unreadable, invalid or too large",
                     fix="hz system claude list",
+                    cause="Heinzel can't read some of Claude's settings files",
                 )
             )
         else:

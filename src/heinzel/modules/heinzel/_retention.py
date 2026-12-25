@@ -17,17 +17,21 @@ __lazy_modules__ = [
 ]
 
 import errno
+import math
 import os
 import stat
 from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from heinzel import HeinzelError
+from heinzel import Check, HeinzelError, Status
 from heinzel.modules.heinzel._models import DRAFT_NAME, DRAFT_STAMP, DRAFTS
 
+PRUNE = "hz heinzel prune"
+PRUNE_GRACE = timedelta(days=2)
+"""The daemon prunes daily, at a slot a sleeping laptop may miss; files expired for longer mean nothing prunes them."""
 NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
 DIRECTORY_FLAGS = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | NOFOLLOW
 
@@ -182,3 +186,44 @@ def _opened(name: str, parent: int | None, path: Path, *, follow: bool = False) 
         yield descriptor
     finally:
         os.close(descriptor)
+
+
+def retention_check(data_dir: Path, days: int, now: datetime) -> Check:
+    """How much `hz heinzel prune` would delete now; degraded once expired files outlast the daemon's daily prune.
+
+    It only lists, never deletes: doctor is a read.
+    """
+    name = "heinzel retention"
+    if days == 0:
+        return Check(name=name, status=Status.UP, detail="drafts and records are kept forever (retention_days = 0)")
+    cutoff = now - timedelta(days=days)
+    try:
+        sweep = expired(data_dir, cutoff, delete=False)
+    except HeinzelError as exc:
+        fix, cause = f"Fix it, then run {PRUNE}", "Heinzel can't look through its old drafts"
+        return Check(name=name, status=Status.DEGRADED, detail=str(exc), fix=fix, cause=cause)
+    if sweep.problems:
+        return Check(
+            name=name,
+            status=Status.DEGRADED,
+            detail="; ".join(sweep.problems),
+            fix=f"Fix the permissions or move the entry aside, then run {PRUNE}",
+            cause="Heinzel can't delete some of its old drafts",
+        )
+    if not sweep.found:
+        return Check(name=name, status=Status.UP, detail=f"nothing older than {days} days")
+    detail = f"{_amount(sweep)} older than {days} days; {PRUNE} deletes them"
+    if sweep.found[0].created < cutoff - PRUNE_GRACE:
+        return Check(
+            name=name,
+            status=Status.DEGRADED,
+            detail=f"{detail}; nothing has pruned them for {PRUNE_GRACE.days} days",
+            fix=f"{PRUNE}, or install the daemon, which prunes daily: hz system daemon install",
+            cause=f"Drafts older than {days} days are still here, though they should be deleted",
+        )
+    return Check(name=name, status=Status.UP, detail=detail)
+
+
+def _amount(sweep: Sweep) -> str:
+    """What a sweep found, counted for a person: drafts, records and their size."""
+    return f"{sweep.drafts} draft(s) and {sweep.records} record(s), {math.ceil(sweep.bytes / 1024)} KiB,"

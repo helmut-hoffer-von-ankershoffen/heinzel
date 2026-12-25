@@ -12,6 +12,7 @@ from heinzel import CapabilityState, Module, Notice, NoticeKind, ResolveWhen
 from heinzel.modules.system.notify import NotifyService, NotifySettings, _resolve
 from heinzel.modules.system.notify._native import Native
 from heinzel.modules.system.notify._watch import watch
+from heinzel.services.core._headline import Headline
 
 pytestmark = pytest.mark.unit
 
@@ -436,11 +437,42 @@ def test_the_doctor_watcher_attaches_its_checks_as_the_condition(service, make_k
 
     monkeypatch.setattr(
         "heinzel.modules.system.notify._watch._report",
-        lambda kernel: (Health.DEGRADED, ["system.credential: weather/api-key"], set()),
+        lambda kernel: (
+            Health.DEGRADED,
+            ["system.credential: weather/api-key"],
+            set(),
+            Headline(title="The weather key is missing", detail="Store it."),
+        ),
     )
     assert watch(make_kernel(), service, {NoticeKind.DOCTOR}) == 1
     (notice,) = service.listing(50).notices
     assert notice.resolve_when == ResolveWhen(checks_up=["system.credential: weather/api-key"])
+    assert (notice.title, notice.body) == ("The weather key is missing", "Store it.")
+
+
+def test_the_doctor_notice_says_what_the_doctors_own_report_says(service, make_kernel):
+    """The notice stands in for the card on Today, so both carry the same words (shsrv)."""
+    from heinzel import Check, Status
+    from heinzel.modules.system.doctor import doctor as run_doctor
+
+    found = [
+        Check(name="a", status=Status.DEGRADED, detail="x", cause="The first thing is off", by_itself="It comes back"),
+        Check(name="b", status=Status.DOWN, detail="y", cause="The second thing is broken", remedy="Mend it"),
+    ]
+    provider = Module("sample", "Sample health provider.")
+
+    @provider.health
+    def health() -> list[Check]:
+        return found
+
+    own = Module("doctor", "Run the real doctor over isolated fixture checks.")
+    own.operation()(run_doctor)
+    kernel = make_kernel(system__doctor=own, sample=provider)
+    assert watch(kernel, service, {NoticeKind.DOCTOR}) == 1
+    (notice,) = service.listing(50).notices
+    report = run_doctor(kernel)
+    assert report.headline == Headline(title=notice.title, detail=notice.body)
+    assert (notice.title, notice.body) == ("The second thing is broken", "Mend it. 1 more in Doctor.")
 
 
 def legacy_doctor(key: str) -> Notice:
@@ -497,7 +529,9 @@ def test_a_malformed_doctor_key_never_resolves(key):
 def test_the_doctor_watcher_reports_nothing_without_a_failing_check(service, make_kernel, monkeypatch, status):
     from heinzel import Status as Health
 
-    monkeypatch.setattr("heinzel.modules.system.notify._watch._report", lambda kernel: (Health(status), [], set()))
+    monkeypatch.setattr(
+        "heinzel.modules.system.notify._watch._report", lambda kernel: (Health(status), [], set(), None)
+    )
     assert watch(make_kernel(), service, {NoticeKind.DOCTOR}) == 0
     assert service.listing(50).notices == []
 

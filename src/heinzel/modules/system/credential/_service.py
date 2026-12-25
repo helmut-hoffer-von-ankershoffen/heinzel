@@ -225,6 +225,7 @@ class CredentialService:
                 status=Status.DEGRADED,
                 detail=f"{' and '.join(labels)} share this variable in the environment fallback",
                 fix="Rename one of the credentials or services; dots and dashes both become `_`",
+                cause="Two passwords or keys would be kept under the same name",
             )
             for variable, labels in variables.items()
             if len(labels) > 1
@@ -255,6 +256,7 @@ class CredentialService:
                 "variables, which other processes of your user can read",
                 fix="Install and unlock a Secret Service keychain (e.g. gnome-keyring), then set "
                 '[system.credential] backend = "auto"',
+                cause="Your passwords and keys aren't in a keychain, so other programs of yours can read them",
             )
         if isinstance(backend, KeyringBackend) and not backend.os_keychain:
             return Check(
@@ -263,6 +265,7 @@ class CredentialService:
                 detail=f"{backend.name} is not an OS keychain and may keep values in a plaintext file",
                 fix='Set [system.credential] backend = "auto" and remove the backend from PYTHON_KEYRING_BACKEND '
                 "or keyringrc.cfg",
+                cause="Your passwords and keys may lie in a file anybody with access to it can read",
             )
         return Check(name="backend", status=Status.UP, detail=backend.name)
 

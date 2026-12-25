@@ -8,11 +8,15 @@ __lazy_modules__ = [
 
 from collections.abc import Collection
 from datetime import datetime, timedelta, tzinfo
+from typing import TYPE_CHECKING
 
 from heinzel import Check, HeinzelError, Status
 from heinzel.modules.system.daemon import _schedule as schedule
 from heinzel.modules.system.daemon._ledger import Ledger
 from heinzel.modules.system.daemon._models import Disposition, JobInfo
+
+if TYPE_CHECKING:
+    from heinzel.modules.system.daemon._models import Quarantine
 
 _OVERDUE_PERIODS = 2
 """One failed run older than this many of its job's periods counts, though the run before it worked."""
@@ -53,6 +57,8 @@ def job_checks(
             status=Status.DEGRADED,
             detail=job.quarantine.text,
             fix=job.quarantine.lifted_by + _load_all([job.job], alone),
+            cause=f"The job {job.job} was stopped, because it kept failing",
+            by_itself=_trial(job.quarantine),
         )
         for job in jobs
         if job.quarantine is not None
@@ -64,9 +70,20 @@ def job_checks(
                 status=Status.DEGRADED,
                 detail=f"failing: {', '.join(failing)}",
                 fix="See `hz system daemon jobs` and `hz system daemon logs`" + _load_all(failing, alone),
+                cause=f"The job {failing[0]} keeps failing"
+                if len(failing) == 1
+                else f"{len(failing)} jobs keep failing",
             )
         )
     return checks
+
+
+def _trial(quarantine: "Quarantine") -> str | None:
+    """What the background service does about a quarantined job; None if it never tries it again."""
+    if quarantine.trying:
+        return "Heinzel is trying it again now"
+    at = quarantine.next_trial
+    return None if at is None else f"Heinzel tries it again by itself, next at {at:%Y-%m-%d %H:%M}"
 
 
 def _load_all(failing: list[str], alone: Collection[str]) -> str:

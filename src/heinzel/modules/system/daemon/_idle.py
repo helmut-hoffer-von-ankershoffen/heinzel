@@ -11,6 +11,7 @@ __lazy_modules__ = [
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta, tzinfo
+from typing import Literal
 
 from heinzel import Check, Status
 from heinzel.modules.system.daemon import _schedule as schedule
@@ -78,11 +79,64 @@ def idle(  # noqa: PLR0913 - the jobs, the clock and what is known of the servic
     return Idle(minutes, "the service is there but starts none", RESTART)
 
 
+def service_checks(status: DaemonStatus, load: str, repair: Literal["tries", "blocked"] | None) -> list[Check]:
+    """The doctor's first check: the service is there, Heinzel's own and loaded.
+
+    `load` is the fix of one that is not loaded, `repair` what the background repair does about it.
+    """
+    if not status.installed:
+        detail = "not installed; `hz system daemon install` runs jobs"
+        return [Check(name="daemon", status=Status.UP, detail=detail)]
+    if not status.owned:
+        return [
+            Check(
+                name="daemon",
+                status=Status.DEGRADED,
+                detail="the service files or manager identity are not verified for this selected profile",
+                fix="Run `hz system doctor fix`; `--dry-run` shows its plan first",
+                cause="Heinzel can't tell whether the background service on this computer is its own",
+            )
+        ]
+    if not status.loaded:
+        return [
+            Check(
+                name="daemon",
+                status=Status.DEGRADED,
+                detail="installed but not loaded, so no ticks run",
+                fix=load,
+                cause="The background service isn't running, so no job or reminder runs",
+                remedy="Allow Heinzel in the background in System Settings" if repair == "blocked" else None,
+                by_itself="Heinzel tries to start it again by itself" if repair == "tries" else None,
+            )
+        ]
+    return [Check(name="daemon", status=Status.UP, detail=f"loaded, every {status.interval_minutes} minutes")]
+
+
+def paused_check() -> Check:
+    """The doctor's finding while the person has paused the service."""
+    return Check(
+        name="paused",
+        status=Status.DEGRADED,
+        detail=f"paused: {WAITS}",
+        fix="hz system daemon resume",
+        cause="The background service is paused, so no job or reminder runs",
+        remedy="Resume it",
+    )
+
+
 def liveness_checks(status: DaemonStatus, since: datetime | None, now: datetime, stale: timedelta) -> list[Check]:
     """The doctor's checks of a loaded service: whether its jobs run, and its last tick."""
     checks: list[Check] = []
     if status.idle is not None and not status.paused:
-        checks.append(Check(name="jobs", status=Status.DEGRADED, detail=status.idle, fix=status.idle_fix or RESTART))
+        checks.append(
+            Check(
+                name="jobs",
+                status=Status.DEGRADED,
+                detail=status.idle,
+                fix=status.idle_fix or RESTART,
+                cause="The background service runs, but starts no jobs",
+            )
+        )
     if status.paused or since is None or now - since <= stale:
         return [*checks, Check(name="last tick", status=Status.UP, detail=str(status.last_tick or "none yet"))]
     return [
@@ -92,5 +146,7 @@ def liveness_checks(status: DaemonStatus, since: datetime | None, now: datetime,
             status=Status.DEGRADED,
             detail=f"no tick since {status.last_tick or 'installation'}",
             fix="See `hz system daemon logs`; on macOS check Login Items in System Settings",
+            cause="The background service has done nothing for a while",
+            remedy="Restart the background service",
         ),
     ]

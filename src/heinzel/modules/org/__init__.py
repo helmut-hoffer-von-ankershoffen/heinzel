@@ -740,6 +740,8 @@ def profile(service: ProfileService, recommendations: SyncService) -> list[Check
                 status=Status.DEGRADED,
                 detail=f"missing {', '.join(found.missing)}",
                 fix=f"Run `{found.fix}`",
+                cause="Your profile isn't complete",
+                remedy="Finish it under Profile",
             ),
             *drift,
         ]

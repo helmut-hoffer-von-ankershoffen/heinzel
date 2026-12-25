@@ -4804,6 +4804,18 @@
             ],
             "description": "The one action that fixes it, as data; left out if none."
           },
+          "by_itself": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What Heinzel does about it by itself, as one plain sentence, so nobody has to act; only what the code really does, left out otherwise.",
+            "title": "By Itself"
+          },
           "cause": {
             "anyOf": [
               {
@@ -4813,7 +4825,7 @@
                 "type": "null"
               }
             ],
-            "description": "The cause in a few words, e.g. `Nobody serves mail`, so heads group checks by cause; left out if none.",
+            "description": "The cause in a few plain words, e.g. `No connector is chosen for mail`, so heads group checks by cause; left out if none.",
             "title": "Cause"
           },
           "detail": {
@@ -4843,6 +4855,18 @@
             "description": "What was checked.",
             "title": "Name",
             "type": "string"
+          },
+          "remedy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the person does about it, as one plain sentence without a command, e.g. `Sign in under AI access in Settings`; left out if `fix` is one already.",
+            "title": "Remedy"
           },
           "status": {
             "$ref": "#/components/schemas/Status",
@@ -10675,6 +10699,27 @@
         "title": "HeadShare",
         "type": "object"
       },
+      "Headline": {
+        "description": "The most important finding, for a person who is no programmer.",
+        "properties": {
+          "detail": {
+            "description": "Who does something about it and what, then how many more findings there are.",
+            "title": "Detail",
+            "type": "string"
+          },
+          "title": {
+            "description": "What is wrong, in plain words.",
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "detail"
+        ],
+        "title": "Headline",
+        "type": "object"
+      },
       "HealthReport": {
         "description": "All health checks, and the overall status: DOWN beats DEGRADED beats UP.",
         "properties": {
@@ -10688,6 +10733,17 @@
             "description": "Checks by qualified module name.",
             "title": "Checks",
             "type": "object"
+          },
+          "headline": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Headline"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The most important finding in plain words and who acts on it; none if all is up."
           },
           "status": {
             "$ref": "#/components/schemas/Status",

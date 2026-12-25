@@ -11,9 +11,9 @@ __lazy_modules__ = [
 import json
 import sys
 from collections.abc import Callable
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
-from typing import cast
+from typing import Literal, cast
 
 from heinzel import HeinzelError
 from heinzel._adapter_system import SYSTEM_RUNNER
@@ -22,22 +22,40 @@ from heinzel.modules.system.daemon._manager_commands import LOGIN_ITEMS, LOGIN_I
 from heinzel.modules.system.daemon._models import BackgroundSettings, DaemonStatus
 
 STATE = "self-heal.json"
+WATCHED = timedelta(minutes=15)
+"""The repair asks every 5 minutes (`system.doctor`): one that has not looked for this long isn't running."""
 
 
 def with_note(status: DaemonStatus, folder: Path) -> DaemonStatus:
     """`status` with the last automatic repair and, while macOS or the organization blocks it, the settings page."""
-    try:
-        loaded: object = json.loads(private_read(folder / STATE))
-    except (OSError, ValueError, HeinzelError):
+    data = _note(folder)
+    if data is None or not status.installed:
         return status
-    if not isinstance(loaded, dict) or not status.installed:
-        return status
-    data = cast("dict[str, object]", loaded)
     repaired = _moment(data.get("repaired_at"))
     blocked = (
         LOGIN_ITEMS_PANE if data.get("blocked") is True and data.get("settings_page") == LOGIN_ITEMS_PANE else None
     )
     return status.model_copy(update={"repaired_at": repaired, "blocked_page": blocked})
+
+
+def background_repair(folder: Path, now: datetime) -> Literal["tries", "blocked"] | None:
+    """What the background repair does about a stopped daemon: it tries, or only the person can allow it.
+
+    None when none has looked lately: a development checkout, or neither the web server nor the Mac app runs.
+    """
+    data = _note(folder)
+    looked = None if data is None else _moment(data.get("checked_at"))
+    if data is None or looked is None or looked.tzinfo is None or now - looked > WATCHED:
+        return None
+    return "blocked" if data.get("blocked") is True else "tries"
+
+
+def _note(folder: Path) -> dict[str, object] | None:
+    try:
+        loaded: object = json.loads(private_read(folder / STATE))
+    except (OSError, ValueError, HeinzelError):
+        return None
+    return cast("dict[str, object]", loaded) if isinstance(loaded, dict) else None
 
 
 def _moment(value: object) -> datetime | None:

@@ -5,8 +5,9 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from heinzel import Status
-from heinzel.modules.system.daemon._idle import RESTART, idle, liveness_checks
-from heinzel.modules.system.daemon._models import DaemonStatus, JobInfo
+from heinzel.modules.system.daemon._alarming import job_checks
+from heinzel.modules.system.daemon._idle import RESTART, idle, liveness_checks, service_checks
+from heinzel.modules.system.daemon._models import DaemonStatus, JobInfo, Quarantine
 from heinzel.modules.system.daemon._status_item import status_item
 
 pytestmark = pytest.mark.unit
@@ -123,3 +124,31 @@ def test_doctor_and_the_menu_bar_say_it_and_name_the_way_out():
 def test_a_paused_service_is_idle_on_purpose():
     shown = status(idle="no job has run for 4 minutes: x", paused=True)
     assert [check.name for check in liveness_checks(shown, shown.last_tick, NOW, 3 * MINUTE)] == ["last tick"]
+
+
+@pytest.mark.parametrize(
+    ("repair", "remedy", "by_itself"),
+    [
+        ("tries", None, "Heinzel tries to start it again by itself"),
+        ("blocked", "Allow Heinzel in the background in System Settings", None),
+        (None, None, None),
+    ],
+)
+def test_a_stopped_service_says_who_starts_it_again(repair, remedy, by_itself):
+    (found,) = service_checks(status(loaded=False), "Run `hz system doctor fix`", repair)
+    assert (found.status, found.remedy, found.by_itself) == (Status.DEGRADED, remedy, by_itself)
+    assert found.fix == "Run `hz system doctor fix`"
+
+
+@pytest.mark.parametrize(
+    ("changes", "by_itself"),
+    [
+        ({}, None),  # it is never tried again: the person must act
+        ({"trying": True}, "Heinzel is trying it again now"),
+        ({"next_trial": NOW}, "Heinzel tries it again by itself, next at 2026-12-23 00:29"),
+    ],
+)
+def test_a_quarantined_job_says_whether_it_is_tried_again(changes, by_itself):
+    stopped = Quarantine(since=NOW, reason="it failed", lifted_by="hz system daemon release", **changes)
+    (found,) = job_checks([job(quarantine=stopped)], None, NOW, UTC)
+    assert (found.cause, found.by_itself) == ("The job slack:listen was stopped, because it kept failing", by_itself)

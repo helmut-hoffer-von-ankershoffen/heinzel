@@ -22,6 +22,7 @@ describe("Home", () => {
   // c2s.4: behind the setup wizard a warn-tone Doctor card waits; a down one and other cards stay.
   const degraded = (count: number) => ({
     status: "degraded" as const,
+    headline: { title: "Your AI isn't signed in", detail: "Sign in under Settings, AI. 10 more in Doctor." },
     checks: {
       "system.doctor": Array.from({ length: count }, (_, n) => ({
         name: `check${n}`,
@@ -74,12 +75,10 @@ describe("Home", () => {
     await waitFor(() => expect(calls.some((call) => new URL(call.url).pathname === "/api/system/doctor")).toBe(true));
     // Every other card stays.
     expect(await screen.findByRole("heading", { name: "A run failed: workflow:me-weekly" })).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "Doctor: 11 checks need attention" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Your AI isn't signed in" })).not.toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Close setup" }));
-    const card = (await screen.findByRole("heading", { name: "Doctor: 11 checks need attention" })).closest(
-      "li",
-    ) as HTMLElement;
-    expect(within(card).getByText(/check0, check1, check2/)).toBeInTheDocument();
+    const card = (await screen.findByRole("heading", { name: "Your AI isn't signed in" })).closest("li") as HTMLElement;
+    expect(within(card).getByText("Sign in under Settings, AI. 10 more in Doctor.")).toBeInTheDocument();
   });
 
   it("keeps a down Doctor card visible while setup is open", async () => {
@@ -88,11 +87,12 @@ describe("Home", () => {
       "/api/system/doctor": {
         status: "down",
         checks: { "system.doctor": [{ name: "disk", status: "down", detail: "full", fix: "" }] },
+        headline: { title: "The disk is full", detail: "Doctor shows what it found." },
       },
     });
     renderAt("/?onboarding");
     await screen.findByRole("dialog", { name: "Set up hz" });
-    expect(await screen.findByRole("heading", { name: "Doctor: 1 check needs attention" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "The disk is full" })).toBeInTheDocument();
   });
 
   it("starts the grid with the meeting tile, which opens the sidebar and goes away while it is open", async () => {
@@ -132,7 +132,7 @@ describe("Home", () => {
   it("shows the warn Doctor card while setup is closed", async () => {
     mockApi({ ...base, "/api/system/doctor": degraded(11) });
     renderAt("/");
-    expect(await screen.findByRole("heading", { name: "Doctor: 11 checks need attention" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Your AI isn't signed in" })).toBeInTheDocument();
     expect(screen.queryByRole("dialog", { name: "Set up hz" })).not.toBeInTheDocument();
   });
 
@@ -147,7 +147,7 @@ describe("Home", () => {
     await user.click(within(dialog).getByRole("button", { name: "Close setup" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Set up hz" })).not.toBeInTheDocument());
     expect(await screen.findByRole("heading", { name: "A run failed: workflow:me-weekly" })).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "Doctor: 11 checks need attention" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Your AI isn't signed in" })).not.toBeInTheDocument();
     expect(JSON.parse(localStorage.getItem("hz.today.dismissed") ?? "[]")).toEqual([card.id]);
   });
 
@@ -184,7 +184,7 @@ describe("Home", () => {
     // No general chat: no composer without a Heinzel, and no second chat.
     expect(screen.queryByLabelText("Your message")).not.toBeInTheDocument();
     expect(screen.queryByRole("complementary", { name: "Ask" })).not.toBeInTheDocument();
-    await screen.findByRole("heading", { name: "Doctor: 2 checks need attention" });
+    await screen.findByRole("heading", { name: doctorCard.title });
     await expectAccessible(container);
   });
 
@@ -219,16 +219,14 @@ describe("Home", () => {
     });
     const user = userEvent.setup();
     renderAt("/");
-    const card = (await screen.findByRole("heading", { name: "Doctor: 2 checks need attention" })).closest(
-      "li",
-    ) as HTMLElement;
+    const card = (await screen.findByRole("heading", { name: doctorCard.title })).closest("li") as HTMLElement;
     const chat = within(await screen.findByRole("complementary", { name: "Chat" }));
     const composer = (await chat.findByLabelText("Message Helmi")) as HTMLTextAreaElement;
     await user.type(composer, "Earlier words");
     await user.click(await within(card).findByRole("button", { name: "Ask Helmi" }));
     // The chat now links the default Heinzel (`?chat=`), so its composer is shown afresh: read it again.
     const asked = () => chat.getByLabelText("Message Helmi") as HTMLTextAreaElement;
-    await waitFor(() => expect(asked().value).toMatch(/^Earlier words\n\nDoctor: 2 checks need attention/));
+    await waitFor(() => expect(asked().value).toMatch(/^Earlier words\n\nYour profile isn't complete: Finish it/));
     await waitFor(() => expect(asked()).toHaveFocus());
     const saved = JSON.parse(localStorage.getItem(`hz.durable.composer.${helmi}`) ?? "{}");
     expect(saved.text).toBe(asked().value);
@@ -242,18 +240,14 @@ describe("Home", () => {
   it("offers no Ask while no Heinzel is named yet", async () => {
     mockApi(base);
     renderAt("/");
-    const card = (await screen.findByRole("heading", { name: "Doctor: 2 checks need attention" })).closest(
-      "li",
-    ) as HTMLElement;
+    const card = (await screen.findByRole("heading", { name: doctorCard.title })).closest("li") as HTMLElement;
     expect(within(card).queryByRole("button", { name: /^Ask/ })).not.toBeInTheDocument();
   });
 
   it("leads with Open and dismisses from the corner; there is no general chat to ask in", async () => {
     mockApi(base);
     renderAt("/");
-    const card = (await screen.findByRole("heading", { name: "Doctor: 2 checks need attention" })).closest(
-      "li",
-    ) as HTMLElement;
+    const card = (await screen.findByRole("heading", { name: doctorCard.title })).closest("li") as HTMLElement;
     expect(within(card).queryByRole("button", { name: "Ask about it" })).not.toBeInTheDocument();
     const open = within(card).getByRole("link", { name: "Open" });
     expect(open).toHaveTextContent("Open");
@@ -266,10 +260,8 @@ describe("Home", () => {
   it("shows what needs you as cards that open their screen", async () => {
     mockApi(base);
     renderAt("/");
-    const card = (await screen.findByRole("heading", { name: "Doctor: 2 checks need attention" })).closest(
-      "li",
-    ) as HTMLElement;
-    expect(within(card).getByText("uv, profile")).toBeInTheDocument();
+    const card = (await screen.findByRole("heading", { name: doctorCard.title })).closest("li") as HTMLElement;
+    expect(within(card).getByText(doctorCard.detail)).toBeInTheDocument();
     expect(within(card).getByRole("link", { name: "Open" })).toHaveAttribute("href", "/doctor");
   });
 

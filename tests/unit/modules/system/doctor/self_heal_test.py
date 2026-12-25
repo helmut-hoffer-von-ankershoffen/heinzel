@@ -16,7 +16,7 @@ from heinzel import HeinzelError, __version__
 from heinzel.kernel._lifecycle_repair import LifecycleRepair as Repair
 from heinzel.kernel._lifecycle_repair import RepairFinding
 from heinzel.modules.system._repair import journals
-from heinzel.modules.system.daemon._heal_note import with_note
+from heinzel.modules.system.daemon._heal_note import background_repair, with_note
 from heinzel.modules.system.daemon._lifecycle_repair import LifecycleRepair
 from heinzel.modules.system.daemon._manager_commands import (
     LAUNCHCTL,
@@ -362,6 +362,20 @@ def test_a_note_shows_nothing_without_a_readable_file_or_an_installed_daemon(tmp
         failing=[],
     )
     assert with_note(bare, world.daemon.state_dir) == bare
+
+
+def test_doctor_says_the_repair_tries_only_while_one_has_looked_lately(tmp_path):
+    """Its card promises "Heinzel tries to start it again by itself": true only where something looks (shsrv)."""
+    world = World(tmp_path, Launchd("unloaded"))
+    assert background_repair(world.daemon.state_dir, world.now) is None  # nobody has ever looked
+    world.run()
+    assert background_repair(world.daemon.state_dir, world.now + _self_heal.INTERVAL) == "tries"
+    assert background_repair(world.daemon.state_dir, world.now + 4 * _self_heal.INTERVAL) is None
+    note = world.daemon.state_dir / _self_heal.STATE
+    note.write_text(note.read_text(encoding="utf-8").replace('"blocked": false', '"blocked": true'), encoding="utf-8")
+    assert background_repair(world.daemon.state_dir, world.now) == "blocked"
+    note.write_text("[]", encoding="utf-8")
+    assert background_repair(world.daemon.state_dir, world.now) is None
 
 
 def test_allow_background_opens_exactly_the_login_items_page():

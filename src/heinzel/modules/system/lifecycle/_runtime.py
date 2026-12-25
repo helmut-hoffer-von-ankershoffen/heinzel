@@ -35,18 +35,23 @@ def desktop_app_checks(installed: str, app: DesktopApp | None, home: Path) -> li
                 detail=f"the desktop app is still {app.version}, not {installed}: another account installed it, "
                 "and this one may not replace it",
                 fix="Run `hz app install` from that account, or ask an administrator of this Mac",
+                cause="The Heinzel app is older than the rest, and another account of this Mac installed it",
+                remedy="Update it from that account, or ask who manages this Mac",
             )
         ]
     failure = desktop_update_failure(home, installed)
     if failure is None:
         return []
-    again = f"hz tries again on its own after {_github_limit.clock(failure.next_try)}"
+    next_try = _github_limit.clock(failure.next_try)
+    again = f"hz tries again on its own after {next_try}"
     return [
         Check(
             name="runtime: desktop app",
             status=Status.DEGRADED,
             detail=f"the desktop app is still {app.version}, not {installed}: {failure.reason} ({again})",
             fix="Run `hz app install --restart`",
+            cause="The Heinzel app couldn't be updated",
+            by_itself=f"Heinzel tries again by itself after {next_try}",
         )
     ]
 
@@ -67,6 +72,7 @@ def _service(observed: WebStatus, installed: str) -> Check:
             fix="Run `hz system doctor fix`"
             if observed.problem and ("migration" in observed.problem or "transition" in observed.problem)
             else "Inspect it: `hz ui status`; `hz ui attach` starts it",
+            cause="Heinzel's web service isn't ready",
         )
     if observed.version != installed:
         return Check(
@@ -74,5 +80,6 @@ def _service(observed: WebStatus, installed: str) -> Check:
             status=Status.DEGRADED,
             detail=f"the web service serves {observed.version}, but {installed} is installed",
             fix="Run `hz system doctor fix` (or `hz ui restart`) to restart it into the installed version",
+            cause="Heinzel was updated, but an older version is still running",
         )
     return Check(name=name, status=Status.UP, detail=f"pid {observed.pid} on port {observed.port} serves {installed}")

@@ -3211,7 +3211,7 @@ Module `system.daemon`. Read-only. Result: `list[JobInfo] {job: string, summary:
 
 Run every module's health checks; exits with 1 if anything is down.
 
-Module `system.doctor`. Read-only. Result: `HealthReport {status: Status, checks: dict[string, list[Check]]}`.
+Module `system.doctor`. Read-only. Result: `HealthReport {status: Status, checks: dict[string, list[Check]], headline: Headline \| null}`.
 
 ```json
 {
