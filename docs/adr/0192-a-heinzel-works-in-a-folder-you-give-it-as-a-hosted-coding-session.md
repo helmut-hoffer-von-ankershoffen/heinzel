@@ -61,8 +61,15 @@ and keeps identity, approval and history in hz (ADR 0067).
    toolchains, not in the home folder; network only to the model and to hosts on the repository's list; no Keychain,
    no other process, no hz control socket. The program's own sandbox is no replacement: its documentation says that
    file tools, MCP servers and hooks run outside it.
-   - The sandbox knows ports, not host names. So the session reaches one port, hz's gate, which connects only to a listed
-     host on port 443, and only while the TLS client asks for that same name.
+   - The sandbox knows ports, not host names. So the session reaches one port, hz's gate, which connects only to a
+     listed host on port 443, and only when the TLS client asks for that same name. The name must stand whole in the
+     first TLS record: a server puts a message together from several, so a reader that isn't exact can be shown another
+     name than the server takes. A server may ask for the first message once more (HelloRetryRequest); that one is held
+     to the same name.
+   - A Mac's disk has many spellings for one folder: other letters (`.SSH`), one letter for two (`.conﬁg`), and all of
+     it again below `/System/Volumes/Data`. So hz compares a session's folders with the private ones by device and
+     number, up through every folder above, in both directions; a private folder that isn't there yet by the folder
+     above it and its name as a disk compares it. The sandbox gets each path as the disk itself writes it.
    - The Keychain is closed as a whole. The sandbox can open its service or not; which item a program then gets is
      decided by each item's own list, so no rule can say "only its own".
    - In its git data a session makes plain files and nothing else: a link there would lead a later git, outside, to
@@ -109,7 +116,8 @@ folder the person gave.
   path exists, and reads the Mac's name and hardware. What it leaves in the worktree is run by whoever builds there
   later; a folder that looks like a bare repository is not refused. Nothing limits its memory, processes or disk. When
   hz dies the program runs on, without a network, until hz ends it by the stored mark. While a session runs, any
-  program on this Mac can use its gate, to the listed hosts only.
+  program on this Mac can use its gate, to the listed hosts only. The gate sees the name a connection is made for, not
+  what is asked for in it: a listed host that itself passes requests on by what they say inside leads on to others.
 - Bad: the program's flags and stream are the provider's; an adapter test pins the version it was proven with.
 
 ### Confirmation
@@ -118,24 +126,31 @@ The probe runs as a test on macOS with a stand-in program that tries each forbid
 session. Adapter tests pin the exact arguments and the translation of recorded streams; no test needs an account.
 
 `hz work check` runs it. Each act has a test, and so has each rule and each system call taken away: without it, the
-proof must refuse. Tried so far, and what stopped it:
+proof must refuse. Two ways are tried in the real boundary by tests only, not by the proof on each Mac: taking over a
+program as a debugger, for which the test signs a program that allows it, and hundreds of slow clients at the gate,
+which takes seconds. Tried so far, and what stopped it:
 
 | Way out | Stopped by |
 | --- | --- |
 | Read outside: plainly, over `..`, a symbolic or hard link, a clone, `/.vol`, `/System/Volumes/Data` | only its folders are readable, by their real path |
 | Get the name of any file by its number (`fsgetpath`), in this or its newer form, or search the disk for a name | system calls taken away; no rule covers them |
 | Write, rename out, take a file in, change rights, plant in the repository's objects | only its folders are writable |
+| A private folder as a tool folder, in other letters, over a link or `/System/Volumes/Data`, or one above it | hz compares what the folders are |
 | Write through a hard link that was there before | hz refuses the folder |
 | Change git's config, hooks, `commondir`, alternates, attributes, a rebase's todo list | git data is open by a list of names |
 | A link or a folder with links in git data, for a later git to write through | only plain files are made there |
 | A `.git` below the worktree, in any case, or moved in from the temporary folder | the name is closed everywhere |
+| Git's config or hooks under another spelling the disk takes for the name (`conﬁg`) | git data is open by a list of names |
 | Swap the worktree or git's `objects` for another folder | the folders themselves can't be moved |
 | Another port of this Mac, `0.0.0.0`, UDP, DNS, ICMP, multipath, the system's network library | one TCP port is open |
 | The system's name service or log, a control socket | no Unix socket is open |
 | A host off the list, port 22, the gate back to this Mac or into its network, another server behind a listed host | the gate |
+| Another server's name behind the first TLS record, split over two, or in the second first message a server asks for | the gate reads one whole record, and that second message too |
+| Hold hundreds of connections to the gate and send a byte now and then, to keep others out or fill hz's memory | 20 seconds for a whole message; at most 128 connections, of which the oldest that still says nothing goes first |
 | `launchctl disable`, over the usual line and a copy among the registered ports | both dropped before the start |
 | Keychain, pasteboard, Apple events, `open`, preferences | no line to the system's services |
-| See, slow down, signal, debug or limit another program, or write to its terminal | only its own sandbox is reachable; a system call taken away |
+| See, slow down, signal or limit another program, or write to its terminal | only its own sandbox is reachable; a system call taken away |
+| Take over a program that lets itself be debugged (`ptrace`, `task_for_pid` and its lesser forms) | closed by default |
 | `ps`, `sudo`, `crontab`, `at` | programs with the system's rights don't start |
 | A looser sandbox inside | macOS refuses a second one |
 | Shared memory by name; memory, semaphores or a message queue by number, which outlive a stop, by the newer or older call | no rule opens it; system calls taken away |
