@@ -8,6 +8,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._data_journal",
+    "heinzel.modules.heinzel._job_commands",
     "heinzel.modules.heinzel._job_times",
 ]
 
@@ -19,6 +20,7 @@ from rich.console import Group, RenderableType
 from rich.text import Text
 
 from heinzel.modules.heinzel._data_journal import WORDS
+from heinzel.modules.heinzel._job_commands import TOGETHER
 from heinzel.modules.heinzel._job_models import HeinzelAsk, HeinzelJob, HeinzelJobs, JobRun, JobView, MayCommands
 from heinzel.modules.heinzel._job_times import when_in_words
 
@@ -60,6 +62,8 @@ def _job_lines(job: HeinzelJob, approved: HeinzelJob | None = None) -> list[str]
                     lines.append(f"       How to read it: {command.reading}")
         else:
             lines.append(f"  May{mark}: read your {WORDS[may.data]}, in this job")
+    if any(isinstance(may, MayCommands) for may in job.may):
+        lines.append(f"  All commands of one run together: at most {TOGETHER.total_seconds() / 60:.0f} minutes")
     return lines
 
 

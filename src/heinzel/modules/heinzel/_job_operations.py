@@ -7,28 +7,47 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._job_commands",
     "heinzel.modules.heinzel._job_journal",
+    "heinzel.modules.heinzel._job_left",
+    "heinzel.modules.heinzel._job_reads",
     "heinzel.modules.heinzel._job_records",
+    "heinzel.modules.heinzel._job_runs",
     "heinzel.modules.heinzel._job_times",
     "heinzel.modules.heinzel._session_crud",
+    "heinzel.modules.heinzel._user_chat",
 ]
 
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any, Final
 
-from pydantic import Field
+from pydantic import Field, JsonValue
 from rich.console import RenderableType
 
-from heinzel import CurrentUser, HeinzelError, Kernel, Module
+from heinzel import CurrentUser, HeinzelError, Kernel, Module, NothingDue
 from heinzel.kernel import PRIVATE_WRITE, DaemonAttestation, Prompter
 from heinzel.kernel.ai._agent_writes import caller_or_none
+from heinzel.modules.heinzel._job_commands import TOGETHER, folder_problem, program_problem
 from heinzel.modules.heinzel._job_journal import MAX_ROLE, JobJournal, StandingJob
-from heinzel.modules.heinzel._job_models import HeinzelAsk, HeinzelJob, HeinzelJobs, JobRun, JobView, TakesOver
+from heinzel.modules.heinzel._job_left import FOLDER
+from heinzel.modules.heinzel._job_models import (
+    HeinzelAsk,
+    HeinzelJob,
+    HeinzelJobs,
+    JobRun,
+    JobView,
+    MayCommands,
+    TakesOver,
+)
+from heinzel.modules.heinzel._job_reads import refuse_unreadable
 from heinzel.modules.heinzel._job_records import PAUSED, REMOVED, RESUMED
+from heinzel.modules.heinzel._job_runs import JobRuns
 from heinzel.modules.heinzel._job_times import next_time, zone_name
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import RequestId, SessionId
+from heinzel.modules.heinzel._user_chat import UserChatService
+from heinzel.services.core import _jobs_changed
 
 Identity = Annotated[SessionId, Field(description="The stable personal session id returned by new-chat or sessions.")]
 JobId = Annotated[RequestId, Field(description="The job, as `jobs` names it.")]
@@ -81,6 +100,22 @@ def _service_runs(kernel: Kernel) -> bool:
     return status.installed and getattr(status, "loaded", True) and not getattr(status, "paused", False)
 
 
+def _problem(job: HeinzelJob) -> str:
+    """The first thing that keeps its commands from running now; the same look as before every run."""
+    for may in job.may:
+        if isinstance(may, MayCommands):
+            found = [folder_problem(may.folder), *(program_problem(command) for command in may.commands)]
+            if problem := next(filter(None, found), ""):
+                return problem
+    return ""
+
+
+def _changed(service: SessionCrud, kernel: Kernel, session: str) -> HeinzelJobs:
+    """Tell the background service that the jobs are others now, and answer how they stand."""
+    _jobs_changed.tell(kernel.settings.state_dir)
+    return jobs_view(service, kernel, session)
+
+
 def _view(journal: JobJournal, session: str, job: StandingJob, *, retired: bool) -> JobView | None:
     text = job.approved or (job.ask.job if job.ask is not None else None)
     if text is None:
@@ -89,7 +124,7 @@ def _view(journal: JobJournal, session: str, job: StandingJob, *, retired: bool)
     return JobView(
         job=text,
         state="waiting" if job.approved is None else "paused" if job.paused else "on",
-        problem="This Heinzel is retired." if retired else "",
+        problem="This Heinzel is retired." if retired else _problem(text),
         next_run=next_time(text.when, datetime.now(UTC)) if runs else None,
         last_run=next(iter(journal.runs(session, job.job_id)), None),
         open_ask=job.ask,
@@ -109,6 +144,7 @@ def jobs_view(crud: SessionCrud, kernel: Kernel, session: str) -> HeinzelJobs:
         zone=zone_name(),
         home=str(Path.home()),
         service=_service_runs(kernel),
+        together_minutes=int(TOGETHER.total_seconds() // 60),
     )
 
 
@@ -122,8 +158,13 @@ def _render(name: str) -> Any:  # noqa: ANN401 - one lazy renderer for each kind
     return render
 
 
+def _job_runs(kernel: Kernel, crud: SessionCrud, chat: UserChatService) -> JobRuns:
+    return JobRuns(kernel, crud, chat)
+
+
 def register_job_operations(module: Module) -> None:
-    """Declare what a person sees and decides about a Heinzel's jobs."""
+    """Declare what a person sees and decides about a Heinzel's jobs, and who tidies up after a run that was cut off."""
+    module.service(JobRuns, _job_runs)
     _register_asking(module)
     _register_deciding(module)
     _register_runs(module)
@@ -165,6 +206,7 @@ def _register_asking(module: Module) -> None:
     )
     def ask_job(  # noqa: PLR0913, PLR0917 - the job, its reason and what it takes over
         service: SessionCrud,
+        kernel: Kernel,
         current: CurrentUser,
         session_id: Identity,
         job: Annotated[HeinzelJob, Field(description="The whole job, new or changed; the same job_id changes it.")],
@@ -175,6 +217,7 @@ def _register_asking(module: Module) -> None:
     ) -> HeinzelAsk:
         """Ask for a new or a changed job; nothing of it runs before a person says yes to it."""
         _owner(current)
+        refuse_unreadable(kernel, job)
         return JobJournal(service).ask(session_id, job, by="person", why=why, takes_over=takes_over)
 
 
@@ -203,7 +246,7 @@ def _register_deciding(module: Module) -> None:
                 msg = "Nothing was approved; the question stays open"
                 raise HeinzelError(msg)
         journal.answer(session_id, ask_id, digest, yes=yes)
-        return jobs_view(service, kernel, session_id)
+        return _changed(service, kernel, session_id)
 
     @module.operation(
         private=True, read_only=False, heads=HEADS, audience="everyday", agents="approve", render=_render("render_jobs")
@@ -214,7 +257,7 @@ def _register_deciding(module: Module) -> None:
         """Pause a job; it keeps your yes and runs at none of its times."""
         _owner(current)
         JobJournal(service).change(session_id, job_id, PAUSED)
-        return jobs_view(service, kernel, session_id)
+        return _changed(service, kernel, session_id)
 
     @module.operation(
         private=True, read_only=False, heads=HEADS, audience="everyday", agents="never", render=_render("render_jobs")
@@ -225,7 +268,7 @@ def _register_deciding(module: Module) -> None:
         """Let a paused job run again as you approved it; it needs no new yes."""
         _pressed(current, kernel)
         JobJournal(service).change(session_id, job_id, RESUMED)
-        return jobs_view(service, kernel, session_id)
+        return _changed(service, kernel, session_id)
 
     @module.operation(
         private=True, read_only=False, heads=HEADS, audience="everyday", agents="approve", render=_render("render_jobs")
@@ -236,25 +279,30 @@ def _register_deciding(module: Module) -> None:
         """Remove a job and take back your yes; its reports stay in the chat."""
         _owner(current)
         JobJournal(service).change(session_id, job_id, REMOVED)
-        return jobs_view(service, kernel, session_id)
+        return _changed(service, kernel, session_id)
 
 
 def _register_runs(module: Module) -> None:
+    @module.job(schedule="* * * * *", name="job-runs-left", timeout="1m")
+    def job_runs_left(kernel: Kernel, runs: JobRuns) -> NothingDue | JsonValue:
+        """Say so in a Heinzel's chat when hz was ended in the middle of a run, and end the command it left."""
+        ended = runs.tidy()
+        folder = kernel.settings.state_dir.absolute() / FOLDER
+        if ended or (folder.is_dir() and any(folder.glob("*.json"))):
+            return {"ended": ended}
+        return NothingDue(result={"ended": 0}, unless=(folder,))
+
     @module.operation(
         private=True, read_only=False, heads=HEADS, audience="everyday", agents="never", render=_render("render_run")
     )
-    def run_job_now(
-        service: SessionCrud, kernel: Kernel, current: CurrentUser, session_id: Identity, job_id: JobId
-    ) -> JobRun:
-        """Try an approved job now; the answer is the run as it begins, `job-run` shows how it goes on.
+    def run_job_now(runs: JobRuns, kernel: Kernel, current: CurrentUser, session_id: Identity, job_id: JobId) -> JobRun:
+        """Try an approved job now. The app gets the run as it begins and asks `job-run` how it goes; a terminal waits.
 
         Raises:
             HeinzelError: If it isn't you, or the job can't run now.
         """
-        _pressed(current, kernel)
-        JobJournal(service).approved(session_id, job_id)
-        msg = "hz can't run jobs yet"
-        raise HeinzelError(msg)
+        prompter = _pressed(current, kernel)
+        return runs.now(session_id, job_id, wait=prompter is not None)
 
     @module.operation(private=True, heads=HEADS, audience="everyday", render=_render("render_runs"))
     def job_runs(

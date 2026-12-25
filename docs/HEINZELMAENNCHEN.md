@@ -18,7 +18,7 @@ reasoning is in the [workflow contracts decision](adr/0021-workflow-contracts.md
 ## What is built
 
 Released: contracts, daemon schedules, named Heinzels with their own chat, a reviewed check-in that posts a local
-notice, a reviewed schedule that the daemon runs, waking on a moved tracker issue, and a
+notice, jobs you approve once, a reviewed schedule that the daemon runs, waking on a moved tracker issue, and a
 [release-draft workflow](RELEASE_DRAFTS.md) that adds to a shared document once you approve it. Not yet run with real
 providers: the scheduled model turn and the release drafts. The rest is under [Not built yet](#not-built-yet).
 
@@ -244,7 +244,63 @@ hz system daemon restart           # if it is unloaded or its version does not m
 Without a daemon, an approved schedule stays dormant. Approval needs the daemon's version to match your install; only a
 tick run by launchd or systemd proves that. After `restart`, wait until `version` equals `installed_version`.
 
-### 14. Schedule a Heinzel that thinks
+### 14. Give a Heinzel a job
+
+A job is work a Heinzel does for you at certain times, also when you are not there: "every weekday at 7, look at my
+calendar and remind me of one thing", or "every morning at 8, look whether my blog is well". Say it in the chat. The
+Heinzel asks for what it needs to know, and then a card shows the whole job: the task, the times, everything the job
+may do, and when it tells you. Nothing of it runs before you press Yes, and a changed job asks again.
+
+A job may do one of two things:
+
+- **Read** your calendar or your work items, for this job only. Mail and documents can't be read in a job yet.
+- **Run commands**: exact programs with exact words in one folder of yours. hz runs them itself, without a shell, and
+  the Heinzel only reads what they answered. One that failed or took too long is *not known*, never good. All commands
+  of one run together take at most 30 minutes. They run with your rights, so allow only programs you would run
+  yourself, in a folder only you can change.
+
+Spending money, deleting for good and an email to many people always wait for you. hz can't see what a program does, so
+do not allow a command that does one of them.
+
+Each run stands in the Heinzel's chat as one line with its time and the report below it. A failure stands there too. If
+your computer slept, the latest missed time runs once and says that it is late.
+
+From the CLI, with the job in a file:
+
+```json
+{
+  "job_id": "look-after-my-blog",
+  "title": "Look after my blog",
+  "task": "Say whether the blog is well, and what I should do if it is not.",
+  "when": {"times": ["08:00"]},
+  "may": [
+    {
+      "kind": "commands",
+      "folder": "~/blog",
+      "commands": [
+        {"says": "Whether the site answers", "argv": ["python3", "check.py", "{today}"], "reading": "200 is good."}
+      ]
+    }
+  ]
+}
+```
+
+```bash
+hz heinzel ask-job <session-id> @job.json          # or - to read it from standard input
+hz heinzel answer-ask <session-id> <ask-id> <digest> yes   # only at your own terminal; the app has the card
+hz heinzel run-job-now <session-id> look-after-my-blog     # try it now
+hz heinzel jobs <session-id>                               # what stands, and the next times
+hz heinzel job-runs <session-id> look-after-my-blog        # the latest runs
+hz heinzel job-run <session-id> <run-id>                   # one run with every answer in full
+hz heinzel pause-job <session-id> look-after-my-blog       # resume-job goes on without a new yes
+hz heinzel remove-job <session-id> look-after-my-blog
+```
+
+Jobs need the background service (`hz system daemon install`). A new one counts within half a minute.
+
+### 15. Schedule a Heinzel that thinks
+
+Older than jobs, and still there for the schedules you have. For something new, give it a job.
 
 A reviewed schedule can run your instructions on a timer. You record the terms, review them and approve them
 separately; the daemon then runs the schedule.
@@ -379,3 +435,4 @@ not expose them. A failed check-in notice is retried twice within its tick, then
 - The team sink and team scope with leases.
 - Waking a contract on any change but a tracker issue's.
 - An always-on runner.
+- Mail and documents in a job, an amount of money for its runs, and a Heinzel that makes another one or moves.

@@ -75,13 +75,16 @@ def _placed(job: HeinzelJob) -> HeinzelJob:
     return HeinzelJob.model_validate(job.model_copy(update={"may": may}).model_dump())
 
 
-def _bare_programs(asked: HeinzelJob | NewHeinzel | Move) -> None:
-    """Refuse a program with a folder now, and not at its first run.
+def _can_hold(asked: HeinzelJob | NewHeinzel | Move) -> None:
+    """Refuse now what hz could not do later: a program with a folder, or data for a run that has no tool to read it.
 
     Raises:
-        HeinzelError: If a command names one.
+        HeinzelError: If a job asks for it.
     """
     jobs = [asked] if isinstance(asked, HeinzelJob) else asked.jobs if isinstance(asked, NewHeinzel) else []
+    if any({may.kind for may in job.may} >= {"commands", "read"} for job in jobs):
+        msg = "A job either runs commands or reads your data; make two jobs of it"
+        raise HeinzelError(msg)
     for command in (each for job in jobs for may in job.may if isinstance(may, MayCommands) for each in may.commands):
         if "/" in command.argv[0]:
             msg = f"Name the program without a folder, like python3 or sh, instead of {command.argv[0]}"
@@ -254,7 +257,7 @@ class JobJournal:
         """
         asked = placed(seen(asked))
         job = asked if isinstance(asked, HeinzelJob) else None
-        _bare_programs(asked)
+        _can_hold(asked)
         with self.crud.repository.control_writer(session) as writer:
             events = self._events(session)
             self._not_retired(events)
@@ -382,6 +385,39 @@ class JobJournal:
                 },
             )
             return job
+
+    def goes_on(self, session: str, job_id: str) -> bool:
+        """Whether a run of the job has begun and neither ended nor used up its longest time."""
+        events, now = self._events(session), datetime.now(UTC)
+        ended = {event.key for event in events if event.kind == ENDED}
+        return any(
+            event.kind == STARTED
+            and event.data.get("job_id") == job_id
+            and event.key not in ended
+            and outcome_of(event, None, now) == "running"
+            for event in events
+        )
+
+    def cut_off(self, session: str, run_id: str) -> tuple[JobRun, HeinzelJob | None]:
+        """A run without an end, for whoever ends it now, and its job if the person still has it.
+
+        Raises:
+            HeinzelError: If there is no such run, or it has an end.
+        """
+        events = self._events(session)
+        started = next((e for e in events if e.kind == STARTED and e.key == run_id), None)
+        if started is None or any(e.kind == ENDED and e.key == run_id for e in events):
+            msg = "This run has an end already"
+            raise HeinzelError(msg)
+        run = JobRun.model_validate(
+            {
+                "run_id": run_id,
+                "outcome": "running",
+                **{name: started.data[name] for name in ("job_id", "meant_for", "started_at")},
+            }
+        )
+        asked = facts_of(events).approved.get(run.job_id)
+        return run, self._ask(session, asked).job if asked is not None else None
 
     def end_run(self, session: str, run: JobRun) -> None:
         """Keep how a run ended, with every raw answer."""

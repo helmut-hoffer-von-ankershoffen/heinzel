@@ -38,7 +38,7 @@ def shell(line, **more):
 
 
 def ran(folder, *commands, **more):
-    return runner.run_commands(MayCommands(folder=str(folder), commands=list(commands)), DAY, **more)
+    return runner.run_commands([MayCommands(folder=str(folder), commands=list(commands))], DAY, runner.Watch(**more))
 
 
 def one(folder, command, **more):

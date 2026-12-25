@@ -67,27 +67,37 @@ class Ran:
     """What the Heinzel hears of it: after `keep`, and cut at the limits."""
 
 
-def run_commands(may: MayCommands, day: date, *, stop: Callable[[], bool] = lambda: False) -> list[Ran]:
-    """Run the commands one after the other; each gets its answer, whatever became of the one before.
+@dataclass(frozen=True, slots=True)
+class Watch:
+    """What the caller says and hears while commands run."""
 
-    `day` is the day the run was meant for. `stop` says that hz itself is about to end: then the running command is
-    ended and no other one starts.
+    stop: Callable[[], bool] = lambda: False
+    """Says that hz itself is about to end: then the running command is ended and no other one starts."""
+    began: Callable[[str, int], None] = lambda _says, _group: None
+    """Hears what each command is for and the number of its group, to end it if hz itself is gone (`_job_left`)."""
+
+
+def run_commands(entries: Sequence[MayCommands], day: date, watch: Watch | None = None) -> list[Ran]:
+    """Run the commands of all entries one after the other; each gets an answer, whatever became of the one before.
+
+    `day` is the day the run was meant for.
     """
+    watch = watch or Watch()
     ends_at, room = time.monotonic() + TOGETHER.total_seconds(), HEARD_TOGETHER
     done: list[Ran] = []
-    for command in may.commands:
+    for folder, command in [(entry.folder, command) for entry in entries for command in entry.commands]:
         left = ends_at - time.monotonic()
-        if stop():
+        if watch.stop():
             ran = _not_run(command, day, "hz was stopped before it could run.")
         elif left <= 0:
             minutes = int(TOGETHER.total_seconds() // 60)
             ran = _not_run(command, day, f"The commands before it used up the {minutes} minutes they have together.")
-        elif problem := folder_problem(may.folder):
+        elif problem := folder_problem(folder):
             ran = _not_run(command, day, problem)
         elif problem := program_problem(command):
             ran = _not_run(command, day, problem, "missing")
         else:
-            ran = _heard(_run(command, may.folder, day, min(command.timeout_seconds, left), stop), room)
+            ran = _heard(_run(command, folder, day, min(command.timeout_seconds, left), watch), room)
         room -= len(ran.heard.encode())
         done.append(ran)
     return done
@@ -216,7 +226,7 @@ class _Ended:
     seconds: float
 
 
-def _run(command: JobCommand, folder: str, day: date, limit: float, stop: Callable[[], bool]) -> Ran:
+def _run(command: JobCommand, folder: str, day: date, limit: float, watch: Watch) -> Ran:
     argv, began = words(command, day), time.monotonic()
     said: dict[str, Any] = {"says": command.says, "command": shlex.join(argv)}
     program = shutil.which(argv[0], path=search_path()) or ""
@@ -235,7 +245,7 @@ def _run(command: JobCommand, folder: str, day: date, limit: float, stop: Callab
         why = (exc.strerror if isinstance(exc, OSError) else None) or "its words can't be handed over"
         return Ran(CommandAnswer(**said, outcome="failed", note=f"It could not be started: {why}."), "")
     try:
-        ended = _until_it_ends(process, began, limit, stop)
+        ended = _until_it_ends(process, began, limit, watch, command.says)
     except ChildProcessError:
         note = "hz lost sight of it while it ran, so how it ended is not known."
         return Ran(CommandAnswer(**said, outcome="failed", seconds=_since(began), note=note), "")
@@ -258,7 +268,7 @@ def _run(command: JobCommand, folder: str, day: date, limit: float, stop: Callab
     return Ran(answer, heard)
 
 
-def _until_it_ends(process: subprocess.Popen[bytes], began: float, limit: float, stop: Callable[[], bool]) -> _Ended:
+def _until_it_ends(process: subprocess.Popen[bytes], began: float, limit: float, watch: Watch, says: str) -> _Ended:
     """Read what it prints until it ends, its time is up or hz stops; then end its group and take its end away.
 
     Raises:
@@ -266,15 +276,17 @@ def _until_it_ends(process: subprocess.Popen[bytes], began: float, limit: float,
     """
     printed = _Printed()
     try:
-        how, seconds = _followed(process, printed, began, limit, stop)
+        how, ended = _followed(process, printed, began + limit, watch, says)
     finally:  # the group has ended for good; from here on the number is free again, and nothing is signalled any more
         with contextlib.suppress(subprocess.TimeoutExpired):
             process.wait(GRACE)
-    return _Ended(how, -signal.SIGKILL if process.returncode is None else process.returncode, printed, seconds)
+    return _Ended(
+        how, -signal.SIGKILL if process.returncode is None else process.returncode, printed, round(ended - began, 1)
+    )
 
 
 def _followed(
-    process: subprocess.Popen[bytes], printed: _Printed, began: float, limit: float, stop: Callable[[], bool]
+    process: subprocess.Popen[bytes], printed: _Printed, ends_at: float, watch: Watch, says: str
 ) -> tuple[Ending, float]:
     how: Ending = "itself"
     out, err = cast("IO[bytes]", process.stdout), cast("IO[bytes]", process.stderr)
@@ -285,20 +297,21 @@ def _followed(
 
         def over() -> bool:
             nonlocal how
-            how = "stop" if stop() else "itself"
+            how = "stop" if watch.stop() else "itself"
             return how == "stop" or _over(process)
 
         try:
-            if not printed.follow(ready, began + limit, done=over):
+            watch.began(says, process.pid)
+            if not printed.follow(ready, ends_at, done=over):
                 how = "time"
             if how != "itself":
                 _signal(process, signal.SIGTERM)
                 printed.follow(ready, time.monotonic() + GRACE, done=lambda: _over(process))
         finally:
             _signal(process, signal.SIGKILL)  # also what an ended program left behind in its group
-        seconds = _since(began)
+        ended = time.monotonic()
         printed.whole = printed.follow(ready, time.monotonic() + GRACE, done=lambda: not ready.get_map())
-    return how, seconds
+    return how, ended
 
 
 def _over(process: subprocess.Popen[bytes]) -> bool:
@@ -388,6 +401,7 @@ __all__ = [
     "KEPT",
     "TOGETHER",
     "Ran",
+    "Watch",
     "environment",
     "folder_problem",
     "program_problem",

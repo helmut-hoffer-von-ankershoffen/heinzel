@@ -232,3 +232,6 @@ class HeinzelJobs(BaseModel):
     zone: str = Field(description="The time zone of the workspace, whose clock the times mean, e.g. Europe/Berlin.")
     home: str = Field(description="Your home folder in this workspace; a folder may start with `~/` for it.")
     service: bool = Field(description="Whether the background service runs; without it no job starts by itself.")
+    together_minutes: int = Field(
+        description="How long all commands of one run may take together, in minutes; the same for every job."
+    )
