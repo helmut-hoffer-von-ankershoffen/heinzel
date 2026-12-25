@@ -19,6 +19,7 @@ const notice: SchemaNotice = {
   route: "/contracts/me%3Aweekly-digest",
   command: "hz heinzel drafts --name me:weekly-digest --latest",
   key: "draft:me:weekly-digest:sha256:1",
+  asked: false,
   urgent: false,
   at: "2026-10-21T10:00:00Z",
   due: "2026-10-21T10:00:00Z",

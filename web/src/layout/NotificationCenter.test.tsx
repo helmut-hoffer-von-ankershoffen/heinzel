@@ -14,6 +14,7 @@ const checkIn: SchemaNotice = {
   route: "/heinzel",
   command: "hz heinzel sessions",
   key: "heinzel:hz-01:check-in:2026-10-27T09:00:00+00:00",
+  asked: false,
   urgent: false,
   at: "2026-10-27T09:00:00Z",
   due: "2026-10-27T09:00:00Z",
