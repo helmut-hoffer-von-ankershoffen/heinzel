@@ -1537,7 +1537,7 @@ Module `heinzel`. Changes state. Result: `PruneReport {dry_run: boolean, retenti
 
 ## `mail_new`
 
-Show what came into your inbox lately: who wrote, about what, whether you read it, and how it begins.
+Show what came into your inbox lately: who wrote, about what, if you read it, and how it begins.
 
 Module `mail`. Read-only. Result: `NewMail {warnings: list[string], since: string, left_out: integer, unread: integer, mails: list[MailLine]}`.
 

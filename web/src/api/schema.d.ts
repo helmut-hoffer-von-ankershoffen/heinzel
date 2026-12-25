@@ -2302,8 +2302,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Show what came into your inbox lately: who wrote, about what, whether you read it, and how it begins.
-         * @description Show what came into your inbox lately: who wrote, about what, whether you read it, and how it begins.
+         * Show what came into your inbox lately: who wrote, about what, if you read it, and how it begins.
+         * @description Show what came into your inbox lately: who wrote, about what, if you read it, and how it begins.
          */
         get: operations["mail_new"];
         put?: never;
