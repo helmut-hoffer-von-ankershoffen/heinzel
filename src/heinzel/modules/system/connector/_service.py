@@ -32,7 +32,7 @@ _BRANDS = {"brave": "Brave Search", "github": "GitHub", "gitlab": "GitLab", "ima
 
 
 def title_of(name: str, summary: str) -> str:
-    """A module's name as its authors write it: the casing its summary uses (`GitHub`), a name kept here, or `Zoom`."""
+    """A module's name as people write it: one kept here, else the casing its summary uses (`GitHub`), else `Zoom`."""
     words = name.rpartition(".")[2].replace("-", " ").replace("_", " ")
     if brand := _BRANDS.get(words.lower()):
         return brand

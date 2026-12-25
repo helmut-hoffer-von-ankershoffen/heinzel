@@ -925,6 +925,7 @@ describe("Where settings live", () => {
     expect(displayName("mcp")).toBe("MCP");
     expect(displayName("cli")).toBe("CLI");
     expect(displayName("github")).toBe("GitHub");
+    expect(displayName("heinzel-imap", "Mailboxes with IMAP.")).toBe("Mailbox");
     expect(displayName("ai-access")).toBe("AI Access");
     expect(inWords("ui_port")).toBe("UI port");
     expect(inWords("api_allowed_hosts")).toBe("API allowed hosts");
