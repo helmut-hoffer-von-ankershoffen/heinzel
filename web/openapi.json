@@ -2625,6 +2625,12 @@
             "description": "A command to connect a calendar, if available.",
             "title": "Fix"
           },
+          "has_working_locations": {
+            "default": true,
+            "description": "False when the adapter knows that this account can't have working locations.",
+            "title": "Has Working Locations",
+            "type": "boolean"
+          },
           "problem": {
             "anyOf": [
               {
@@ -2694,7 +2700,7 @@
           },
           "working_location_editable": {
             "default": false,
-            "description": "Whether the working location of a day can be set here: the bound adapter defines `set_working_location` and may write the calendar. Says nothing about the granted sign-in scope.",
+            "description": "Whether the working location of a day can be set here: the bound adapter defines `set_working_location` and may write the calendar, and the account can have one. Says nothing about the granted sign-in scope.",
             "title": "Working Location Editable",
             "type": "boolean"
           }

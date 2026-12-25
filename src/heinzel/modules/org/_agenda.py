@@ -358,7 +358,11 @@ class CalendarWeek(BaseModel):
     working_location_editable: bool = Field(
         default=False,
         description="Whether the working location of a day can be set here: the bound adapter defines "
-        "`set_working_location` and may write the calendar. Says nothing about the granted sign-in scope.",
+        "`set_working_location` and may write the calendar, and the account can have one. Says nothing about the "
+        "granted sign-in scope.",
+    )
+    has_working_locations: bool = Field(
+        default=True, description="False when the adapter knows that this account can't have working locations."
     )
     answerable: bool = Field(default=False, description="Whether an invitation can be answered from here.")
 
@@ -375,6 +379,15 @@ def location_editable(view: CapabilityView, adapter: str | None) -> bool:
         and SET_LOCATION not in declared_unsupported(found.let.factory, spec)
         for found in view.adapters
     )
+
+
+def has_locations(calendar: Calendar) -> bool:
+    """Whether the account can have working locations; only the adapter's own no counts, never that it couldn't say."""
+    ask = getattr(calendar, "has_working_locations", None)
+    try:
+        return not callable(ask) or ask() is not False
+    except Exception:  # noqa: BLE001 - a broken adapter must not break the calendar
+        return True
 
 
 def read_web(calendar: Calendar, days: list[date]) -> CalendarWeb | None:
@@ -466,6 +479,7 @@ def read_week(  # noqa: PLR0913, PLR0917 - the week, and where the selection com
         warnings=warnings,
         sources_note=None if sources is not None else single_source_note(adapter),
         web=read_web(calendar, [monday + timedelta(days=n) for n in range(7)]),
+        has_working_locations=has_locations(calendar),
         events=sorted(
             (
                 event
