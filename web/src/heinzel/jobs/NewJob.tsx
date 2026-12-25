@@ -16,6 +16,7 @@ const EMPTY: HeinzelJob = {
   when: { times: ["07:00"], days: [], every_minutes: null },
   tell: "every-time",
   today: false,
+  thinking: null,
 };
 
 export function NewJob({

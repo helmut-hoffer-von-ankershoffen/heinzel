@@ -43,6 +43,7 @@ from heinzel.modules.heinzel._job_models import (
     JobView,
     JobWhen,
     Tell,
+    Thinking,
 )
 from heinzel.modules.heinzel._job_reads import readable, refuse_unable
 from heinzel.modules.heinzel._job_records import PAUSED, PRESSES, REMOVED, RESUMED
@@ -200,6 +201,9 @@ def _register_jobs(module: Module) -> None:
         tell: Annotated[Tell, Field(description="When it sends a notification.")] = "needs-you",
         today: Annotated[bool, Field(description="Whether its latest report stands on Today.")] = False,
         job_id: Annotated[str, Field(max_length=128, description="The job this replaces; empty: a new one.")] = "",
+        thinking: Annotated[
+            Thinking | None, Field(description="How hard it thinks in each run; empty: hz chooses by the job.")
+        ] = None,
     ) -> HeinzelJobs:
         """Give a Heinzel a job, or write one anew; it counts at once.
 
@@ -211,7 +215,13 @@ def _register_jobs(module: Module) -> None:
         try:
             when = JobWhen.model_validate({"every_minutes": every_minutes, "times": at or [], "days": days or []})
             job = HeinzelJob(
-                job_id=job_id or job_id_for(named), title=named, task=task, when=when, tell=tell, today=today
+                job_id=job_id or job_id_for(named),
+                title=named,
+                task=task,
+                when=when,
+                tell=tell,
+                today=today,
+                thinking=thinking,
             )
         except ValidationError as exc:
             raise HeinzelError(exc.errors()[0]["msg"].removeprefix("Value error, ")) from None

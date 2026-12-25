@@ -93,6 +93,12 @@ it("changes the time, the notification and Today, each with nothing beside it (a
   await waitFor(() => expect(saved.at(-1)).toMatchObject({ tell: "never", today: false }));
   await userEvent.click(screen.getByRole("switch", { name: "Show its report on your Today page" }));
   await waitFor(() => expect(saved.at(-1)).toMatchObject({ tell: "never", today: true, at: ["06:30"] }));
+  const thinks = screen.getByRole("combobox", { name: "How hard it thinks" });
+  expect(thinks).toHaveDisplayValue("hz chooses");
+  await userEvent.selectOptions(thinks, "Thorough");
+  await waitFor(() => expect(saved.at(-1)).toMatchObject({ thinking: "thorough", today: true }));
+  await userEvent.selectOptions(thinks, "hz chooses");
+  await waitFor(() => expect(saved.at(-1)).toMatchObject({ thinking: null }));
 });
 
 it("gives it a job with one press, from a text and a time (leading a team)", async () => {
@@ -117,6 +123,7 @@ it("gives it a job with one press, from a text and a time (leading a team)", asy
       days: ["mon", "tue", "wed", "thu", "fri"],
       tell: "every-time",
       today: false,
+      thinking: null,
     },
   ]);
   expect(await screen.findByRole("heading", { name: /^Its first words/ })).toBeVisible();

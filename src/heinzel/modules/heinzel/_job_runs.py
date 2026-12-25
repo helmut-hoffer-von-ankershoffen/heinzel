@@ -203,7 +203,12 @@ class JobRuns:
             raise HeinzelError(problem)
         tools = JobTools(self._crud, session, self._kernel, notice if job.tell == "needs-you" else None, run=True)
         turn = JobTurn(
-            said_to(job, self._journal.standing(session).role, run), tools, kinds_of(access), job.job_id, job.title
+            said_to(job, self._journal.standing(session).role, run),
+            tools,
+            kinds_of(access),
+            job.job_id,
+            job.title,
+            job.thinking,
         )
 
         def verify() -> None:

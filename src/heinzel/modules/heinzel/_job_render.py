@@ -38,6 +38,8 @@ _TELLS: Final = {
     "every-time": "every time",
     "never": "never",
 }
+_THINKS: Final = {"quick": "quickly", "normal": "normally", "thorough": "thoroughly"}
+"""Shown only when the person chose it; else hz does (ADR 0194)."""
 
 
 def _local(moment: datetime) -> str:
@@ -69,6 +71,7 @@ def _job_lines(job: HeinzelJob) -> list[str]:
         *_said("What to do:", job.task),
         f"  Runs: {when_in_words(job.when)}",
         f"  Tells you: {_TELLS[job.tell]}",
+        *([f"  Thinks: {_THINKS[job.thinking]}"] if job.thinking is not None else []),
     ]
 
 

@@ -65,6 +65,12 @@ it("names the job with its time, the Today page, and that it only reads", async 
   ]);
 });
 
+it("says how hard it thinks only when the person spoke of it", async () => {
+  show({ ...kuno, jobs: kuno.jobs.map((job) => ({ ...job, thinking: "thorough" as const })) });
+  await screen.findByText("Uses a little of your Claude plan");
+  expect(facts()).toContain("Thinks thoroughly each time, which uses the most");
+});
+
 it("promises nothing about reading alone where a Heinzel works in a folder", () => {
   show({ ...helga, access: { may: [{ kind: "folder", folder: "/Users/ada/blog" }] } });
   expect(facts()).toContain("Works in ~/blog and may run any command there, with your rights");

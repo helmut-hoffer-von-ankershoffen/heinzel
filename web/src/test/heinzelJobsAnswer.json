@@ -13,7 +13,8 @@
           "every_minutes": null
         },
         "tell": "needs-you",
-        "today": false
+        "today": false,
+        "thinking": null
       },
       "state": "on",
       "next_run": "2026-03-04T12:00:00Z",
@@ -52,14 +53,15 @@
               "every_minutes": 60
             },
             "tell": "every-time",
-            "today": false
+            "today": false,
+            "thinking": null
           }
         ],
         "access": {
           "may": []
         }
       },
-      "digest": "270aff0ece1b622b0cad74c3bf7c021d803f347605836f3ac53bbcbaf8d1c0fc",
+      "digest": "f713a56017c6447d8ca1ffd7ab86c2affbccd873b8435f587b9350b07cf936fd",
       "asked_at": "2026-03-04T12:00:00Z",
       "state": "open",
       "has": {

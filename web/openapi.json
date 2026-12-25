@@ -11038,6 +11038,23 @@
             "title": "Tell",
             "type": "string"
           },
+          "thinking": {
+            "anyOf": [
+              {
+                "enum": [
+                  "quick",
+                  "normal",
+                  "thorough"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How hard it thinks in each run, as the person said it; null: hz chooses by what the job needs.",
+            "title": "Thinking"
+          },
           "title": {
             "description": "A short name for the job.",
             "maxLength": 80,
@@ -31327,6 +31344,23 @@
             "title": "Tell",
             "type": "string"
           },
+          "thinking": {
+            "anyOf": [
+              {
+                "enum": [
+                  "quick",
+                  "normal",
+                  "thorough"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How hard it thinks in each run; empty: hz chooses by the job.",
+            "title": "Thinking"
+          },
           "title": {
             "default": "",
             "description": "Its name; empty: the first words of the task.",
@@ -32686,7 +32720,7 @@
     },
     "/ai/usage": {
       "get": {
-        "description": "Show the tokens and cost of AI runs today, this week and this month, by model, Heinzel, job, cause or access.",
+        "description": "Show what AI runs used today, this week and this month, by model, Heinzel, job, cause or access.",
         "operationId": "ai_usage",
         "parameters": [
           {
@@ -32748,7 +32782,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Show the tokens and cost of AI runs today, this week and this month, by model, Heinzel, job, cause or access.",
+        "summary": "Show what AI runs used today, this week and this month, by model, Heinzel, job, cause or access.",
         "tags": [
           "ai"
         ]

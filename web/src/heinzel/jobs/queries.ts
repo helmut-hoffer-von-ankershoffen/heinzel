@@ -86,10 +86,10 @@ export function useSaveJob(sessionId: string) {
   const client = useQueryClient();
   return useMutation({
     scope: { id: `heinzel-job-${sessionId}` },
-    mutationFn: async ({ job_id, title, task, when, tell, today }: HeinzelJob): Promise<HeinzelJobs> => {
+    mutationFn: async ({ job_id, title, task, when, tell, today, thinking }: HeinzelJob): Promise<HeinzelJobs> => {
       const at =
         when.every_minutes === null ? { at: when.times, days: when.days } : { every_minutes: when.every_minutes };
-      const body = { session_id: sessionId, job_id, title, task, tell, today, ...at };
+      const body = { session_id: sessionId, job_id, title, task, tell, today, thinking, ...at };
       return mine(sessionId, await unwrap(api.POST("/heinzel/save-job", { body })));
     },
     onSuccess: (jobs) => settle(client, sessionId, jobs),

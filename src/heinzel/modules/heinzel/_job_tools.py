@@ -21,7 +21,7 @@ import hashlib
 import json
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, Any, Final, get_args
+from typing import TYPE_CHECKING, Annotated, Any, Final, Literal, get_args
 
 from pydantic import ConfigDict, Field, JsonValue, ValidationError
 
@@ -37,6 +37,7 @@ from heinzel.modules.heinzel._job_models import (
     MayRead,
     NewHeinzel,
     Tell,
+    Thinking,
     Weekday,
 )
 from heinzel.modules.heinzel._job_notice import MAX_NOTICE, RunNotice
@@ -96,6 +97,15 @@ _TELLS: Final[JsonValue] = {
     "enum": list(get_args(Tell)),
     "description": "When it sends a notification. With every-time its report is the notification.",
 }
+_THINKING_SAYS: Final = (
+    "How hard it thinks in each run. Leave it out unless your person spoke of that, like “use the thorough one” or "
+    "“the cheap one will do”; hz chooses by what the job needs."
+)
+_THINKING: Final[JsonValue] = {
+    "type": "string",
+    "enum": list(get_args(Thinking)),
+    "description": _THINKING_SAYS,
+}
 _QUOTED: Final = 200
 """How much of a job's words hz repeats when it says what it changed."""
 _WHY: Final[JsonValue] = {"type": "string", "maxLength": 600, "description": "Why, in one sentence the person reads."}
@@ -129,6 +139,7 @@ class _Change(_Times):
     title: str | None = None
     task: str | None = None
     paused: bool | None = None
+    thinking: Thinking | Literal["auto"] | None = None
 
 
 class _Uses(_Words):
@@ -153,6 +164,7 @@ class _Propose(_Times, _Uses):
     title: str
     task: str
     tell: Tell = "needs-you"
+    thinking: Thinking | None = None
     look: dict[str, JsonValue] = Field(default_factory=dict[str, JsonValue])
     why: str = Field(default="", max_length=600)
 
@@ -225,6 +237,7 @@ def _difference(before: StandingJob, now: StandingJob) -> str:
             ("Name", quoted(old.title), quoted(new.title)),
             ("Times", when_in_words(old.when), when_in_words(new.when)),
             ("Task", *(quoted(each, start) for each in tasks)),
+            ("Thinking", *(each.thinking or "as hz chooses" for each in (old, new))),
             ("State", *("paused" if each.paused else "on" for each in (before, now))),
         )
         if was != is_now
@@ -276,13 +289,18 @@ class JobTools:
             "description": "What it is there for, in a sentence.",
         }
         look: JsonValue = {"type": "object", "description": "Leave it out unless the person said how it looks."}
-        job: dict[str, JsonValue] = {"title": _TITLE, "task": _TASK, **_TIMES, "tell": _TELLS}
+        job: dict[str, JsonValue] = {"title": _TITLE, "task": _TASK, **_TIMES, "tell": _TELLS, "thinking": _THINKING}
         access = _access(readable(self._kernel) if self._kernel is not None else None)
         change: dict[str, JsonValue] = {
             "job_id": {"type": "string", "description": "Which one; leave it out if you have only one."},
             "title": _TITLE,
             "task": _TASK,
             **_TIMES,
+            "thinking": {
+                "type": "string",
+                "enum": [*get_args(Thinking), "auto"],
+                "description": f"{_THINKING_SAYS} auto: hz chooses again.",
+            },
             "paused": {"type": "boolean", "description": "true: it stops for now; false: it goes on."},
         }
         return [
@@ -384,7 +402,9 @@ class JobTools:
             )
             raise HeinzelError(msg)
         before = jobs[wanted]
-        fields: dict[str, Any] = {name: said[name] for name in ("title", "task") if name in said}
+        fields: dict[str, Any] = {name: said[name] for name in ("title", "task", "thinking") if name in said}
+        if change.thinking == "auto":
+            fields["thinking"] = None
         if {"every_minutes", "at", "days"} & set(said):
             fields["when"] = change.when().model_dump()
         job = self._journal.save(self._session, HeinzelJob.model_validate(before.job.model_dump() | fields))
@@ -416,7 +436,14 @@ class JobTools:
         if not when.times and when.every_minutes is None:
             msg = "Say when it runs: every_minutes, or at"
             raise HeinzelError(msg)
-        job = HeinzelJob(job_id=job_id_for(new.title), title=new.title, task=new.task, when=when, tell=new.tell)
+        job = HeinzelJob(
+            job_id=job_id_for(new.title),
+            title=new.title,
+            task=new.task,
+            when=when,
+            tell=new.tell,
+            thinking=new.thinking,
+        )
         access = Access(may=new.access())
         look = look_for(new.name, new.look)
         asked = NewHeinzel(name=new.name, role=new.role, appearance=look, jobs=[job], access=access)

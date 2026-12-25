@@ -18,6 +18,7 @@ OneLine = StringConstraints(pattern=r"^[^\x00-\x1f\x7f\x85\u2028\u2029]*$")
 ClockTime = Annotated[str, StringConstraints(pattern=r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$")]
 Weekday = Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 Tell = Literal["needs-you", "every-time", "never"]
+Thinking = Literal["quick", "normal", "thorough"]
 DataWord = Literal["work-items", "mail", "calendar", "documents"]
 Folder = Annotated[str, StringConstraints(min_length=2, max_length=1000, pattern=r"^(?:/|~/)[^\x00-\x1f\x7f]*$")]
 """A folder as a full path; `~/` is the home folder, and hz keeps the real path it leads to."""
@@ -77,6 +78,10 @@ class HeinzelJob(_Fixed):
         default="needs-you", description="When it sends a notification; the report is in the chat every time."
     )
     today: bool = Field(default=False, description="Whether its latest report stands on Today.")
+    thinking: Thinking | None = Field(
+        default=None,
+        description="How hard it thinks in each run, as the person said it; null: hz chooses by what the job needs.",
+    )
 
 
 class MayRead(_Fixed):

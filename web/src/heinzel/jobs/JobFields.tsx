@@ -4,7 +4,7 @@ import { type ReactNode, useId } from "react";
 import { StableInput, StableSelect, StableTextarea } from "@/components/StableInput";
 import { t } from "@/i18n";
 import { Switch } from "@/layout/SettingControls";
-import type { HeinzelJob, JobWhen, Tell } from "./types";
+import type { HeinzelJob, JobWhen, Tell, Thinking } from "./types";
 import { everyDay, onWorkdays, WORKDAYS, whenWords } from "./when";
 
 /** As long as a job's text and its name may be: `MAX_TASK` and `title` in `_job_models.py`. */
@@ -30,6 +30,7 @@ function whenFor(rhythm: Rhythm, before: JobWhen, time = before.times[0] ?? MORN
 }
 
 const TELLS: readonly Tell[] = ["every-time", "needs-you", "never"];
+const THINKING: readonly Thinking[] = ["quick", "normal", "thorough"];
 
 function Field({ label, children }: { label: string; children: (id: string) => ReactNode }) {
   const id = useId();
@@ -129,6 +130,23 @@ export function JobFields({
               {TELLS.map((tell) => (
                 <option key={tell} value={tell}>
                   {t(`jobs.field.tell.${tell}`)}
+                </option>
+              ))}
+            </StableSelect>
+          )}
+        </Field>
+        <Field label={t("jobs.field.thinking")}>
+          {(id) => (
+            <StableSelect
+              id={id}
+              value={job.thinking ?? ""}
+              onValue={(value) => onChange({ thinking: (value || null) as Thinking | null }, false)}
+              className={FIELD}
+            >
+              <option value="">{t("jobs.field.thinking.auto")}</option>
+              {THINKING.map((one) => (
+                <option key={one} value={one}>
+                  {t(`jobs.field.thinking.${one}`)}
                 </option>
               ))}
             </StableSelect>

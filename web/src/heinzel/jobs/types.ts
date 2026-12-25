@@ -22,6 +22,7 @@ export type HeinzelJob = JobView["job"];
 export type JobWhen = HeinzelJob["when"];
 export type Weekday = JobWhen["days"][number];
 export type Tell = HeinzelJob["tell"];
+export type Thinking = NonNullable<HeinzelJob["thinking"]>;
 export type JobRun = Full<Schemas["JobRun"]>;
 
 export const WEEKDAYS: readonly Weekday[] = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];

@@ -184,8 +184,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Show the tokens and cost of AI runs today, this week and this month, by model, Heinzel, job, cause or access.
-         * @description Show the tokens and cost of AI runs today, this week and this month, by model, Heinzel, job, cause or access.
+         * Show what AI runs used today, this week and this month, by model, Heinzel, job, cause or access.
+         * @description Show what AI runs used today, this week and this month, by model, Heinzel, job, cause or access.
          */
         get: operations["ai_usage"];
         put?: never;
@@ -11945,6 +11945,11 @@ export interface components {
              */
             tell: "needs-you" | "every-time" | "never";
             /**
+             * Thinking
+             * @description How hard it thinks in each run, as the person said it; null: hz chooses by what the job needs.
+             */
+            thinking?: ("quick" | "normal" | "thorough") | null;
+            /**
              * Title
              * @description A short name for the job.
              */
@@ -23515,6 +23520,11 @@ export interface components {
              * @enum {string}
              */
             tell: "needs-you" | "every-time" | "never";
+            /**
+             * Thinking
+             * @description How hard it thinks in each run; empty: hz chooses by the job.
+             */
+            thinking?: ("quick" | "normal" | "thorough") | null;
             /**
              * Title
              * @description Its name; empty: the first words of the task.

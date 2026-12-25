@@ -56,7 +56,7 @@ How hz reaches AI, and what it spends: tokens and cost per run.
 
 | Operation | CLI | MCP tool | REST | Web | Changes state | Expert |
 | --- | --- | --- | --- | --- | --- | --- |
-| Show the tokens and cost of AI runs today, this week and this month, by model, Heinzel, job, cause or access. | `hz ai usage` | `ai_usage` | — | `GET /api/ai/usage` |  | expert |
+| Show what AI runs used today, this week and this month, by model, Heinzel, job, cause or access. | `hz ai usage` | `ai_usage` | — | `GET /api/ai/usage` |  | expert |
 | List the models and efforts of the AI access in use, to pick from with `hz chat send --model`. | `hz ai models` | `ai_models` | — | `GET /api/ai/models` |  | expert |
 
 Settings: [`[ai]`](CONFIGURATION.md#ai).

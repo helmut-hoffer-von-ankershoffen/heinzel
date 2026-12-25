@@ -23,6 +23,7 @@ export const job = (more: Partial<HeinzelJob> = {}): HeinzelJob => ({
   when: { times: ["00:25", "07:25"], days: [], every_minutes: null },
   tell: "needs-you",
   today: false,
+  thinking: null,
   ...more,
 });
 

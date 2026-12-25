@@ -52,7 +52,7 @@ $ hz ai [OPTIONS] COMMAND [ARGS]...
 
 * `access`: (expert) Pick how hz reaches AI: Claude...
 * `models`: (expert) List the models and efforts of...
-* `usage`: (expert) Show the tokens and cost of AI...
+* `usage`: (expert) Show what AI runs used today,...
 
 ### `hz ai access`
 
@@ -180,7 +180,7 @@ $ hz ai models [OPTIONS]
 
 ### `hz ai usage`
 
-(expert) Show the tokens and cost of AI runs today, this week and this month, by model, Heinzel, job, cause or access.
+(expert) Show what AI runs used today, this week and this month, by model, Heinzel, job, cause or access.
 
 **Usage**:
 
@@ -1797,6 +1797,7 @@ $ hz heinzel save-job [OPTIONS] {session_id} {task}
 * `--tell <needs-you|every-time|never>`: When it sends a notification.  [default: needs-you]
 * `--today / --no-today`: Whether its latest report stands on Today.  [default: no-today]
 * `--job-id <str>`: The job this replaces; empty: a new one.
+* `--thinking <quick|normal|thorough>`: How hard it thinks in each run; empty: hz chooses by the job.
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.

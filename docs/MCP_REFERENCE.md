@@ -8,7 +8,7 @@ Each tool lists its description and the JSON Schema of its input.
 
 ## `ai_usage`
 
-Show the tokens and cost of AI runs today, this week and this month, by model, Heinzel, job, cause or access.
+Show what AI runs used today, this week and this month, by model, Heinzel, job, cause or access.
 
 Module `ai`. Read-only. Result: `UsageReport {period: 'today' \| 'week' \| 'month', by: 'access' \| 'model' \| 'heinzel' \| 'cause' \| 'job', today: UsageTotal, week: UsageTotal, month: UsageTotal, budget_usd: number, level: number, tone: 'ok' \| 'warn' \| 'over', label: string, breakdowns: dict[string, list[UsageRow]]}`.
 

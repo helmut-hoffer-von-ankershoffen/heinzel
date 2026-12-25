@@ -158,10 +158,10 @@ class UserChatService:
             raise HeinzelError(msg)
         return self._connected()
 
-    def plugin_selected(self, session: str | None = None) -> PluginTurnChoice | None:
+    def plugin_selected(self, session: str | None = None, job: "JobTurn | None" = None) -> PluginTurnChoice | None:
         """The plugin model the selected AI access runs on hz's engine, or None for Claude Code (ADR 0159).
 
-        With a `session`, the Heinzel's level and provider choose it (ADR 0158).
+        With a `session`, the Heinzel's level and provider choose it (ADR 0158), and in a run what its `job` needs.
 
         Raises:
             HeinzelError: If the plugin's models can't serve a turn now: the dollar caps can't be enforced, or the
@@ -170,7 +170,7 @@ class UserChatService:
         if self._models is None:
             return None
         config = self._load()
-        intelligence = self._intelligence(session)
+        intelligence = self._intelligence(session, job)
         access = self._access(config, intelligence)
         if access is None or not self._models.offers(access):
             return None
@@ -196,12 +196,12 @@ class UserChatService:
             limits, source, offer, effort, choice.plugin_model, choice.plugin_effort, session, intelligence, level
         )
 
-    def _plugin_held(self, session: str | None = None) -> tuple[object, ...] | None:
+    def _plugin_held(self, session: str | None = None, job: "JobTurn | None" = None) -> tuple[object, ...] | None:
         """What `held` says now, read from the configuration and the profile only: no call to the plugin."""
         if self._models is None:
             return None
         config = self._load()
-        intelligence = self._intelligence(session)
+        intelligence = self._intelligence(session, job)
         access = self._access(config, intelligence)
         if access is None or not self._models.offers(access):
             return None
@@ -220,11 +220,15 @@ class UserChatService:
             return str(exc)
         return None
 
-    def _intelligence(self, session: str | None) -> HeinzelIntelligence | None:
-        """The Heinzel's intelligence, which chooses its model (ADR 0158); None without a Heinzel."""
+    def _intelligence(self, session: str | None, job: "JobTurn | None" = None) -> HeinzelIntelligence | None:
+        """The Heinzel's intelligence, which chooses its model (ADR 0158), at the level its `job` thinks at.
+
+        None without a Heinzel.
+        """
         if session is None:
             return None
-        return self._crud.intelligence(session)[0]
+        own = self._crud.intelligence(session)[0]
+        return own if job is None else own.model_copy(update={"level": job.level(own.level)})
 
     def _access(self, config: Config, intelligence: HeinzelIntelligence | None) -> str | None:
         """The AI access a turn runs on: the Heinzel's provider when it has one, else the configured one.
@@ -243,7 +247,7 @@ class UserChatService:
             raise HeinzelError(msg)
         return intelligence.provider
 
-    def claude_level(self, session: str) -> LevelChoice | None:
+    def claude_level(self, session: str, job: "JobTurn | None" = None) -> LevelChoice | None:
         """The Claude Code model a turn of the Heinzel runs on, by Claude Code's own levels (ADR 0158).
 
         None without a Heinzel, or when the access isn't Claude Code.
@@ -251,7 +255,7 @@ class UserChatService:
         Raises:
             HeinzelError: If the Heinzel has an exact model, which Claude Code's chat can't be held to.
         """
-        intelligence = self._intelligence(session)
+        intelligence = self._intelligence(session, job)
         if intelligence is None:
             return None
         from heinzel.kernel._claude_code import LEVEL_MODELS  # noqa: PLC0415 - Claude Code's levels only on its path
@@ -425,7 +429,7 @@ class UserChatService:
 
         emit = self._emitter() if self._emitter is not None else None  # on the operation's thread, for its stream
         ends = self._ends() if self._ends is not None else lambda: False
-        plugin = await asyncio.to_thread(self.plugin_selected, session)
+        plugin = await asyncio.to_thread(self.plugin_selected, session, job)
         cause: UsageCause = "chat" if user_proposals else "scheduled"
         meter = TurnMeter(
             session,
@@ -440,9 +444,9 @@ class UserChatService:
         limits = TurnLimits(requests=max_requests, total_tokens=None, output_tokens=None, timeout_seconds=duration)
         if plugin is None:
             admitted = max_requests if pace is None else max_requests + SPARE_REQUESTS
-            model, unchanged, binding = await self._claude_model(session, turn, verify, admitted, duration, meter)
+            model, unchanged, binding = await self._claude_model(session, turn, verify, admitted, duration, meter, job)
         else:
-            model, unchanged, binding, hook = await self._plugin_model(plugin, verify, meter)
+            model, unchanged, binding, hook = await self._plugin_model(plugin, verify, meter, job)
             hooks.append(hook)
             limits = limits.model_copy(update={"total_tokens": PLUGIN_TURN_TOKENS})
         from heinzel.modules.heinzel._reply_stream import reply_streams  # noqa: PLC0415 - model execution only during a turn
@@ -572,14 +576,15 @@ class UserChatService:
         max_requests: int,
         duration: float,
         meter: TurnMeter,
+        job: "JobTurn | None" = None,
     ) -> "tuple[Model, Callable[[], bool], BackendBinding]":
         """The selected Claude Code subscription as the turn's model, with its continuity check.
 
         Raises:
             HeinzelError: If the selected executable is unavailable or not signed in.
         """
-        intelligence = await asyncio.to_thread(self._intelligence, session)
-        level = await asyncio.to_thread(self.claude_level, session)
+        intelligence = await asyncio.to_thread(self._intelligence, session, job)
+        level = await asyncio.to_thread(self.claude_level, session, job)
         initial, runner = self.selected()
         found = self.which(runner.claude_executable)
         if found is None:
@@ -611,7 +616,7 @@ class UserChatService:
                 and selected == runner
                 and resolved is not None
                 and Path(resolved).resolve() == executable
-                and self._intelligence(session) == intelligence  # a level or provider change ends the turn
+                and self._intelligence(session, job) == intelligence  # a level or provider change ends the turn
             )
 
         verifier = ClaudeVerifier(unchanged, executable, digest, policy)
@@ -635,7 +640,7 @@ class UserChatService:
         return model, unchanged, binding
 
     async def _plugin_model(
-        self, plugin: "PluginTurnChoice", verify: Callable[[], None], meter: TurnMeter
+        self, plugin: "PluginTurnChoice", verify: Callable[[], None], meter: TurnMeter, job: "JobTurn | None"
     ) -> "tuple[Model, Callable[[], bool], BackendBinding, PluginTurnGuard]":
         """The plugin's own Pydantic AI model and hz's capability for the turn (ADR 0159).
 
@@ -648,7 +653,7 @@ class UserChatService:
 
         def unchanged() -> bool:
             verify()
-            return self._plugin_held(plugin.session) == held
+            return self._plugin_held(plugin.session, job) == held
 
         def still() -> None:
             if not unchanged():
