@@ -70,7 +70,7 @@ from heinzel.kernel._claude_code import (
     valid_version,
 )
 from heinzel.kernel._logging import log_event
-from heinzel.modules.heinzel._cut_off import anything_used, use_until_cut
+from heinzel.modules.heinzel._cut_off import used
 from heinzel.modules.heinzel._subscription_slots import SubscriptionSlots
 from heinzel.modules.heinzel._tool_words import DETAILS, ToolWords, meant, spoken, tool_lines
 from heinzel.modules.heinzel._turn_authority_fence import TurnAuthorityFence
@@ -470,10 +470,6 @@ class ClaudeSubscriptionModel(Model):
     def system(self) -> str:
         return "claude-code"
 
-    def _until_cut(self, printed: str, sent: int, began: float) -> ClaudeUse:
-        ran = time.monotonic() - began
-        return _claude_wire.use_of(printed) or use_until_cut(printed, sent, ran, self._policy.model)
-
     def _hear(self, use: ClaudeUse | None) -> None:
         if use is not None and self._used is not None:
             self._used(use)
@@ -567,6 +563,10 @@ class ClaudeSubscriptionModel(Model):
                     raise SubscriptionDeniedError(Denial.ACCESS_CHANGED)  # noqa: TRY301
                 sent = sum(len(text.encode(errors="replace")) for text in (*options, payload))
                 began = time.monotonic()
+
+                def use_in(printed: str, *, stopped: bool) -> ClaudeUse | None:
+                    return used(printed, sent, time.monotonic() - began, self._policy.model, stopped=stopped)
+
                 outcome = await _run_cancelable(
                     self._execute,
                     [str(executable), *command_flags(self._policy.model), *options],
@@ -575,11 +575,9 @@ class ClaudeSubscriptionModel(Model):
                     env=environment,
                     timeout=self._policy.timeout_seconds,
                     limit=_claude_wire.MAX_STREAM,
-                    cut=lambda printed: self._hear(self._until_cut(printed, sent, began)),
+                    cut=lambda printed: self._hear(use_in(printed, stopped=True)),
                 )
-            use = _claude_wire.use_of(outcome.stdout)
-            if use is None and (outcome.timed_out or anything_used(outcome.stdout)):  # it never came to its end
-                use = self._until_cut(outcome.stdout, sent, began)
+            use = use_in(outcome.stdout, stopped=outcome.timed_out)
             self._hear(use)
             wire = structured_result(outcome)
             outputs = model_request_parameters.output_tools

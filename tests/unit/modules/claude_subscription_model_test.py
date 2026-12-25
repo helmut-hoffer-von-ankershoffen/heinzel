@@ -573,10 +573,10 @@ def test_a_report_written_as_json_is_taken_out_or_asked_for_once_more(tmp_path, 
     ],
 )
 def test_a_request_that_was_cut_off_counts_as_the_most_it_can_have_used(lines, alias, seconds, use, cost):
-    from heinzel.modules.heinzel._cut_off import use_until_cut
+    from heinzel.modules.heinzel._cut_off import used
 
     printed = "\n".join(json.dumps({"type": "assistant", "message": line}) for line in lines) + '\n{"type": "assis'
-    found = use_until_cut(printed, 30_000, seconds, alias)
+    found = used(printed, 30_000, seconds, alias, stopped=True)
     assert (found.input_tokens, found.cache_read_tokens, found.cache_write_tokens, found.output_tokens) == use
     known = cost if "-" in cost else f"claude-{cost}-5-5"
     kept = {"cache_write_tokens": use[2], "cache_write_1h_tokens": use[2]}
@@ -588,11 +588,11 @@ def test_a_request_that_was_cut_off_counts_as_the_most_it_can_have_used(lines, a
 
 def test_the_price_of_a_request_that_was_cut_off_is_the_one_claude_code_names():
     """A real request: Claude Code said $0.00098967 for it."""
-    from heinzel.modules.heinzel._cut_off import use_until_cut
+    from heinzel.modules.heinzel._cut_off import used
 
     use = {"input_tokens": 2, "cache_read_input_tokens": 2967, "cache_creation_input_tokens": 529}
     message = {"id": "a", "model": "claude-haiku-5-5", "usage": use | {"output_tokens": 1708}}
-    found = use_until_cut(json.dumps({"message": message}), 30_000, 1, "haiku")
+    found = used(json.dumps({"message": message}), 30_000, 1, "haiku", stopped=True)
     assert found.cost_usd == pytest.approx(0.00098967, abs=1e-6)
 
 

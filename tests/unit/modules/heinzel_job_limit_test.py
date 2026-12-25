@@ -87,6 +87,32 @@ def test_what_counts_against_the_limit_begins_anew_with_each_press():
     assert (day.used_usd, day.counted_usd) == (1.9, 0.7)  # so the jobs may use 4.30 more today, 6.20 in all
 
 
+_NOTHING = {
+    "input_tokens": 0,
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "output_tokens": 0,
+}
+_NO = {
+    "type": "assistant",
+    "error": "rate_limit",
+    "message": {
+        "id": "msg-0",
+        "model": "<synthetic>",
+        "content": [{"type": "text", "text": "API Error: Request rejected (429)"}],
+        "usage": _NOTHING,
+    },
+}
+REFUSED = {
+    "refused": [
+        _NO,
+        {"type": "result", "is_error": True, "api_error_status": 429, "total_cost_usd": 0, "usage": _NOTHING},
+    ],
+    "refused without a word of its use": [_NO],
+}
+"""What Claude Code 2.1.332 prints when the AI refuses a request, cut to what counts."""
+
+
 class Claude:
     """Claude Code in this process: every answer says that it was worth sixty cents."""
 
@@ -102,6 +128,8 @@ class Claude:
             said = {"loggedIn": True, "authMethod": "claude.ai", "apiProvider": "firstParty"}
             return ProcessOutcome(0, json.dumps(said), "")
         self.asked += 1
+        if self.ends in REFUSED:
+            return ProcessOutcome(1, "\n".join(json.dumps(row) for row in REFUSED[self.ends]), "")
         if self.ends:  # it had read everything and begun to write
             message = {
                 "id": "msg-1",
@@ -197,6 +225,17 @@ def test_a_run_whose_request_never_ended_has_used_something(dear, monkeypatch, e
     assert dear.entries[0].cache_write_tokens == 150_000
     assert dear.day.used_usd == pytest.approx(dear.last().cost_usd, abs=1e-5)
     assert dear.last().cost_usd > 0.3
+
+
+@pytest.mark.parametrize("ends", ["refused", "refused without a word of its use"])
+def test_a_request_that_was_refused_has_used_nothing(dear, ends):
+    """The plan is used up or the sign-in has ended: Claude Code says so in a message of its own, with no tokens."""
+    dear.claude.ends = ends
+    dear.job(tell="never")
+    dear.due()
+    assert dear.last().outcome == "failed"
+    assert dear.entries == []
+    assert dear.day.used_usd == 0
 
 
 def test_jobs_of_the_same_time_do_not_run_past_the_limit_together(dear):

@@ -1,6 +1,7 @@
-"""What a request had used when hz ended it, for the model says it only at its end (ADR 0203).
+"""What a request had used, also when it was cut off, for the model says it only at its end (ADR 0203).
 
-A job too heavy for its time is ended each time, and has used something each time. What arrived is counted as it says;
+What it says there is believed, also that it was nothing: an AI that refuses a request has used nothing. But a job too
+heavy for its time is ended each time, and has used something each time. What arrived is counted as it says;
 what nobody knows counts as the most it can have been, so that a limit holds: the input by the length of what was sent,
 the output by the time the request had. The price comes from the list that Pydantic AI brings along.
 
@@ -15,7 +16,7 @@ from typing import Final, cast
 from pydantic_ai.messages import ModelResponse
 from pydantic_ai.usage import RequestUsage
 
-from heinzel.services.core._claude_wire import ClaudeUse, counted
+from heinzel.services.core._claude_wire import ClaudeUse, counted, results, use_of
 
 _BYTES: Final = 3
 """A token is so many bytes of a text at least, taken over a whole conversation."""
@@ -27,7 +28,7 @@ _DEAREST: Final = "opus"
 
 
 def _messages(stdout: str) -> dict[object, tuple[str | None, ClaudeUse]]:
-    """The model and the use of each message that arrived, by its id."""
+    """The model and the use of each message that arrived and used something, by its id."""
     said: dict[object, tuple[str | None, ClaudeUse]] = {}
     for line in stdout.split("\n"):
         with contextlib.suppress(ValueError):  # the last line may be half a line
@@ -36,20 +37,23 @@ def _messages(stdout: str) -> dict[object, tuple[str | None, ClaudeUse]]:
             if isinstance(message, dict) and isinstance(usage := message.get("usage"), dict):
                 model = message.get("model")
                 # One message comes in several lines, each with its use so far.
-                said[message.get("id")] = (
-                    model if isinstance(model, str) else None,
-                    counted(cast("dict[str, object]", usage)),
-                )
+                use = counted(cast("dict[str, object]", usage))
+                if use.all_input or use.output_tokens:  # a refusal comes as a message too, from no model
+                    said[message.get("id")] = model if isinstance(model, str) else None, use
     return said
 
 
-def anything_used(stdout: str) -> bool:
-    """Whether a message arrived that says what it used, though the request never came to its end."""
-    return bool(_messages(stdout))
+def used(stdout: str, sent: int, seconds: float, alias: str | None, *, stopped: bool) -> ClaudeUse | None:
+    """What a request with `sent` bytes to the model `alias` used in `seconds`; None when it was nothing.
+
+    `stopped`: hz ended it. Without a word of its end the count is the most it can have been.
+    """
+    if results(stdout):
+        return use_of(stdout)
+    return _until_cut(stdout, sent, seconds, alias) if stopped or _messages(stdout) else None
 
 
-def use_until_cut(stdout: str, sent: int, seconds: float, alias: str | None) -> ClaudeUse:
-    """What a request with `sent` bytes to the model `alias` used, at most, before it was cut off after `seconds`."""
+def _until_cut(stdout: str, sent: int, seconds: float, alias: str | None) -> ClaudeUse:
     said = _messages(stdout)
     uses = [use for _, use in said.values()]
     use = ClaudeUse(

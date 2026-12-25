@@ -74,9 +74,9 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 BUSY: Final = timedelta(minutes=10)
+"""How long a run waits while the Heinzel answers its person."""
 WAIT: Final = 1.0
 """So many seconds until a run that waits for its turn looks again."""
-"""How long a run waits while the Heinzel answers its person."""
 MARGIN: Final = timedelta(minutes=2)
 """What a run may take beside its turn."""
 EARLY: Final = timedelta(seconds=1)
