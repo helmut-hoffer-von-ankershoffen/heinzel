@@ -2,69 +2,142 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it } from "vitest";
 import { posted, renderPage } from "@/test/heinzelPage";
-import { ask, heinzelJobs, helga, job, kuno, pip, run, view } from "@/test/jobs";
+import { heinzelJobs, helga, job, kuno, pip, reads, run, suggest, view } from "@/test/jobs";
 import { mockApi } from "@/test/render";
-import { createdWords } from "./access";
 import { JobAsks } from "./JobAsks";
 import { NewHeinzelCard } from "./NewHeinzelCard";
-import type { HeinzelJobs } from "./types";
+import type { HeinzelJobs, NewHeinzel } from "./types";
 
 const born = "hz-01ARZ3NDEKTSV4RRFFQ69G5FBB";
 const facts = () => screen.getAllByRole("listitem").map((item) => item.textContent);
-const show = (heinzel: typeof kuno) =>
-  renderPage(<NewHeinzelCard heinzel={heinzel} home="/Users/ada" busy={false} onAnswer={() => {}} />);
 
-it("says all of a Heinzel that needs nothing: name, purpose, time, notice, no access", () => {
+const setting = (key: string, value: unknown) => ({ section: "system.notify", key, value });
+const pushed = (more: object = {}) => ({
+  feature: true,
+  on: true,
+  kinds: { heinzel: true },
+  devices: [{ platform: "ios", name: "iPhone" }],
+  detail: "",
+  share: false,
+  ...more,
+});
+/** What this hz is like: on a Mac, with Claude's plan, notifications on, no phone. */
+const thisHz = ({ settings = [] as object[], push = pushed({ on: false }), platform = "darwin", ai = {} } = {}) => ({
+  "/api/system/config/show": { settings },
+  "/api/system/daemon/status": { installed: true, platform },
+  "/api/system/notify/push": push,
+  "/api/ai/models": { access: "claude-code", title: "Claude Code", billing: "plan", models: [], efforts: [], ...ai },
+});
+function show(heinzel: NewHeinzel, more: Parameters<typeof thisHz>[0] = {}, unable: string | null = null) {
+  mockApi(thisHz(more));
+  renderPage(
+    <NewHeinzelCard heinzel={heinzel} home="/Users/ada" busy={false} unable={unable} onAnswer={() => undefined} />,
+  );
+}
+
+it("answers before the press: when, where, what it needs, what it uses, and how to end it", async () => {
   show(kuno);
   expect(screen.getByRole("region", { name: "Kuno" })).toHaveTextContent("Tells you the time, once an hour.");
+  await screen.findByText("Uses a little of your Claude plan");
+  await screen.findByText(/on this Mac$/);
   expect(facts()).toEqual([
-    "Every hour, on the hour",
-    "A notification each time",
+    "Every hour, on the hour, day and night",
+    "A notification each time, on this Mac",
     "Needs no access to anything of yours",
+    "Uses a little of your Claude plan",
+    "Pause or retire Kuno at any time",
   ]);
   expect(screen.getAllByRole("button").map((button) => button.textContent)).toEqual(["Create Kuno", "Not now"]);
-  expect(screen.queryByText(/still wait for you/)).toBeNull();
   expect(screen.queryByRole("textbox")).toBeNull();
 });
 
-it("names the job with its time, each thing it may use once, and what always waits", () => {
-  const [brief] = helga.jobs;
-  const evening = job({ ...brief, job_id: "job-evening", title: "Evening brief", tell: "needs-you" });
-  evening.when = { times: ["18:00"], days: ["mon", "tue", "wed", "thu", "fri"], every_minutes: null };
-  show({ ...helga, jobs: [...helga.jobs, evening] });
+it("names the job with its time, the Today page, and that it only reads", async () => {
+  show(helga);
+  await screen.findByText("Uses a little of your Claude plan");
   expect(facts()).toEqual([
     "Morning brief, every day at 07:00",
-    "Evening brief, weekdays at 18:00",
-    "Its report stands on Today",
-    "A notification only when something needs you",
+    "Shows its report on your Today page",
     "Reads your mail",
     "Reads your calendars",
+    "Only reads: nothing is sent, changed or deleted",
+    "Uses a little of your Claude plan",
+    "Pause or retire Helga at any time",
   ]);
-  expect(screen.getByText("Any spending, deleting for good and every email still wait for you.")).toBeVisible();
 });
 
-it("keeps what it will be told closed, and one press away", async () => {
-  const [first] = kuno.jobs;
-  show({ ...kuno, jobs: [job({ ...first, task: "Send me the time.\nOnly\u200b that." })] });
-  const told = screen.getByText(/^Send me the time\./);
-  expect(told.textContent).toBe("Send me the time.\nOnly\\u{200b} that.");
-  expect(told).not.toBeVisible();
-  await userEvent.click(screen.getByText("What it will be told"));
-  expect(told).toBeVisible();
-});
-
-it("says plainly what a folder means, with your home folder short", () => {
-  show({ ...kuno, jobs: [job({ may: [{ kind: "commands", folder: "/Users/ada/blog", commands: [] }] })] });
+it("promises nothing about reading alone where a Heinzel works in a folder", () => {
+  show({ ...helga, access: { may: [{ kind: "folder", folder: "/Users/ada/blog" }] } });
   expect(facts()).toContain("Works in ~/blog and may run any command there, with your rights");
+  expect(screen.queryByText(/Only reads/)).toBeNull();
+});
+
+it.each<[string, Parameters<typeof thisHz>[0], string]>([
+  ["a phone that gets them", { push: pushed() }, "A notification each time, on this Mac and your iPhone"],
+  ["a phone, but push is off", { push: pushed({ on: false }) }, "A notification each time, on this Mac"],
+  [
+    "a phone that gets no Heinzel's",
+    { push: pushed({ kinds: { heinzel: false } }) },
+    "A notification each time, on this Mac",
+  ],
+  [
+    "two phones and a tablet",
+    { push: pushed({ devices: ["iPhone", "iPhone", "iPad"].map((name) => ({ platform: "ios", name })) }) },
+    "A notification each time, on this Mac, your iPhone and your iPad",
+  ],
+  ["another computer", { platform: "linux" }, "A notification each time, on this computer"],
+  [
+    "none from the system",
+    { settings: [setting("native", false)] },
+    "A notification each time, in this app while it is open",
+  ],
+  [
+    "all off",
+    { settings: [setting("heinzel", false)] },
+    "A notification each time, but notifications are off in Settings",
+  ],
+  [
+    "Quiet mode",
+    { settings: [setting("quiet", true)] },
+    "A notification each time, kept silent while Quiet mode is on",
+  ],
+])("says where a notification appears, only as it is here: %s", async (_, more, words) => {
+  show(kuno, more);
+  await waitFor(() => expect(facts()).toContain(words));
+});
+
+it.each([
+  [{ access: "claude-code", title: "Claude Code", billing: "api" }, "Uses Claude Code, billed by use"],
+  [{ access: "larch", title: "Larch models", billing: null }, "Uses Larch models"],
+])("says whose AI does the work: %j", async (ai, words) => {
+  show(kuno, { ai });
+  expect(await screen.findByText(words)).toBeVisible();
+});
+
+it("says that it can't work yet instead of what it would use", async () => {
+  show(kuno, {}, "Heinzels work through Claude Code for now. This hz uses Codex.");
+  await screen.findByText(/on this Mac$/);
+  expect(facts()).toContain("It can't work yet. Heinzels work through Claude Code for now. This hz uses Codex.");
+  expect(screen.queryByText(/Claude plan/)).toBeNull();
+  expect(screen.getByRole("button", { name: "Create Kuno" })).toBeEnabled();
+});
+
+it("keeps the whole task closed until somebody opens it, then shows every character of it", async () => {
+  const hidden = job({ ...kuno.jobs[0], task: "Say the time.\nThen\u200b stop." });
+  show({ ...kuno, jobs: [hidden] });
+  expect(screen.getByText(/Say the time\./)).not.toBeVisible();
+  await userEvent.click(screen.getByText("The whole task"));
+  expect(screen.getByText(/Say the time\./)).toBeVisible();
+  expect(screen.getByText(/Say the time\./).textContent).toBe("Say the time.\nThen\\u{200b} stop.");
 });
 
 function hz(after: HeinzelJobs) {
   let answered = false;
   return mockApi({
+    ...thisHz(),
     "/api/heinzel/jobs": (request: Request) =>
       new URL(request.url).searchParams.get("session_id") === born
         ? after
-        : heinzelJobs({ asks: answered ? [] : [ask({ job: null, heinzel: kuno })] }),
+        : heinzelJobs({ asks: answered ? [] : [suggest(kuno)] }),
     "/api/heinzel/answer-ask": async (request: Request) => {
       answered = true;
       const { yes } = await request.clone().json();
@@ -75,11 +148,11 @@ function hz(after: HeinzelJobs) {
 
 const [time] = kuno.jobs;
 const soon = () => new Date(Date.now() + 60_000).toISOString();
-const born_jobs = (last: HeinzelJobs["jobs"][number]["last_run"]) =>
-  heinzelJobs({ session_id: born, jobs: [view({ job: time, next_run: soon(), last_run: last })] });
+const bornJobs = (last: HeinzelJobs["jobs"][number]["last_run"]) =>
+  heinzelJobs({ session_id: born, access: reads(), jobs: [view({ job: time, next_run: soon(), last_run: last })] });
 
-it("creates it with one press, then says what comes and where its page is", async () => {
-  const { calls } = hz(born_jobs(run({ outcome: "running", seconds: null })));
+it("creates it with one press, then says what comes, and where it is changed or stopped", async () => {
+  const { calls } = hz(bornJobs(run({ outcome: "running", seconds: null })));
   renderPage(<JobAsks sessionId={pip} name="Pip" look={{}} />);
   await userEvent.click(await screen.findByRole("button", { name: "Create Kuno" }));
   expect(
@@ -88,6 +161,7 @@ it("creates it with one press, then says what comes and where its page is", asyn
     ),
   ).toBeVisible();
   expect(screen.queryByRole("button", { name: "Create Kuno" })).toBeNull();
+  expect(screen.getByText("Change its time, pause it or retire it there.")).toBeVisible();
   expect(screen.getByRole("link", { name: "Open Kuno" })).toHaveAttribute("href", `/heinzel/${born}`);
   const [press] = posted(calls, "/heinzel/answer-ask");
   expect(await press?.json()).toEqual({
@@ -99,33 +173,10 @@ it("creates it with one press, then says what comes and where its page is", asyn
 });
 
 it("creates nobody on Not now", async () => {
-  hz(born_jobs(null));
+  hz(bornJobs(null));
   renderPage(<JobAsks sessionId={pip} name="Pip" look={{}} />);
   await userEvent.click(await screen.findByRole("button", { name: "Not now" }));
   expect(await screen.findByText("All right. Nothing was created.")).toBeVisible();
   await waitFor(() => expect(screen.queryByRole("region", { name: "Kuno" })).toBeNull());
   expect(screen.queryByRole("link")).toBeNull();
-});
-
-it.each([
-  [{}, "Created. The first notification is on its way, the next one comes at 13:00."],
-  [
-    { last_run: run({ outcome: "done" }) },
-    "Created. The first notification has been sent, the next one comes at 13:00.",
-  ],
-  [
-    { last_run: run({ outcome: "failed", reason: "The model did not answer." }) },
-    "Created, but the first time did not work. The model did not answer. The next one comes at 13:00.",
-  ],
-  [
-    { job: helga.jobs[0], next_run: "2026-03-05T06:00:00Z" },
-    "Created. It is writing its first report, the next one comes tomorrow at 07:00.",
-  ],
-])("says after the press only what hz knows: %#", (more, words) => {
-  const jobs = [view({ job: time, next_run: "2026-03-04T12:00:00Z", last_run: null, ...more })];
-  const now = new Date("2026-03-04T11:20:00Z");
-  expect(createdWords(heinzelJobs({ jobs }), now)).toBe(words);
-  expect(createdWords(heinzelJobs({ jobs, service: false }), now)).toMatch(
-    /\. Nothing starts by itself yet, because the background service is off\.$/,
-  );
 });

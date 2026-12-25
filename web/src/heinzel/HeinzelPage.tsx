@@ -1,5 +1,5 @@
 // One page per Heinzel (`/heinzel/:id`, canvas boards Profile, Lifecycle and Doing): what it is there for and its jobs
-// (ADR 0194) first, because people come back for the work; then intelligence, what it may read, how it is doing, look
+// (ADR 0194) first, because people come back for the work; then what it may use, intelligence, how it is doing, look
 // and name, pause and retire, and what an older Heinzel still has of terms, a schedule and folded records.
 // More → About in the chat opens it. The chat stays beside it (on a phone, in its tab): there is no "Back to chat".
 // A new address moves focus to the page's heading, so a screen reader hears where it landed.
@@ -12,13 +12,13 @@ import { useConversationBusy } from "@/chat/conversationBusy";
 import { HeinzelAvatar } from "@/components/HeinzelAvatar";
 import { sessionWord } from "@/heinzel/activity";
 import { IntelligenceSection } from "@/heinzel/IntelligenceSection";
+import { AccessSection } from "@/heinzel/jobs/AccessSection";
 import { JobsSection } from "@/heinzel/jobs/JobsSection";
 import { appearanceLook, stateLabel } from "@/heinzel/look";
 import { t } from "@/i18n";
 import { isDurableSession } from "@/lib/chatIntent";
 import { focusInPane } from "@/lib/paneFocus";
 import { LifecycleSection } from "../features/runtime/LifecycleSection";
-import { DataSection } from "./page/DataSection";
 import { DoingSection } from "./page/DoingSection";
 import { LookSection } from "./page/LookSection";
 import { OlderSection } from "./page/OlderSection";
@@ -83,8 +83,14 @@ export function HeinzelPage() {
         look={appearanceLook(data.appearance)}
         retired={data.state === "retired"}
       />
+      <AccessSection
+        key={`access:${id}`}
+        sessionId={id}
+        name={data.name}
+        look={appearanceLook(data.appearance)}
+        retired={data.state === "retired"}
+      />
       <IntelligenceSection sessionId={id} />
-      <DataSection key={`data:${id}`} sessionId={id} />
       <DoingSection summary={summary} />
       <LookSection key={`look:${id}`} snapshot={data} />
       <LifecycleSection key={`lifecycle:${id}`} snapshot={data} />

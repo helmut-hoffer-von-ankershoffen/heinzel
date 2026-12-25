@@ -1,13 +1,10 @@
-// The last runs of a job: each with its report and, below, what the Heinzel saw, every command with its outcome in words
-// and what it printed as plain text. A command that gave no answer is said to be not known, never good.
+// The last runs of a job, each with its report, or with the reason why there is none.
 import { useState } from "react";
 import { Prose } from "@/components/Prose";
-import { Badge } from "@/components/ui/card";
 import { t } from "@/i18n";
-import { useJobRun, useJobRuns } from "./queries";
-import type { CommandAnswer, JobRun } from "./types";
+import { useJobRuns } from "./queries";
+import type { JobRun } from "./types";
 import { momentWords } from "./when";
-import { seen } from "./words";
 
 /** A run this much after its time is said to be late. */
 const LATE_MS = 5 * 60_000;
@@ -38,48 +35,8 @@ export function runLine(run: JobRun): string {
   return run.reason || t(`jobs.run.${run.outcome}`);
 }
 
-function outcomeWords(answer: CommandAnswer): string {
-  if (answer.outcome === "failed" && answer.exit_code !== null)
-    return t("jobs.saw.failedCode", { code: answer.exit_code });
-  return t(`jobs.saw.${answer.outcome}`);
-}
-
-function Answer({ answer }: { answer: CommandAnswer }) {
-  const good = answer.outcome === "answered";
-  return (
-    <li className="flex min-w-0 flex-col gap-1">
-      <p className="[overflow-wrap:anywhere]">
-        <span className="font-medium">{answer.says}</span>
-        <Badge tone={good ? "neutral" : "warn"} className="ml-2 align-middle">
-          {outcomeWords(answer)}
-        </Badge>
-      </p>
-      <code className="font-mono text-xs whitespace-pre-wrap text-muted-foreground [overflow-wrap:anywhere]">
-        {seen(answer.command)}
-      </code>
-      {answer.note && <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{answer.note}</p>}
-      {answer.output.trim() ? (
-        <section
-          // biome-ignore lint/a11y/noNoninteractiveTabindex: a box that scrolls must be reachable with the keyboard
-          tabIndex={0}
-          aria-label={t("jobs.saw.output", { says: answer.says })}
-          className="max-h-60 overflow-auto rounded-md bg-muted p-2"
-        >
-          <pre className="font-mono text-xs whitespace-pre-wrap [overflow-wrap:anywhere]">{answer.output}</pre>
-        </section>
-      ) : (
-        good && <p className="text-xs text-muted-foreground">{t("jobs.saw.empty")}</p>
-      )}
-      {answer.cut && !answer.note && <p className="text-xs text-muted-foreground">{t("jobs.saw.cut")}</p>}
-    </li>
-  );
-}
-
-/** One run in full: its report, then what it saw. */
-export function RunDetails({ sessionId, run }: { sessionId: string; run: JobRun }) {
-  const full = useJobRun(sessionId, run.run_id, true, run.outcome === "running");
-  const [open, setOpen] = useState(false);
-  const { outcome, reason, report, answers } = full.data ?? run;
+/** One run in full. */
+function RunDetails({ run: { outcome, reason, report } }: { run: JobRun }) {
   return (
     <div className="flex min-w-0 flex-col gap-2 text-sm">
       {outcome === "running" && <p role="status">{t("jobs.run.running")}</p>}
@@ -88,32 +45,18 @@ export function RunDetails({ sessionId, run }: { sessionId: string; run: JobRun 
       )}
       {report && <Prose>{report}</Prose>}
       {!report && outcome === "done" && <p className="text-muted-foreground">{t("jobs.run.noReport")}</p>}
-      {full.isError && <p role="alert">{t("jobs.saw.unavailable")}</p>}
-      {answers.length > 0 && (
-        <details open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
-          <summary className="min-h-11 cursor-pointer content-center font-medium">
-            {t("jobs.saw.title", { count: answers.length })}
-          </summary>
-          <ol className="mt-1 flex flex-col gap-4">
-            {answers.map((answer, index) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: the answers stand in the order of the commands, for good
-              <Answer key={index} answer={answer} />
-            ))}
-          </ol>
-        </details>
-      )}
     </div>
   );
 }
 
-function Run({ sessionId, run, zone }: { sessionId: string; run: JobRun; zone: string }) {
+function Run({ run, zone }: { run: JobRun; zone: string }) {
   const [open, setOpen] = useState(false);
   return (
     <li>
       <details
         className="rounded-lg border border-border px-3"
         onToggle={(event) => {
-          // A closing or opening of "What it saw" inside arrives here too.
+          // Something that folds inside a report arrives here too.
           if (event.target === event.currentTarget) setOpen(event.currentTarget.open);
         }}
       >
@@ -125,7 +68,7 @@ function Run({ sessionId, run, zone }: { sessionId: string; run: JobRun; zone: s
         </summary>
         {open && (
           <div className="pb-3">
-            <RunDetails sessionId={sessionId} run={run} />
+            <RunDetails run={run} />
           </div>
         )}
       </details>
@@ -151,7 +94,7 @@ export function JobRuns({
   return (
     <ol className="flex flex-col gap-2">
       {runs.data.map((run) => (
-        <Run key={run.run_id} sessionId={sessionId} run={run} zone={zone} />
+        <Run key={run.run_id} run={run} zone={zone} />
       ))}
     </ol>
   );

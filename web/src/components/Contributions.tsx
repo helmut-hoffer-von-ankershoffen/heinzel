@@ -1359,7 +1359,7 @@ function WidgetCard({
         </div>
       )}
       {(cardActions.length > 0 || ask) && (
-        <PaneActions className="mt-auto">
+        <PaneActions className="mt-auto" words={shown.kind === "text" ? "fit" : "lead"}>
           {ordered(cardActions).map((action) => (
             <PaneAction
               key={action.label}

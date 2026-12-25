@@ -145,6 +145,8 @@ card, a dialog, a panel, a page, a settings section, a toast) places its actions
    icons, the lead shrinks to its icon too, with its words as tooltip and accessible name; every action keeps its
    44px target and the row stays one line. Measured before paint and again on every resize, so a row that grows gets
    the lead's words back. Words never truncate.
+   **A Today card with a whole text (2026-12-25)** asks for an answer to what was read, so every action shows its words
+   while they fit on that line; only when they don't does it follow rule 2 (`PaneActions words="fit"`).
 4. **Dialogs answer a question**, so their row is right-aligned and every action keeps its words: Cancel (outline)
    first, the committing action (solid ink) last, red when it destroys something. Inline confirmations follow the same
    order. A destructive action anywhere else is a red icon that opens such a dialog.
