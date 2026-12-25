@@ -23,7 +23,7 @@ _QUOTED: Final = 200
 """How much of a text hz repeats when it says what is different."""
 _NOTHING_MORE: Final = "Done."
 SAID: Final = (
-    "hz tells your person exactly this itself, right above your answer, with an Undo: don't say it again. If they "
+    "Your person reads exactly this from hz, right above your answer, with an Undo: don't say it again. If they "
     f"asked for nothing else, your whole answer is the word “{_NOTHING_MORE}”"
 )
 """What the model hears with the line."""
