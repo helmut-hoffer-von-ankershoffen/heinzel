@@ -77,6 +77,26 @@ def closed(key: str, **parts: object) -> None:
     AcmeTracker.issues[key] = AcmeTracker.issues[key].model_copy(update=change)
 
 
+def older(kernel: Kernel, days: int = 3) -> None:
+    """The first suggestion was sent by an hz that did not write down where to, `days` ago."""
+
+    def before(entries: list[dict[str, Any]]) -> None:
+        entries[0].pop("tracker")
+        entries[0]["shown"]["sent_at"] = (datetime.now(UTC) - timedelta(days=days)).isoformat()
+
+    rewrite(kernel, before)
+
+
+def a_day_later(kernel: Kernel) -> None:
+    """The last look was a day earlier than it was."""
+
+    def before(entries: list[dict[str, Any]]) -> None:
+        for each in entries:
+            each["looked_at"] = (datetime.fromisoformat(each["looked_at"]) - timedelta(days=1)).isoformat()
+
+    rewrite(kernel, before)
+
+
 def test_an_entry_from_before_never_becomes_the_issue_of_a_stranger(booted):  # noqa: F811
     kernel = booted(acme())
     web = client(kernel)
@@ -95,11 +115,94 @@ def test_an_entry_from_before_never_becomes_the_issue_of_a_stranger(booted):  # 
     assert shown(web) == as_it_was
     assert "Sent with an older hz" in in_a_terminal(kernel)
 
-    asked = len(AcmeTracker.events)
-    rests = job(kernel)  # the answer is written down: this tracker is not asked for it again
+
+def test_an_entry_from_before_is_asked_for_once_a_day_for_two_weeks(booted, monkeypatch):  # noqa: F811
+    kernel = booted(acme())
+    web = client(kernel)
+    sent(web)
+    older(kernel)
+    del AcmeTracker.issues["heinzel-1"]
+    asked: list[str] = []
+    real = AcmeTracker.issues_updated
+
+    def counted(self, project, window):
+        asked.append(project)
+        return real(self, project, window)
+
+    monkeypatch.setattr(AcmeTracker, "issues_updated", counted)
+    for day in range(1, 15):
+        assert job(kernel) == {"told": 0}
+        rests = job(kernel)
+        assert isinstance(rests, NothingDue)
+        assert [state for *_, state in shown(web)] == ["older"]  # opening the list asks no second time either
+        assert len(asked) == day
+        if day < 14:
+            assert "1 from before is looked for once a day" in rests.result.reason
+            assert timedelta(hours=23) < rests.until - datetime.now(UTC) <= timedelta(days=1)
+        a_day_later(kernel)
+    rests = job(kernel)
     assert isinstance(rests, NothingDue)
-    assert "1 from before is not followed any more" in rests.result.reason
-    assert len(AcmeTracker.events) == asked
+    assert (rests.until, "1 from before is not followed any more" in rests.result.reason) == (None, True)
+    assert len(asked) == 14
+
+
+def test_another_choice_looks_for_an_entry_from_before_at_once(booted):  # noqa: F811
+    kernel = booted(other(), tracker="other")
+    sent(client(booted(acme())))
+    older(kernel)
+    assert job(kernel) == {"told": 0}
+    assert isinstance(job(kernel), NothingDue)
+    closed("heinzel-1")
+    assert job(booted(acme())) == {"told": 1}
+    [kept] = kernel.resolve(Suggestions).read().sent
+    assert (kept.tracker, kept.not_in) == ("acme", [])
+
+
+@pytest.mark.parametrize("answer", ["first-page", "empty-while-away", "clock-ahead"])
+def test_an_answer_that_is_not_whole_writes_nothing_off(booted, monkeypatch, answer):  # noqa: F811
+    kernel = booted(acme())
+    sent(client(kernel))
+    older(kernel)
+    now, mine = datetime.now(UTC), AcmeTracker.issues["heinzel-1"]
+    stranger = {"key": "heinzel-0", "url": "https://acme.invalid/heinzel-0", "updated_at": now - timedelta(days=1)}
+    AcmeTracker.issues["heinzel-0"] = mine.model_copy(update=stranger)
+    ahead = timedelta(hours=2 if answer == "clock-ahead" else 0)
+    AcmeTracker.issues["heinzel-1"] = mine.model_copy(update={"updated_at": now + ahead})
+    most = {"first-page": 1, "empty-while-away": 0, "clock-ahead": 2}[answer]
+    real = AcmeTracker.issues_updated
+    monkeypatch.setattr(AcmeTracker, "issues_updated", lambda self, project, window: real(self, project, window)[:most])
+    assert job(kernel) == {"told": 0}
+    monkeypatch.setattr(AcmeTracker, "issues_updated", real)
+    closed("heinzel-1")
+    a_day_later(kernel)
+    assert job(kernel) == {"told": 1}
+    closed("heinzel-1", state="open", closed_at=None)
+    a_day_later(kernel)
+    assert job(kernel) == {"told": 0}
+    closed("heinzel-1")
+    assert job(kernel) == {"told": 1}  # found, it is looked at every time, as any other one
+
+
+def test_an_old_entry_holds_back_no_new_one_of_the_same_project(booted, monkeypatch):  # noqa: F811
+    """A tracker may refuse to answer for as long a time as an old entry needs."""
+    kernel = booted(acme())
+    web = client(kernel)
+    sent(web)
+    older(kernel, days=40)
+    sent(web)
+    AcmeTracker().close("heinzel-2", "builder", "Shown now.")
+    real = AcmeTracker.issues_updated
+
+    def busy(self, project, window):
+        if window.until - window.since > timedelta(days=30):
+            msg = "More than 200 issues were updated in the window; ask for a shorter window."
+            raise HeinzelError(msg)
+        return real(self, project, window)
+
+    monkeypatch.setattr(AcmeTracker, "issues_updated", busy)
+    assert [(state, unfollowed) for _, _, state, unfollowed in shown(web)] == [("closed", None), ("open", "older")]
+    assert web.get("/api/suggest/list", headers=AUTH).json()["problem"] is None
+    assert job(kernel) == {"told": 1}
 
 
 @pytest.mark.parametrize("looked", [False, True], ids=["never-looked-at", "looked-at-by-the-older-hz"])
@@ -228,7 +331,7 @@ def test_a_page_that_does_not_say_where_it_goes_sends_nothing(chosen, left_out):
     answer = web.post("/api/suggest/send", headers=AUTH, json=wish)
     assert (answer.status_code, answer.json()["error"]) == (
         400,
-        "The page did not show where it goes. Load it again, then press Send.",
+        "This page is from before an update. Load it again, then open Suggest a change: your words are still there.",
     )
     assert AcmeTracker.issues == {}
 
@@ -237,7 +340,7 @@ def test_a_terminal_sends_where_it_goes_unless_it_names_another_place(chosen):
     kernel = chosen[0]()
     refused = operate("cli", kernel, "suggest.send", text="Larger letters.", to_tracker="other")
     assert refused.status != 0
-    assert "It would go to ACME, project heinzel, now." in refused.detail
+    assert "It would go to acme, project heinzel, now." in refused.detail  # the name that `--to-tracker` takes
     assert "Press Send" not in refused.detail
     assert operate("cli", kernel, "suggest.send", text="Larger letters.").status == 0
     assert (len(AcmeTracker.issues), len(OtherTracker.issues)) == (1, 0)
@@ -264,6 +367,33 @@ def test_a_choice_that_changes_while_the_tracker_is_built_sends_nothing(chosen):
     )
     assert AcmeTracker.issues == OtherTracker.issues == {}
     assert kernel.resolve(Suggestions).read().sent == []
+
+
+@pytest.mark.parametrize("head", ["list", "job"])
+def test_a_choice_that_changes_after_the_tracker_was_handed_out_asks_nobody(chosen, monkeypatch, head):
+    """The old tracker would be asked for what the new one got: both may have an issue by the same key."""
+    boot, choose = chosen
+    kernel = boot()
+    web = client(kernel)
+    sent(web)
+    rewrite(kernel, lambda entries: entries.append({**entries[0], "tracker": "other"}))
+    asked: list[str] = []
+    monkeypatch.setattr(AcmeTracker, "issues_updated", lambda _self, project, _window: asked.append(project) or [])
+    real = suggest._asked
+
+    def late(view, settings):
+        choose("other")
+        kernel.refresh_live_bindings()  # another request of the same server
+        return real(view, settings)
+
+    monkeypatch.setattr(suggest, "_asked", late)
+    said = "Another tracker was chosen for your suggestions just now: look again."
+    if head == "list":
+        answer = web.get("/api/suggest/list", headers=AUTH).json()
+        assert answer["problem"] == f"{said} This is how they stood before."
+    else:
+        assert job(kernel) == {"told": 0, "problem": said}
+    assert asked == []
 
 
 def test_the_list_says_which_ones_it_did_not_ask_about(booted):  # noqa: F811

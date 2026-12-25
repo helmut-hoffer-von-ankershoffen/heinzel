@@ -66,8 +66,8 @@ tracker be the system of record, and gives every head and every agent the same b
   the same adapter. Only a built-in module may name one: a plugin would write into a connector the person did not bind
   for it. Each entry of the list keeps the adapter it went to and is looked up only there. One that an older hz sent
   without writing the adapter down is taken up by the chosen adapter only if that has an issue at the same address; a
-  key alone may be a stranger's. Send from the app names the adapter and the project the page showed, and is refused if
-  they are others by then.
+  key alone may be a stranger's. The adapter is asked for it once a day for two weeks, in a question of its own. Send
+  from the app names the adapter and the project the page showed, and is refused if they are others by then.
 
 ### Consequences
 

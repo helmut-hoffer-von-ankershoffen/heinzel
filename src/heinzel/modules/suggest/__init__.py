@@ -30,6 +30,7 @@ from heinzel.modules.suggest._followed import (
     listed_now,
     look,
     next_look,
+    opened,
     sent_to,
     tell_closed,
     waiting,
@@ -72,7 +73,7 @@ PREVIEW: _Preview = {"health_feature": FEATURE} if "health_feature" in signature
 OWN_TRACKER = "module" in signature(CapabilityView.serves).parameters
 RESTART = "Heinzel was updated: restart it, then suggest a change."
 CHANGED = "Another tracker was chosen for your suggestions just now: look again."
-UNSAID = "The page did not show where it goes. Load it again, then press Send."
+UNSAID = "This page is from before an update. Load it again, then open Suggest a change: your words are still there."
 AS_BEFORE = "This is how they stood before."
 
 
@@ -124,8 +125,12 @@ def _shown_name(kernel: Kernel, adapter: str) -> str:
 
 @module.options("suggest.tracker")
 def _trackers(kernel: Kernel, view: CapabilityView) -> dict[str, str]:
-    """The installed trackers that take new issues, for Settings to offer."""
-    return {adapter: _shown_name(kernel, adapter) for adapter in view.takers(module.name, TRACKER_WRITE.capability)}
+    """The installed trackers that take new issues, for Settings to offer; it says which one the person's work is in."""
+    capability = TRACKER_WRITE.capability
+    return {
+        adapter: _shown_name(kernel, adapter) + (" (your work is in it)" if adapter == view.bound(capability) else "")
+        for adapter in view.takers(module.name, capability)
+    }
 
 
 def _suggestions(settings: Settings) -> Suggestions:
@@ -215,8 +220,9 @@ def send(  # noqa: PLR0913, PLR0917 - the injected lets, then what the person se
     goes = (adapter, kernel.resolve(SuggestSettings).project)
     # `tracker` is the one of `settings`; the page may have shown an earlier choice.
     if {(settings.tracker, settings.project), (to_tracker or goes[0], to_project or goes[1])} != {goes}:
+        where = adapter if terminal else _shown_name(kernel, adapter)  # `--to-tracker` takes the adapter's name
         again = "" if terminal else " Press Send again and it goes there."
-        msg = f"It would go to {_shown_name(kernel, adapter)}, project {goes[1]}, now.{again}"
+        msg = f"It would go to {where}, project {goes[1]}, now.{again}"
         raise HeinzelError(msg)
     data = None
     if picture:
@@ -261,7 +267,7 @@ def list_(  # noqa: PLR0913, PLR0917 - the injected lets
     if isinstance(adapter, _Missing):
         why = adapter.terminal if user.context().authentication == "cli" else adapter.app
         return listed(book, f"{why} {AS_BEFORE}")
-    looked = look(tracker, adapter, followed(sent_to(adapter, book), now), now)
+    looked = look(tracker, adapter, opened(sent_to(adapter, book), now), now)
     before = "Some are shown as they stood before." if looked.seen else AS_BEFORE
     away = f"{before} Your tracker did not answer now: {looked.problem.rstrip('.')}." if looked.problem else ""
     moved = [kept.tracker for kept in left_behind(adapter, book, now) if kept.tracker is not None]
@@ -313,15 +319,21 @@ def progress(
         return heinzel.NothingDue(result=JobInactive(reason=OFF))
     now = datetime.now(UTC)
     book, left = suggestions.read(), 0
-    if waiting(book, now):
+    if followed(book, now):
         adapter = _taker(view, settings, TRACKER_READ)
         if isinstance(adapter, _Missing):
             return JobInactive(reason=adapter.terminal)
         left = len(left_behind(adapter, book, now))
         book = sent_to(adapter, book)
     if not waiting(book, now):
-        others = f" in the tracker chosen now; {left} from before {'is' if left == 1 else 'are'} not followed any more"
-        nobody = JobInactive(reason=f"No suggestion is open{others if left else ''}.")
+        old = sum(kept.tracker is None for kept in followed(book, now))
+        others = ", ".join(
+            f"{many} from before {'is' if many == 1 else 'are'} {how}"
+            for many, how in ((old, "looked for once a day"), (left, "not followed any more"))
+            if many
+        )
+        there = f" in the tracker chosen now; {others}" if others else ""
+        nobody = JobInactive(reason=f"No suggestion is open{there}.")
         return heinzel.NothingDue(result=nobody, until=next_look(book, now), unless=(suggestions.path,))
     try:
         looked = kernel.call(look_now)

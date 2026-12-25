@@ -5,8 +5,9 @@ since the one before (`Tracker.issues_updated`), and only about what that tracke
 open suggestion every time, at a closed one once a day for two weeks (it can be opened again, or get its release), and
 then no more. Whoever asks for the list sees a fresh look at all of these; only the job writes one down, so it alone
 tells you that something was closed, once.
-An older hz did not write down which tracker got a suggestion. The one chosen now is asked once, and takes it up if it
-has an issue at the very address that was written down: a key alone may be a stranger's.
+An older hz did not write down which tracker got a suggestion. The one chosen now takes it up if it has an issue at the
+very address that was written down: a key alone may be a stranger's. It is asked for it once a day for two weeks, since
+one answer may lack an issue that is there, and in a question of its own: it goes far back, and may be refused.
 """
 
 __lazy_modules__ = ["heinzel.modules.suggest._service"]
@@ -39,7 +40,7 @@ FOLLOWED = timedelta(days=365)
 SETTLED = timedelta(days=14)
 """So long after it was closed one is still looked at: it can be opened again, or get its release."""
 DAILY = timedelta(days=1)
-"""So often the background job looks at a closed one."""
+"""So often the background job looks at a closed one, and a tracker is asked for one of an older hz."""
 OVERLAP = timedelta(hours=1)
 """A look begins this long before the one before: the tracker's clock may be behind this one."""
 _log = logging.getLogger("heinzel.suggest")
@@ -55,7 +56,8 @@ class Kept(BaseModel):
     )
     not_in: list[str] = Field(
         default_factory=list[str],
-        description="The connectors that were asked for one without a `tracker` and have no issue at its address.",
+        description="The connectors that were asked for one without a `tracker` and had no issue at its address: the "
+        "name once for each time, the last one last.",
     )
     project: str = Field(description="The project in the tracker it was sent to.")
     shown: Followed = Field(description="What people see of it.")
@@ -167,7 +169,8 @@ def _next_look(kept: Kept, now: datetime) -> datetime | None:
     closed_at = kept.shown.closed_at
     if now - kept.shown.sent_at >= FOLLOWED or (closed_at is not None and now - closed_at >= SETTLED):
         return None
-    return now if closed_at is None or kept.looked_at is None else kept.looked_at + DAILY
+    always = closed_at is None and not kept.not_in
+    return now if always or kept.looked_at is None else kept.looked_at + DAILY
 
 
 def followed(book: Book, now: datetime) -> list[Kept]:
@@ -180,13 +183,25 @@ def waiting(book: Book, now: datetime) -> list[Kept]:
     return [kept for kept in book.sent if (due := _next_look(kept, now)) is not None and due <= now]
 
 
+def opened(book: Book, now: datetime) -> list[Kept]:
+    """What is looked at when a person opens the list: all that are followed, one of an older hz only when it is due."""
+    due = waiting(book, now)
+    return [kept for kept in followed(book, now) if kept.tracker is not None or kept in due]
+
+
 def _asked_in(tracker: str, kept: Kept) -> bool:
-    return kept.tracker == tracker or (kept.tracker is None and tracker not in kept.not_in)
+    return kept.tracker == tracker or (kept.tracker is None and kept.not_in.count(tracker) < SETTLED // DAILY)
+
+
+def _as_asked(tracker: str, kept: Kept) -> Kept:
+    """One of an older hz is due at once in a `tracker` that was not the last one asked for it."""
+    known = kept.tracker is not None or kept.not_in[-1:] == [tracker]
+    return kept if known else kept.model_copy(update={"looked_at": None})
 
 
 def sent_to(tracker: str, book: Book) -> Book:
     """The part of the list that `tracker` is asked about: never what another one got."""
-    return Book(sent=[kept for kept in book.sent if _asked_in(tracker, kept)])
+    return Book(sent=[_as_asked(tracker, kept) for kept in book.sent if _asked_in(tracker, kept)])
 
 
 def left_behind(tracker: str, book: Book, now: datetime) -> list[Kept]:
@@ -200,33 +215,33 @@ def next_look(book: Book, now: datetime) -> datetime | None:
 
 
 def look(tracker: Tracker, name: str, watched: Sequence[Kept], now: datetime) -> Look:
-    """These suggestions as the tracker `name` has them now; a project it refuses holds back no other one."""
+    """These suggestions as the tracker `name` has them now; a question it refuses holds back no other one."""
     seen: list[tuple[Kept, Kept]] = []
     problems: list[tuple[bool, str]] = []
-    projects = dict.fromkeys(kept.project for kept in watched)
-    for project in projects:
-        here = [kept for kept in watched if kept.project == project]
+    questions = dict.fromkeys((kept.tracker is None, kept.project) for kept in watched)
+    for older, project in questions:
+        here = [kept for kept in watched if (kept.tracker is None, kept.project) == (older, project)]
         since = min(now, *(_changed_since(kept) for kept in here)) - OVERLAP
         try:
             issues = tracker.issues_updated(project, Window(since=since, until=now + OVERLAP))
         except HeinzelError as exc:
-            problems.append((any(kept.tracker for kept in here), one_line(str(exc))))
+            problems.append((older, one_line(str(exc))))
             continue
         found = {each.key: each for each in issues}
         seen += [(kept, _now(kept, name, found.get(kept.shown.key), now)) for kept in here]
-    # A project that only suggestions of an older hz name may never have been in this tracker: no fault of its own.
-    said = [why for known, why in problems if known or len(problems) == len(projects)]
+    # What an older hz sent may never have been in this tracker: no fault of its own, unless it answers nothing at all.
+    said = [why for older, why in problems if not older] or [why for _, why in problems if not seen]
     return Look(seen=seen, problem=next(iter(said), None))
 
 
 def _changed_since(kept: Kept) -> datetime:
-    """From when on it is asked about; for one without a tracker all of it, so that the answer is certain."""
+    """From when on it is asked about; for one without a tracker the whole time since it was sent."""
     return kept.looked_at if kept.looked_at is not None and kept.tracker is not None else kept.shown.sent_at
 
 
 def _now(kept: Kept, tracker: str, issue: Issue | None, now: datetime) -> Kept:
     if kept.tracker is None and (issue is None or not issue.url or issue.url != kept.shown.url):
-        return kept.model_copy(update={"not_in": [*kept.not_in, tracker]})
+        return kept.model_copy(update={"not_in": [*kept.not_in, tracker], "looked_at": now})
     if issue is None:
         return kept.model_copy(update={"looked_at": now})
     shown = kept.shown.model_copy(
@@ -240,7 +255,7 @@ def _now(kept: Kept, tracker: str, issue: Issue | None, now: datetime) -> Kept:
             "outcome": outcome_of(issue),
         }
     )
-    return kept.model_copy(update={"shown": shown, "looked_at": now, "tracker": tracker})
+    return kept.model_copy(update={"shown": shown, "looked_at": now, "tracker": tracker, "not_in": []})
 
 
 def listed(book: Book, problem: str | None = None) -> SuggestionList:
@@ -299,6 +314,7 @@ __all__ = [
     "listed_now",
     "look",
     "next_look",
+    "opened",
     "sent_to",
     "tell_closed",
     "waiting",

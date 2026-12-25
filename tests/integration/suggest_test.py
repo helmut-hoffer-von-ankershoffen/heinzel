@@ -271,7 +271,7 @@ def test_settings_offers_the_trackers_that_take_issues_by_their_names(booted):
     assert offered(booted(acme())) == {
         "source": "values",
         "values": ["acme", "work"],
-        "labels": {"acme": "ACME", "work": "Work"},
+        "labels": {"acme": "ACME", "work": "Work (your work is in it)"},
         "free": False,
     }
     assert offered(booted(read_only()))["values"] == ["work"]
