@@ -5,11 +5,12 @@ from datetime import UTC, datetime, timedelta
 from unittest.mock import Mock
 
 import pytest
-from pydantic import ValidationError
+from pydantic import ValidationError, create_model
 
 from heinzel import CallIdentity, CurrentUser, HeinzelError
 from heinzel.kernel._lets import OperationLet
 from heinzel.kernel.ai._agent_writes import Caller, calling
+from heinzel.modules.heinzel import _job_journal
 from heinzel.modules.heinzel._job_journal import JobJournal, digest_of
 from heinzel.modules.heinzel._job_models import (
     Access,
@@ -493,3 +494,18 @@ def test_an_hz_of_before_there_were_levels_reads_a_job_all_the_same(kernel, user
     assert body["heinzel"]["jobs"][0].keys() == known
     assert digest_of(body["heinzel"]) == body["digest"] == ask.digest
     assert "day" not in body
+
+
+def test_a_process_from_before_there_were_levels_saves_and_reads_jobs(kernel, user, session, through, monkeypatch):
+    """Its files were replaced: it holds the old record of a job, and loads the new journal (ADR 0180)."""
+    fields = {name: (each.annotation, each) for name, each in HeinzelJob.model_fields.items() if name != "thinking"}
+    old = create_model("HeinzelJob", __base__=HeinzelJob.__base__, **fields)
+    through("save-job", task=TASK, title=TITLE, thinking="thorough")
+    monkeypatch.setattr(_job_journal, "HeinzelJob", old)
+    with user.local("cli"):
+        journal = JobJournal(kernel.resolve(SessionCrud))
+        [before] = journal.standing(session).jobs
+        journal.save(session, before.job.model_copy(update={"task": "Say it in one line."}))
+        [after] = journal.standing(session).jobs
+        digest_of(after.job)
+    assert (after.job.job_id, after.job.task) == (before.job.job_id, "Say it in one line.")

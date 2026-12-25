@@ -70,7 +70,7 @@ from heinzel.kernel._claude_code import (
     valid_version,
 )
 from heinzel.kernel._logging import log_event
-from heinzel.modules.heinzel._cut_off import use_until_cut
+from heinzel.modules.heinzel._cut_off import anything_used, use_until_cut
 from heinzel.modules.heinzel._subscription_slots import SubscriptionSlots
 from heinzel.modules.heinzel._tool_words import DETAILS, ToolWords, meant, spoken, tool_lines
 from heinzel.modules.heinzel._turn_authority_fence import TurnAuthorityFence
@@ -159,10 +159,12 @@ async def _run_cancelable(
     except asyncio.CancelledError:
         cancel.set()
         printed = ""
-        with contextlib.suppress(Exception):  # Process details remain private.
-            printed = (await asyncio.shield(worker)).stdout
-        if cut is not None:
-            cut(printed)
+        try:
+            with contextlib.suppress(Exception):  # Process details remain private.
+                printed = (await asyncio.shield(worker)).stdout
+        finally:  # also when it is stopped once more while the process ends
+            if cut is not None:
+                cut(printed)
         raise
 
 
@@ -576,7 +578,7 @@ class ClaudeSubscriptionModel(Model):
                     cut=lambda printed: self._hear(self._until_cut(printed, sent, began)),
                 )
             use = _claude_wire.use_of(outcome.stdout)
-            if use is None and outcome.timed_out:
+            if use is None and (outcome.timed_out or anything_used(outcome.stdout)):  # it never came to its end
                 use = self._until_cut(outcome.stdout, sent, began)
             self._hear(use)
             wire = structured_result(outcome)

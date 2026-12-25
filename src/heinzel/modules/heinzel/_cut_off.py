@@ -26,8 +26,8 @@ _DEAREST: Final = "opus"
 """The family whose price is taken when nobody knows the model."""
 
 
-def use_until_cut(stdout: str, sent: int, seconds: float, alias: str | None) -> ClaudeUse:
-    """What a request with `sent` bytes to the model `alias` used, at most, before it was cut off after `seconds`."""
+def _messages(stdout: str) -> dict[object, tuple[str | None, ClaudeUse]]:
+    """The model and the use of each message that arrived, by its id."""
     said: dict[object, tuple[str | None, ClaudeUse]] = {}
     for line in stdout.split("\n"):
         with contextlib.suppress(ValueError):  # the last line may be half a line
@@ -40,6 +40,17 @@ def use_until_cut(stdout: str, sent: int, seconds: float, alias: str | None) -> 
                     model if isinstance(model, str) else None,
                     counted(cast("dict[str, object]", usage)),
                 )
+    return said
+
+
+def anything_used(stdout: str) -> bool:
+    """Whether a message arrived that says what it used, though the request never came to its end."""
+    return bool(_messages(stdout))
+
+
+def use_until_cut(stdout: str, sent: int, seconds: float, alias: str | None) -> ClaudeUse:
+    """What a request with `sent` bytes to the model `alias` used, at most, before it was cut off after `seconds`."""
+    said = _messages(stdout)
     uses = [use for _, use in said.values()]
     use = ClaudeUse(
         model=next((model for model, _ in said.values() if model), None),

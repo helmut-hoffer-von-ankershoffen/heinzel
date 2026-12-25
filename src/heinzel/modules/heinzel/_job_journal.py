@@ -80,8 +80,8 @@ def _stored(asked: "Access | NewHeinzel | HeinzelJob") -> "dict[str, JsonValue]"
     """What is asked, as it is stored. A level nobody chose isn't in it, for an hz of before there were any reads it."""
     fields: dict[str, Any] = asked.model_dump(mode="json")
     for job in [fields] if isinstance(asked, HeinzelJob) else fields.get("jobs", []):
-        if job["thinking"] is None:
-            del job["thinking"]
+        if job.get("thinking") is None:
+            job.pop("thinking", None)
     return fields
 
 
@@ -178,7 +178,9 @@ class JobJournal:
 
     def _job(self, session: str, event: SessionEvent) -> HeinzelJob:
         stored = self.crud.read_body(session, event)
-        if isinstance(stored, dict) and (level := event.data.get("thinking")) in get_args(Thinking):
+        level = event.data.get("thinking")
+        # A process that began before an update may hold a `HeinzelJob` without this field: then hz chooses.
+        if isinstance(stored, dict) and level in get_args(Thinking) and "thinking" in HeinzelJob.model_fields:
             stored = {**stored, "thinking": level}
         try:
             return HeinzelJob.model_validate(stored)
@@ -286,8 +288,8 @@ class JobJournal:
             body = immutable_body(writer, "job", words, control=True)
             new_times = before is None or before.when != job.when
             data = {**body.model_dump(mode="json"), "job_id": job.job_id, "new_times": new_times, **self._who()}
-            if job.thinking is not None:
-                data["thinking"] = job.thinking
+            if (level := getattr(job, "thinking", None)) is not None:
+                data["thinking"] = level
             writer.append(SAVED, data=data)
             return job
 

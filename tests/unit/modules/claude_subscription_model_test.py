@@ -4,6 +4,7 @@ import asyncio
 import inspect
 import json
 import sys
+import threading
 from dataclasses import replace
 from pathlib import Path
 
@@ -24,10 +25,12 @@ from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.usage import RequestUsage
 
 from heinzel import HeinzelError
+from heinzel.kernel import ProcessOutcome
 from heinzel.modules.heinzel._claude_subscription_model import (
     CONTRACT_OPTIONS,
     SubscriptionAdmission,
     SubscriptionDeniedError,
+    _run_cancelable,
 )
 from heinzel.modules.heinzel._claude_subscription_model import ClaudeSubscriptionModel as _ClaudeSubscriptionModel
 from heinzel.modules.heinzel._engine import build_agent
@@ -494,6 +497,30 @@ def test_a_sentence_beside_one_of_several_actions_loses_neither(tmp_path):
         ("mcp__hz__org_agenda", {"days": 2}),
         ("mcp__hz__org_calendar", {}),
     ]
+
+
+def test_a_request_that_is_stopped_twice_is_counted_once():
+    """The second stop comes while the process ends."""
+    heard, begun, stops = [], threading.Event(), threading.Event()
+
+    def execute(_command, *, cancel, **_more):
+        begun.set()
+        cancel.wait(5)
+        stops.wait(5)
+        return ProcessOutcome(None, "printed", "")
+
+    async def main() -> None:
+        task = asyncio.create_task(_run_cancelable(execute, ["claude"], cut=heard.append))
+        await asyncio.to_thread(begun.wait, 5)
+        task.cancel()
+        await asyncio.sleep(0.05)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        stops.set()
+
+    asyncio.run(main())
+    assert len(heard) == 1
 
 
 @pytest.mark.parametrize(
