@@ -72,6 +72,7 @@ class TurnDataRights:
         self._lock = threading.Lock()
         self._has_read = False
         self._strangers = set[str]()
+        self._reads_now = False
 
     def _events(self) -> list[SessionEvent]:
         with self._current.local_read(READS):
@@ -120,6 +121,7 @@ class TurnDataRights:
         """Remember that the turn's answer may repeat the person's data, also for the turns that will hear it."""
         with self._lock:
             self._has_read = True
+            self._reads_now |= what != "heard"
         with self._current.local_read(READS):
             note_read(self._repository, self._session, self._turn, what)
 
@@ -160,8 +162,14 @@ class TurnDataRights:
             if where in self._strangers:
                 return
             self._strangers.add(where)
+            self._reads_now |= where != "heard"
         with self._current.local_read(READS):
             note_stranger(self._repository, self._session, self._turn, where)
+
+    def reads_now(self) -> bool:
+        """Whether this turn itself brought in private data or words from outside, not only its history."""
+        with self._lock:
+            return self._reads_now
 
     def heard_a_stranger(self) -> bool:
         """Whether words from outside are in this turn, which somebody else may have written."""

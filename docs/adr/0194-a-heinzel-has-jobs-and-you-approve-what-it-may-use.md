@@ -4,6 +4,7 @@ date: 2026-12-25
 implementation: partial
 decision-makers: owner (behaviour), architect (shape)
 amends: 0043, 0049, 0193
+amended-by: 0198
 amends-0043: a notice its person ordered with a time comes at that time, outside working hours and beside the rate limit, takes the place of the one before it, and ends when the next one is due; quiet mode still holds it
 amends-0049: a Heinzel's recurring work is a job, a prompt and a time, not a contract and a schedule with one approval each
 amends-0193: a Heinzel may be given kinds of data for its jobs; that yes holds for the runs of its jobs only, beside the rights of its chat
@@ -93,7 +94,8 @@ list is short, and the list is short enough to be read.
 - Good, because the person decides once about something that can be read, and never about a word or a time.
 - Good, because the limit is held by hz and not by the model.
 - Bad, because a Heinzel in a chat may be talked into other words for its own job by a web page or another server's
-  answer it reads there. It can't widen its access that way, and hz's line in the chat says what changed.
+  answer it reads there. It can't widen its access that way, and hz's line in the chat says what changed. Narrowed by
+  [ADR 0198](0198-a-heinzel-changes-itself-and-every-change-can-be-undone.md): such a change waits on a card.
 - Bad, because a person who asked about their day presses once more for a changed job in that chat.
 - Bad, because schedules of ADR 0049 stay beside jobs until each is moved over. New ones are made as jobs only.
 - Not yet: a folder, documents, a choice among mailboxes and calendars for one Heinzel, an amount for a run and for a

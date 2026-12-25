@@ -71,7 +71,7 @@ it("saves what is typed, at once and without a question, and keeps times that ar
   expect(await screen.findByText("Saved")).toBeVisible();
   const { when, ...rest } = job();
   expect(saved).toEqual([
-    { session_id: pip, ...rest, task: `${job().task} Only look.`, at: when.times, days: when.days },
+    { session_id: pip, ...rest, task: `${job().task} Only look.`, at: when.times, days: when.days, saw: view().saved },
   ]);
   await userEvent.selectOptions(screen.getByRole("combobox", { name: "When" }), "Every hour");
   await waitFor(() => expect(saved.at(-1)).toMatchObject({ every_minutes: 60, task: `${job().task} Only look.` }));
@@ -117,6 +117,7 @@ it("gives it a job with one press, from a text and a time (leading a team)", asy
       days: ["mon", "tue", "wed", "thu", "fri"],
       tell: "every-time",
       today: false,
+      saw: 0,
     },
   ]);
   expect(await screen.findByRole("heading", { name: /^Its first words/ })).toBeVisible();
@@ -153,11 +154,43 @@ it("keeps what the Heinzel changed in the chat while a person types something el
   const box = await task();
   await userEvent.type(box, " Be short.");
   const earlier = morning({ when: { times: ["06:00"], days: [], every_minutes: null } });
-  set(heinzelJobs({ jobs: [view({ job: earlier })] }));
+  set(heinzelJobs({ jobs: [view({ job: earlier, saved: 8 })] }));
   await act(() => client.invalidateQueries());
   await screen.findByText("Every day at 06:00");
   fireEvent.blur(box);
-  await waitFor(() => expect(saved.at(-1)).toMatchObject({ at: ["06:00"], task: `${morning().task} Be short.` }));
+  // It says which writing it began with: the time is as it was then, so for hz only the words are new.
+  const words = `${morning().task} Be short.`;
+  await waitFor(() => expect(saved.at(-1)).toMatchObject({ saw: 7, at: morning().when.times, task: words }));
+});
+
+it("shows both texts when the Heinzel wrote the same words in the meantime, and writes over them on the next press", async () => {
+  const theirs = view({ job: job({ task: "Only the links." }), saved: 9 });
+  const error =
+    "Somebody changed this in the meantime, so yours is not saved. It is now: “Only the links.”. Yours: “…”";
+  const sent: Array<Record<string, unknown>> = [];
+  const { set } = show(heinzelJobs({ jobs: [view()] }), {
+    "/api/heinzel/save-job": async (request: Request) => {
+      const body = await request.clone().json();
+      sent.push(body);
+      if (body.saw === 9) return set(heinzelJobs({ jobs: [view({ job: job({ task: body.task }), saved: 10 })] }));
+      set(heinzelJobs({ jobs: [theirs] }));
+      return { status: 409, body: { error } };
+    },
+  });
+  const box = await task();
+  await userEvent.clear(box);
+  await userEvent.type(box, "Only the pictures.");
+  fireEvent.blur(box);
+  expect(await screen.findByRole("alert")).toHaveTextContent("It is now: “Only the links.”");
+  expect(box).toHaveValue("Only the pictures.");
+  await waitFor(async () => {
+    if (sent.length === 1) await userEvent.click(screen.getByRole("button", { name: "Save again" }));
+    expect(await screen.findByText("Saved")).toBeVisible();
+  });
+  expect(sent.map(({ saw, task: words }) => [saw, words])).toEqual([
+    [7, "Only the pictures."],
+    [9, "Only the pictures."],
+  ]);
 });
 
 it("saves the last words when the page is left", async () => {
@@ -223,6 +256,7 @@ it("changes what it is there for, and keeps the words when hz did not save them"
   await userEvent.click(screen.getByRole("button", { name: "Save" }));
   expect(await screen.findByText("Look after my blog.")).toBeInTheDocument();
   expect(posted(calls, "/heinzel/set-role")).toHaveLength(2);
+  expect(await posted(calls, "/heinzel/set-role")[0]?.json()).toMatchObject({ saw: "" });
 });
 
 it("says once that nothing starts by itself without the background service", async () => {

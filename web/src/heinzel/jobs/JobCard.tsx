@@ -29,7 +29,7 @@ function nextWords(view: JobView, { service, zone, problem }: HeinzelJobs): stri
 
 /** The job to write in, and one quiet word on whether hz has it. */
 function Editor({ sessionId, name, view }: { sessionId: string; name: string; view: JobView }) {
-  const { job, change, leave, again, missing, state, error } = useDraft(sessionId, view.job);
+  const { job, change, leave, again, missing, state, error } = useDraft(sessionId, view);
   return (
     <div className="flex flex-col gap-2">
       <JobFields job={job} name={name} missing={missing} onChange={change} onLeave={leave} />

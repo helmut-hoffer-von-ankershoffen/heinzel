@@ -120,6 +120,7 @@ export const run = (more: Partial<JobRun> = {}): JobRun => ({
 export const view = (more: Partial<JobView> = {}): JobView => ({
   job: job(),
   state: "on",
+  saved: 7,
   next_run: "2026-03-04T23:25:00Z",
   last_run: run(),
   ...more,

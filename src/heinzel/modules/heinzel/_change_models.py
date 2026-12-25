@@ -60,6 +60,10 @@ class UndoOffer(BaseModel):
         default_factory=list[ChangeRef],
         description="Later changes of the same thing that go too, newest first; the press must name exactly these.",
     )
+    result: list[ChangePart] = Field(
+        default_factory=list[ChangePart],
+        description="What will be different then: as it is today, and as it will be. Empty when a job comes or goes.",
+    )
 
 
 class HeinzelChange(BaseModel):

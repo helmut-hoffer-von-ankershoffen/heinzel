@@ -24,6 +24,7 @@ export function RoleLine({
 }) {
   const title = useId();
   const [draft, setDraft] = useState<string | null>(null);
+  const saw = useRef(role);
   const save = useSetRole(sessionId);
   const field = useRef<HTMLTextAreaElement>(null);
   const done = () => {
@@ -32,7 +33,11 @@ export function RoleLine({
   };
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (draft !== null && !save.isPending) save.mutate(draft.trim(), { onSuccess: done });
+    if (draft === null || save.isPending) return;
+    save.mutate(
+      { role: draft.trim(), saw: save.isError ? role : saw.current }, // a refusal has shown the words of now
+      { onSuccess: done },
+    );
   };
   return (
     <section aria-labelledby={title} className="flex flex-col gap-2">
@@ -53,6 +58,7 @@ export function RoleLine({
             aria-label={t(role ? "jobs.role.changeLabel" : "jobs.role.say", { name })}
             onClick={() => {
               save.reset();
+              saw.current = role;
               flushSync(() => setDraft(role));
               field.current?.focus();
             }}

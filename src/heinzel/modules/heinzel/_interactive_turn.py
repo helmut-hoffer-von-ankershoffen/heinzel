@@ -9,6 +9,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._budget_reservation",
     "heinzel.modules.heinzel._claude_subscription_model",
     "heinzel.modules.heinzel._connected_grants",
+    "heinzel.modules.heinzel._connected_heard",
     "heinzel.modules.heinzel._connected_read_set_approvals",
     "heinzel.modules.heinzel._connected_read_set_inputs",
     "heinzel.modules.heinzel._connected_read_set_preview",
@@ -62,6 +63,7 @@ from heinzel.modules.heinzel._about_itself import about_itself
 from heinzel.modules.heinzel._budget_reservation import initialize_budget
 from heinzel.modules.heinzel._claude_subscription_model import ClaudeSubscriptionModel
 from heinzel.modules.heinzel._connected_grants import ConnectedReadFailedError, ConnectedReadGrants
+from heinzel.modules.heinzel._connected_heard import capability_of, note_connected, passed_on
 from heinzel.modules.heinzel._connected_read_set_approvals import ConnectedReadSetApprovals
 from heinzel.modules.heinzel._connected_read_set_inputs import ReadSetCall
 from heinzel.modules.heinzel._connected_read_set_preview import read_set_tool_preview
@@ -356,10 +358,12 @@ class InteractiveTurn:
                 msg = "This message is too large for the selected chat bridge; shorten it before sending"
                 raise HeinzelError(msg)
             room = _MAX_HISTORY_JSON_BYTES if pace is None else pace.history_bytes
+            wakes = job is None and user_proposal_policy is not None
+            hears_all = not (untold or (rights is None and read))
             # A summary, also one made during the turn, may repeat any earlier answer.
             summary = kept_summary(self._crud, session_id, events) if pace is not None and not untold else None
             why = rights.why_untold() if rights is not None and untold else None
-            itself = about_itself(self._crud, session_id) if job is None and user_proposal_policy is not None else None
+            itself = about_itself(self._crud, session_id, room, hears_all=hears_all) if wakes else None
             now = None if job else here_and_now()
             note = [{"role": "system", "text": text} for text in (why, itself, now) if text]
             room -= len(json.dumps(note, ensure_ascii=True)) if note else 0
@@ -443,6 +447,8 @@ class InteractiveTurn:
                     turn=turn,
                     # A turn without rights has no tool that reaches out, but its history may hold what one was told.
                     stranger=bool(history & turns_that_heard_a_stranger(events)),
+                    hears_all=hears_all,
+                    message="" if passed_on(accepted) else message.text,
                 )
                 if user_proposal_policy is not None
                 else None
@@ -524,6 +530,12 @@ class InteractiveTurn:
                 self._event(session_id, turn, calls, "unavailable", "denied")
                 return no_such_tool(offered)
 
+            def heard_from(capability: str) -> None:
+                note_connected(repo, session_id, turn, capability, rights=rights, tools=job_tools)
+
+            if passed_on(accepted):
+                heard_from("")
+
             def dispatch_set(arguments: dict[str, JsonValue]) -> str:
                 nonlocal calls
                 name = "connected_read_set"
@@ -551,9 +563,13 @@ class InteractiveTurn:
                         turn=turn,
                         data={"tool": name, "status": "requested", "handle": call.handle},
                     )
+                capability = ""
                 try:
+                    capability = capability_of(connected_set, session_id, call.handle)
                     value, _receipt = connected.read_set_entry(session_id, turn_writer, call, connected_set)
+                    heard_from(capability)
                 except ConnectedReadFailedError:
+                    heard_from(capability)
                     self._event(session_id, turn, calls, name, "failed")
                     return "The connected read began but did not produce a usable result."
                 except HeinzelError:
@@ -590,14 +606,18 @@ class InteractiveTurn:
                 calls += 1
                 args = _JSON.validate_python(arguments, strict=True)
                 self._event(session_id, turn, calls, name, "requested")
+                capability = ""
                 try:
                     if connected is None or connected_schema is None or args:
                         msg = "The connected read is unavailable or has dynamic arguments"
                         raise HeinzelError(msg)  # noqa: TRY301
+                    capability = connected.approved(session_id).capability
                     value, snapshot = ApprovedInputSnapshots(connected, connected.current).read(
                         session_id, turn_writer, turn=turn, call=calls
                     )
+                    heard_from(capability)
                 except ConnectedReadFailedError:
+                    heard_from(capability)
                     self._event(session_id, turn, calls, name, "failed")
                     return "The connected read began but did not produce a usable result."
                 except HeinzelError:

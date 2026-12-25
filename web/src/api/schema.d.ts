@@ -13227,6 +13227,12 @@ export interface components {
              */
             next_run?: string | null;
             /**
+             * Saved
+             * @description Which writing of it this is; save-job takes it as `saw`.
+             * @default 0
+             */
+            saved: number;
+            /**
              * State
              * @description Whether its times count.
              * @enum {string}
@@ -21924,6 +21930,11 @@ export interface components {
              * @description Later changes of the same thing that go too, newest first; the press must name exactly these.
              */
             also?: components["schemas"]["ChangeRef"][];
+            /**
+             * Result
+             * @description What will be different then: as it is today, and as it will be. Empty when a job comes or goes.
+             */
+            result?: components["schemas"]["ChangePart"][];
         };
         /**
          * Uninstalled
@@ -24012,6 +24023,12 @@ export interface components {
              */
             job_id: string;
             /**
+             * Saw
+             * @description Its `saved` as you saw it: only what you changed since counts. 0: all of it.
+             * @default 0
+             */
+            saw: number;
+            /**
              * Session Id
              * @description The stable personal session id returned by new-chat or sessions.
              */
@@ -24130,6 +24147,11 @@ export interface components {
              */
             role: string;
             /**
+             * Saw
+             * @description The words you write this over; others by now: refused.
+             */
+            saw?: string | null;
+            /**
              * Session Id
              * @description The stable personal session id returned by new-chat or sessions.
              */
@@ -24207,6 +24229,12 @@ export interface components {
              * @description The change, as `changes` names it.
              */
             change_id: string;
+            /**
+             * Newest
+             * @description The newest change you saw; refused when the same thing changed since.
+             * @default
+             */
+            newest: string;
             /**
              * Session Id
              * @description The stable personal session id returned by new-chat or sessions.

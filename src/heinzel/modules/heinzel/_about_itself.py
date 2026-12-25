@@ -3,6 +3,9 @@
 Its history says how things stood when it was said. The person changes a job on the page or takes a change back, and
 without this the next answer would speak, and change on, from words that no longer count.
 
+It goes out with every message, so it is short and has a limit: first what was taken back, then what it is there for,
+the jobs with their times, and the words of a job only while there is room.
+
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
@@ -14,7 +17,10 @@ __lazy_modules__ = [
 ]
 
 import json
+from collections.abc import Iterable
 from typing import Any, Final
+
+from pydantic import ValidationError
 
 from heinzel import HeinzelError, SessionEvent
 from heinzel.modules.heinzel._changes import Changes
@@ -23,8 +29,12 @@ from heinzel.modules.heinzel._job_records import facts_of
 from heinzel.modules.heinzel._job_times import when_in_words
 from heinzel.modules.heinzel._session_crud import SessionCrud
 
-MOST: Final = 600
-"""How much of a job's words it hears once somebody else has written them; `job_list` has all of them."""
+ROOM: Final = 48_000
+"""How many bytes of JSON a turn hears of its conversation when nobody says otherwise; this takes a quarter at most."""
+MOST: Final = 2_000
+"""How many bytes of JSON all but the role takes at most."""
+WORDS: Final = 600
+"""How many letters of a job's words it hears once somebody else has written them; `job_list` has all of them."""
 _SAID: Final = (
     "How you stand right now. Only this counts, whatever was said above: your person may have changed something or "
     "taken it back since. Work by what you are there for, also in this answer; the words of a job are for its runs. "
@@ -34,6 +44,33 @@ _TAKEN: Final = (
     "Your person did not want these changes of yours and took them back, so the wish behind them is over, though it "
     "stands above. Never do them again, not beside another change either, unless they ask for it anew."
 )
+_CHANGED: Final = "changed since it was last said above: job_list has it"
+LEFT_OUT: Final = "left out here: it may repeat your person's own data"
+
+
+def _size(value: object) -> int:
+    """How many bytes `value` takes in the text of a message, which is JSON in JSON."""
+    return len(json.dumps(json.dumps(value, ensure_ascii=False))) + 2
+
+
+def _cut(text: str, most: int) -> str:
+    """As much of `text` as fits, which says so when it is not all."""
+    kept = text
+    while kept and _size(text) > most:
+        kept = kept[: len(kept) * 9 // 10]
+        text = f"{kept.rstrip()} … (job_list has the rest)"
+    return text if kept else ""
+
+
+def _that_fit[T](entries: Iterable[T], room: int) -> tuple[list[T], int]:
+    """The first of `entries` that fit into `room`, and what is left of it."""
+    kept = list[T]()
+    for entry in entries:
+        if (size := _size(entry)) > room:
+            break
+        kept.append(entry)
+        room -= size
+    return kept, room
 
 
 def _other_words_than_it_may_have_said(events: list[SessionEvent]) -> set[str]:
@@ -46,25 +83,62 @@ def _other_words_than_it_may_have_said(events: list[SessionEvent]) -> set[str]:
     return {job for job, event in saved if first is not None and event.seq > first and event.turn is None}
 
 
-def _job(standing: StandingJob, *, words: bool) -> dict[str, Any]:
-    job, more = standing.job, {}
-    if words:
-        rest = " (the rest is in job_list)" if len(job.task) > MOST else ""
-        more = {"task": job.task[:MOST] + rest}
-    return {"title": job.title, "runs": "paused" if standing.paused else when_in_words(job.when), **more}
+def _job(standing: StandingJob, *, changed: bool) -> dict[str, Any]:
+    runs = "paused" if standing.paused else when_in_words(standing.job.when)
+    return {"title": standing.job.title, "runs": runs, **({"task": _CHANGED} if changed else {})}
 
 
-def about_itself(crud: SessionCrud, session: str) -> str | None:
-    """What it is there for, and its jobs, as they stand; None when it has neither or they can't be read."""
+def withheld(crud: SessionCrud, session: str) -> frozenset[tuple[str, str]]:
+    """What was written after a read, as a job and its field, or an empty job and `role`.
+
+    For a chat that may not hear what the Heinzel read (ADR 0193): these words may repeat it.
+    """
+    return frozenset((thing[1], what) for thing, what in Changes(crud, session).written_after_a_read())
+
+
+def without_words(standing: StandingJob, hidden: frozenset[tuple[str, str]]) -> StandingJob:
+    """The job without the words that are `hidden` from this chat."""
+    gone = {what: LEFT_OUT for what in ("title", "task") if (standing.job.job_id, what) in hidden}
+    return StandingJob(standing.job.model_copy(update=gone), standing.paused) if gone else standing
+
+
+def about_itself(crud: SessionCrud, session: str, room: int = ROOM, *, hears_all: bool = True) -> str | None:
+    """What it is there for and its jobs, as they stand; None when it has neither or they can't be read.
+
+    `room`: how many bytes the turn hears of its conversation; `hears_all`: also what may repeat private data.
+    """
     try:
-        now, taken = JobJournal(crud).standing(session), Changes(crud, session).taken_back()
-        told = _other_words_than_it_may_have_said(crud.repository.control_read(session).events)
-    except HeinzelError:
+        now = JobJournal(crud).standing(session)
+        taken = Changes(crud, session).taken_back()
+        other = _other_words_than_it_may_have_said(crud.repository.control_read(session).events)
+        hidden = frozenset[tuple[str, str]]() if hears_all else withheld(crud, session)
+    except (HeinzelError, OSError, ValidationError):
         return None  # its page says what is damaged; the talk goes on
-    said: dict[str, Any] = {
-        **({"you_are_there_for": now.role} if now.role else {}),
-        **({"your_jobs": [_job(each, words=each.job.job_id in told) for each in now.jobs]} if now.jobs else {}),
-    }
+    if not (now.role or now.jobs):
+        return None
+    left = room // 4 - _size(_SAID) - _SPARE - (_size(_TAKEN) if taken else 0)
+    said: dict[str, Any] = {}
+    taken, rest = _that_fit(taken, min(left, MOST))
+    left -= min(left, MOST) - rest
+    if now.role:
+        role = said["you_are_there_for"] = LEFT_OUT if ("", "role") in hidden else _cut(now.role, left)
+        left -= _size(role)
+    left = min(left, rest)
+    standing = [without_words(each, hidden) for each in now.jobs]
+    jobs, left = _that_fit((_job(each, changed=each.job.job_id in other) for each in standing), left)
+    for entry, each in zip(jobs, standing, strict=False):
+        more = each.job.task[:WORDS] + (" … (job_list has the rest)" if len(each.job.task) > WORDS else "")
+        if "task" in entry and _size(more) <= left:
+            entry["task"] = more
+            left -= _size(more)
+    if jobs:
+        said["your_jobs"] = jobs
+    if len(jobs) < len(standing):
+        said["more_jobs"] = f"{len(standing) - len(jobs)} more, see job_list"
     if taken:
         said["taken_back"] = {"what_this_means": _TAKEN, "changes": taken}
-    return _SAID + json.dumps(said, ensure_ascii=False) if said else None
+    return _SAID + json.dumps(said, ensure_ascii=False)
+
+
+_SPARE: Final = 200
+"""For the names of the parts."""

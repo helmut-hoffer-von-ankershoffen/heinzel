@@ -12993,6 +12993,12 @@
             "description": "When it runs next.",
             "title": "Next Run"
           },
+          "saved": {
+            "default": 0,
+            "description": "Which writing of it this is; save-job takes it as `saw`.",
+            "title": "Saved",
+            "type": "integer"
+          },
           "state": {
             "description": "Whether its times count.",
             "enum": [
@@ -28021,6 +28027,14 @@
             },
             "title": "Also",
             "type": "array"
+          },
+          "result": {
+            "description": "What will be different then: as it is today, and as it will be. Empty when a job comes or goes.",
+            "items": {
+              "$ref": "#/components/schemas/ChangePart"
+            },
+            "title": "Result",
+            "type": "array"
           }
         },
         "title": "UndoOffer",
@@ -31893,6 +31907,13 @@
             "title": "Job Id",
             "type": "string"
           },
+          "saw": {
+            "default": 0,
+            "description": "Its `saved` as you saw it: only what you changed since counts. 0: all of it.",
+            "minimum": 0.0,
+            "title": "Saw",
+            "type": "integer"
+          },
           "session_id": {
             "description": "The stable personal session id returned by new-chat or sessions.",
             "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
@@ -32121,6 +32142,19 @@
             "title": "Role",
             "type": "string"
           },
+          "saw": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The words you write this over; others by now: refused.",
+            "title": "Saw"
+          },
           "session_id": {
             "description": "The stable personal session id returned by new-chat or sessions.",
             "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
@@ -32262,6 +32296,13 @@
             "description": "The change, as `changes` names it.",
             "pattern": "^change-[0-9]{1,12}$",
             "title": "Change Id",
+            "type": "string"
+          },
+          "newest": {
+            "default": "",
+            "description": "The newest change you saw; refused when the same thing changed since.",
+            "maxLength": 64,
+            "title": "Newest",
             "type": "string"
           },
           "session_id": {

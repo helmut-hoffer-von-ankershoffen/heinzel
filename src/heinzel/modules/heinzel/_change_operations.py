@@ -77,9 +77,13 @@ def register_change_operations(module: Module) -> None:
         also: Annotated[
             list[str] | None, Field(description="Every later change that goes with it, as `changes` names them.")
         ] = None,
+        newest: Annotated[
+            str,
+            Field(max_length=64, description="The newest change you saw; refused when the same thing changed since."),
+        ] = "",
     ) -> HeinzelChanges:
         """Take one change back; the old words, times or look count again at once."""
         owner_only(current)
-        now = Changes(service, session_id).undo(change_id, also or [])
+        now = Changes(service, session_id).undo(change_id, also or [], newest=newest)
         _jobs_changed.tell(kernel.settings.state_dir)
         return now

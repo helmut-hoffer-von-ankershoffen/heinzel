@@ -1,13 +1,15 @@
 // Undo of one change (ADR 0194): one press, on the Heinzel's page and below the answer in which it changed itself. When
-// later changes of the same thing would go too, they are named first and the press waits for a second one.
+// later changes of the same thing would go too, or it is not any more what this change made it, the press waits for a
+// second one: the later changes are named, and what will stand then.
 import { Undo2 } from "lucide-react";
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/heinzel/page/ConfirmDialog";
 import { t } from "@/i18n";
 import { type HeinzelChange, useHeinzelChanges, useUndoChange } from "./changes";
+import { Part } from "./JobAsk";
 import { reasonOf } from "./JobAsks";
-import { seen } from "./words";
+import { lines, seen } from "./words";
 
 export function UndoChange({ sessionId, change }: { sessionId: string; change: HeinzelChange }) {
   const undo = useUndoChange(sessionId);
@@ -30,7 +32,9 @@ export function UndoChange({ sessionId, change }: { sessionId: string; change: H
     return change.no_undo ? (
       <p className="text-xs text-muted-foreground">{t("changes.no", { reason: change.no_undo })}</p>
     ) : null;
-  const also = change.undo.also;
+  const { also, result } = change.undo;
+  const left = new Map(change.parts.map(({ what, now }) => [what, now]));
+  const more = also.length > 0 || result.some(({ what, was }) => left.get(what) !== was);
   return (
     <>
       <div data-row-actions="" className="flex flex-wrap items-center gap-2">
@@ -42,7 +46,7 @@ export function UndoChange({ sessionId, change }: { sessionId: string; change: H
           onClick={(event) => {
             back.current = event.currentTarget;
             undo.reset();
-            if (also.length > 0) setAsking(true);
+            if (more) setAsking(true);
             else press();
           }}
         >
@@ -57,22 +61,37 @@ export function UndoChange({ sessionId, change }: { sessionId: string; change: H
       </div>
       {asking && (
         <ConfirmDialog
-          title={t("changes.also.title")}
-          confirm={t("changes.also.yes")}
+          title={t(also.length > 0 ? "changes.also.title" : "changes.since.title")}
+          confirm={t(also.length > 0 ? "changes.also.yes" : "changes.undo")}
           cancel={t("changes.also.no")}
           opener={back}
           busy={undo.isPending}
           onCancel={() => setAsking(false)}
           onConfirm={press}
         >
-          <p>{t("changes.also.means")}</p>
-          <ul className="flex list-disc flex-col gap-1 pl-5">
-            {also.map((one) => (
-              <li key={one.change_id} className="[overflow-wrap:anywhere]">
-                {seen(one.line)}
-              </li>
-            ))}
-          </ul>
+          <p>{t(also.length > 0 ? "changes.also.means" : "changes.since.means")}</p>
+          {also.length > 0 && (
+            <ul className="flex list-disc flex-col gap-1 pl-5">
+              {also.map((one) => (
+                <li key={one.change_id} className="[overflow-wrap:anywhere]">
+                  {seen(one.line)}
+                </li>
+              ))}
+            </ul>
+          )}
+          {result.length > 0 && (
+            <div className="flex flex-col gap-2">
+              <p>{t("changes.then")}</p>
+              {result.map(({ what, was, now }) => (
+                <Part
+                  key={what}
+                  label={t(`changes.part.${what}`)}
+                  now={lines(now) || t("changes.nothing")}
+                  before={lines(was) || t("changes.nothing")}
+                />
+              ))}
+            </div>
+          )}
         </ConfirmDialog>
       )}
     </>

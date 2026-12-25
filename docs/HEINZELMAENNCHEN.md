@@ -263,13 +263,16 @@ A job is words and a time, so you change it by saying so in its chat, "make it e
 counts at once. So does what it is there for: "from now on answer me in German" holds for every answer and every run.
 
 A mail, a web page or an answer of another service may hold a stranger's words. Once such words are in the chat, also in
-what the Heinzel told you there, a change is a card with the old words beside the new. While you are not there, a
-Heinzel changes nothing, not even its own job.
+what the Heinzel told you there, a change is a card with the old words beside the new. Only what you say word for word
+counts at once: "make it 06:30". While you are not there, a Heinzel changes nothing, not even its own job.
 
 **Every change can be undone.** "Changes" on its page lists what you or the Heinzel changed about its jobs, what it is
 there for, its name and its look: when, who, why, before and after. Undo stands beside each one, and below the answer in
 its chat. It brings back only what that change made different. If later changes of the same thing would go too, hz names
-them first. Undo never gives back what a Heinzel may use.
+them first and says how it is then. Undo never gives back what a Heinzel may use.
+
+If you and the Heinzel write the same words at the same time, the later text is not saved. hz shows both, and one more
+press puts yours in place.
 
 **What it may use** is a list of its own, and empty at first. A Heinzel asks when it needs more, and only your press in
 the app is a yes. It can be given your calendars, your new mail and your work items to read. Documents and a folder to

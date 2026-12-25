@@ -82,7 +82,8 @@ class Person:
 
     def tools(self, turn: str, **more) -> "Chatting":
         """The tools of one turn of her chat."""
-        return Chatting(self, JobTools(self.crud, self.session, self.kernel, turn=turn, **more))
+        with self.user.local("cli"):
+            return Chatting(self, JobTools(self.crud, self.session, self.kernel, turn=turn, **more))
 
     def asks_role(self, words: str):
         with self.user.local("cli"):

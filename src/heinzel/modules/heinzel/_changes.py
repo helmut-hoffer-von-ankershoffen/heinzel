@@ -1,9 +1,11 @@
 """What changed about a Heinzel, read from the records that made it so, and Undo (ADR 0194).
 
-There is no second list of changes that could say something else than what counts: a job, a role, a name and a
-look each stand in a record of the control journal, and the record before it is what was there before. An Undo writes
-such a record too, with the old words in it, so it is a change like any other and can be undone. It brings back only
-what that change made different; later changes of the same words go with it, and the press must name each of them.
+There is no second list of changes that could say something else than what counts: a job, a role, a name and a look each
+stand in a record of the control journal, and the record before it is what was there before. An Undo writes such a
+record too, with the old words in it, so it is a change like any other and can be undone. It brings back only what that
+change made different; later changes of the same words go with it whole, and the press must name each of them.
+
+So one thing always holds: the changes that are not undone, one after the other, make what counts today.
 
 What a Heinzel may use is no part of this: its records are neither listed nor written here, so no Undo gives any of it
 back. A file of its own, which no published hz has loaded (ADR 0180).
@@ -19,7 +21,7 @@ __lazy_modules__ = [
 ]
 
 from collections.abc import Callable, Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any, Final, Literal, cast
 
@@ -78,8 +80,17 @@ class _Step:
     thing: Thing
     before: _State
     after: _State
-    event: SessionEvent
-    """The last record of it, which gives it its id."""
+    events: tuple[SessionEvent, ...]
+    """Its records, the oldest first."""
+
+    @property
+    def event(self) -> SessionEvent:
+        """The last record of it, which gives it its id."""
+        return self.events[-1]
+
+    def marked(self, name: str) -> bool:
+        """Whether one of its records says so of itself."""
+        return any(event.data.get(name) is True for event in self.events)
 
     @property
     def change_id(self) -> str:
@@ -146,18 +157,18 @@ def _steps(events: Iterable[SessionEvent]) -> tuple[list[_Step], Callable[[Thing
             continue
         if event.data.get("birth") is True or (event.kind == PROFILE and before.saved is None):
             continue  # it came with the Heinzel
-        step = _Step(thing, before, after, event)
+        step = _Step(thing, before, after, (event,))
         last = latest.get(thing)
         if last is not None and _belongs(last, step):
             del found[last.change_id]
-            step = _Step(thing, last.before, after, event)
+            step = _Step(thing, last.before, after, (*last.events, event))
         found[step.change_id] = latest[thing] = step
     return list(found.values()), state
 
 
-def _undone(steps: Sequence[_Step]) -> frozenset[str]:
-    """The changes that were taken back; an Undo that was itself taken back takes nothing back any more."""
-    undone = set[str]()
+def _undone(steps: Sequence[_Step], more: Iterable[str] = ()) -> frozenset[str]:
+    """The changes that were taken back, and `more`; an Undo that was itself taken back takes nothing back any more."""
+    undone = set(more)
     for step in reversed(steps):
         if step.change_id not in undone:
             undone |= set(step.undoes)
@@ -208,12 +219,16 @@ def _line(read: _Read) -> str:
     """The change in one line."""
     kind, title = read.step.kind, _title(read)
     if read.damaged:
-        return "Its words can't be read any more"
+        return _GONE
     if kind == "made":
         return f"A new job: “{title}”, {read.after['when'][1]}"
     if kind == "removed":
         return f"The job “{title}” was removed"
-    said = [_bit(what, read.after.get(what, _NOTHING)) for what in read.differs]
+    return _changed(read, read.differs, title)
+
+
+def _changed(read: _Read, differs: "Iterable[What]", title: str) -> str:
+    said = [_bit(what, read.after.get(what, _NOTHING)) for what in differs]
     return "; ".join(said) if read.step.thing[0] != "job" else f"“{title}”: {', '.join(said)}"
 
 
@@ -244,6 +259,7 @@ class Changes:
         """Keep the owner's session store, and which Heinzel it is about."""
         self._crud, self._journal, self._session = crud, JobJournal(crud), session
         self._bodies: dict[int, JsonValue] = {}
+        self._reads: dict[str, _Read] = {}
 
     # What was there ---------------------------------------------------------------------------------------------------
 
@@ -277,22 +293,34 @@ class Changes:
                 }
 
     def _read(self, step: _Step) -> _Read:
+        if (read := self._reads.get(step.change_id)) is None:
+            read = self._reads[step.change_id] = self._words(step)
+        return read
+
+    def _words(self, step: _Step) -> _Read:
         try:
             before, after = (self._fields(step.thing, state) for state in (step.before, step.after))
         except (HeinzelError, FileNotFoundError, ValidationError):
             return _Read(step, {}, {}, damaged=True)
         return _Read(step, before, after)
 
+    def _now(self, thing: Thing, now: Callable[[Thing], _State]) -> Fields:
+        """The words as they are today; none when the thing is gone, or can't be read."""
+        try:
+            return self._fields(thing, now(thing))
+        except (HeinzelError, FileNotFoundError, ValidationError):
+            return {}
+
     def seen(self, limit: int = 50) -> HeinzelChanges:
         """The latest changes, the newest first."""
         events = self._crud.repository.control_read(self._session).events
         steps, now = _steps(events)
         undone, retired = _undone(steps), is_retired(events)
-        reads = [self._read(step) for step in steps[-limit:]]
         changes = [
-            self._change(read, None if retired else _offer(reads[at:], undone, self._now(read, now)))
-            for at, read in enumerate(reads)
-            if read.differs or read.damaged  # typed and taken away again within the same minutes
+            self._change(read, None if retired else self._plan(steps, at, undone, now))
+            for at, step in enumerate(steps)
+            if at >= len(steps) - limit
+            and ((read := self._read(step)).differs or read.damaged)  # typed and taken away again within minutes
         ]
         undone_now = [each.model_copy(update={"undone": each.change_id in undone}) for each in reversed(changes)]
         return HeinzelChanges(session_id=self._session, changes=undone_now, more=len(steps) > limit)
@@ -300,41 +328,55 @@ class Changes:
     def taken_back(self, most: int = 5) -> list[str]:
         """What the person took back of the Heinzel's own changes, one line each, the newest first.
 
-        Its history still holds the wish such a change came from. Not one that it changed again since, for then the
-        person asked anew; and not one written after a read, for its line may be a stranger's words.
+        Its history still holds the wish such a change came from. Not what it changed again since, for then the person
+        asked anew, or what is so again by now. And nothing that was written after a read, for it may be a stranger's:
+        neither the change itself nor a name the job had then.
         """
+        steps, now = _steps(self._crud.repository.control_read(self._session).events)
+        if not (undone := _undone(steps)):
+            return []
+        latest = dict[tuple[Thing, What], str]()
+        own = [step for step in steps if step.by == "heinzel" and step.kind == "changed"][-_LOOKED_AT:]
+        for step in own:
+            latest |= {(step.thing, what): step.change_id for what in self._read(step).differs}
+        lines = list[str]()
+        for step in reversed(own):
+            read, today = self._read(step), self._now(step.thing, now)
+            differs = [
+                what
+                for what in read.differs
+                if latest[step.thing, what] == step.change_id
+                and what in today
+                and today[what][0] != read.after.get(what, _NOTHING)[0]
+            ]
+            if differs and step.change_id in undone and not step.marked("after_reading"):
+                lines.append(_changed(read, differs, today.get("title", _NOTHING)[1]))
+        return lines[:most]
+
+    def written_after_a_read(self) -> frozenset[tuple[Thing, What]]:
+        """What stands today as the Heinzel wrote it after it had read something."""
         steps, _ = _steps(self._crud.repository.control_read(self._session).events)
-        undone = _undone(steps)
-        newest = {step.thing: step for step in steps if step.by == "heinzel"}  # the last one of each thing wins
-        lines = [
-            _line(self._read(step))
-            for step in newest.values()
-            if step.change_id in undone and step.event.data.get("after_reading") is not True
-        ]
-        return lines[::-1][:most]
+        last = {(step.thing, what): step for step in steps for what in self._read(step).differs}
+        return frozenset(key for key, step in last.items() if step.marked("after_reading"))
 
-    def _now(self, read: _Read, now: Callable[[Thing], _State]) -> Fields:
-        """The words as they are today."""
-        return {} if read.damaged else self._read(_today(read.step, now)).after
-
-    def _change(self, read: _Read, offer: UndoOffer | str | None) -> HeinzelChange:
+    def _change(self, read: _Read, plan: "_Plan | str | None") -> HeinzelChange:
         event, step = read.step.event, read.step
         return HeinzelChange(
             change_id=step.change_id,
             at=event.ts,
             by=step.by,
-            asked=event.data.get("asked") is True,
-            after_reading=event.data.get("after_reading") is True,
-            why=self._why(event),
+            asked=step.marked("asked"),
+            after_reading=step.marked("after_reading"),
+            why=" ".join(dict.fromkeys(filter(None, map(self._why, step.events)))),
             turn_id=event.turn,
             kind=step.kind,
             job_id=step.thing[1] or None,
             title=_title(read),
             line=_line(read),
-            parts=[_part(read, what) for what in read.differs],
+            parts=_parts(read.before, read.after, read.differs),
             undoes=step.undoes,
-            undo=offer if isinstance(offer, UndoOffer) else None,
-            no_undo=offer if isinstance(offer, str) else "",
+            undo=plan.offer if isinstance(plan, _Plan) else None,
+            no_undo=plan if isinstance(plan, str) else "",
         )
 
     def _why(self, event: SessionEvent) -> str:
@@ -349,10 +391,11 @@ class Changes:
 
     # Undo -------------------------------------------------------------------------------------------------------------
 
-    def undo(self, change_id: str, also: Sequence[str]) -> HeinzelChanges:
+    def undo(self, change_id: str, also: Sequence[str], *, newest: str = "") -> HeinzelChanges:
         """Bring back what was there before one change; `also` names the later ones that go with it, as they were shown.
 
-        Twice is once.
+        Twice is once. `newest`: the newest change of all that was shown, so that a press sent again much later does
+        not undo what the person has brought back since.
 
         Raises:
             HeinzelError: If there is no such change or no Undo for it, or others would go than the ones named.
@@ -367,51 +410,110 @@ class Changes:
             if at is None:
                 msg = "This change does not stand in the list any more; look at it again"
                 raise HeinzelError(msg)
-            undone, reads = _undone(steps), [self._read(step) for step in steps[at:]]
+            undone = _undone(steps)
             if change_id not in undone:
-                current = self._now(reads[0], now)
-                offer = _offer(reads, undone, current)
-                if not isinstance(offer, UndoOffer):
-                    raise HeinzelError(offer or "There is no Undo for this")
+                if newest and any(each.thing == steps[at].thing and _later(each, newest) for each in steps[at:]):
+                    raise HeinzelError(_LOOK_AGAIN)
+                plan = self._plan(steps, at, undone, now)
+                if not isinstance(plan, _Plan):
+                    raise HeinzelError(plan or "There is no Undo for this")
+                offer = plan.offer
                 if (going := [each.change_id for each in offer.also]) != sorted(set(also), key=_number, reverse=True):
                     more = "; ".join(each.line for each in offer.also) or "nothing else"
                     named = " ".join(f"--also {each}" for each in going)
                     msg = f"With it goes: {more}. Say so to undo it: {named}" if going else _LOOK_AGAIN
                     raise HeinzelError(msg)
-                self._write(writer, reads[0], current, Author(undoes=(change_id, *going)))
+                author = Author(undoes=(change_id, *going), after_reading=plan.read)
+                self._write(writer, plan, self._now(steps[at].thing, now), author)
         return self.seen()
 
-    def _write(self, writer: SessionWriter, read: _Read, current: Fields, author: Author) -> None:
-        """Write the old words of `read` as a new record.
+    def _plan(
+        self, steps: Sequence[_Step], at: int, undone: frozenset[str], now: Callable[[Thing], _State]
+    ) -> "_Plan | str | None":
+        """What Undo of the change at `at` would do; why there is none, or None.
+
+        Undo takes a change out of those that count, and Undo of an Undo puts back what that one took out. The words are
+        then those of the changes that are left. A later change of the same words would hide that, so it goes along, and
+        whole: what it did beside them must not stay when the list says it is undone. So a change after that one may
+        have to go, too.
+        """
+        step = steps[at]
+        if self._read(step).damaged:
+            return _GONE
+        if step.change_id in undone:
+            return None
+        own = [each for each in steps if each.thing == step.thing and not each.undoes]
+        after = _undone(steps, [step.change_id])
+        also, touched = list[_Read](), set[What]()
+        for each in own:
+            read = self._read(each)
+            changed = set(_SHOWN if read.damaged else read.differs)  # nobody can tell: it may be any of them
+            if (each.change_id in undone) != (each.change_id in after):
+                touched |= changed
+            elif each.change_id not in undone and touched & changed:
+                also.append(read)
+                touched |= changed
+        gone = now(step.thing).saved is None and step.thing[0] == "job"
+        if any(read.step.kind != "changed" for read in also) or (gone and step.kind == "changed"):
+            what = step.thing[0]
+            return f"This {what} was removed since; undo that first" if gone else f"This {what} is another one by now"
+        left = [each for each in own if each.change_id not in after | {read.step.change_id for read in also}]
+        return self._what_is_left(step, also, left, own[0], self._now(step.thing, now), touched)
+
+    def _what_is_left(  # noqa: PLR0913, PLR0917 - what goes, what stays, and how it is today
+        self, step: _Step, also: list[_Read], left: list[_Step], first: _Step, today: Fields, touched: "set[What]"
+    ) -> "_Plan | str":
+        """The words that the changes in `left` make, for all that is `touched`."""
+        lives = next((each.after.saved is not None for each in reversed(left) if each.kind != "changed"), None)
+        if not (first.before.saved is not None if lives is None else lives) and step.thing[0] == "job":
+            return _Plan(step, also, None, [], today, read=False)
+        old, last = dict(today), dict["What", _Step]()
+        for what in touched if today else _SHOWN:
+            made = (self._read(each) for each in reversed(left))
+            source = next((read for read in made if read.damaged or what in read.differs), None)
+            if (words := source or self._read(first)).damaged:
+                return _GONE
+            if (value := (words.after if source else words.before).get(what)) is not None:
+                old[what] = value
+            if source:
+                last[what] = source.step
+        differs = [what for what in _SHOWN if what in old and old[what][0] != today.get(what, _NOTHING)[0]]
+        if not differs:
+            return "It is like before again already"
+        read = any(last[what].marked("after_reading") for what in differs if what in last)
+        return _Plan(step, also, old, differs, today, read=read)
+
+    def _write(self, writer: SessionWriter, plan: "_Plan", today: Fields, author: Author) -> None:
+        """Write the old words as a new record.
 
         Raises:
             HeinzelError: If the Heinzel has as many jobs as it can have.
         """
-        step, old = read.step, {what: read.before[what][0] for what in read.differs if what in read.before}
         marks = self._journal.marks(writer, author)
-        match step.thing:
-            case ("role", _):
-                body = immutable_body(writer, "job-role", old.get("role", ""), control=True)
-                writer.append(ROLE, data={**body.model_dump(mode="json"), **marks})
-            case ("profile", _):
-                self._write_profile(writer, old, marks)
-            case (_, job_id) if step.kind == "made":
-                writer.append(REMOVED, data={"job_id": job_id, **marks})
-            case (_, job_id):
-                values = {what: value for what, (value, _) in current.items()} | old
-                if step.kind == "removed":
-                    self._room()
-                paused = bool(values.pop("state"))
-                if not set(old) - {"state"}:
-                    writer.append(PAUSED if paused else RESUMED, data={"job_id": job_id, **marks})
-                    return
-                job = HeinzelJob.model_validate({"job_id": job_id, **values})
-                body = immutable_body(writer, "job", job.model_dump(mode="json"), control=True)
-                data: dict[str, JsonValue] = {**body.model_dump(mode="json"), "job_id": job_id, **marks}
-                data["new_times"] = "when" in old
-                if "state" in old:
-                    data["paused"] = paused
-                writer.append(SAVED, data=data)
+        kind, of = plan.step.thing
+        if plan.old is None:
+            writer.append(REMOVED, data={"job_id": of, **marks})
+            return
+        old = {what: value for what, (value, _) in plan.old.items()}
+        if kind == "role":
+            body = immutable_body(writer, "job-role", old["role"], control=True)
+            writer.append(ROLE, data={**body.model_dump(mode="json"), **marks})
+        elif kind == "profile":
+            self._write_profile(writer, {what: old[what] for what in plan.differs}, marks)
+        else:
+            if not today:
+                self._room()
+            paused = bool(old.pop("state"))
+            if plan.differs == ["state"]:
+                writer.append(PAUSED if paused else RESUMED, data={"job_id": of, **marks})
+                return
+            job = HeinzelJob.model_validate({"job_id": of, **old})
+            body = immutable_body(writer, "job", job.model_dump(mode="json"), control=True)
+            data: dict[str, JsonValue] = {**body.model_dump(mode="json"), "job_id": of, **marks}
+            data["new_times"] = "when" in plan.differs
+            if "state" in plan.differs:
+                data["paused"] = paused
+            writer.append(SAVED, data=data)
 
     def _room(self) -> None:
         if len(self._journal.standing(self._session).jobs) >= MAX_JOBS:
@@ -431,6 +533,34 @@ class Changes:
 
 
 _LOOK_AGAIN: Final = "This is not what you saw; look at the changes again before you undo one"
+_GONE: Final = "Its words can't be read any more"
+_LOOKED_AT: Final = 50
+"""How many of the Heinzel's own changes are gone through for each answer."""
+
+
+@dataclass(frozen=True, slots=True)
+class _Plan:
+    """What one press on Undo does."""
+
+    step: _Step
+    also: list[_Read]
+    """The later changes that go too, the oldest first."""
+    old: Fields | None
+    """All its words as they are then; None when a job goes."""
+    differs: "list[What]"
+    """What of it is not so today."""
+    today: Fields
+    read: bool = field(kw_only=True)
+    """Whether something of it was written after the Heinzel had read something."""
+
+    @property
+    def offer(self) -> UndoOffer:
+        also = [ChangeRef(change_id=r.step.change_id, line=_line(r)) for r in reversed(self.also)]
+        return UndoOffer(also=also, result=_parts(self.today, self.old or {}, self.differs if self.today else []))
+
+
+def _later(step: _Step, change_id: str) -> bool:
+    return _number(step.change_id) > _number(change_id)
 
 
 def _number(change_id: str) -> int:
@@ -438,36 +568,12 @@ def _number(change_id: str) -> int:
     return int(digits) if digits.isdecimal() else 0
 
 
-def _today(step: _Step, now: Callable[[Thing], _State]) -> _Step:
-    return _Step(step.thing, step.before, now(step.thing), step.event)
+def _parts(before: Fields, after: Fields, whats: "Iterable[What]") -> list[ChangePart]:
+    return [_part(before, after, what) for what in _SHOWN if what in whats]
 
 
-def _part(read: _Read, what: What) -> ChangePart:
-    was, now = (each.get(what, _NOTHING) for each in (read.before, read.after))
+def _part(before: Fields, after: Fields, what: What) -> ChangePart:
+    was, now = (each.get(what, _NOTHING) for each in (before, after))
     if what == "look":
         return ChangePart(what=what, was=_looks(was[0], now[0]), now=_looks(now[0], was[0]))
     return ChangePart(what=what, was=was[1], now=now[1])
-
-
-def _offer(reads: Sequence[_Read], undone: frozenset[str], current: Fields) -> UndoOffer | str | None:
-    """What Undo of the first of `reads` would do, for the later ones after it; why there is none, or None."""
-    first, step = reads[0], reads[0].step
-    if first.damaged:
-        return "Its words can't be read any more"
-    if step.change_id in undone:
-        return None
-    later = [
-        read
-        for read in reads[1:]
-        if read.step.thing == step.thing and not read.step.undoes and read.step.change_id not in undone
-    ]
-    if any(read.step.kind == "removed" for read in later):
-        return "This job was removed since; undo that first"
-    if (step.kind == "removed") == bool(current) or any(read.step.kind == "made" for read in later):
-        return "This job was made anew since"
-    differs = set(first.differs)
-    old = {what: first.before.get(what, _NOTHING)[0] for what in differs}
-    if step.kind == "changed" and all(current.get(what, _NOTHING)[0] == value for what, value in old.items()):
-        return "It is like before again already"
-    also = [read for read in later if read.damaged or step.kind != "changed" or differs & set(read.differs)]
-    return UndoOffer(also=[ChangeRef(change_id=r.step.change_id, line=_line(r)) for r in reversed(also)])

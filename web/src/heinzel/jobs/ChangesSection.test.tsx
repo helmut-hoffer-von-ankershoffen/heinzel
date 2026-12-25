@@ -29,7 +29,7 @@ const earlier = (more: Partial<HeinzelChange> = {}): HeinzelChange => ({
   parts: [{ what: "when", was: "every day at 07:00", now: "every day at 06:30" }],
   undoes: [],
   undone: false,
-  undo: { also: [] },
+  undo: { also: [], result: [{ what: "when", was: "every day at 06:30", now: "every day at 07:00" }] },
   no_undo: "",
   ...more,
 });
@@ -94,16 +94,20 @@ it("takes a change back with one press, and says that this is a change too", asy
     session_id: pip,
     change_id: "change-12",
     also: [],
+    newest: "change-12",
   });
 });
 
 it("names the later changes that would go too, and does nothing before a second press", async () => {
   const also = [{ change_id: "change-15", line: "“Morning brief”: runs every day at 05:00" }];
-  const { calls } = show(hz(earlier({ undo: { also } })));
+  const result = [{ what: "when" as const, was: "every day at 05:00", now: "every day at 07:00" }];
+  const { calls } = show(hz(earlier({ undo: { also, result } })));
   const button = await screen.findByRole("button", { name: /^Undo: / });
   await userEvent.click(button);
   const question = screen.getByRole("alertdialog", { name: "Undo this too?" });
   expect(question).toHaveTextContent("“Morning brief”: runs every day at 05:00");
+  expect(question).toHaveTextContent("Then it is like this:");
+  expect(question).toHaveTextContent("every day at 07:00");
   await userEvent.click(within(question).getByRole("button", { name: "Keep it" }));
   expect(button).toHaveFocus();
   expect(posted(calls, "/undo-change")).toHaveLength(0);
@@ -111,6 +115,18 @@ it("names the later changes that would go too, and does nothing before a second 
   await userEvent.click(screen.getByRole("button", { name: "Undo all of it" }));
   await waitFor(() => expect(posted(calls, "/undo-change")).toHaveLength(1));
   expect(await posted(calls, "/undo-change")[0]?.json()).toMatchObject({ also: ["change-15"] });
+});
+
+it("says what will stand before it takes back a change that something else has covered since", async () => {
+  // The change set 06:30, and it is 09:00 today, because an Undo that came later put that back.
+  const result = [{ what: "when" as const, was: "every day at 09:00", now: "every day at 07:00" }];
+  const { calls } = show(hz(earlier({ undo: { also: [], result } })));
+  await userEvent.click(await screen.findByRole("button", { name: /^Undo: / }));
+  const question = screen.getByRole("alertdialog", { name: "Undo this now?" });
+  expect(question).toHaveTextContent("every day at 07:00");
+  expect(posted(calls, "/undo-change")).toHaveLength(0);
+  await userEvent.click(within(question).getByRole("button", { name: "Undo" }));
+  await waitFor(() => expect(posted(calls, "/undo-change")).toHaveLength(1));
 });
 
 it("shows hz's reason when a change can't be taken back, and what stands now", async () => {

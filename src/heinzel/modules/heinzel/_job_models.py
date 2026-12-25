@@ -207,6 +207,7 @@ class JobView(BaseModel):
     """A job as it stands."""
 
     job: HeinzelJob = Field(description="The job.")
+    saved: int = Field(default=0, description="Which writing of it this is; save-job takes it as `saw`.")
     state: Literal["on", "paused"] = Field(description="Whether its times count.")
     next_run: AwareDatetime | None = Field(default=None, description="When it runs next.")
     last_run: JobRun | None = Field(default=None, description="The latest run.")

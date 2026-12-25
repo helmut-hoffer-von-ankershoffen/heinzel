@@ -29,13 +29,17 @@ export const useHeinzelChanges = (sessionId: string, follow = false) =>
     meta: HEARTBEAT,
   });
 
-/** One press on Undo: it names every later change that goes with it, as it stood on the screen. */
+/**
+ * One press on Undo: it names every later change that goes with it, and the newest one of all, as they stood on the
+ * screen. So a press that reaches hz much later does not undo what came since.
+ */
 export function useUndoChange(sessionId: string) {
   const client = useQueryClient();
   return useMutation({
     mutationFn: async ({ change_id, undo }: HeinzelChange) => {
       const also = undo?.also.map((one) => one.change_id) ?? [];
-      const body = { session_id: sessionId, change_id, also };
+      const shown = client.getQueryData<HeinzelChanges>(keys.heinzel.changes(sessionId));
+      const body = { session_id: sessionId, change_id, also, newest: shown?.changes[0]?.change_id ?? change_id };
       return mine(sessionId, await unwrap(api.POST("/heinzel/undo-change", { body })));
     },
     onSuccess: async (now) => {

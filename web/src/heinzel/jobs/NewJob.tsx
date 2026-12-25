@@ -44,9 +44,12 @@ export function NewJob({
       return;
     }
     const known = new Set(before.jobs.map((view) => view.job.job_id));
-    save.mutate(job, {
-      onSuccess: ({ jobs }) => onClose(jobs.find((view) => !known.has(view.job.job_id))?.job.job_id ?? null),
-    });
+    save.mutate(
+      { words: job },
+      {
+        onSuccess: ({ jobs }) => onClose(jobs.find((view) => !known.has(view.job.job_id))?.job.job_id ?? null),
+      },
+    );
   };
   return (
     <form

@@ -56,6 +56,7 @@ from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import RequestId, SessionId
 from heinzel.modules.heinzel._user_chat import UserChatService
 from heinzel.services.core import _jobs_changed
+from heinzel.spec._agent_write_policy import HUMAN_AUTHENTICATIONS
 
 Identity = Annotated[SessionId, Field(description="The stable personal session id returned by new-chat or sessions.")]
 JobId = Annotated[RequestId, Field(description="The job, as `jobs` names it.")]
@@ -75,6 +76,7 @@ def _owner(current: CurrentUser) -> str:
     if (
         context.principal != current.owner()
         or PRIVATE_WRITE not in context.permissions
+        or context.authentication not in HUMAN_AUTHENTICATIONS
         or (caller is not None and caller.kind != "person")
     ):
         msg = "Only you change a Heinzel's jobs, and no agent does it for you"
@@ -142,6 +144,7 @@ def _view(journal: JobJournal, session: str, job: StandingJob, *, retired: bool)
     runs = not (job.paused or retired)
     return JobView(
         job=job.job,
+        saved=job.saved,
         state="paused" if job.paused else "on",
         next_run=next_time(job.job.when, datetime.now(UTC)) if runs else None,
         last_run=next(iter(journal.runs(session, job.job.job_id)), None),
@@ -197,16 +200,19 @@ def _register_jobs(module: Module) -> None:
     @module.operation(
         private=True, read_only=False, heads=HEADS, audience="everyday", agents="never", render=_render("render_jobs")
     )
-    def set_role(
+    def set_role(  # noqa: PLR0913, PLR0917 - the words, and what they are written over
         service: SessionCrud,
         kernel: Kernel,
         current: CurrentUser,
         session_id: Identity,
         role: Annotated[str, Field(max_length=MAX_ROLE, description="What it is there for, in plain words.")],
+        saw: Annotated[
+            str | None, Field(max_length=MAX_ROLE, description="The words you write this over; others by now: refused.")
+        ] = None,
     ) -> HeinzelJobs:
         """Say what a Heinzel is there for; it hears that in every run."""
         _owner(current)
-        JobJournal(service).set_role(session_id, role)
+        JobJournal(service).set_role(session_id, role, saw=saw)
         return jobs_view(service, kernel, session_id)
 
     @module.operation(
@@ -227,6 +233,9 @@ def _register_jobs(module: Module) -> None:
         tell: Annotated[Tell, Field(description="When it sends a notification.")] = "needs-you",
         today: Annotated[bool, Field(description="Whether its latest report stands on Today.")] = False,
         job_id: Annotated[str, Field(max_length=128, description="The job this replaces; empty: a new one.")] = "",
+        saw: Annotated[
+            int, Field(ge=0, description="Its `saved` as you saw it: only what you changed since counts. 0: all of it.")
+        ] = 0,
     ) -> HeinzelJobs:
         """Give a Heinzel a job, or write one anew; it counts at once.
 
@@ -242,7 +251,8 @@ def _register_jobs(module: Module) -> None:
             )
         except ValidationError as exc:
             raise HeinzelError(exc.errors()[0]["msg"].removeprefix("Value error, ")) from None
-        JobJournal(service).save(session_id, job)
+        journal = JobJournal(service)
+        journal.save_over(session_id, job, saw) if saw else journal.save(session_id, job)
         return _changed(service, kernel, session_id)
 
     @module.operation(

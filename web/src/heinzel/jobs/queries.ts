@@ -6,7 +6,7 @@ import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
 import { HEARTBEAT } from "@/lib/refreshFeedback";
 import { holds } from "./access";
-import type { Access, Answered, HeinzelAsk, HeinzelJob, HeinzelJobs, JobRun } from "./types";
+import type { Access, Answered, HeinzelAsk, HeinzelJob, HeinzelJobs, JobRun, JobView } from "./types";
 
 const WORKING_MS = 2_000;
 const RESTING_MS = 20_000;
@@ -76,24 +76,42 @@ export function useAnswerAsk(sessionId: string) {
 export function useSetRole(sessionId: string) {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: async (role: string): Promise<HeinzelJobs> =>
-      mine(sessionId, await unwrap(api.POST("/heinzel/set-role", { body: { session_id: sessionId, role } }))),
+    /** `saw`: the words these were written over; when they are others by now, hz refuses and says both. */
+    mutationFn: async (words: { role: string; saw: string }): Promise<HeinzelJobs> =>
+      mine(sessionId, await unwrap(api.POST("/heinzel/set-role", { body: { session_id: sessionId, ...words } }))),
     onSuccess: (jobs) => settle(client, sessionId, jobs),
+    onError: () => settle(client, sessionId),
   });
 }
 
-/** A new or changed job; it counts at once. One after the other, so that the last thing typed is what stands. */
+/** The writing of a job that somebody saw when they began to change it. It moves on with their own saves. */
+export type Seen = { current: Pick<JobView, "job" | "saved"> };
+
+/**
+ * A new or changed job; it counts at once. One after the other, so that the last thing typed is what stands. hz takes
+ * only what differs from the writing that was `seen`; what somebody else changed in the meantime stays. Without one it
+ * is a new job.
+ */
 export function useSaveJob(sessionId: string) {
   const client = useQueryClient();
   return useMutation({
     scope: { id: `heinzel-job-${sessionId}` },
-    mutationFn: async ({ job_id, title, task, when, tell, today }: HeinzelJob): Promise<HeinzelJobs> => {
+    mutationFn: async ({
+      words,
+      seen,
+    }: { words: Partial<HeinzelJob>; seen: Seen } | { words: HeinzelJob; seen?: undefined }): Promise<HeinzelJobs> => {
+      const { job_id, title, task, when, tell, today } = { ...seen?.current.job, ...words } as HeinzelJob;
       const at =
         when.every_minutes === null ? { at: when.times, days: when.days } : { every_minutes: when.every_minutes };
-      const body = { session_id: sessionId, job_id, title, task, tell, today, ...at };
-      return mine(sessionId, await unwrap(api.POST("/heinzel/save-job", { body })));
+      const body = { session_id: sessionId, job_id, title, task, tell, today, ...at, saw: seen?.current.saved ?? 0 };
+      const now: HeinzelJobs = mine(sessionId, await unwrap(api.POST("/heinzel/save-job", { body })));
+      const own = now.jobs.find((view) => view.job.job_id === job_id);
+      if (seen && own) seen.current = own;
+      return now;
     },
     onSuccess: (jobs) => settle(client, sessionId, jobs),
+    // Somebody else may have changed it: what stands now comes beside what was typed.
+    onError: () => settle(client, sessionId),
   });
 }
 

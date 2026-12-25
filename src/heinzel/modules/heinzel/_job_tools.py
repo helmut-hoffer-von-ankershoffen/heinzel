@@ -11,9 +11,10 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._about_itself",
+    "heinzel.modules.heinzel._asked_for",
     "heinzel.modules.heinzel._job_journal",
     "heinzel.modules.heinzel._job_reads",
-    "heinzel.modules.heinzel._job_records",
     "heinzel.modules.heinzel._job_times",
     "heinzel.modules.heinzel._job_unread",
     "heinzel.modules.heinzel._session_crud",
@@ -28,6 +29,8 @@ from typing import TYPE_CHECKING, Annotated, Any, Final, get_args
 from pydantic import ConfigDict, Field, JsonValue, ValidationError
 
 from heinzel import HeinzelError, Kernel
+from heinzel.modules.heinzel._about_itself import LEFT_OUT, withheld, without_words
+from heinzel.modules.heinzel._asked_for import asks_for, wrote
 from heinzel.modules.heinzel._change_models import MAX_WHY, Author
 from heinzel.modules.heinzel._job_journal import JobJournal, StandingJob
 from heinzel.modules.heinzel._job_models import (
@@ -46,7 +49,6 @@ from heinzel.modules.heinzel._job_models import (
 )
 from heinzel.modules.heinzel._job_notice import MAX_NOTICE, RunNotice
 from heinzel.modules.heinzel._job_reads import readable, refuse_unable
-from heinzel.modules.heinzel._job_records import PAUSED, RESUMED
 from heinzel.modules.heinzel._job_times import next_time, when_in_words, zone_name
 from heinzel.modules.heinzel._job_unread import Unread
 from heinzel.modules.heinzel._session_crud import SessionCrud
@@ -281,16 +283,30 @@ class JobTools:
         rights: "TurnDataRights | None" = None,
         turn: str | None = None,
         stranger: bool = False,
+        hears_all: bool = True,
+        message: str = "",
     ) -> None:
         """`run`: this turn is a run of a job, which may send `notice` if there is one; `rights`: what a chat read.
 
-        `stranger`: the turn's history repeats words from outside, whatever its rights know of them.
+        `stranger`: the turn's history repeats words from outside, whatever its rights know of them. `hears_all`: also
+        what may repeat private data, which another chat goes without (ADR 0193). `message`: what the person has just
+        written themselves, and nothing they passed on.
         """
         self._journal, self._session, self._kernel = JobJournal(crud), session, kernel
         self._notice, self._run, self._rights, self._stranger, self._turn = notice, run, rights, stranger, turn
+        self._hidden = frozenset[tuple[str, str]]() if hears_all else withheld(crud, session)
+        self._message, self._reads_now = message, False
+        self._saw = {} if run else self._as_the_turn_began()
         self._changes: dict[str, tuple[StandingJob, StandingJob]] = {}
         self._roles: tuple[str, str] | None = None
         self.unread = Unread()
+
+    def _as_the_turn_began(self) -> dict[str, HeinzelJob]:
+        """The jobs a change is written over: what somebody else writes from now on must not get lost."""
+        try:
+            return {each.job.job_id: each.job for each in self._journal.standing(self._session).jobs}
+        except (HeinzelError, OSError):
+            return {}  # its page says what is damaged; the talk goes on
 
     @property
     def names(self) -> frozenset[str]:
@@ -442,14 +458,21 @@ class JobTools:
         if {"every_minutes", "at", "days"} & set(said):
             fields["when"] = change.when().model_dump()
         job = HeinzelJob.model_validate(before.job.model_dump() | fields)
-        if self._heard_a_stranger() and (fields or change.paused is not True):
+        heard = self._heard_a_stranger()
+        theirs = heard and change.paused is None and self._may_ask() and asks_for(self._message, before.job, job)
+        if heard and not theirs and (fields or change.paused is not True):
             return self._ask_change(job, change)
-        author = Author("heinzel", change.why, self._turn, after_reading=self._heard_a_stranger())
-        job = self._journal.save(self._session, job, author)
-        if change.paused is not None:
-            self._journal.change(self._session, wanted, PAUSED if change.paused else RESUMED, author)
+        why = "" if heard else change.why
+        author = Author("heinzel", why, self._turn, after_reading=heard and not theirs)
+        saw = self._saw.get(wanted, before.job)
+        before, now = self._journal.update(self._session, wanted, fields, author, paused=change.paused, saw=saw)
+        self._saw[wanted] = now.job
+        before, now = (
+            without_words(before, self._hidden),
+            without_words(now, self._hidden - {(wanted, f) for f in fields}),
+        )
+        job = now.job
         self._changed()
-        now = StandingJob(job, before.paused if change.paused is None else change.paused)
         self._changes[wanted] = (self._changes.get(wanted, (before, before))[0], now)
         stands = "is paused" if change.paused else f"runs {when_in_words(job.when)}"
         return (
@@ -472,11 +495,12 @@ class JobTools:
         return self._waits("Your job is")
 
     def _change_role(self, change: _Role) -> str:
-        before = self._journal.standing(self._session).role
-        if self._heard_a_stranger():
+        before = LEFT_OUT if ("", "role") in self._hidden else self._journal.standing(self._session).role
+        heard = self._heard_a_stranger()
+        if heard and not (self._may_ask() and wrote(self._message, before, change.role)):
             self._journal.ask(self._session, HeinzelRole(words=change.role), by="heinzel", after_reading=True)
             return self._waits("What you are there for is")
-        self._journal.set_role(self._session, change.role, Author("heinzel", change.why, self._turn))
+        self._journal.set_role(self._session, change.role, Author("heinzel", "" if heard else change.why, self._turn))
         now = self._journal.standing(self._session).role
         self._roles = (self._roles or (before, before))[0], now
         return "Done, and it counts at once, also for this answer. Say in one short sentence what is different now."
@@ -489,6 +513,16 @@ class JobTools:
         return (
             f"{what} not changed yet: you read {self._read()} in this chat, so the change stands on a "
             "card here and counts once they press Yes. Say so in one short sentence."
+        )
+
+    def hears_a_stranger(self) -> None:
+        """Count what the turn has just heard as somebody else's words, also in a turn without rights."""
+        self._stranger = self._reads_now = True
+
+    def _may_ask(self) -> bool:
+        """Whether the person's own message can still open what waits: not once this turn itself has read something."""
+        return not (
+            self._reads_now or (self._rights is not None and bool(getattr(self._rights, "reads_now", lambda: True)()))
         )
 
     def _heard_a_stranger(self) -> bool:
@@ -547,9 +581,10 @@ class JobTools:
 
     def _listed(self) -> str:
         now = self._journal.standing(self._session)
+        self._saw = {each.job.job_id: each.job for each in now.jobs}
         said: dict[str, Any] = {
-            "you_are_there_for": now.role,
-            "jobs": [self._job(job) for job in now.jobs],
+            "you_are_there_for": LEFT_OUT if ("", "role") in self._hidden else now.role,
+            "jobs": [self._job(without_words(job, self._hidden)) for job in now.jobs],
             "you_may_use": now.access.model_dump(mode="json")["may"],
             "now": datetime.now().astimezone().isoformat(timespec="minutes"),
             "time_zone": zone_name(),

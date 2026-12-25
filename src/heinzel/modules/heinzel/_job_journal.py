@@ -10,6 +10,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._job_records",
+    "heinzel.modules.heinzel._job_times",
     "heinzel.modules.heinzel._session_bodies",
     "heinzel.modules.heinzel._session_crud",
 ]
@@ -21,7 +22,7 @@ import os
 import secrets
 import unicodedata
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final, cast
 
@@ -53,6 +54,7 @@ from heinzel.modules.heinzel._job_records import (
     facts_of,
     outcome_of,
 )
+from heinzel.modules.heinzel._job_times import when_in_words
 from heinzel.modules.heinzel._session_bodies import immutable_body
 from heinzel.modules.heinzel._session_crud import SessionCrud, is_retired
 from heinzel.spec._model import BaseModel
@@ -132,6 +134,26 @@ class StandingJob:
 
     job: HeinzelJob
     paused: bool
+    saved: int = field(default=0, compare=False)
+    """The record that holds its words: whoever changes it says which one they saw."""
+
+
+def _meanwhile(now: str, yours: str) -> str:
+    """Why words are refused that were written over other ones than stand now: with both, so that nothing is lost."""
+    return f"Somebody changed this in the meantime, so yours is not saved. It is now: “{now}”. Yours: “{yours}”"
+
+
+def _still_as_seen(now: HeinzelJob, saw: HeinzelJob, new: HeinzelJob) -> None:
+    """Refuse to write over what somebody else has just changed.
+
+    Raises:
+        HeinzelError: If they did; it says both.
+    """
+    for name in HeinzelJob.model_fields:
+        there, wanted = getattr(now, name), getattr(new, name)
+        if there != wanted and there != getattr(saw, name):
+            words = (when_in_words(there), when_in_words(wanted)) if name == "when" else (str(there), str(wanted))
+            raise HeinzelError(_meanwhile(*words))
 
 
 @dataclass(frozen=True, slots=True)
@@ -217,7 +239,10 @@ class JobJournal:
         access, role = self._access(session, facts), self._role(session, facts)
         return Standing(
             role=role,
-            jobs=[StandingJob(self._job(session, event), job in facts.paused) for job, event in facts.jobs.items()],
+            jobs=[
+                StandingJob(self._job(session, event), job in facts.paused, event.seq)
+                for job, event in facts.jobs.items()
+            ],
             access=access,
             asks=[
                 ask.model_copy(update=self._today(session, facts, ask, access, role))
@@ -266,20 +291,41 @@ class JobJournal:
 
     # Words and times, which change at once ----------------------------------------------------------------------------
 
-    def set_role(self, session: str, role: str, author: Author = THE_PERSON) -> None:
-        """Keep what the Heinzel is there for; empty takes the role away.
+    def set_role(self, session: str, role: str, author: Author = THE_PERSON, *, saw: str | None = None) -> None:
+        """Keep what the Heinzel is there for; empty takes the role away. `saw`: the words this was written over.
 
         Raises:
-            HeinzelError: If the Heinzel is retired.
+            HeinzelError: If the Heinzel is retired, or somebody wrote other words in the meantime.
         """
         text = cast("str", without_unseen(role)).strip()
         with self.crud.repository.control_writer(session) as writer:
             events = self._events(session)
             self._not_retired(events)
-            if text == self._role(session, facts_of(events)):
+            if text == (now := self._role(session, facts_of(events))):
                 return
+            if saw is not None and now != saw.strip():
+                raise HeinzelError(_meanwhile(now, text))
             body = immutable_body(writer, "job-role", text, control=True)
             writer.append(ROLE, turn=author.turn, data={**body.model_dump(mode="json"), **self.marks(writer, author)})
+
+    def save_over(self, session: str, job: HeinzelJob, saw: int, author: Author = THE_PERSON) -> HeinzelJob:
+        """Keep what somebody changed in the job as they saw it, the record `saw`; the rest stays as it is by now.
+
+        Raises:
+            HeinzelError: If the job is gone, or somebody changed the same in the meantime.
+        """
+        record = next(
+            (e for e in self._events(session) if (e.seq, e.kind, e.data.get("job_id")) == (saw, SAVED, job.job_id)),
+            None,
+        )
+        if record is None:
+            msg = "This is not the job you saw; look at it again before you change it"
+            raise HeinzelError(msg)
+        seen_then = self._job(session, record)
+        fields = {
+            name: value for name, value in job.model_dump().items() if getattr(seen_then, name) != getattr(job, name)
+        }
+        return self.update(session, job.job_id, fields, author, saw=seen_then)[1].job
 
     def save(self, session: str, job: HeinzelJob, author: Author = THE_PERSON) -> HeinzelJob:
         """Keep a new or a changed job; it counts at once. The job as it stands then.
@@ -303,6 +349,48 @@ class JobJournal:
             data = {**body.model_dump(mode="json"), "job_id": job.job_id, "new_times": new_times}
             writer.append(SAVED, turn=author.turn, data={**data, **self.marks(writer, author)})
             return job
+
+    def update(  # noqa: PLR0913 - which job, what of it, who and since when
+        self,
+        session: str,
+        job_id: str,
+        fields: dict[str, Any],
+        author: Author,
+        *,
+        paused: bool | None = None,
+        saw: HeinzelJob | None = None,
+    ) -> tuple[StandingJob, StandingJob]:
+        """Change only these fields of a job, and whether it is paused, in one record: how it stood, and stands now.
+
+        What somebody else wrote a moment ago stays, and hz can't end between the words and the pause. `saw`: the job
+        this was written over.
+
+        Raises:
+            HeinzelError: If there is no such job, the Heinzel is retired, a text holds nothing to see, or somebody
+                changed the same in the meantime.
+        """
+        with self.crud.repository.control_writer(session) as writer:
+            events = self._events(session)
+            self._not_retired(events)
+            facts = facts_of(events)
+            if job_id not in facts.jobs:
+                msg = "This Heinzel has no such job"
+                raise HeinzelError(msg)
+            before = StandingJob(self._job(session, facts.jobs[job_id]), job_id in facts.paused)
+            job = seen(HeinzelJob.model_validate(before.job.model_dump() | fields))
+            if saw is not None:
+                _still_as_seen(before.job, saw, job)
+            now = StandingJob(job, before.paused if paused is None else paused)
+            marks: dict[str, JsonValue] = {"job_id": job_id, **self.marks(writer, author)} if now != before else {}
+            if job != before.job:
+                body = immutable_body(writer, "job", job.model_dump(mode="json"), control=True)
+                data = {**body.model_dump(mode="json"), "new_times": before.job.when != job.when, **marks}
+                if now.paused != before.paused:
+                    data["paused"] = now.paused
+                writer.append(SAVED, turn=author.turn, data=data)
+            elif now != before:
+                writer.append(PAUSED if now.paused else RESUMED, turn=author.turn, data=marks)
+        return before, now
 
     def change(self, session: str, job_id: str, kind: str, author: Author = THE_PERSON) -> None:
         """Pause, resume or remove a job; doing it twice changes nothing.

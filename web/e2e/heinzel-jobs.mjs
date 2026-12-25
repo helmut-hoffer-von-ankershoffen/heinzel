@@ -103,7 +103,7 @@ const changed = (id, rest = {}) => ({
   parts: [{ what: "when", was: "every day at 00:25 and 07:25", now: "every day at 06:30" }],
   undoes: [],
   undone: false,
-  undo: { also: [] },
+  undo: { also: [], result: [{ what: "when", was: "every day at 06:30", now: "every day at 07:00" }] },
   no_undo: "",
   ...rest,
 });
@@ -231,7 +231,12 @@ function workspace({
       now.role = said;
       return state();
     },
-    "/api/heinzel/save-job": ({ session_id, at = [], days = [], every_minutes = null, ...job }) => {
+    "/api/heinzel/save-job": ({ session_id, at = [], days = [], every_minutes = null, saw, ...job }) => {
+      assert.equal(
+        saw,
+        now.jobs.find((one) => one.job.job_id === job.job_id)?.saved ?? 0,
+        "it says what it writes over",
+      );
       const kept = {
         ...job,
         job_id: job.job_id || `job-${now.jobs.length + 1}`,
@@ -239,9 +244,9 @@ function workspace({
         when: { times: at, days, every_minutes },
       };
       now.saved.push(kept);
-      const view = { job: kept, state: "on", next_run: nextFull(24), last_run: null };
+      const view = { job: kept, saved: now.saved.length, state: "on", next_run: nextFull(24), last_run: null };
       now.jobs = now.jobs.some((one) => one.job.job_id === kept.job_id)
-        ? now.jobs.map((one) => (one.job.job_id === kept.job_id ? { ...one, job: kept } : one))
+        ? now.jobs.map((one) => (one.job.job_id === kept.job_id ? { ...one, ...view, last_run: one.last_run } : one))
         : [...now.jobs, view];
       return state();
     },
@@ -303,7 +308,8 @@ function workspace({
     },
     "/api/heinzel/changes": () => ({ session_id: pip, changes: now.changes, more: false }),
     // The press names every change that goes with it; that one and those are undone, and the Undo is a change itself.
-    "/api/heinzel/undo-change": ({ change_id, also }) => {
+    "/api/heinzel/undo-change": ({ change_id, also, newest }) => {
+      assert.equal(newest, now.changes[0].change_id, "and up to where the list went");
       const wanted = now.changes.find((one) => one.change_id === change_id);
       assert.deepEqual(
         also,
@@ -1097,7 +1103,13 @@ async function meet(options) {
 /** What changed stands on its page and below the answer; one press takes it back, and what goes with it is named first. */
 async function undo(options) {
   const later = changed("9", { at: at(-0.5), line: `“${blog.title}”: runs every day at 09:00`, turn_id: "t2" });
-  const both = [later, changed("5", { undo: { also: [{ change_id: later.change_id, line: later.line }] } })];
+  const first = changed("5", {
+    undo: {
+      also: [{ change_id: later.change_id, line: later.line }],
+      result: [{ what: "when", was: "every day at 09:00", now: "every day at 00:25 and 07:25" }],
+    },
+  });
+  const both = [later, first];
   const said = "Done: your blog is looked after at 06:30 now, without the newsletters. ".repeat(12);
   const messages = [
     { id: "m1", seq: 1, role: "user", text: "Make it 06:30", status: "completed", at: at(-1) },
@@ -1113,7 +1125,7 @@ async function undo(options) {
   await sound("changes", list);
   await press(list.getByRole("button", { name: /^Undo: .* 06:30/ }));
   const question = page.locator("dialog[open]");
-  await says(question, ["Undo this too?", "09:00"]);
+  await says(question, ["Undo this too?", "09:00", "Then it is like this:", "every day at 00:25 and 07:25"]);
   await sound("goes-too", question);
   await press(question.getByRole("button", { name: "Undo all of it" }));
   await list.getByText("You took a change back", { exact: false }).waitFor();

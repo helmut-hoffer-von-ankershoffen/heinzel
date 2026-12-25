@@ -1838,6 +1838,7 @@ $ hz heinzel save-job [OPTIONS] {session_id} {task}
 * `--tell <needs-you|every-time|never>`: When it sends a notification.  [default: needs-you]
 * `--today / --no-today`: Whether its latest report stands on Today.  [default: no-today]
 * `--job-id <str>`: The job this replaces; empty: a new one.
+* `--saw <int>`: Its `saved` as you saw it: only what you changed since counts. 0: all of it.  [default: 0]
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
@@ -1993,6 +1994,7 @@ $ hz heinzel set-role [OPTIONS] {session_id} {role}
 
 **Options**:
 
+* `--saw <str>`: The words you write this over; others by now: refused.
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
@@ -2205,6 +2207,7 @@ $ hz heinzel undo-change [OPTIONS] {session_id} {change_id}
 **Options**:
 
 * `--also <list[str]>`: Every later change that goes with it, as `changes` names them.
+* `--newest <str>`: The newest change you saw; refused when the same thing changed since.
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
