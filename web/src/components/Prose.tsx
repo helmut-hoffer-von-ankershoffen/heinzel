@@ -212,11 +212,38 @@ const components: Components = {
 const STYLE =
   "min-w-0 break-words leading-relaxed [&_blockquote]:my-2 [&_blockquote]:border-l-2 [&_blockquote]:border-border [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground [&_del]:text-muted-foreground [&_h1]:mt-3 [&_h1]:mb-2 [&_h1]:text-xl [&_h1]:font-semibold [&_h2]:mt-3 [&_h2]:mb-1.5 [&_h2]:text-lg [&_h2]:font-semibold [&_h3]:mt-2 [&_h3]:mb-1 [&_h3]:font-medium [&_h4]:font-medium [&_hr]:my-3 [&_hr]:border-border [&_li]:my-0.5 [&_ol]:list-decimal [&_ol]:pl-5 [&_p]:my-1.5 [&_strong]:font-semibold [&_td]:border [&_td]:border-border [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-border [&_th]:bg-muted [&_th]:px-2 [&_th]:py-1 [&_th]:text-left [&_ul]:list-disc [&_ul]:pl-5 [&_li>ul]:my-0 [&_li>ol]:my-0 [&_.contains-task-list]:list-none [&_.contains-task-list]:pl-1 [&_:not(pre)>code]:rounded [&_:not(pre)>code]:bg-muted [&_:not(pre)>code]:px-1 [&_:not(pre)>code]:font-mono [&_:not(pre)>code]:text-[0.9em]";
 
-/** `text` as Markdown; an unfinished one (an answer still streaming) renders as far as it goes. */
-export function Prose({ children, className }: { children: string; className?: string }) {
+const Subheading = ({ children }: { children?: ReactNode }) => <p className="mt-3 font-semibold">{children}</p>;
+
+/** For a text on a card: its headings are lines of the card, no outline of their own, and code is only text. */
+const small: Components = {
+  ...components,
+  ...Object.fromEntries(["h1", "h2", "h3", "h4", "h5", "h6"].map((name) => [name, Subheading])),
+};
+const SMALL =
+  "a blockquote br code del em h1 h2 h3 h4 h5 h6 hr input li ol p strong table tbody td th thead tr ul".split(" ");
+
+/**
+ * `text` as Markdown; an unfinished one (an answer still streaming) renders as far as it goes. `small` is for a text on
+ * a card: no pictures, not even their links, and no code block with buttons.
+ */
+export function Prose({
+  children,
+  className,
+  small: onCard = false,
+}: {
+  children: string;
+  className?: string;
+  small?: boolean;
+}) {
   return (
-    <div className={cn(STYLE, className)}>
-      <Markdown remarkPlugins={[remarkGfm]} components={components} skipHtml>
+    <div className={cn(STYLE, onCard && "[&>:first-child]:mt-0 [&>:last-child]:mb-0", className)}>
+      <Markdown
+        remarkPlugins={[remarkGfm]}
+        components={onCard ? small : components}
+        allowedElements={onCard ? SMALL : undefined}
+        unwrapDisallowed={onCard}
+        skipHtml
+      >
         {children}
       </Markdown>
     </div>

@@ -7753,6 +7753,8 @@ export interface components {
              * @enum {string}
              */
             tone: "neutral" | "ok" | "warn" | "bad";
+            /** @description Set by the host only: the `TextWidget` this card stands for, drawn instead of it. An app that doesn't know the kind shows the card, with the start of the text. */
+            whole?: components["schemas"]["TextWidget"] | null;
         };
         /**
          * CatchUp
@@ -12007,6 +12009,46 @@ export interface components {
              * @description What to do next, as commands.
              */
             next: components["schemas"]["Step"][];
+        };
+        /**
+         * HeinzelLook
+         * @description How a Heinzel looks, as the app draws it: the same choices as its own appearance, never a picture's address.
+         */
+        HeinzelLook: {
+            /**
+             * Accessories
+             * @description What it wears or carries.
+             */
+            accessories?: ("umbrella" | "sunglasses" | "scarf")[];
+            /**
+             * Age
+             * @description Its age.
+             * @default grown
+             * @enum {string}
+             */
+            age: "baby" | "young" | "grown" | "old";
+            /**
+             * Beard
+             * @description Its beard; none leaves it to the age.
+             */
+            beard?: ("none" | "short" | "medium" | "long") | null;
+            /**
+             * Build
+             * @description Its body shape.
+             * @default regular
+             * @enum {string}
+             */
+            build: "slim" | "regular" | "round";
+            /**
+             * Hat
+             * @description The colour of its hat; none leaves it to the theme.
+             */
+            hat?: ("red" | "rust" | "ochre" | "green" | "teal" | "blue" | "purple" | "slate") | null;
+            /**
+             * Shirt
+             * @description The colour of its shirt; none leaves it to the theme.
+             */
+            shirt?: ("green" | "blue" | "purple" | "red-brown" | "ochre" | "teal" | "slate" | "rose") | null;
         };
         /**
          * HeinzelSummary
@@ -20216,6 +20258,41 @@ export interface components {
             text: string;
         };
         /**
+         * TextWidget
+         * @description A text shown whole: a report, or a post that waits for a yes. The card is as high as the text needs.
+         */
+        TextWidget: {
+            /**
+             * Actions
+             * @description Up to three buttons.
+             */
+            actions?: components["schemas"]["WidgetAction"][];
+            /** @description The Heinzel that wrote it. */
+            heinzel?: components["schemas"]["WidgetHeinzel"] | null;
+            /**
+             * @description A whole text. (enum property replaced by openapi-typescript)
+             * @enum {string}
+             */
+            kind: "text";
+            /** @description When the text was made; the card says it in words. */
+            made_at?: components["schemas"]["LiveTime"] | null;
+            /**
+             * Size
+             * @description Room in the Today grid; each kind has a default.
+             */
+            size?: ("small" | "medium" | "wide") | null;
+            /**
+             * Text
+             * @description Up to 4,000 characters of small Markdown: paragraphs, bold, lists and links. Pictures and HTML are left out.
+             */
+            text: string;
+            /**
+             * Title
+             * @description Its title, one line, e.g. `Morning brief`.
+             */
+            title: string;
+        };
+        /**
          * Theme
          * @description A look for the web app: colours, fonts, type scale, density, radii and border width (ADR 0044).
          */
@@ -22094,7 +22171,25 @@ export interface components {
              * Widget
              * @description What to show, the first view of a card with several; none when there is nothing.
              */
-            widget?: (components["schemas"]["CardWidget"] | components["schemas"]["ListWidget"] | components["schemas"]["MetricWidget"] | components["schemas"]["ProgressWidget"] | components["schemas"]["GraphicWidget"] | components["schemas"]["ChartWidget"]) | null;
+            widget?: (components["schemas"]["CardWidget"] | components["schemas"]["TextWidget"] | components["schemas"]["ListWidget"] | components["schemas"]["MetricWidget"] | components["schemas"]["ProgressWidget"] | components["schemas"]["GraphicWidget"] | components["schemas"]["ChartWidget"]) | null;
+        };
+        /**
+         * WidgetHeinzel
+         * @description The Heinzel a card is from: its picture and name stand on the card, and a press on them opens its chat.
+         */
+        WidgetHeinzel: {
+            /** @description How it looks. */
+            look?: components["schemas"]["HeinzelLook"];
+            /**
+             * Name
+             * @description Its name, e.g. `Helga`.
+             */
+            name: string;
+            /**
+             * Session Id
+             * @description Whose chat opens.
+             */
+            session_id: string;
         };
         /**
          * WidgetView
@@ -22117,7 +22212,7 @@ export interface components {
              * Widget
              * @description What it shows.
              */
-            widget: components["schemas"]["CardWidget"] | components["schemas"]["ListWidget"] | components["schemas"]["MetricWidget"] | components["schemas"]["ProgressWidget"] | components["schemas"]["GraphicWidget"] | components["schemas"]["ChartWidget"];
+            widget: components["schemas"]["CardWidget"] | components["schemas"]["TextWidget"] | components["schemas"]["ListWidget"] | components["schemas"]["MetricWidget"] | components["schemas"]["ProgressWidget"] | components["schemas"]["GraphicWidget"] | components["schemas"]["ChartWidget"];
         };
         /**
          * WorkItem
@@ -24004,6 +24099,7 @@ export type SchemaHeinzelAsk = components['schemas']['HeinzelAsk'];
 export type SchemaHeinzelJob = components['schemas']['HeinzelJob'];
 export type SchemaHeinzelJobs = components['schemas']['HeinzelJobs'];
 export type SchemaHeinzelList = components['schemas']['HeinzelList'];
+export type SchemaHeinzelLook = components['schemas']['HeinzelLook'];
 export type SchemaHeinzelSummary = components['schemas']['HeinzelSummary'];
 export type SchemaHintProblem = components['schemas']['HintProblem'];
 export type SchemaHintView = components['schemas']['HintView'];
@@ -24239,6 +24335,7 @@ export type SchemaTeamShow = components['schemas']['TeamShow'];
 export type SchemaTemplateView = components['schemas']['TemplateView'];
 export type SchemaTested = components['schemas']['Tested'];
 export type SchemaTextBlock = components['schemas']['TextBlock'];
+export type SchemaTextWidget = components['schemas']['TextWidget'];
 export type SchemaTheme = components['schemas']['Theme'];
 export type SchemaThemeBackdrop = components['schemas']['ThemeBackdrop'];
 export type SchemaThemeColours = components['schemas']['ThemeColours'];
@@ -24285,6 +24382,7 @@ export type SchemaWeek = components['schemas']['Week'];
 export type SchemaWeekLine = components['schemas']['WeekLine'];
 export type SchemaWidgetAction = components['schemas']['WidgetAction'];
 export type SchemaWidgetEntry = components['schemas']['WidgetEntry'];
+export type SchemaWidgetHeinzel = components['schemas']['WidgetHeinzel'];
 export type SchemaWidgetView = components['schemas']['WidgetView'];
 export type SchemaWorkItem = components['schemas']['WorkItem'];
 export type SchemaWorkItems = components['schemas']['WorkItems'];

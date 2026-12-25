@@ -5,7 +5,7 @@ from typing import cast
 
 from pydantic import BaseModel
 
-from heinzel import CardWidget, ListWidget, RunOperation, StatusItem, WidgetViews
+from heinzel import CardWidget, ListWidget, RunOperation, StatusItem, TextWidget, WidgetViews
 from heinzel.kernel import Effect
 
 
@@ -15,7 +15,7 @@ def map_effects[T: BaseModel](
     *,
     sign_in_origins: frozenset[str] = frozenset(),
 ) -> T:
-    """`value` with `resolve` applied to each effect it holds: a status item's, a card's actions', a list's lines'."""
+    """`value` with `resolve` applied to each effect it holds: a status item's, a card's, a text's, a list's."""
     if isinstance(value, WidgetViews):
         views = [
             v.model_copy(update={"widget": map_effects(v.widget, resolve, sign_in_origins=sign_in_origins)})
@@ -36,9 +36,9 @@ def map_effects[T: BaseModel](
                 }
             )
         return value.model_copy(update={"effect": effect, "actions": actions, "toggle": toggle})
-    if isinstance(value, CardWidget):
+    if isinstance(value, CardWidget | TextWidget):
         actions = [a.model_copy(update={"effect": resolve(a.effect)}) for a in value.actions]
-        return value.model_copy(update={"actions": actions})
+        return cast("T", value.model_copy(update={"actions": actions}))
     if isinstance(value, ListWidget):
         items = [i.model_copy(update={"effect": resolve(i.effect)}) if i.effect else i for i in value.items]
         return value.model_copy(update={"items": items})
