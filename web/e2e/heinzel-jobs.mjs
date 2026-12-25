@@ -309,7 +309,9 @@ async function opened(browser, { width, mode, engine, view, name = view, hz }) {
       const url = new URL(request.url());
       const answer = hz.answers[url.pathname];
       const body = answer?.(request.postDataJSON(), url.searchParams);
-      if (body === undefined) await route.fulfill({ status: 404, json: { error: `no answer for ${url.pathname}` } });
+      if (body?.events) await route.fulfill({ contentType: "text/event-stream", body: body.events });
+      else if (body === undefined)
+        await route.fulfill({ status: 404, json: { error: `no answer for ${url.pathname}` } });
       else await route.fulfill({ status: Number.isInteger(body?.status) ? body.status : 200, json: body });
     },
   );
@@ -812,6 +814,85 @@ async function chat(options) {
   await context.close();
 }
 
+/** Nobody to talk to yet: a message box, and the first message makes one, whose card comes into view by itself. */
+async function first(options) {
+  const WISH = "Create a Heinzel that pushes a notification with the current time, once an hour.";
+  const messages = [];
+  const hz = workspace({ messages });
+  const { "/api/heinzel/sessions": listed, "/api/heinzel/new-chat": made } = hz.answers;
+  const wanted = [];
+  const others = [
+    { session_id: "hz-01ARZ3NDEKTSV4RRFFQ69G5FB1", name: "Berta", state: "awake", activity: "idle" },
+    { session_id: "hz-01ARZ3NDEKTSV4RRFFQ69G5FB2", name: "Ole", state: "retired", activity: "idle" },
+  ];
+  Object.assign(hz.answers, {
+    "/api/heinzel/list": () => ({ directories: [], filtered: false, heinzelmaennchen: [], next: [] }),
+    "/api/heinzel/sessions": () => (wanted.length ? listed() : { sessions: [] }),
+    "/api/heinzel/new-chat": (body) => {
+      wanted.push(body);
+      return made();
+    },
+    "/api/heinzel/chat": ({ request_id, message }) => {
+      messages.push({ id: request_id, seq: 1, role: "user", text: message, status: "pending", at: at(0) });
+      return { session_id: pip, request_id, disposition: "queued", inbox_position: 1 };
+    },
+    // Streamed: the answer is the last event.
+    "/api/stream/heinzel/answer-chat": ({ request_id }) => {
+      messages[0].status = "completed";
+      const text = "This is who I would suggest. One press and it begins. You can change its words and its time later.";
+      messages.push({ id: "m2", seq: 2, role: "assistant", text, status: "completed", turn_id: "t1", at: at(0) });
+      hz.now.asks = [asked("e", { heinzel: kuno })];
+      const answer = { session_id: pip, request_id, message: { role: "assistant", text } };
+      return { events: `event: result\ndata: ${JSON.stringify({ data: answer })}\n\n` };
+    },
+  });
+  const { page, context, press, sound, errors } = await opened(options.browser, { ...options, view: "list", hz });
+  const box = page.getByRole("textbox", { name: "Say what you want done." });
+  await box.waitFor();
+  assert.equal(await page.getByRole("button").count(), 1, "nothing to choose, only to say");
+  await sound("fresh");
+  await box.fill(WISH);
+  await press(page.getByRole("button", { name: "Send", exact: true }));
+  const card = page.getByRole("region", { name: "Kuno", exact: true });
+  await card.waitFor();
+  await card.getByText("Uses a little of your Claude plan").waitFor();
+  const create = card.getByRole("button", { name: "Create Kuno" });
+  // Its buttons stand in the conversation's own scroll area, above the composer, without a hand on the page.
+  await page.waitForFunction(() => {
+    const [button] = [...document.querySelectorAll("button")].filter((one) => one.textContent === "Create Kuno");
+    const list = button?.closest(".overflow-y-auto")?.getBoundingClientRect();
+    const own = button?.getBoundingClientRect();
+    return own && own.top >= list.top && own.bottom <= list.bottom;
+  });
+  assert.equal(await page.getByText("Not answered").count(), 0);
+  assert.equal(wanted.length, 1);
+  assert.equal(messages[0].text, WISH);
+  await sound("first-card", create);
+  assert.deepEqual(errors, []);
+  await context.close();
+  // The same page later: each with its picture, its name and what it does next.
+  hz.now.asks = [];
+  hz.now.jobs = [{ job: kuno.jobs[0], state: "on", next_run: nextFull(1), last_run: null }];
+  const mine = hz.answers["/api/heinzel/jobs"];
+  Object.assign(hz.answers, {
+    "/api/heinzel/sessions": () => ({
+      sessions: [...listed().sessions, ...others.map((one) => ({ ...listed().sessions[0], appearance: {}, ...one }))],
+    }),
+    "/api/heinzel/jobs": (body, query) => ({
+      ...mine(body, query),
+      session_id: query.get("session_id"),
+      ...(query.get("session_id") === pip ? {} : { jobs: [], asks: [] }),
+    }),
+  });
+  const later = await opened(options.browser, { ...options, view: "list", hz });
+  await later.page.getByRole("link", { name: /^Pip Next (tomorrow )?at \d\d:\d\d$/ }).waitFor();
+  await later.page.getByRole("link", { name: "Berta Has no job yet" }).waitFor();
+  await later.page.getByRole("link", { name: "Ole Retired" }).waitFor();
+  await later.page.getByRole("button", { name: /^Send to / }).waitFor();
+  await later.sound("all");
+  assert.deepEqual(later.errors, []);
+  await later.context.close();
+}
 /** The first meeting asks what the Heinzel is there for, in the person's words, and hz keeps them. */
 async function meet(options) {
   const hz = workspace();
@@ -854,7 +935,7 @@ try {
         for (const mode of modes(engine, width)) {
           const options = { browser, engine, width, mode };
           try {
-            for (const walk of [created, otherAi, report, day, watch, today, chat, meet])
+            for (const walk of [first, created, otherAi, report, day, watch, today, chat, meet])
               if (!walked || walk.name === walked) await walk(options);
           } catch (error) {
             // What stood on the screen says more than the line that waited.

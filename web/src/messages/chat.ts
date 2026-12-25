@@ -45,6 +45,12 @@ export const chat = {
   "chatSearch.partial": "One chat could not be searched. Show more to go on.",
   "chatSearch.incomplete": "Results may be incomplete if old messages have expired.",
   "chatSearch.opened": "Search result",
+  "messageBox.label": "Say what you want done.",
+  "messageBox.help":
+    "For example: “Tell me the time every hour.” hz picks a name and a look for your Heinzel. You can change both later.",
+  "messageBox.send": "Send",
+  "messageBox.sendTo": "Send to {name}",
+  "messageBox.failed": "That did not go through. Your words are still here: send them again.",
   "oneChat.meet": "Meet your first Heinzelmännchen",
   "oneChat.motto": "“I keep your day in order. I draft, you approve.”",
   "oneChat.nameLabel": "What do you call it?",
