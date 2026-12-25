@@ -11,10 +11,14 @@ a pack, or in both with the same content:
 
 Killed anywhere, the next packing finds what is in both and goes on with step 4. One hz packs at a time: a second one
 could write a pack from an older look at it, and so lose what the first one added.
+
+An hz that knows no packs takes packed receipts for lost ones and stops the jobs. An update can start from such an hz
+(ADR 0180), so the first pack on a machine waits until none is left there (`older_hz`).
 """
 
 __lazy_modules__ = [
     "heinzel.modules.system.daemon._ledger",
+    "heinzel.modules.system.daemon._left_copy",
     "heinzel.modules.system.daemon._runtime",
 ]
 
@@ -35,8 +39,9 @@ from itertools import batched
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from heinzel import HeinzelError
+from heinzel import HeinzelError, __version__
 from heinzel.modules.system.daemon._ledger import judged
+from heinzel.modules.system.daemon._left_copy import left_copy
 from heinzel.modules.system.daemon._receipt_packs import (
     FOLDER,
     FORMAT,
@@ -50,13 +55,18 @@ from heinzel.modules.system.daemon._receipt_packs import (
     proved,
     seal,
 )
-from heinzel.modules.system.daemon._runtime import PRIVATE_FILE, fsync_dir, lock, private_dir
+from heinzel.modules.system.daemon._runtime import PRIVATE_FILE, fsync_dir, lock, private_dir, write_private
 
 if TYPE_CHECKING:
     from heinzel.modules.system.daemon._run_receipts import RunReceipts
 
 AFTER_START = timedelta(minutes=15)
 """How long the background service runs before receipts are packed: its start has enough to do."""
+SETTLED = timedelta(days=7)
+"""How long an hz that reads packs has run on a machine before the first one is made there: until then a person may
+still go back to the version before it, or have it in memory in a window or a tool that nobody closed."""
+SINCE = "reads-packs.json"
+"""When that hz first looked for something to pack, beside the index of the runs."""
 KEEP = timedelta(days=3)
 """How long a receipt keeps its own file at least."""
 ENOUGH = 500
@@ -78,6 +88,34 @@ LONGEST_NAME = 255
 _ONLY_FSYNC = frozenset({errno.ENOTSUP, errno.EINVAL, errno.ENOTTY})
 """How a disk says that it doesn't know `F_FULLFSYNC`, as some network shares."""
 _NAME = re.compile(r"\d{8}T\d{12}-[0-9a-f]{16}\.json")
+
+
+def older_hz(receipts: Path, state: Path, running: str | None, now: datetime) -> str:
+    """Why an hz that knows no packs may still meet one on this machine; empty once none can.
+
+    `state` is the background service's folder in hz's state folder, `running` the version it has in memory, if any.
+    """
+    if running not in {None, __version__}:
+        return f"The background service still runs hz {running}; it packs after its restart."
+    if next((receipts / FOLDER).glob(f"*/*{SUFFIX}"), None) is not None:
+        return ""  # it would stumble over those already
+    if any(path.exists() for path in left_copy(state.parent)):
+        return "An update that isn't finished can still go back to the hz before it."
+    since = _reads_packs_since(state / SINCE)
+    if since is None or since > now:
+        since = now
+        write_private(state / SINCE, json.dumps({"since": now.isoformat()}) + "\n")
+    if now - since < SETTLED:
+        return f"Receipts are packed from {since + SETTLED:%Y-%m-%d} on, a week after the first hz that reads packs."
+    return ""
+
+
+def _reads_packs_since(note: Path) -> datetime | None:
+    try:
+        since = datetime.fromisoformat(json.loads(note.read_text(encoding="utf-8"))["since"])
+    except (OSError, ValueError, TypeError, KeyError):
+        return None
+    return since if since.tzinfo else None
 
 
 def pack_some(receipts: "RunReceipts", now: datetime) -> int:

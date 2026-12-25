@@ -244,14 +244,12 @@ personal part.
     its receipt only while it removes 50 files. A job's newest receipt always keeps its own file.
   - A damaged or missing pack stops its own job, as a damaged receipt does, and the job list says which file it is and
     what to do.
-  - It comes in two steps, because an hz that knows no packs takes packed receipts for lost ones, and stops the jobs:
-    1. This release reads packs everywhere. The packing is built and tested, and off behind the flag `pack_receipts`
-       ([ADR 0115](0115-merge-unfinished-work-dark-behind-named-feature-flags.md)); without the flag nobody sees the
-       job.
-    2. A later release deletes the flag, and the service packs. Its condition: neither an hz still in memory after the
-       update ([ADR 0180](0180-updates-start-from-0-9-66-or-later.md)) nor the version one can go back to is older than
-       step 1. An update may skip releases, so updates must start from step 1 or later by then, or the packing has to
-       wait until that holds on the machine.
+  - An hz that knows no packs takes packed receipts for lost ones and stops the jobs. It writes nothing then, and all is
+    whole again with an hz that reads packs. An update can start from such an hz
+    ([ADR 0180](0180-updates-start-from-0-9-66-or-later.md)), so the first pack on a machine waits until none is left
+    there: a week after an hz that reads packs first looked for something to pack, not while the background service still
+    has another version in memory, and not while an update can still go back to the version before it. Whoever puts an
+    older hz back by hand later finds the jobs stopped; updating again helps, and no file has to be moved.
 - Slots and catch-up follow decision 4. `latest` runs the newest missed slot, `all` every missed slot (at most 100
   per tick, oldest first), and `skip` only a slot that fell within the last interval, recording a missed one as
   `skipped`. A failed slot is consumed; its retries happen within the tick. A slot whose idempotency key (default

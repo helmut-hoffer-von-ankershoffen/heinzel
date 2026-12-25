@@ -14,7 +14,8 @@ from pathlib import Path
 
 import pytest
 
-from heinzel import HeinzelError, JobInactive, Module, Status
+from heinzel import HeinzelError, JobInactive, Module, Status, __version__
+from heinzel.kernel.ai._features import RETIRED_FEATURES, feature_catalog
 from heinzel.modules.system.daemon import DaemonService, DaemonSettings
 from heinzel.modules.system.daemon import _ledger as ledger_module
 from heinzel.modules.system.daemon import _packing as packing
@@ -23,7 +24,6 @@ from heinzel.modules.system.daemon import _run_receipts as run_receipts
 from heinzel.modules.system.daemon import module as daemon_module
 from heinzel.modules.system.daemon._ledger import Ledger, receipt_id
 from heinzel.modules.system.daemon._models import Disposition, Wake
-from heinzel.modules.system.daemon._resident import PACKING
 from heinzel.modules.system.daemon._run_receipts import RunReceipts
 from heinzel.testing import scaled
 
@@ -37,6 +37,7 @@ EVERY = timedelta(hours=8)
 COUNT = 75
 OLD = 66
 """How many of them are older than three days."""
+PACKING = "system.daemon:pack-receipts"
 
 
 @pytest.fixture(autouse=True)
@@ -700,72 +701,119 @@ def test_receipts_that_are_damaged_are_not_packed_and_the_other_jobs_are(what, f
 
 
 @pytest.fixture
-def service(make_kernel, settings, tmp_path, monkeypatch) -> Callable[..., DaemonService]:
-    """The service with the flag on or off; its receipts are those of `receipts`."""
-
-    def build(*, flag: bool) -> DaemonService:
-        example = Module("example", "Jobs for tests.")
-        for name in ("job", "other"):
-            example.job(schedule="0 * * * *", name=name)(_nothing)
-        monkeypatch.setenv("HZ_FEATURES", "pack_receipts" if flag else "")
-        return DaemonService(
-            make_kernel(example=example, system=Module("system", "System."), system__daemon=daemon_module),
-            settings,
-            DaemonSettings(unit_dir=tmp_path / "units"),
-            platform="darwin",
-            clock=lambda: NOW,
-            zone=UTC,
-            which=lambda name: f"/bin/{name}",
-            quiescence_probe=lambda command: pytest.fail(str(command)),
-        )
-
-    return build
+def service(make_kernel, settings, tmp_path) -> DaemonService:
+    """The service on a Mac where an hz that reads packs has run for a week; its receipts are those of `receipts`."""
+    example = Module("example", "Jobs for tests.")
+    for name in ("job", "other"):
+        example.job(schedule="0 * * * *", name=name)(_nothing)
+    made = DaemonService(
+        make_kernel(example=example, system=Module("system", "System."), system__daemon=daemon_module),
+        settings,
+        DaemonSettings(unit_dir=tmp_path / "units"),
+        platform="darwin",
+        clock=lambda: NOW,
+        zone=UTC,
+        which=lambda name: f"/bin/{name}",
+        quiescence_probe=lambda command: pytest.fail(str(command)),
+    )
+    reads_packs_since(made, NOW - timedelta(days=7))
+    return made
 
 
 def _nothing() -> None:
     """Do nothing."""
 
 
-def test_packing_is_off_and_unseen_without_its_flag(service, folder, receipts):
-    before = singles(folder)
-    off = service(flag=False)
-    assert PACKING not in {job.job for job in off.jobs()} | {task.id for task in off.tasks()}
-    assert isinstance(off.pack_receipts(), JobInactive)
-    assert off.run_job(PACKING, NOW).disposition is Disposition.SKIPPED  # an older service would still start it
-    assert singles(folder) == before
-    on = service(flag=True)
-    assert PACKING in {job.job for job in on.jobs()} & {task.id for task in on.tasks()}
+def reads_packs_since(service: DaemonService, since: datetime) -> None:
+    service.state_dir.mkdir(parents=True, exist_ok=True)
+    (service.state_dir / packing.SINCE).write_text(json.dumps({"since": since.isoformat()}))
+
+
+def runs(service: DaemonService, version: str = __version__, since: datetime = NOW - timedelta(hours=2)) -> None:
+    """The background service of that version is in memory."""
+    supervisor = {"pid": 1, "since": since.isoformat(), "version": version}
+    beat = {"mode": "resident", "last_tick": NOW.isoformat(), "supervisor": supervisor, "tasks": []}
+    service.state_dir.mkdir(parents=True, exist_ok=True)
+    (service.state_dir / "heartbeat.json").write_text(json.dumps(beat))
+
+
+def test_packing_is_a_job_that_needs_no_switch(service, folder, receipts):
+    assert PACKING in {job.job for job in service.jobs()} & {task.id for task in service.tasks()}
+    assert "pack_receipts" not in feature_catalog()
+    assert "pack_receipts" in RETIRED_FEATURES  # who had switched it on sees no complaint
 
 
 def test_the_job_packs_and_its_receipt_says_how_many(service, folder, receipts, monkeypatch):
     real = packing.pack_some
     monkeypatch.setattr(packing, "pack_some", lambda receipts, _now: real(receipts, NOW))
     before = singles(folder)
-    on = service(flag=True)
-    done = on.run_job(PACKING, NOW)
+    done = service.run_job(PACKING, NOW)
     assert done.disposition is Disposition.RENDERED
     assert Ledger(folder).last(PACKING).result == {"packed": len(packed(folder))}
     assert packed(folder).items() <= before.items()
-    assert on.pack_receipts() == JobInactive(reason="Few receipts are old enough to be packed.")
+    assert service.pack_receipts() == JobInactive(reason="Few receipts are old enough to be packed.")
 
 
 @pytest.mark.parametrize(("minutes", "packs_now"), [(0, False), (14, False), (16, True), (-600, True)])
 def test_the_service_does_not_pack_while_it_starts(minutes, packs_now, service, folder, receipts):
-    on = service(flag=True)
-    on.state_dir.mkdir(parents=True, exist_ok=True)
-    since = NOW - timedelta(minutes=minutes)  # in the future: the clock was wrong when it started
-    supervisor = {"pid": 1, "since": since.isoformat(), "version": "1"}
-    beat = {"mode": "resident", "last_tick": NOW.isoformat(), "supervisor": supervisor, "tasks": []}
-    (on.state_dir / "heartbeat.json").write_text(json.dumps(beat))
-    assert isinstance(on.pack_receipts(), JobInactive) is not packs_now
+    runs(service, since=NOW - timedelta(minutes=minutes))  # in the future: the clock was wrong when it started
+    assert isinstance(service.pack_receipts(), JobInactive) is not packs_now
     assert bool(packs(folder)) is packs_now
+
+
+def test_the_first_hz_that_reads_packs_packs_after_a_week(service, folder, receipts):
+    """Until then one may go back to the hz before it, which takes packed receipts for lost ones and stops the jobs."""
+    note = service.state_dir / packing.SINCE
+    note.unlink()
+    assert isinstance(service.pack_receipts(), JobInactive)
+    assert json.loads(note.read_text()) == {"since": NOW.isoformat()}
+    for since, packs_now in ((NOW - timedelta(days=6, hours=23), False), (NOW - timedelta(days=7), True)):
+        reads_packs_since(service, since)
+        assert isinstance(service.pack_receipts(), JobInactive) is not packs_now
+        assert bool(packs(folder)) is packs_now
+
+
+@pytest.mark.parametrize(
+    "said", ["", "[]", '{"since": 5}', '{"since": "soon"}', '{"since": "2027-01-01T00:00:00+00:00"}']
+)
+def test_a_time_that_makes_no_sense_starts_the_week_anew(said, service, folder, receipts):
+    (service.state_dir / packing.SINCE).write_text(said)
+    assert isinstance(service.pack_receipts(), JobInactive)
+    assert json.loads((service.state_dir / packing.SINCE).read_text()) == {"since": NOW.isoformat()}
+    assert packs(folder) == []
+
+
+def test_nothing_is_packed_while_another_hz_is_in_memory(service, folder, receipts):
+    runs(service, version="0.9.98")  # its files are replaced; it reads receipts with what it holds in memory
+    assert isinstance(service.pack_receipts(), JobInactive)
+    assert packs(folder) == []
+    runs(service)
+    assert service.pack_receipts() == {"packed": len(packed(folder))}
+
+
+def test_nothing_is_packed_while_an_update_can_still_go_back(service, folder, receipts, settings):
+    copy = settings.state_dir / "auto-update" / "before-update"
+    copy.mkdir(parents=True)
+    assert isinstance(service.pack_receipts(), JobInactive)
+    assert packs(folder) == []
+    copy.rmdir()
+    assert service.pack_receipts() == {"packed": len(packed(folder))}
+
+
+def test_where_receipts_are_packed_already_nothing_is_waited_for(service, folder, receipts):
+    """Who had switched it on as a preview goes on at once: an older hz could not read those either."""
+    pack_all(receipts, NOW - timedelta(days=5))
+    before = len(packed(folder))
+    (service.state_dir / packing.SINCE).unlink()
+    assert service.pack_receipts() == {"packed": len(packed(folder)) - before}
+    assert len(packed(folder)) > before
 
 
 def test_a_damaged_pack_is_a_finding_and_the_job_list_says_what_to_do(service, folder, receipts):
     pack_all(receipts)
     path = packs(folder, JOB)[0]
     path.write_bytes(b"")
-    found = service(flag=False)  # packed before, whatever the flag says now
+    found = service
     problems = {job.job: job.problem for job in found.jobs()}
     assert str(path) in problems[JOB]
     assert "Restore the file from a backup, or move" in problems[JOB]

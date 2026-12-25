@@ -116,7 +116,7 @@ from heinzel.modules.system.daemon._ownership import ManagerState, profile_diges
 from heinzel.modules.system.daemon._pause import Pausing as _Pausing
 from heinzel.modules.system.daemon._quiescence import QuiescenceChecks as _Quiescence
 from heinzel.modules.system.daemon._removal import OfflineRemoval as _Removal
-from heinzel.modules.system.daemon._resident import PACKING, RESIDENT_INTERVAL_MINUTES, ResidentView, resident_view
+from heinzel.modules.system.daemon._resident import RESIDENT_INTERVAL_MINUTES, ResidentView, resident_view
 from heinzel.modules.system.daemon._resident import ResidentService as _Resident
 from heinzel.modules.system.daemon._runtime import (
     Outcome,
@@ -1473,7 +1473,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Pausing, _Resident
         return [
             Job(id=f"{module}:{let.name}", let=let)
             for module, let in (*declared, *compiled)
-            if self._kernel.available(let.func) and (f"{module}:{let.name}" != PACKING or self.packs_receipts)
+            if self._kernel.available(let.func)
         ]
 
     def _last_tick(self) -> datetime | None:
