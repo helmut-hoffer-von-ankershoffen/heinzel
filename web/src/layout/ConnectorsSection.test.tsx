@@ -16,6 +16,7 @@ vi.mock("./PluginsPending", () => ({ PluginsPending: () => null }));
 vi.mock("./ConnectorSignIn", () => ({
   ConnectorSignIn: ({ title }: { title: string }) => <p>Sign in to {title} here</p>,
 }));
+vi.mock("./ConnectorAccounts", () => ({ ConnectorAccounts: () => null }));
 vi.mock("@/plugins/Views", () => ({
   ViewSlot: ({ section }: { section: string }) => <p>Installed diagnostic for {section}</p>,
 }));
