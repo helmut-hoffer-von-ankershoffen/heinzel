@@ -38,8 +38,8 @@ if TYPE_CHECKING:
     from heinzel.heads._desktop_seal import SealReport
 
 FLAVOR_HELP = (
-    "Which desktop app: native (the default for a new install on macOS) or electron (the only one on Linux). "
-    "An installed app keeps its flavor unless you name the other one."
+    "Which desktop app: native (the only one on macOS) or electron (the only one on Linux). On a Mac that still has "
+    "the Electron app, native also quits it and opens the new app; without this option it follows with its update."
 )
 
 
@@ -92,11 +92,15 @@ def _refresh_after_exit(kernel: "_head_view.HeadKernel", home: Path | None = Non
     It runs under automatic updates, or when an update promised the person that the app installs when quit
     (`UPDATE_ON_QUIT`); that promise is forgotten once the app is at this hz's release.
     """
-    if desktop_isolated() or platform.system() != "Darwin" or without_app(__version__):
-        return  # a build has no app: a promise stays, for the next version that has one
+    if desktop_isolated() or platform.system() != "Darwin":
+        return
     from heinzel.heads._desktop_installation import install_desktop  # noqa: PLC0415 - packaged app exit only
+    from heinzel.heads._desktop_previous import asked_for_update  # noqa: PLC0415 - packaged app exit only
 
     home = home or Path.home()
+    asked_for_update(__version__, home)
+    if without_app(__version__):
+        return  # a build has no app: a promise stays, for the next version that has one
     deadline = time.monotonic() + REFRESH_SECONDS
     while update_on_quit_promised(home) or _eligible_for_refresh(kernel):
         state = install_desktop(__version__, desktop_executable(kernel), update_only=True)
@@ -258,7 +262,7 @@ def _install_app(  # noqa: PLR0913 - the options of hz app install, shared with 
 ) -> None:
     """Install or refresh the app, asking once in a terminal before forgetting an install whose app is gone.
 
-    With `restart`, or when `flavor` names the other flavor than the installed app's, an open app that needs the
+    With `restart`, or when `flavor` names the native app and the Electron app is installed, an open app that needs the
     update is quit first and reopened afterwards; one that does not quit within `QUIT_SECONDS` is left open and the
     command ends with `RESTART_DEFERRED`.
 
@@ -269,10 +273,9 @@ def _install_app(  # noqa: PLR0913 - the options of hz app install, shared with 
         _say(error, say.isolated_session())
     if _build_without_app(output, error):
         return
-    # Switching to the other flavor replaces the app the person has open, so it is quit and reopened unasked.
+    # Asking for the native app replaces the Electron app the person has open, so it is quit and reopened unasked.
     closing = Closing(
         error,
-        flavor,
         restart=restart,
         switching=_switching(flavor),
         reopen=lambda: _reopen_any(error, reopen=True),
@@ -319,7 +322,6 @@ def _install_closing(  # noqa: PLR0913 - as `_install_app`, with how the open ap
             replace=replace,
             forget=forget,
             notes=notes,
-            flavor=closing.flavor,
             closing=closing if closing.wanted else None,
         )
 
@@ -350,16 +352,20 @@ def _install_closing(  # noqa: PLR0913 - as `_install_app`, with how the open ap
         _fail(error, exc, say.INSTALL_FAILED, details=details)
     steps.close(complete=state in {"installed", "updated"})
     _print_notes(steps, notes)
-    if state != "deferred":
-        desktop_update_succeeded(Path.home())
-        _desktop_kept.forget()
-    else:
+    if state == "deferred":
         closing.record(say.app_running(_where_installed()))
-    _installed(state, output, error, folder, reopen=closing.quit)
+    if (failed := _installed(state, output, error, folder, reopen=closing.quit)) is not None:
+        closing.record(failed)
+        raise typer.Exit(1)
+    desktop_update_succeeded(Path.home())
+    _desktop_kept.forget()
 
 
-def _installed(state: str, output: Console, error: Console, folder: Path, *, reopen: bool) -> None:
+def _installed(state: str, output: Console, error: Console, folder: Path, *, reopen: bool) -> say.Problem | None:
     """Tell how the install ended and open the app again when this command quit it.
+
+    Returns:
+        Why the new app is not in use although it was installed (`_first_start`); None when all is well.
 
     Raises:
         typer.Exit: If the app was open and so not replaced.
@@ -372,8 +378,10 @@ def _installed(state: str, output: Console, error: Console, folder: Path, *, reo
     location = _located(error)
     if not _installed_status(state, location, output):
         _report_done(output, error, location, folder)
-    if reopen:
-        _reopen(error, location)
+    if not reopen:
+        return None
+    _reopen(error, location)
+    return _first_start(error, location)
 
 
 def _reopen_any(error: Console, *, reopen: bool) -> None:
@@ -395,7 +403,7 @@ def _report_done(output: Console, error: Console, location: Path, folder: Path) 
 
 
 def _switching(flavor: DesktopFlavor | None) -> bool:
-    """Whether `flavor` names the other flavor than the app installed now (Electron to native, or back)."""
+    """Whether `flavor` asks for another app than the one installed now: the native app where the Electron app is."""
     if flavor is None or platform.system() != "Darwin":
         return False
     from heinzel.heads._desktop_installation import desktop_to_update  # noqa: PLC0415 - native install only
@@ -412,6 +420,32 @@ def _reopen(error: Console, location: Path) -> None:
     except _RefusedError as refused:
         for line in refused.problem.lines():
             error.print(line, markup=False)
+
+
+def _first_start(error: Console, location: Path) -> say.Problem | None:
+    """Wait for the first start of a native app that replaced the Electron app; without one, the old app goes back.
+
+    Returns:
+        What was told: that the new app did not start. None when it runs, and for every other app, which is not watched.
+    """
+    from heinzel.heads import _desktop_previous as previous  # noqa: PLC0415 - native start only
+
+    found = read_bundle(location)
+    version = None if found is None else found.version
+    if not previous.unproven(version, Path.home()):
+        return None
+    try:
+        if previous.started(location) or (back := previous.put_back(version)) is None:
+            previous.forget()
+            return None
+    except (HeinzelError, OSError, SubprocessError, RuntimeError, ValueError) as exc:
+        problem = getattr(exc, "problem", None) or say.not_put_back(previous.kept())
+    else:
+        problem = say.did_not_start()
+        _reopen(error, back)
+    for line in problem.lines():
+        error.print(line, markup=False, soft_wrap=True)
+    return problem
 
 
 def _installed_status(state: str, location: Path, output: Console) -> bool:
@@ -470,7 +504,11 @@ def _open_app(kernel: "_head_view.HeadKernel", output: Console, error: Console, 
     try:
         _launch(location)
     except _RefusedError as refused:
+        if _first_start(error, location) is not None:
+            raise typer.Exit(1) from refused
         _say(error, refused.problem)
+    if _first_start(error, location) is not None:
+        raise typer.Exit(1)
     output.print(say.opened(location), markup=False, soft_wrap=True)
     return location
 
@@ -555,7 +593,7 @@ def _flavor_here(flavor: DesktopFlavor | None, error: Console) -> DesktopFlavor 
     """The flavor this platform installs (`platform_flavor`), or the one-line reason it can't.
 
     Raises:
-        typer.Exit: If the native app is asked for anywhere but macOS.
+        typer.Exit: If the other platform's app is asked for.
     """
     try:
         return platform_flavor(flavor)
@@ -582,8 +620,8 @@ def desktop_group(kernel: "_head_view.HeadKernel", output: Console, error: Conso
             bool,
             typer.Option(
                 "--replace",
-                help="Move a Heinzelmaennchen.app that hz app install did not install to the Trash (nothing is "
-                "deleted), then install a verified copy.",
+                help="Also replace a Heinzelmaennchen.app that hz app install did not install. It goes to the Trash "
+                "once the verified copy is here; nothing is deleted.",
             ),
         ] = False,
         yes: Annotated[
@@ -601,14 +639,14 @@ def desktop_group(kernel: "_head_view.HeadKernel", output: Console, error: Conso
                 "--restart",
                 help="If the app is open and needs the update, quit it, install, and open it again. It waits up to "
                 "20 seconds for the quit and never forces it: an app still open then is left open and the command "
-                "ends with exit code 75. Switching to the other --flavor always does this.",
+                "ends with exit code 75. --flavor native always does this to an Electron app.",
             ),
         ] = False,
     ) -> None:
         """Install the desktop app for this version of Heinzel.
 
         Install or refresh the desktop app to match this hz version. Use `hz system update` to update Heinzel core
-        and plugins. An installed app keeps its flavor unless you choose another.
+        and plugins. On a Mac this is the native app; an Electron app from an earlier version is replaced by it.
 
         Heinzel installs only an app that this project signed with its Apple Developer ID and that Apple
         notarized. It checks the download's origin and sha256 too, and by default does not quarantine the app.
@@ -712,7 +750,8 @@ def _register_update(app: typer.Typer, kernel: "_head_view.HeadKernel", output: 
         """Update the managed desktop to this hz version; keep a newer desktop.
 
         Run hz app install first for an absent or unmanaged app. Use hz system update for core and plugins.
-        Switching flavor quits and reopens the owned app. An app that cannot quit is left unchanged.
+        An Electron app from an earlier version is replaced by the native one. An app that cannot quit is left
+        unchanged.
 
         \f
 
@@ -726,16 +765,23 @@ def _register_update(app: typer.Typer, kernel: "_head_view.HeadKernel", output: 
             raise typer.Exit(2)
         if _build_without_app(output, error):
             return
+        asked = _flavor_here(flavor, error)
         steps = StepReporter(error)
+        opened: list[Path] = []
+
+        def reopen(path: Path) -> None:
+            _reopen(error, path)
+            opened.append(path)
+
         try:
             state = update_desktop(
                 __version__,
                 desktop_executable(kernel),
-                flavor=_flavor_here(flavor, error),
+                flavor=asked,
                 restart=restart,
                 keep_quarantine=keep_quarantine,
                 reporter=steps,
-                reopen=lambda path: _reopen(error, path),
+                reopen=reopen,
             )
         except UpdateRestartDeferredError as exc:
             steps.close(complete=False)
@@ -746,6 +792,8 @@ def _register_update(app: typer.Typer, kernel: "_head_view.HeadKernel", output: 
             steps.close(complete=False)
             _fail(error, exc, say.UPDATE_FAILED, details=details)
         steps.close(complete=state == "updated")
+        if opened and _first_start(error, opened[0]) is not None:
+            raise typer.Exit(1)
         output.print(f"Desktop update target: {__version__}; result: {state}.", markup=False)
         if state == "deferred":
             raise typer.Exit(RESTART_DEFERRED)

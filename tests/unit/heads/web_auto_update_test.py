@@ -1656,13 +1656,13 @@ def test_an_update_that_stays_pending_never_keeps_the_app_from_following(make_ke
         advance(made, clock, 30 * 60)
     assert calls["update"] >= 1
     assert made.plan.plugins  # it is still pending
-    assert made.app_waits("native")[0] == "no network"
+    assert made.app_waits()[0] == "no network"
     assert 24 <= len(tries) <= 1 + 2 * 24 * 3  # it goes on, at most every half hour
     network[0] = True
     for _ in range(12):
         advance(made, clock, 30 * 60)
     assert here[0]
-    assert made.app_waits("native") is None
+    assert made.app_waits() is None
 
 
 def test_disposable_web_refresh_skips_the_desktop_receipt(make_kernel, tmp_path, monkeypatch):

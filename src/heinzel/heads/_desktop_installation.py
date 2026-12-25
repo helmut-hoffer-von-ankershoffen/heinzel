@@ -10,7 +10,7 @@ import struct
 import subprocess
 import sys
 import time
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Container, Generator
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
@@ -22,14 +22,16 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from heinzel import HeinzelError
 from heinzel.heads import _desktop_messages as say
+from heinzel.heads import _desktop_previous as previous
+from heinzel.heads import _desktop_unowned as unowned
 from heinzel.heads import _desktop_widget as widget
 from heinzel.heads._desktop_archive import BUNDLE_NAME, extract_bundle
-from heinzel.heads._desktop_bundle import check_bundle
+from heinzel.heads._desktop_bundle import check_bundle, identity_problem, needs_macos, newer_macos
 from heinzel.heads._desktop_closing import Closing
 from heinzel.heads._desktop_lifecycle import QUIT_SECONDS, bundle_in_use, is_open, quit_app
 from heinzel.heads._desktop_log import step
 from heinzel.heads._desktop_receipt import Receipt as _Receipt
-from heinzel.heads._desktop_release import VERSION, DesktopFlavor, fetch_archive
+from heinzel.heads._desktop_release import VERSION, DesktopFlavor, fetch_archive, platform_flavor
 from heinzel.heads._desktop_release import version_parts as _version_parts
 from heinzel.heads._desktop_repair import install_again
 from heinzel.heads._desktop_report import SILENT, Reporter
@@ -44,20 +46,25 @@ from heinzel.heads._desktop_seal import (
 from heinzel.heads._desktop_stale import STAGE_PREFIX, clear_stale_staging
 from heinzel.heads._desktop_sync import sync_directory as _sync_directory
 from heinzel.heads._desktop_sync import sync_tree as _sync_tree
+from heinzel.heads._desktop_sync import write_private
 from heinzel.kernel._desktop_app import (
+    ELECTRON_ID,
     EXECUTABLES,
     NATIVE_ID,
-    DesktopApp,
-    DesktopVariant,
     read_bundle,
 )
 from heinzel.kernel._desktop_isolation import desktop_isolated
+from heinzel.services.core._desktop_update_settled import (
+    desktop_update_settled,
+    forget_settled_update,
+    settle_desktop_update,
+)
 
 # Keep the established lifecycle imports available to installer callers.
 __all__ = ["QUIT_SECONDS", "is_open", "quit_app"]
 
-_RECEIPT = "desktop-installation.json"
-_BINDING = "desktop-owned-cli.json"
+INSTALLATION_RECEIPT = _RECEIPT = "desktop-installation.json"
+INSTALLATION_BINDING = _BINDING = "desktop-owned-cli.json"
 INSTALLATION_JOURNAL = _JOURNAL = "desktop-installation-journal.json"
 _USE_LOCK = "desktop-use.lock"
 _CONFLICT = "The desktop bundle or its metadata is present without a matching ownership receipt."
@@ -67,15 +74,10 @@ _MSG_NO_RECORD = say.MSG_NO_RECORD
 _MSG_MISMATCH = say.MSG_MISMATCH
 _MSG_FOREIGN = say.MSG_FOREIGN
 _MSG_BACKUP_EXISTS = say.MSG_BACKUP_EXISTS
-_MSG_TRASH_FAILED = say.MSG_TRASH_FAILED
 _MSG_JOURNAL_KEPT = say.MSG_JOURNAL_KEPT
 _RENAME_SWAP = 0x00000002
 _RENAME_EXCL = 0x00000004
 _MAX_METADATA_BYTES = 4096
-_BUNDLE_ID = "org.heinzelmaennchen.desktop"
-_BUNDLE_EXECUTABLE = "Heinzelmaennchen"
-NEW_INSTALL_FLAVOR = DesktopFlavor.NATIVE
-"""What a Mac gets when no Heinzel app is there yet; an installed app keeps its flavor."""
 LOCK_WAIT = 120.0
 """Seconds to wait for another install, update or removal before giving up."""
 _LOCK_NOTE_AFTER = 1.0
@@ -196,8 +198,8 @@ def _applications_directory(applications: Path, home: Path) -> None:
         raise DesktopInstallationError(msg, say.unsafe_folder(applications))
 
 
-def _locate(home: Path, config: Path) -> tuple[Path, _Receipt | None]:
-    """Find the owned bundle in /Applications or ~/Applications, else where a new one would go.
+def _locate(home: Path, config: Path, leaving: Container[Path] = ()) -> tuple[Path, _Receipt | None]:
+    """Find the owned bundle in /Applications or ~/Applications, else where a new one would go: over one `leaving`.
 
     Raises:
         DesktopInstallationError: If the receipt matches neither location or the target is not ours.
@@ -212,6 +214,8 @@ def _locate(home: Path, config: Path) -> tuple[Path, _Receipt | None]:
             if record is not None:
                 return bundle, record
     target = candidates[0] if system_applications_usable() else candidates[1]
+    if target in leaving:
+        return target, None
     if target == candidates[0] and os.path.lexists(target) and _read_metadata(config / _RECEIPT) is None:
         msg = _MSG_FOREIGN.format(target=target)
         raise DesktopInstallationError(msg, say.foreign_copy(target, everyone=True))
@@ -225,7 +229,8 @@ def _any_in_use(home: Path) -> bool:
 def _owned_directory(path: Path) -> None:
     path.mkdir(mode=0o700, exist_ok=True)
     info = path.lstat()
-    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o022:
+    unsafe = not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o022
+    if unsafe or not os.access(path, os.W_OK | os.X_OK):
         msg = f"The desktop installer cannot safely use {path}."
         raise DesktopInstallationError(msg, say.unsafe_folder(path))
 
@@ -406,16 +411,16 @@ def _clear_orphaned_record(home: Path, config: Path, *, forget: bool) -> list[st
     return [say.forgot_install(backups[0])]
 
 
-def not_genuine(bundle: Path, flavor: DesktopFlavor) -> str | None:
-    """Why `bundle` is not a genuine Heinzel app of `flavor` that may be replaced unasked; None when it is one.
+def not_genuine(bundle: Path) -> str | None:
+    """Why `bundle` is not a genuine Heinzel app that may be replaced unasked; None when it is one.
 
-    Genuine means: the bundle itself (no symlink), the flavor's bundle id and executable, and a code seal that
-    `inspect_bundle` accepts. Only such a copy is moved to the Trash without `--replace`.
+    Genuine means: the bundle itself (no symlink), the bundle id and executable of the native app or of the Electron
+    app it follows, and a code seal that `inspect_bundle` accepts.
     """
     found = read_bundle(bundle)
     if found is None:
         return None
-    if (reason := _identity_problem(found, "native" if flavor == DesktopFlavor.NATIVE else "electron")) is not None:
+    if (reason := identity_problem(found)) is not None:
         return reason
     try:
         broken = inspect_bundle(bundle).problem is not None
@@ -424,94 +429,35 @@ def not_genuine(bundle: Path, flavor: DesktopFlavor) -> str | None:
     return say.REASON_SIGNATURE if broken else None
 
 
-def _identity_problem(found: DesktopApp, variant: DesktopVariant) -> str | None:
-    if found.symlink:
-        return say.REASON_SYMLINK
-    if found.variant is None:
-        return say.reason_bundle_id(found.bundle_id, NATIVE_ID if variant == "native" else _BUNDLE_ID)
-    if found.variant != variant:
-        return say.reason_other_variant(found.variant)
-    if found.executable != EXECUTABLES[variant]:
-        return say.reason_executable(found.executable, EXECUTABLES[variant])
-    return None
-
-
-def _owns_any(home: Path, config: Path) -> bool:
-    for bundle in _bundles(home):
-        with suppress(DesktopInstallationError):
-            if os.path.lexists(bundle) and _owned_installation(bundle, config) is not None:
-                return True
-    return False
-
-
-def _chosen_flavor(flavor: DesktopFlavor | None, home: Path, config: Path) -> DesktopFlavor:
-    """As asked, else the app's on this Mac (owned or not), else its record's while an app is there, else native."""
-    if flavor is not None:
-        return flavor
-    for bundle in (present := [bundle for bundle in _bundles(home) if os.path.lexists(bundle)]):
-        with suppress(DesktopInstallationError):
-            if (record := _owned_installation(bundle, config)) is not None:
-                return DesktopFlavor(record.flavor)
-        if (found := read_bundle(bundle)) is not None and found.variant is not None:
-            return DesktopFlavor(found.variant)
-    with suppress(ValidationError, TypeError):
-        if present:  # a receipt left after its app was removed (a reset) does not choose the flavor (l8jsj)
-            return DesktopFlavor(_Receipt.model_validate_json(_read_metadata(config / _RECEIPT) or b"").flavor)
-    return NEW_INSTALL_FLAVOR
-
-
-def _trash_unowned(home: Path, config: Path, genuine: DesktopFlavor | None = None) -> list[str]:
-    """Move every Heinzelmaennchen.app this installer does not own to the Trash; never delete it.
-
-    With `genuine`, only when no copy is owned and only a genuine app of that flavor (`not_genuine`): one installed
-    from a download, by an older hz or replaced by its own updater. Anything else is refused with the reason.
-
-    Returns:
-        What was moved, in plain words.
-
-    Raises:
-        DesktopInstallationError: If such an app is not genuine, is running or cannot be moved to the Trash.
-    """
-    notes: list[str] = []
-    if genuine is not None and _owns_any(home, config):
-        return notes
-    for bundle in _bundles(home):
-        if not os.path.lexists(bundle):
-            continue
-        with suppress(DesktopInstallationError):
-            if _owned_installation(bundle, config) is not None:
-                continue
-        if genuine is not None and (reason := not_genuine(bundle, genuine)) is not None:
-            msg = f"{_CONFLICT} {bundle} is not a Heinzel app hz may replace: {reason}."
-            raise DesktopInstallationError(msg, say.not_genuine(bundle, reason, everyone=_everyone(bundle.parent)))
-        if _in_use(bundle):
-            msg = f"{bundle} is in use."
-            raise DesktopInstallationError(msg, say.app_running(bundle.parent))
-        trash = home / ".Trash" / f"Heinzelmaennchen {time.strftime('%Y-%m-%d %H.%M.%S')}.app"
-        try:
-            _rename(bundle, trash)
-        except OSError as exc:
-            msg = _MSG_TRASH_FAILED.format(bundle=bundle, reason=exc.strerror)
-            raise DesktopInstallationError(msg, say.trash_failed(bundle, everyone=_everyone(bundle.parent))) from exc
-        _sync_directory(bundle.parent)
-        notes.append(say.trashed_copy(bundle, trash.name))
-    return notes
-
-
 def _in_use(bundle: Path, *, besides: Path | None = None) -> bool:
     """Whether a process runs from inside `bundle` (or a translocated copy of it); `besides` is not counted."""
     return bundle_in_use(bundle, besides=besides)
 
 
-def _verify_bundle(bundle: Path, version: str, flavor: DesktopFlavor = DesktopFlavor.ELECTRON) -> None:
+def _verify_bundle(bundle: Path, version: str, flavor: DesktopFlavor) -> None:
     bundle_id, executable_name = (
-        (NATIVE_ID, EXECUTABLES["native"]) if flavor == DesktopFlavor.NATIVE else (_BUNDLE_ID, _BUNDLE_EXECUTABLE)
+        (NATIVE_ID, EXECUTABLES["native"]) if flavor == DesktopFlavor.NATIVE else (ELECTRON_ID, EXECUTABLES["electron"])
     )
     problem = "The verified archive does not contain the expected Apple silicon desktop bundle."
     try:
         check_bundle(bundle, version, bundle_id, executable_name)
     except (OSError, ValueError, ExpatError, struct.error) as exc:
         raise DesktopInstallationError(problem, say.bad_archive()) from exc
+
+
+def runs_here(bundle: Path, version: str, home: Path) -> None:
+    """Refuse an app that needs a newer macOS than this Mac's, before the present one is closed or replaced.
+
+    It is noted, and nothing tries this or a later version by itself until this Mac has that macOS.
+
+    Raises:
+        DesktopInstallationError: If this Mac's macOS is too old for it.
+    """
+    if (macos := newer_macos(bundle)) is not None:
+        needs = f"The Heinzelmännchen app needs macOS {macos[0]} or newer"
+        settle_desktop_update(home, version, f"{needs}.", macos=macos[0])  # this Mac's own may change meanwhile
+        reason = f"{needs}, this Mac runs {macos[1]}."
+        raise DesktopInstallationError(reason, needs_macos(reason))
 
 
 def _prepare_for_gatekeeper(bundle: Path, *, keep_quarantine: bool) -> None:
@@ -624,8 +570,7 @@ def _recover_transaction(bundle: Path, config: Path) -> None:
     if not _native_cleanup_ready(bundle, config, journal):
         return
     for directory, _ in directories:
-        with suppress(FileNotFoundError):
-            shutil.rmtree(directory)
+        previous.clear(directory, config)
         _sync_directory(directory.parent)
     (config / _JOURNAL).unlink()
     _sync_directory(config)
@@ -666,14 +611,13 @@ def _move_identity(public: Path, private: Path) -> _MoveIdentity:
     return _MoveIdentity(public=_identity(public), private=_identity(private))
 
 
-def _commit(  # noqa: PLR0913 - one transaction and its native cleanup policy
+def _commit(  # noqa: PLR0913 - one transaction
     bundle: Path,
     config: Path,
     staging: Path,
     files: Path,
     operation: Literal["install", "uninstall"],
     *,
-    native_lifecycle: bool = False,
     guard: Callable[[], None] | None = None,
 ) -> None:
     staging_identity = _identity(staging)
@@ -682,7 +626,7 @@ def _commit(  # noqa: PLR0913 - one transaction and its native cleanup policy
         raise DesktopInstallationError(_CONFLICT, say.not_matching())
     journal = _Journal(
         operation=operation,
-        native_lifecycle=native_lifecycle,
+        native_lifecycle=operation == "install",
         staging=staging.name,
         metadata=files.name,
         staging_identity=staging_identity,
@@ -710,21 +654,19 @@ def _commit(  # noqa: PLR0913 - one transaction and its native cleanup policy
         except Exception as cleanup:  # noqa: BLE001 - recovery must preserve the original transaction failure
             exc.add_note(f"Desktop recovery needs attention: {cleanup}")
         raise
-    else:
-        _recover_transaction(bundle, config)
+    _recover_transaction(bundle, config)
 
 
 @contextmanager
-def _staging(applications: Path, config: Path) -> Generator[tuple[Path, Path]]:
+def _staging(applications: Path, config: Path, folder: Path | None = None) -> Generator[tuple[Path, Path]]:
     files = Path(mkdtemp(prefix=STAGE_PREFIX, dir=config))
     try:
-        staging = Path(mkdtemp(prefix=STAGE_PREFIX, dir=applications))
+        staging = folder or Path(mkdtemp(prefix=STAGE_PREFIX, dir=applications))
         try:
             yield staging, files
         finally:
             if not os.path.lexists(config / _JOURNAL):
-                with suppress(FileNotFoundError):
-                    shutil.rmtree(staging)
+                previous.clear(staging, config)
     finally:
         if not os.path.lexists(config / _JOURNAL):
             with suppress(FileNotFoundError):
@@ -733,8 +675,10 @@ def _staging(applications: Path, config: Path) -> Generator[tuple[Path, Path]]:
 
 def _recover_before_use(home: Path, config: Path) -> bool:
     if not os.path.lexists(config / _JOURNAL):
-        system = [SYSTEM_APPLICATIONS] if system_applications_usable() else []
-        clear_stale_staging([config, home / "Applications", *system], lambda app: _in_use(app) or widget.in_use(app))
+        previous.tidy(config)
+        beside = [home / "Applications", *([SYSTEM_APPLICATIONS] if system_applications_usable() else [])]
+        if not previous.unreadable(config):
+            clear_stale_staging([config, *beside], lambda app: _in_use(app) or widget.in_use(app))
         return True
     with _desktop_use(config) as locked:
         if not locked or _any_in_use(home):
@@ -768,6 +712,17 @@ def _resume_native_install(home: Path, config: Path) -> bool | None:
             return None
         _recover_transaction(home / "Applications" / BUNDLE_NAME, config)
         return not os.path.lexists(config / _JOURNAL)
+
+
+def end_registration(home: Path, config: Path) -> None:
+    """End a committed install whose app macOS has not registered yet: that app is about to be replaced."""
+    if (data := _read_metadata(config / _JOURNAL)) is None:
+        return
+    journal = _Journal.model_validate_json(data)
+    if journal.state == "committed":
+        journal.registered = True
+        _write_journal(config, journal)
+    _recover_transaction(home / "Applications" / BUNDLE_NAME, config)
 
 
 def _migrate(bundle: Path, config: Path) -> Path:
@@ -815,7 +770,7 @@ def desktop_to_update(home: Path | None = None) -> tuple[Path, str | None] | Non
     home = (home or Path.home()).resolve(strict=True)
     for bundle in _bundles(home):
         found = read_bundle(bundle)
-        if found is not None and found.variant and not_genuine(bundle, DesktopFlavor(found.variant)) is None:
+        if found is not None and not_genuine(bundle) is None:
             return bundle, found.version
     return None
 
@@ -840,15 +795,19 @@ def install_desktop(  # noqa: PLR0913 - keyword-only options of one CLI command
     flavor: DesktopFlavor | None = None,
     closing: Closing | None = None,
 ) -> DesktopInstallStatus:
-    """Install or refresh a verified desktop release, or defer if the bundle is in use.
+    """Install or refresh the verified native app, or defer if the bundle is in use.
 
-    `closing` closes an open app once its replacement is downloaded and verified; False defers the install.
+    An Electron app is replaced by the native one, like by any newer version, and kept until that one was seen to run
+    (`_desktop_previous`). `flavor` can only name the native app. `closing` closes an open app once its replacement is
+    downloaded and verified; False defers the install.
 
     With `forget`, a record whose app is gone is set aside first (without it, LeftoverInstallError says so). With
-    `replace`, an app this installer did not install is moved to the Trash first. Both are appended to `notes`.
+    `replace`, an app this installer did not install goes to the Trash, whatever it is; without it, only a genuine one
+    is replaced. Both are appended to `notes`, and happen once the new app is here and checked.
     Every step logs a start and an outcome event (`desktop.install.*`).
     """
     _check_platform()
+    platform_flavor(flavor, "darwin")
     home = (home or Path.home()).resolve(strict=True)
     notes = [] if notes is None else notes
     options = {"version": version, "update_only": update_only, "replace": replace, "forget": forget}
@@ -867,7 +826,6 @@ def install_desktop(  # noqa: PLR0913 - keyword-only options of one CLI command
             replace=replace,
             forget=forget,
             keep_quarantine=keep_quarantine,
-            flavor=flavor,
             closing=closing,
         )
         result["outcome"] = state
@@ -886,7 +844,6 @@ def _install_steps(  # noqa: PLR0913, PLR0917 - the options of install_desktop, 
     replace: bool,
     forget: bool,
     keep_quarantine: bool,
-    flavor: DesktopFlavor | None,
     closing: Closing | None,
 ) -> DesktopInstallStatus:
     if os.path.lexists(home / "Applications"):
@@ -896,31 +853,32 @@ def _install_steps(  # noqa: PLR0913, PLR0917 - the options of install_desktop, 
         result["outcome"] = "ok" if ready else "deferred"
     if not ready:
         return "deferred"
-    chosen = _chosen_flavor(flavor, home, config)
-    moved: list[str] = []
+    theirs = unowned.Unowned(home, config, notes)
     if not update_only:
         with step("install", "replace", asked=replace) as result:
-            moved = _trash_unowned(home, config, None if replace else chosen)
-            result["moved"] = len(moved)
-        notes += moved
-        forget = forget or replace or bool(moved)
-        with step("install", "forget", forget=forget) as result:
-            forgotten = _clear_orphaned_record(home, config, forget=forget)
+            theirs.look(executable, _in_use, replace=replace)
+            result.update({"taken_over": theirs.taken is not None, "leaving": len(theirs.leaving)})
+        with step("install", "forget", forget=forget or replace) as result:
+            forgotten = _clear_orphaned_record(home, config, forget=forget or replace)
             result["set_aside"] = len(forgotten)
         notes += forgotten
     with step("install", "locate") as result:
-        bundle, existing = _locate(home, config)
+        bundle, existing = theirs.taken or _locate(home, config, theirs.leaving)
         result.update({"path": str(bundle), "installed": existing is not None})
     if update_only:
         if existing is None:
             return "absent"
+        previous.seen(bundle, existing.release, config)
         if VERSION.fullmatch(version) and _version_parts(existing.release) > _version_parts(version):
             return "current"
-    elif existing is not None:
+        known = (existing.flavor, existing.release) == ("swift", version)
+        if not known and (settled := desktop_update_settled(home, version)) is not None:
+            problem = say.Problem(settled.reason, "To try it again, run hz app install.")
+            raise DesktopInstallationError(settled.reason, problem)
+    elif existing is not None and theirs.taken is None and previous.place(config) is None:  # it goes back to its place
         with step("install", "migrate", path=str(bundle)) as result:
             bundle = _migrate(bundle, config)
             result["path"] = str(bundle)
-    selected = flavor or (DesktopFlavor(existing.flavor) if existing else chosen)
     _applications_directory(bundle.parent, home)
     with step("install", "release", path=str(bundle), version=version) as result:
         state = _install_release(
@@ -931,19 +889,15 @@ def _install_steps(  # noqa: PLR0913, PLR0917 - the options of install_desktop, 
             existing,
             reporter,
             keep_quarantine=keep_quarantine,
-            flavor=selected,
             closing=closing,
+            theirs=theirs,
         )
         result["outcome"] = state
     if state != "deferred":
+        theirs.clear()  # beside an app that was up to date
         _confirm_installed(bundle, config, reporter)
+    notes += map(say.not_told_apart, previous.doubtful(config))
     return state
-
-
-def _write_private(path: Path, data: bytes) -> None:
-    fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-    with os.fdopen(fd, "wb") as file:
-        file.write(data)
 
 
 def _install_release(  # noqa: PLR0913, PLR0917 - the transaction needs each of these
@@ -955,12 +909,22 @@ def _install_release(  # noqa: PLR0913, PLR0917 - the transaction needs each of 
     reporter: Reporter = SILENT,
     *,
     keep_quarantine: bool,
-    flavor: DesktopFlavor,
     guard: Callable[[], None] | None = None,
     committed: Callable[[_Receipt], None] | None = None,
     closing: Closing | None = None,
     repair: bool = False,
+    theirs: unowned.Unowned | None = None,
 ) -> DesktopInstallStatus:
+    """Fetch and check the native app of `version` and put it at `bundle`; until it is checked, nothing here changes.
+
+    An Electron app it replaces is kept until the new one was seen to run (`_desktop_previous`), and so is one that hz
+    takes over from the person (`theirs`).
+
+    Raises:
+        DesktopInstallationError: If the new app can't be had or doesn't run here, or what is there changed.
+    """
+    home = config.parent.parent
+    taken = theirs is not None and theirs.taken is not None
     if (
         not VERSION.fullmatch(version)
         or not executable.is_absolute()
@@ -971,60 +935,67 @@ def _install_release(  # noqa: PLR0913, PLR0917 - the transaction needs each of 
         raise DesktopInstallationError(msg, say.needs_stable_hz())
     if (
         existing
-        and not repair
-        and DesktopFlavor(existing.flavor) == flavor
+        and not (repair or taken)
+        and existing.flavor == "swift"
         and existing.release == version
         and existing.executable == str(executable)
     ):
         return "current"
-    # The old image needs safe retirement even when replacing Swift with Electron.
-    native_lifecycle = flavor == DesktopFlavor.NATIVE or (existing is not None and existing.flavor == "swift")
-    in_use = widget.in_use if native_lifecycle else _in_use
     if (
         existing
         and closing is None
-        and in_use(bundle)
-        and not (native_lifecycle and existing.flavor == "swift" and widget.can_stage(bundle))
+        and widget.in_use(bundle)
+        and not (existing.flavor == "swift" and widget.can_stage(bundle))
     ):
         return "deferred"
     if guard is not None:
         guard()
     with _staging(bundle.parent, config) as (staging, files):
-        archive = (closing.archive if closing else None) or (
-            fetch_archive(version, staging, reporter, flavor=flavor)
-            if flavor == DesktopFlavor.NATIVE
-            else fetch_archive(version, staging, reporter)
+        archive = (closing.archive if closing else None) or fetch_archive(
+            version, staging, reporter, flavor=DesktopFlavor.NATIVE
         )
         expanded = staging / "expanded"
         expanded.mkdir(mode=0o700)
         with reporter.phase(say.EXTRACT):
             candidate = extract_bundle(archive, expanded)
         with reporter.phase(say.CHECK_BUNDLE):
-            _verify_bundle(candidate, version, flavor)
+            _verify_bundle(candidate, version, DesktopFlavor.NATIVE)
+            runs_here(candidate, version, home)
         with reporter.phase(say.CHECK_SEAL):
             _prepare_for_gatekeeper(candidate, keep_quarantine=keep_quarantine)
         candidate.rename(staging / BUNDLE_NAME)
         with reporter.phase(say.WRITE_RECEIPT):
-            record = _Receipt.create(staging / BUNDLE_NAME, version, executable, native=flavor == DesktopFlavor.NATIVE)
-            metadata = record.metadata()
-            binding = record.binding()
-            if max(len(metadata), len(binding)) > _MAX_METADATA_BYTES:
-                msg = "The desktop installation metadata exceeds the allowed size."
-                raise DesktopInstallationError(msg, say.untrusted_record(files / _RECEIPT))
-            _write_private(files / _RECEIPT, metadata)
-            _write_private(files / _BINDING, binding)
-            _sync_tree(staging / BUNDLE_NAME)
-            _sync_tree(files)
-        if (
-            existing and closing is not None and not closing(bundle)
-        ):  # as late as possible: all that can fail before did
+            record = write_record(staging, files, version, executable, native=True)
+        if existing and (taken or existing.flavor == "electron" or previous.came_back(existing, config)):
+            previous.set_aside(existing, staging, config)
+        if existing and closing is not None and not closing(bundle):  # as late as it can be: what may fail before did
             return "deferred"
-        result = _install_candidate(
-            bundle, config, staging, files, existing, reporter, native_lifecycle=native_lifecycle, guard=guard
-        )
+        if theirs is not None:
+            theirs.clear()
+        result = _install_candidate(bundle, config, staging, files, existing, reporter, guard=guard)
+        if result != "deferred":
+            forget_settled_update(home)
         if committed is not None and result in {"updated", "installed", "installed-pending"}:
             committed(record)
         return result
+
+
+def write_record(staging: Path, files: Path, version: str, executable: Path, *, native: bool) -> _Receipt:
+    """Write the receipt and the binding of the app staged in `staging` into `files`, and sync all of it.
+
+    Raises:
+        DesktopInstallationError: If they are larger than such a file may be.
+    """
+    record = _Receipt.create(staging / BUNDLE_NAME, version, executable, native=native)
+    metadata, binding = record.metadata(), record.binding()
+    if max(len(metadata), len(binding)) > _MAX_METADATA_BYTES:
+        msg = "The desktop installation metadata exceeds the allowed size."
+        raise DesktopInstallationError(msg, say.untrusted_record(files / _RECEIPT))
+    write_private(files / _RECEIPT, metadata)
+    write_private(files / _BINDING, binding)
+    _sync_tree(staging / BUNDLE_NAME)
+    _sync_tree(files)
+    return record
 
 
 def _install_candidate(  # noqa: PLR0913, PLR0917 - staged transaction context
@@ -1035,10 +1006,9 @@ def _install_candidate(  # noqa: PLR0913, PLR0917 - staged transaction context
     existing: _Receipt | None,
     reporter: Reporter,
     *,
-    native_lifecycle: bool,
     guard: Callable[[], None] | None = None,
 ) -> DesktopInstallStatus:
-    in_use = widget.in_use if native_lifecycle else _in_use
+    in_use = widget.in_use
     with _desktop_use(config) as locked, reporter.phase(say.install_into(bundle.parent)):
         if not locked:
             return "deferred"
@@ -1046,26 +1016,14 @@ def _install_candidate(  # noqa: PLR0913, PLR0917 - staged transaction context
             guard()
         if _owned_installation(bundle, config) != existing:
             raise DesktopInstallationError(_CONFLICT, say.not_matching())
-        if (
-            existing
-            and in_use(bundle)
-            and not (native_lifecycle and existing.flavor == "swift" and widget.quiesce(bundle))
-        ):
+        if existing and in_use(bundle) and not (existing.flavor == "swift" and widget.quiesce(bundle)):
             return "deferred"
         if (existing and in_use(bundle)) or _owned_installation(bundle, config) != existing:
             return "deferred"
         if guard is not None:
             guard()
         require_download(staging / BUNDLE_NAME)  # again: nothing may have changed it since it was checked
-        _commit(
-            bundle,
-            config,
-            staging,
-            files,
-            "install",
-            native_lifecycle=native_lifecycle,
-            guard=guard,
-        )
+        _commit(bundle, config, staging, files, "install", guard=guard)
         if os.path.lexists(config / _JOURNAL):
             return "installed-pending"
     return "updated" if existing else "installed"
@@ -1089,6 +1047,7 @@ def uninstall_desktop(
     notes = [] if notes is None else notes
     with step("uninstall", "run") as result, _locked_config(home, reporter) as config:
         removed = _uninstall_steps(home, config, notes, reporter)
+        notes += previous.uninstalled(config)
         result.update({"outcome": "removed" if removed else "absent", "path": str(removed) if removed else None})
         return removed
 
@@ -1114,6 +1073,8 @@ def _uninstall_steps(home: Path, config: Path, notes: list[str], reporter: Repor
         if _owned_installation(bundle, config) != existing:
             raise DesktopInstallationError(_CONFLICT, say.not_matching())
         with _staging(applications, config) as (staging, files), reporter.phase(say.remove(bundle)):
+            if previous.came_back(existing, config):  # it may be the person's own: to the Trash, like one that is kept
+                previous.set_aside(existing, staging, config)
             _commit(bundle, config, staging, files, "uninstall")
     return bundle
 
@@ -1161,9 +1122,15 @@ def _apply_moves(moves: tuple[_Move, ...], *, guarded: bool) -> None:
 
 
 # Shared updater seams retain the historical installer objects and patch points.
+bundles = _bundles
+clear_orphaned_record = _clear_orphaned_record
+conflict = _conflict
+owned_installation = _owned_installation
 InstallationReceipt = _Receipt
 check_installation_platform = _check_platform
+install_candidate = _install_candidate
 install_release = _install_release
 locate_installation = _locate
 locked_installation_config = _locked_config
+staging_folders = _staging
 verify_installed_bundle = _verify_bundle

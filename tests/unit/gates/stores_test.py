@@ -219,13 +219,13 @@ CHECKOUTS = [
 
 # ------------------------------------------------------------------------------------------------ the app and the setup
 
-VARIANT = _desktop_installation.DesktopFlavor.ELECTRON
+VARIANT = _desktop_installation.DesktopFlavor.NATIVE
 
 
 def bundle():
     plist = {
-        "CFBundleIdentifier": _desktop_installation._BUNDLE_ID,
-        "CFBundleExecutable": _desktop_installation._BUNDLE_EXECUTABLE,
+        "CFBundleIdentifier": _desktop_installation.NATIVE_ID,
+        "CFBundleExecutable": _desktop_installation.EXECUTABLES["native"],
         "CFBundleShortVersionString": "1.2.3",
     }
     values = (_desktop_bundle.MACH_64, _desktop_bundle.CPU_ARM64, 0, _desktop_bundle.MACH_EXECUTE)
@@ -240,11 +240,19 @@ def ask_bundle(evidence, world):
     if evidence["plist"] is not GONE:
         named = evidence["plist"]
         (contents / "Info.plist").write_bytes(named if isinstance(named, bytes) else plistlib.dumps(named))
-    executable = contents / "MacOS" / _desktop_installation._BUNDLE_EXECUTABLE
+    executable = contents / "MacOS" / _desktop_installation.EXECUTABLES["native"]
     if evidence["header"] is not GONE:
         executable.write_bytes(evidence["header"])
         executable.chmod(evidence["mode"])
     _desktop_installation._verify_bundle(world.tmp / "Heinzel.app", "1.2.3", VARIANT)
+    return "passed"
+
+
+def ask_macos(evidence, world):
+    (world.tmp / "Contents").mkdir()
+    (world.tmp / "Contents/Info.plist").write_bytes(plistlib.dumps({"LSMinimumSystemVersion": evidence["needs"]}))
+    world.patch.setattr(_desktop_bundle.platform, "mac_ver", lambda: (evidence["here"], ("", "", ""), "arm64"))
+    _desktop_installation.runs_here(world.tmp, "1.2.3", world.tmp)
     return "passed"
 
 
@@ -306,6 +314,17 @@ SETUP = [
             "a cut executable": (("header",), b"\xcf\xfa"),
             "another kind of executable": (("header",), bytes(_desktop_bundle.MACH_HEADER.size)),
             "it can't be executed": (("mode",), 0o644),
+        },
+        refusal=_desktop_installation.DesktopInstallationError,
+    ),
+    Gate(
+        function=_desktop_installation.runs_here,
+        ask=ask_macos,
+        good=lambda: Case(needs="15.0", here="15.0"),
+        also={
+            "an older macOS": (("here",), "14.7.1"),
+            "it needs the next one": (("needs",), "15.0.1"),
+            "it needs a much newer one": (("needs",), "26"),
         },
         refusal=_desktop_installation.DesktopInstallationError,
     ),

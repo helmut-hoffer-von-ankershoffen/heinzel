@@ -1,6 +1,6 @@
 # Heinzelmännchen for macOS, iPhone and iPad
 
-This spike uses a SwiftUI shell and WebKit to display the same Heinzel workspace served to Electron. The Mac attaches to its local `hz` service. iPhone and iPad connect to an existing Heinzel host.
+The Apple apps use a SwiftUI shell and WebKit to display the Heinzel workspace that every other head shows. On a Mac this is the desktop app; Linux has the [Electron one](../desktop/README.md). The Mac attaches to its local `hz` service. iPhone and iPad connect to an existing Heinzel host.
 
 Open `Heinzel.xcodeproj` in Xcode, select the **Heinzel** scheme and run on **My Mac**, an iPhone simulator, or an iPad simulator. macOS 15 and iOS/iPadOS 18 are the deployment targets.
 The build also requires Node.js with `stripTypeScriptTypes` support (Node.js 22.13 or newer) to generate the widget artwork from the shared web source.
@@ -10,13 +10,10 @@ The build also requires Node.js with `stripTypeScriptTypes` support (Node.js 22.
 - On iPhone and iPad, the app opens the workspace used last by itself, or the one a tapped notification belongs to. One that does not answer says so in its place and goes on trying. The list of workspaces shows by itself only when there is none to open: nothing known yet, several and none used, or the last one was signed out or removed, and then it says so. With more than one workspace it is one tap away, at the top of the page. Choose **Add Workspace** to paste a private sign-in URL. A known workspace that needs a fresh sign-in opens the same private-link field. See [private web sharing](../docs/PRIVATE_WEB_SHARING.md).
 - Run `apple/scripts/package-macos` to build a local arm64 archive. Its version is Heinzel's version in `pyproject.toml`; a `VERSION` argument must equal it. The managed install and update commands require the official version-matched, attested release assets.
 
-Electron remains the release default during the spike. See [ADR 0147](../docs/adr/0147-use-a-swift-shell-for-apple-workspaces.md) for the acceptance criteria.
+`hz app install` and every update install this app on a Mac, also in place of the Electron app of an earlier version ([ADR 0147](../docs/adr/0147-use-a-swift-shell-for-apple-workspaces.md)).
 
-Before downgrading to an `hz` version from before Swift desktop support, switch
-back with `hz app install --flavor electron` using the current CLI. Older CLI
-versions cannot read the Swift install receipt; do not edit or delete it to
-force a downgrade. If already downgraded, restore a Swift-capable CLI and switch
-back to Electron before downgrading again.
+Before downgrading to an `hz` version from before Swift desktop support, run `hz app uninstall` with the current CLI.
+Older CLI versions cannot read the Swift install receipt; do not edit or delete it to force a downgrade.
 
 The start screen and Connection sheet show the same workspace list with the server version last reported by each workspace. A new workspace shows **Version unknown**. It is one list with each machine once. On the Mac, this Mac comes first under its computer name, marked **This Mac**, and the same machine is not listed again under its private address; the other workspaces follow by name. A workspace synced through iCloud Keychain shows a small iCloud mark after its name. Each row has one health mark on the left (not a button) and one status in words, the same words VoiceOver reads: **Connected**, **Reconnecting…**, **Paused** or **Waiting for network** for the workspace you are in (tinted and selected); **Checking…**, **Online**, **Online · Sign in**, **Not reachable**, **Service unavailable**, **Access denied**, **Check address**, **Certificate problem**, **No network** or **Connecting…** for the others; **Not running** or **Running** for this Mac. The checkmark appears only when the workspace is verifiably connected. A workspace whose sign-in, access, address or certificate failed is no longer the one you are in. Select a row to try it now, also when it is not reachable; **Check address** asks for a new link. Heinzel checks the destination before switching, so a failed switch leaves the current workspace and draft open. On iPhone, open the navigation drawer and choose **Workspaces** beside **Settings** in the profile menu. Beside a row there is at most one action: the sign-out button for the connected workspace (it returns to the picker and keeps its entry), pause or play while it reconnects, and the minus button to remove any other workspace. Long-press or right-click a reconnecting or paused row to disconnect or remove it. Removing an iCloud workspace removes it from all your devices; it returns if that Mac still shares its sign-in. The four indicators show Internet reachability, notification permission, system audio availability and iCloud Keychain access. Open the app version and info button to turn the same surface over. Information shows the app build, location, operating system and device checks. When connected, it also shows the backend version, reported process uptime and observed IP addresses when available. Back restores the directory. Reduce Motion makes this change immediate.
 
@@ -217,7 +214,7 @@ Its probes are `tests/AttentionStateTests.swift` and `tests/CountdownPanelTests.
 
 In the local macOS workspace, system audio uses a private Core Audio tap and macOS audio recording permission. On iOS/iPadOS 27 or later, it uses the system ScreenCaptureKit picker where available. iOS Simulator builds omit system audio because their SDK does not expose ScreenCaptureKit. The microphone uses WebKit’s permission prompt in the workspace.
 
-Electron also offers **Workspace audio**, which is still unavailable in Swift. In a macOS 27.0.1 playback probe,
+**Workspace audio**, which the Electron app offers, is not available here. In a macOS 27.0.1 playback probe,
 a standard WebKit workspace view and a separate nonpersistent Browser view in Lockdown Mode used the same Core Audio
 output process. Each view played a different test tone. Core Audio reported the same process with either view playing
 alone and with both playing, whichever started first. A process tap would include both views.
@@ -293,6 +290,47 @@ groups, build numbers, and source revisions before it invokes Xcode's upload.
 Xcode may re-sign during export. Use its
 `archive ARCHIVE --build BUILD --revision SOURCE_COMMIT` mode for verification
 without uploading. Device and App Store acceptance are separate checks.
+
+## Installing on a Mac: `hz app install`
+
+`hz app install` downloads the app from the official release, checks its sha256 against the release
+manifest and its build provenance, and installs `Heinzelmaennchen.app` into `/Applications`, where Finder,
+Launchpad and Spotlight expect apps. It uses `/Applications` when this user can write there without a password
+(administrator accounts can); it never runs `sudo` or asks for one. Otherwise it installs into `~/Applications`
+and says why; once the account is an administrator, `hz app install` moves it.
+`hz app install` moves an earlier `~/Applications` install into `/Applications` in one rename while the app is
+closed, so there is only ever one copy. Automatic updates keep the app where it is, `hz app uninstall` removes it
+from whichever folder holds it, and both commands print the real path. Heinzel Notifier stays in `~/Applications`:
+it is a per-user helper that Heinzel launches itself, not an app people open. The published app is signed with this
+project's Apple Developer ID and notarized by Apple. `hz app install` and automatic updates install nothing else, and
+keep the present app when a download fails that check; it needs no network. A local build carries only an ad-hoc code
+seal (`codesign --sign -`, no identity), because Apple silicon refuses to run arm64 code without a valid signature.
+
+An Electron app is replaced by this app at the next install or update, in the same folder, whether Heinzel installed it or
+you did. Heinzel keeps the replaced app until this one ran, however many versions come in between, and then moves it to
+the Trash; it deletes none. When Heinzel opens this app for the first time and it does not start, Heinzel puts the old
+app back, and tries that version again only when you ask for it. An old app that was changed since, or is from before
+Heinzel signed its apps, can't go back: it goes to the Trash, and Heinzel says so. Nobody watches a start from Finder or
+the Dock: if this app does not start there, run `hz app open`, which tries it once more and brings the old app back.
+
+The app needs macOS 15. On an older macOS the present app stays as it is, Heinzel says so once, and Heinzel in the browser
+goes on being updated.
+
+What macOS does with it (macOS 15 to 27 on Apple silicon):
+
+- Valid seal, not quarantined: a double-click opens it. This is the default after `hz app install`, since Heinzel
+  downloaded and verified the bytes itself and macOS never quarantined them.
+- Published app, quarantined (`hz app install --keep-quarantine`, or a copy downloaded with a browser): macOS asks once.
+- Local build, quarantined: macOS says it cannot verify the app. Choose Done, open System Settings, Privacy & Security, and click Open Anyway next to
+  Heinzelmaennchen. Right-click, Open no longer skips this step on current macOS.
+- Broken seal and quarantined: macOS says the app "is damaged and can't be opened" and offers only Move to Trash.
+  Releases up to 0.9.26 shipped without a bundle seal and the installer quarantined them, which produced this.
+
+`hz app doctor` reports the signature, quarantine and Gatekeeper's `spctl --assess` verdict in plain words without
+launching anything (a local build is always "rejected" there; that is expected). `hz app doctor --fix`, with the
+app closed, never seals a changed app: it says what is wrong and installs the published app of the same version again,
+with the same check as every install. Without a network it changes nothing and says so. It also removes the quarantine
+mark, but only one that Heinzel itself added.
 
 ## TestFlight without an Apple ID session
 
