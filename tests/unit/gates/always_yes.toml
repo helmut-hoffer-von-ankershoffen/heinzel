@@ -148,6 +148,10 @@ fails = "Failed: DID NOT RAISE HeinzelError"
 test = "unit/modules/agent_writes_log_test.py::test_allowing_names_a_plugin_that_asks"
 fails = "Failed: DID NOT RAISE HeinzelError"
 
+["src/heinzel/modules/work/_adapter_mark.py:may_be_ended"]
+test = "unit/gates/mark_test.py::test_of_all_answers_only_one_row_is_a_proof"
+fails = "assert [(0, 0, 0, 0)...0, 1, 1), ...] == [(1, 0, 1, 0)]"
+
 ["src/heinzel/services/core/_config.py:Config.trusted_section"]
 test = "unit/kernel/config_test.py::test_a_project_file_cant_set_a_trusted_key_through_the_old_section"
 fails = "AssertionError: assert ('evil', 'Hi') == ('safe', 'Hi')"

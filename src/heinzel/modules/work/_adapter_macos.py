@@ -4,23 +4,22 @@
 system no longer has it, or reads the rules differently, the proof fails and no session starts: never one without.
 """
 
-__lazy_modules__ = ["heinzel.modules.work._folders"]
+__lazy_modules__ = ["heinzel.modules.work._adapter_mark", "heinzel.modules.work._folders"]
 
-import ctypes
 import hashlib
 import os
 import plistlib
-import secrets
 import signal
 import subprocess
 import sys
 import time
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from heinzel import HeinzelError
 from heinzel.modules.work._adapter_gate import Dial, Gate, dial
+from heinzel.modules.work._adapter_mark import members, new_mark
 from heinzel.modules.work._boundary import Boundary
 from heinzel.modules.work._folders import disk_path
 from heinzel.modules.work._rules import Rule, digest, profile, rules
@@ -47,9 +46,6 @@ LIMIT = 2.0
 READINGS = 5
 """How often in a row nobody may be found: a child that is born while its parent ends can be missed once."""
 PAUSE = 0.01
-OWN_PROCESSES = 4  # PROC_UID_ONLY
-GLOBAL_NAME = 2 | 0x40000000  # SANDBOX_FILTER_GLOBAL_NAME, and no line in the system's log
-MARK = "dev.heinzel.work."
 
 
 @dataclass(frozen=True, slots=True)
@@ -106,7 +102,7 @@ class Session:
         """Ask every process of the session to end, then end what is left, all within two seconds.
 
         The group is signalled only while its first process has not been collected, for until then no other group can
-        have its number. A child that left the group is known by the session's mark, which the system keeps.
+        have its number. A child that left the group has to prove itself by the session's mark; nobody else is touched.
         """
         started = self.clock()
         self._signal(signal.SIGTERM)
@@ -131,9 +127,9 @@ class Session:
         group = self.process.pid if self.process.poll() is None else 0
         if group:
             _ignoring(os.killpg, group, number)
-        for pid in _members(self.mark):  # each as soon as it is found: one that forks and ends is soon another
-            if number == signal.SIGKILL or not group or _group(pid) != group:
-                _ignoring(os.kill, pid, number)
+        for one in members(self.mark):  # each as soon as it is found: one that forks and ends is soon another
+            if number == signal.SIGKILL or not group or _group(one.pid) != group:
+                one.signal(number)
 
 
 def _group(pid: int) -> int:
@@ -156,38 +152,7 @@ def marked(mark: str) -> list[int]:
     Raises:
         HeinzelError: If this system can't tell.
     """
-    return list(_members(mark))
-
-
-def _members(mark: str) -> Iterator[int]:
-    """One after the other, the newest first, as the system lists them.
-
-    Yields:
-        The number of each process.
-
-    Asked is whether a process may look up the mark, and whether it may look up a name beside it. Only the session may
-    do the one and not the other: a program without a sandbox may do both, one in another sandbox neither.
-
-    Raises:
-        HeinzelError: If this system can't tell.
-    """
-    try:
-        check = ctypes.CDLL(None).sandbox_check
-        listed = ctypes.CDLL("/usr/lib/libproc.dylib").proc_listpids
-    except (AttributeError, OSError) as exc:
-        msg = "No work session: this system does not say which processes belong to it."
-        raise HeinzelError(msg) from exc
-    check.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int]  # the name follows as a variable argument
-    size = 4 * (listed(OWN_PROCESSES, os.getuid(), None, 0) // 4 + 512)
-    pids = (ctypes.c_int * (size // 4))()
-    count = listed(OWN_PROCESSES, os.getuid(), pids, size) // 4
-
-    def asked(pid: int, name: str) -> int:
-        return int(check(pid, b"mach-lookup", GLOBAL_NAME, ctypes.c_char_p(name.encode())))
-
-    for pid in pids[:count]:
-        if pid > 1 and pid != os.getpid() and asked(pid, mark) == 0 and asked(pid, f"{mark}.other") == 1:
-            yield pid
+    return [one.pid for one in members(mark)]
 
 
 def _on_macos() -> bool:
@@ -238,7 +203,7 @@ def launch(  # noqa: PLR0913 - what a proof varies
         launcher: What runs before the sandbox, for the same tests.
     """
     gate = Gate(boundary.hosts, dial_)
-    mark = MARK + secrets.token_hex(16)
+    mark = new_mark()
     values = boundary.parameters(program, gate.port, mark)
     text = profile(change(rules(len(boundary.toolchains))))
     command = [

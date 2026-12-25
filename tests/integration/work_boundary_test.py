@@ -3,7 +3,6 @@
 The program inside is hz's stand-in, never a coding program. It aims only at what the scene made for it.
 """
 
-import ctypes
 import errno
 import fcntl
 import json
@@ -26,7 +25,9 @@ import pytest
 from heinzel import HeinzelError
 from heinzel.modules.work import _adapter_gate as gating
 from heinzel.modules.work import _adapter_macos as macos
+from heinzel.modules.work import _adapter_mark as marking
 from heinzel.modules.work import _adapter_scene
+from heinzel.modules.work._adapter_mark import ALLOWED, FORBIDDEN, Life, System
 from heinzel.modules.work._adapter_scene import Scene
 from heinzel.modules.work._boundary import Boundary
 from heinzel.modules.work._folders import DATA_VOLUME
@@ -313,6 +314,127 @@ def test_a_stop_finds_a_child_after_the_first_process_is_gone(scene, started):
     assert macos.marked(session.mark) == []
 
 
+ENTER = """
+import ctypes, os, sys
+def enter():
+    rules = b"(version 1)(allow default)(deny mach-lookup)"
+    if ctypes.CDLL(None).sandbox_init(rules, ctypes.c_uint64(0), ctypes.byref(ctypes.c_char_p())): os._exit(3)
+"""
+"""A stranger's way into a sandbox of its own, as browsers do it: first it may look up every name, then none."""
+
+
+@pytest.fixture
+def stranger() -> Iterator[Callable[[str], "subprocess.Popen[bytes]"]]:
+    """Starts a program that has nothing to do with a session, in a login session of its own."""
+    begun: list[subprocess.Popen[bytes]] = []
+
+    def begin(code: str) -> "subprocess.Popen[bytes]":
+        words, pipe = [PYTHON, "-I", "-S", "-c", ENTER + code], subprocess.PIPE
+        begun.append(subprocess.Popen(words, stdin=pipe, stdout=pipe, start_new_session=True))
+        return begun[-1]
+
+    yield begin
+    for each in begun:
+        each.kill()
+        each.communicate()
+
+
+@pytest.fixture
+def only(monkeypatch: pytest.MonkeyPatch) -> Callable[..., None]:
+    """Shows hz nothing but these processes and their children: a rule that fails here must not hit this Mac's.
+
+    It is asked for before `started`, which stops its sessions once more at the end.
+    """
+
+    def among(*mine: "subprocess.Popen[bytes]") -> None:
+        every, ours = System.numbers, {each.pid for each in mine}
+
+        def of_ours(pid: int) -> bool:
+            try:
+                return os.getsid(pid) in ours
+            except ProcessLookupError:
+                return False
+
+        monkeypatch.setattr(System, "numbers", lambda system: [pid for pid in every(system) if of_ours(pid)])
+
+    return among
+
+
+@pytest.mark.parametrize("before", [1, 2, 3, 4])
+def test_a_stop_leaves_a_stranger_that_enters_a_sandbox_of_its_own_between_two_questions(
+    scene, only, started, stranger, before
+):
+    session, _ = started(scene, "print('up', flush=True); input()")
+    other = stranger("print('up', flush=True); os.read(0, 1); enter(); print('in', flush=True); sys.exit(not input())")
+    assert other.stdout.readline() == b"up\n"
+    only(session.process, other)
+    asked, questions = System.asked, []
+
+    def ask(system: System, life: Life, name: str) -> int:
+        if life.pid == other.pid:
+            questions.append(name)
+            if len(questions) == before:
+                other.stdin.write(b"\n")
+                other.stdin.flush()
+                assert other.stdout.readline() == b"in\n"
+        return asked(system, life, name)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(System, "asked", ask)
+        assert session.stop().left == ()
+    assert session.process.returncode is not None
+    assert len(questions) > before, "it was asked about before and after"
+    assert other.communicate(b"on\n", process_hang()) == (b"", None)
+    assert other.returncode == 0
+
+
+def test_a_stop_leaves_all_strangers_that_enter_sandboxes_of_their_own_the_whole_time(scene, only, started, stranger):
+    """One after the other, as fast as they can be started; the session ignores the request to end, so a stop lasts."""
+    many = stranger("""
+import select
+print("up", flush=True)
+ended = []
+while not select.select([0], [], [], 0)[0]:
+    if not (child := os.fork()):
+        enter()
+        os._exit(0)
+    ended.append(os.waitpid(child, 0)[1])
+print(len(ended), sum(map(bool, ended)), flush=True)
+""")
+    assert many.stdout.readline() == b"up\n"
+    stubborn = "import signal; signal.signal(signal.SIGTERM, signal.SIG_IGN); print('up', flush=True); input()"
+    for _ in range(3):
+        session, _ = started(scene, stubborn)
+        only(session.process, many)
+        assert session.stop().left == ()
+    out, _ = many.communicate(b"\n", process_hang())
+    strangers, hurt = map(int, out.split())
+    assert strangers > 100
+    assert hurt == 0
+
+
+def test_a_signal_reaches_one_life_of_a_process_and_never_the_next(stranger):
+    other = stranger("print('up', flush=True); os.read(0, 1); os.execv('/bin/cat', ['cat'])")
+    assert other.stdout.readline() == b"up\n"
+    system = System()
+    before = system.life(other.pid)
+    assert system.asked(before, "any") == ALLOWED
+    other.stdin.write(b"\nin\n")
+    other.stdin.flush()
+    assert other.stdout.readline() == b"in\n"
+    now = system.life(other.pid)
+    assert (now.pid, now != before) == (other.pid, True)
+    assert (system.asked(before, "any"), system.asked(now, "any")) == (FORBIDDEN, ALLOWED)
+    before.signal(signal.SIGKILL)
+    other.stdin.write(b"still here\n")
+    other.stdin.flush()
+    assert other.stdout.readline() == b"still here\n"
+    now.signal(signal.SIGKILL)
+    assert other.wait(process_hang()) == -signal.SIGKILL
+    assert system.asked(now, "any") == FORBIDDEN
+    assert system.life(other.pid) is None
+
+
 def test_the_mark_of_one_session_is_not_the_mark_of_another_program(scene, started):
     session, _ = started(scene, "print('up', flush=True); input()")
     with Scene(()) as other:
@@ -592,10 +714,9 @@ def test_a_system_that_cannot_tell_whose_a_process_is_gets_no_session(scene, mon
         def __getattr__(self, name: str) -> object:
             raise AttributeError(name)
 
-    monkeypatch.setattr(macos.ctypes, "CDLL", lambda *_, **__: Without())
+    monkeypatch.setattr(marking.ctypes, "CDLL", lambda *_, **__: Without())
     with pytest.raises(HeinzelError, match="does not say which processes"):
         macos.marked("dev.heinzel.work.any")
-    assert ctypes is macos.ctypes
 
 
 def test_without_the_sandbox_program_nothing_starts(scene, tool, monkeypatch):

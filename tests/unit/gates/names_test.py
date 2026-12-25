@@ -83,6 +83,7 @@ from heinzel.modules.system.updater._plugin_choice import PluginChoice
 from heinzel.modules.system.updater._update_core import UpdateCore
 from heinzel.modules.system.write import _service as _writes
 from heinzel.modules.team import _service as _team
+from heinzel.modules.work._adapter_mark import may_be_ended
 from heinzel.services.core import _attention_choices, _claude_code
 from heinzel.services.core._config import Config
 from heinzel.services.core._notifications import Notifications
@@ -338,6 +339,7 @@ WHOLE = (
         "unit/release_testflight_test.py::test_any_other_assignment_error_fails_at_once",
         yes="return True",
     ),
+    Shown(may_be_ended, "unit/gates/mark_test.py::test_of_all_answers_only_one_row_is_a_proof", yes="return True"),
     Shown(chain.verify_scope, "unit/release_chain_test.py::test_scope_refuses_anything_else"),
     Shown(
         _desktop_closing.verified_archive,
