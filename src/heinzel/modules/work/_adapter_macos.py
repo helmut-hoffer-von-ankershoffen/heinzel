@@ -19,7 +19,7 @@ from pathlib import Path
 
 from heinzel import HeinzelError
 from heinzel.modules.work._adapter_gate import Dial, Gate, dial
-from heinzel.modules.work._adapter_mark import members, new_mark
+from heinzel.modules.work._adapter_mark import System, members, new_mark
 from heinzel.modules.work._boundary import Boundary
 from heinzel.modules.work._folders import disk_path
 from heinzel.modules.work._rules import Rule, digest, profile, rules
@@ -45,6 +45,8 @@ LIMIT = 2.0
 """Seconds after which every one of them has ended (ADR 0192, 9)."""
 READINGS = 5
 """How often in a row nobody may be found: a child that is born while its parent ends can be missed once."""
+AGAIN = 5
+"""How often the first process is looked up for one signal: on its way into the sandbox it changes twice."""
 PAUSE = 0.01
 
 
@@ -85,7 +87,7 @@ class Stopped:
     """How a stop ended."""
 
     left: tuple[int, ...]
-    """Processes of the session that still ran after the limit; none when all went well."""
+    """Processes of the session that still ran after the limit. None means: looked for `READINGS` times, and gone."""
     seconds: float
 
 
@@ -99,51 +101,81 @@ class Session:
     clock: Callable[[], float] = field(default=time.monotonic)
 
     def stop(self) -> Stopped:
-        """Ask every process of the session to end, then end what is left, all within two seconds.
+        """End every process of the session within two seconds, then close its only way out.
 
-        The group is signalled only while its first process has not been collected, for until then no other group can
-        have its number. A child that left the group has to prove itself by the session's mark; nobody else is touched.
+        Raises:
+            HeinzelError: If the system can't tell who still runs. Whoever could be told was ended.
         """
-        started = self.clock()
-        self._signal(signal.SIGTERM)
-        while self._running() and self.clock() - started < ASKED:
-            time.sleep(PAUSE)
-        left, quiet = self._running(), 0
-        while quiet < READINGS and self.clock() - started < LIMIT:
-            self._signal(signal.SIGKILL)
-            left = self._running()
-            quiet = 0 if left else quiet + 1
-            time.sleep(PAUSE if quiet else 0)
-        self.gate.close()
-        return Stopped(tuple(left), self.clock() - started)
-
-    def _running(self) -> list[int]:
-        """Who still runs: the first process, before and after it entered the sandbox, and everyone with the mark."""
-        first = [] if self.process.poll() is not None else [self.process.pid]
-        return sorted({*first, *marked(self.mark)})
-
-    def _signal(self, number: signal.Signals) -> None:
-        """Signal each process once: many programs take a second request to end for an order to drop everything."""
-        group = self.process.pid if self.process.poll() is None else 0
-        if group:
-            _ignoring(os.killpg, group, number)
-        for one in members(self.mark):  # each as soon as it is found: one that forks and ends is soon another
-            if number == signal.SIGKILL or not group or _group(one.pid) != group:
-                one.signal(number)
+        try:
+            return _end(self.mark, self.process, self.clock)
+        finally:
+            self.gate.close()
 
 
-def _group(pid: int) -> int:
+def _end(mark: str, first: subprocess.Popen[bytes], clock: Callable[[], float]) -> Stopped:
+    """Ask every process with the mark to end, then end what is left.
+
+    Raises:
+        HeinzelError: If it can't be told who still runs.
+    """
+    started = clock()
+    found = _round(mark, first, signal.SIGTERM)
+    while found and clock() - started < ASKED:
+        time.sleep(PAUSE)
+        found = _round(mark, first)
+    quiet, until = 0, max(started + LIMIT, clock() + LIMIT - ASKED)  # there is time for this, also if hz was held up
+    while True:
+        found = _round(mark, first, signal.SIGKILL)
+        quiet = 0 if found else quiet + 1
+        if quiet == READINGS or (found and clock() >= until):
+            break
+        time.sleep(0 if found else PAUSE)
+    if isinstance(found, HeinzelError):
+        raise found
+    return Stopped(tuple(found), clock() - started)
+
+
+def _round(mark: str, first: subprocess.Popen[bytes], number: signal.Signals | None = None) -> list[int] | HeinzelError:
+    """Signal everybody, if there is a signal, and tell who runs then, or why nobody can say."""
     try:
-        return os.getpgid(pid)
-    except (ProcessLookupError, PermissionError):  # it ended in between
-        return 0
+        if number:
+            _signal(mark, first, number)
+        return _running(mark, first)
+    except HeinzelError as exc:
+        return exc
 
 
-def _ignoring(act: Callable[[int, int], None], pid: int, number: int) -> None:
-    try:
-        act(pid, number)
-    except (ProcessLookupError, PermissionError):  # it ended in between
-        return
+def _running(mark: str, first: subprocess.Popen[bytes]) -> list[int]:
+    """Who still runs: the first process, before and after it entered the sandbox, and everyone with the mark."""
+    here = [first.pid] if first.poll() is None else []
+    return sorted({*here, *marked(mark)})
+
+
+def _signal(mark: str, first: subprocess.Popen[bytes], number: signal.Signals) -> None:
+    """Signal each process once: many programs take a second request to end for an order to drop everything."""
+    own = _signal_first(first, number)
+    for one in members(mark):  # each as soon as it is found: one that forks and ends is soon another
+        if one.pid != own:
+            one.signal(number)
+
+
+def _signal_first(first: subprocess.Popen[bytes], number: signal.Signals) -> int:
+    """Signal the process hz started, also before it is in its sandbox; its number, or 0 if it has ended.
+
+    It is hz's own child, and until hz has collected it nobody else gets its number. So the life that is looked up
+    before hz sees that it isn't collected is its own, even if another thread collects it right after.
+    """
+    for _ in range(AGAIN):  # its life is another one with each program it starts in its place
+        try:
+            life = System().life(first.pid)
+        except HeinzelError:  # nobody can be told from others here, but a child of hz that isn't collected is hz's
+            first.send_signal(number)
+            return first.pid
+        if first.poll() is not None or life is None:
+            return 0
+        if life.signal(number):
+            return first.pid
+    return 0
 
 
 def marked(mark: str) -> list[int]:

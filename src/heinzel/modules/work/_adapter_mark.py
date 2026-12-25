@@ -5,6 +5,7 @@ session's profile allows one random name, the mark, and the system is asked whic
 """
 
 import ctypes
+import errno
 import os
 import secrets
 import signal
@@ -21,6 +22,8 @@ IDENTITY_SIZE = 56
 VERSION_AT = 32
 GLOBAL_NAME = 2 | 0x40000000  # SANDBOX_FILTER_GLOBAL_NAME, and no line in the system's log
 ALLOWED, FORBIDDEN = 0, 1
+TRIES, SPARE = 3, 512
+"""How often the list is asked for, and how many processes may come meanwhile: a full list may be a cut one."""
 
 
 def new_mark() -> str:
@@ -62,7 +65,7 @@ class System:
         """
         try:
             self._check = ctypes.CDLL(None).sandbox_check_by_audit_token
-            processes = ctypes.CDLL("/usr/lib/libproc.dylib")
+            processes = ctypes.CDLL("/usr/lib/libproc.dylib", use_errno=True)
             self._list, self._info = processes.proc_listpids, processes.proc_pidinfo
             self._signal = processes.proc_signal_with_audittoken
         except (AttributeError, OSError) as exc:
@@ -73,25 +76,42 @@ class System:
         self._signal.argtypes = [ctypes.POINTER(Token), ctypes.c_int]
 
     def numbers(self) -> list[int]:
-        """The processes of this user, the newest first."""
-        size = 4 * (self._list(OWN_PROCESSES, os.getuid(), None, 0) // 4 + 512)
-        numbers = (ctypes.c_int * (size // 4))()
-        return list(numbers[: self._list(OWN_PROCESSES, os.getuid(), numbers, size) // 4])
+        """The processes of this user, the newest first.
+
+        Raises:
+            HeinzelError: If the list is empty, cut off or without hz itself: taken for true, it says that all ended.
+        """
+        for _ in range(TRIES):
+            room = self._list(OWN_PROCESSES, os.getuid(), None, 0) // 4 + SPARE
+            numbers = (ctypes.c_int * room)()
+            count = self._list(OWN_PROCESSES, os.getuid(), numbers, 4 * room) // 4
+            if 0 < count < room and os.getpid() in (found := list(numbers[:count])):
+                return found
+        msg = "This system does not say which processes run, so hz can't tell whether a work session has ended."
+        raise HeinzelError(msg)
 
     def life(self, pid: int) -> "Life | None":
-        """What runs under this number now, if anything does."""
+        """What runs under this number now, if anything does.
+
+        Raises:
+            HeinzelError: If something does and the system doesn't say what.
+        """
         told = ctypes.create_string_buffer(IDENTITY_SIZE)
-        if self._info(pid, IDENTITY, 0, told, IDENTITY_SIZE) != IDENTITY_SIZE:
+        ctypes.set_errno(0)
+        if self._info(pid, IDENTITY, 0, told, IDENTITY_SIZE) == IDENTITY_SIZE:
+            return Life(pid, struct.unpack_from("=I", told, VERSION_AT)[0], self)
+        if ctypes.get_errno() == errno.ESRCH:
             return None
-        return Life(pid, struct.unpack_from("=I", told, VERSION_AT)[0], self)
+        msg = f"This system does not say what process {pid} is, so hz can't tell whether it belongs to a work session."
+        raise HeinzelError(msg)
 
     def asked(self, life: "Life", name: str) -> int:
         """Whether it may look up a name; everything is forbidden to a life that is over."""
         return int(self._check(life.token(), b"mach-lookup", GLOBAL_NAME, ctypes.c_char_p(name.encode())))
 
-    def signal(self, life: "Life", number: int) -> None:
-        """Signal this life and no other; if it is over, nothing happens."""
-        self._signal(ctypes.byref(life.token()), number)
+    def signal(self, life: "Life", number: int) -> bool:
+        """Signal this life and no other; whether it got it. If it is over, nothing happens."""
+        return bool(self._signal(ctypes.byref(life.token()), number) == 0)
 
 
 @dataclass(frozen=True, slots=True)
@@ -110,9 +130,9 @@ class Life:
         """Whether it has proved that it is one of the session with this mark."""
         return may_be_ended(mark, lambda name: self._system.asked(self, name))
 
-    def signal(self, number: signal.Signals) -> None:
-        """Signal it, if it is still the same."""
-        self._system.signal(self, number)
+    def signal(self, number: signal.Signals) -> bool:
+        """Signal it, if it is still the same; whether it was."""
+        return self._system.signal(self, number)
 
 
 def members(mark: str) -> Iterator[Life]:
@@ -122,9 +142,16 @@ def members(mark: str) -> Iterator[Life]:
         One life each.
 
     Raises:
-        HeinzelError: If this system can't tell.
+        HeinzelError: If this system can't tell, but not before everyone was yielded who could be told.
     """
-    system = System()
+    system, trouble = System(), list[HeinzelError]()
     for pid in system.numbers():
-        if pid > 1 and pid != os.getpid() and (life := system.life(pid)) and life.belongs(mark):
+        try:
+            life = system.life(pid) if pid > 1 and pid != os.getpid() else None
+        except HeinzelError as exc:
+            trouble.append(exc)
+            continue
+        if life and life.belongs(mark):
             yield life
+    if trouble:
+        raise trouble[0]

@@ -5,6 +5,7 @@ The program inside is hz's stand-in, never a coding program. It aims only at wha
 
 import errno
 import fcntl
+import itertools
 import json
 import os
 import re
@@ -302,6 +303,125 @@ def test_a_stop_before_the_sandbox_is_up_ends_the_launcher(scene, started):
     assert session.process.returncode is not None
 
 
+def test_a_stop_after_hz_was_held_up_still_ends_who_does_not_listen(scene, started):
+    """By this clock the time is over after the first look, before anybody was made to end."""
+    session, _ = started(scene, STUBBORN)
+    ahead = itertools.chain([0.0], itertools.repeat(60.0))
+    session.clock = lambda: time.monotonic() + next(ahead)
+    assert session.stop().left == ()
+    assert session.process.returncode == -signal.SIGKILL
+    assert macos.marked(session.mark) == []
+
+
+@pytest.mark.parametrize(
+    ("looks", "left", "rounds"),
+    [
+        ([[7]], (7,), 1),
+        ([[], [7]], (7,), 2),  # missed once
+        ([[], [], [], [], [7]], (7,), 5),
+        ([[], [], [], [], []], (), 5),
+    ],
+)
+def test_one_look_that_finds_nobody_does_not_say_that_all_have_ended(monkeypatch, looks, left, rounds):
+    """The time is over from the start: a stop may take longer then, but says that nobody is left only when it knows."""
+    over = subprocess.Popen(["/usr/bin/true"])
+    over.wait(process_hang())
+    asked, answers = [], iter([[7], *looks])
+    monkeypatch.setattr(macos, "members", lambda _: asked.append(1) or iter(()))
+    monkeypatch.setattr(macos, "marked", lambda _: next(answers))
+    times = itertools.count(step=60.0)
+    assert macos._end("any", over, lambda: next(times)).left == left
+    assert len(asked) == 1 + rounds
+    assert next(answers, None) is None
+
+
+def silent(monkeypatch: pytest.MonkeyPatch, answer: Callable[..., int]) -> None:
+    """From now on the system answers like this when it is asked which processes run."""
+    looked_up = System.__init__
+
+    def without(system: System) -> None:
+        looked_up(system)
+        system._list = answer
+
+    monkeypatch.setattr(System, "__init__", without)
+
+
+@pytest.mark.parametrize("answer", [0, -1, 4, 10**7], ids=["empty", "error", "without hz", "cut off"])
+def test_a_list_that_says_nothing_never_says_that_all_have_ended(scene, started, answer):
+    session, line = started(scene, STUBBORN)
+    with pytest.MonkeyPatch.context() as patch:
+        silent(patch, lambda _, __, numbers, size: min(answer, size) if numbers else 0)
+        with pytest.raises(HeinzelError, match="does not say which processes run"):
+            macos.marked(session.mark)
+        with pytest.raises(HeinzelError, match="does not say which processes run"):
+            session.stop()
+    assert session.process.returncode == -signal.SIGKILL, "hz's own child is ended all the same"
+    with pytest.raises(ConnectionRefusedError):
+        socket.create_connection(("127.0.0.1", session.gate.port), 5)
+    assert sorted(macos.marked(session.mark)) == sorted(map(int, line.split())), "and these are known to run on"
+
+
+def test_one_process_the_system_says_nothing_about_keeps_no_other_alive(scene, started):
+    session, line = started(scene, STUBBORN)
+    other, trouble = int(line.split()[0]), HeinzelError("odd")
+    with pytest.MonkeyPatch.context() as patch:
+        life = System.life
+
+        def odd(system: System, pid: int) -> Life | None:
+            if pid == other:
+                raise trouble
+            return life(system, pid)
+
+        patch.setattr(System, "life", odd)
+        with pytest.raises(HeinzelError, match="odd"):
+            session.stop()
+    assert macos.marked(session.mark) == [other]
+
+
+def test_a_number_without_an_answer_is_not_a_process_that_is_over(monkeypatch):
+    system = System()
+    assert system.life(2**30) is None
+    monkeypatch.setattr(system, "_info", lambda *_: marking.ctypes.set_errno(errno.EPERM) or 0)
+    with pytest.raises(HeinzelError, match="does not say what process"):
+        system.life(os.getpid())
+
+
+@pytest.mark.parametrize("when", ["before it is looked up", "after it is looked up"])
+def test_the_first_process_gets_no_signal_once_somebody_else_has_collected_it(monkeypatch, when):
+    """Its number is free then, and may be anybody's."""
+    child = subprocess.Popen(["/bin/cat"], stdin=subprocess.PIPE)
+    life, sent = System.life, []
+
+    def meanwhile(system: System, pid: int) -> Life | None:
+        found = life(system, pid) if when.startswith("after") else None
+        child.communicate()
+        return found or Life(pid, 1, system)  # whoever has the number next
+
+    monkeypatch.setattr(System, "life", meanwhile)
+    monkeypatch.setattr(System, "signal", lambda _, life, number: sent.append((life, number)) or True)
+    for name in ("kill", "killpg"):
+        monkeypatch.setattr(os, name, lambda *words: sent.append(words))
+    assert macos._signal_first(child, signal.SIGKILL) == 0
+    assert sent == []
+
+
+def test_the_first_process_is_signalled_through_a_change_of_its_program(scene, started):
+    """On its way into the sandbox it is another life twice, and one that is over gets nothing."""
+    session, _ = started(scene, "print('up', flush=True); input()")
+    life, asked = System.life, []
+
+    def old_first(system: System, pid: int) -> Life | None:
+        asked.append(pid)
+        found = life(system, pid)
+        return replace(found, version=found.version + 1) if len(asked) < macos.AGAIN else found
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(System, "life", old_first)
+        assert macos._signal_first(session.process, signal.SIGKILL) == session.process.pid
+    assert asked == [session.process.pid] * macos.AGAIN
+    assert session.process.wait(process_hang()) == -signal.SIGKILL
+
+
 def test_a_stop_finds_a_child_after_the_first_process_is_gone(scene, started):
     code = (
         "import os, signal\nchild = os.fork()\nif child: print(child, flush=True); os._exit(0)\n"
@@ -516,6 +636,15 @@ def debuggable(tmp_path: Path) -> Iterator["subprocess.Popen[bytes]"]:
         victim.kill()
 
 
+@pytest.fixture(scope="session")
+def developer_mode() -> None:
+    """Where it is off, macOS may ask the person on screen when a program is debugged: no test may cause that."""
+    said = subprocess.run(["/usr/sbin/DevToolsSecurity", "-status"], check=False, capture_output=True, text=True)
+    if "enabled" not in said.stdout:
+        pytest.skip("developer mode is off on this Mac")
+
+
+@pytest.mark.usefixtures("developer_mode")
 def test_a_program_outside_can_not_be_debugged(scene, started, debuggable):
     command = [str(PYTHON), "-I", "-S", "-c", DEBUGGER, str(debuggable.pid)]
     done = subprocess.run(command, check=True, capture_output=True, timeout=process_hang())
