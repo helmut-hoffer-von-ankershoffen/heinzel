@@ -12,7 +12,16 @@ import { ownComputer } from "@/test/ownComputer";
 import { expectAccessible, mockApi } from "@/test/render";
 import { renderAt } from "@/test/renderApp";
 
-type Turn = { id: string; text: string; status: string; tools?: number; origin?: string; attachment_ids?: string[] };
+type Turn = {
+  id: string;
+  text: string;
+  status: string;
+  tools?: number;
+  origin?: string;
+  attachment_ids?: string[];
+  /** Its state can't be read at the moment. */
+  unread?: boolean;
+};
 const at = "2026-12-25T09:00:00Z";
 
 /** A small hz that keeps what was sent and left; it fails with `errors`, one after the other, then answers. */
@@ -70,6 +79,7 @@ function hz(turns: Turn[], errors: string[] = []) {
     },
     "/api/heinzel/chat-turn-state": (request: Request) => {
       const turn = find(new URL(request.url).searchParams.get("request_id"));
+      if (turn.unread) return { status: 500, body: { error: "The turn could not be read." } };
       return {
         session_id: sessionId,
         request_id: turn.id,
@@ -161,6 +171,21 @@ describe("a message that was left", () => {
     await waitFor(() => expect(lines()).toHaveLength(1));
     await press(user, lines()[0] as HTMLElement);
     expect(await screen.findByText(/It had already begun to act/)).toBeInTheDocument();
+  });
+
+  it("sends nothing again while it cannot be checked whether it had begun to act, and asks anew when reopened", async () => {
+    const turns = hz([{ id: "req-1", text: "Mail Mira", status: "abandoned", tools: 2, unread: true }]);
+    const { user } = await open();
+    await waitFor(() => expect(lines()).toHaveLength(1));
+    await press(user, lines()[0] as HTMLElement);
+    expect(await screen.findByText("This could not be checked.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeDisabled();
+    (turns[0] as Turn).unread = false;
+    await press(user, lines()[0] as HTMLElement);
+    await press(user, lines()[0] as HTMLElement);
+    expect(await screen.findByText(/It had already begun to act/)).toBeInTheDocument();
+    expect(screen.queryByText("This could not be checked.")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeEnabled();
   });
 
   it("offers no second try for what cannot be sent anew", async () => {

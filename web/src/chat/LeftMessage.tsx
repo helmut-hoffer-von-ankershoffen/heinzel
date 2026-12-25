@@ -37,8 +37,10 @@ export function LeftMessage({
   // Only the person's own words can be sent anew, as under a message that still waits.
   const again = !service && !expired && !message.attachment_ids?.length;
   const reason = service ? t("oneChat.service") : expired ? t("oneChat.expired") : leftReason(sessionId, message.id);
-  // Whether it had begun to act: said before the same words go out once more.
+  // Whether it had begun to act: said before the same words go out once more. Unknown, they don't go out.
   const turn = useTurnState(sessionId, message.id, open && again);
+  const acted = turn.isError ? t("chat.reviewUnread") : (turn.data?.tools ?? 0) > 0 && t("oneChat.acted");
+  const said = [reason, again && acted].filter(Boolean).join(" ");
   const word = t("oneChat.notAnswered");
   if (!reason && !again)
     return (
@@ -63,11 +65,7 @@ export function LeftMessage({
       </summary>
       {open && (
         <div className="space-y-1 pb-1">
-          {(reason || (turn.data?.tools ?? 0) > 0) && (
-            <p className={cn("min-w-0 break-words", own && "text-right")}>
-              {[reason, (turn.data?.tools ?? 0) > 0 && t("oneChat.acted")].filter(Boolean).join(" ")}
-            </p>
-          )}
+          {said && <p className={cn("min-w-0 break-words", own && "text-right")}>{said}</p>}
           <span className={cn("flex w-fit flex-wrap items-center gap-2", own && "ml-auto")}>
             {again && (
               <Button
@@ -75,7 +73,7 @@ export function LeftMessage({
                 variant="outline"
                 size="sm"
                 data-pane-action
-                disabled={disabled || turn.isLoading}
+                disabled={disabled || turn.isLoading || turn.isError}
                 onClick={onRetry}
               >
                 <RotateCcw aria-hidden />
