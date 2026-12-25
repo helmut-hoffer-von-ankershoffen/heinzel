@@ -134,9 +134,12 @@ def _rests() -> bool:
 
 
 def countdown_enabled() -> bool:
+    """Whether the countdown counts now: the person switched it on, and this process doesn't have to restart first."""
+    return not _rests() and _switched_on()
+
+
+def _switched_on() -> bool:
     """Whether the person's own files switch the countdown on; a project's hz.toml can't. Off when unreadable."""
-    if _rests():
-        return False
     try:
         settings = Config.load(Path.home()).settings(Settings, KERNEL_SECTION)
     except (HeinzelError, OSError, ValueError):
@@ -146,7 +149,7 @@ def countdown_enabled() -> bool:
 
 def _off() -> AttentionAnswer:
     """Why no action can be taken: the countdown is switched off, or it rests."""
-    if _rests():
+    if _rests() and _switched_on():
         return AttentionAnswer(status=HTTPStatus.SERVICE_UNAVAILABLE, body={"v": 1, "error": RESTART_FIRST})
     return AttentionAnswer(status=HTTPStatus.NOT_FOUND, body={"error": "Not found"})
 
@@ -178,8 +181,10 @@ def read_events(  # noqa: PLR0913, PLR0917 - what is read, from where, and how f
     """Read the connected calendar around `now`; a calendar that fails this once keeps its last good events.
 
     Raises:
-        HeinzelError: If the connected calendar can't be read: never a free calendar.
+        HeinzelError: If the connected calendar can't be read: never a free calendar; or hz has to restart first.
     """
+    if _rests():
+        raise HeinzelError(RESTART_FIRST)
     adapter, problem = view.serves(CALENDAR)
     if adapter is None or problem is not None:
         if last is not None:
@@ -237,7 +242,7 @@ def serve_read(
     Raises:
         HeinzelError: If the connected calendar or the stored state can't be read, or hz has to restart first.
     """
-    if _rests():
+    if _rests() and _switched_on():
         raise HeinzelError(RESTART_FIRST)
     if not countdown_enabled():
         return AttentionRead()
