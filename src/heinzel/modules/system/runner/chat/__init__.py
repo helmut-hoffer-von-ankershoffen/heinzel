@@ -384,7 +384,7 @@ def heinzel_actions(
         str, Field(pattern=r"^hz-[0-9A-HJKMNP-TV-Z]{26}$", description="The Heinzel's own chat.")
     ],
 ) -> list[ChatSession]:
-    """Show what a Heinzel's turns proposed, oldest chat first; each waits for your Confirm (ADR 0162).
+    """Show what a Heinzel's turns proposed, oldest chat first; each waits for your yes (ADR 0162).
 
     Raises:
         HeinzelError: If no owner is signed in.

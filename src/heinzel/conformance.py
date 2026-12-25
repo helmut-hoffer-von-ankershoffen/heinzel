@@ -5,13 +5,11 @@ pins, and checks what Core relies on, for every adapter a module provides:
 
 - **Shape.** Every method of the modes the adapter declares exists and takes the protocol's parameters, with the
   same defaults (less a keyword the method grew by, ADR 0178), unless listed in `unsupported`, a real method.
-- **Modes and hosts.** Every declared mode has a method the adapter supports. The adapter names the hosts it sends
-  data to, or a function of its settings that does.
+- **Modes and hosts.** Every declared mode has a supported method. The hosts data goes to are named, or computed.
 - **Read calls.** Each read method that needs no arguments, or for which the test passes sample arguments, is
   called once, with a time limit. It returns what the protocol says, or raises `NotSupportedError` naming its own
   capability and method. Meanwhile it must not write: calling one of the adapter's write methods, or a write tool of
-  an `McpConnector`, fails the check, and so does a change the test's own `writes` counter sees. Write methods are
-  never called.
+  an `McpConnector`, fails the check, as does a change the test's `writes` counter sees. No write method is called.
 - **AI models** (`ai-models`, interface `AI_MODELS_INTERFACE`). `models()` answers within Core's time limit with valid
   `ModelOffer`s, unique ids and at most one offer per `level`; `model(id)` returns a `pydantic_ai.models.Model`; an
   unknown or unavailable id is refused. With `live_request=True` one request through the model must answer.
@@ -52,6 +50,8 @@ from collections.abc import Callable, Generator, Iterable, Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal, NoReturn, Self
+
+from heinzel._conformance_data import unnamed_kinds
 
 if TYPE_CHECKING:
     from heinzel.kernel import Capability, Kernel, Module, ProviderLet
@@ -195,7 +195,7 @@ def check_module(  # noqa: PLR0913 - the module and the check's knobs, all keywo
     """
     from heinzel.kernel import HealthLet, ProviderLet, SignInLet  # noqa: PLC0415 - imported when used
 
-    report = Report(versions=versions())
+    report = Report(versions=versions(), findings=unnamed_kinds(module))
     providers = [let for let in module.lets if isinstance(let, ProviderLet)]
     sign_ins = [let for let in module.lets if isinstance(let, SignInLet)]
     health = [let for let in module.lets if isinstance(let, HealthLet) and not let.live]

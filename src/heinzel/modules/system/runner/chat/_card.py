@@ -1,13 +1,43 @@
-"""What a chat's action card says: the command that does the same."""
+"""What a chat's action card says: what would happen, with which values, and the command that does the same.
 
+All of it is made here, from the declaration of the operation that would run and the arguments it would get: a model
+that proposes something writes the values, never the words around them (ADR 0193).
+"""
+
+import inspect
 import json
+import re
 import shlex
+from collections import Counter
+from collections.abc import Mapping
 
 from pydantic import JsonValue
+from pydantic_core import to_jsonable_python
 
-from heinzel import Kernel, OperationLet
-from heinzel.kernel import command_words, operation_path, public_parameters
+from heinzel import Kernel, OperationLet, clean_text
+from heinzel.kernel import FOUND_MODULE, command_words, operation_path, public_parameters
+from heinzel.kernel._browser import BROWSER_MODULE
+from heinzel.modules.system.runner.chat._action_value import ActionValue
+from heinzel.modules.system.runner.chat._models import ChatAction
 from heinzel.services.session._tool_presentation import whole_command
+from heinzel.spec._unseen import show_unseen
+
+_BOOKKEEPING = re.compile(r"(?:.*_)?(?:session|request)_id|expected_\w+")
+"""Names of what hz's own personal operations pass along to be safe; it says nothing to a person and is in Details."""
+_FIRST_THOUGHT = re.compile(r"[;:]\s|\.(?:\s|$)")
+_SAYS_TOO_LITTLE = re.compile(r"(?:Show|List|Print)\b|.*(?<![\w-])--?[a-z]", re.DOTALL)
+"""Words for the command line: they tell what it prints first, or name a flag, not what a press would do."""
+
+
+def _known(
+    kernel: Kernel | None, module: str, operation: str
+) -> tuple[Kernel, OperationLet, tuple[str, ...], tuple[inspect.Parameter, ...]] | None:
+    if kernel is None:
+        return None
+    for record, let in kernel.lets(OperationLet):
+        if record.qualname == module and let.name == operation:
+            return kernel, let, operation_path(kernel, record, let), public_parameters(kernel, let)
+    return None
 
 
 def describe(kernel: Kernel | None, module: str, operation: str, arguments: dict[str, JsonValue]) -> str:
@@ -15,16 +45,101 @@ def describe(kernel: Kernel | None, module: str, operation: str, arguments: dict
 
     What the command line does not have, or not with these arguments, shows its name and each argument.
     """
-    found = [] if kernel is None else [(kernel, *one) for one in kernel.lets(OperationLet)]
-    for known, record, let in found:
-        if record.qualname != module or let.name != operation or not (let.heads is None or "cli" in let.heads):
-            continue
-        parameters = public_parameters(known, let)
-        if set(arguments) <= {parameter.name for parameter in parameters}:
-            return whole_command(command_words(operation_path(known, record, let)), parameters, arguments)
+    if found := _known(kernel, module, operation):
+        _kernel, let, path, parameters = found
+        if (let.heads is None or "cli" in let.heads) and set(arguments) <= {each.name for each in parameters}:
+            return show_unseen(whole_command(command_words(path), parameters, arguments))
     words = [f"{module}.{operation}"]
     for name, value in arguments.items():
-        if value is not None:
-            text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
-            words.append(f"{name}={shlex.quote(text)}")
-    return " ".join(words)
+        text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+        words.append(f"{name}={shlex.quote(text)}")
+    return show_unseen(" ".join(words))
+
+
+def _wish(summary: str, path: tuple[str, ...]) -> tuple[str, str]:
+    """An operation's own words as what somebody wants to do, "file a work item in your tracker", and the rest of them.
+
+    Nothing is dropped: that a run costs money may well stand behind the semicolon. Words that only describe the command
+    line get a sentence of hz's own, and stand below it as what they are.
+    """
+    said = summary.replace("`", "").strip()
+    if _SAYS_TOO_LITTLE.match(said):
+        return f"run “hz {' '.join(path)}”", f"This changes something. The command says about itself: {said}"
+    first, *rest = _FIRST_THOUGHT.split(said, maxsplit=1)
+    more = "".join(rest).strip()
+    wish = first if first[1:2].isupper() else first[:1].lower() + first[1:]
+    return wish.strip(), more[:1].upper() + more[1:]
+
+
+def _name(parameter: str) -> str:
+    words = " ".join(show_unseen(parameter).replace("_", " ").replace("-", " ").split())
+    return words[:1].upper() + words[1:]
+
+
+def _text(value: JsonValue) -> str:
+    """A value as people read it, in full: a list one per line, yes or no for a switch, what nobody sees written out."""
+    if isinstance(value, bool):
+        return "Yes" if value else "No"
+    if isinstance(value, str) and (value.strip() or not value):
+        return show_unseen(value)
+    if isinstance(value, list) and all(_is_a_line(each) for each in value):
+        return "\n".join(_text(each) for each in value)
+    return show_unseen(json.dumps(value, ensure_ascii=False, indent=2))
+
+
+def _is_a_line(value: JsonValue) -> bool:
+    """Whether a list may show `value` as a line of its own without a doubt where it begins and ends."""
+    return (isinstance(value, str) and bool(value.strip()) and "\n" not in value) or isinstance(value, (int, float))
+
+
+def _row(name: str, value: JsonValue) -> ActionValue:
+    """One value under its name, a list with how many it has; where there is none, hz's own word, marked as such."""
+    if value is None:
+        return ActionValue(name=name, value="nothing", own=True)
+    if value in ("", [], {}):
+        return ActionValue(name=name, value="empty", own=True)
+    entries = len(value) if isinstance(value, list) else 1
+    return ActionValue(name=f"{name} ({entries})" if entries > 1 else name, value=_text(value))
+
+
+def _values(arguments: Mapping[str, JsonValue], parameters: tuple[inspect.Parameter, ...] = ()) -> list[ActionValue]:
+    """Every value it would run with, the empty ones too, and a default the proposal leaves to the operation."""
+    nothing: tuple[object, ...] = (None, "", [], inspect.Parameter.empty)
+    left: dict[str, JsonValue] = to_jsonable_python(
+        {each.name: each.default for each in parameters if each.default not in nothing}, fallback=str
+    )
+    order = [each.name for each in parameters if each.name in arguments or each.name in left]
+    held = {name: arguments.get(name, left.get(name)) for name in dict.fromkeys([*order, *arguments])}
+    names = Counter(map(_name, held))
+    # Two arguments may read alike (`to`, `To`): then each goes by its exact name, so that both are told apart.
+    return [_row(_name(name) if names[_name(name)] == 1 else show_unseen(name), value) for name, value in held.items()]
+
+
+def spoken(kernel: Kernel | None, action: ChatAction) -> tuple[str, str, list[ActionValue]]:
+    """What `action` would do in plain words, what else is to say about it, and every value it would do it with.
+
+    The words are empty for an operation hz no longer knows: the card then shows the command.
+    """
+    if action.module.startswith(FOUND_MODULE):
+        tool, server = (" ".join(clean_text(each).split()) for each in (action.operation, _server(action)))
+        return f"use “{tool}” of the connected server “{server}”", "", _values(action.arguments)
+    if action.module == BROWSER_MODULE:
+        # Its other arguments are a ref and a fingerprint, which tell a person nothing; hz's own gate wrote the
+        # sentence. It quotes how a typed text starts: all of it is what they say yes to.
+        typed = {name: value for name, value in action.arguments.items() if name == "text"}
+        return "do this on a web page", "", [_row("What", action.command), *_values(typed)]
+    found = _known(kernel, action.module, action.operation)
+    if found is None:
+        return "", "", _values(action.arguments)
+    _kernel, let, path, parameters = found
+    arguments = action.arguments
+    if action.module == "heinzel":
+        parameters = tuple(each for each in parameters if not _BOOKKEEPING.fullmatch(each.name))
+        arguments = {name: value for name, value in arguments.items() if not _BOOKKEEPING.fullmatch(name)}
+    return *_wish(let.summary, path), _values(arguments, parameters)
+
+
+def _server(action: ChatAction) -> str:
+    """The server's name as the tool list has it, `mcp__<name>__<tool>`; its id when the name says nothing."""
+    named = action.tool.removeprefix("mcp__").removesuffix(f"__{action.operation}")
+    return named or action.module.removeprefix(FOUND_MODULE)

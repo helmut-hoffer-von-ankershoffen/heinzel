@@ -104,11 +104,11 @@ from heinzel.spec._lets import OperationLet
 from heinzel.spec._playbook_declarations import PlaybookLet
 from tests._fail_closed import ROOT, Gate, holes, inner, script
 from tests._source_files import PARTS, part_of, python_files, text_of, tree_of
-from tests.unit.gates import always_yes, consent_test, install_test, promote_test, release_test, stores_test
+from tests.unit.gates import always_yes, consent_test, data_test, install_test, promote_test, release_test, stores_test
 
 pytestmark = pytest.mark.unit
 
-TABLES = (release_test, promote_test, install_test, consent_test, stores_test)
+TABLES = (release_test, promote_test, install_test, consent_test, data_test, stores_test)
 FIRST = frozenset(
     [
         "accept",
@@ -247,6 +247,7 @@ OTHER: dict[str, tuple[Callable[..., Any], ...]] = {
     ),
     "a declaration, checked when a plugin is written": (
         Module._refuse_click_with_module_requires,
+        Module._refuse_data_beside_module_requires,
         OperationLet._check_consent,
         PlaybookLet._may_recommend,
         _playbook_models._Strict._refuse_deferred,
@@ -405,7 +406,7 @@ WHOLE = (
         "unit/modules/item_evidence_test.py::test_item_event_rejects_tampered_metadata",
     ),
     Shown(
-        _session_crud.SessionCrud._accept_locked,
+        _session_crud.SessionCrud.accept_within,
         "unit/modules/session_crud_test.py::test_interrupted_initial_prompt_blocks_other_messages_until_exact_recovery",
     ),
     Shown(

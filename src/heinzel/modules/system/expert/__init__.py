@@ -39,7 +39,7 @@ def render(result: ExpertMode) -> RenderableType:
     return Text("\n".join(lines))
 
 
-@module.operation(render=render, audience="everyday")
+@module.operation(render=render, audience="everyday", contained=True)
 def expert(service: ExpertService) -> ExpertMode:
     """Show whether expert mode is on: `on` lists every command, `off` just the everyday ones."""
     return service.mode()

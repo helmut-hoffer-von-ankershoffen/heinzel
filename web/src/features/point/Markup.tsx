@@ -23,6 +23,13 @@ export function Markup({
 }>) {
   const [tool, setTool] = useState<Mark["tool"]>("pen");
   const [drawing, setDrawing] = useState<Mark | null>(null);
+  // Every spot of the stroke so far. React draws the moves a little later, so on a busy machine `drawing` ends before
+  // the finger did, and what lay under the end of a brush stroke would be sent uncovered.
+  const stroke = useRef<Mark | null>(null);
+  const draw = (mark: Mark | null) => {
+    stroke.current = mark;
+    setDrawing(mark);
+  };
   const [image, setImage] = useState<HTMLImageElement | null>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [shown, setShown] = useState(0);
@@ -82,18 +89,18 @@ export function Markup({
           onPointerDown={(event) => {
             if (event.button !== 0) return;
             event.currentTarget.setPointerCapture(event.pointerId);
-            setDrawing({ tool, width: widthAt(tool, zoom), spots: [spot(event)] });
+            draw({ tool, width: widthAt(tool, zoom), spots: [spot(event)] });
           }}
           onPointerMove={(event) => {
-            if (!drawing) return;
-            const next = spot(event);
-            setDrawing((now) => now && { ...now, spots: [...now.spots, next] });
+            const now = stroke.current;
+            if (now) draw({ ...now, spots: [...now.spots, spot(event)] });
           }}
-          onPointerUp={() => {
-            if (drawing) onMarks([...marks, drawing]);
-            setDrawing(null);
+          onPointerUp={(event) => {
+            const now = stroke.current;
+            if (now) onMarks([...marks, { ...now, spots: [...now.spots, spot(event)] }]);
+            draw(null);
           }}
-          onPointerCancel={() => setDrawing(null)}
+          onPointerCancel={() => draw(null)}
         />
       </div>
       <figcaption id={toolsId} className="mt-2 mb-1 text-sm text-muted-foreground">

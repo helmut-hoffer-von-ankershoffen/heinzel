@@ -16,9 +16,9 @@ from rich.console import Console
 from heinzel import HeinzelError, Settings, __version__
 from heinzel.heads import _desktop_kept
 from heinzel.heads import _desktop_messages as say
-from heinzel.heads._desktop_lifecycle import REOPEN_BEHIND
 from heinzel.heads._desktop_log import step
 from heinzel.heads._desktop_release import DesktopFlavor, platform_flavor
+from heinzel.heads._desktop_reopen import REOPEN_BEHIND
 from heinzel.heads.cli._app_closing import RESTART_DEFERRED, Closing
 from heinzel.heads.cli._progress import StepReporter
 from heinzel.heads.cli._render import message
