@@ -26,7 +26,7 @@ Installed with `hz`: the runtime dependencies of the core and of every first-par
 | [croniter](#croniter-700) | 7.0.0 | MIT |
 | [cryptography](#cryptography-5101) | 51.0.1 | Apache-2.0 OR BSD-3-Clause |
 | [fastapi](#fastapi-01680) | 0.168.0 | MIT |
-| [genai-prices](#genai-prices-0113) | 0.1.13 | MIT |
+| [genai-prices](#genai-prices-041) | 0.4.1 | MIT |
 | [griffelib](#griffelib-241) | 2.4.1 | ISC |
 | [h11](#h11-0160) | 0.16.0 | MIT |
 | [httpcore2](#httpcore2-2160) | 2.16.0 | BSD-3-Clause |
@@ -52,9 +52,9 @@ Installed with `hz`: the runtime dependencies of the core and of every first-par
 | [psutil](#psutil-722) | 7.2.2 | BSD-3-Clause |
 | [pycparser](#pycparser-312) | 3.12 | BSD-3-Clause |
 | [pydantic](#pydantic-2144) | 2.14.4 | MIT |
-| [pydantic-ai-slim](#pydantic-ai-slim-2610) | 2.61.0 | MIT |
+| [pydantic-ai-slim](#pydantic-ai-slim-2840) | 2.84.0 | MIT |
 | [pydantic-core](#pydantic-core-2505) | 2.50.5 | MIT |
-| [pydantic-graph](#pydantic-graph-2610) | 2.61.0 | MIT |
+| [pydantic-graph](#pydantic-graph-2840) | 2.84.0 | MIT |
 | [pydantic-settings](#pydantic-settings-2164) | 2.16.4 | MIT |
 | [pygments](#pygments-2210) | 2.21.0 | BSD-2-Clause |
 | [pyjwt](#pyjwt-2151) | 2.15.1 | MIT |
@@ -600,7 +600,7 @@ THE SOFTWARE.
 
 </details>
 
-### genai-prices 0.1.13
+### genai-prices 0.4.1
 
 - License: MIT
 - Homepage: <https://github.com/pydantic/genai-prices>
@@ -1883,7 +1883,7 @@ SOFTWARE.
 
 </details>
 
-### pydantic-ai-slim 2.61.0
+### pydantic-ai-slim 2.84.0
 
 - License: MIT
 - Homepage: <https://github.com/pydantic/pydantic-ai/tree/main/pydantic_ai_slim>
@@ -1951,7 +1951,7 @@ SOFTWARE.
 
 </details>
 
-### pydantic-graph 2.61.0
+### pydantic-graph 2.84.0
 
 - License: MIT
 - Homepage: <https://github.com/pydantic/pydantic-ai>
