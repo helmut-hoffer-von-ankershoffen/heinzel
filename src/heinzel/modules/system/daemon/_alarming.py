@@ -8,6 +8,7 @@ __lazy_modules__ = [
 
 from collections.abc import Collection
 from datetime import datetime, timedelta, tzinfo
+from itertools import islice
 
 from heinzel import Check, HeinzelError, Status
 from heinzel.modules.system.daemon import _schedule as schedule
@@ -81,10 +82,10 @@ def _load_all(failing: list[str], alone: Collection[str]) -> str:
 def _failed_once_after_success(ledger: Ledger, job: str) -> bool:
     """Whether the job's newest run failed and the run before it worked; skipped slots don't count as runs."""
     try:
-        ran = [receipt for receipt in ledger.chain(job) if receipt.disposition is not Disposition.SKIPPED]
+        ran = (one.disposition for one in ledger.newest_first(job) if one.disposition is not Disposition.SKIPPED)
+        return [*islice(ran, 2)] == [Disposition.FAILED, Disposition.RENDERED]
     except HeinzelError:
         return False
-    return len(ran) > 1 and ran[-1].disposition is Disposition.FAILED and ran[-2].disposition is Disposition.RENDERED
 
 
 def _overdue(job: JobInfo, now: datetime, zone: tzinfo) -> bool:

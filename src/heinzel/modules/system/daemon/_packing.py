@@ -1,0 +1,306 @@
+"""Packing old receipts, some at a time, so their files stay few and none is lost (ADR 0020).
+
+What is packed is the beginning of a job's chain: it goes on where the job's last pack ends, and stops before a receipt
+that nothing follows yet, so a job's newest one keeps its own file. At every moment each receipt is in its own file, in
+a pack, or in both with the same content:
+
+1. The pack is written beside its place under another name, with what it held before, and flushed to the disk.
+2. It is read back from there. Every receipt must have its id and name the one before it.
+3. It takes its place in one step.
+4. Only then the single files go, a few at a time, through the index of the runs (`RunReceipts.remove`).
+
+Killed anywhere, the next packing finds what is in both and goes on with step 4. One hz packs at a time: a second one
+could write a pack from an older look at it, and so lose what the first one added.
+"""
+
+import contextlib
+import errno
+import fcntl
+import json
+import os
+import re
+import sys
+import tempfile
+import time
+from collections import defaultdict
+from collections.abc import Generator, Sequence
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from itertools import batched
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, cast
+
+from heinzel import HeinzelError
+from heinzel.modules.system.daemon._ledger import judged, receipt_id
+from heinzel.modules.system.daemon._receipt_packs import (
+    FOLDER,
+    FORMAT,
+    SUFFIX,
+    Head,
+    Pack,
+    folder_of,
+    opened,
+    packs_of,
+    seal,
+)
+from heinzel.modules.system.daemon._runtime import PRIVATE_FILE, fsync_dir, lock, private_dir
+
+if TYPE_CHECKING:
+    from heinzel.modules.system.daemon._run_receipts import RunReceipts
+
+AFTER_START = timedelta(minutes=15)
+"""How long the background service runs before receipts are packed: its start has enough to do."""
+KEEP = timedelta(days=3)
+"""How long a receipt keeps its own file at least."""
+ENOUGH = 500
+"""How many files must be old enough before any is packed: each time, a job's pack of the month is written anew."""
+AT_ONCE = 2000
+"""How many receipts one round packs at most."""
+FEW = 50
+"""How many files go while the runs wait for the index."""
+PAUSE = 0.02
+"""Seconds between two such times, so that a run that waits gets its turn."""
+FULL = 8 * 1024 * 1024
+"""A pack of this many bytes gets no more receipts; the month goes on in another one."""
+LOCK = ".lock"
+LONGEST_NAME = 255
+"""File systems take no longer name; a job whose folder would need one keeps its single files."""
+_NAME = re.compile(r"\d{8}T\d{12}-[0-9a-f]{16}\.json")
+
+
+def pack_some(receipts: "RunReceipts", now: datetime) -> int:
+    """Pack some of the receipts older than `KEEP`, oldest first; how many files went, 0 if there was nothing to do.
+
+    Raises:
+        HeinzelError: If the disk refuses; every receipt is still there.
+    """
+    try:
+        old = _old(receipts.directory, now - KEEP)
+        if len(old) < ENOUGH:
+            return 0
+        with lock(receipts.directory / FOLDER / LOCK) as mine:
+            if not mine:  # another hz packs
+                return 0
+            for left in (receipts.directory / FOLDER).glob(f"*/.*{SUFFIX}.*"):
+                left.unlink(missing_ok=True)  # half written when a packing was killed: only who holds the lock writes
+            return _Round(receipts).pack(old)
+    except OSError as exc:
+        why = exc.strerror or type(exc).__name__
+        msg = f"Old receipts can't be packed now: {why}. All of them are still there; the next round tries again."
+        raise HeinzelError(msg) from exc
+
+
+def _old(directory: Path, before: datetime) -> list[str]:
+    """The files written before that time by their names, oldest first; one named otherwise is not hz's to move."""
+    end = f"{before:%Y%m%dT%H%M%S%f}"
+    try:
+        names = os.listdir(directory)  # noqa: PTH208 - names only
+    except FileNotFoundError:
+        return []
+    return sorted(name for name in names if name < end and _NAME.fullmatch(name))
+
+
+class _BusyError(Exception):
+    """A run uses the index just now; what is in a pack and in its own file waits for the next round."""
+
+
+@dataclass(frozen=True, slots=True)
+class _Single:
+    """A receipt in a file of its own."""
+
+    file: str
+    id: str
+    prev: str | None
+    line: bytes
+    """Its line in a pack."""
+
+    @property
+    def month(self) -> str:
+        return f"{self.file[:4]}-{self.file[4:6]}"
+
+
+class _Round:
+    """One round of packing, by whoever holds the lock."""
+
+    def __init__(self, receipts: "RunReceipts") -> None:
+        """Nothing is packed yet."""
+        self.receipts = receipts
+        self.directory = receipts.directory
+        self.gone = 0
+
+    def pack(self, old: Sequence[str]) -> int:
+        """Pack what can be packed of the files `old`, up to `AT_ONCE`; how many went.
+
+        A clock that was wrong for a while gave names that sort before those of the receipts they follow. So if nothing
+        among the oldest can be packed, more of them are looked at.
+
+        Raises:
+            OSError: If the disk refuses.
+        """
+        look = AT_ONCE
+        with contextlib.suppress(_BusyError):
+            self._some(old[:look])
+            while not self.gone and look < len(old):
+                look *= 4
+                self._some(old[:look])
+        return self.gone
+
+    def _some(self, files: Sequence[str]) -> None:
+        """Pack what can be packed of `files`, job by job. One job's trouble doesn't keep the others from it.
+
+        Raises:
+            OSError: If the disk refused one of them, after the others.
+        """
+        found: dict[str, list[_Single]] = defaultdict(list)
+        damaged: set[str] = set()
+        for file in files:
+            path = self.directory / file
+            try:
+                stored: object = json.loads(path.read_text(encoding="utf-8"))
+                job, receipt, _problem = judged(path, stored)
+            except (OSError, ValueError):
+                continue  # no receipt that can be read: the chain stops before it
+            if job is None:
+                continue
+            if receipt is None:
+                damaged.add(job)
+                continue
+            line = json.dumps({"file": file, "receipt": stored}, ensure_ascii=False, separators=(",", ":")).encode()
+            found[job].append(_Single(file, receipt.id, receipt.prev, line))
+        refused: OSError | None = None
+        for job, singles in found.items():
+            if job in damaged or len(folder_of(self.directory, job).name) > LONGEST_NAME:
+                continue
+            try:
+                self._job(job, singles)
+            except HeinzelError:
+                continue  # its packs are damaged: the doctor and the job list say so
+            except OSError as exc:
+                refused = refused or exc
+        if refused is not None:
+            raise refused
+
+    def _job(self, job: str, singles: Sequence[_Single]) -> None:
+        """Pack the receipts that follow the job's packs, and remove the files of all that are in a pack.
+
+        Raises:
+            HeinzelError: If the job's packs are damaged.
+            OSError: If the disk refuses.
+        """
+        packs = packs_of(self.directory, job)
+        months = {one.month for one in singles}
+        packed = {one.receipt["id"] for pack in packs if pack.head.month in months for one in pack.receipts()}
+        self._remove([one.file for one in singles if one.id in packed])
+        tail = packs[-1] if packs else None
+        loose = [one for one in singles if one.id not in packed]
+        for members in _portions(_following(tail, loose)[: max(0, AT_ONCE - self.gone)]):
+            tail = _written(self.directory, job, tail, members)
+            self._remove([one.file for one in members])
+
+    def _remove(self, files: Sequence[str]) -> None:
+        """Remove files whose receipts are in a pack.
+
+        Raises:
+            _BusyError: If a run uses the index for long.
+        """
+        for few in batched(files, FEW, strict=False):
+            if not self.receipts.remove(few):
+                raise _BusyError
+            self.gone += len(few)
+            time.sleep(PAUSE)
+
+
+def _following(tail: Pack | None, loose: Sequence[_Single]) -> list[_Single]:
+    """The receipts that follow `tail`, in the order of the chain, as far as each is followed by another one."""
+    follows = {one.prev: one for one in loose}
+    if len(follows) != len(loose):  # two that follow the same one: a broken chain stays as it is
+        return []
+    chain: list[_Single] = []
+    last = tail.head.last if tail else None
+    while (one := follows.get(last)) is not None and one.id in follows:
+        chain.append(one)
+        last = one.id
+    return chain
+
+
+def _portions(chain: Sequence[_Single]) -> Generator[list[_Single]]:
+    """What goes into one pack each: receipts of one month, and no more than fill it.
+
+    Yields:
+        One or more receipts that follow each other.
+    """
+    portion: list[_Single] = []
+    size = 0
+    for one in chain:
+        if portion and (one.month != portion[0].month or size >= FULL):
+            yield portion
+            portion, size = [], 0
+        portion.append(one)
+        size += len(one.line)
+    if portion:
+        yield portion
+
+
+def _written(directory: Path, job: str, tail: Pack | None, members: Sequence[_Single]) -> Pack:
+    """Put `members` into the job's last pack `tail`, or into a new one if that is full or of another month.
+
+    Raises:
+        HeinzelError: If `tail` is damaged.
+        OSError: If the disk refuses, or gives back something else than was written. `tail` is as it was then.
+    """
+    month, prev = members[0].month, tail.head.last if tail else None
+    path = folder_of(directory, job) / f"{month}-{members[0].id[:16]}{SUFFIX}"
+    lines = [one.line for one in members]
+    if tail is not None and tail.head.month == month and tail.path.stat().st_size < FULL:
+        path, prev = tail.path, tail.head.prev
+        lines = [*opened(path, job)[1], *lines]
+    head = Head(format=FORMAT, job=job, month=month, prev=prev, last=members[-1].id, count=len(lines))
+    body = b"\n".join([head.model_dump_json().encode(), *lines, b""])
+    private_dir(path.parent)
+    descriptor, name = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    temporary = Path(name)
+    try:
+        with os.fdopen(descriptor, "wb") as handle:
+            handle.write(body + seal(body))
+            handle.flush()
+            _to_disk(handle.fileno())
+        temporary.chmod(PRIVATE_FILE)  # the umask may have narrowed it
+        _read_back(temporary, head, lines)
+        temporary.replace(path)
+    except BaseException:
+        temporary.unlink(missing_ok=True)
+        raise
+    for folder in (path.parent, path.parent.parent, directory):  # the first pack made the folders too
+        fsync_dir(folder)
+    return Pack(path, head)
+
+
+def _to_disk(descriptor: int) -> None:
+    """Flush a pack for good: on a Mac `fsync` leaves it in the disk's cache, and the removal of the files may be first.
+
+    Raises:
+        OSError: If that fails.
+    """
+    os.fsync(descriptor)
+    if sys.platform == "darwin":
+        with contextlib.suppress(OSError):  # some network shares know only `fsync`
+            fcntl.fcntl(descriptor, fcntl.F_FULLFSYNC)
+
+
+def _read_back(path: Path, head: Head, lines: Sequence[bytes]) -> None:
+    """Check the file as a stranger would: every receipt by its id, each naming the one before it.
+
+    Raises:
+        OSError: If it isn't what was to be written, or that is no chain.
+    """
+    with contextlib.suppress(HeinzelError):
+        found, there = opened(path, head.job)
+        last = head.prev
+        for line in there:
+            one = cast("dict[str, Any]", json.loads(line)["receipt"])
+            if one["prev"] != last or one["job"] != head.job or one["id"] != receipt_id(one):
+                break
+            last = one["id"]
+        if found == head and there == list(lines) and last == head.last:
+            return
+    raise OSError(errno.EIO, f"the pack of {head.job} for {head.month} doesn't read back as it was written")

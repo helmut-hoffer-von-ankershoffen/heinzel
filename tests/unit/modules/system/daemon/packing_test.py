@@ -1,0 +1,580 @@
+"""Old receipts go into a pack for each job and month, and no receipt and no link of a chain is lost (ADR 0020)."""
+
+import errno
+import json
+import shutil
+import sqlite3
+from collections.abc import Callable
+from contextlib import closing
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import pytest
+
+from heinzel import HeinzelError, JobInactive, Module, Status
+from heinzel.modules.system.daemon import DaemonService, DaemonSettings
+from heinzel.modules.system.daemon import _ledger as ledger_module
+from heinzel.modules.system.daemon import _packing as packing
+from heinzel.modules.system.daemon import _receipt_packs as receipt_packs
+from heinzel.modules.system.daemon import _run_receipts as run_receipts
+from heinzel.modules.system.daemon import module as daemon_module
+from heinzel.modules.system.daemon._ledger import Ledger, receipt_id
+from heinzel.modules.system.daemon._models import Disposition, Wake
+from heinzel.modules.system.daemon._resident import PACKING
+from heinzel.modules.system.daemon._run_receipts import RunReceipts
+
+pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
+
+JOB, OTHER = "example:job", "example:other"
+NOW = datetime(2026, 12, 24, 5, tzinfo=UTC)
+START = datetime(2026, 11, 29, 5, tzinfo=UTC)
+"""The first receipt: with one every eight hours, a chain has six in November and 75 in all until `NOW`."""
+EVERY = timedelta(hours=8)
+COUNT = 75
+OLD = 66
+"""How many of them are older than three days."""
+
+
+@pytest.fixture(autouse=True)
+def _small_steps(monkeypatch) -> None:
+    monkeypatch.setattr(packing, "ENOUGH", 1)
+    monkeypatch.setattr(packing, "PAUSE", 0)
+
+
+@pytest.fixture
+def folder(settings) -> Path:
+    return settings.data_dir / "receipts"
+
+
+@pytest.fixture
+def receipts(folder, settings) -> RunReceipts:
+    """The receipts of two jobs, with an index as the runs keep it."""
+    for job in (JOB, OTHER):
+        write(folder, job, [START + EVERY * n for n in range(COUNT)])
+    found = RunReceipts(folder, settings.state_dir / "daemon" / run_receipts.FILE)
+    assert found.rendered(JOB, f"{JOB}@0")
+    return found
+
+
+def write(folder: Path, job: str, times: list[datetime], prev: str | None = None, first: int = 0) -> list[Path]:
+    """Receipts of `job` written at `times`, as hz writes them, each with a field of a later version."""
+    folder.mkdir(parents=True, exist_ok=True)
+    paths: list[Path] = []
+    for n, at in enumerate(times, first):
+        stored = {"prev": prev, "job": job, "wake": "schedule", "disposition": "rendered", "as_of": at.isoformat()}
+        stored |= {"idempotency_key": f"{job}@{n}", "error": None, "result": {"n": n, "said": "a\u2028b\x85c\nd é"}}
+        stored |= {"cost": 0.1 + n}
+        prev = receipt_id(stored)
+        paths.append(folder / f"{at:%Y%m%dT%H%M%S%f}-{prev[:16]}.json")
+        paths[-1].write_text(json.dumps({"id": prev, **stored}, indent=2, ensure_ascii=False) + "\n")
+    return paths
+
+
+def singles(folder: Path, job: str | None = None) -> dict[str, dict[str, object]]:
+    """What is in the single files, by their names; read without hz."""
+    found = {path.name: json.loads(path.read_text()) for path in sorted(folder.glob("*.json"))}
+    return {name: one for name, one in found.items() if job in {None, one["job"]}}
+
+
+def packed(folder: Path, job: str | None = None) -> dict[str, dict[str, object]]:
+    """What is in the packs, by the names the files had; read without hz."""
+    found: dict[str, dict[str, object]] = {}
+    for path in packs(folder):
+        for line in path.read_bytes().split(b"\n")[1:-2]:
+            one = json.loads(line)
+            assert one["file"] not in found
+            found[one["file"]] = one["receipt"]
+    return {name: one for name, one in found.items() if job in {None, one["job"]}}
+
+
+def packs(folder: Path, job: str | None = None) -> list[Path]:
+    found = sorted((folder / "packed").glob("*/*.jsonl"))
+    return [path for path in found if job is None or path.parent == receipt_packs.folder_of(folder, job)]
+
+
+def pack_all(receipts: RunReceipts, now: datetime = NOW) -> None:
+    while packing.pack_some(receipts, now):
+        pass
+
+
+def run(receipts: RunReceipts, n: int, job: str = JOB, check: str = "") -> str:
+    """One run in a process of its own."""
+    fresh = RunReceipts(receipts.directory, receipts.index, check)
+    if fresh.rendered(job, f"{job}@{n}"):
+        return "rendered before"
+    fresh.append(
+        job=job,
+        wake=Wake.SCHEDULE,
+        disposition=Disposition.RENDERED,
+        as_of=NOW + timedelta(minutes=n),
+        idempotency_key=f"{job}@{n}",
+        error=None,
+        written_at=NOW + timedelta(minutes=n),
+    )
+    return "ran"
+
+
+def reads_all(receipts: RunReceipts, monkeypatch) -> list[str]:
+    """What the next runs say when they read all receipts instead of asking the index."""
+    said: list[str] = []
+    real = RunReceipts._read_all
+
+    def noted(self: RunReceipts, db: sqlite3.Connection, checked: str) -> None:
+        said.append("read all")
+        real(self, db, checked)
+
+    monkeypatch.setattr(RunReceipts, "_read_all", noted)
+    return said
+
+
+# What is packed -------------------------------------------------------------------------------------------------------
+
+
+def test_old_receipts_go_into_a_file_for_each_job_and_month(folder, receipts):
+    before = singles(folder)
+    chains = {job: [r.id for r in Ledger(folder).chain(job)] for job in (JOB, OTHER)}
+    pack_all(receipts)
+    assert [path.name[:7] for path in packs(folder, JOB)] == ["2026-11", "2026-12"]
+    assert len(packs(folder)) == 4
+    assert packed(folder) | singles(folder) == before  # every field, and the name with the time it was written
+    assert not packed(folder).keys() & singles(folder).keys()
+    kept = [name for name in before if name >= f"{NOW - packing.KEEP:%Y%m%dT}"]
+    assert set(kept) <= singles(folder).keys()
+    assert len(singles(folder)) == 2 * (COUNT - OLD + 1)  # the last old one waits until one that follows it is old too
+    fresh = Ledger(folder)
+    assert fresh.broken() == {}
+    assert {job: [r.id for r in fresh.chain(job)] for job in fresh.jobs()} == chains
+
+
+def test_a_pack_carries_the_last_id_on(folder, receipts):
+    pack_all(receipts)
+    chain = [r.id for r in Ledger(folder).chain(JOB)]
+    first, second = (json.loads(path.read_bytes().split(b"\n")[0]) for path in packs(folder, JOB))
+    assert (first["prev"], first["last"], first["count"]) == (None, chain[5], 6)
+    assert (second["prev"], second["last"], second["count"]) == (chain[5], chain[OLD - 2], OLD - 7)
+    assert next(iter(singles(folder, JOB).values()))["prev"] == second["last"]
+
+
+def test_a_month_that_goes_on_stays_one_file(folder, receipts):
+    before = singles(folder)
+    for days in range(14, -1, -1):
+        pack_all(receipts, NOW - timedelta(days=days))
+    assert len(packs(folder)) == 4
+    assert packed(folder) | singles(folder) == before
+    assert Ledger(folder).broken() == {}
+
+
+def test_the_newest_receipt_of_a_job_that_stopped_keeps_its_file(folder, receipts):
+    pack_all(receipts, NOW + timedelta(days=400))
+    assert len(singles(folder, JOB)) == 1
+    assert Ledger(folder).last(JOB).idempotency_key == f"{JOB}@{COUNT - 1}"
+    assert [run(receipts, 1000), run(receipts, 1000)] == ["ran", "rendered before"]
+
+
+def test_a_round_packs_a_bounded_number_and_only_when_it_is_worth_it(folder, receipts, monkeypatch):
+    monkeypatch.setattr(packing, "ENOUGH", 2 * OLD + 1)
+    assert packing.pack_some(receipts, NOW) == 0
+    assert not (folder / "packed").exists()
+    monkeypatch.setattr(packing, "ENOUGH", 2 * OLD)
+    monkeypatch.setattr(packing, "AT_ONCE", 20)
+    assert 0 < packing.pack_some(receipts, NOW) <= 20
+    assert len(packed(folder)) <= 20
+    assert len(singles(folder)) >= 2 * COUNT - 20
+
+
+def test_a_full_pack_is_followed_by_another_one(folder, receipts, monkeypatch):
+    before = singles(folder)
+    monkeypatch.setattr(packing, "FULL", 3000)
+    pack_all(receipts)
+    assert len(packs(folder, JOB)) > 4
+    assert all(path.stat().st_size < 3 * 3000 for path in packs(folder))
+    assert packed(folder) | singles(folder) == before
+    assert Ledger(folder).broken() == {}
+
+
+def test_receipts_written_while_the_clock_was_wrong_are_packed_too(folder, tmp_path, monkeypatch):
+    monkeypatch.setattr(packing, "AT_ONCE", 10)
+    times = [START + EVERY * n for n in range(20)]
+    times += [START - timedelta(days=300) + EVERY * n for n in range(15)]  # they follow the first 20 and sort before
+    times += [START + EVERY * n for n in range(20, 40)]
+    write(folder, JOB, times)
+    before = singles(folder)
+    pack_all(RunReceipts(folder, tmp_path / run_receipts.FILE))
+    assert len(singles(folder)) == 1
+    assert packed(folder) | singles(folder) == before
+    assert Ledger(folder).broken() == {}
+
+
+def test_a_file_that_is_named_otherwise_stays_where_it_is(folder, receipts):
+    (folder / "20261129T-note.json").write_text("{}")
+    pack_all(receipts)
+    assert (folder / "20261129T-note.json").exists()
+
+
+# The runs -------------------------------------------------------------------------------------------------------------
+
+
+def test_a_run_knows_what_is_packed_and_goes_on_with_the_chain(folder, receipts, monkeypatch):
+    said = reads_all(receipts, monkeypatch)
+    pack_all(receipts)
+    assert run(receipts, 0) == "rendered before"  # packed
+    assert run(receipts, 1000) == "ran"
+    assert said == []  # the index still says how many files there are
+    receipts.index.unlink()
+    assert run(receipts, 0) == "rendered before"  # read from the packs
+    assert run(receipts, 1001, check="a start") == "ran"
+    assert said == ["read all"] * 2
+    assert Ledger(folder).broken() == {}
+    assert len(Ledger(folder).chain(JOB)) == COUNT + 2
+
+
+def test_without_an_index_the_packs_are_asked(folder, receipts):
+    pack_all(receipts, NOW + timedelta(days=400))
+    fresh = Ledger(folder)
+    assert fresh.rendered(JOB, f"{JOB}@0")
+    assert not fresh.rendered(JOB, f"{OTHER}@0")
+    assert fresh.last(JOB, Wake.MANUAL) is None
+    assert fresh.last(JOB, Wake.SCHEDULE).idempotency_key == f"{JOB}@{COUNT - 1}"
+    assert fresh.chain("example:none") == []
+
+
+def test_a_run_never_waits_for_a_pack_and_only_shortly_for_files_that_go(folder, receipts, monkeypatch):
+    """What a run needs for its receipt is free while packs are written, and held for a few files at a time."""
+    monkeypatch.setattr(packing, "FEW", 7)
+    written, removed = 0, list[int]()
+    read_back, remove = packing._read_back, RunReceipts.remove
+
+    def another_run_now(*args: object) -> None:
+        nonlocal written
+        written += 1
+        with closing(sqlite3.connect(receipts.index, timeout=0, isolation_level=None)) as db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("ROLLBACK")
+        assert run(receipts, 1000 + written) == "ran"
+        read_back(*args)
+
+    def noted(self: RunReceipts, files: tuple[str, ...]) -> bool:
+        removed.append(len(files))
+        return remove(self, files)
+
+    monkeypatch.setattr(packing, "_read_back", another_run_now)
+    monkeypatch.setattr(RunReceipts, "remove", noted)
+    said = reads_all(receipts, monkeypatch)
+    pack_all(receipts)
+    assert written == 4
+    assert max(removed) == 7
+    assert said == []
+    assert Ledger(folder).broken() == {}
+    assert len(Ledger(folder).chain(JOB)) == COUNT + 4
+
+
+def test_files_stay_beside_their_pack_while_a_run_holds_the_index(folder, receipts, monkeypatch):
+    before = singles(folder)
+    monkeypatch.setattr(run_receipts, "A_MOMENT", 0.0)
+    with closing(sqlite3.connect(receipts.index, isolation_level=None)) as other:
+        other.execute("BEGIN IMMEDIATE")
+        assert packing.pack_some(receipts, NOW) == 0
+        other.execute("ROLLBACK")
+    assert singles(folder) == before
+    twice = packed(folder)
+    assert twice
+    assert twice.items() <= before.items()
+    fresh = Ledger(folder)
+    assert fresh.broken() == {}
+    assert len(fresh.chain(JOB)) == COUNT  # a receipt that is there twice counts once
+    assert run(receipts, 1000, check="a start") == "ran"
+    pack_all(receipts)
+    assert before.items() <= (packed(folder) | singles(folder)).items()
+    assert not packed(folder).keys() & singles(folder).keys()
+
+
+def test_who_reads_while_receipts_are_packed_sees_no_hole(folder, receipts, monkeypatch):
+    real = ledger_module._entries
+
+    def packed_meanwhile(directory: Path):
+        found = real(directory)
+        monkeypatch.setattr(ledger_module, "_entries", real)
+        pack_all(receipts)
+        return found
+
+    monkeypatch.setattr(ledger_module, "_entries", packed_meanwhile)
+    fresh = Ledger(folder)
+    assert fresh.broken() == {}
+    assert packs(folder)
+    assert fresh.unreadable == []
+    assert len(fresh.chain(JOB)) == len(fresh.chain(OTHER)) == COUNT
+
+
+def test_a_pack_that_grew_since_it_was_looked_at_gives_what_it_held(folder, receipts):
+    pack_all(receipts, NOW - timedelta(days=10))
+    looked = Ledger(folder)
+    assert looked.broken() == {}
+    pack_all(receipts)
+    assert len(looked.chain(JOB)) == len({r.id for r in looked.chain(JOB)}) == COUNT
+
+
+# Two at once, the disk ------------------------------------------------------------------------------------------------
+
+
+def test_a_second_hz_does_not_pack_meanwhile(folder, receipts, monkeypatch):
+    before, answers = singles(folder), list[int]()
+    pack_all(receipts, NOW - timedelta(days=10))
+    read_back = packing._read_back
+
+    def second(*args: object) -> None:
+        monkeypatch.setattr(packing, "_read_back", read_back)
+        answers.append(packing.pack_some(RunReceipts(folder, receipts.index), NOW))  # with an older look at the pack
+        read_back(*args)
+
+    monkeypatch.setattr(packing, "_read_back", second)
+    monkeypatch.setattr(packing, "AT_ONCE", 5)
+    assert packing.pack_some(receipts, NOW)
+    assert answers == [0]
+    assert packed(folder) | singles(folder) == before
+
+
+def test_a_pack_is_flushed_and_read_back_before_it_counts_and_before_a_file_goes(folder, receipts, monkeypatch):
+    steps = list[tuple[str, int, int]]()
+    to_disk, read_back, remove = packing._to_disk, packing._read_back, RunReceipts.remove
+
+    def flushed(descriptor: int) -> None:
+        steps.append(("flushed", len(packs(folder)), len(singles(folder))))
+        to_disk(descriptor)
+
+    def read(*args: object) -> None:
+        steps.append(("read back", len(packs(folder)), len(singles(folder))))
+        read_back(*args)
+
+    def removed(self: RunReceipts, files: tuple[str, ...]) -> bool:
+        steps.append(("removing", len(packs(folder)), len(singles(folder))))
+        return remove(self, files)
+
+    monkeypatch.setattr(packing, "AT_ONCE", 6)
+    monkeypatch.setattr(packing, "_to_disk", flushed)
+    monkeypatch.setattr(packing, "_read_back", read)
+    monkeypatch.setattr(RunReceipts, "remove", removed)
+    assert packing.pack_some(receipts, NOW)
+    assert steps[:3] == [("flushed", 0, 2 * COUNT), ("read back", 0, 2 * COUNT), ("removing", 1, 2 * COUNT)]
+
+
+@pytest.mark.parametrize("at", [40, 700, -300, -20])
+def test_what_does_not_read_back_as_written_replaces_nothing(at, folder, receipts, monkeypatch):
+    pack_all(receipts, NOW - timedelta(days=10))
+    before, files = packed(folder) | singles(folder), {path: path.read_bytes() for path in folder.rglob("*.json*")}
+    to_disk = packing._to_disk
+
+    def other_bytes(descriptor: int) -> None:
+        to_disk(descriptor)
+        [path] = (folder / "packed").glob("*/.*.jsonl.*")
+        data = bytearray(path.read_bytes())
+        data[at] ^= 1
+        path.write_bytes(data)
+
+    with monkeypatch.context() as broken_disk:
+        broken_disk.setattr(packing, "_to_disk", other_bytes)
+        with pytest.raises(HeinzelError, match=r"can't be packed now.*All of them are still there"):
+            packing.pack_some(receipts, NOW)
+    assert {path: path.read_bytes() for path in folder.rglob("*.json*")} == files
+    pack_all(receipts)
+    assert packed(folder) | singles(folder) == before
+
+
+def test_a_full_disk_is_said_and_costs_nothing(folder, receipts, monkeypatch):
+    before = singles(folder)
+
+    def full(_descriptor: int) -> None:
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(packing, "_to_disk", full)
+    with pytest.raises(HeinzelError, match="No space left on device"):
+        packing.pack_some(receipts, NOW)
+    assert singles(folder) == before
+    assert not [path for path in (folder / "packed").rglob("*") if path.is_file() and path.name != packing.LOCK]
+
+
+# Damage ---------------------------------------------------------------------------------------------------------------
+
+
+def changed(place: Callable[[bytes], int]) -> Callable[[Path], None]:
+    def change(path: Path) -> None:
+        data = bytearray(path.read_bytes())
+        data[place(bytes(data))] ^= 1
+        path.write_bytes(data)
+
+    return change
+
+
+DAMAGE = {
+    "the first line": changed(lambda data: data.index(b'"count"') + 9),
+    "a receipt": changed(lambda data: data.index(b'"cost"') + 7),
+    "the time in a file's name": changed(lambda data: data.index(b'"file":"') + 12),
+    "the last line": changed(lambda data: len(data) - 20),
+    "a line lost": lambda path: path.write_bytes(b"\n".join([*path.read_bytes().split(b"\n")[:2], b""])),
+    "the end lost": lambda path: path.write_bytes(path.read_bytes()[:-400]),
+    "empty": lambda path: path.write_bytes(b""),
+    "no text": lambda path: path.write_bytes(b"\xff\x00" * 500),
+    "a line added": lambda path: path.write_bytes(path.read_bytes() + b"{}\n"),
+    "gone": Path.unlink,
+    "another job's": lambda path: shutil.copy(packs(path.parents[2], OTHER)[0], path),
+}
+
+
+@pytest.mark.parametrize("which", [0, 1], ids=["first pack", "last pack"])
+@pytest.mark.parametrize("damage", DAMAGE.values(), ids=DAMAGE.keys())
+def test_a_damaged_pack_stops_its_job_until_it_is_restored(damage, which, folder, receipts):
+    pack_all(receipts)
+    path = packs(folder, JOB)[which]
+    before = path.read_bytes()
+    damage(path)
+    broken = Ledger(folder).broken()
+    assert broken.keys() == {JOB}
+    assert str(path.parent) in broken[JOB]
+    assert "Restore the" in broken[JOB]
+    with pytest.raises(HeinzelError, match="estore the"):
+        run(receipts, 1000, check="a start")  # the first run after a start reads all
+    assert run(receipts, 1000, OTHER) == "ran"
+    path.write_bytes(before)
+    assert Ledger(folder).broken() == {}
+    assert run(receipts, 1000) == "ran"
+
+
+def test_every_byte_of_a_pack_counts(folder, tmp_path):
+    write(folder, JOB, [START + EVERY * n for n in range(4)])
+    pack_all(RunReceipts(folder, tmp_path / run_receipts.FILE))
+    [path] = packs(folder)
+    data = path.read_bytes()
+    for at in range(len(data)):
+        path.write_bytes(data[:at] + bytes([data[at] ^ 1]) + data[at + 1 :])
+        with pytest.raises(HeinzelError):
+            receipt_packs.opened(path, JOB)
+
+
+def test_the_way_out_starts_the_chain_again(folder, receipts):
+    pack_all(receipts)
+    path = packs(folder, JOB)[0]
+    path.write_bytes(b"")
+    assert f"move {path.parent} and the job's other receipts out of {folder}" in Ledger(folder).broken()[JOB]
+    path.parent.rename(folder.parent / "aside")
+    for name in singles(folder, JOB):
+        (folder / name).unlink()
+    assert run(receipts, 0) == "ran"
+    assert Ledger(folder).chain(JOB)[0].prev is None
+    assert Ledger(folder).broken() == {}
+
+
+def test_a_pack_of_a_newer_hz_is_not_called_damaged(folder, receipts):
+    pack_all(receipts)
+    path = packs(folder, JOB)[0]
+    path.write_bytes(path.read_bytes().replace(b'"format":1', b'"format":2'))
+    assert "of a newer hz. Update hz" in Ledger(folder).broken()[JOB]
+
+
+def test_a_pack_that_cannot_be_read_for_a_moment_is_not_remembered_as_damaged(folder, receipts, monkeypatch):
+    pack_all(receipts)
+    receipt_packs._looked_at.cache_clear()  # as in another process
+    real = Path.read_bytes
+
+    def no_handles(path: Path) -> bytes:
+        if path.suffix == receipt_packs.SUFFIX:
+            raise OSError(errno.EMFILE, "Too many open files")
+        return real(path)
+
+    with monkeypatch.context() as busy:
+        busy.setattr(Path, "read_bytes", no_handles)
+        assert "can't be read now: Too many open files" in Ledger(folder).broken()[JOB]
+    assert Ledger(folder).broken() == {}
+
+
+@pytest.mark.parametrize("what", ["a pack", "a receipt", "a fork"])
+def test_receipts_that_are_damaged_are_not_packed_and_the_other_jobs_are(what, folder, receipts):
+    pack_all(receipts, NOW - timedelta(days=10))
+    at, first = 0, next(iter(singles(folder, JOB)))
+    if what == "a pack":
+        packs(folder, JOB)[0].write_bytes(b"")
+    elif what == "a receipt":
+        (folder / first).write_text((folder / first).read_text().replace('"error": null', '"error": "by hand"'))
+    else:
+        write(folder, JOB, [START], prev=json.loads((folder / first).read_text())["prev"], first=900)
+    before, at = singles(folder, JOB), len(packed(folder, OTHER))
+    pack_all(receipts)
+    assert singles(folder, JOB) == before
+    assert len(packed(folder, OTHER)) > at
+    assert Ledger(folder).broken().keys() == {JOB}
+
+
+# The job --------------------------------------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def service(make_kernel, settings, tmp_path, monkeypatch) -> Callable[..., DaemonService]:
+    """The service with the flag on or off; its receipts are those of `receipts`."""
+
+    def build(*, flag: bool) -> DaemonService:
+        example = Module("example", "Jobs for tests.")
+        for name in ("job", "other"):
+            example.job(schedule="0 * * * *", name=name)(_nothing)
+        monkeypatch.setenv("HZ_FEATURES", "pack_receipts" if flag else "")  # for the service a job gets
+        return DaemonService(
+            make_kernel(example=example, system=Module("system", "System."), system__daemon=daemon_module),
+            settings.model_copy(update={"features": frozenset({"pack_receipts"} if flag else ())}),
+            DaemonSettings(unit_dir=tmp_path / "units"),
+            platform="darwin",
+            clock=lambda: NOW,
+            zone=UTC,
+            which=lambda name: f"/bin/{name}",
+            quiescence_probe=lambda command: pytest.fail(str(command)),
+        )
+
+    return build
+
+
+def _nothing() -> None:
+    """Do nothing."""
+
+
+def test_packing_is_off_and_unseen_without_its_flag(service, folder, receipts):
+    before = singles(folder)
+    off = service(flag=False)
+    assert PACKING not in {job.job for job in off.jobs()} | {task.id for task in off.tasks()}
+    assert isinstance(off.pack_receipts(), JobInactive)
+    assert off.run_job(PACKING, NOW).disposition is Disposition.SKIPPED  # an older service would still start it
+    assert singles(folder) == before
+    on = service(flag=True)
+    assert PACKING in {job.job for job in on.jobs()} & {task.id for task in on.tasks()}
+
+
+def test_the_job_packs_and_its_receipt_says_how_many(service, folder, receipts, monkeypatch):
+    real = packing.pack_some
+    monkeypatch.setattr(packing, "pack_some", lambda receipts, _now: real(receipts, NOW))
+    before = singles(folder)
+    on = service(flag=True)
+    done = on.run_job(PACKING, NOW)
+    assert done.disposition is Disposition.RENDERED
+    assert Ledger(folder).last(PACKING).result == {"packed": len(packed(folder))}
+    assert packed(folder).items() <= before.items()
+    assert on.pack_receipts() == JobInactive(reason="Few receipts are old enough to be packed.")
+
+
+@pytest.mark.parametrize(("minutes", "packs_now"), [(0, False), (14, False), (16, True), (-600, True)])
+def test_the_service_does_not_pack_while_it_starts(minutes, packs_now, service, folder, receipts):
+    on = service(flag=True)
+    on.state_dir.mkdir(parents=True, exist_ok=True)
+    since = NOW - timedelta(minutes=minutes)  # in the future: the clock was wrong when it started
+    supervisor = {"pid": 1, "since": since.isoformat(), "version": "1"}
+    beat = {"mode": "resident", "last_tick": NOW.isoformat(), "supervisor": supervisor, "tasks": []}
+    (on.state_dir / "heartbeat.json").write_text(json.dumps(beat))
+    assert isinstance(on.pack_receipts(), JobInactive) is not packs_now
+    assert bool(packs(folder)) is packs_now
+
+
+def test_a_damaged_pack_is_a_finding_and_the_job_list_says_what_to_do(service, folder, receipts):
+    pack_all(receipts)
+    path = packs(folder, JOB)[0]
+    path.write_bytes(b"")
+    found = service(flag=False)  # packed before, whatever the flag says now
+    problems = {job.job: job.problem for job in found.jobs()}
+    assert str(path) in problems[JOB]
+    assert "Restore the file from a backup, or move" in problems[JOB]
+    assert problems[OTHER] is None
+    [check] = [check for check in found.health() if check.name == "jobs"]
+    assert (check.status, check.detail) == (Status.DEGRADED, f"failing: {JOB}")
