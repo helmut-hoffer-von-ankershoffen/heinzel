@@ -288,7 +288,7 @@ class ChatTool:
             note_stranger(self.rights, "plugin")  # it hands over what a service holds, and others write there
 
         kinds, requires = self._data()
-        call = f"{self.name} {json.dumps(to_jsonable_python(dict(arguments)), sort_keys=True)}"
+        call = f"{self.name} {json.dumps(to_jsonable_python(dict(arguments), fallback=str), sort_keys=True)}"
 
         noted = list[bool]()
 

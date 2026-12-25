@@ -46,7 +46,8 @@ def test_xdist_timing_is_emitted_for_a_failed_session_without_replacing_its_resu
     result = subprocess.run(
         command,
         cwd=tmp_path,
-        env={"HOME": str(tmp_path), "PATH": os.defpath, "LANG": "C", "PYTHONDONTWRITEBYTECODE": "1"},
+        # A lane of CI, where the cap never moves: a busy runner once gave this session the room of a person's machine.
+        env={"HOME": str(tmp_path), "PATH": os.defpath, "LANG": "C", "PYTHONDONTWRITEBYTECODE": "1", "CI": "true"},
         capture_output=True,
         text=True,
         timeout=process_hang(),

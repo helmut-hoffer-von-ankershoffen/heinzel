@@ -296,7 +296,7 @@ Each run stands in the Heinzel's chat as one line with its time and the report b
 latest report can also stand on your Today page: say so, or switch it on in the job. Several jobs share one card there. If
 your computer slept, the newest missed time runs once, late. A notification you ordered from every run comes at its
 time, also at night and at weekends; quiet mode holds it. If a Heinzel may use your data, its notification says only
-that there is something to read.
+what waits: a report, a run that did not get done, or something that may need you.
 
 From the CLI:
 

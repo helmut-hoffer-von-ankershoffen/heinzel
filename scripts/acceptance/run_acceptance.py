@@ -2683,9 +2683,12 @@ def ui_remaining(deadline, limit):
 
 
 def account_trigger(browser):
-    """The real account-menu button for this case's explicitly supplied fictional identity."""
-    title = PROFILE_FIXTURE["HZ_ORG__NAME"] + " · " + PROFILE_FIXTURE["HZ_ORG__ROLE"]
-    selector = "button[aria-haspopup='menu'][title=" + json.dumps(title, ensure_ascii=False) + "]"
+    """The real account-menu button for this case's explicitly supplied fictional identity.
+
+    Its title is the person's whole name and then the role in hz's own words, which a version may put better.
+    """
+    title = PROFILE_FIXTURE["HZ_ORG__NAME"] + " · "
+    selector = "button[aria-haspopup='menu'][title^=" + json.dumps(title, ensure_ascii=False) + "]"
     candidate = browser.locate(selector, PROFILE_FIXTURE["HZ_ORG__NAME"].split()[0], False)
     return (
         "(()=>{const matches=[...document.querySelectorAll(" + json.dumps(selector) + ")]"

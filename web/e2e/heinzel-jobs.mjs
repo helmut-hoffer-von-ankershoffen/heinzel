@@ -872,7 +872,7 @@ const BRIEF = `Good morning. **Two meetings, and an hour for yourself** before n
 
 - 09:30 The team, 30 minutes. The agenda is empty; last week you wanted to talk about the holidays.
 - 14:00 The dentist, Lindenweg 4. Leave at 13:35, and take the insurance card.
-- 18:30 Mia plays the flute at school. It stands in the family calendar only.
+- 18:30 Nele plays the flute at school. It stands in the family calendar only.
 
 ## Mails that need an answer
 
@@ -973,9 +973,9 @@ ${["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
   .map(
     (day, index) => `## ${day}
 
-- ${["Lentil soup with bread", "Pancakes, Mia's wish", "Fish with potatoes", "Leftovers, because of the flute lesson", "Pizza from the oven", "A stew that cooks by itself", "Roast vegetables for six"][index]}
+- ${["Lentil soup with bread", "Pancakes, Nele's wish", "Fish with potatoes", "Leftovers, because of the flute lesson", "Pizza from the oven", "A stew that cooks by itself", "Roast vegetables for six"][index]}
 - On the table at ${["18:30", "18:30", "19:00", "17:15", "19:00", "18:30", "13:00"][index]}, for ${index === 6 ? "six" : "four"}
-- At the stove: ${["Ada", "Mia", "Kim", "nobody", "all of us", "Ada", "Kim"][index]}
+- At the stove: ${["Ada", "Nele", "Kim", "nobody", "all of us", "Ada", "Kim"][index]}
 - Buy fresh on the way home: ${["carrots", "eggs", "fish", "nothing", "basil", "parsnips", "cream"][index]}`,
   )
   .join("\n\n")}`;
@@ -1008,14 +1008,19 @@ async function reports(options) {
   const card = page.locator('[data-widget="heinzel:job-reports"]');
   await card.getByRole("group", { name: "Reports of your Heinzels" }).waitFor();
   await sound("first", page.getByRole("region", { name: "Today" }));
-  const dot = card.getByRole("tab", { name: "Kuno: What we eat" });
-  await press(dot);
+  const strip = await card.locator("[data-view-strip]").elementHandle();
+  /** Choose a view by its dot and wait until it has slid in: a press on it before that stops the strip on its way. */
+  const show = async (label) => {
+    await press(card.getByRole("tab", { name: label }));
+    const at = views.findIndex((view) => view.label === label);
+    await page.waitForFunction(
+      ([node, place]) => Math.abs(node.scrollLeft - place * node.clientWidth) < 2,
+      [strip, at],
+    );
+  };
+  await show("Kuno: What we eat");
   const all = card.getByRole("button", { name: "Read all of it" });
   await all.waitFor();
-  await page.waitForFunction(
-    (node) => Math.abs(node.scrollLeft - node.clientWidth) < 2,
-    await card.locator("[data-view-strip]").elementHandle(),
-  );
   const text = card.locator("[data-folded]").last();
   assert.ok((await text.boundingBox()).height <= 513, "the start of it, not a wall of text");
   await sound("folded", page.getByRole("region", { name: "Today" }));
@@ -1029,9 +1034,9 @@ async function reports(options) {
   assert.ok(cut <= 0, "all of it stands in the card");
   await sound("whole", page.getByRole("region", { name: "Today" }));
   // The short report beside it leaves no hole: the long one folds while it doesn't show.
-  await press(card.getByRole("tab", { name: "Helga: Morning brief" }));
+  await show("Helga: Morning brief");
   await page.waitForFunction((node) => node.getBoundingClientRect().height < 620, await card.elementHandle());
-  await press(dot);
+  await show("Kuno: What we eat");
   await press(card.getByRole("button", { name: "Show less" }));
   await all.waitFor();
   assert.deepEqual(errors, []);

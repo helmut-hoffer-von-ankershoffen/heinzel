@@ -104,6 +104,20 @@ class Unread:
         looked = {kind for answer in self._answers.values() for kind in answer.kinds}
         return [kind for kind in DATA_KINDS if kind in expected and kind not in looked]
 
+    def got_nothing_of(self) -> list[DataKind]:
+        """The kinds it asked for and got nothing of."""
+        looked, got = {kind for answer in self._answers.values() for kind in answer.kinds}, self.read()
+        return [kind for kind in DATA_KINDS if kind in looked and kind not in got]
+
+    def left_out(self, expected: Collection[DataKind]) -> str:
+        """Why the run is done only partly: the whole kinds it knows nothing of; empty when there is none."""
+        never, nothing = self.never_looked_at(expected), self.got_nothing_of()
+        said = [
+            f"It did not look at your {' and your '.join(map(called, never))}." if never else "",
+            f"It could not read your {' and your '.join(map(called, nothing))}." if nothing else "",
+        ]
+        return " ".join(filter(None, said))
+
     def before_report(self, expected: Collection[DataKind] = ()) -> list[str]:
         """The lines before the report: what was not read, and which of the `expected` kinds it never looked at."""
         lines = self.lines()

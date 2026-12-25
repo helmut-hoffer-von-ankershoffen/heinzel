@@ -68,6 +68,7 @@ from heinzel.modules.system.daemon._scheduler import (
 from heinzel.modules.system.daemon._task_state import Task
 from heinzel.modules.system.daemon._wakeups import Wakeups
 from heinzel.services.core import _activity_recorder as activity
+from heinzel.services.core import _start_now
 from heinzel.services.core._activity import sampling
 from heinzel.services.core._config import config_file_stamp
 from heinzel.services.core._durable_state import StateUnreadableError, load, refused_once
@@ -296,6 +297,12 @@ class ResidentService:
                 scheduler.resume(job)
             (self.state_dir / RESUME_REQUESTS).unlink(missing_ok=True)
 
+    def _take_asked(self, scheduler: Scheduler) -> None:
+        """Hand over the jobs that somebody asked for; during a pause they wait for its end."""
+        if not scheduler.paused:
+            known = {task.id for task in scheduler.tasks if task.trigger != "resident"}
+            scheduler.wanted.update(known.intersection(_start_now.take(self.state_dir)))
+
     def task_running(self, task: str) -> bool:
         """Whether a live resident supervisor runs `task` now, from its heartbeat."""
         view = resident_view(self._read_state("heartbeat.json"), self._clock())
@@ -465,8 +472,10 @@ class ResidentService:
         wakeups.wait(min(delay, 1.0) if left else delay, ready, poll=scheduler.watching())
 
     def _asked(self, scheduler: Scheduler) -> bool:
-        """Whether a pause, a resume or a `resume-job` waits for the next loop."""
-        return self.paused != scheduler.paused or (self.state_dir / RESUME_REQUESTS).exists()
+        """Whether a pause, a resume, a `resume-job` or a job somebody asked for waits for the next loop."""
+        if (paused := self.paused) != scheduler.paused or (self.state_dir / RESUME_REQUESTS).exists():
+            return True
+        return not paused and bool(_start_now.asked(self.state_dir))
 
     def _nudged[T](self, answer: T) -> T:
         """Wake the running supervisor, so what was just asked for holds at once; returns `answer`.
@@ -561,6 +570,7 @@ class ResidentService:
         parts = (
             partial(self._take_up_jobs, scheduler),
             partial(self._consume_resume_requests, scheduler),
+            partial(self._take_asked, scheduler),
             partial(self._step, scheduler),
             partial(self._write_heartbeat, scheduler, started, manager_bound=manager_bound),
             partial(self._beside, scheduler),  # never before the first job

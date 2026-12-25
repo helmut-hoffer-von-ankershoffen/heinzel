@@ -2,7 +2,8 @@
 
 export type Piece = { words: string; only: boolean };
 
-const wordsOf = (text: string): string[] => text.match(/\s*\S+/g) ?? [];
+/** Each word with the space before it, cut where a word ends: a model's text may hold thousands of spaces in a row. */
+const wordsOf = (text: string): string[] => (text.trim() ? text.trimEnd().split(/(?<=\S)(?=\s)/) : []);
 
 /** Neighbours of one kind together, so that a whole new sentence is one mark; the space before it is not marked. */
 function pieces(words: readonly string[], kept: ReadonlySet<number>): Piece[] {
