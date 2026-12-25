@@ -342,8 +342,8 @@ def test_what_she_is_there_for_changes_at_once_in_the_chat_and_one_press_brings_
     tools = helga.tools("turn-1")
     new = "Writes a brief. Always in German."
     assert tools.dispatch("role_change", {"role": new, "why": "You want German."}).startswith("Done")
-    assert tools.with_changes("Gerne.").endswith(
-        f"What this Heinzel is there for is different now: “{new}”. Before: “Writes a brief.”."
+    assert tools.with_changes("Gerne.").startswith(
+        f"Saved. What this Heinzel is there for is different now: “{new}”. Before: “Writes a brief.”.\n\n"
     )
     [change] = helga.changes()
     assert (change.by, change.why, change.turn_id, change.line) == (

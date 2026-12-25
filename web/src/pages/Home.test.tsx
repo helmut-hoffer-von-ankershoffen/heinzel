@@ -180,7 +180,7 @@ describe("Home", () => {
     const { container } = renderAt("/");
     expect(await screen.findByRole("heading", { name: "Today" })).toBeInTheDocument();
     const chat = within(await screen.findByRole("complementary", { name: "Chat" }));
-    expect(await chat.findByRole("textbox", { name: "Say what you want done." })).toBeInTheDocument();
+    expect(await chat.findByRole("textbox", { name: /Say what you want done\.$/ })).toBeInTheDocument();
     // No general chat: no composer without a Heinzel, and no second chat.
     expect(screen.queryByLabelText("Your message")).not.toBeInTheDocument();
     expect(screen.queryByRole("complementary", { name: "Ask" })).not.toBeInTheDocument();

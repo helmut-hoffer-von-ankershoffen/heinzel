@@ -19,6 +19,7 @@ from heinzel.modules.heinzel._claude_subscription_model import (
     SubscriptionDeniedError,
 )
 from heinzel.modules.heinzel._claude_subscription_model import ClaudeSubscriptionModel as _ClaudeSubscriptionModel
+from heinzel.modules.heinzel._engine import build_agent
 
 
 class FixtureSlots:
@@ -264,8 +265,44 @@ def test_an_answer_in_words_is_the_output_when_a_text_is_all_it_needs(tmp_path):
 
     [part] = parts("report")
     assert (part.tool_name, part.args) == ("final_result", {"report": "It is 13:00."})
+    wire["text"] = '{"report": "**Today**\\n- By 20:00"}'  # the output's arguments, written out
+    [part] = parts("report")
+    assert (part.tool_name, part.args) == ("final_result", {"report": "**Today**\n- By 20:00"})
+    wire["text"] = '{"weather": "mild"}'
+    assert parts("report")[0].args == {"report": wire["text"]}
+    wire["text"] = "It is 13:00."
     for other in (parts("report", limit=3), parts("steps"), parts("report", "steps"), parts()):
         assert [part.content for part in other] == ["It is 13:00."]  # the engine asks for its output tool then
+
+
+def test_an_empty_form_is_asked_for_once_more_and_ends_no_turn(tmp_path):
+    """Claude Code answers with its form empty now and then; a run of the night must not end on that."""
+    policy, sent = admission(), []
+    empty = {"kind": "text", "name": None, "arguments": None, "text": None}
+    whole = {"kind": "tool", "name": "final_result", "arguments": {"report": "All read."}, "text": None}
+
+    def fake(command, **more):
+        return _answering([empty, whole][len(sent)], sent)(command, **more)
+
+    model = fixture_model(fake_cli(tmp_path), policy, FixtureVerifier(), lambda: policy, execute=fake)
+    assert asyncio.run(build_agent(model, "Do the job").run("go")).output.report == "All read."
+    [wrong] = sent[1]["messages"][-1]["parts"][0]["content"]
+    assert (wrong["loc"], wrong["msg"]) == (["report"], "Field required")
+
+
+def test_a_sentence_beside_the_report_costs_no_report(tmp_path):
+    """Seen in a real run: the whole report in its field, and one sentence more about it in the field for words."""
+    policy = admission()
+    wire = {
+        "kind": "tool",
+        "name": "final_result",
+        "arguments": {"report": "**Due today**"},
+        "text": "Morning brief delivered in the report field.",
+    }
+    model = fixture_model(fake_cli(tmp_path), policy, FixtureVerifier(), lambda: policy, execute=_answering(wire))
+    done = asyncio.run(build_agent(model, "Do the job").run("go"))
+    assert done.output.report == "**Due today**"
+    assert "delivered" not in str(done.all_messages())
 
 
 def add(one: int, two: int) -> str:

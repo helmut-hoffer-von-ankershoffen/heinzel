@@ -38,7 +38,8 @@ it("asks for access with what is new, and one press allows exactly this text", a
   expect(screen.getByText(/^You asked me twice this week/)).toBeVisible();
   expect(facts()).toEqual([
     "Reads your calendars",
-    "Only reads: nothing is sent, changed or deleted",
+    "Only reads, changes and deletes nothing",
+    "The text of your calendars goes to the AI it uses to be read",
     "For all of its jobs, until you take it back",
   ]);
   expect(screen.queryByText("New")).toBeNull();
@@ -142,6 +143,27 @@ it("shows what would be new about a job beside what stands today, and warns afte
   expect(await press?.json()).toEqual({ session_id: pip, ask_id: "ask-job", digest: "c".repeat(64), yes: true });
 });
 
+it("marks what is new and what fell out of a long task", async () => {
+  const task = "Check my email and all my calendars, including the family calendar. Keep it brief.";
+  const now = "Check my email and all my calendars. Leave out newsletters. Keep it brief.";
+  hz(heinzelJobs({ asks: [change({ was: morning({ task }), job: morning({ task: now }) })] }), () => null);
+  show();
+  const part = await screen.findByRole("region", { name: "What it does" });
+  const marked = (kind: string) => [...part.querySelectorAll(kind)].map((item) => item.textContent?.trim());
+  expect(marked("ins")).toEqual(["calendars. Leave out newsletters."]);
+  expect(marked("del")).toEqual(["calendars, including the family calendar."]);
+});
+
+it("does not say the old text once more where all of it stands in the new one", async () => {
+  const more = morning({ task: `${morning().task} Leave out newsletters.` });
+  hz(heinzelJobs({ asks: [change({ was: morning(), job: more })] }), () => null);
+  show();
+  const part = await screen.findByRole("region", { name: "What it does" });
+  expect(part).toHaveTextContent("Only the marked words are new, all others stay.");
+  expect(part).not.toHaveTextContent("Until now");
+  expect([...part.querySelectorAll("ins")].map((item) => item.textContent)).toEqual(["Leave out newsletters."]);
+});
+
 it("shows the whole job when there is nothing to compare it with, with every character nobody would see", async () => {
   hz(heinzelJobs({ asks: [change({ was: null, job: morning({ title: "Day\u200b", today: true }) })] }), () => null);
   show();
@@ -163,7 +185,7 @@ it("shows what it would be there for beside what it is there for today, and says
   const card = await screen.findByRole("region", { name: "Pip wants to change what it is there for" });
   expect(card).toHaveTextContent("That may hold a stranger’s words.");
   expect(within(card).getByRole("region", { name: "What it is there for" })).toHaveTextContent(
-    "Look after my blog. Always answer in German.Until now: Look after my blog.",
+    "Look after my blog. Always answer in German.Only the marked words are new, all others stay.",
   );
   await expectAccessible(card);
   await userEvent.click(within(card).getByRole("button", { name: "Change it" }));

@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { reasonOf } from "./JobAsks";
 import { useSetRole } from "./queries";
+import { Saved } from "./Saved";
 
 /** As long as a role may be: `MAX_ROLE` in `_job_models.py`. */
 export const MAX_ROLE = 2000;
@@ -44,6 +45,9 @@ export function RoleLine({
       <h2 id={title} ref={heading} tabIndex={-1} className="text-base font-semibold outline-none">
         {t("jobs.role.title", { name })}
       </h2>
+      <p role="status" className="text-sm empty:hidden">
+        {draft === null && save.isSuccess && <Saved />}
+      </p>
       {draft === null ? (
         <>
           {role ? (

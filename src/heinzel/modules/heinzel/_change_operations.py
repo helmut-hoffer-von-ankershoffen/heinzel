@@ -6,7 +6,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel._changes",
     "heinzel.modules.heinzel._job_operations",
-    "heinzel.modules.heinzel._job_records",
+    "heinzel.modules.heinzel._job_reader",
     "heinzel.modules.heinzel._session_crud",
 ]
 
@@ -16,11 +16,10 @@ from pydantic import Field
 from rich.console import RenderableType
 
 from heinzel import CurrentUser, HeinzelError, Kernel, Module
-from heinzel.kernel.ai._agent_writes import caller_or_none
 from heinzel.modules.heinzel._change_models import HeinzelChanges
 from heinzel.modules.heinzel._changes import Changes
 from heinzel.modules.heinzel._job_operations import HEADS, Identity, owner_only
-from heinzel.modules.heinzel._job_records import READERS
+from heinzel.modules.heinzel._job_reader import is_the_owner
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.services.core import _jobs_changed
 
@@ -39,12 +38,7 @@ def _person_only(current: CurrentUser) -> None:
     Raises:
         HeinzelError: If anybody but the person asks.
     """
-    context, caller = current.context(), caller_or_none()
-    if (
-        context.principal != current.owner()
-        or context.authentication not in READERS
-        or (caller is not None and caller.kind != "person")
-    ):
+    if not is_the_owner(current):
         msg = "Only you see what changed about a Heinzel, in the app or at a terminal"
         raise HeinzelError(msg)
 

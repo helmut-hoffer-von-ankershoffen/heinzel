@@ -9,9 +9,11 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel._job_journal",
     "heinzel.modules.heinzel._job_left",
+    "heinzel.modules.heinzel._job_reader",
     "heinzel.modules.heinzel._job_reads",
     "heinzel.modules.heinzel._job_records",
     "heinzel.modules.heinzel._job_runs",
+    "heinzel.modules.heinzel._job_sources",
     "heinzel.modules.heinzel._job_times",
     "heinzel.modules.heinzel._job_today",
     "heinzel.modules.heinzel._job_tools",
@@ -29,7 +31,6 @@ from rich.console import RenderableType
 
 from heinzel import CurrentUser, HeinzelError, Kernel, Module, NothingDue, TextWidget, WidgetViews
 from heinzel.kernel import PRIVATE_WRITE, DaemonAttestation
-from heinzel.kernel.ai._agent_writes import caller_or_none
 from heinzel.modules.heinzel._job_journal import JobJournal, StandingJob
 from heinzel.modules.heinzel._job_left import FOLDER
 from heinzel.modules.heinzel._job_models import (
@@ -46,9 +47,11 @@ from heinzel.modules.heinzel._job_models import (
     JobWhen,
     Tell,
 )
+from heinzel.modules.heinzel._job_reader import is_the_owner
 from heinzel.modules.heinzel._job_reads import readable, refuse_unable
-from heinzel.modules.heinzel._job_records import PAUSED, PRESSES, READERS, REMOVED, RESUMED
+from heinzel.modules.heinzel._job_records import PAUSED, PRESSES, REMOVED, RESUMED
 from heinzel.modules.heinzel._job_runs import JobRuns
+from heinzel.modules.heinzel._job_sources import kinds_in, sources
 from heinzel.modules.heinzel._job_times import next_time, zone_name
 from heinzel.modules.heinzel._job_today import reports_for_today, today_card
 from heinzel.modules.heinzel._job_tools import job_id_for
@@ -56,7 +59,6 @@ from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import RequestId, SessionId
 from heinzel.modules.heinzel._user_chat import UserChatService
 from heinzel.services.core import _jobs_changed
-from heinzel.spec._agent_write_policy import HUMAN_AUTHENTICATIONS
 
 Identity = Annotated[SessionId, Field(description="The stable personal session id returned by new-chat or sessions.")]
 JobId = Annotated[RequestId, Field(description="The job, as `jobs` names it.")]
@@ -72,13 +74,8 @@ def _owner(current: CurrentUser) -> str:
     Raises:
         HeinzelError: If the caller is not the owner, may not write their private data, or is an agent.
     """
-    context, caller = current.context(), caller_or_none()
-    if (
-        context.principal != current.owner()
-        or PRIVATE_WRITE not in context.permissions
-        or context.authentication not in HUMAN_AUTHENTICATIONS
-        or (caller is not None and caller.kind != "person")
-    ):
+    context = current.context()
+    if PRIVATE_WRITE not in context.permissions or not is_the_owner(current):
         msg = "Only you change a Heinzel's jobs, and no agent does it for you"
         raise HeinzelError(msg)
     return context.authentication
@@ -107,12 +104,7 @@ def _reads_reports(current: CurrentUser) -> None:
     Raises:
         HeinzelError: If anybody but the person asks.
     """
-    context, caller = current.context(), caller_or_none()
-    if (
-        context.principal != current.owner()
-        or context.authentication not in READERS
-        or (caller is not None and caller.kind != "person")
-    ):
+    if not is_the_owner(current):
         msg = "Only you see the reports of your Heinzels' jobs, in the app or at a terminal"
         raise HeinzelError(msg)
 
@@ -165,7 +157,8 @@ def jobs_view(crud: SessionCrud, kernel: Kernel, session: str) -> HeinzelJobs:
         zone=zone_name(),
         home=str(Path.home()),
         service=_service_runs(kernel),
-        readable=sorted(readable(kernel)),
+        readable=sorted(can := readable(kernel)),
+        sources=sources(kernel, can | kinds_in(now.access)),
     )
 
 
@@ -346,14 +339,14 @@ def _register_access(module: Module) -> None:
 
 def _register_runs(module: Module) -> None:
     @module.operation(private=True, heads=HEADS, audience="everyday", render=_render("render_reports"))
-    def job_reports(service: SessionCrud, current: CurrentUser) -> JobReports:
+    def job_reports(service: SessionCrud, kernel: Kernel, current: CurrentUser) -> JobReports:
         """Show the latest reports of the jobs that stand on Today.
 
         Raises:
             HeinzelError: If an agent asks.
         """
         _reads_reports(current)
-        return reports_for_today(service)
+        return reports_for_today(service, lambda: _service_runs(kernel))
 
     @module.widget(source="job-reports", name="job-reports", order=TODAY_ORDER, refresh="1m")
     def job_reports_card(result: JobReports) -> TextWidget | WidgetViews | None:

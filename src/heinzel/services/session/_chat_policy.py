@@ -74,6 +74,7 @@ from heinzel.spec._chat_tool_contracts import (
 from heinzel.spec._errors import HeinzelError, PersonOnlyError
 from heinzel.spec._head_exposure import command_words
 from heinzel.spec._kernel_view import KernelView
+from heinzel.spec._own_turns import of_own_turns
 from heinzel.spec._private_data import DataKind, DataRights, contained, data_of
 from heinzel.spec._session_contracts import ActionGate, ProposedCall
 from heinzel.spec._text import clean_text, redact_emails
@@ -298,9 +299,10 @@ class ChatTool:
                     note_failure(self.rights, call, kinds, str(exc))
                     noted.append(True)
                     raise
-                note_answer(self.rights, call, kinds, result)
                 # The text is made in here too: an operation may yield its answer, and does its work only then.
-                return _result_text(result)
+                text = _result_text(result)
+                note_answer(self.rights, call, kinds, result, cut=len(text) > RESULT_LIMIT)
+                return text
 
         if self.rights is not None and (self.item.record.qualname, operation.name) == DRAFTS:
             self.rights.note_read("drafts")
@@ -681,7 +683,8 @@ def chat_tools(
         if kernel.provides(service):
             kernel.resolve(service)
     selected: list[ChatTool] = []
-    for item in _kernel_name("exposed")(kernel, HEAD):
+    exposed = _kernel_name("exposed")
+    for item in [*exposed(kernel, HEAD), *of_own_turns(exposed, kernel, rights)]:
         if (item.record.qualname, item.operation.name) == CONFIRM_AUTHORIZED:
             if heinzel is None:  # a Heinzel's proposals are confirmed on their card only
                 selected.append(ChatTool(kernel, item, session, "confirm-authorized", attended))

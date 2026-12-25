@@ -255,6 +255,7 @@ it("changes what it is there for, and keeps the words when hz did not save them"
   works = true;
   await userEvent.click(screen.getByRole("button", { name: "Save" }));
   expect(await screen.findByText("Look after my blog.")).toBeInTheDocument();
+  expect(screen.getByText("Saved")).toBeVisible();
   expect(posted(calls, "/heinzel/set-role")).toHaveLength(2);
   expect(await posted(calls, "/heinzel/set-role")[0]?.json()).toMatchObject({ saw: "" });
 });

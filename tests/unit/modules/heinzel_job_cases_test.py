@@ -97,6 +97,7 @@ class Life:
             settings=self.kernel.settings,
             lets=self.kernel.lets,
             provides=self.kernel.provides,
+            call=self.kernel.call,
             resolve=lambda wanted: (
                 self.notices
                 if wanted is Notifications
@@ -188,4 +189,5 @@ def test_no_case_depends_on_which_ai_thinks(pip, tmp_path, case, access):
         report = "A real recorded reply"
         assert job.task in json.dumps(json.loads((tmp_path / "prompt-input").read_text(encoding="utf-8")))
         assert len(pip.notices.sent) == 1
-    assert (run.outcome, run.report) == ("done", report)
+    # This AI answers at once, without a look at the calendar or the issues it may read, and the run says so.
+    assert (run.outcome, run.report) == ("partly" if reads else "done", report)

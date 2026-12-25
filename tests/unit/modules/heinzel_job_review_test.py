@@ -130,8 +130,6 @@ def test_a_heinzel_that_reads_the_calendar_reads_it_and_does_nothing_else(pip, d
     pip.run(THINK, "calendar")
     assert pip.offered - JOB_TOOLS == {
         "mcp__hz__life_day",
-        "mcp__hz__org_agenda",
-        "mcp__hz__org_calendar",
         "mcp__hz__org_coming",
     }
     assert did == []

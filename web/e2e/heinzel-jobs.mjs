@@ -141,6 +141,11 @@ function workspace({
     zone: "Europe/Berlin",
     home: "/Users/ada",
     readable: ["work-items", "calendar"],
+    sources: [
+      { data: "work-items", provider: "github", others: [], problem: "" },
+      { data: "mail", provider: "larch-mail", others: [], problem: "" },
+      { data: "calendar", provider: "larch-days", others: [], problem: "" },
+    ],
   });
   const session = () => ({
     session_id: pip,
@@ -199,6 +204,7 @@ function workspace({
         { name: "codex", title: "Codex", core_engine: false, plugin: null, models: [] },
       ],
     }),
+    "/api/org/calendars": () => ({ provider: "larch-days", read: ["Ada", "Family"], switched_off: [], problem: null }),
     "/api/ai/models": () => ({ access: "claude-code", title: "Claude Code", billing: "plan", models: [], efforts: [] }),
     "/api/heinzel/data-rights": () => ({
       session_id: pip,
@@ -407,8 +413,13 @@ async function opened(browser, { width, mode, engine, view, name = view, hz }) {
 const rowOf = (page, title) =>
   page.getByRole("listitem").filter({ has: page.getByRole("heading", { name: new RegExp(`^${title}`), level: 3 }) });
 
+/** The name of the AI and of the calendars come from questions of their own, so the last words may come a moment later. */
 async function says(card, parts) {
-  const text = await card.textContent();
+  let text = await card.textContent();
+  for (let left = 40; left > 0 && !parts.every((part) => text.includes(part)); left--) {
+    await card.page().waitForTimeout(50);
+    text = await card.textContent();
+  }
   for (const part of parts) assert.ok(text.includes(part), `the card says: ${part}`);
   return text;
 }
@@ -473,8 +484,9 @@ async function day(options) {
   await press(may.getByRole("button", { name: "Let it read: your calendars" }));
   const ask = may.getByRole("region", { name: "Let Pip use this in its jobs?" });
   await says(ask, [
-    "Reads your calendars",
-    "Only reads: nothing is sent, changed or deleted",
+    "Reads your calendars: Ada and Family",
+    "Only reads, changes and deletes nothing",
+    "The text of your calendars goes to Claude to be read",
     "For all of its jobs, until you take it back",
   ]);
   await sound("may-ask", may);
@@ -616,7 +628,12 @@ async function change(options) {
   });
   const card = page.getByRole("region", { name: `Pip wants to change its job “${talks.title}”` });
   await card.getByText("That may hold a stranger’s words.", { exact: false }).waitFor();
-  await says(card, [task, `Until now: ${talks.task}`, "Mondays and Thursdays at 07:30", "Until now: Mondays at 08:00"]);
+  await says(card, [
+    task,
+    "Only the marked words are new, all others stay.",
+    "Mondays and Thursdays at 07:30",
+    "Until now: Mondays at 08:00",
+  ]);
   assert.equal(await card.getByText("Everything else about it stays as it is.").count(), 1);
   await sound("asks");
   await press(card.getByRole("button", { name: "Change it" }));
@@ -700,7 +717,7 @@ async function created(options) {
         "A notification each time, on th", // this Mac; on a phone, the Mac hz runs on
         "Needs no access to anything of yours",
         "Uses a little of your Claude plan",
-        "Pause or retire Kuno at any time",
+        "Change, pause or retire Kuno at any time",
       ],
       /^Created\. The first notification is on its way, the next one comes (tomorrow )?at \d\d:\d\d\.$/,
     ],
@@ -711,13 +728,14 @@ async function created(options) {
       [
         "Morning brief, every day at 07:00",
         "Shows its report on your Today page",
-        "Reads your mail",
-        "Reads your calendars",
-        "Only reads: nothing is sent, changed or deleted",
+        "Reads your mail: Larch Mail",
+        "Reads your calendars: Ada and Family",
+        "Only reads, changes and deletes nothing",
+        "The text of your mail and your calendars goes to Claude to be read",
         "Uses a little of your Claude plan",
-        "Pause or retire Helga at any time",
+        "Change, pause or retire Helga at any time",
       ],
-      /^Created\. It is writing its first report, the next one comes (tomorrow )?at \d\d:\d\d\.$/,
+      /^Created\. Helga is writing the first report for your Today page, the next one comes (tomorrow )?at \d\d:\d\d\.$/,
     ],
   ]) {
     const said = (seq, role, text) => ({ id: `m${seq}`, seq, role, text, status: "completed", at: at(0) });
@@ -750,7 +768,7 @@ async function created(options) {
     assert.deepEqual(hz.presses, [{ session_id: pip, ask_id: "ask-e", digest: digest("e"), yes: true }]);
     const link = page.getByRole("link", { name: `Open ${heinzel.name}` });
     assert.equal(await link.getAttribute("href"), `/heinzel/${born}`);
-    await page.getByText("Change its time, pause it or retire it there.").waitFor();
+    await page.getByText(`You can change, pause or retire ${heinzel.name} at any time.`).waitFor();
     await sound("created", link);
     assert.deepEqual(errors, []);
     await context.close();
@@ -857,15 +875,16 @@ async function report(options) {
   await context.close();
 }
 
-const MEALS = `**The run of Fri, 07:00 did not get done:** Your calendar did not answer. This is the report before it.
-
-Seven dinners, and one large shopping trip on Saturday.
+const LATE = "The run of Fri, 07:00 did not get done: Your calendar did not answer. This is the report before it.";
+const MEALS = `Seven dinners, and one large shopping trip on Saturday.
 
 ${["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
   .map(
     (day, index) => `## ${day}
 
 - ${["Lentil soup with bread", "Pancakes, Mia's wish", "Fish with potatoes", "Leftovers, because of the flute lesson", "Pizza from the oven", "A stew that cooks by itself", "Roast vegetables for six"][index]}
+- On the table at ${["18:30", "18:30", "19:00", "17:15", "19:00", "18:30", "13:00"][index]}, for ${index === 6 ? "six" : "four"}
+- At the stove: ${["Ada", "Mia", "Kim", "nobody", "all of us", "Ada", "Kim"][index]}
 - Buy fresh on the way home: ${["carrots", "eggs", "fish", "nothing", "basil", "parsnips", "cream"][index]}`,
   )
   .join("\n\n")}`;
@@ -885,7 +904,7 @@ async function reports(options) {
       id: "job-meals",
       label: "Kuno: What we eat",
       detail: null,
-      widget: whole({ title: "What we eat", text: MEALS, made_at: at(-48), heinzel: by(kuno) }),
+      widget: whole({ title: "What we eat", text: MEALS, notes: [LATE], made_at: at(-48), heinzel: by(kuno) }),
     },
   ];
   const hz = workspace({ widgets: [{ ...widget("job-reports", 1, views[0].widget), views }] });
@@ -907,7 +926,7 @@ async function reports(options) {
     await card.locator("[data-view-strip]").elementHandle(),
   );
   const text = card.locator("[data-folded]").last();
-  assert.ok((await text.boundingBox()).height <= 385, "the start of it, not a wall of text");
+  assert.ok((await text.boundingBox()).height <= 513, "the start of it, not a wall of text");
   await sound("folded", page.getByRole("region", { name: "Today" }));
   await press(all);
   const last = card.getByText("Buy fresh on the way home: cream");

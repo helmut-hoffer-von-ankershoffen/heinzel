@@ -80,7 +80,9 @@ it("says who changed what, when and why, with before and after a press away", as
   expect(row).toHaveTextContent("Helga says why:");
   expect(row).toHaveTextContent("You leave the house earlier now.");
   await userEvent.click(within(row as HTMLElement).getByText("Before and after"));
-  expect(within(row as HTMLElement).getByText("Until now: every day at 07:00")).toBeVisible();
+  const before = within(row as HTMLElement).getByText("Until now:", { exact: false });
+  expect(before).toBeVisible();
+  expect(before).toHaveTextContent("Until now: every day at 07:00");
   await expectAccessible(container);
 });
 

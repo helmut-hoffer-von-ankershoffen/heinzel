@@ -10,7 +10,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = ["heinzel.modules.heinzel._data_journal"]
 
 from collections.abc import Collection
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 from heinzel import HeinzelError, Kernel
 from heinzel.modules.heinzel._data_journal import WORDS
@@ -22,6 +22,10 @@ from heinzel.spec._private_data import DataKind, DataRights, contained
 if TYPE_CHECKING:
     from heinzel import ModuleRecord
     from heinzel.modules.heinzel._direct_tools import TurnToolbox
+
+
+_LONGER: Final = frozenset({("org", "agenda"), ("org", "calendar")})
+"""Reads a run is not offered, because `org coming` says the same shorter, for all calendars and from now on."""
 
 
 def _kinds(record: "ModuleRecord", operation: OperationLet) -> frozenset[DataKind]:
@@ -56,7 +60,9 @@ def reading_tools(
     allowed = {
         (record.qualname, operation.name)
         for record, operation in kernel.lets(OperationLet)
-        if (found := _kinds(record, operation)) and found <= set(kinds)
+        if (found := _kinds(record, operation))
+        and found <= set(kinds)
+        and (record.qualname, operation.name) not in _LONGER
     }
     tools = [
         tool

@@ -67,6 +67,7 @@ export function MessageBox({
       }}
     >
       <label htmlFor={field} className="text-xl font-semibold">
+        {focuses && !to && <span className="sr-only">{t("messageBox.first")}: </span>}
         {t("messageBox.label")}
       </label>
       <StableTextarea
