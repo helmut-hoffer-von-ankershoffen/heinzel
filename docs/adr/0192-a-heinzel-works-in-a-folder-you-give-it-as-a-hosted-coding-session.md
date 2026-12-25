@@ -92,9 +92,15 @@ and keeps identity, approval and history in hz (ADR 0067).
    hz pushes that commit and opens the pull request with the person's own `gh`. The session has no credential for it.
 9. **Limits.** One session at a time on a Mac, at most three, none while the Mac is short of memory. Stop ends the whole
    process group within two seconds and keeps the worktree. A child that left the group is found by its sandbox,
-   which no process can leave: each session's profile names a random mark that only its processes may ask for. After
-   ten quiet minutes the process ends and is resumed by the next message. When the subscription's limit is reached it
-   rests until the time the program reports. Its cost counts as unknown; a hard limit in dollars needs an API key.
+   which no process can leave: each session's profile names a random mark that only its processes may ask for.
+   Beyond the group hz ends only what has proved that it belongs to the session. The system has to say of one and the
+   same life of a process, and twice, first that it may not look up a new random name, then that it may look up the
+   mark. A program that enters a sandbox of its own meanwhile can first do everything and then less, never the other
+   way round. The signal goes to that life only, not to whoever has its number later. Any other answer is no proof:
+   hz leaves the process alone.
+   After ten quiet minutes the process ends and is resumed by the next message. When the subscription's limit is
+   reached it rests until the time the program reports. Its cost counts as unknown; a hard limit in dollars needs an
+   API key.
 10. **Behind a flag** (`work_sessions`, ADR 0115) until an independent security review of the boundary, a real chore
     done from beginning to end, and a fresh reading of the provider's terms for a tool that starts the person's program.
 
@@ -106,9 +112,12 @@ folder the person gave.
 - Good: a Heinzel can take a chore from an issue to a diff, with the tools and the subscription the person already has.
 - Good: a wrong or tricked session can spoil its own worktree, nothing else.
 - Bad: we own a sandbox profile and its probe for each system; a system update can switch the feature off for a while.
-- Bad: Apple marks `sandbox-exec` as deprecated, and `sandbox_check`, which finds the session's processes, is not
-  documented; browsers and other coding programs rest on both. When one goes, the proof fails and no session starts,
-  never one without a boundary. Then the virtual machine of the options above is the way on.
+- Bad: Apple marks `sandbox-exec` as deprecated, and what finds and ends the session's processes
+  (`sandbox_check_by_audit_token`, `proc_signal_with_audittoken`) is not documented. When one goes, the proof fails
+  and no session starts, never one without a boundary. Then the virtual machine of the options above is the way on.
+- Bad: a stop can miss a process rather than hit a stranger. One of the session's that the system will not let hz end
+  stays alive and is named in the result. One that the system gives no clear answer about stays alive as well, and hz
+  can't name it, for nothing shows whose it is. It still has nothing but its sandbox, without a network.
 - Bad: tools that need the whole home folder or their own daemon (Docker, a simulator) do not work at first, nor does
   a local server, `git init`, a submodule, a new branch with a slash in its name or `git gc` inside a session.
 - Bad: this stays open, and a review has to weigh it. A session can send what it reads to a listed host, also to
@@ -157,6 +166,7 @@ which takes seconds. Tried so far, and what stopped it:
 | This Mac's serial number | closed by name |
 | hz's own tokens and open files | a written environment; three open files |
 | Leave the group, ignore the request to end, always have a new child | the mark, and a stop that ends what it finds |
+| The other way round: a stranger that enters its own sandbox during a stop, or gets a number that was the session's | it can't prove that it belongs to the session, so it lives on |
 
 ## More Information
 
