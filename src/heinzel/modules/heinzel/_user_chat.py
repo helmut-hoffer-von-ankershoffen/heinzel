@@ -464,7 +464,9 @@ class UserChatService:
             else None
         )
         toolbox, diagnostics = await prepare_toolbox(
-            self._tools_kernel,
+            # An answer that leaves hz needs no tools, and one could hand it what a turn with rights had put down: the
+            # name of a contract, or the address of an open tab.
+            self._tools_kernel if rights is not None else None,
             session,
             self._crud.repository.principal_id,
             attended=attended,

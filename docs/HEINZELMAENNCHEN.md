@@ -201,7 +201,8 @@ then sees and which AI gets the text. Only your press on the card counts, never 
 nothing is read. A Heinzel that works on a schedule reads what *Always* covers and says what it had to leave out. Once
 it has read there, it uses nothing that could pass your data on, such as web pages, and its page tells you when it left
 such a step out. Without an *Always*, its scheduled work is told no answer that may repeat your data and goes on as
-before.
+before; what you wrote yourself it still hears, quotes included. The same holds in the chat you connected: there it can't
+go back to such an answer and says so.
 
 A yes to read covers no change: a work item is filed only when you press *Do it* on the card that shows its full text.
 

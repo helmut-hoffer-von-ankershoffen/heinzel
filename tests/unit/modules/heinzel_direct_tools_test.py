@@ -666,13 +666,14 @@ def test_only_a_person_s_own_message_is_an_attended_turn(monkeypatch, way, calle
     async def turn():
         with calling(caller):
             if way == "scheduled":
-                return await service.dispatch(HEINZEL, "occurrence", lambda: None, 4, 60, user_proposals=False)
+                watch = {"user_proposals": False, "reads_data": True}
+                return await service.dispatch(HEINZEL, "occurrence", lambda: None, 4, 60, **watch)
             return await service.answer(HEINZEL, "request")
 
     with pytest.raises(LookupError):
         asyncio.run(turn())
     assert seen | {"rights": None} == {"session": HEINZEL, "owner": "u-owner", "attended": attended, "rights": None}
-    assert (seen["rights"] is not None) is (way == "answer")  # any other dispatch may answer to somebody else
+    assert seen["rights"] is not None  # without them a turn gets no tools: its answer may go to somebody else
 
 
 @pytest.mark.parametrize("way", ["schedule", "connected chat"])
