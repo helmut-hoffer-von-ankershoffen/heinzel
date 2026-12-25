@@ -893,12 +893,18 @@ async function first(options) {
   assert.deepEqual(later.errors, []);
   await later.context.close();
 }
-/** The first meeting asks what the Heinzel is there for, in the person's words, and hz keeps them. */
+/** A fresh chat is one box to say what one wants; behind its quiet button the first meeting asks what the Heinzel is
+ * there for, in the person's words, and hz keeps them. */
 async function meet(options) {
   const hz = workspace();
   const { page, context, press, sound, errors } = await opened(options.browser, { ...options, view: "meet", hz });
+  const box = page.getByRole("textbox", { name: "Say what you want done." });
+  await box.waitFor();
+  await sound("box");
+  await press(page.getByRole("button", { name: "Choose a name and a look first" }));
   const role = page.getByRole("textbox", { name: "What is it there for?" });
   await role.waitFor();
+  assert.equal(await box.count(), 0, "one question at a time");
   const list = page.getByRole("list", { name: "Suggestions" });
   assert.equal(await list.getByRole("button").count(), 3);
   await press(list.getByRole("button").first());

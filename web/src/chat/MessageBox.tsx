@@ -4,14 +4,13 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { SendHorizontal } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
-import { useSearchParams } from "react-router";
 import { keys } from "@/api/keys";
 import { StableTextarea } from "@/components/StableInput";
 import { Button } from "@/components/ui/button";
 import { registerReloadHold } from "@/features/runtime/updates/work";
 import { START_LOOK, SUGGESTED_NAMES } from "@/heinzel/surprise";
 import { t } from "@/i18n";
-import { clearChatLink, OPEN_CHAT, requestComposerFocus, useComposerFocus } from "@/lib/chatIntent";
+import { useComposerFocus, useOpenChat } from "@/lib/chatIntent";
 import { rememberHeinzel } from "./defaultHeinzel";
 import { COMPOSER_LENGTH, queueDurableSend } from "./durableDraft";
 import { makeFirstHeinzel, settleFirstHeinzel } from "./startRequest";
@@ -25,7 +24,7 @@ export function MessageBox({
   focuses?: boolean;
 }) {
   const client = useQueryClient();
-  const [, setParams] = useSearchParams();
+  const openChat = useOpenChat();
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -49,14 +48,7 @@ export function MessageBox({
       settleFirstHeinzel();
       rememberHeinzel(sessionId);
       setText("");
-      setParams((current) => {
-        const next = new URLSearchParams(current);
-        clearChatLink(next);
-        next.set("chat", sessionId);
-        return next;
-      });
-      window.dispatchEvent(new Event(OPEN_CHAT));
-      requestComposerFocus();
+      openChat(sessionId);
       if (!to) void client.invalidateQueries({ queryKey: keys.heinzel.sessions });
     } catch {
       setFailed(true);
