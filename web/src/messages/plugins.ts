@@ -303,6 +303,7 @@ export const plugins = {
   "connectors.accountKeep": "Keep it",
   "connectors.accountAdded": "{name} is added.",
   "connectors.accountFailed": "That did not work. Try again.",
+  "connectors.restart": "Restart Heinzel to finish this change.",
   "connectors.diagnostics": "Diagnostics",
   "connectors.diagnosticsHint":
     "What the connector found when it looked at itself on this computer. Nothing here needs action unless it says so.",

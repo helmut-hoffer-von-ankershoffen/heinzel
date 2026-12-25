@@ -13,6 +13,7 @@ import { isLocalServer } from "@/lib/browser";
 import { ViewSlot } from "@/plugins/Views";
 import { CalendarWriteGuidance } from "./CalendarWriteGuidance";
 import { ConnectorAccounts } from "./ConnectorAccounts";
+import { ConnectorRestart } from "./ConnectorRestart";
 import { ConnectorSignIn } from "./ConnectorSignIn";
 import { type Connector, connectedKinds as connects, WEB_SEARCH } from "./connectorSearch";
 import { McpConnectors } from "./McpConnectors";
@@ -196,6 +197,7 @@ export function ConnectorsSection({
                 ))}
               </ul>
             )}
+            <ConnectorRestart title={open.title} serves={open.plugin.capabilities ?? []} settings={settings} />
           </section>
         )}
         {setUps.length > 0 && (

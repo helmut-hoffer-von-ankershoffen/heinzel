@@ -51,6 +51,7 @@ export function ConnectorFields({
       for (const queryKey of [
         keys.system.connector.accesses,
         keys.system.connector.list,
+        keys.system.config.show, // the first and the last account change what serves mail
         ["org", "calendar"],
         ["org", "agenda"],
       ])
