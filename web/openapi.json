@@ -5214,11 +5214,11 @@
                 "type": "null"
               }
             ],
-            "description": "Why not, when `supported` is false.",
+            "description": "Why there are no profiles, such as macOS not allowing it, and what to do about it.",
             "title": "Reason"
           },
           "supported": {
-            "description": "False where hz has no supported way to read Chrome's cookies.",
+            "description": "False only where nothing can be imported: a computer with no supported way, or without Chrome.",
             "title": "Supported",
             "type": "boolean"
           }
@@ -5227,6 +5227,39 @@
           "supported"
         ],
         "title": "ChromeProfiles",
+        "type": "object"
+      },
+      "ChromeStatus": {
+        "description": "Whether sign-ins from Chrome can be imported here, as far as it shows without a look at Chrome.",
+        "properties": {
+          "desktop": {
+            "default": false,
+            "description": "Whether the Heinzel Mac app is connected, which alone imports.",
+            "title": "Desktop",
+            "type": "boolean"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why not, when `supported` is false.",
+            "title": "Reason"
+          },
+          "supported": {
+            "description": "False on a computer with no supported way to import.",
+            "title": "Supported",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "supported"
+        ],
+        "title": "ChromeStatus",
         "type": "object"
       },
       "ClaudeScan": {
@@ -43276,7 +43309,7 @@
     },
     "/ui/browser/cookie/preview": {
       "get": {
-        "description": "Show which sites a Chrome profile has cookies for, without reading any of them; nothing is imported.",
+        "description": "Show which sites a Chrome profile has cookies for, without reading any of them; nothing is imported.\n\nmacOS may ask you to allow it.",
         "operationId": "ui_browser_cookie_preview",
         "parameters": [
           {
@@ -43322,7 +43355,7 @@
     },
     "/ui/browser/cookie/profiles": {
       "get": {
-        "description": "List the Chrome profiles on this Mac you can import sign-ins from.",
+        "description": "List the Chrome profiles on this Mac you can import sign-ins from.\n\nmacOS may ask you to allow it.",
         "operationId": "ui_browser_cookie_profiles",
         "responses": {
           "200": {
@@ -43379,6 +43412,28 @@
           }
         },
         "summary": "Take a site's imported cookies out of the built-in browser again; its app asks you first.",
+        "tags": [
+          "ui"
+        ]
+      }
+    },
+    "/ui/browser/cookie/status": {
+      "get": {
+        "description": "Say whether sign-ins from Chrome can be imported here, without looking at Chrome.",
+        "operationId": "ui_browser_cookie_status",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChromeStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Say whether sign-ins from Chrome can be imported here, without looking at Chrome.",
         "tags": [
           "ui"
         ]

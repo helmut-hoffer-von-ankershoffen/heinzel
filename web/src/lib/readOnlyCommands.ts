@@ -99,6 +99,7 @@ export const READ_ONLY: ReadonlySet<string> = new Set([
   "hz ui browser cookie imported",
   "hz ui browser cookie preview",
   "hz ui browser cookie profiles",
+  "hz ui browser cookie status",
   "hz ui status",
 ]);
 

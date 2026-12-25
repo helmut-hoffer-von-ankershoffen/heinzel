@@ -15,13 +15,18 @@ the granted sites, and the grant ends with the hand-over (`cookies_end`) or afte
 asks again. The grant comes from whoever holds that app's bridge, and a program running as the same macOS user can take
 the bridge while the app is not connected (`BridgeSlot`): it then learns site names, and no value.
 
-What happens: a dry run lists the profile's sites from hosts alone. An import is the signed Mac app's (`_app_import`,
-ADR 0189): it asks macOS for Chrome's Safe Storage password (macOS shows its own prompt and names Heinzel), decrypts
-only the chosen sites' cookies and writes them into its own built-in browser. hz reads no key, decrypts nothing and
-gets no value; there is no command that would hand one over. The ledger (`ui/browser-cookies-app.json`, mode 0600)
-keeps site, name, domain and path of each imported cookie, so each site can be taken out again. What an older hz
-imported into the desktop app's browser is in a ledger of its own (`ui/browser-cookies.json`); nothing is added to it,
-and a removal goes to the app that holds the cookies.
+What happens: a dry run lists the profile's sites from hosts alone. The Mac app lists them (`_app_list`), because
+macOS 27 keeps every program out of Chrome's folder until the person allows it, and only the app has a name to allow.
+hz tries by itself only while no app that can list is connected, never after macOS kept the app out. A look at Chrome
+makes macOS ask the person or tell them, so it happens only when they asked for a list or an import; `status`, which a
+page may ask at any time, looks at nothing of Chrome's.
+
+An import is the app's too (`_app_import`): it asks macOS for Chrome's Safe Storage password (macOS shows its own
+prompt and names Heinzel), decrypts only the chosen sites' cookies and writes them into its own built-in browser. hz
+reads no key, decrypts nothing and gets no value; there is no command that would hand one over. The ledger
+(`ui/browser-cookies-app.json`, mode 0600) keeps site, name, domain and path of each imported cookie, so each site can
+be taken out again. What an older hz imported into the desktop app's browser is in a ledger of its own
+(`ui/browser-cookies.json`); nothing is added to it, and a removal goes to the app that holds the cookies.
 
 A process without the app's bridge (the terminal) passes the request to the one that has it over the owner-only relay
 socket (ADR 0162, ADR 0117); that process checks the grant as above and forwards it to the app. Any local process of
@@ -30,6 +35,7 @@ this user can reach that socket, which is why the grant, not the socket, decides
 
 __lazy_modules__ = [
     "heinzel.modules.ui.browser.cookie._app_import",
+    "heinzel.modules.ui.browser.cookie._app_list",
     "heinzel.modules.ui.browser.cookie._grants",
     "heinzel.modules.ui.browser.cookie._sites",
 ]
@@ -64,10 +70,20 @@ from heinzel.modules.ui.browser.cookie._app_import import (
     AnswerRefusedError,
     app_import,
 )
+from heinzel.modules.ui.browser.cookie._app_list import (
+    OPEN_APP,
+    UPDATE_APP,
+    NoChromeError,
+    ProfilesRequest,
+    SitesRequest,
+    app_profiles,
+    app_sites,
+)
 from heinzel.modules.ui.browser.cookie._grants import (
     ACTOR,
     GRANT_SECONDS,
     GRANT_TOKEN,
+    NO_HAND_OVER,
     Grant,
     book_of,
     hosts,
@@ -77,6 +93,7 @@ from heinzel.modules.ui.browser.cookie._grants import (
 from heinzel.modules.ui.browser.cookie._models import (
     ChromeProfileInfo,
     ChromeProfiles,
+    ChromeStatus,
     CookieImportResult,
     CookieRemoval,
     CookieSite,
@@ -95,6 +112,7 @@ from heinzel.modules.ui.browser.cookie._wire import (
     RemoveRequest,
 )
 from heinzel.services.core._cookie_bridge import APP_COOKIES, COOKIES, CookieBridge
+from heinzel.services.core._restart_first import RESTART_FIRST
 from heinzel.spec._model import BaseModel
 
 audit = get_logger("browser.cookie")
@@ -125,6 +143,8 @@ REMOVE_PYTHON: Final = (
 """What only the person can do: no program may change who is on the access list of Chrome's key (ADR 0189)."""
 
 Confirm = Callable[[list[str]], bool]
+App = Literal["lists", "imports"]
+"""What the connected Mac app can do: list and import, or only import, as before hz asked it for lists."""
 
 
 class _LedgerCookie(BaseModel):
@@ -206,9 +226,10 @@ def _parts(sites: list[str]) -> Iterator[list[str]]:
 def forward(kernel: Kernel, action: str, arguments: dict[str, JsonValue], *, app: bool = False) -> dict[str, JsonValue]:
     """Pass one checked hand-over to an app at this process: the relay's end and the in-process path alike.
 
-    `app`: to the Mac app, the only one asked to import; else to the desktop app, which only removes what an older hz
-    imported there. A consent goes to that app's dialog and its grant is kept; an import or a removal passes only with
-    the live grant of its purpose and only for the granted sites; the app checks the same again.
+    `app`: to the Mac app, the only one asked to list or import; else to the desktop app, which only removes what an
+    older hz imported there. A consent goes to that app's dialog and its grant is kept; an import or a removal passes
+    only with the live grant of its purpose and only for the granted sites; the app checks the same again. A list needs
+    no grant: macOS asks the person about it, and it holds sites and counts alone.
 
     Raises:
         HeinzelError: If the request is not a cookie hand-over of the right shape, or the app's answer is not one.
@@ -217,7 +238,8 @@ def forward(kernel: Kernel, action: str, arguments: dict[str, JsonValue], *, app
     """
     request = parse(action, arguments)
     if not app and (
-        isinstance(request, ImportRequest) or (isinstance(request, ConsentRequest) and request.purpose == "import")
+        isinstance(request, ProfilesRequest | SitesRequest | ImportRequest)
+        or (isinstance(request, ConsentRequest) and request.purpose == "import")
     ):
         raise HeinzelError(ONLY_MAC_APP)
     if isinstance(request, ConsentRequest):
@@ -281,38 +303,80 @@ class CookieImport:
         if reason is not None:
             raise HeinzelError(reason)
 
+    def status(self) -> ChromeStatus:
+        """Whether an import is possible here; it looks at nothing of Chrome's, so macOS has nothing to ask or tell."""
+        require_person(self._kernel)
+        reason = self._refusal()
+        if reason is not None:
+            return ChromeStatus(supported=False, reason=reason)
+        return ChromeStatus(supported=True, desktop=self._connected(app=True))
+
     def profiles(self) -> ChromeProfiles:
-        """Chrome's profiles here, or why this computer cannot import."""
+        """Chrome's profiles here, or why there are none; the person asked, since macOS may now ask or tell them."""
         require_person(self._kernel)
         reason = self._refusal()
         if reason is not None:
             return ChromeProfiles(supported=False, reason=reason)
+        app = self._app()
         try:
-            found = _chrome.profiles(self._chrome)
+            if app == "lists":
+                found = app_profiles(self._list)
+            else:
+                found = [(item.id, item.name) for item in self._own(app, partial(_chrome.profiles, self._chrome))]
         except HeinzelError as exc:
-            return ChromeProfiles(supported=False, reason=str(exc))
+            return ChromeProfiles(
+                supported=not isinstance(exc, NoChromeError), reason=str(exc), desktop=app is not None
+            )
         return ChromeProfiles(
             supported=True,
-            profiles=[ChromeProfileInfo(id=item.id, name=item.name) for item in found],
-            desktop=self._connected(app=True),
+            profiles=[ChromeProfileInfo(id=folder, name=name) for folder, name in found],
+            desktop=app is not None,
         )
 
-    def _usable(self, cookie: _chrome.ChromeCookie) -> bool:
-        return not cookie.partitioned and (cookie.expires is None or cookie.expires > self._clock())
+    def _app(self) -> App | None:
+        """What the connected Mac app can do; None without one. The question is silent: it looks at nothing."""
+        try:
+            answer = self._send("cookies_probe", {}, app=True)
+        except HeinzelError:
+            return None
+        return "lists" if answer.get("lists") is True else "imports"
+
+    def _list(self, action: str, arguments: dict[str, JsonValue]) -> dict[str, JsonValue]:
+        """Ask the Mac app for a list.
+
+        Raises:
+            HeinzelError: If it can't be asked. An older hz that holds the app's bridge has to restart first.
+        """
+        try:
+            return self._send(action, arguments, app=True)
+        except HeinzelError as exc:
+            if str(exc) == NO_HAND_OVER:
+                raise HeinzelError(RESTART_FIRST) from None
+            raise
+
+    @staticmethod
+    def _own[Found](app: App | None, read: Callable[[], Found]) -> Found:
+        """What hz reads of Chrome by itself, while no app that lists is connected.
+
+        Raises:
+            HeinzelError: What is missing, if macOS keeps hz out, and whatever else `read` refuses with.
+        """
+        try:
+            return read()
+        except _chrome.BlockedError:
+            raise HeinzelError(OPEN_APP if app is None else UPDATE_APP) from None
+
+    def _sites(self, app: App | None, profile: str) -> tuple[dict[str, int], int]:
+        """The profile's sites with the cookies an import would bring, and how many cookies it never brings."""
+        if app == "lists":
+            return app_sites(self._list, profile)
+        return self._own(app, lambda: _chrome.sites(_chrome.profile_folder(self._chrome, profile), self._clock()))
 
     def preview(self, profile: str) -> CookieSites:
         """The dry run: the profile's sites with their cookie counts, read from hosts alone; no Keychain."""
         require_person(self._kernel)
         self._supported()
-        _version, cookies = _chrome.read(_chrome.profile_folder(self._chrome, profile))
-        counts: dict[str, int] = {}
-        skipped = 0
-        for cookie in cookies:
-            site = site_of(cookie.host)
-            if site is None or not self._usable(cookie):
-                skipped += 1
-                continue
-            counts[site] = counts.get(site, 0) + 1
+        counts, skipped = self._sites(self._app(), profile)
         imported = {*self._read_ledger(app=True), *self._read_ledger(app=False)}
         return CookieSites(
             profile=profile,
@@ -344,27 +408,23 @@ class CookieImport:
         if any(site_of(site) != site for site in chosen):
             msg = "Name each site as the dry run lists it, such as example.org."
             raise HeinzelError(msg)
-        folder = _chrome.profile_folder(self._chrome, profile)
-        version, listed = _chrome.read(folder, sites=frozenset(chosen))
-        missing = sorted(set(chosen) - {site_of(cookie.host) for cookie in listed if self._usable(cookie)})
-        if missing:
-            msg = f"This Chrome profile has no cookies to import for {', '.join(missing)}."
-            raise HeinzelError(msg)
+        # Before anything looks at Chrome: a script on a terminal gets no question of macOS to the person.
         if authentication == "cli" and (confirm is None or not confirm(chosen)):
             msg = "Nothing was imported."
             raise HeinzelError(msg)
-        if not self._connected(app=True):
+        app = self._app()
+        if app is None:
             raise BrowserError(ONLY_MAC_APP, code="unavailable")
-        counts: dict[str, int] = {}
-        for cookie in listed:
-            site = site_of(cookie.host)
-            if site is not None and self._usable(cookie):
-                counts[site] = counts.get(site, 0) + 1
+        counts, _skipped = self._sites(app, profile)
+        missing = sorted(set(chosen) - set(counts))
+        if missing:
+            msg = f"This Chrome profile has no cookies to import for {', '.join(missing)}."
+            raise HeinzelError(msg)
         # One dialog shows every site it grants, so a longer choice is asked in parts, each its own grant.
         parts: list[CookieImportResult] = []
         for part in _parts(chosen):
             grant = self._consent(
-                "import", profile, {site: counts.get(site, 0) for site in part}, done=sum(len(x.sites) for x in parts)
+                "import", profile, {site: counts[site] for site in part}, done=sum(len(x.sites) for x in parts)
             )
             try:
                 parts.append(self._by_app(profile, part, grant))
@@ -384,7 +444,6 @@ class CookieImport:
             sites=len(chosen),
             imported=result.imported,
             skipped=result.skipped,
-            version=version,
         )
         return result
 

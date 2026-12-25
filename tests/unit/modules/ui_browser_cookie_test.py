@@ -37,16 +37,21 @@ QUALNAME = "ui.browser.cookie"
 
 
 GRANT = "g" * 43
+LISTS = ("cookies_profiles", "cookies_sites")
 
 
 class App:
     """The Mac app's end of its bridge: its dialog answers `allow`, it imports `rows` by itself and answers names.
 
-    It checks nothing of the grant itself, so every refusal the tests see is this process's own.
+    It checks nothing of the grant itself, so every refusal the tests see is this process's own. `lists`: whether it
+    lists Chrome's profiles and sites too; an app up to 0.9.99rc70 only imports.
     """
 
-    def __init__(self, rows=ROWS) -> None:
+    def __init__(self, rows=ROWS, *, lists: bool = True) -> None:
         self.rows = rows
+        self.lists = lists
+        self.listing: dict | None = None
+        """What it answers to a request for a list instead of the list."""
         self.commands: list[BrowserCommand] = []
         self.store: set[tuple[str, str]] = set()
         self.allow = True
@@ -64,7 +69,12 @@ class App:
             self.asked.append(dict(command.arguments))
             return {"allowed": True, "grant": GRANT} if self.allow else {"allowed": False}
         if command.action == "cookies_probe":
-            return {"imports": True}
+            return {"imports": True, "lists": True} if self.lists else {"imports": True}
+        if command.action in LISTS:
+            if not self.lists:
+                unknown = "Invalid cookie hand-over."
+                raise BrowserError(unknown, code="invalid")
+            return self.listing if self.listing is not None else self.listed(command)
         if command.action == "cookies_ack" and not self.acknowledges:
             gone = "gone"
             raise BrowserError(gone, code="failed")
@@ -73,6 +83,14 @@ class App:
         if command.action == "cookies_remove":
             self.store -= {(cookie["url"], cookie["name"]) for cookie in command.arguments["cookies"]}
         return {}
+
+    def listed(self, command: BrowserCommand) -> dict:
+        if command.action == "cookies_profiles":
+            names = [{"id": "Default", "name": "Person"}, {"id": "Profile 1", "name": "Work"}]
+            return {"state": "listed", "profiles": names}
+        hosts = [site_of(row[0]) for row in self.rows if row[4] != PAST and not row[8]]
+        sites = [{"site": site, "cookies": hosts.count(site)} for site in sorted({host for host in hosts if host})]
+        return {"state": "listed", "sites": sites, "skipped": len(self.rows) - len(hosts)}
 
     def imports(self, sites: list[str]) -> dict:
         ledger, counts = [], {site: [0, 0] for site in sites}
@@ -117,9 +135,10 @@ def connected(bridge, link):
         bridge.disconnect(link)
 
 
-@pytest.fixture
-def app(kernel):
-    with connected(kernel.resolve(CookieBridge), App()) as app:
+@pytest.fixture(params=[True, False], ids=["lists", "imports-only"])
+def app(kernel, request):
+    """Today's Mac app, and one from before hz asked it for lists: everything works with both."""
+    with connected(kernel.resolve(CookieBridge), App(lists=request.param)) as app:
         yield app
 
 
@@ -237,6 +256,7 @@ def test_the_mac_app_imports_the_chosen_sites_and_hz_keeps_their_names(kernel, s
     }
     assert [command.action for command in app.commands] == [
         "cookies_probe",
+        *(["cookies_sites"] if app.lists else []),  # an older app is not asked: hz counts by itself
         "cookies_consent",
         "cookies_import",
         "cookies_ack",  # after the ledger file is written: only then the app lets the cookies stay
@@ -258,13 +278,14 @@ def test_the_mac_app_imports_the_chosen_sites_and_hz_keeps_their_names(kernel, s
     assert not any(secret in json.dumps([command.arguments for command in app.commands]) for secret in SECRETS)
 
 
-def test_a_site_outside_the_profile_or_malformed_is_refused_before_the_app_is_asked(kernel, service, app):
+def test_a_site_outside_the_profile_or_malformed_is_refused_before_the_app_asks_the_person(kernel, service, app):
     with person(kernel):
-        with pytest.raises(HeinzelError, match=r"no cookies to import for wolpertinger\.net"):
-            run(kernel, "import", site=["wolpertinger.net"])
         with pytest.raises(HeinzelError, match="as the dry run lists it"):
             run(kernel, "import", site=["mail.example.org"])
-    assert not app.commands
+        assert not app.commands
+        with pytest.raises(HeinzelError, match=r"no cookies to import for wolpertinger\.net"):
+            run(kernel, "import", site=["wolpertinger.net"])
+    assert {command.action for command in app.commands} <= {"cookies_probe", "cookies_sites"}
 
 
 @pytest.mark.parametrize("other", [None, BrowserBridge])
@@ -309,6 +330,7 @@ def test_the_terminal_asks_first_and_no_means_nothing_happens(kernel, service, a
 def test_agents_tokens_devices_and_the_daemon_are_refused(kernel, app, authentication, kind):
     with person(kernel, authentication, kind):
         for name, arguments in [
+            ("status", {}),
             ("profiles", {}),
             ("preview", {}),
             ("import", {"site": ["example.org"]}),
@@ -435,12 +457,16 @@ def consent(kernel, purpose="import", sites=SITE, *, app=True):
 
 
 def test_the_relay_end_passes_only_well_formed_cookie_hand_overs_and_never_a_value(kernel, app):
-    assert forward(kernel, "cookies_probe", {}, app=True) == {"imports": True}
+    assert forward(kernel, "cookies_probe", {}, app=True)["imports"] is True
     grant = consent(kernel)["grant"]
     assert forward(kernel, "cookies_import", {"grant": grant, **IMPORT}, app=True)["sites"][0]["imported"] == 3
     value = {**GONE, "value": "x", "path": "/", "secure": True, "httpOnly": True, "sameSite": "lax"}
     for action, arguments in [
         ("click", {}),
+        ("cookies_profiles", {"profile": "Default"}),
+        ("cookies_sites", {}),
+        ("cookies_sites", {"profile": "../Default"}),
+        ("cookies_sites", {"profile": "Default", "names": True}),
         ("cookies_set", {"grant": grant, "cookies": [value]}),  # what an older hz handed over: there is no such command
         ("cookies_import", {"grant": grant, **IMPORT, "cookies": [value]}),
         ("cookies_import", {"grant": grant, "profile": "../Default", "sites": ["example.org"]}),
@@ -454,9 +480,11 @@ def test_the_relay_end_passes_only_well_formed_cookie_hand_overs_and_never_a_val
     assert [command.action for command in app.commands] == ["cookies_probe", "cookies_consent", "cookies_import"]
 
 
-def test_the_desktop_app_is_never_asked_to_import(kernel):
+def test_the_desktop_app_is_never_asked_to_list_or_import(kernel):
     with connected(kernel.resolve(BrowserBridge), App()) as desktop:
         for action, arguments in [
+            ("cookies_profiles", {}),
+            ("cookies_sites", {"profile": "Default"}),
             ("cookies_consent", {"purpose": "import", "sites": SITE, "seconds": 100}),
             ("cookies_import", {"grant": GRANT, **IMPORT}),
         ]:

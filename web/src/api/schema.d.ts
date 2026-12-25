@@ -5464,6 +5464,8 @@ export interface paths {
         /**
          * Show which sites a Chrome profile has cookies for, without reading any of them; nothing is imported.
          * @description Show which sites a Chrome profile has cookies for, without reading any of them; nothing is imported.
+         *
+         *     macOS may ask you to allow it.
          */
         get: operations["ui_browser_cookie_preview"];
         put?: never;
@@ -5484,6 +5486,8 @@ export interface paths {
         /**
          * List the Chrome profiles on this Mac you can import sign-ins from.
          * @description List the Chrome profiles on this Mac you can import sign-ins from.
+         *
+         *     macOS may ask you to allow it.
          */
         get: operations["ui_browser_cookie_profiles"];
         put?: never;
@@ -5508,6 +5512,26 @@ export interface paths {
          * @description Take a site's imported cookies out of the built-in browser again; its app asks you first.
          */
         post: operations["ui_browser_cookie_remove"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ui/browser/cookie/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Say whether sign-ins from Chrome can be imported here, without looking at Chrome.
+         * @description Say whether sign-ins from Chrome can be imported here, without looking at Chrome.
+         */
+        get: operations["ui_browser_cookie_status"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -8437,12 +8461,34 @@ export interface components {
             profiles: components["schemas"]["ChromeProfileInfo"][];
             /**
              * Reason
+             * @description Why there are no profiles, such as macOS not allowing it, and what to do about it.
+             */
+            reason?: string | null;
+            /**
+             * Supported
+             * @description False only where nothing can be imported: a computer with no supported way, or without Chrome.
+             */
+            supported: boolean;
+        };
+        /**
+         * ChromeStatus
+         * @description Whether sign-ins from Chrome can be imported here, as far as it shows without a look at Chrome.
+         */
+        ChromeStatus: {
+            /**
+             * Desktop
+             * @description Whether the Heinzel Mac app is connected, which alone imports.
+             * @default false
+             */
+            desktop: boolean;
+            /**
+             * Reason
              * @description Why not, when `supported` is false.
              */
             reason?: string | null;
             /**
              * Supported
-             * @description False where hz has no supported way to read Chrome's cookies.
+             * @description False on a computer with no supported way to import.
              */
             supported: boolean;
         };
@@ -23125,6 +23171,7 @@ export type SchemaChecklistRow = components['schemas']['ChecklistRow'];
 export type SchemaChoice = components['schemas']['Choice'];
 export type SchemaChromeProfileInfo = components['schemas']['ChromeProfileInfo'];
 export type SchemaChromeProfiles = components['schemas']['ChromeProfiles'];
+export type SchemaChromeStatus = components['schemas']['ChromeStatus'];
 export type SchemaClaudeScan = components['schemas']['ClaudeScan'];
 export type SchemaClaudeSummary = components['schemas']['ClaudeSummary'];
 export type SchemaClickAction = components['schemas']['ClickAction'];
@@ -31550,6 +31597,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ui_browser_cookie_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChromeStatus"];
                 };
             };
         };

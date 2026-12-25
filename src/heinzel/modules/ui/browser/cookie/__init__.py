@@ -3,9 +3,10 @@
 Only you start it: in Settings > Browser of the web app, or on your own terminal; no Heinzel, MCP client, token or
 paired device can, and the operations are on no MCP head. A dry run lists the sites first. Every import and removal
 is then decided in the app's own dialog, which binds it to the sites shown there. The import is the Heinzel Mac app's
-alone (ADR 0189): it asks macOS for Chrome's Safe Storage password in macOS's own dialog and writes the chosen sites'
-cookies, with Chrome's attributes, into its built-in browser. Heinzels and other agents that use the built-in browser
-can then act as you on those sites. hz reads no key and no value. Works on macOS with the Mac app open.
+alone (ADR 0189): it lists the sites once macOS lets it at Chrome's data, asks macOS for Chrome's Safe Storage password
+in macOS's own dialog and writes the chosen sites' cookies, with Chrome's attributes, into its built-in browser.
+Heinzels and other agents that use the built-in browser can then act as you on those sites. hz reads no key and no
+value. Works on macOS with the Mac app open.
 """
 
 __lazy_modules__ = ["heinzel.modules.ui.browser.cookie._sites"]
@@ -21,6 +22,7 @@ from heinzel import Kernel, Module
 from heinzel.kernel import Prompter
 from heinzel.modules.ui.browser.cookie._models import (
     ChromeProfiles,
+    ChromeStatus,
     CookieImportResult,
     CookieRemoval,
     CookieSites,
@@ -97,14 +99,26 @@ def render_imported(result: ImportedSites) -> RenderableType:
 
 
 @module.operation(heads=PERSON, private=True)
+def status(service: CookieImport) -> ChromeStatus:
+    """Say whether sign-ins from Chrome can be imported here, without looking at Chrome."""
+    return service.status()
+
+
+@module.operation(heads=PERSON, private=True)
 def profiles(service: CookieImport) -> ChromeProfiles:
-    """List the Chrome profiles on this Mac you can import sign-ins from."""
+    """List the Chrome profiles on this Mac you can import sign-ins from.
+
+    macOS may ask you to allow it.
+    """
     return service.profiles()
 
 
 @module.operation(heads=PERSON, private=True, render=render_sites)
 def preview(service: CookieImport, profile: Profile = "Default") -> CookieSites:
-    """Show which sites a Chrome profile has cookies for, without reading any of them; nothing is imported."""
+    """Show which sites a Chrome profile has cookies for, without reading any of them; nothing is imported.
+
+    macOS may ask you to allow it.
+    """
     return service.preview(profile)
 
 

@@ -5,7 +5,10 @@ of this process's bridge; an import or a removal passes only with the live grant
 granted sites.
 """
 
-__lazy_modules__ = ["heinzel.modules.ui.browser.cookie._sites"]
+__lazy_modules__ = [
+    "heinzel.modules.ui.browser.cookie._app_list",
+    "heinzel.modules.ui.browser.cookie._sites",
+]
 
 import re
 import secrets
@@ -20,6 +23,7 @@ from pydantic import BaseModel, JsonValue, ValidationError
 
 from heinzel.kernel import HeinzelError
 from heinzel.kernel._browser import BrowserBridge
+from heinzel.modules.ui.browser.cookie._app_list import ProfilesRequest, SitesRequest
 from heinzel.modules.ui.browser.cookie._sites import category_of, host_in_site, site_of
 from heinzel.modules.ui.browser.cookie._wire import (
     DIALOG_SITES,
@@ -34,6 +38,8 @@ ACTOR: Final = "cookie-import"
 GRANT_SECONDS: Final = 300.0
 """How long a grant from the dialog lives if its hand-over never ends it."""
 GRANT_TOKEN: Final = re.compile(GRANT)
+NO_HAND_OVER: Final = "This is not a cookie hand-over."
+"""What a process says to a command it does not know, so also an hz from before the command (`CookieImport._list`)."""
 NO_GRANT: Final = "This cookie hand-over carries no grant from the app's own dialog for these sites, so it is refused."
 
 
@@ -113,6 +119,8 @@ def parse(action: str, arguments: dict[str, JsonValue]) -> BaseModel | None:
         return None
     models: dict[str, type[BaseModel]] = {
         "cookies_consent": ConsentRequest,
+        "cookies_profiles": ProfilesRequest,
+        "cookies_sites": SitesRequest,
         "cookies_import": ImportRequest,
         "cookies_remove": RemoveRequest,
         "cookies_end": EndRequest,
@@ -120,8 +128,7 @@ def parse(action: str, arguments: dict[str, JsonValue]) -> BaseModel | None:
     }
     model = models.get(action)
     if model is None:
-        msg = "This is not a cookie hand-over."
-        raise HeinzelError(msg)
+        raise HeinzelError(NO_HAND_OVER)
     try:
         return model.model_validate(arguments)
     except ValidationError:

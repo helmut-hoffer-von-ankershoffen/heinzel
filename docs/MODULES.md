@@ -727,6 +727,7 @@ Bring your Chrome sign-ins into the built-in browser, one site at a time.
 
 | Operation | CLI | MCP tool | REST | Web | Changes state | Expert |
 | --- | --- | --- | --- | --- | --- | --- |
+| Say whether sign-ins from Chrome can be imported here, without looking at Chrome. | `hz ui browser cookie status` | — | — | `GET /api/ui/browser/cookie/status` |  | expert |
 | List the Chrome profiles on this Mac you can import sign-ins from. | `hz ui browser cookie profiles` | — | — | `GET /api/ui/browser/cookie/profiles` |  | expert |
 | Show which sites a Chrome profile has cookies for, without reading any of them; nothing is imported. | `hz ui browser cookie preview` | — | — | `GET /api/ui/browser/cookie/preview` |  | expert |
 | Import the chosen sites' Chrome cookies into the Mac app's browser; it asks you first. | `hz ui browser cookie import` | — | — | `POST /api/ui/browser/cookie/import` | yes | expert |
