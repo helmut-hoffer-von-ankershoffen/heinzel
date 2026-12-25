@@ -618,7 +618,8 @@ def test_hz_says_under_the_answer_what_it_changed_whatever_the_answer_says(house
     chat(house, ("job_change", {"every_minutes": 30}), ("job_change", {"every_minutes": 60, "paused": True} | task))
     *_, (role, said, _) = house.messages()
     answer, changed, *lines = [line for line in said.splitlines() if line]
-    assert (role, answer, changed) == ("assistant", "All pages answer.", "hz changed the job “Look after my blog”:")
+    assert (role, answer) == ("assistant", "All pages answer.")
+    assert changed == "The job “Look after my blog” is different now:"
     assert lines[0] == "- Times: every hour, on the hour, day and night. Before: every day at 08:00."
     assert lines[1].startswith("- Task: “Say hello. And more.")
     assert lines[1].endswith(" …”. Before: “Say whether the blog is well.”.")

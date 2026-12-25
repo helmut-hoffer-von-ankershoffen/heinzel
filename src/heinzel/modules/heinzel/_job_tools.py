@@ -230,7 +230,7 @@ def _difference(before: StandingJob, now: StandingJob) -> str:
         )
         if was != is_now
     ]
-    return "\n".join([f"hz changed the job {quoted(old.title)}:", "", *lines]) if lines else ""
+    return "\n".join([f"The job {quoted(old.title)} is different now:", "", *lines]) if lines else ""
 
 
 class JobTools:
