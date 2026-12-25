@@ -186,11 +186,19 @@ class AutoUpdater(Schedule):
         return plan, said, latest, [_stamp(path) for path in files]
 
     def app_says(self, word: AppWord) -> None:
-        """What of the app is in use, from its own page: the log's reason why the app stays."""
+        """What of the app is in use, from its page or itself: the log's reason why the app stays."""
         self._app_behind.word = word
+        if word == "cancelled":  # kept, for the app asks by itself once its window shows another computer
+            self._app_behind.cancel(self._version)
+
+    def app_follows(self) -> bool:
+        """Whether the app may follow this hz by itself: automatic updates run here, and nobody cancelled that."""
+        return self.reason() is None and not self._app_behind.cancelled(self._version)
 
     def _app_stays(self, version: str, now: datetime) -> None:
-        """The open app at `version` waits for its page to restart it: log why, and tell the person after days."""
+        """The open app at `version` waits for a quiet moment to restart: log why, and tell the person after days."""
+        if self._app_behind.cancelled(self._version):  # the app itself does not know: it was said in a page
+            self._app_behind.word = "cancelled"
         self._app_overdue = version if self._app_behind.overdue(version) else None
         if (why := self._app_behind.news(now)) is not None:
             log_event(log, "update.auto.desktop", status="deferred", before=version, reason=f"the app is open: {why}")

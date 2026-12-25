@@ -112,19 +112,22 @@ class Closing:
         """Ask the app to quit and wait until nothing runs from it any more; whether that is so.
 
         Raises:
-            typer.Exit: With `RESTART_DEFERRED` if it is still open after `QUIT_SECONDS`.
+            typer.Exit: With `RESTART_DEFERRED` if it refused, or is still open after `QUIT_SECONDS`.
         """
         from heinzel.heads._desktop_installation import QUIT_SECONDS, quit_app  # noqa: PLC0415 - native install only
 
         self.asked = True
-        if quit_app(bundle):
+        gone = quit_app(bundle)
+        if gone:
             self.quit = True
             return ended(bundle)
-        problem = say.restart_deferred(QUIT_SECONDS)
+        refused = gone is None
+        problem = say.restart_refused() if refused else say.restart_deferred(QUIT_SECONDS)
         self.record(problem)
         for line in problem.lines():
             self.error.print(line, markup=False)
-        # It did quit, but too late, or another account's session still runs the same app: it comes back as it was.
-        if not own_copy_open(bundle):
+        # It did quit, but too late, or another account's session still runs the same app: it comes back as it was. One
+        # that refused was quit by the person after that, and stays closed.
+        if not refused and not own_copy_open(bundle):
             self._reopen()
         raise typer.Exit(RESTART_DEFERRED)

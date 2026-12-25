@@ -135,6 +135,19 @@ def test_an_app_that_stays_open_is_left_alone_and_the_reason_is_on_record(mac, m
     assert not list(mac.bundle.parent.glob(".heinzel-desktop-*"))
 
 
+@pytest.mark.parametrize("quits_later", [True, False])
+def test_an_app_that_refuses_stays_as_it_is_and_is_never_opened_again(mac, monkeypatch, tmp_path, quits_later):
+    def refuse(_bundle):
+        mac.open = not quits_later  # the person quits it a moment after the refusal
+
+    monkeypatch.setattr(desktop, "quit_app", refuse)
+    code, error = update()
+    assert (code, mac.happened) == (_app.RESTART_DEFERRED, ["download"])
+    assert (mac.bundle / "release").read_text() == "0.0.1"
+    assert error.export_text().count("is in use, so it was not replaced and stays open.") == 1
+    assert "is in use" in json.loads((tmp_path / FAILED).read_text())["reason"]
+
+
 def offline(*_args, **_kwargs):
     msg = "offline"
     raise desktop.DesktopInstallationError(msg, desktop.say.Problem("GitHub did not answer.", "Try again."))

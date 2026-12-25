@@ -90,13 +90,15 @@ def test_owned_restart_and_flavor_switch_reopen(isolated, flavor, version):
     release.call_args.kwargs["guard"]()
 
 
-def test_restart_timeout_does_not_download_or_reopen(isolated):
+@pytest.mark.parametrize(("gone", "said"), [(False, "still open after 20 s"), (None, "is in use")])
+def test_an_app_that_stays_open_is_neither_replaced_nor_reopened(isolated, gone, said):
     home, _, _, _, release = isolated
     update.is_open.return_value = True
-    update.quit_app.return_value = False
+    update.quit_app.return_value = gone
     reopen = Mock()
-    with pytest.raises(update.UpdateRestartDeferredError):
+    with pytest.raises(update.UpdateRestartDeferredError) as refused:
         update.update_desktop("0.9.59", home / "hz", home=home, restart=True, reopen=reopen)
+    assert said in refused.value.problem.happened
     release.assert_not_called()
     reopen.assert_not_called()
 

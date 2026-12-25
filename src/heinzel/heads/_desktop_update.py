@@ -45,7 +45,7 @@ from heinzel.heads._desktop_report import SILENT, Reporter
 
 
 class UpdateRestartDeferredError(DesktopInstallationError):
-    """An owned app did not quit within the restart deadline."""
+    """An owned app refused to quit, or did not quit within the restart deadline."""
 
 
 def _refuse(reason: str) -> DesktopInstallationError:
@@ -153,7 +153,11 @@ def _verify_executable(executable: Path) -> None:
 
 
 def _quit_for_update(bundle: Path) -> None:
-    if not quit_app(bundle) or not ended(bundle):
+    gone = quit_app(bundle)
+    if gone is None:
+        reason = "The app refused to quit."
+        raise UpdateRestartDeferredError(reason, say.restart_refused())
+    if not gone or not ended(bundle):
         reason = "The app did not quit in time."
         raise UpdateRestartDeferredError(reason, say.restart_deferred(QUIT_SECONDS))
 
