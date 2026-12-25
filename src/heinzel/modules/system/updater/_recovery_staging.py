@@ -11,8 +11,9 @@ import json
 import os
 import shutil
 import stat
+import time
 from collections.abc import Callable, Generator, Iterator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 from heinzel import HeinzelError
@@ -29,6 +30,10 @@ from heinzel.modules.system.updater._announced import KEPT, sync_directory, sync
 from heinzel.modules.system.updater._busy import InstallationBusyError
 from heinzel.modules.system.updater._room import OtherDiskError, room_for
 from heinzel.services.install._bytecode import CACHE, is_bytecode, without_bytecode
+
+LOCK_WAIT_SECONDS = 20.0
+"""How long an automatic update waits for another change to let go of a lock before it leaves and tries again later."""
+LOCK_POLL_SECONDS = 0.25
 
 
 def _requires_recovery(state: Path, launcher_ready: Callable[[Path], bool] | None) -> bool:
@@ -132,6 +137,31 @@ def retire_staged_recovery(state: Path) -> None:
 
 
 @contextmanager
+def _alone(installation: Installation, state: Path) -> Generator[None]:
+    """Hold the locks an automatic update needs; another change usually has them for a moment only.
+
+    Raises:
+        InstallationBusyError: If it still has one after `LOCK_WAIT_SECONDS`: nothing was changed, and the update tries
+            again in minutes. As a plain refusal it counted as a failure and waited six hours (bead muhbd).
+        HeinzelError: If a lock is foreign or not private.
+    """
+    locks = MaintenanceLocks((host_maintenance_lock(installation.prefix), state / "ui/lifecycle.lock"))
+    deadline = time.monotonic() + LOCK_WAIT_SECONDS
+    with ExitStack() as stack:
+        while True:
+            try:
+                stack.enter_context(locks)
+                break
+            except HeinzelError as exc:
+                if not isinstance(exc.__cause__, BlockingIOError):
+                    raise
+                if time.monotonic() >= deadline:
+                    raise InstallationBusyError(str(exc)) from exc
+            time.sleep(LOCK_POLL_SECONDS)
+        yield
+
+
+@contextmanager
 def supervised_recovery(
     installation: Installation,
     folder: Path,
@@ -150,7 +180,7 @@ def supervised_recovery(
         return
     installation = installation.for_interrupted_update()
     state = folder.parent.resolve()
-    with MaintenanceLocks((host_maintenance_lock(installation.prefix), state / "ui/lifecycle.lock")):
+    with _alone(installation, state):
         if not _requires_recovery(state, launcher_ready):
             yield
             return

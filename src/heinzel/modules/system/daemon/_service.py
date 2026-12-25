@@ -157,6 +157,8 @@ NOTIFIER_STEP = "Setting up desktop notifications"
 LOAD_FIX = "run `hz system daemon status` in a terminal for what the service manager says."
 MODULE_SECTION = "system.daemon"
 LIFECYCLE_POLL_SECONDS = 2.0
+JOBS_WAIT_SECONDS = 60.0
+"""How long an installation waits for the jobs that run: most end in seconds, and a job loads its files as it starts."""
 UUID_TEXT_LENGTH = 36
 LINUX_BOOT_ID = Path("/proc/sys/kernel/random/boot_id")
 MACOS_BOOT_ID_COMMAND = "/usr/sbin/sysctl"
@@ -287,6 +289,8 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Pausing, _Resident
         """How long a lifecycle writer waits for another holder of the lifecycle lock; None reads the head's bound
         `DaemonLifecycleWait` at each wait (`for_user`), so no cached service keeps another head's budget."""
         self.lifecycle_poll_seconds = LIFECYCLE_POLL_SECONDS
+        self.jobs_wait_seconds = JOBS_WAIT_SECONDS
+        """How long an installation waits, once it holds the lifecycle lock, for the jobs that run then."""
         self.compile_error: str | None = None
         """Why compiling jobs failed the last time they were listed; None when it worked."""
         self._profile = profile_environment(settings, daemon, profile_config or Config.empty())
@@ -365,6 +369,29 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Pausing, _Resident
             waited_seconds=round(time.monotonic() - started, 1),
         )
         return free
+
+    def _await_jobs(self) -> None:
+        """Wait, up to `jobs_wait_seconds`, for the runs that are going: a job still loading would find half the files.
+
+        The caller holds the lifecycle lock, so the resident service starts no further one. A run that takes longer
+        doesn't hold the installation up; it goes on as if nothing had been waited for.
+        """
+        tick = self.state_dir / "tick.lock"
+        if not held(tick) or self.jobs_wait_seconds <= 0:
+            return
+        started = time.monotonic()
+        deadline = started + self.jobs_wait_seconds
+        most = _budget(self.jobs_wait_seconds)
+        with self._kernel.resolve(Progress).task(f"Waiting for {_HOLDERS['tick']} to finish (up to {most})"):
+            while (going := held(tick)) and time.monotonic() < deadline:
+                time.sleep(min(self.lifecycle_poll_seconds, max(0.0, deadline - time.monotonic())))
+        log_event(
+            logger,
+            "daemon.jobs.wait",
+            level=logging.WARNING if going else logging.INFO,
+            outcome="still running" if going else "ended",
+            waited_seconds=round(time.monotonic() - started, 1),
+        )
 
     def _lifecycle_refusal(self, *, busy: bool) -> str:
         """Why a lifecycle writer can't start, in plain words, with what to do; `busy` when the lock was held."""
@@ -763,6 +790,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Pausing, _Resident
         with lock(self.state_dir / "lifecycle.lock") as acquired:
             if not acquired or not self._clear_after_recovery_locked():
                 raise HeinzelError(self._lifecycle_refusal(busy=not acquired))
+            self._await_jobs()
             fingerprint = self._continuity_fingerprint
             before = fingerprint() if fingerprint is not None else None
             had_checkpoint = checkpoint()
