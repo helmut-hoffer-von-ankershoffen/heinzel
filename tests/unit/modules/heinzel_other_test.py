@@ -260,6 +260,28 @@ def test_a_card_that_somebody_else_has_done_meanwhile_says_so(two):
     assert two.card().problem == "Anton is like this already, so nothing would change."
 
 
+def test_a_card_about_times_that_he_has_by_now_says_so(two):
+    two.says(**TWO)
+    assert two.card().problem is None
+    two.of(two.anton).saves(when=two.card().other.job.when.model_dump())
+    assert two.card().problem == "Anton is like this already, so nothing would change."
+    with pytest.raises(HeinzelError, match="nothing would change"):
+        two.press()
+
+
+@pytest.mark.parametrize("midnight", ["00:00", "24:00"])
+def test_every_hour_again_day_and_night_takes_the_hours_away(two, midnight):
+    """“Never at night”, and later “every hour again, day and night”: what is left out stays, so this has its words."""
+    two.of(two.anton).saves(when=JobWhen(every_minutes=120, first="07:00", last="22:00").model_dump())
+    two.says(every_minutes=60, **{"from": "00:00", "to": midnight})
+    assert two.card().other.job.when == JobWhen(every_minutes=60)
+    said = {tool["name"]: tool["schema"]["properties"] for tool in two.helga.tools("turn-9").tools.schemas()}
+    for tool in ("job_change", "heinzel_change"):
+        assert "“day and night” again is 00:00 and 00:00" in said[tool]["from"]["description"]
+        assert "“every day” again is an empty list" in said[tool]["days"]["description"]
+    assert "Left out" not in said["heinzel_propose"]["from"]["description"]
+
+
 @pytest.mark.parametrize(("way", "caller"), [("cli", "person"), ("api-bearer", "person"), ("web-session", "mcp")])
 def test_only_a_press_of_the_person_in_the_app_is_a_yes(two, way, caller):
     two.says(**TWO)

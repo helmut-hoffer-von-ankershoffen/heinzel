@@ -119,10 +119,10 @@ def changed(before: JobWhen, said: Mapping[str, Any]) -> JobWhen:
     """The times after a change that names only some of them: “every two hours” leaves “8 to 22” as it is.
 
     `said` has the words of the Heinzel's tool: `every_minutes`, `from`, `to`, or `at`, and `days`. The same time twice
-    as `from` and `to` is day and night.
+    as `from` and `to` is day and night, and no days at all are every day.
     """
     if said.get("at"):
-        return JobWhen(times=said["at"], days=said.get("days", []))
+        return JobWhen(times=said["at"], days=said.get("days", before.days))
     if not {"every_minutes", "from", "to"} & set(said):
         return JobWhen.model_validate(before.model_dump() | {"days": said.get("days", before.days)})
     row = sorted(before.times) if _full_hours_in_a_row(before.times) else []

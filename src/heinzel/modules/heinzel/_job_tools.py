@@ -31,7 +31,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any, Final, get_args
 
-from pydantic import ConfigDict, Field, JsonValue, ValidationError
+from pydantic import BeforeValidator, ConfigDict, Field, JsonValue, ValidationError
 
 from heinzel import HeinzelError, Kernel
 from heinzel.modules.heinzel._about_itself import LEFT_OUT, withheld, without_words
@@ -109,6 +109,19 @@ _TIMES: Final[dict[str, JsonValue]] = {
         "description": "With at, or with from and to; leave it out for every day.",
     },
 }
+_NEW_TIMES: Final[dict[str, JsonValue]] = _TIMES | {
+    "from": {
+        "type": "string",
+        "description": "The first time of the day, with every_minutes: “never at night” is 07:00 and 22:00. Left out, "
+        "the hours stay as they are; “day and night” again is 00:00 and 00:00.",
+    },
+    "days": {
+        "type": "array",
+        "items": {"type": "string", "enum": list(get_args(Weekday))},
+        "description": "Left out, the days stay as they are; “every day” again is an empty list.",
+    },
+}
+"""The same for a change, where what is left out stays: so taking hours or days away has words of its own."""
 _TITLE: Final[JsonValue] = {
     "type": "string",
     "maxLength": 80,
@@ -161,7 +174,9 @@ class _Words(BaseModel):
 class _Times(_Words):
     every_minutes: int | None = None
     first: ClockTime | None = Field(default=None, alias="from")
-    last: ClockTime | None = Field(default=None, alias="to")
+    last: Annotated[ClockTime | None, BeforeValidator(lambda said: "00:00" if said == "24:00" else said)] = Field(
+        default=None, alias="to"
+    )
     at: list[ClockTime] = Field(default_factory=list[ClockTime])
     days: list[Weekday] = Field(default_factory=list[Weekday])
 
@@ -406,7 +421,7 @@ class JobTools:
             "job_id": {"type": "string", "description": "Which one; leave it out if you have only one."},
             "title": _TITLE,
             "task": _NEW_TASK,
-            **_TIMES,
+            **_NEW_TIMES,
             "today": _TODAY,
             "paused": {"type": "boolean", "description": "true: it stops for now; false: it goes on."},
             "why": _WHY,
@@ -420,7 +435,7 @@ class JobTools:
                 "description": "The whole task as it would be, word for word, with only the change they asked for. "
                 "Read the task of today with job_list first.",
             },
-            **_TIMES,
+            **_NEW_TIMES,
             "tell": _TELLS,
             "today": _TODAY,
             "state": {

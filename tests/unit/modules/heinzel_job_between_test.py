@@ -118,6 +118,9 @@ def test_every_interval_between_two_times_leaves_five_minutes_and_needs_few_jobs
         (TO_TEN, {"days": ["mon"]}, JobWhen(every_minutes=60, first="08:00", last="22:00", days=["mon"])),
         (TO_TEN, {"at": ["07:00"]}, JobWhen(times=["07:00"])),
         (JobWhen(times=["07:00"]), {"days": ["mon"]}, JobWhen(times=["07:00"], days=["mon"])),
+        (JobWhen(times=["07:00"], days=["mon"]), {"at": ["06:30"]}, JobWhen(times=["06:30"], days=["mon"])),
+        (JobWhen(times=["07:00"], days=["mon"]), {"days": []}, JobWhen(times=["07:00"])),
+        (JobWhen(times=["07:00"], days=["mon"]), {"at": ["06:30"], "days": []}, JobWhen(times=["06:30"])),
         (JobWhen(times=["07:00"], days=["mon"]), {"every_minutes": 60}, HOURLY),
         (
             JobWhen(times=["08:00", "09:00", "10:00"], days=["mon"]),
