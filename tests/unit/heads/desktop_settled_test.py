@@ -4,6 +4,7 @@ The installer, the web server's looks, the page's status, the holds and the cach
 and the clock are fakes.
 """
 
+import importlib.util
 import logging
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -15,13 +16,16 @@ from heinzel.heads import _desktop_bundle, _desktop_release
 from heinzel.heads import _desktop_installation as desktop
 from heinzel.heads._desktop_ahead import AppAhead
 from heinzel.heads._desktop_behind import AppBehind
+from heinzel.heads.cli import _app, _app_closing
 from heinzel.heads.web import _auto_update, _updates
+from heinzel.kernel import HeadRefresh
 from heinzel.kernel._desktop_app import read_bundle
 from heinzel.kernel._desktop_update_failure import desktop_update_started
+from heinzel.modules.system import _render
 from heinzel.modules.system._models import UpdateResult
 from heinzel.modules.system._render import render_update
 from heinzel.modules.system.lifecycle._runtime import desktop_app_checks
-from heinzel.modules.system.updater import _update_heads
+from heinzel.modules.system.updater import _update_heads, _update_steps
 from heinzel.modules.system.updater._update_steps import _app_words
 from heinzel.services.core import _desktop_update_settled
 from heinzel.services.core._desktop_update_settled import desktop_update_settled, settle_desktop_update
@@ -111,6 +115,26 @@ def test_a_version_that_did_not_start_is_not_started_again_by_itself(mac, server
     assert desktop_update_settled(mac.home, __version__) is None
 
 
+def test_each_version_that_did_not_start_is_told_until_it_was_read(mac, server, monkeypatch):
+    mac.crashes = 0.0
+    for version in (__version__, "99.0.0"):
+        for module in (_app, _app_closing, _updates):
+            monkeypatch.setattr(module, "__version__", version)
+        server._version = version
+        mac.happened.clear()
+        for status in server.looks(2):
+            if status.behind and not status.held:
+                assert desktop_update_started(mac.home, version, server.now.timestamp())
+                assert hz_app("install", "--restart")[0] == 1
+        assert mac.happened[0] == "quit"
+        said = server.status().message
+        assert said is not None, f"the app was quit and opened again for {version}, and nobody says why"
+        assert "did not start" in said
+        server.dismiss()
+        assert [*server.looks(1)]
+        assert server.status().message is None
+
+
 def test_an_old_macos_is_told_once_and_truthfully(mac, server, monkeypatch, caplog):
     too_old(monkeypatch)
     caplog.set_level(logging.INFO, logger="heinzel.heads.web._auto_update")
@@ -196,6 +220,20 @@ def test_an_update_of_hz_says_so_and_does_not_try_what_is_settled(mac, monkeypat
     assert ("Finished with warnings" in shown) is not macos
     [beside] = heads._refresh_heads(__version__, core_changed=False)
     assert (beside.status, beside.detail) == (head.status, head.detail)
+
+
+def test_an_hz_updated_in_place_shows_its_update(monkeypatch):
+    """Its own `_update_steps` is in memory since its list of steps began; `_render` comes from the new files."""
+    monkeypatch.delattr(_update_steps, "APP_STAYS")
+    spec = importlib.util.spec_from_file_location("heinzel.modules.system._render_of_the_new_files", _render.__file__)
+    fresh = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(fresh)
+    detail = "Updated by `hz app install`."
+    head = HeadRefresh(head="desktop", status="verified", version="1.0.0", detail=detail, before=OLD)
+    result = UpdateResult(
+        before=OLD, after="1.0.0", latest="1.0.0", pinned_to=None, updated=True, message="", next=[], heads=[head]
+    )
+    assert f"{OLD} → 1.0.0" in fresh.render_update(result).plain
 
 
 def test_a_note_that_can_not_be_written_or_read_settles_nothing(mac):

@@ -7,6 +7,8 @@ import struct
 from pathlib import Path
 from typing import cast
 
+from packaging.version import InvalidVersion, Version
+
 from heinzel.heads import _desktop_messages as say
 from heinzel.kernel._desktop_app import EXECUTABLES, NATIVE_ID, DesktopApp
 
@@ -17,16 +19,6 @@ CPU_ARM64 = 0x0100000C
 MACH_EXECUTE = 2
 
 
-def _numbers(version: str) -> list[int] | None:
-    try:
-        numbers = [int(part) for part in version.split(".")]
-    except ValueError:
-        return None
-    while numbers and numbers[-1] == 0:  # 15 and 15.0 are the same macOS
-        numbers.pop()
-    return numbers
-
-
 def newer_macos(bundle: Path) -> tuple[str, str] | None:
     """The oldest macOS the app at `bundle` runs on and the older one here; None when the app runs here.
 
@@ -35,10 +27,10 @@ def newer_macos(bundle: Path) -> tuple[str, str] | None:
     """
     values = plistlib.loads((bundle / "Contents/Info.plist").read_bytes())
     wanted, here = values.get("LSMinimumSystemVersion"), platform.mac_ver()[0]
-    if not isinstance(wanted, str):
+    try:
+        return (wanted, here) if Version(str(wanted)) > Version(here) else None
+    except InvalidVersion:  # it names none, or this is no Mac
         return None
-    oldest, present = _numbers(wanted), _numbers(here)
-    return (wanted, here) if oldest and present and present < oldest else None
 
 
 def needs_macos(reason: str) -> say.Problem:
