@@ -29,6 +29,8 @@ on:
 
 permissions: {}
 
+env: { GIT_HTTP_LOW_SPEED_LIMIT: "1000", GIT_HTTP_LOW_SPEED_TIME: "30" } # a dead fetch ends and is repeated, see ci.yml
+
 jobs:
   # Reuse the candidate's notifier and Electron archives by sha256 and tree. Candidate Swift bundles are
   # build evidence. Only the protected Developer ID job supplies the Swift archive for publication.
