@@ -64,6 +64,8 @@ class ReleaseServer:
 
     def __init__(self, *releases: Release) -> None:
         self.releases = {release.version: release for release in releases}
+        self.latest: str | None = None
+        """The version GitHub calls Latest; None: the highest one that is not flagged."""
         self.asked: list[str] = []
         self.rate_limited = False
         """Whether the REST API's anonymous requests are used up."""
@@ -85,7 +87,7 @@ class ReleaseServer:
             return self._api(path)
         if path == f"/{REPOSITORY}/releases/latest":
             finals = [r.version for r in self.releases.values() if not r.held]
-            newest = max(finals, key=lambda v: [int(part) for part in v.split(".")])
+            newest = self.latest or max(finals, key=lambda v: [int(part) for part in v.split(".")])
             return 302, {"Location": f"https://github.com/{REPOSITORY}/releases/tag/v{newest}"}, b""
         version, _, asset = path.removeprefix(DOWNLOADS).partition("/")
         release = self.releases.get(version)

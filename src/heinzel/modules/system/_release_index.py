@@ -328,7 +328,7 @@ class Lookup:
                 continue  # a draft, held or differing release, as the REST API says
             if not confirmed and not release.version.is_prerelease:
                 if not latest:
-                    latest.append(self._latest(timeout))
+                    latest.append(self.latest(timeout))
                 confirmed = latest[0] == release.version  # Latest is never a pre-release
             if confirmed or release.version.is_prerelease:
                 yield release, moment
@@ -357,7 +357,7 @@ class Lookup:
             msg = f"release {version} is not published: withdrawn, or not public on GitHub"
             raise ValueError(msg)
         moment = self.moments.known(self.repository, version)
-        confirmed = moment is not None or wanted.is_prerelease or self._latest(timeout) == wanted
+        confirmed = moment is not None or wanted.is_prerelease or self.latest(timeout) == wanted
         if not confirmed and not self.confirm(match, timeout)[0]:  # a final version: held unless confirmed
             msg = f"release {version} can't be confirmed as published while GitHub's request limit is used up"
             raise ValueError(msg)
@@ -404,7 +404,7 @@ class Lookup:
             self.moments.remember(self.repository, version, moment)
         return True, moment
 
-    def _latest(self, timeout: float) -> Version | None:
+    def latest(self, timeout: float) -> Version | None:
         """The version github.com's Latest redirect names, which is never a pre-release; None if it can't tell."""
         try:
             return Version(_github.latest_release_url(self.repository, timeout).rsplit("/", 1)[1].removeprefix("v"))

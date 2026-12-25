@@ -23,7 +23,7 @@ from collections import defaultdict
 from collections.abc import Callable, Iterator
 from datetime import date, datetime
 from email.parser import HeaderParser
-from functools import partial
+from functools import cache, partial
 from pathlib import Path
 from typing import Any, Literal, cast, override
 from urllib.parse import urlsplit
@@ -46,6 +46,7 @@ from heinzel.modules.system._listed_releases import (
     moment_of,
     offered_release,
     published_version,
+    settled,
     version_of,
 )
 from heinzel.modules.system._models import (
@@ -378,27 +379,31 @@ class GitHubReleases(SignedSource):
         known = [c for c in listed[:MOST_ASKED] if version_of(c).is_prerelease]
         # Learned here, their moments cost no request of their own below.
         self._index.moments.learn(self.repository, {c.release.version: c.since for c in known if c.since is not None})
-        both = heapq.merge(self._on_index(channel, timeout), listed, key=version_of, reverse=True)
+        both = heapq.merge(self._on_index(channel, timeout, problem), listed, key=version_of, reverse=True)
         last: Version | None = None
+        latest = cache(partial(self._index.latest, timeout))
         for candidate in both:
             if (version := version_of(candidate)) != last:
                 last = version
-                yield candidate
+                yield settled(candidate, latest)
         if last is None:
             raise problem or NothingOfferedError(f"no published release to follow on {label(channel)}")
 
-    def _on_index(self, channel: str, timeout: float) -> Iterator[Candidate]:
-        """PyPI's part of `published`; it ends where PyPI or github.com can't be asked.
+    def _on_index(self, channel: str, timeout: float, problem: Exception | None) -> Iterator[Candidate]:
+        """PyPI's part of `published`; where PyPI or github.com can't be asked it ends, or raises the list's `problem`.
 
         Yields:
-            Each release that github.com shows, newest first; a final one is confirmed as Stable, so it passed.
+            Each release that github.com shows, newest first.
         """
         if not self._indexed():
             return
-        with contextlib.suppress(OSError, ValueError, TypeError):
+        try:
             for release, moment in self._index.walk(timeout, prereleases=channel == "dev", most=MOST_ASKED):
                 since = moment or release.uploaded_at
                 yield Candidate(self._index.bound(release, moment), not release.version.is_prerelease, since)
+        except (OSError, ValueError, TypeError) as exc:
+            if problem is not None:  # nobody knows what else there is
+                raise problem from exc
 
     @override
     def named(self, version: str, timeout: float) -> Candidate:
@@ -415,12 +420,13 @@ class GitHubReleases(SignedSource):
             with contextlib.suppress(_release_index.IndexUnavailableError, _release_index.NotListedError):
                 release, moment = self._index.wheel(version, timeout)
                 since = moment or release.uploaded_at
-                return Candidate(self._index.bound(release, moment), not release.version.is_prerelease, since)
-        found = candidates([self._tagged(version, timeout)], "dev")
-        if not found or version_of(found[0]) != Version(version) or not found[0].release.sha256:
+                found = Candidate(self._index.bound(release, moment), not release.version.is_prerelease, since)
+                return settled(found, partial(self._index.latest, timeout))
+        listed = candidates([self._tagged(version, timeout)], "dev")
+        if not listed or version_of(listed[0]) != Version(version) or not listed[0].release.sha256:
             msg = f"GitHub shows no published release {version} with a wheel"
             raise ValueError(msg)
-        return found[0]
+        return settled(listed[0], partial(self._index.latest, timeout))
 
     @override
     def _listed(

@@ -10,6 +10,7 @@ __lazy_modules__ = [
 import re
 import unicodedata
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import cast
 
@@ -107,7 +108,8 @@ def offered_release(
 def candidates(releases: list[object], channel: str) -> list[Candidate]:
     """The published releases that `channel` takes, highest first, before anybody asks for their tests.
 
-    What GitHub doesn't flag as a pre-release is Stable and passed. One without a wheel and a digest never passes.
+    What GitHub doesn't flag as a pre-release passed if it is Latest (`settled`). One without a wheel and a digest never
+    passes.
     """
     found = list[Candidate]()
     for item in releases:
@@ -119,6 +121,15 @@ def candidates(releases: list[object], channel: str) -> list[Candidate]:
         wheel = WheelRelease(str(version), _wheel_url(version), digest or "", since)
         found.append(Candidate(wheel, not flagged and not version.is_prerelease and digest is not None, since))
     return sorted(found, key=version_of, reverse=True)
+
+
+def settled(candidate: Candidate, latest: Callable[[], Version | None]) -> Candidate:
+    """`candidate`, which passed without a marker only if it is GitHub's `latest` release.
+
+    A final release is published without the pre-release flag before its tests ran, and becomes Latest once they
+    accepted it (ADR 0114). Until then, and while nobody can say which release is Latest, its marker decides.
+    """
+    return replace(candidate, passed=False) if candidate.passed and version_of(candidate) != latest() else candidate
 
 
 def version_of(candidate: Candidate) -> Version:

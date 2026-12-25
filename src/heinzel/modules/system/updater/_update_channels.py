@@ -180,7 +180,7 @@ class UpdateChannels(UpdateInstall):
         if (key := self._today_key(channel)) is not None:
             _today[key] = (self._clock(), choice)
         cache = getattr(self._releases, "cache_dir", None)
-        if isinstance(cache, Path) and getattr(self._releases, "channel", None) == channel:
+        if choice.passed and isinstance(cache, Path) and getattr(self._releases, "channel", None) == channel:
             ReleaseCache(cache).remember(choice.release.version, channel=channel)
         return choice
 
@@ -331,6 +331,8 @@ class UpdateChannels(UpdateInstall):
         named = AGREED.get().named
         try:
             choice = self._offered(channel, current) if named is None else Choice(named.release)
+        except NoVerdictError as exc:  # hz stays, as its plan says; the plugins the plan names update all the same
+            return self._with_plugins(self._unasked(pin, current, f"{exc}."), pin, plugins, generation)
         # Isolation boundary: whatever the package source raises, the user gets one error with what to do.
         except Exception as exc:
             msg = (
@@ -373,6 +375,20 @@ class UpdateChannels(UpdateInstall):
         if said is None:
             return result
         return result.model_copy(update={"message": f"{result.message}\n{said}", "left_out": said})
+
+    @staticmethod
+    def _unasked(pin: CorePin, current: str, why: str) -> UpdateResult:
+        """That hz `current` stays because nobody could say whether a newer release passed its tests."""
+        return UpdateResult(
+            before=current,
+            after=current,
+            latest=None,
+            pinned_to=pin.ref,
+            updated=False,
+            message=f"hz {shown_version(current)} stays: {why}",
+            next=[],
+            left_out=why,
+        )
 
     def _from_wheel(self, pin: CorePin, plugins: list[CorePin], current: str, generation: str | None) -> UpdateResult:
         """Move from Beta or Dev to stable once it is as new; until then hz stays, because nothing ever downgrades.

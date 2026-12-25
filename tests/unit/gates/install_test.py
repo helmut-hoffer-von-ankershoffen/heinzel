@@ -698,6 +698,21 @@ CHANNELS = [
         refusal=ValueError,
     ),
     Gate(
+        function=_listed_releases.settled,
+        ask=lambda e, _: (
+            _listed_releases.settled(
+                _passed.Candidate(WheelRelease("0.9.100", "https://x/w.whl", A), passed=e["final"]), lambda: e["latest"]
+            ).passed
+        ),
+        good=lambda: Case(final=True, latest=Version("0.9.100")),
+        also={
+            "it is a candidate": (("final",), False),
+            "an older one is Latest": (("latest",), Version("0.9.99")),
+            "nobody can say which one is Latest": (("latest",), None),
+        },
+        refused=lambda passed: passed is False,
+    ),
+    Gate(
         function=_passed.verdict,
         ask=ask_tests,
         good=lambda: Case(

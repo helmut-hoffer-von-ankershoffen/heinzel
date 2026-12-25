@@ -113,7 +113,8 @@ def render_update(result: UpdateResult) -> RenderableType:
     lines = [f" {mark} {label:<{width}}{detail}".rstrip() for mark, label, detail in rows]
     if not result.updated and result.next:
         lines += result.message.splitlines()[1:]
-    lines += (getattr(result, "left_out", None) or "").splitlines()
+    if not _unasked(result):  # else it stands in hz's own row
+        lines += (getattr(result, "left_out", None) or "").splitlines()
     lines.append(_summary(result, warned=any(mark != CHECK for mark, _, _ in rows)))
     lines += [f"To update: {command}" for command in result.next]
     automatic = result.automatic
@@ -139,17 +140,8 @@ SETTLED = frozenset({"verified", "not-installed", "self"})
 
 def update_rows(result: UpdateResult) -> list[tuple[str, str, str]]:
     """The checklist as (mark, label, detail): hz, plugins that changed or need a word, the rest as one, the rest."""
-    moved = result.updated and result.after != result.before
-    rows: list[tuple[str, str, str]] = []
+    rows = [_core_row(result)]
     heads = result.heads
-    if not result.updated and result.next:  # left pinned: the message says how to move it
-        rows.append((WARN, f"hz {_channels.shown_version(result.after)}", result.message.splitlines()[0]))
-    elif moved:
-        rows.append((CHECK, "hz", f"{result.before} → {result.after}"))
-    elif result.updated and result.message.startswith("Reinstalled"):
-        rows.append((CHECK, f"hz {_channels.shown_version(result.after)}", "reinstalled"))
-    else:
-        rows.append((CHECK, f"hz {_channels.shown_version(result.after)}", _standing_word(result)))
     quiet = 0
     for update in result.plugins:
         if update.status == "upgraded":
@@ -170,6 +162,25 @@ def update_rows(result: UpdateResult) -> list[tuple[str, str, str]]:
     if app is not None:  # checked first when nothing was installed; after the services restarted when something was
         ends = [*ends, _app_row(app, result.after)] if result.updated else [_app_row(app, result.after), *ends]
     return [*rows, *ends]
+
+
+def _core_row(result: "UpdateResult") -> tuple[str, str, str]:
+    """What happened to hz itself: moved, reinstalled, or why it stays."""
+    stands = f"hz {_channels.shown_version(result.after)}"
+    if not result.updated and result.next:  # left pinned: the message says how to move it
+        return WARN, stands, result.message.splitlines()[0]
+    if result.updated and result.after != result.before:
+        return CHECK, "hz", f"{result.before} → {result.after}"
+    if result.updated and result.message.startswith("Reinstalled"):
+        return CHECK, stands, "reinstalled"
+    if (why := _unasked(result)) is not None:
+        return WARN, stands, f"stays: {why.removesuffix('.')}"
+    return CHECK, stands, _standing_word(result)
+
+
+def _unasked(result: "UpdateResult") -> str | None:
+    """Why nobody knows whether something newer passed its tests; None when that is known, or nothing was asked."""
+    return getattr(result, "left_out", None) if result.latest is None and not result.updated else None
 
 
 def _standing_word(result: "UpdateResult") -> str:

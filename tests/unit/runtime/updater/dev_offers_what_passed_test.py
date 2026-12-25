@@ -204,9 +204,15 @@ def test_without_an_answer_about_the_tests_nothing_newer_is_offered_and_it_is_sa
     plan = service.plan(current="0.9.99rc73", channel="dev")
     assert (plan.latest, plan.target) == (None, None)  # not even rc74: nobody knows what rc76 would have been
     assert plan.core == "hz 0.9.99rc73 stays: hz couldn't ask whether 0.9.99rc76 passed its tests."
-    with pytest.raises(HeinzelError, match=r"couldn't ask whether 0\.9\.99rc76 passed its tests"):
-        service.update(current="0.9.99rc73", channel="dev")
-    assert service.installed == []
+    reached = []
+    service._with_plugins = lambda result, *_rest: reached.append("plugins") or result
+    result = service.update(current="0.9.99rc73", channel="dev")
+    assert (service.installed, result.updated, result.message) == ([], False, plan.core)
+    assert reached == ["plugins"]  # the plan names what moves there, and that has nothing to do with hz's own tests
+    assert system.render_update(result).plain.splitlines() == [
+        " ! hz 0.9.99rc73              stays: hz couldn't ask whether 0.9.99rc76 passed its tests",
+        "Finished with warnings: the lines marked ! or ✗ say what finishes the job.",
+    ]
     assert service.channel_today("dev") == (None, False)
     assert "couldn't ask whether 0.9.99rc76 passed its tests" in service.channel_summary("dev", "0.9.99rc73")
 
@@ -216,6 +222,20 @@ def test_the_installed_version_needs_no_answer_to_stay(hz, server):
     service = hz("0.9.99rc76")
     assert not service.update(current="0.9.99rc76", channel="dev").updated
     assert service.plan(current="0.9.99rc76", channel="dev").core.startswith("hz 0.9.99rc76 stays")
+    kept = ReleaseCache(service._releases.cache_dir)
+    assert kept.newer_than("0.9.99rc74", "dev") is None  # no hint for another hz here: nobody said it passed
+
+
+def test_sources_that_fall_silent_are_not_told_as_nothing_passed(hz, server, monkeypatch):
+    server.rate_limited = True
+    server.publish(Release("0.9.99rc76", 10, verdict=None))
+    whole, silent = server.answer, ("rc75-py3-none-any.whl", "rc74-py3-none-any.whl")
+    monkeypatch.setattr(
+        server, "answer", lambda host, path: (503, {}, b"") if path.endswith(silent) else whole(host, path)
+    )
+    plan = hz("0.9.99rc73").plan(current="0.9.99rc73", channel="dev")
+    assert plan.target is None
+    assert "passed its tests" not in plan.core
 
 
 # --- never back, and told --------------------------------------------------------------------------------------------

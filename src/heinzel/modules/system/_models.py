@@ -287,8 +287,8 @@ class UpdateResult(BaseModel):
     next: list[str] = Field(description="Commands that would move the installation, when it was left pinned.")
     left_out: str | None = Field(
         default=None,
-        description="What Beta or Dev has that is newer but did not pass its tests, or not yet; or what the tests said "
-        "of the version asked for by its number. The message says it too.",
+        description="What Beta or Dev has that is newer but did not pass its tests, or not yet, or that nobody could "
+        "say; or what the tests said of the version asked for by its number. The message says it too.",
     )
     plugins: list[PluginUpdate] = Field(
         default_factory=list[PluginUpdate],

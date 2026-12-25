@@ -22095,7 +22095,7 @@ export interface components {
             latest: string | null;
             /**
              * Left Out
-             * @description What Beta or Dev has that is newer but did not pass its tests, or not yet; or what the tests said of the version asked for by its number. The message says it too.
+             * @description What Beta or Dev has that is newer but did not pass its tests, or not yet, or that nobody could say; or what the tests said of the version asked for by its number. The message says it too.
              */
             left_out?: string | null;
             /**

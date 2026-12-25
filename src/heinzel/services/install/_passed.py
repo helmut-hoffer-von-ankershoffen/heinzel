@@ -3,7 +3,8 @@
 One function, `newest_passed`, for the plan and its token, the update, `hz system channel` and the release cache, so
 none of them names a version another one refuses. A release's tests have three answers:
 
-- passed: its acceptance marker says so, for exactly the wheel the release publishes. Stable passed by being Stable.
+- passed: its acceptance marker says so, for exactly the wheel the release publishes. GitHub's Latest needs none: a
+  release becomes Latest only after its tests. A final one that isn't Latest is asked like any other.
 - failed: the marker says so, or names another wheel; so does no marker long after publication: nobody could test it.
 - still being tested: no marker yet, and the release is younger than `TESTING`.
 
@@ -70,7 +71,7 @@ class Candidate:
 
     release: Release
     passed: bool = False
-    """Whether it needs no marker: it is Stable, or the signed channel file names it."""
+    """Whether it needs no marker: it is GitHub's Latest, or the signed channel file names it."""
     since: datetime | None = None
     """When it was published, else when its wheel reached the package index; None when neither is known."""
 
@@ -154,6 +155,8 @@ class Choice:
 
     release: Release
     left_out: tuple[LeftOut, ...] = ()
+    passed: bool = True
+    """False when its tests could not be asked and need not be, because it is no newer than the installed version."""
 
     def said(self, current: str) -> str | None:
         """What someone with hz `current` should know: the newest one left out, and whether theirs did not pass.
@@ -213,7 +216,7 @@ def newest_passed(
             marker = source.marker(version, timeout)
         except (OSError, ValueError, TypeError) as exc:
             if current is not None and not _newer(version, current):
-                return Choice(candidate.release, tuple(left))
+                return Choice(candidate.release, tuple(left), passed=False)
             raise NoVerdictError(version) from exc
         if (out := verdict(candidate, marker, now)) is None:
             return Choice(candidate.release, tuple(left))

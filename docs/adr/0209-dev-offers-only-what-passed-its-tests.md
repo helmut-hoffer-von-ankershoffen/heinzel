@@ -41,8 +41,10 @@ question and hides nothing.
 
 - A release's tests have three answers. **Passed**: its marker accepts it, for exactly the wheel the release publishes.
   **Failed**: its marker refuses it or names another wheel. **Still being tested**: it has no marker and was published
-  less than 45 minutes ago. Older without a marker counts as failed: nobody could test it. Stable needs no marker, and
-  neither does what the signed channel file names.
+  less than 45 minutes ago. Older without a marker counts as failed: nobody could test it. GitHub's Latest needs no
+  marker, for a release becomes Latest only after its tests, and neither does what the signed channel file names. Any
+  other final release is asked for its marker like a candidate: it is published, without the pre-release flag, before
+  its tests ran.
 - One function gives the newest release that passed, with the newer ones it left out and why
   (`services/install/_passed.py`). The plan and its token, the update, `hz system channel` and the release cache use
   it, and through the cache Settings, Doctor, the notice and the hint on the command line.
@@ -53,7 +55,7 @@ question and hides nothing.
   and that it was asked for by its number. In a terminal it asks first; without one it needs `--yes`. On Beta and Stable
   it is refused. With an active signed channel file only what that file names can be installed.
 - When GitHub can't be asked for the marker of a newer release, hz says so and offers nothing newer than what is
-  installed. It does not offer an older one instead, for that would hide the question.
+  installed. It does not offer an older one instead, for that would hide the question. Plugins update all the same.
 - This rule never goes back to an older version. Who already has a release that failed keeps it, is told so, and gets
   the next one that passes.
 - A refusal is never kept for good: a marker can be replaced by an accepting one after a repeated test.
@@ -64,7 +66,8 @@ question and hides nothing.
 - Good: "is there something new?" has the same answer everywhere.
 - Bad: a new build reaches a person on Dev up to half an hour later, unless they name it.
 - Bad: a look by hand costs one more request for each release that did not pass, eight at most. They go to the release's
-  files on github.com, which don't count against the hourly limit of its API.
+  files on github.com, which don't count against the hourly limit of its API. After eight in a row that did not pass,
+  only Latest is offered, not an older candidate that passed.
 
 ### Confirmation
 
