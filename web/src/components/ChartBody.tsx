@@ -4,6 +4,7 @@
 // `summary` as its description. The sparkline of a graphic widget's row is drawn here too.
 import { useId } from "react";
 import type { components } from "@/api/schema";
+import { AboutHead } from "@/components/AboutNumbers";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 
@@ -161,9 +162,11 @@ export function ChartBody({ widget }: Readonly<{ widget: ChartData }>) {
     const last = strips.at(-1)?.label ?? "";
     return (
       <figure className={cn("flex flex-col gap-1", LINE[widget.tone])}>
-        <h3 id={`${id}-t`} data-widget-head="" className="text-xs text-muted-foreground">
-          {widget.title}
-        </h3>
+        <AboutHead about={widget.about}>
+          <h3 id={`${id}-t`} data-widget-head="" className="text-xs text-muted-foreground">
+            {widget.title}
+          </h3>
+        </AboutHead>
         <p id={`${id}-d`} className="text-xs text-foreground">
           {widget.summary}
         </p>
@@ -198,9 +201,11 @@ export function ChartBody({ widget }: Readonly<{ widget: ChartData }>) {
   }
   return (
     <figure className="flex flex-col gap-1">
-      <h3 data-widget-head="" className="text-xs text-muted-foreground">
-        {widget.title}
-      </h3>
+      <AboutHead about={widget.about}>
+        <h3 data-widget-head="" className="text-xs text-muted-foreground">
+          {widget.title}
+        </h3>
+      </AboutHead>
       <svg
         viewBox={`0 0 ${W} ${H}`}
         role="img"

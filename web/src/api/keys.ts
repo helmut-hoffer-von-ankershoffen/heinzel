@@ -163,6 +163,7 @@ export const keys = {
       },
       showcase: (spec: string) => ["system", "plugin", "showcase", spec] as const,
     },
+    news: (newer: boolean) => ["system", "changelog", "news", newer] as const,
     released: (version: string) => ["system", "changelog", "released", version] as const,
     runner: {
       chat: {

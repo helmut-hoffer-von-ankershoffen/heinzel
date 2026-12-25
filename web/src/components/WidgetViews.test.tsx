@@ -142,6 +142,23 @@ describe("A card with several views", () => {
     expect(selected()).toBe("Cores");
   });
 
+  it("shows the chosen view also when its glide was stopped on its way", async () => {
+    mock(entry);
+    const user = userEvent.setup();
+    renderAt("/");
+    const group = await card();
+    const strip = group.querySelector("[data-view-strip]") as HTMLDivElement;
+    Object.defineProperty(strip, "clientWidth", { value: 300 });
+    await user.click(within(group).getByRole("tab", { name: "CPU, last hour" }));
+    strip.scrollLeft = 90; // Tab reached a button there, and the browser stopped the glide to bring it into view
+    fireEvent.scroll(strip);
+    strip.scrollLeft = 0;
+    fireEvent.scroll(strip);
+    expect(selected()).toBe("CPU, last hour");
+    await waitFor(() => expect(strip.scrollLeft).toBe(300));
+    expect(selected()).toBe("CPU, last hour");
+  });
+
   it("opens on the remembered view, or the first when that one is gone", async () => {
     mock({ ...entry, selected: "cores" });
     renderAt("/");

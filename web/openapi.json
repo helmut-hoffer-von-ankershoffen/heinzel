@@ -1,6 +1,83 @@
 {
   "components": {
     "schemas": {
+      "About": {
+        "additionalProperties": false,
+        "description": "Where the numbers of a card, chart, table, pane or page come from; the app shows it behind a small (i).",
+        "properties": {
+          "how": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How it was worked out, e.g. `The sum of the orders, each at the rate of its day.`",
+            "title": "How"
+          },
+          "missing": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What is not in it, e.g. `Orders of the last ten minutes may not be there yet.`",
+            "title": "Missing"
+          },
+          "read_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the numbers were last read at their source, with the offset.",
+            "title": "Read At"
+          },
+          "what": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What is counted, and over which time, e.g. `Every paid order since midnight, refunds left out.`",
+            "title": "What"
+          },
+          "where": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where from: who measured or keeps it, e.g. `The shop's own order list, read through its API.`",
+            "title": "Where"
+          }
+        },
+        "title": "About",
+        "type": "object"
+      },
       "Access-Input": {
         "additionalProperties": false,
         "description": "All a Heinzel may use, in every one of its jobs: what the person's yes is bound to.",
@@ -914,6 +991,40 @@
         "title": "ActionValue",
         "type": "object"
       },
+      "ActivityAbout": {
+        "description": "What each part of process activity counts and leaves out, for the app, the terminal and agents.",
+        "properties": {
+          "compute": {
+            "$ref": "#/components/schemas/About",
+            "description": "Compute by kind: everything Heinzel runs."
+          },
+          "heads": {
+            "$ref": "#/components/schemas/About",
+            "description": "Who asked: the shares by the way the work came in."
+          },
+          "process": {
+            "$ref": "#/components/schemas/About",
+            "description": "The process itself: its child processes, threads and memory."
+          },
+          "work": {
+            "$ref": "#/components/schemas/About",
+            "description": "Where the CPU time goes: the kinds of work and their shares."
+          },
+          "work_estimated": {
+            "$ref": "#/components/schemas/About",
+            "description": "The same for a process whose sampler says its shares are estimated."
+          }
+        },
+        "required": [
+          "work",
+          "work_estimated",
+          "heads",
+          "process",
+          "compute"
+        ],
+        "title": "ActivityAbout",
+        "type": "object"
+      },
       "ActivityBucket": {
         "additionalProperties": false,
         "description": "CPU time of one kind of work in a window.",
@@ -976,6 +1087,17 @@
       "ActivityOverview": {
         "description": "Where the long-lived hz processes spend their CPU time in one window, with a sentence saying so.",
         "properties": {
+          "about": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActivityAbout"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where these figures come from: what they count, how, and what is missing."
+          },
           "compute": {
             "anyOf": [
               {
@@ -3721,6 +3843,17 @@
         "additionalProperties": false,
         "description": "A card: a title, a short body and up to three buttons.",
         "properties": {
+          "about": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/About"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where its numbers come from, behind a small (i); leave it out where the title already says it all."
+          },
           "actions": {
             "description": "Up to three buttons.",
             "items": {
@@ -4325,6 +4458,17 @@
         "additionalProperties": false,
         "description": "A line over time, with optional bars, a range band and a now marker; `summary` is its text alternative.",
         "properties": {
+          "about": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/About"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where its numbers come from, behind a small (i); leave it out where the title already says it all."
+          },
           "bars": {
             "anyOf": [
               {
@@ -5867,7 +6011,7 @@
         "type": "object"
       },
       "Coming": {
-        "description": "The entries of all calendars you have switched on, soonest first.",
+        "description": "The entries of all calendars you have switched on, in the order they begin.",
         "properties": {
           "calendars": {
             "description": "The calendars that were asked.",
@@ -5879,12 +6023,12 @@
           },
           "covers": {
             "default": "",
-            "description": "The days that were read; nothing here says what is on another day.",
+            "description": "In words, from when to when and in which calendars it was read.",
             "title": "Covers",
             "type": "string"
           },
           "entries": {
-            "description": "The entries, soonest first.",
+            "description": "The entries, in the order they begin.",
             "items": {
               "$ref": "#/components/schemas/ComingEntry"
             },
@@ -5893,7 +6037,7 @@
           },
           "left_out": {
             "default": 0,
-            "description": "How many of the latest entries had no room in this answer.",
+            "description": "How many entries that are not over had no room in this answer.",
             "title": "Left Out",
             "type": "integer"
           },
@@ -5902,6 +6046,12 @@
             "format": "date-time",
             "title": "Now",
             "type": "string"
+          },
+          "over_left_out": {
+            "default": 0,
+            "description": "How many that are over had no room; they give way first.",
+            "title": "Over Left Out",
+            "type": "integer"
           },
           "problem": {
             "anyOf": [
@@ -5914,6 +6064,12 @@
             ],
             "description": "Why nothing was read; none when it was.",
             "title": "Problem"
+          },
+          "since": {
+            "description": "The midnight today began with; what ended before is not in the list.",
+            "format": "date-time",
+            "title": "Since",
+            "type": "string"
           },
           "sources_note": {
             "anyOf": [
@@ -5933,6 +6089,12 @@
             "title": "Switched Off",
             "type": "integer"
           },
+          "today": {
+            "default": "",
+            "description": "In words, how today stands: what is over, on now and still to come.",
+            "title": "Today",
+            "type": "string"
+          },
           "until": {
             "description": "The end of the last day.",
             "format": "date-time",
@@ -5950,6 +6112,7 @@
         },
         "required": [
           "now",
+          "since",
           "until"
         ],
         "title": "Coming",
@@ -6006,6 +6169,17 @@
             "description": "When it starts, in your time zone.",
             "format": "date-time",
             "title": "Start",
+            "type": "string"
+          },
+          "state": {
+            "default": "coming",
+            "description": "Whether it is over, on now, or still to come.",
+            "enum": [
+              "over",
+              "now",
+              "coming"
+            ],
+            "title": "State",
             "type": "string"
           },
           "title": {
@@ -10998,6 +11172,17 @@
         "additionalProperties": false,
         "description": "A big value with a picture: an icon or a Heinzelmännchen, a line under it, and an optional compact row.",
         "properties": {
+          "about": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/About"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where its numbers come from, behind a small (i); leave it out where the title already says it all."
+          },
           "avatar": {
             "anyOf": [
               {
@@ -14493,6 +14678,17 @@
         "additionalProperties": false,
         "description": "A titled list of up to eight lines.",
         "properties": {
+          "about": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/About"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where its numbers come from, behind a small (i); leave it out where the title already says it all."
+          },
           "items": {
             "description": "Up to eight lines.",
             "items": {
@@ -15448,6 +15644,17 @@
         "additionalProperties": false,
         "description": "One number with a label, and how it moved.",
         "properties": {
+          "about": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/About"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where its numbers come from, behind a small (i); leave it out where the title already says it all."
+          },
           "delta": {
             "anyOf": [
               {
@@ -16214,6 +16421,12 @@
       "NewMail": {
         "description": "What came into your inbox.",
         "properties": {
+          "covers": {
+            "default": "",
+            "description": "In words, from when to when your inbox was read.",
+            "title": "Covers",
+            "type": "string"
+          },
           "left_out": {
             "default": 0,
             "description": "How many more came than the list shows.",
@@ -17896,6 +18109,42 @@
           "artifacts"
         ],
         "title": "PersonalArtifacts",
+        "type": "object"
+      },
+      "PlainNotes": {
+        "description": "What one version brings, in sentences a person understands.",
+        "properties": {
+          "day": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The day it was released; none if it isn't recorded.",
+            "title": "Day"
+          },
+          "sentences": {
+            "description": "What a person can do now and what works again, at most eight plain sentences; empty when its notes say nothing a person would notice.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Sentences",
+            "type": "array"
+          },
+          "version": {
+            "description": "The version.",
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "title": "PlainNotes",
         "type": "object"
       },
       "PlaybookDoc": {
@@ -20506,6 +20755,17 @@
         "additionalProperties": false,
         "description": "How much of something is done.",
         "properties": {
+          "about": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/About"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where its numbers come from, behind a small (i); leave it out where the title already says it all."
+          },
           "done": {
             "description": "How many are done, at most `total`.",
             "minimum": 0.0,
@@ -25715,6 +25975,17 @@
         "additionalProperties": false,
         "description": "A short item of the status bar: text, an optional live time after it, detail on hover, a click.",
         "properties": {
+          "about": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/About"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where its numbers come from, behind a small (i); leave it out where the title already says it all."
+          },
           "actions": {
             "description": "Up to four buttons shown with the detail, e.g. Install and Logs.",
             "items": {
@@ -26753,6 +27024,17 @@
         "additionalProperties": false,
         "description": "A text shown whole: a report, or a post that waits for a yes. The card is as high as the text needs.",
         "properties": {
+          "about": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/About"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where its numbers come from, behind a small (i); leave it out where the title already says it all."
+          },
           "actions": {
             "description": "Up to three buttons.",
             "items": {
@@ -29692,6 +29974,17 @@
             "title": "Abi",
             "type": "integer"
           },
+          "about": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/About"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the page's numbers come from, behind a small (i)."
+          },
           "actions": {
             "additionalProperties": {
               "discriminator": {
@@ -30038,6 +30331,16 @@
       "WeekLine": {
         "description": "How this week's meetings with others ended, as far as hz knows. For you alone.",
         "properties": {
+          "about": {
+            "$ref": "#/components/schemas/About",
+            "default": {
+              "how": "“In time” allows one extra minute; “given back” is the time left when you ended early.",
+              "missing": "How a meeting ended when you pressed nothing; it counts as unknown.",
+              "what": "Meetings with other people since Monday that ran while Heinzel was counting them down.",
+              "where": "Your calendar's planned times, and what you pressed in Heinzel's meeting countdown."
+            },
+            "description": "Where these counts come from, and what is missing."
+          },
           "given": {
             "description": "Minutes given back by ending early.",
             "title": "Given",
@@ -39728,7 +40031,7 @@
     },
     "/mail/new": {
       "get": {
-        "description": "Show what came into your inbox lately: who wrote, about what, if you read it, and how it begins.",
+        "description": "Show new mail in your inbox, and since when: who wrote, about what, if you read it, how it begins.",
         "operationId": "mail_new",
         "parameters": [
           {
@@ -39766,7 +40069,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Show what came into your inbox lately: who wrote, about what, if you read it, and how it begins.",
+        "summary": "Show new mail in your inbox, and since when: who wrote, about what, if you read it, how it begins.",
         "tags": [
           "mail"
         ]
@@ -40155,7 +40458,7 @@
     },
     "/org/coming": {
       "get": {
-        "description": "Show what is coming up in all your calendars, today and the next days, and what could not be read.",
+        "description": "Show all of today and the next days in your calendars; never call a time empty that was not read.",
         "operationId": "org_coming",
         "parameters": [
           {
@@ -40193,7 +40496,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Show what is coming up in all your calendars, today and the next days, and what could not be read.",
+        "summary": "Show all of today and the next days in your calendars; never call a time empty that was not read.",
         "tags": [
           "org"
         ]
@@ -41066,6 +41369,56 @@
           }
         },
         "summary": "Show the installed version's changelog as Markdown, or with `--newer` what newer releases bring.",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/system/changelog/news": {
+      "get": {
+        "description": "Show what is new in your version and the ones before it, in at most eight plain sentences each.\n\nThey are the sentences the pull requests were merged with, not a summary: nothing is asked and nothing is made up.\nWhat only a programmer needs, such as tests and builds, is left out; `hz system changelog` has every change.",
+        "operationId": "system_changelog_news",
+        "parameters": [
+          {
+            "description": "Show what the newer releases of your update channel bring instead; asks PyPI and GitHub.",
+            "in": "query",
+            "name": "newer",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Show what the newer releases of your update channel bring instead; asks PyPI and GitHub.",
+              "title": "Newer",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PlainNotes"
+                  },
+                  "title": "Response System Changelog News",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Show what is new in your version and the ones before it, in at most eight plain sentences each.",
         "tags": [
           "system"
         ]

@@ -77,7 +77,10 @@ list is short, and the list is short enough to be read.
    because it never looked or could read nothing of it, is `partly` done and not `done`; its notice is the ordinary one.
    A run that read nothing of what it asked for has failed, and so has one whose report is a single stray word, after it
    was asked once more. When the person takes back the access or pauses the job while it runs, its answer is thrown
-   away. The run hears when the report before it was made, and nothing else of it.
+   away. The run hears when the report before it was made, and nothing else of it. A calendar is read from the first
+   minute of today, not from now on: a run in the evening would find a full day empty. Each answer says in words from
+   when to when it was read, and of each appointment whether it is over, so that a report can tell "nothing more today"
+   from "nothing today" and "no new mail since yesterday, 18:00" from "no mail".
 8. **Three things always wait for the person**: any spending, from the first cent; deleting for good, while the Trash
    and an archive are fine; and every email, also one to a single person. No access gives them. An exception would be a
    line of its own on the card of one Heinzel, never a general setting.

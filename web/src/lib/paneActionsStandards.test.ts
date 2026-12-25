@@ -33,10 +33,8 @@ it("scans multi-line tags and skips arrow functions inside props", () => {
   expect(tags.every(underlined)).toBe(true);
 });
 
-// Footer panes that may break the structure, with the reason in their `freeform` prop. Only the version pane.
-const FREEFORM: Record<string, number> = {
-  "../layout/StatusBar.tsx": 1,
-};
+// Footer panes that may break the structure, with the reason in their `freeform` prop. None does.
+const FREEFORM: Record<string, number> = {};
 
 it("gives every footer pane one structure: content, a divider, then one row of action buttons", () => {
   const titleActions: string[] = [];

@@ -2434,8 +2434,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Show what came into your inbox lately: who wrote, about what, if you read it, and how it begins.
-         * @description Show what came into your inbox lately: who wrote, about what, if you read it, and how it begins.
+         * Show new mail in your inbox, and since when: who wrote, about what, if you read it, how it begins.
+         * @description Show new mail in your inbox, and since when: who wrote, about what, if you read it, how it begins.
          */
         get: operations["mail_new"];
         put?: never;
@@ -2666,8 +2666,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Show what is coming up in all your calendars, today and the next days, and what could not be read.
-         * @description Show what is coming up in all your calendars, today and the next days, and what could not be read.
+         * Show all of today and the next days in your calendars; never call a time empty that was not read.
+         * @description Show all of today and the next days in your calendars; never call a time empty that was not read.
          */
         get: operations["org_coming"];
         put?: never;
@@ -3084,6 +3084,29 @@ export interface paths {
          *         HeinzelError: If the changelog is not part of this installation, or, with `--newer`, GitHub can't be asked.
          */
         get: operations["system_changelog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/system/changelog/news": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show what is new in your version and the ones before it, in at most eight plain sentences each.
+         * @description Show what is new in your version and the ones before it, in at most eight plain sentences each.
+         *
+         *     They are the sentences the pull requests were merged with, not a summary: nothing is asked and nothing is made up.
+         *     What only a programmer needs, such as tests and builds, is left out; `hz system changelog` has every change.
+         */
+        get: operations["system_changelog_news"];
         put?: never;
         post?: never;
         delete?: never;
@@ -6025,6 +6048,37 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /**
+         * About
+         * @description Where the numbers of a card, chart, table, pane or page come from; the app shows it behind a small (i).
+         */
+        About: {
+            /**
+             * How
+             * @description How it was worked out, e.g. `The sum of the orders, each at the rate of its day.`
+             */
+            how?: string | null;
+            /**
+             * Missing
+             * @description What is not in it, e.g. `Orders of the last ten minutes may not be there yet.`
+             */
+            missing?: string | null;
+            /**
+             * Read At
+             * @description When the numbers were last read at their source, with the offset.
+             */
+            read_at?: string | null;
+            /**
+             * What
+             * @description What is counted, and over which time, e.g. `Every paid order since midnight, refunds left out.`
+             */
+            what?: string | null;
+            /**
+             * Where
+             * @description Where from: who measured or keeps it, e.g. `The shop's own order list, read through its API.`
+             */
+            where?: string | null;
+        };
+        /**
          * Access
          * @description All a Heinzel may use, in every one of its jobs: what the person's yes is bound to.
          */
@@ -6511,6 +6565,22 @@ export interface components {
             value: string;
         };
         /**
+         * ActivityAbout
+         * @description What each part of process activity counts and leaves out, for the app, the terminal and agents.
+         */
+        ActivityAbout: {
+            /** @description Compute by kind: everything Heinzel runs. */
+            compute: components["schemas"]["About"];
+            /** @description Who asked: the shares by the way the work came in. */
+            heads: components["schemas"]["About"];
+            /** @description The process itself: its child processes, threads and memory. */
+            process: components["schemas"]["About"];
+            /** @description Where the CPU time goes: the kinds of work and their shares. */
+            work: components["schemas"]["About"];
+            /** @description The same for a process whose sampler says its shares are estimated. */
+            work_estimated: components["schemas"]["About"];
+        };
+        /**
          * ActivityBucket
          * @description CPU time of one kind of work in a window.
          */
@@ -6547,6 +6617,8 @@ export interface components {
          * @description Where the long-lived hz processes spend their CPU time in one window, with a sentence saying so.
          */
         ActivityOverview: {
+            /** @description Where these figures come from: what they count, how, and what is missing. */
+            about?: components["schemas"]["ActivityAbout"] | null;
             /** @description CPU time of everything Heinzel runs, by kind: Python, Mac app, graphics and media, web content, tools and other, each kind naming its processes. */
             compute?: components["schemas"]["ComputeBreakdown"] | null;
             /** @description The processes, each with the chosen window only. */
@@ -8124,6 +8196,8 @@ export interface components {
          * @description A card: a title, a short body and up to three buttons.
          */
         CardWidget: {
+            /** @description Where its numbers come from, behind a small (i); leave it out where the title already says it all. */
+            about?: components["schemas"]["About"] | null;
             /**
              * Actions
              * @description Up to three buttons.
@@ -8451,6 +8525,8 @@ export interface components {
          * @description A line over time, with optional bars, a range band and a now marker; `summary` is its text alternative.
          */
         ChartWidget: {
+            /** @description Where its numbers come from, behind a small (i); leave it out where the title already says it all. */
+            about?: components["schemas"]["About"] | null;
             /**
              * Bars
              * @description A second series drawn as bars from 0 to 1, one per point, e.g. chance of rain.
@@ -9314,7 +9390,7 @@ export interface components {
         };
         /**
          * Coming
-         * @description The entries of all calendars you have switched on, soonest first.
+         * @description The entries of all calendars you have switched on, in the order they begin.
          */
         Coming: {
             /**
@@ -9324,18 +9400,18 @@ export interface components {
             calendars?: string[];
             /**
              * Covers
-             * @description The days that were read; nothing here says what is on another day.
+             * @description In words, from when to when and in which calendars it was read.
              * @default
              */
             covers: string;
             /**
              * Entries
-             * @description The entries, soonest first.
+             * @description The entries, in the order they begin.
              */
             entries?: components["schemas"]["ComingEntry"][];
             /**
              * Left Out
-             * @description How many of the latest entries had no room in this answer.
+             * @description How many entries that are not over had no room in this answer.
              * @default 0
              */
             left_out: number;
@@ -9346,10 +9422,22 @@ export interface components {
              */
             now: string;
             /**
+             * Over Left Out
+             * @description How many that are over had no room; they give way first.
+             * @default 0
+             */
+            over_left_out: number;
+            /**
              * Problem
              * @description Why nothing was read; none when it was.
              */
             problem?: string | null;
+            /**
+             * Since
+             * Format: date-time
+             * @description The midnight today began with; what ended before is not in the list.
+             */
+            since: string;
             /**
              * Sources Note
              * @description Why only the main calendar was read; none when all of them were.
@@ -9361,6 +9449,12 @@ export interface components {
              * @default 0
              */
             switched_off: number;
+            /**
+             * Today
+             * @description In words, how today stands: what is over, on now and still to come.
+             * @default
+             */
+            today: string;
             /**
              * Until
              * Format: date-time
@@ -9425,6 +9519,13 @@ export interface components {
              * @description When it starts, in your time zone.
              */
             start: string;
+            /**
+             * State
+             * @description Whether it is over, on now, or still to come.
+             * @default coming
+             * @enum {string}
+             */
+            state: "over" | "now" | "coming";
             /**
              * Title
              * @description Its title.
@@ -12271,6 +12372,8 @@ export interface components {
          * @description A big value with a picture: an icon or a Heinzelmännchen, a line under it, and an optional compact row.
          */
         GraphicWidget: {
+            /** @description Where its numbers come from, behind a small (i); leave it out where the title already says it all. */
+            about?: components["schemas"]["About"] | null;
             /** @description A Heinzelmännchen beside the value; wins over `icon`. */
             avatar?: components["schemas"]["Avatar"] | null;
             /**
@@ -14175,6 +14278,8 @@ export interface components {
          * @description A titled list of up to eight lines.
          */
         ListWidget: {
+            /** @description Where its numbers come from, behind a small (i); leave it out where the title already says it all. */
+            about?: components["schemas"]["About"] | null;
             /**
              * Items
              * @description Up to eight lines.
@@ -14696,6 +14801,8 @@ export interface components {
          * @description One number with a label, and how it moved.
          */
         MetricWidget: {
+            /** @description Where its numbers come from, behind a small (i); leave it out where the title already says it all. */
+            about?: components["schemas"]["About"] | null;
             /**
              * Delta
              * @description How it moved, as shown, e.g. `+3 this week`.
@@ -15108,6 +15215,12 @@ export interface components {
          * @description What came into your inbox.
          */
         NewMail: {
+            /**
+             * Covers
+             * @description In words, from when to when your inbox was read.
+             * @default
+             */
+            covers: string;
             /**
              * Left Out
              * @description How many more came than the list shows.
@@ -16076,6 +16189,27 @@ export interface components {
              * @description The owning personal session.
              */
             session_id: string;
+        };
+        /**
+         * PlainNotes
+         * @description What one version brings, in sentences a person understands.
+         */
+        PlainNotes: {
+            /**
+             * Day
+             * @description The day it was released; none if it isn't recorded.
+             */
+            day?: string | null;
+            /**
+             * Sentences
+             * @description What a person can do now and what works again, at most eight plain sentences; empty when its notes say nothing a person would notice.
+             */
+            sentences?: string[];
+            /**
+             * Version
+             * @description The version.
+             */
+            version: string;
         };
         /**
          * PlaybookDoc
@@ -17595,6 +17729,8 @@ export interface components {
          * @description How much of something is done.
          */
         ProgressWidget: {
+            /** @description Where its numbers come from, behind a small (i); leave it out where the title already says it all. */
+            about?: components["schemas"]["About"] | null;
             /**
              * Done
              * @description How many are done, at most `total`.
@@ -20793,6 +20929,8 @@ export interface components {
          * @description A short item of the status bar: text, an optional live time after it, detail on hover, a click.
          */
         StatusItem: {
+            /** @description Where its numbers come from, behind a small (i); leave it out where the title already says it all. */
+            about?: components["schemas"]["About"] | null;
             /**
              * Actions
              * @description Up to four buttons shown with the detail, e.g. Install and Logs.
@@ -21352,6 +21490,8 @@ export interface components {
          * @description A text shown whole: a report, or a post that waits for a yes. The card is as high as the text needs.
          */
         TextWidget: {
+            /** @description Where its numbers come from, behind a small (i); leave it out where the title already says it all. */
+            about?: components["schemas"]["About"] | null;
             /**
              * Actions
              * @description Up to three buttons.
@@ -23045,6 +23185,8 @@ export interface components {
              * @description Required version of the view SDK ABI.
              */
             abi: number;
+            /** @description Where the page's numbers come from, behind a small (i). */
+            about?: components["schemas"]["About"] | null;
             /**
              * Actions
              * @description Named, resolved effects the view may request through the host gate.
@@ -23224,6 +23366,16 @@ export interface components {
          * @description How this week's meetings with others ended, as far as hz knows. For you alone.
          */
         WeekLine: {
+            /**
+             * @description Where these counts come from, and what is missing.
+             * @default {
+             *       "how": "“In time” allows one extra minute; “given back” is the time left when you ended early.",
+             *       "missing": "How a meeting ended when you pressed nothing; it counts as unknown.",
+             *       "what": "Meetings with other people since Monday that ran while Heinzel was counting them down.",
+             *       "where": "Your calendar's planned times, and what you pressed in Heinzel's meeting countdown."
+             *     }
+             */
+            about: components["schemas"]["About"];
             /**
              * Given
              * @description Minutes given back by ending early.
@@ -25318,6 +25470,7 @@ export interface components {
     headers: never;
     pathItems: never;
 }
+export type SchemaAbout = components['schemas']['About'];
 export type SchemaAccessInput = components['schemas']['Access-Input'];
 export type SchemaAccessList = components['schemas']['AccessList'];
 export type SchemaAccessOption = components['schemas']['AccessOption'];
@@ -25327,6 +25480,7 @@ export type SchemaActionEntry = components['schemas']['ActionEntry'];
 export type SchemaActionPreview = components['schemas']['ActionPreview'];
 export type SchemaActionProposal = components['schemas']['ActionProposal'];
 export type SchemaActionValue = components['schemas']['ActionValue'];
+export type SchemaActivityAbout = components['schemas']['ActivityAbout'];
 export type SchemaActivityBucket = components['schemas']['ActivityBucket'];
 export type SchemaActivityOverview = components['schemas']['ActivityOverview'];
 export type SchemaActivityReport = components['schemas']['ActivityReport'];
@@ -25593,6 +25747,7 @@ export type SchemaParameterDoc = components['schemas']['ParameterDoc'];
 export type SchemaParticipant = components['schemas']['Participant'];
 export type SchemaPersonalArtifact = components['schemas']['PersonalArtifact'];
 export type SchemaPersonalArtifacts = components['schemas']['PersonalArtifacts'];
+export type SchemaPlainNotes = components['schemas']['PlainNotes'];
 export type SchemaPlaybookDoc = components['schemas']['PlaybookDoc'];
 export type SchemaPlaybookList = components['schemas']['PlaybookList'];
 export type SchemaPlaybookView = components['schemas']['PlaybookView'];
@@ -30594,6 +30749,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": string | components["schemas"]["ReleaseNotes"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    system_changelog_news: {
+        parameters: {
+            query?: {
+                /** @description Show what the newer releases of your update channel bring instead; asks PyPI and GitHub. */
+                newer?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlainNotes"][];
                 };
             };
             /** @description Validation Error */

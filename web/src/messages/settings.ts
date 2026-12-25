@@ -92,7 +92,7 @@ export const settings = {
   "settings.preview.weather.cold": "Cold",
   "account.help": "Get help",
   "account.workspaces": "Workspaces…",
-  "account.changelog": "View changelog",
+  "account.changelog": "What's new",
   "account.learn": "Learn more",
   "account.setup": "Set up hz",
   "account.doctor": "Check this machine",

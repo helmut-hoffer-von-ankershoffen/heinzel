@@ -1,0 +1,33 @@
+name: Pull request text
+
+# A change people can notice says so in one plain sentence, which hz shows them as "What's new"
+# (docs/dev/WHAT_IS_NEW.md). A missing one is a notice, never a red check: the merge queue waits for every red one.
+# A run of its own, because it also has to run when only the title or the text is edited.
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions: {}
+
+concurrency:
+  group: pr-text-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  news:
+    name: What is new
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-uv
+      - name: A sentence for the person who uses hz
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+          BODY: ${{ github.event.pull_request.body }}
+        run: make news-line WARN=1

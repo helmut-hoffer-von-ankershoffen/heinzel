@@ -461,6 +461,9 @@ async function other(options) {
   await context.close();
 }
 
+/** What a finger presses: buttons and lists. */
+const pressed = (part) => part.getByRole("button").or(part.locator("select"));
+
 async function opened(browser, { width, mode, engine, view, name = view, hz }) {
   const phone = width < 700;
   const context = await browser.newContext({
@@ -516,7 +519,7 @@ async function opened(browser, { width, mode, engine, view, name = view, hz }) {
     assert.equal(wide, 0, `${state} fits the screen at ${width}`);
     if (phone)
       // Of the whole page only the parts this journey is about: the older sections have checks of their own.
-      for (const button of await (part ?? page.getByRole("region", { name: PARTS })).getByRole("button").all())
+      for (const button of await pressed(part ?? page.getByRole("region", { name: PARTS })).all())
         if (await button.isVisible()) {
           const box = await button.boundingBox();
           assert.ok(box.height >= 43.5, `${await button.textContent()} is large enough for a finger in ${state}`);
@@ -1110,6 +1113,12 @@ async function reports(options) {
   await show("Kuno: What we eat");
   await press(card.getByRole("button", { name: "Show less" }));
   await all.waitFor();
+  // The dot shows the view that is shown, whoever moves the strip: Tab reaches into a view that is still sliding in.
+  await show("Helga: Morning brief");
+  await card.getByRole("tab", { name: "Kuno: What we eat" }).press("Enter");
+  for (let step = 0; step < 2; step++) await page.keyboard.press("Shift+Tab");
+  await page.waitForFunction((node) => Math.abs(node.scrollLeft - node.clientWidth) < 2, strip);
+  assert.equal(await card.getByRole("tab", { selected: true }).getAttribute("aria-label"), "Kuno: What we eat");
   assert.deepEqual(errors, []);
   await context.close();
 }

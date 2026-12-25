@@ -233,7 +233,7 @@ Your new mail as one list: who wrote, about what, and how it begins.
 
 | Operation | CLI | MCP tool | REST | Web | Changes state | Expert |
 | --- | --- | --- | --- | --- | --- | --- |
-| Show what came into your inbox lately: who wrote, about what, if you read it, and how it begins. | `hz mail new` | — | — | `GET /api/mail/new` |  | expert |
+| Show new mail in your inbox, and since when: who wrote, about what, if you read it, how it begins. | `hz mail new` | — | — | `GET /api/mail/new` |  | expert |
 
 ## `org`
 
@@ -241,7 +241,7 @@ Your profile, and the team, org and company you work with.
 
 | Operation | CLI | MCP tool | REST | Web | Changes state | Expert |
 | --- | --- | --- | --- | --- | --- | --- |
-| Show what is coming up in all your calendars, today and the next days, and what could not be read. | `hz org coming` | `org_coming` | — | `GET /api/org/coming` |  | expert |
+| Show all of today and the next days in your calendars; never call a time empty that was not read. | `hz org coming` | `org_coming` | — | `GET /api/org/coming` |  | expert |
 | List the calendars hz reads for you, by name, and the ones you have switched off. | `hz org calendars` | — | — | `GET /api/org/calendars` |  | expert |
 | Show your profile: who you are, your role, time zone and working hours, and what is still missing. | `hz org show` | `org_show` | — | `GET /api/org/show` |  |  |
 | Show the meeting you are in now and your next one, from your selected calendars (all by default). | `hz org agenda` | `org_agenda` | — | `GET /api/org/agenda` |  | expert |
@@ -361,6 +361,7 @@ Release notes of the installed version and of newer releases.
 | Operation | CLI | MCP tool | REST | Web | Changes state | Expert |
 | --- | --- | --- | --- | --- | --- | --- |
 | Show the installed version's changelog as Markdown, or with `--newer` what newer releases bring. | `hz system changelog` | `system_changelog` | `GET /system/changelog` | `GET /api/system/changelog` |  | expert |
+| Show what is new in your version and the ones before it, in at most eight plain sentences each. | `hz system changelog news` | `system_changelog_news` | `GET /system/changelog/news` | `GET /api/system/changelog/news` |  | expert |
 | Show the installed version's GitHub publication time or changelog date. | `hz system changelog released` | `system_changelog_released` | `GET /system/changelog/released` | `GET /api/system/changelog/released` |  | expert |
 
 Settings: [`[system.changelog]`](CONFIGURATION.md#systemchangelog).
