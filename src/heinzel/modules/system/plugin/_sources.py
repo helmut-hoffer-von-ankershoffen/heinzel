@@ -40,7 +40,7 @@ from pydantic import SecretStr
 import heinzel.modules.system.plugin._github_errors as gh_errors
 from heinzel import HeinzelError, __version__
 from heinzel.kernel import CORE_DISTRIBUTION, subprocess_environment
-from heinzel.modules.system._github import GITHUB_API, RateLimitedError, get_json, rate_limit_in
+from heinzel.modules.system._github import GITHUB_API, RateLimitedError, get_json, gh_keeps, rate_limit_in
 from heinzel.modules.system.plugin._local_git import LOCAL_BASE, local_getter, local_revision
 
 PREFIX = "heinzel-"
@@ -652,7 +652,7 @@ def github_getter(token: SecretStr | None, read: Callable[..., Any] | None = Non
     def through_gh(path: str) -> Any:  # noqa: ANN401 - free-form JSON
         try:
             result = subprocess.run(  # noqa: S603 - resolved gh, fixed arguments, no shell
-                [gh or "gh", "api", "--cache", "10m", "-H", "Accept: application/vnd.github+json", path],
+                [gh or "gh", "api", "--cache", gh_keeps(), "-H", "Accept: application/vnd.github+json", path],
                 capture_output=True,
                 text=True,
                 check=False,

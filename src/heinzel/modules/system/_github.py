@@ -30,6 +30,22 @@ MAX_BYTES = 1_000_000
 _CONDITIONAL: dict[str, tuple[str, bytes]] = {}
 """The last ETag and body per request, so a repeat asks "changed?" and a 304 costs no rate limit."""
 _CONDITIONAL_LIMIT = 256
+GH_KEEPS = 600
+"""For how many seconds an answer that the gh CLI keeps on disk counts in a look nobody asked for."""
+_person_asked_at = [float("-inf")]
+
+
+def person_asks() -> None:
+    """A person wants to know now: from here on no answer from before this moment counts (`gh_keeps`)."""
+    _person_asked_at[0] = SYSTEM_CLOCK.monotonic()
+
+
+def gh_keeps() -> str:
+    """How old an answer on disk may be, as `gh api --cache` takes it: every process of the person shares them.
+
+    One second at least: gh then asks anew and keeps the answer, so the next scheduled look reads it, not an older one.
+    """
+    return f"{max(1.0, min(GH_KEEPS, SYSTEM_CLOCK.monotonic() - _person_asked_at[0])):.1f}s"
 
 
 class TooLargeError(ValueError):

@@ -3,6 +3,9 @@
 On Dev the check runs every minute, and each plugin pinned to a GitHub commit costs several requests. Without a login
 GitHub answers 60 an hour for the whole network. What names a full commit never changes and is asked once. Anything
 else is asked again after an hour, or later when there is so much of it that `PER_HOUR` would be passed.
+
+With the gh CLI the answers come through it, and it keeps them on disk for every process of the person (`gh_keeps`).
+Whatever is kept, a look a person asks for reads nothing from before it (`ask_again`).
 """
 
 __lazy_modules__ = ["heinzel.modules.system._github"]
@@ -18,7 +21,7 @@ from typing import Any
 from pydantic import SecretStr
 
 from heinzel._adapter_system import SYSTEM_CLOCK
-from heinzel.modules.system._github import get_json
+from heinzel.modules.system._github import get_json, person_asks
 
 PER_HOUR = 6
 """How many answers that can change are asked again per hour, for all plugins together."""
@@ -31,6 +34,7 @@ _asked_by_person = [0]
 def ask_again() -> None:
     """A person wants to know now: every answer that can change is asked for once more."""
     _asked_by_person[0] += 1
+    person_asks()
 
 
 class KeptAnswers:

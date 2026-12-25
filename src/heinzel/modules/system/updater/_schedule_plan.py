@@ -23,8 +23,8 @@ DEV_CHECK_EVERY = timedelta(minutes=1)
 itself is found on PyPI (kept with its ETag, so an unchanged answer is a `304`) and github.com's download redirect
 (`_release_index`), its acceptance marker is one asset download; each plugin from the index is one GET of PyPI; a
 tagged plugin's tags come from an anonymous `git ls-remote`. Only a new release is asked further, through the
-person's `gh` login (`gh api --cache 10m`): its commit, its GitHub Release and, for an index plugin, that Release's
-files."""
+person's `gh` login, kept for ten minutes (`_github.gh_keeps`): its commit, its GitHub Release and, for an index
+plugin, that Release's files."""
 DEV_JITTER = timedelta(seconds=15)
 """At most this much is added to each check on Dev at random."""
 

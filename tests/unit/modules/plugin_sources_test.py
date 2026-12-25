@@ -247,13 +247,14 @@ def test_gh_reads_the_api_with_your_login(monkeypatch):
 
     monkeypatch.setattr(_sources.shutil, "which", lambda name: "/opt/bin/gh")
     monkeypatch.setattr(_sources.subprocess, "run", run)
+    monkeypatch.setattr(_sources, "gh_keeps", lambda: "600s")
     get = _sources.github_getter(None)
     assert get("repos/o/x") == {"ok": True}
     assert calls[0] == [
         "/opt/bin/gh",
         "api",
         "--cache",
-        "10m",
+        "600s",
         "-H",
         "Accept: application/vnd.github+json",
         "repos/o/x",
