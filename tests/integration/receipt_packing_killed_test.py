@@ -1,7 +1,8 @@
 """Packing receipts survives a kill at any step and a disk that refuses at any step: no receipt is ever gone (ADR 0020).
 
 A process of its own packs small copies of one folder again and again, each time in a fork that ends at the next step:
-what Python reports to an audit hook before it does it, such as opening, renaming or removing a file.
+what Python reports to an audit hook before it does it, such as renaming or removing a file. Opening a file to read it
+is no step: the folders are the same before the next one.
 """
 
 import json
@@ -46,10 +47,17 @@ shutil.copytree(whole, copies / "warm")
 pack(copies / "warm")  # loads what it needs, so that no step of a fork is an import
 shutil.rmtree(copies / "warm")
 
+def is_step(event, args):
+    if event == "open":
+        return bool(args[2] & (os.O_WRONLY | os.O_RDWR | os.O_CREAT))
+    return event.startswith(("os.", "fcntl.", "tempfile.", "sqlite3.", "time."))
+
 def ends_at(step):
     seen = 0
-    def hook(event, _args):
+    def hook(event, args):
         nonlocal seen
+        if not is_step(event, args):
+            return
         seen += 1
         if seen == step and how == "killed":
             os.kill(os.getpid(), signal.SIGKILL)
@@ -110,6 +118,12 @@ def receipts_of(place: Path) -> RunReceipts:
     return RunReceipts(place / "receipts", place / "daemon" / run_receipts.FILE)
 
 
+def state_of(place: Path) -> frozenset[tuple[str, bytes]]:
+    """Every file with its content; a file that is half written has another name each time."""
+    files = (path for path in place.rglob("*") if path.is_file())
+    return frozenset((str(path.relative_to(place)).partition(".jsonl.")[0], path.read_bytes()) for path in files)
+
+
 def ends(how: str, whole: Path, copies: Path, steps: int = 0) -> list[int]:
     copies.mkdir()
     command = [sys.executable, "-c", ENDS_AT_EACH_STEP, how, whole, copies, NOW.isoformat(), str(steps)]
@@ -162,7 +176,8 @@ def test_no_receipt_is_lost_wherever_the_packing_ends(packed_before, whole, tmp_
     assert set(refused) <= {3, 5}  # said, or not needed: never another error
     assert refused.count(3) > 10
     twice = set()
-    for place in sorted([*(tmp_path / "killed").iterdir(), *(tmp_path / "refused").iterdir()]):
+    places = sorted([*(tmp_path / "killed").iterdir(), *(tmp_path / "refused").iterdir()])
+    for place in {state_of(place): place for place in places}.values():  # reading a file changes nothing
         there = copies_of(place / "receipts")
         twice.add(there.total() - len(there))
         assert_nothing_lost(place, before, monkeypatch)
