@@ -23,8 +23,31 @@ import { PaneAction, PaneChrome } from "@/components/PaneActions";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
+import { parseChatLink } from "@/native/contract";
 
 const OUTSIDE = /^(https?:|mailto:)/i;
+const THIS_COMPUTER = /^(localhost|127(\.\d+){3}|\[::1\])$/;
+
+const target = (href: string): URL | null => (URL.canParse(href, origin()) ? new URL(href, origin()) : null);
+const origin = () => window.location.origin;
+
+/**
+ * Whether opening `href` writes into a chat in the person's name (`#chat=…&text=…`, ADR 0170). The person's own
+ * Shortcuts may do that, a link in a text never: a stranger or a model wrote it. On any host, for hz has several names.
+ */
+const speaks = (href: string): boolean => parseChatLink(target(href)?.hash ?? "") !== null;
+
+/** Where an outside link leads, unless its words are that very place already. */
+function placeOf(href: string, words: string): string | null {
+  const url = target(href);
+  if (!url) return null;
+  if (url.protocol === "mailto:") return url.pathname === words.trim() ? null : url.pathname;
+  const said = words
+    .trim()
+    .replace(/^https?:\/\//i, "")
+    .split(/[/?#]/)[0];
+  return said?.toLowerCase() === url.host ? null : url.host;
+}
 /** A change-log screenshot the app serves itself: /changelog-media/<version>/<name>.png, nothing else. */
 const CHANGELOG_MEDIA = /^\/changelog-media\/\d+\.\d+\.\d+\/[a-z0-9][a-z0-9.-]{0,79}\.png$/;
 const SHELLS = new Set(["sh", "bash", "shell", "zsh", "console", "terminal"]);
@@ -170,12 +193,18 @@ function ShotDialog({
   );
 }
 
+const Outside = ({ href, children }: { href: string; children?: ReactNode }) => (
+  <a href={href} target="_blank" rel="noreferrer noopener" className="text-primary underline">
+    {children}
+  </a>
+);
+
 const components: Components = {
   a: ({ href = "", children }) =>
-    OUTSIDE.test(href) ? (
-      <a href={href} target="_blank" rel="noreferrer noopener" className="text-primary underline">
-        {children}
-      </a>
+    speaks(href) ? (
+      <span>{children}</span>
+    ) : OUTSIDE.test(href) ? (
+      <Outside href={href}>{children}</Outside>
     ) : href.startsWith("/") && !href.startsWith("//") ? (
       <Link to={href} className="text-primary underline">
         {children}
@@ -187,13 +216,7 @@ const components: Components = {
     if (typeof src === "string" && alt?.trim() && CHANGELOG_MEDIA.test(src))
       return <ChangelogShot src={src} alt={alt} />;
     const label = t("prose.image", { alt: alt || t("prose.untitled") });
-    return typeof src === "string" && OUTSIDE.test(src) ? (
-      <a href={src} target="_blank" rel="noreferrer noopener" className="text-primary underline">
-        {label}
-      </a>
-    ) : (
-      <span>{label}</span>
-    );
+    return typeof src === "string" && OUTSIDE.test(src) ? <Outside href={src}>{label}</Outside> : <span>{label}</span>;
   },
   pre: ({ children }) => {
     const child = Array.isArray(children) ? children[0] : children;
@@ -214,17 +237,36 @@ const STYLE =
 
 const Subheading = ({ children }: { children?: ReactNode }) => <p className="mt-3 font-semibold">{children}</p>;
 
+/**
+ * A link in a report that was written after a stranger's mail was read: it says where it leads, and it leads nowhere in
+ * hz itself, only its words stay.
+ */
+function PlacedLink({ href = "", children }: { href?: string; children?: ReactNode }) {
+  const url = target(href);
+  if (!OUTSIDE.test(href) || !url || speaks(href) || url.origin === origin() || THIS_COMPUTER.test(url.hostname))
+    return <span>{children}</span>;
+  const place = placeOf(href, textOf(children));
+  return (
+    <>
+      <Outside href={href}>{children}</Outside>
+      {place && <span className="text-muted-foreground"> ({place})</span>}
+    </>
+  );
+}
+
 /** For a text on a card: its headings are lines of the card, no outline of their own, and code is only text. */
 const small: Components = {
   ...components,
+  a: PlacedLink,
   ...Object.fromEntries(["h1", "h2", "h3", "h4", "h5", "h6"].map((name) => [name, Subheading])),
 };
 const SMALL =
   "a blockquote br code del em h1 h2 h3 h4 h5 h6 hr input li ol p strong table tbody td th thead tr ul".split(" ");
 
 /**
- * `text` as Markdown; an unfinished one (an answer still streaming) renders as far as it goes. `small` is for a text on
- * a card: no pictures, not even their links, and no code block with buttons.
+ * `text` as Markdown; an unfinished one (an answer still streaming) renders as far as it goes. `small` is for a
+ * Heinzel's report, on a card or in its chat: no pictures, not even their links, no code block with buttons, no link
+ * into hz, and beside every other link the place it leads to.
  */
 export function Prose({
   children,

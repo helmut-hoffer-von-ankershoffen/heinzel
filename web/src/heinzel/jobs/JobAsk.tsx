@@ -3,6 +3,7 @@
 import { useId } from "react";
 import { t } from "@/i18n";
 import { QuestionCard, type QuestionProps } from "./QuestionCard";
+import { type Piece, sideBySide } from "./sideBySide";
 import type { HeinzelJob } from "./types";
 import { whenWords } from "./when";
 import { seen } from "./words";
@@ -18,17 +19,39 @@ const PARTS: readonly { part: "task" | "when" | "title" | "tell" | "today"; word
   { part: "today", words: ({ today }) => t(today ? "jobs.other.today.yes" : "jobs.other.today.no") },
 ];
 
+/** A text with the words marked that the other version does not have. */
+const Marked = ({ pieces, as: Mark }: { pieces: readonly Piece[]; as: "ins" | "del" }) =>
+  pieces.map(({ words, only }, index) =>
+    only ? (
+      <Mark
+        // biome-ignore lint/suspicious/noArrayIndexKey: the pieces of one text, in their order
+        key={index}
+        className={Mark === "ins" ? "rounded-sm bg-accent font-medium no-underline" : "line-through"}
+      >
+        {words}
+      </Mark>
+    ) : (
+      words
+    ),
+  );
+
 function Part({ label, now, before }: { label: string; now: string; before: string | null }) {
   const id = useId();
+  const both = before === null ? null : sideBySide(before, now);
+  // Where nothing fell out, the text above holds all of the old one: saying so is shorter than the text once more.
+  const onlyMore = both !== null && !both.was.some(({ only }) => only);
   return (
     <section aria-labelledby={id} className="flex min-w-0 flex-col gap-1">
       <h4 id={id} className="text-xs font-medium text-muted-foreground">
         {label}
       </h4>
-      <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{now}</p>
-      {before !== null && (
+      <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">
+        {both ? <Marked pieces={both.now} as="ins" /> : now}
+      </p>
+      {onlyMore && <p className="text-muted-foreground">{t("jobs.other.onlyMore")}</p>}
+      {before !== null && !onlyMore && (
         <p className="whitespace-pre-wrap border-l-2 border-border pl-3 text-muted-foreground [overflow-wrap:anywhere]">
-          {t("jobs.other.before", { words: before })}
+          {t("jobs.other.before")} {both ? <Marked pieces={both.was} as="del" /> : before}
         </p>
       )}
     </section>

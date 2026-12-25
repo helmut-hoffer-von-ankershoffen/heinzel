@@ -1,10 +1,29 @@
 // The plain lines of a card about a Heinzel: a small sign and a sentence each. They are text, not buttons, so the sign
 // has the text's own tone and nothing answers to the pointer.
-import { CalendarDays, FileText, Folder, ListTodo, type LucideIcon, Mail, ShieldCheck } from "lucide-react";
+import {
+  CalendarDays,
+  FileText,
+  Folder,
+  ListTodo,
+  type LucideIcon,
+  Mail,
+  Send,
+  ShieldCheck,
+  TriangleAlert,
+} from "lucide-react";
 import type { ReactNode } from "react";
+import { useNavigate } from "react-router";
+import { useSettingsTarget } from "@/components/SettingsShortcut";
+import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
+import { CONNECTORS, displayName } from "@/layout/settingsSections";
+import { cn } from "@/lib/utils";
 import { accessWords, nameOf, onlyReads } from "./access";
-import type { Access, DataKind, May } from "./types";
+import { useCalendars } from "./queries";
+import { useReader } from "./thisHz";
+import type { Access, DataKind, May, Source } from "./types";
+import { together } from "./when";
+import { seen } from "./words";
 
 const DATA_ICON: Record<DataKind, LucideIcon> = {
   mail: Mail,
@@ -14,23 +33,108 @@ const DATA_ICON: Record<DataKind, LucideIcon> = {
 };
 export const accessIcon = (may: May): LucideIcon => (may.kind === "read" ? DATA_ICON[may.data] : Folder);
 
-export function Fact({ icon: Icon, children }: { icon: LucideIcon; children: ReactNode }) {
+export function Fact({ icon: Icon, tone, children }: { icon: LucideIcon; tone?: string; children: ReactNode }) {
   return (
-    <li className="flex items-start gap-2.5">
+    <li className={cn("flex items-start gap-2.5", tone)}>
       <Icon aria-hidden className="mt-0.5 size-4 shrink-0" />
       <span className="min-w-0 [overflow-wrap:anywhere]">{children}</span>
     </li>
   );
 }
 
-/** One line for each thing it may use. */
-export const MayFacts = ({ may, home }: { may: Access["may"]; home?: string }) =>
-  may.map((one) => (
-    <Fact key={nameOf(one)} icon={accessIcon(one)}>
-      {accessWords(one, home)}
-    </Fact>
-  ));
+/** How many calendars stand there by name; a long list hides the one a person looks for. */
+const NAMED = 5;
+function named(titles: readonly string[]): string {
+  const more = titles.length - NAMED;
+  const shown = more > 1 ? [...titles.slice(0, NAMED), t("jobs.access.more", { count: more })] : titles;
+  return together(shown.map(seen));
+}
 
-/** What reading alone means; nothing where a Heinzel may do more than read. */
-export const ReadsFact = ({ access }: { access: Access }) =>
-  onlyReads(access) && <Fact icon={ShieldCheck}>{t("jobs.new.onlyReads")}</Fact>;
+const providerName = (provider: string) => seen(displayName(provider));
+
+type SourceProps = { may: May; home?: string; source?: Source };
+
+export const sourceOf = (may: May, sources: readonly Source[]) =>
+  may.kind === "read" ? sources.find(({ data }) => data === may.data) : undefined;
+
+/** Where it reads from, what it leaves out, and what is wrong today. Calendars stand there by name, so a person sees that
+ * the family's is among them, or that they once switched it off. */
+function useSource({ may, source }: SourceProps): { from: string; without: string; wrong: string } {
+  const isCalendar = nameOf(may) === "calendar";
+  const { data } = useCalendars(isCalendar);
+  // The answer stands in the cache for every row, and it is only about this one.
+  const { read = [], switched_off = [], problem = "" } = (isCalendar && data) || {};
+  const wrong = source?.problem || problem || "";
+  const names = named(read);
+  const off = switched_off.length ? t("jobs.access.off", { names: named(switched_off) }) : "";
+  const others = source?.others.length
+    ? t("jobs.access.others", { names: named(source.others.map((other) => displayName(other))) })
+    : "";
+  return {
+    from: names || (source?.provider && !wrong ? providerName(source.provider) : ""),
+    without: off + others,
+    wrong,
+  };
+}
+
+function SourceFact(props: SourceProps) {
+  const { from, without, wrong } = useSource(props);
+  const reads = accessWords(props.may, props.home);
+  return (
+    <>
+      <Fact icon={accessIcon(props.may)}>
+        {from ? t("jobs.access.from", { reads, from }) : reads}
+        {without}
+      </Fact>
+      {wrong && (
+        <Fact icon={TriangleAlert} tone="text-warn">
+          {seen(wrong)}
+        </Fact>
+      )}
+    </>
+  );
+}
+
+/** The same in small print, below the words of a list that has its own. */
+export function SourceNote(props: SourceProps) {
+  const { from, without, wrong } = useSource(props);
+  return (
+    <>
+      {(from || without) && (
+        <span className="block text-xs text-muted-foreground">
+          {from}
+          {from ? without : without.replace(/^\. /, "")}
+        </span>
+      )}
+      {wrong && <span className="block text-xs text-warn">{seen(wrong)}</span>}
+    </>
+  );
+}
+
+/** One line for each thing it may use, with whatever keeps it from being read today. */
+export const MayFacts = ({ may, home, sources }: { may: Access["may"]; home?: string; sources: readonly Source[] }) =>
+  may.map((one) => <SourceFact key={nameOf(one)} may={one} home={home} source={sourceOf(one, sources)} />);
+
+/** The way to where a mailbox or a calendar is connected, only while something there keeps it from being read. */
+export function ConnectButton({ may, sources }: { may: Access["may"]; sources: readonly Source[] }) {
+  const navigate = useNavigate();
+  const settings = useSettingsTarget(CONNECTORS);
+  if (!may.some((one) => sourceOf(one, sources)?.problem)) return null;
+  return (
+    <Button type="button" data-pane-action onClick={() => void navigate(settings)}>
+      {t("jobs.access.connect")}
+    </Button>
+  );
+}
+
+/** What the access means: that it only reads, where that is so, and always who gets what it reads. */
+export function ReadsFact({ access }: { access: Access }) {
+  const ai = useReader();
+  if (access.may.length === 0) return null;
+  return (
+    <>
+      {onlyReads(access) && <Fact icon={ShieldCheck}>{t("jobs.new.onlyReads")}</Fact>}
+      <Fact icon={Send}>{t("jobs.new.goesTo", { ai })}</Fact>
+    </>
+  );
+}
