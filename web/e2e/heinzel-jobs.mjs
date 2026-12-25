@@ -877,6 +877,12 @@ async function reports(options) {
   await show("Kuno: What we eat");
   await press(card.getByRole("button", { name: "Show less" }));
   await all.waitFor();
+  // The dot shows the view that is shown, whoever moves the strip: Tab reaches into a view that is still sliding in.
+  await show("Helga: Morning brief");
+  await card.getByRole("tab", { name: "Kuno: What we eat" }).press("Enter");
+  for (let step = 0; step < 2; step++) await page.keyboard.press("Shift+Tab");
+  await page.waitForFunction((node) => Math.abs(node.scrollLeft - node.clientWidth) < 2, strip);
+  assert.equal(await card.getByRole("tab", { selected: true }).getAttribute("aria-label"), "Kuno: What we eat");
   assert.deepEqual(errors, []);
   await context.close();
 }
