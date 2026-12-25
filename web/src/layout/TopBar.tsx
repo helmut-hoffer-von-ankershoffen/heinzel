@@ -11,6 +11,7 @@ import { HeinzelAvatar } from "@/components/HeinzelAvatar";
 import { Button } from "@/components/ui/button";
 import type { MessageKey } from "@/i18n";
 import { t } from "@/i18n";
+import { readAgain } from "@/lib/readAgain";
 import { refreshIcon, refreshName, shownRead } from "@/lib/refreshFeedback";
 import { refreshTooltip } from "@/lib/refreshTooltip";
 import { cn } from "@/lib/utils";
@@ -176,11 +177,7 @@ export function TopBar({
           .map((query) => [query.queryHash, query.state.errorUpdateCount]),
       ),
     );
-    // Abort reads still in flight first, so an older response can never land after the refetch and overwrite it.
-    void Promise.all([
-      queries.cancelQueries({ queryKey: ["org", "calendar"] }),
-      queries.cancelQueries({ queryKey: ["org", "agenda"], exact: true }),
-    ]).then(() => queries.invalidateQueries());
+    void readAgain(queries, "menu");
   };
   const screenActions = (
     <>

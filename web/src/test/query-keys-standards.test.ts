@@ -48,7 +48,6 @@ const NOT_CONVERTED: Record<string, { sites: number; reason: string }> = {
   "layout/PluginsPending.tsx": { sites: 2, reason: "slice 3: layout" },
   "layout/PluginsSection.tsx": { sites: 4, reason: "slice 3: layout" },
   "layout/StatusBar.tsx": { sites: 1, reason: "slice 3: layout" },
-  "layout/TopBar.tsx": { sites: 2, reason: "slice 3: layout" },
   "layout/agenda.ts": { sites: 1, reason: "slice 3: layout" },
   "notifications/ChatChannelSettings.tsx": { sites: 2, reason: "slice 3: notifications" },
   "onboarding/OnboardingWizard.tsx": { sites: 3, reason: "slice 3: onboarding" },

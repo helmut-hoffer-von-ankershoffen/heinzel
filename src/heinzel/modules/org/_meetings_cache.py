@@ -15,11 +15,12 @@ import contextvars
 import threading
 import time
 from collections.abc import Callable, Hashable
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 
 from heinzel import HeinzelError
 from heinzel.modules.org._agenda import Agenda, CalendarWeek
+from heinzel.services.core._afresh import asked_afresh
 from heinzel.services.core._attention import CalendarEvents, Speaker
 
 FRESH = 30.0
@@ -85,12 +86,16 @@ class MeetingsCache:
         self._lock = threading.Lock()
         self._kept: _Kept | None = None
         self._refreshing: threading.Thread | None = None
+        self._afresh: dict[Hashable, Future[Reads]] = {}
 
     def reads(self, key: Hashable, loaders: Loaders) -> Reads:
         """The reads for `key`: kept ones at once while young enough, else read now.
 
         A kept read older than `FRESH` starts one background read that replaces it; the caller still gets the kept one.
+        Somebody who asked afresh waits for a new one; many at once share it, so they can't flood a calendar.
         """
+        if asked_afresh():
+            return self._read_afresh(key, loaders)
         with self._lock:
             kept = self._kept
             if kept is not None and kept.key == key:
@@ -111,6 +116,23 @@ class MeetingsCache:
     def refreshing(self) -> threading.Thread | None:
         """The background read running now, if any; tests join it."""
         return self._refreshing
+
+    def _read_afresh(self, key: Hashable, loaders: Loaders) -> Reads:
+        """One read at a time: whoever comes while it runs takes what it finds, or its failure."""
+        with self._lock:
+            running = self._afresh.get(key)
+            mine = self._afresh[key] = Future() if running is None else running
+        if running is not None:
+            return running.result()
+        try:
+            mine.set_result(self._read(key, loaders))
+        except Exception as error:  # noqa: BLE001 - raised below, and for everybody who waits
+            mine.set_exception(error)
+        finally:
+            mine.cancel()  # does nothing to a read that ended; a thread that is stopped lets the others go
+            with self._lock:
+                del self._afresh[key]
+        return mine.result()
 
     def _revalidate(self, key: Hashable, loaders: Loaders) -> None:
         """Start one background read unless one runs already. Called with the lock held."""

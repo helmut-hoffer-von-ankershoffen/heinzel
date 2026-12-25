@@ -17,6 +17,7 @@ import { clearChatLink, isDurableSession, OPEN_CHAT, OPEN_NEW_CHAT, requestCompo
 import { keepPlace } from "@/lib/keyboardPlace";
 import { useOperationRun } from "@/lib/operationRun";
 import { OverlayTarget } from "@/lib/overlayTarget";
+import { PageReads } from "@/lib/pageReads";
 import { usePaneFocus } from "@/lib/paneFocus";
 import { followPanel } from "@/lib/panelFollow";
 import { anchorPress } from "@/lib/pressAnchor";
@@ -49,6 +50,7 @@ import { InfoDialog, type Panel } from "./InfoDialog";
 import { NotificationPanel } from "./NotificationCenter";
 import { useNavigationOpen, useNavigationWidth } from "./navigationColumn";
 import { PhoneNavigation } from "./PhoneNavigation";
+import { PullSign } from "./PullSign";
 import { PHONE_WIDTH, tightTop, useBarButton } from "./phoneBar";
 import { SearchPalette } from "./SearchPalette";
 import { SettingsDialog } from "./SettingsDialog";
@@ -837,7 +839,7 @@ function Layout() {
           ref={scroller}
           className={cn(
             // Vertical only: a child wider than the column must never let the whole workspace pan sideways on a phone.
-            "workspace-scroll relative flex min-h-0 min-w-0 flex-1 overflow-x-clip",
+            "workspace-scroll relative flex min-h-0 min-w-0 flex-1 overflow-x-clip overscroll-y-contain",
             beside ? "flex-row" : flowingWorkspace ? "flex-col overflow-y-auto" : "flex-col",
           )}
         >
@@ -859,10 +861,12 @@ function Layout() {
               data-focus-ring="parent"
               className={cn(
                 "min-w-0 flex-1 overflow-x-clip outline-none bg-[linear-gradient(to_bottom,var(--color-main-tint),transparent_18rem),var(--theme-backdrop)]",
-                !flowingWorkspace && "min-h-0 overflow-y-auto",
+                !flowingWorkspace && "min-h-0 overflow-y-auto overscroll-y-contain",
               )}
             >
-              <Outlet context={{ calendarOpen, openCalendar } satisfies ShellContext} />
+              <PageReads>
+                <Outlet context={{ calendarOpen, openCalendar } satisfies ShellContext} />
+              </PageReads>
             </main>
             <div ref={besideFooter} hidden={!beside} className="shrink-0" />
           </div>
@@ -1020,6 +1024,10 @@ function Layout() {
             terminalOpen={terminalOpen && selectedPanel === "terminal"}
             onToggleTerminal={() => toggleTerminal(beside)}
           />,
+          headerHost,
+        )}
+        {createPortal(
+          <PullSign page={mainContent} box={flowingWorkspace ? scroller : mainContent} alone={compact} />,
           headerHost,
         )}
         {/* Moving the mounted controls preserves their state when the side panel moves below. */}
