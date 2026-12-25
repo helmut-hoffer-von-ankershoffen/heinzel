@@ -357,7 +357,7 @@ function whenText(start: number, now: number, zone: string | null): string {
   return t("calendar.card.nextOn", { day: dateLabel(day), time });
 }
 
-/** The second card's label: "Then · 16:30 · in 52 min", "Then · right after this", "Then · starts in 5 min, while this one runs". */
+/** The second card's label: "Then · 16:30 · in 52 min", "Then · tomorrow 14:00", "Then · right after this", "Then · starts in 5 min, while this one runs". */
 export function thenLabel(card: MeetingCard, first: MeetingCard | null, now: number, cards: MeetingCards): Label {
   const start = Date.parse(card.event.start);
   if (card.relation === "back_to_back") return { text: t("calendar.card.thenRight"), tone: "warn" };
@@ -368,8 +368,11 @@ export function thenLabel(card: MeetingCard, first: MeetingCard | null, now: num
     };
   void first;
   const zone = cards.timezone ?? null;
+  const when = whenText(start, now, zone);
+  // Another day comes with its time ("tomorrow 14:00"); only "in 52 min" needs the clock beside it.
+  const today = dayKey(start, zone) === dayKey(now, zone);
   return {
-    text: t("calendar.card.then", { time: clock(start, zone), when: whenText(start, now, zone) }),
+    text: today ? t("calendar.card.then", { time: clock(start, zone), when }) : t("calendar.card.thenDay", { when }),
     tone: "ink",
   };
 }
