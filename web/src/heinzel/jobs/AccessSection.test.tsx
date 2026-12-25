@@ -59,10 +59,13 @@ it("says under each what it reads from, and what keeps it from being read", asyn
   const sources = [
     { data: "mail", provider: "larch-mail", others: [], problem },
     { data: "calendar", provider: "larch-days", others: [], problem: "" },
+    { data: "work-items", provider: null, others: [], problem: "Nothing is connected yet for your issues." },
   ] satisfies HeinzelJobs["sources"];
-  show({ access: reads("mail", "calendar"), readable: ["mail", "calendar"], sources });
+  show({ access: reads("mail", "calendar"), readable: ["mail", "calendar", "work-items"], sources });
   await screen.findByText(CALENDARS);
   expect(await rows()).toEqual([`Reads your mail${problem}Take back`, `Reads your calendars${CALENDARS}Take back`]);
+  // What it has not and could not have is no row with a reason of its own.
+  expect(screen.getByText("Not possible here yet: your issues and your documents.")).toBeVisible();
   expect(screen.getByRole("button", { name: "Open Settings" })).toBeVisible();
 });
 
