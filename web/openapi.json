@@ -1,6 +1,83 @@
 {
   "components": {
     "schemas": {
+      "About": {
+        "additionalProperties": false,
+        "description": "Where the numbers of a card, chart, table, pane or page come from; the app shows it behind a small (i).",
+        "properties": {
+          "how": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How it was worked out, e.g. `The sum of the orders, each at the rate of its day.`",
+            "title": "How"
+          },
+          "missing": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What is not in it, e.g. `Orders of the last ten minutes may not be there yet.`",
+            "title": "Missing"
+          },
+          "read_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the numbers were last read at their source, with the offset.",
+            "title": "Read At"
+          },
+          "what": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What is counted, and over which time, e.g. `Every paid order since midnight, refunds left out.`",
+            "title": "What"
+          },
+          "where": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where from: who measured or keeps it, e.g. `The shop's own order list, read through its API.`",
+            "title": "Where"
+          }
+        },
+        "title": "About",
+        "type": "object"
+      },
       "Access-Input": {
         "additionalProperties": false,
         "description": "All a Heinzel may use, in every one of its jobs: what the person's yes is bound to.",
@@ -3586,6 +3663,17 @@
         "additionalProperties": false,
         "description": "A card: a title, a short body and up to three buttons.",
         "properties": {
+          "about": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/About"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where its numbers come from, behind a small (i); leave it out where the title already says it all."
+          },
           "actions": {
             "description": "Up to three buttons.",
             "items": {
@@ -4088,6 +4176,17 @@
         "additionalProperties": false,
         "description": "A line over time, with optional bars, a range band and a now marker; `summary` is its text alternative.",
         "properties": {
+          "about": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/About"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where its numbers come from, behind a small (i); leave it out where the title already says it all."
+          },
           "bars": {
             "anyOf": [
               {
@@ -10518,6 +10617,17 @@
         "additionalProperties": false,
         "description": "A big value with a picture: an icon or a Heinzelmännchen, a line under it, and an optional compact row.",
         "properties": {
+          "about": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/About"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where its numbers come from, behind a small (i); leave it out where the title already says it all."
+          },
           "avatar": {
             "anyOf": [
               {
@@ -13544,6 +13654,17 @@
         "additionalProperties": false,
         "description": "A titled list of up to eight lines.",
         "properties": {
+          "about": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/About"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where its numbers come from, behind a small (i); leave it out where the title already says it all."
+          },
           "items": {
             "description": "Up to eight lines.",
             "items": {
@@ -14499,6 +14620,17 @@
         "additionalProperties": false,
         "description": "One number with a label, and how it moved.",
         "properties": {
+          "about": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/About"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where its numbers come from, behind a small (i); leave it out where the title already says it all."
+          },
           "delta": {
             "anyOf": [
               {
@@ -19488,6 +19620,17 @@
         "additionalProperties": false,
         "description": "How much of something is done.",
         "properties": {
+          "about": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/About"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where its numbers come from, behind a small (i); leave it out where the title already says it all."
+          },
           "done": {
             "description": "How many are done, at most `total`.",
             "minimum": 0.0,
@@ -24641,6 +24784,17 @@
         "additionalProperties": false,
         "description": "A short item of the status bar: text, an optional live time after it, detail on hover, a click.",
         "properties": {
+          "about": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/About"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where its numbers come from, behind a small (i); leave it out where the title already says it all."
+          },
           "actions": {
             "description": "Up to four buttons shown with the detail, e.g. Install and Logs.",
             "items": {
@@ -25679,6 +25833,17 @@
         "additionalProperties": false,
         "description": "A text shown whole: a report, or a post that waits for a yes. The card is as high as the text needs.",
         "properties": {
+          "about": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/About"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where its numbers come from, behind a small (i); leave it out where the title already says it all."
+          },
           "actions": {
             "description": "Up to three buttons.",
             "items": {
@@ -28490,6 +28655,17 @@
             "description": "Required version of the view SDK ABI.",
             "title": "Abi",
             "type": "integer"
+          },
+          "about": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/About"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the page's numbers come from, behind a small (i)."
           },
           "actions": {
             "additionalProperties": {

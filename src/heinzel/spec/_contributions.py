@@ -16,6 +16,7 @@ from zoneinfo import available_timezones
 
 from pydantic import (
     AfterValidator,
+    AwareDatetime,
     BeforeValidator,
     ConfigDict,
     Field,
@@ -99,6 +100,7 @@ _long_text.__module__ = "heinzel.kernel.look._contributions"
 # Explicit internal exports support the historical kernel facades.
 __all__ = [
     "ICONS",
+    "MAX_ABOUT",
     "MAX_ACTIONS",
     "MAX_ARGUMENT_BYTES",
     "MAX_ARGUMENT_DEPTH",
@@ -226,6 +228,8 @@ MAX_GRAPHIC_DETAIL = 160
 """The longest second line of a graphic widget; its caption stays one line of 80."""
 MAX_LONG_TEXT = 4000
 """The longest text a text widget shows whole."""
+MAX_ABOUT = 100
+"""The longest line of `About`: one short sentence."""
 MAX_URL = 2048
 MAX_PER_MODULE = {"status": 3, "action": 2, "widget": 4, "nav": 4}
 """How many contributions of each kind one module may offer."""
@@ -291,6 +295,44 @@ class _Data(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid", revalidate_instances="always")
 
 
+AboutLine = Annotated[str, BeforeValidator(_one_line), Field(min_length=1, max_length=MAX_ABOUT)]
+"""One short sentence of at most 100 characters, plain text."""
+
+
+@_published_data
+class About(_Data):
+    """Where the numbers of a card, chart, table, pane or page come from; the app shows it behind a small (i)."""
+
+    where: AboutLine | None = Field(
+        default=None,
+        description="Where from: who measured or keeps it, e.g. `The shop's own order list, read through its API.`",
+    )
+    what: AboutLine | None = Field(
+        default=None,
+        description="What is counted, and over which time, e.g. `Every paid order since midnight, refunds left out.`",
+    )
+    how: AboutLine | None = Field(
+        default=None,
+        description="How it was worked out, e.g. `The sum of the orders, each at the rate of its day.`",
+    )
+    missing: AboutLine | None = Field(
+        default=None, description="What is not in it, e.g. `Orders of the last ten minutes may not be there yet.`"
+    )
+    read_at: AwareDatetime | None = Field(
+        default=None, description="When the numbers were last read at their source, with the offset."
+    )
+
+    @model_validator(mode="after")
+    def _says_something(self) -> Self:
+        if all(getattr(self, name) is None for name in type(self).model_fields):
+            msg = "about needs at least one of `where`, `what`, `how`, `missing` or `read_at`; leave it out otherwise"
+            raise ValueError(msg)
+        return self
+
+
+ABOUT = "Where its numbers come from, behind a small (i); leave it out where the title already says it all."
+
+
 @_published_data
 class StatusMeter(_Data):
     """One bounded percentage bar, with provider-owned meaning and accessible text."""
@@ -313,6 +355,7 @@ class MetricWidget(_Data):
     tone: Tone = Field(default="neutral", description="How it reads: neutral, ok, warn or bad.")
 
     size: Size | None = Field(default=None, description="Room in the Today grid; each kind has a default.")
+    about: About | None = Field(default=None, description=ABOUT)
 
 
 @_published_data
@@ -325,6 +368,7 @@ class ProgressWidget(_Data):
     total: int = Field(ge=1, description="How many there are.")
     tone: Tone = Field(default="neutral", description="How it reads: neutral, ok, warn or bad.")
     size: Size | None = Field(default=None, description="Room in the Today grid; each kind has a default.")
+    about: About | None = Field(default=None, description=ABOUT)
 
     @model_validator(mode="after")
     def _done_within_total(self) -> Self:
@@ -420,6 +464,7 @@ class ChartWidget(_Data):
         "line, and `series` stays the overall figure.",
     )
     size: Size | None = Field(default=None, description="Room in the Today grid; each kind has a default.")
+    about: About | None = Field(default=None, description=ABOUT)
 
     @model_validator(mode="after")
     def _consistent(self) -> Self:
@@ -614,6 +659,7 @@ class GraphicWidget(_Data):
     shares: ShareBar | None = Field(default=None, description="A stacked bar with a legend under the rows.")
     tone: Tone = Field(default="neutral", description="How it reads: neutral, ok, warn or bad.")
     size: Size | None = Field(default=None, description="Room in the Today grid; each kind has a default.")
+    about: About | None = Field(default=None, description=ABOUT)
 
     @model_validator(mode="after")
     def _rows_distinct(self) -> Self:
@@ -625,6 +671,8 @@ class GraphicWidget(_Data):
 
 
 __all__ += [
+    "ABOUT",
+    "About",
     "Avatar",
     "Body",
     "ChartPoint",

@@ -4396,7 +4396,7 @@ Module `system.ui`. Read-only. Result: `list[WidgetEntry] {id: string, module: s
 
 List active installed views, their compatible bundles and read-only operation calls.
 
-Module `system.ui`. Read-only. Result: `list[ViewEntry] {id: string, module: string, plugin: string \| null, title: string, icon_src: string \| null, fallback: string, slot: 'page' \| 'panel' \| 'sidebar' \| 'settings' \| 'background', order: integer, refresh: integer, abi: integer, section: string \| null, route: string \| null, bundle: string \| null, styles: list[string], actions: dict[string, Navigate \| OpenUrl \| RunOperation \| RunCommand], source: OperationCall \| null, problem: string \| null}`.
+Module `system.ui`. Read-only. Result: `list[ViewEntry] {id: string, module: string, plugin: string \| null, title: string, icon_src: string \| null, fallback: string, slot: 'page' \| 'panel' \| 'sidebar' \| 'settings' \| 'background', order: integer, refresh: integer, abi: integer, section: string \| null, route: string \| null, bundle: string \| null, styles: list[string], actions: dict[string, Navigate \| OpenUrl \| RunOperation \| RunCommand], source: OperationCall \| null, problem: string \| null, about: About \| null}`.
 
 ```json
 {

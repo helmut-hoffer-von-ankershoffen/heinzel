@@ -5848,6 +5848,37 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /**
+         * About
+         * @description Where the numbers of a card, chart, table, pane or page come from; the app shows it behind a small (i).
+         */
+        About: {
+            /**
+             * How
+             * @description How it was worked out, e.g. `The sum of the orders, each at the rate of its day.`
+             */
+            how?: string | null;
+            /**
+             * Missing
+             * @description What is not in it, e.g. `Orders of the last ten minutes may not be there yet.`
+             */
+            missing?: string | null;
+            /**
+             * Read At
+             * @description When the numbers were last read at their source, with the offset.
+             */
+            read_at?: string | null;
+            /**
+             * What
+             * @description What is counted, and over which time, e.g. `Every paid order since midnight, refunds left out.`
+             */
+            what?: string | null;
+            /**
+             * Where
+             * @description Where from: who measured or keeps it, e.g. `The shop's own order list, read through its API.`
+             */
+            where?: string | null;
+        };
+        /**
          * Access
          * @description All a Heinzel may use, in every one of its jobs: what the person's yes is bound to.
          */
@@ -7871,6 +7902,8 @@ export interface components {
          * @description A card: a title, a short body and up to three buttons.
          */
         CardWidget: {
+            /** @description Where its numbers come from, behind a small (i); leave it out where the title already says it all. */
+            about?: components["schemas"]["About"] | null;
             /**
              * Actions
              * @description Up to three buttons.
@@ -8127,6 +8160,8 @@ export interface components {
          * @description A line over time, with optional bars, a range band and a now marker; `summary` is its text alternative.
          */
         ChartWidget: {
+            /** @description Where its numbers come from, behind a small (i); leave it out where the title already says it all. */
+            about?: components["schemas"]["About"] | null;
             /**
              * Bars
              * @description A second series drawn as bars from 0 to 1, one per point, e.g. chance of rain.
@@ -11816,6 +11851,8 @@ export interface components {
          * @description A big value with a picture: an icon or a Heinzelmännchen, a line under it, and an optional compact row.
          */
         GraphicWidget: {
+            /** @description Where its numbers come from, behind a small (i); leave it out where the title already says it all. */
+            about?: components["schemas"]["About"] | null;
             /** @description A Heinzelmännchen beside the value; wins over `icon`. */
             avatar?: components["schemas"]["Avatar"] | null;
             /**
@@ -13454,6 +13491,8 @@ export interface components {
          * @description A titled list of up to eight lines.
          */
         ListWidget: {
+            /** @description Where its numbers come from, behind a small (i); leave it out where the title already says it all. */
+            about?: components["schemas"]["About"] | null;
             /**
              * Items
              * @description Up to eight lines.
@@ -13975,6 +14014,8 @@ export interface components {
          * @description One number with a label, and how it moved.
          */
         MetricWidget: {
+            /** @description Where its numbers come from, behind a small (i); leave it out where the title already says it all. */
+            about?: components["schemas"]["About"] | null;
             /**
              * Delta
              * @description How it moved, as shown, e.g. `+3 this week`.
@@ -16840,6 +16881,8 @@ export interface components {
          * @description How much of something is done.
          */
         ProgressWidget: {
+            /** @description Where its numbers come from, behind a small (i); leave it out where the title already says it all. */
+            about?: components["schemas"]["About"] | null;
             /**
              * Done
              * @description How many are done, at most `total`.
@@ -20001,6 +20044,8 @@ export interface components {
          * @description A short item of the status bar: text, an optional live time after it, detail on hover, a click.
          */
         StatusItem: {
+            /** @description Where its numbers come from, behind a small (i); leave it out where the title already says it all. */
+            about?: components["schemas"]["About"] | null;
             /**
              * Actions
              * @description Up to four buttons shown with the detail, e.g. Install and Logs.
@@ -20560,6 +20605,8 @@ export interface components {
          * @description A text shown whole: a report, or a post that waits for a yes. The card is as high as the text needs.
          */
         TextWidget: {
+            /** @description Where its numbers come from, behind a small (i); leave it out where the title already says it all. */
+            about?: components["schemas"]["About"] | null;
             /**
              * Actions
              * @description Up to three buttons.
@@ -22169,6 +22216,8 @@ export interface components {
              * @description Required version of the view SDK ABI.
              */
             abi: number;
+            /** @description Where the page's numbers come from, behind a small (i). */
+            about?: components["schemas"]["About"] | null;
             /**
              * Actions
              * @description Named, resolved effects the view may request through the host gate.
@@ -24320,6 +24369,7 @@ export interface components {
     headers: never;
     pathItems: never;
 }
+export type SchemaAbout = components['schemas']['About'];
 export type SchemaAccessInput = components['schemas']['Access-Input'];
 export type SchemaAccessList = components['schemas']['AccessList'];
 export type SchemaAccessOption = components['schemas']['AccessOption'];
