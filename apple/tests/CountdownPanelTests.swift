@@ -43,6 +43,8 @@ final class Host: @unchecked Sendable {
     var unsure = false
     var inCall = false
     var callChecks = 0
+    /// Runs while an act is on its way to hz.
+    var during: (() -> Void)?
     /// How often a model began to talk to hz, and how many reads it got.
     var connections = 0
     var reads = 0
@@ -91,6 +93,7 @@ final class Host: @unchecked Sendable {
         if !reachable { throw URLError(.notConnectedToInternet) }
         if request.httpBody == nil { reads += 1 }
         if let body = request.httpBody {
+            during?()
             let act = try JSONSerialization.jsonObject(with: body) as! [String: Any]
             let signed = request.value(forHTTPHeaderField: "Heinzel-Signature") != nil
             precondition(signed != viaSession, viaSession ? "a session act carries no device signature" : "unsigned act")
@@ -217,6 +220,7 @@ struct CountdownPanelTests {
         sounds()
         try await acts()
         await timeLeft()
+        await holdsRestart()
         await firstClick()
         placeLine()
         await rows()
@@ -691,6 +695,56 @@ struct CountdownPanelTests {
         await refused.send()
         precondition(refused.setup == nil
             && refused.problem == "hz didn't accept this workspace's sign-in. Reload the workspace, then try again.")
+    }
+
+    /// The app never restarts itself under a countdown, nor in the minutes in which one may begin.
+    @MainActor
+    static func holdsRestart() async {
+        let start = Fixture.target
+        let none = model(nil, at: -5)
+        precondition(!none.holdsRestart, "no meeting")
+        let away = model(Fixture.object(.free, skip: true), at: -5)
+        precondition(!away.windowShown && away.holdsRestart, "put away, and the meeting starts in five minutes")
+        away.locked = true
+        precondition(away.holdsRestart, "nobody sees it behind the locked screen, and it counts all the same")
+        precondition(model(Fixture.object(.free), at: -30).holdsRestart, "a countdown that is up")
+        // A break ends half an hour before the meeting (`goAt`): from ten minutes ahead of that until the meeting starts.
+        var leaves = Fixture.object(.free, skip: true)
+        leaves.goAt = start - 30 * 60
+        for (minutes, holds) in [(-41.0, false), (-40, true), (-29, true), (-11, true)] {
+            let soon = model(leaves, at: minutes)
+            precondition(!soon.windowShown && soon.holdsRestart == holds, "\(minutes) minutes, with 30 minutes to go there")
+        }
+        // hz names the next meeting and the end of the running one long before it counts them down.
+        for running in [false, true] {
+            let read = model(nil, at: -30)
+            (host.running, host.coming) = (nil, nil)
+            if running { host.running = AttentionRunning(title: "Planning", start: start - 7200, end: start) }
+            else { host.coming = AttentionRunning(title: "Planning", start: start, end: start + 1800) }
+            await read.refresh()
+            for (minutes, holds) in [(-30.0, false), (-10.5, false), (-10, true), (14.5, true), (15, false)] {
+                time.at(minutes)
+                precondition(read.holdsRestart == holds, "\(minutes) minutes from \(running ? "the end" : "the start")")
+            }
+        }
+        (host.running, host.coming) = (nil, nil)
+        // An answer to an invitation goes out in a moment: also once the screen is locked and its card is gone.
+        let card = await invited([invite()])
+        time.at(-60)
+        card.answer(.accept, card.invitation!)
+        card.locked = true
+        precondition(!card.windowShown && card.pendingAnswer != nil && card.holdsRestart, "an answer waits to go out")
+        card.undoAnswer()
+        precondition(!card.holdsRestart, "undone")
+        card.locked = false
+        card.answer(.decline, card.invitation!)
+        card.answer(.decline, card.invitation!)
+        card.locked = true
+        var held: Bool?
+        host.during = { held = !card.windowShown && card.holdsRestart }
+        await until("the decline is answered") { card.answered != nil }
+        host.during = nil
+        precondition(held == true && !card.holdsRestart, "an answer is on its way: \(String(describing: held))")
     }
 
     /// Beside the menu bar icon: the time left in the meeting running now, for its whole length.
