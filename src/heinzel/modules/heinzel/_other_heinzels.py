@@ -201,9 +201,10 @@ class Others:
         if was is not None:
             begun = was
             if told and was.job_id in waiting:
-                # The words on the card come along, and so does whose they may be.
+                # The words on the card come along, and so do whose they may be and a pause that stands beside them.
                 waits, begun = waiting[was.job_id]
                 after_reading = after_reading or waits.after_reading
+                state = state or (waits.other.state if waits.other is not None else None)
             if times is not None:
                 fields = fields | {"when": times(begun.when).model_dump()}
             after = HeinzelJob.model_validate(begun.model_dump() | fields)

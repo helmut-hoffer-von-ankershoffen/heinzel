@@ -408,6 +408,7 @@ class Changes:
 
         Also what a person has corrected since, as long as one of the words it brought is left: a letter more does not
         make a stranger's words theirs. A text that comes back just as it stood, by an Undo, is again what it was then.
+        What is removed has no words, and gets back its own when it comes back.
         """
         born = list[_Step]()
         steps, _ = _steps(self._crud.repository.control_read(self._session).events, born)
@@ -421,16 +422,17 @@ class Changes:
             for what in _HAS[step.thing[0]] if read.damaged else read.differs:
                 key, text, was = (step.thing, what), after.get(what, _NOTHING)[1], read.before.get(what, _NOTHING)[1]
                 marked, brought = step.marked("after_reading") or (named and what == "name"), left.get(key, set())
+                if what not in after and read.damaged:
+                    left[key] = brought | ({_LOST} if marked and not after else set())
+                    continue
                 if not read.damaged:
                     stood[*key, was] = brought
-                if (*key, text) in stood and not read.damaged:
-                    left[key] = stood[*key, text]
-                elif read.damaged and what not in after:
-                    left[key] = brought | ({_LOST} if marked and not after else set())
-                else:
+                if (*key, text) not in stood:
                     now = _words(text)
-                    left[key] = _still_there(brought, text) | ((now - _words(was) or now) if marked else set())
-        return frozenset(key for key, words in left.items() if words)
+                    stood[*key, text] = _still_there(brought, text) | ((now - _words(was) or now) if marked else set())
+                left[key] = stood[*key, text]
+        gone = {thing for thing, after in {step.thing: step.after for step in steps}.items() if after.saved is None}
+        return frozenset(key for key, words in left.items() if words and key[0] not in gone)
 
     def _change(self, read: _Read, plan: "_Plan | str | None") -> HeinzelChange:
         event, step = read.step.event, read.step
