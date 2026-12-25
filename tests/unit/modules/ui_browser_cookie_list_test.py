@@ -238,7 +238,7 @@ def test_another_process_gets_the_apps_lists_and_no_more(make_kernel, lister):
         lister.listing = site(name="sid", value=SECRETS[0])
         with pytest.raises(HeinzelError, match="is not used"):
             terminal.preview("Default", tell=lambda: told.append(1))
-    assert "example.org" in {item.site for item in shown.sites}
+    assert {item.site for item in shown.sites} >= {"example.org"}
     assert not [secret for secret in SECRETS if secret in shown.model_dump_json()]
     assert len(told) == lister.pressed == 3
 
