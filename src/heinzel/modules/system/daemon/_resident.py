@@ -417,6 +417,10 @@ class ResidentService:
                 self._mark.close()
             release(mine)
 
+    def _look_who_was_here(self) -> None:
+        """Before the own sign of life takes the place of the last one: was it an hz that reads no packs?"""
+        _reads_packs.on_start(self.state_dir, self._read_state("heartbeat.json"))
+
     def _supervise(  # noqa: PLR0913, PLR0917 - serve's resolved arguments
         self,
         started: datetime,
@@ -427,7 +431,7 @@ class ResidentService:
         loops: int | None,
         drain_seconds: float,
     ) -> ServeReport:
-        _reads_packs.on_start(self.state_dir, self._read_state("heartbeat.json"))
+        self._look_who_was_here()
         stop = threading.Event()
         held: list[io.TextIOWrapper] = []
 

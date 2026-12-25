@@ -1072,6 +1072,42 @@ def test_the_week_begins_anew_after_an_hz_that_reads_no_packs_was_there_again(
     assert bool(packs(folder)) is packs_now
 
 
+@pytest.mark.parametrize(
+    ("version", "packs_now"), [("0.9.98", False), ("no version", False), ("0.9.99rc75", True), (__version__, True)]
+)
+@pytest.mark.parametrize("ticks", [True, False])
+@pytest.mark.usefixtures("receipts")
+def test_the_week_begins_anew_also_where_no_service_stays_and_each_tick_is_started(
+    ticks, version, packs_now, service, folder
+):
+    """Such a tick says its version beside its time, and the next one writes over it."""
+    ended = (NOW - timedelta(minutes=30)).isoformat()
+    beat = {
+        "last_tick": ended,
+        "completed_at": ended,
+        "source": "scheduled",
+        "outcome": "completed",
+        "version": version,
+    }
+    (service.state_dir / "heartbeat.json").write_text(json.dumps(beat))
+    if ticks:
+        service.tick(job="example:job")
+        assert json.loads((service.state_dir / "heartbeat.json").read_text())["last_tick"] == NOW.isoformat()
+    assert isinstance(service.pack_receipts(), JobInactive) is not packs_now
+    assert bool(packs(folder)) is packs_now
+
+
+def test_a_running_service_is_not_taken_for_the_hz_whose_tick_wrote_last(service, folder, receipts):
+    """What a tick says of its own version says nothing about the service that holds the lock."""
+    (service.state_dir / "heartbeat.json").write_text(
+        json.dumps({"last_tick": NOW.isoformat(), "version": __version__})
+    )
+    with lock(service.state_dir / "supervisor.lock") as held:
+        assert held
+        assert isinstance(service.pack_receipts(), JobInactive)
+    assert packs(folder) == []
+
+
 def _no_child(task: str, slot: datetime | None) -> None:
     msg = f"no room for {task} at {slot}"
     raise OSError(errno.EAGAIN, msg)

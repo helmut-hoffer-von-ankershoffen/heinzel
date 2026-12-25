@@ -256,9 +256,9 @@ personal part.
     whole again with an hz that reads packs. An update can start from such an hz
     ([ADR 0180](0180-updates-start-from-0-9-66-or-later.md)), so the first pack on a machine waits until none is left
     there: a week after an hz that reads packs first looked for something to pack, not while the background service still
-    has another version in memory, and not while an update can still go back to the version before it. If the service of
-    an hz that knows no packs was there again meanwhile, the week begins anew. Whoever puts an older hz back by hand
-    later finds the jobs stopped; updating again helps, and no file has to be moved.
+    has another version in memory, and not while an update can still go back to the version before it. If an hz that
+    knows no packs ran the jobs again meanwhile, the week begins anew. Whoever puts an older hz back by hand later finds
+    the jobs stopped; updating again helps, and no file has to be moved.
 - Slots and catch-up follow decision 4. `latest` runs the newest missed slot, `all` every missed slot (at most 100
   per tick, oldest first), and `skip` only a slot that fell within the last interval, recording a missed one as
   `skipped`. A failed slot is consumed; its retries happen within the tick. A slot whose idempotency key (default

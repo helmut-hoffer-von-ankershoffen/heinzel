@@ -1045,6 +1045,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Pausing, _Resident
                 handover = self._begin_handover_observation()
                 log = TickLog(self.log_path, f"{now:%Y%m%dT%H%M%S}", self._clock)
                 try:
+                    self._look_who_was_here()
                     runs = self._run(jobs, job, now, log)
                     manager_pid = self._service_manager_pid()
                     manager_bound = manager_pid == os.getpid()
@@ -1058,8 +1059,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Pausing, _Resident
                             "failed" if any(run.disposition is Disposition.FAILED for run in runs) else "completed"
                         ),
                     }
-                    recorded = self._read_state("install.json")
-                    interval = recorded.get("interval_minutes")
+                    interval = self._read_state("install.json").get("interval_minutes")
                     if manager_bound and isinstance(interval, int) and not isinstance(interval, bool) and interval > 0:
                         heartbeat["interval_minutes"] = interval
                     if manager_bound:
