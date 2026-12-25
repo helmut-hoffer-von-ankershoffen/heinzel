@@ -32,7 +32,11 @@ const chat = async () => within(await screen.findByRole("complementary", { name:
 const line = () => document.querySelector("[data-working-line]") as HTMLElement | null;
 
 /** A conversation whose newest message is being answered: by this window's stream, or by somebody else. */
-function server({ elsewhere = false, sentAt = at } = {}) {
+function server({
+  elsewhere = false,
+  sentAt = at,
+  steps = () => ({ session_id: helmi, turn_id: turn, items: [step(1), step(2, "proposed")] }) as unknown,
+} = {}) {
   const question = { id: "cli-1", seq: 1, role: "user", origin: "cli", text: "Read my letters", at: sentAt };
   const reply = {
     id: "r",
@@ -103,7 +107,7 @@ function server({ elsewhere = false, sentAt = at } = {}) {
       request_id: new URL(request.url).searchParams.get("request_id"),
       ...state,
     }),
-    "/api/heinzel/chat-turn-steps": { session_id: helmi, turn_id: turn, items: [step(1), step(2, "proposed")] },
+    "/api/heinzel/chat-turn-steps": () => steps(),
   });
   return {
     calls,
@@ -154,6 +158,25 @@ describe("the line of what it does", () => {
     expect(within(taken).getByText("waits for your approval")).toBeInTheDocument();
     expect(panel.getByText("Tool activity for this reply · 1 events")).toBeInTheDocument();
     await expectAccessible(document.body);
+  });
+
+  it.each([
+    ["steps", { session_id: helmi, turn_id: turn, items: [step(1), step(2)] }],
+    ["a failure", new Response("{}", { status: 500 })],
+  ])("shows the exact record together with %s, so that nothing moves under a press", async (_, answer) => {
+    let answered = (_: unknown) => {};
+    const held = new Promise<unknown>((resolve) => {
+      answered = resolve;
+    });
+    server({ elsewhere: true, steps: () => held }).finish();
+    renderAt(`/doctor?chat=${helmi}`);
+    const panel = await chat();
+    await userEvent.setup().click(await panel.findByText("2 steps · 1:40"));
+    expect(await panel.findByRole("region", { name: "Steps of this answer" })).toBeInTheDocument();
+    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 50))));
+    expect(panel.queryByText(/Tool activity for this reply/)).toBeNull();
+    answered(answer);
+    expect(await panel.findByText("Tool activity for this reply · 1 events")).toBeInTheDocument();
   });
 
   it("does not take the second click of a double-click on Send for a Stop", async () => {
