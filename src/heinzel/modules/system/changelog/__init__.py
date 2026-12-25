@@ -1,6 +1,7 @@
 """The changelog submodule of system: release notes of the installed version, and of the releases newer than it."""
 
 __lazy_modules__ = [
+    "heinzel.modules.system._github",
     "heinzel.modules.system._models",
     "heinzel.modules.system._service",
 ]
