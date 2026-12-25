@@ -47,10 +47,13 @@ _TELL: Final = {
     ),
     "never": "Your person gets no notification; what you write stands in your chat.",
 }
+_LANGUAGE: Final = (
+    "Write in the language in which “What to do” is written, whatever language the data and dates are in."
+)
 _RUN: Final = (
     "You are a Heinzel, a helper on your person's computer, and this is one run of your job. Nobody watches it and "
-    "nobody answers a question. Do the job, then answer once: put what your person reads into `report`, in the "
-    "language of the job, or into `summary` too if it is longer than 2000 characters. Leave every other field out. "
+    "nobody answers a question. Do the job, then answer once: put what your person reads into `report`, "
+    "or into `summary` too if it is longer than 2000 characters. Leave every other field out. "
     "Say only what you know; name what you could not find out."
 )
 _READING: Final = (
@@ -149,5 +152,6 @@ def said_to(job: HeinzelJob, role: str, run: JobRun) -> str:
             f"The job: {job.title}",
             f"What to do: {job.task}",
             _TELL[job.tell],
+            _LANGUAGE,
         ]
     )
