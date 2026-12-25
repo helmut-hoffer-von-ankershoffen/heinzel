@@ -435,7 +435,7 @@ async function day(options) {
   await says(ask, [
     "Reads your calendars: Ada and Family",
     "Only reads, changes and deletes nothing",
-    "What it reads goes to Claude",
+    "The text of your calendars goes to Claude to be read",
     "For all of its jobs, until you take it back",
   ]);
   await sound("may-ask", may);
@@ -655,7 +655,7 @@ async function created(options) {
         "Reads your mail: Larch Mail",
         "Reads your calendars: Ada and Family",
         "Only reads, changes and deletes nothing",
-        "What it reads goes to Claude",
+        "The text of your mail and your calendars goes to Claude to be read",
         "Uses a little of your Claude plan",
         "Change, pause or retire Helga at any time",
       ],

@@ -131,10 +131,14 @@ export function ConnectButton({ may, sources }: { may: Access["may"]; sources: r
 export function ReadsFact({ access }: { access: Access }) {
   const ai = useReader();
   if (access.may.length === 0) return null;
+  // By its name, so nobody has to ask what "it" is; whoever works in a folder reads more than has a name here.
+  const read = access.may.flatMap((one) => (one.kind === "read" ? [t(`jobs.may.kind.${one.data}`)] : []));
+  const what =
+    read.length === access.may.length ? t("jobs.new.textOf", { what: together(read) }) : t("jobs.new.whatReads");
   return (
     <>
       {onlyReads(access) && <Fact icon={ShieldCheck}>{t("jobs.new.onlyReads")}</Fact>}
-      <Fact icon={Send}>{t("jobs.new.goesTo", { ai })}</Fact>
+      <Fact icon={Send}>{t("jobs.new.goesTo", { what, ai })}</Fact>
     </>
   );
 }
