@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from itertools import pairwise
@@ -20,6 +21,7 @@ from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import MessageRequest
 from heinzel.modules.heinzel._turn_bounds import SAME_CALL, SHORTEN_ABOVE, weight
 from heinzel.modules.heinzel._turn_pace import TurnPace, chat_pace
+from heinzel.modules.heinzel._turn_stop import TurnWork
 from heinzel.modules.heinzel._user_chat import UserChatService
 from heinzel.modules.system.runner._process import Outcome
 from heinzel.modules.system.runner._snapshot import RunnerSnapshotService
@@ -115,6 +117,24 @@ def changes(monkeypatch):
     monkeypatch.setattr(_chat_policy.ChatTool, "read_only", property(lambda _self: False))
 
 
+@pytest.fixture
+def time_is_up(monkeypatch) -> threading.Event:
+    """Set it when the turn hangs: only then the time for the work is over, however slow this machine was before.
+
+    The turn has ninety seconds, one minute of it for the closing answer: so thirty are left for the work.
+    """
+    hung, finish_work = threading.Event(), TurnWork.finish
+
+    async def finish(self, task, seconds, write_seconds, leaving_seconds):
+        assert seconds == pytest.approx(30)
+        task.add_done_callback(lambda _task: hung.set())  # a turn that never hangs is not waited for
+        assert await asyncio.to_thread(hung.wait, scaled(5))
+        await finish_work(self, task, 0.0, write_seconds, leaving_seconds)
+
+    monkeypatch.setattr(TurnWork, "finish", finish)
+    return hung
+
+
 @pytest.mark.parametrize("size", [1000, 12_000])
 def test_a_turn_of_thirty_steps_finishes(desk):
     desk.respond = lambda _messages, info: look(len(desk.asked)) if len(desk.asked) <= 30 else say(info, "All read.")
@@ -175,13 +195,16 @@ def test_a_long_turn_finishes_on_claude_code(desk, tmp_path, steps):
     assert len(claude.asked) == steps + 1
 
 
-def test_a_hung_claude_code_is_ended_and_still_gives_the_closing_answer(desk, tmp_path):
-    desk.chat.pace = lambda: TurnPace(seconds=60.5)
+def test_a_hung_claude_code_is_ended_and_still_gives_the_closing_answer(desk, tmp_path, time_is_up):
+    desk.chat.pace = lambda: TurnPace(seconds=90)
 
     def respond(payload):
         if LOOK not in tools_in(payload):
             return finish("One page read.")
-        return (LOOK, {"page": 1}) if len(claude.asked) == 1 else ("hang", {})
+        if len(claude.asked) == 1:
+            return LOOK, {"page": 1}
+        time_is_up.set()
+        return "hang", {}
 
     claude = FakeClaude(respond)
     claude.attach(desk, tmp_path)
@@ -244,8 +267,8 @@ def test_hz_writes_the_closing_answer_when_the_model_gives_no_valid_one(desk):
     assert len(desk.asked) == 4  # never more requests than the limit
 
 
-def test_a_turn_that_works_too_long_keeps_time_for_its_answer(desk):
-    desk.chat.pace = lambda: TurnPace(seconds=60.3)  # a minute of it is kept
+def test_a_turn_that_works_too_long_keeps_time_for_its_answer(desk, time_is_up):
+    desk.chat.pace = lambda: TurnPace(seconds=90)
 
     async def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         desk.asked.append(info)
@@ -253,7 +276,8 @@ def test_a_turn_that_works_too_long_keeps_time_for_its_answer(desk):
             return say(info, "One page read.")
         if len(desk.asked) == 1:
             return look(1)
-        await asyncio.Event().wait()  # hangs until the time for the work is over
+        time_is_up.set()
+        await asyncio.Event().wait()  # until the time for the work is over
         raise AssertionError
 
     desk.chat._models = Models(Plugin(model_factory=lambda name: FunctionModel(respond, model_name=name)))
