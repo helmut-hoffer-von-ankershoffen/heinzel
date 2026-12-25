@@ -14,7 +14,6 @@ const release: SchemaNotice = {
   route: "/doctor",
   command: "hz system update",
   key: "release:0.9.28",
-  asked: false,
   urgent: false,
   at: "2026-11-07T14:31:00Z",
   due: "2026-11-07T14:31:00Z",

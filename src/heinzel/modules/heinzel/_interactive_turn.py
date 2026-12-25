@@ -430,7 +430,7 @@ class InteractiveTurn:
             job_tools = (
                 job.tools
                 if job is not None
-                else JobTools(self._crud, session_id, playbook_kernel)
+                else JobTools(self._crud, session_id, playbook_kernel, rights=rights)
                 if user_proposal_policy is not None
                 else None
             )
@@ -554,7 +554,7 @@ class InteractiveTurn:
                 if job_tools is not None and job_tools.knows(name):
                     self._check_owner()
                     calls += 1
-                    return self._job_step(session_id, turn, calls, job_tools, name.replace(":", "_"), arguments)
+                    return self._job_step(session_id, turn, calls, job_tools, name.replace("_", ":", 1), arguments)
                 if name == "notification:send":
                     self._check_owner()
                     calls += 1
@@ -733,7 +733,7 @@ class InteractiveTurn:
                 seq=1,
                 turn_id=turn,
                 role="assistant",
-                text=text,
+                text=text if job_tools is None else job_tools.with_changes(text),
                 at=datetime.now(UTC),
                 status=STATUS[ending] if ending is not None else "completed",
                 ending=ending,

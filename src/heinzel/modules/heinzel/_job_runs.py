@@ -139,15 +139,13 @@ class JobRuns:
         work.start()
         return run
 
-    def _notice(self, session: str, run_id: str, job: HeinzelJob, access: Access) -> RunNotice:
-        return RunNotice(
-            self._crud,
-            lambda: self._kernel.resolve(Notifications),
-            session,
-            run_id,
-            job,
-            private=bool(access.may),
-        )
+    def _notice(self, session: str, run_id: str, job: HeinzelJob) -> RunNotice:
+        """The run's one notice; it keeps the words to itself also when nobody can tell what the Heinzel may use."""
+        try:
+            private = bool(self._journal.access(session).may)
+        except HeinzelError:
+            private = True
+        return RunNotice(self._crud, lambda: self._kernel.resolve(Notifications), session, run_id, job, private=private)
 
     def _ends(self) -> Callable[[], bool]:
         return process_ends(self._kernel.resolve(Progress))
@@ -156,8 +154,7 @@ class JobRuns:
 
     def _carry_out(self, session: str, job: HeinzelJob, run: JobRun, ends: Callable[[], bool]) -> JobRun:
         """Do the work of a run that has begun, and write down how it ended, whatever happens."""
-        began, access = time.monotonic(), self._journal.access(session)
-        notice = self._notice(session, run.run_id, job, access)
+        began, notice = time.monotonic(), self._notice(session, run.run_id, job)
         file = RunFile(self._kernel.settings.state_dir, session, run.run_id)
         outcome, why, report = "failed", "It was stopped", ""  # what stays when Ctrl-C ends it at a terminal
 
@@ -175,7 +172,7 @@ class JobRuns:
 
         try:
             with file.held():
-                message = asyncio.run(self._turn(session, job, run, access, notice, ends))
+                message = asyncio.run(self._turn(session, job, run, self._journal.access(session), notice, ends))
             why = "" if message.ending is None else "The Heinzel did not finish its report."
             outcome, report = "failed" if why else "done", message.text
         except HeinzelError as exc:
@@ -331,7 +328,7 @@ class JobRuns:
                 if job is None:  # removed meanwhile: nobody waits for a word about it
                     self._journal.end_run(left.session, ended)
                 else:
-                    notice = self._notice(left.session, left.run_id, job, self._journal.access(left.session))
+                    notice = self._notice(left.session, left.run_id, job)
                     self._finish(left.session, job, ended, notice)
             left.path.unlink(missing_ok=True)
         return len(runs)
@@ -378,7 +375,7 @@ def _lets(runs: JobRuns, session: str, job: HeinzelJob) -> list[JobLet]:
             func=unavailable,
             run_for_slot=run,
             scheduled_only=True,
-            summary=f"{job.title}, a job of a Heinzel",
+            summary="A job of a Heinzel",  # agents read this list, and a title is the person's own words
             schedule=schedule,
             every=every,
             timeout=LONGEST + MARGIN,

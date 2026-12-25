@@ -180,7 +180,7 @@ describe("Home", () => {
     const { container } = renderAt("/");
     expect(await screen.findByRole("heading", { name: "Today" })).toBeInTheDocument();
     const chat = within(await screen.findByRole("complementary", { name: "Chat" }));
-    expect(await chat.findByRole("heading", { name: "Meet your first Heinzelmännchen" })).toBeInTheDocument();
+    expect(await chat.findByRole("textbox", { name: "Say what you want done." })).toBeInTheDocument();
     // No general chat: no composer without a Heinzel, and no second chat.
     expect(screen.queryByLabelText("Your message")).not.toBeInTheDocument();
     expect(screen.queryByRole("complementary", { name: "Ask" })).not.toBeInTheDocument();
@@ -228,7 +228,9 @@ describe("Home", () => {
     await user.click(await within(card).findByRole("button", { name: "Ask Helmi" }));
     // The chat now links the default Heinzel (`?chat=`), so its composer is shown afresh: read it again.
     const asked = () => chat.getByLabelText("Message Helmi") as HTMLTextAreaElement;
-    await waitFor(() => expect(asked().value).toMatch(/^Earlier words\n\nDoctor: 2 checks need attention/));
+    await waitFor(() =>
+      expect(asked().value).toMatch(/^Earlier words\n\nOn my Today page .*Doctor: 2 checks need attention.*\n$/),
+    );
     await waitFor(() => expect(asked()).toHaveFocus());
     const saved = JSON.parse(localStorage.getItem(`hz.durable.composer.${helmi}`) ?? "{}");
     expect(saved.text).toBe(asked().value);
@@ -282,7 +284,6 @@ describe("Home", () => {
       route: `/runs/${n}`,
       command: "hz system doctor",
       key: `failed:${n}`,
-      asked: false,
       urgent: false,
       at: "2026-10-25T10:00:00Z",
       due: "2026-10-25T10:00:00Z",
@@ -369,7 +370,6 @@ describe("Today's notices", () => {
     route: "/contracts",
     command: "hz heinzel list",
     key: "weekly",
-    asked: false,
     urgent: false,
     at: new Date().toISOString(),
     due: new Date().toISOString(),

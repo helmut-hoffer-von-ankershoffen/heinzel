@@ -69,13 +69,14 @@ export function JobFields({
             id={id}
             value={job.task}
             maxLength={MAX_TASK}
-            rows={5}
+            rows={2}
+            grows
             aria-invalid={missing || undefined}
             aria-describedby={missing ? problem : undefined}
             placeholder={t("jobs.field.taskHint")}
             onValue={(task) => onChange({ task }, true)}
             onBlur={onLeave}
-            className={`${FIELD} field-sizing-content max-h-96`}
+            className={`${FIELD} resize-none`}
           />
         )}
       </Field>

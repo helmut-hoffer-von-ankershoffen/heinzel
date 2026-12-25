@@ -142,6 +142,11 @@ class TurnDataRights:
         if turns & turns_that_read(self._events()):
             self.note_read("heard")
 
+    def has_read(self) -> bool:
+        """Whether this turn read or heard private data, which holds words somebody else may have written."""
+        with self._lock:
+            return self._has_read
+
     def keeps_in(self) -> bool:
         """Whether nothing of the model's words may leave hz any more in this turn."""
         with self._lock:

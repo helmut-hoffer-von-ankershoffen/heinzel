@@ -68,7 +68,8 @@ describe("ChatPanel", () => {
     const user = userEvent.setup();
     renderAt("/doctor");
     const panel = within(await screen.findByRole("complementary", { name: "Chat" }));
-    await user.click(await panel.findByRole("button", { name: "Start" }));
+    await user.click(await panel.findByRole("button", { name: "Choose a name and a look first" }));
+    await user.click(panel.getByRole("button", { name: "Start" }));
     const composer = await panel.findByLabelText("Message Helmi");
     await waitFor(() => expect(composer).toBeEnabled());
     await user.type(composer, "Hello right after Start");

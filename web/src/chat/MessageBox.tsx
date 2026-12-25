@@ -11,12 +11,19 @@ import { Button } from "@/components/ui/button";
 import { registerReloadHold } from "@/features/runtime/updates/work";
 import { START_LOOK, SUGGESTED_NAMES } from "@/heinzel/surprise";
 import { t } from "@/i18n";
-import { clearChatLink, OPEN_CHAT, requestComposerFocus } from "@/lib/chatIntent";
+import { clearChatLink, OPEN_CHAT, requestComposerFocus, useComposerFocus } from "@/lib/chatIntent";
 import { rememberHeinzel } from "./defaultHeinzel";
 import { COMPOSER_LENGTH, queueDurableSend } from "./durableDraft";
 import { makeFirstHeinzel, settleFirstHeinzel } from "./startRequest";
 
-export function MessageBox({ to }: { to: { session_id: string; name: string } | null }) {
+export function MessageBox({
+  to,
+  focuses = false,
+}: {
+  to: { session_id: string; name: string } | null;
+  /** It is the chat's own box: New Chat puts the cursor here. */
+  focuses?: boolean;
+}) {
   const client = useQueryClient();
   const [, setParams] = useSearchParams();
   const [text, setText] = useState("");
@@ -24,6 +31,8 @@ export function MessageBox({ to }: { to: { session_id: string; name: string } | 
   const [failed, setFailed] = useState(false);
   const sending = useRef(false);
   const field = useId();
+  const input = useRef<HTMLTextAreaElement>(null);
+  useComposerFocus(input, focuses);
   // Words nobody has sent yet hold off the reload an automatic update needs.
   useEffect(() => registerReloadHold(() => text.trim() !== ""), [text]);
 
@@ -70,10 +79,12 @@ export function MessageBox({ to }: { to: { session_id: string; name: string } | 
       </label>
       <StableTextarea
         id={field}
+        ref={input}
         aria-describedby={to ? undefined : `${field}-help`}
         value={text}
         maxLength={COMPOSER_LENGTH}
         rows={3}
+        grows
         readOnly={busy}
         onValue={setText}
         onKeyDown={(event) => {
@@ -82,7 +93,7 @@ export function MessageBox({ to }: { to: { session_id: string; name: string } | 
           event.preventDefault();
           void send();
         }}
-        className="w-full rounded-lg border border-border bg-card p-3 text-base"
+        className="w-full resize-none rounded-lg border border-border bg-card p-3 text-base"
       />
       {!to && (
         <p id={`${field}-help`} className="text-sm text-muted-foreground">

@@ -64,7 +64,13 @@ function Card({
           <PaneAction
             key="ask"
             icon={MessageSquarePlus}
-            onClick={() => ask.ask(card.detail ? `${card.title}: ${card.detail}` : card.title)}
+            onClick={() =>
+              ask.ask(
+                card.detail
+                  ? t("today.askCard", { title: card.title, text: card.detail })
+                  : t("today.askTitle", { title: card.title }),
+              )
+            }
           >
             {t("today.askHeinzel", { name: ask.name })}
           </PaneAction>
