@@ -53,7 +53,10 @@ def _sources(scratch: Path) -> list[Path]:
 def _compile(scratch: Path, env: dict[str, str], iphoneos_build_only: bool) -> Path:
     sources = _sources(scratch)
     shim = scratch / "GroupURL.swift"
-    shim.write_text("import Foundation\nenum ActivityWidgetData { static func sharedCatalogURL() -> URL? { nil } }\n")
+    shim.write_text(
+        "import Foundation\nenum ActivityWidgetData {\n    static func sharedCatalogURL() -> URL? { nil }\n"
+        '    static let musicChatKind = "HeinzelMusicChat"\n}\n'
+    )
     sdk = "iphoneos" if iphoneos_build_only else "macosx"
     target = "arm64-apple-ios18.0" if iphoneos_build_only else platform.machine() + "-apple-macos15.0"
     sdk_path = subprocess.run(
