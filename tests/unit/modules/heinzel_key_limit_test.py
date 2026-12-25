@@ -440,6 +440,14 @@ def test_a_request_that_is_under_way_counts_for_the_others(tmp_path):
         _key_limit.KeyLimit(second.crud, second.session, "t").ask(0.01)
 
 
+def test_the_second_of_two_that_passed_the_check_together_is_still_held(chat):
+    """The sum is asked once more under its own lock, in the same step that writes the request down."""
+    total, month = KeyTotal(chat.crud.repository), first_of_month()
+    assert total.ask(month, "first", 0.3, 0.3, {})
+    assert not total.ask(month, "second", 0.1, 0.3, {})
+    assert total.spent(month) == pytest.approx(0.3), "and nothing of it is written down"
+
+
 def test_the_sum_begins_anew_with_the_month_and_outlives_its_index(chat, monkeypatch):
     limit = _key_limit.KeyLimit(chat.crud, chat.session, "t")
     asked = limit.ask(0.5)
