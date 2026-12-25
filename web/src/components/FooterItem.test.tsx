@@ -266,3 +266,13 @@ it("fails loudly in development when an open pane draws its own action row in th
   await expect(user.click(screen.getByRole("button", { name: "Nested" }))).rejects.toThrow(/inside the content/);
   errors.mockRestore();
 });
+
+it("is tall and wide enough to hit, and has a name when no pane may open to say it", () => {
+  const item = (quiet: boolean) => <FooterItem label="Calendar" state="off" icon={Play} quiet={quiet} />;
+  const { rerender } = render(item(false));
+  const button = screen.getByRole("button", { name: "Calendar, off" });
+  expect(button).toHaveClass("h-8", "min-w-8");
+  expect(button).not.toHaveAttribute("title");
+  rerender(item(true));
+  expect(button).toHaveAttribute("title", "Calendar");
+});

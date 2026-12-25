@@ -1,5 +1,5 @@
-// One item of the footer: only an icon, in the colour and shape of its state, or a short text; what it says in a pane
-// above it on hover, focus or a click (which pins it), like the clock's. Every footer item is drawn with this, so
+// One item of the footer: an icon, in the colour and shape of its state, with its name beside it while the bar has room,
+// or a short text; what it says in a pane above it on hover, focus or a click (which pins it), like the clock's. Every footer item is drawn with this, so
 // plugin items get it for free: they declare `tone` as data and the renderer does the rest.
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -10,8 +10,11 @@ import { placePopover, popoverHeight } from "@/lib/placement";
 import { usePreviewPane } from "@/lib/previewPane";
 import { cn } from "@/lib/utils";
 import { watchViewport } from "@/lib/viewport";
-import { FOOTER_RELOCATED, useFooterVisibility, useOpenFooterOverflow } from "./FooterLayout";
+import { FOOTER_RELOCATED, FooterWord, useFooterVisibility, useOpenFooterOverflow } from "./FooterLayout";
 import { actionStructureProblems, PaneActions, PaneLeave, PaneTitle } from "./PaneActions";
+
+/** The longest name that stands beside an icon, in characters: a whole sentence is for the pane. */
+const LONGEST_WORD = 32;
 
 export type State = "ok" | "warn" | "bad" | "off";
 
@@ -42,6 +45,7 @@ export function FooterItem({
   icon: Icon,
   text,
   content,
+  word,
   children,
   align = "right",
   className,
@@ -69,6 +73,8 @@ export function FooterItem({
   text?: string;
   /** A compact custom trigger; the button keeps its accessible label. */
   content?: ReactNode;
+  /** Its name beside a custom trigger, while the bar has room; an icon has its label there. */
+  word?: string;
   /** The pane's body: detail lines, links, buttons. */
   children?: ReactNode | ((close: () => void) => ReactNode);
   align?: "left" | "right";
@@ -132,6 +138,7 @@ export function FooterItem({
     }
   }, [visible]);
   const open = preview.open && !quiet;
+  const name = word ?? (Icon ? label : undefined);
   // In development and tests, an open pane that breaks the structure fails loudly, on each render and late change.
   const structured = useRef(!freeform);
   structured.current = !freeform;
@@ -221,8 +228,10 @@ export function FooterItem({
           Icon ? undefined : content === undefined ? label : `${triggerLabel ?? label}, ${t(WORD[state] as "state.ok")}`
         }
         aria-controls={open ? id : undefined}
+        // Without its pane nothing else would name it.
+        title={quiet ? label : undefined}
         className={cn(
-          "relative flex h-6 min-w-6 items-center justify-center gap-1 rounded px-1 hover:bg-accent/60 disabled:cursor-wait disabled:opacity-60",
+          "relative flex h-8 min-w-8 items-center justify-center rounded px-1 hover:bg-accent/60 disabled:cursor-wait disabled:opacity-60",
           Icon ? COLOUR[state] : "text-ui-sm hover:text-foreground",
           steady && "font-mono tabular-nums",
           className,
@@ -253,6 +262,7 @@ export function FooterItem({
         ) : (
           content
         )}
+        {name && [...name].length <= LONGEST_WORD && <FooterWord>{name}</FooterWord>}
       </button>
       {open &&
         createPortal(

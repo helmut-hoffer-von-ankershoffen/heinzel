@@ -171,6 +171,12 @@ export async function verifyFooter(page, shots, proofItems = false) {
         hidden: part.hasAttribute("inert"),
         left: part.getBoundingClientRect().left,
         right: part.getBoundingClientRect().right,
+        buttons: [...(part.querySelector("[data-footer-content]")?.querySelectorAll("button") ?? [])]
+          .map((button) => button.getBoundingClientRect())
+          .map(({ width, height }) => ({ width, height })),
+        word: [...part.querySelectorAll("[data-footer-word]")].some(
+          (word) => word.parentElement.getBoundingClientRect().width > 0,
+        ),
       }));
       const quick = document.querySelector("[data-phone-navigation]");
       return {
@@ -208,6 +214,15 @@ export async function verifyFooter(page, shots, proofItems = false) {
     for (let index = 1; index < shown.length; index++)
       assert.ok(shown[index - 1].right <= shown[index].left + 1, `Footer controls overlap at ${width}px`);
     const hidden = geometry.parts.filter((part) => part.overflow);
+    for (const part of shown)
+      for (const button of part.buttons)
+        assert.ok(
+          button.height >= 32 && button.width >= 32,
+          `${part.id} is too small to hit at ${width}px: ${JSON.stringify(button)}`,
+        );
+    // The names beside the icons take only room that is over: never while a control had to go under More.
+    const words = shown.filter((part) => part.word).map((part) => part.id);
+    assert.ok(!hidden.length || !words.length, `Words push controls out at ${width}px: ${JSON.stringify(words)}`);
     if (phone) {
       // Beside the navigation the room is for the countdown to the next meeting, whatever a plugin asks for its item.
       // The version is the first to give way, and everything that did is under More, which is opened below.
