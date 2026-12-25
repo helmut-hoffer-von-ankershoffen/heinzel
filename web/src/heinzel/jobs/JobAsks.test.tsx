@@ -196,6 +196,14 @@ it.each<[string, Parameters<typeof wish>[0], Parameters<typeof standing>[0], str
   if (day.no_limit) expect(card).not.toHaveTextContent(/up to \$/);
 });
 
+it("names no amount for jobs that no limit can hold", async () => {
+  hz(heinzelJobs({ asks: [wish({ usd: 5 })], limit: standing({ unpriced: true }) }), () => heinzelJobs());
+  show();
+  const card = await screen.findByRole("region", { name: "Pip asks for another limit" });
+  expect(card).toHaveTextContent("this limit can't hold its jobs");
+  expect(card).not.toHaveTextContent(/more today/);
+});
+
 it("lets paused jobs go on today after a press", async () => {
   hz(heinzelJobs({ asks: [wish({ go_on: true })], limit: standing(paused) }), () => heinzelJobs());
   show();
