@@ -28,6 +28,8 @@ AGENT = "Heinzel"
 """The quarantine agent name the installer writes, so only our own mark is ever removed."""
 _OUR_MARK = f"0081;00000000;{AGENT};"
 _TIMEOUT = 120
+_UNREAD = ("Permission denied", "Input/output error", "cannot be read by the verifier")
+"""What codesign says with the exit status of a refusal when it could not read a file of the app."""
 TEAM = "FTG4WSW86A"
 """The project's team at Apple, as every published app names it. Nothing a user sets changes it."""
 _SIGNED_BY_US = (
@@ -80,10 +82,10 @@ def _asked(*command: str) -> subprocess.CompletedProcess[str]:
     """`_run` for a verdict.
 
     Raises:
-        CalledProcessError: If the check was killed: it gave none.
+        CalledProcessError: If the check was killed or could not read the app: it gave none.
     """
     result = _run(*command)
-    if result.returncode < 0:
+    if result.returncode < 0 or (result.returncode and any(words in result.stderr for words in _UNREAD)):
         raise subprocess.CalledProcessError(result.returncode, command)
     return result
 

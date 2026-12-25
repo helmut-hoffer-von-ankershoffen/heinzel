@@ -258,7 +258,7 @@ def test_an_old_app_that_may_not_go_back_goes_to_the_trash_and_hz_says_so(mac, m
     assert desktop_update_settled(mac.home, __version__) is not None
 
 
-@pytest.mark.parametrize("end", ["it takes too long", "it can't be started", "it is killed"])
+@pytest.mark.parametrize("end", ["it takes too long", "it can't be started", "it is killed", "a file is locked"])
 def test_an_old_app_macos_could_not_check_stays_kept_for_the_next_try(mac, monkeypatch, end):
     ends = {"it takes too long": subprocess.TimeoutExpired("codesign", 120), "it can't be started": OSError("codesign")}
 
@@ -267,7 +267,9 @@ def test_an_old_app_macos_could_not_check_stays_kept_for_the_next_try(mac, monke
             return subprocess.CompletedProcess(command, 0, "", "")
         if end in ends:
             raise ends[end]
-        return subprocess.CompletedProcess(command, -9, "", "")
+        if end == "it is killed":
+            return subprocess.CompletedProcess(command, -9, "", "")
+        return subprocess.CompletedProcess(command, 1, "", f"{command[-1]}: Permission denied\n")
 
     monkeypatch.setattr(_desktop_seal, "require_release", REAL_CHECK)
     monkeypatch.setattr(desktop, "require_download", _desktop_seal.require_download)
