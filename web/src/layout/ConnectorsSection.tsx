@@ -12,6 +12,7 @@ import { t } from "@/i18n";
 import { isLocalServer } from "@/lib/browser";
 import { ViewSlot } from "@/plugins/Views";
 import { CalendarWriteGuidance } from "./CalendarWriteGuidance";
+import { ConnectorAccounts } from "./ConnectorAccounts";
 import { ConnectorSignIn } from "./ConnectorSignIn";
 import { type Connector, connectedKinds as connects, WEB_SEARCH } from "./connectorSearch";
 import { McpConnectors } from "./McpConnectors";
@@ -187,6 +188,7 @@ export function ConnectorsSection({
                     </p>
                     {login?.account && <p className="text-muted-foreground">{login.account}</p>}
                     {sign_in && <ConnectorSignIn name={name} title={title} />}
+                    {sign_in && <ConnectorAccounts name={name} title={title} />}
                     {!sign_in && login?.signed_in !== true && connect.length > 0 && (
                       <HostCommands what="signIn" title={title} commands={connect} />
                     )}

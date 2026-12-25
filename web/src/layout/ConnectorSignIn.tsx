@@ -10,6 +10,7 @@ import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { isLocalServer } from "@/lib/browser";
+import { ConnectorFields, isWholeSignIn } from "./ConnectorFields";
 import { announceSignedIn } from "./signedIn";
 import { asksInWords, firstChoice, thingsOf } from "./signInAsks";
 
@@ -25,30 +26,42 @@ type Props = Readonly<{
   title: string;
   /** On a card that already says what is wrong: only the way back in. */
   brief?: boolean;
+  /** Another of the connector's accounts, by the person's name for it; a new name adds one. Its own without. */
+  account?: string;
+  onSignedIn?: () => void;
 }>;
 
 /**
  * One press signs a connector in: hz starts the vendor's own step and opens its page on the computer hz runs on, where
  * the vendor's answer goes. At another device the words name that computer; the page there is all that is left to do.
  */
-export function ConnectorSignIn({ name, title, brief = false }: Props) {
+export function ConnectorSignIn({ account = "", ...props }: Props) {
   const epoch = useSyncExternalStore(subscribeAuthority, authorityEpoch);
-  // The picked permissions belong to one provider under one authority.
-  return <SignIn key={`${epoch}:${name}`} name={name} title={title} brief={brief} epoch={epoch} />;
+  // The picked permissions belong to one account of one provider under one authority.
+  return <SignIn key={`${epoch}:${props.name}:${account}`} {...props} account={account} epoch={epoch} />;
 }
 
-function SignIn({ name, title, brief = false, epoch }: Props & Readonly<{ epoch: number }>) {
+function SignIn({
+  name,
+  title,
+  brief = false,
+  account,
+  epoch,
+  onSignedIn,
+}: Props & Readonly<{ account: string; epoch: number }>) {
   const local = isLocalServer();
   const google = name === "google";
   const [customize, setCustomize] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
   const statusRef = useRef<HTMLParagraphElement>(null);
   const focusProgress = useRef(false);
+  const signedIn = useRef(onSignedIn);
+  signedIn.current = onSignedIn;
   const client = useQueryClient();
   // Others ask the vendor once (live), so permissions a feature needs and lacks are known, not guessed. A card asks
   // nobody: it only offers the way back in.
-  const access = useConnectorAccess(name, epoch, !google && !brief);
-  const key = ["system", "connector", "connect", name, epoch];
+  const access = useConnectorAccess(name, epoch, !google && !brief, account);
+  const key = keys.system.connector.connect(name, epoch, account);
   const pending = useIsMutating({ mutationKey: key, exact: true }) > 0;
   // Both calendar surfaces can reopen a sign-in this browser started under the same authority.
   const flowIds = useMutationState({
@@ -70,7 +83,7 @@ function SignIn({ name, title, brief = false, epoch }: Props & Readonly<{ epoch:
     mutationFn: (allow?: string[]) =>
       unwrap(
         api.POST("/system/connector/connect", {
-          body: allow ? { name, allow, wait: false, show: true } : { name, wait: false, show: true },
+          body: { name, wait: false, show: true, ...(allow && { allow }), ...(account && { account }) },
           middleware: authorityMiddleware(epoch),
         }),
       ),
@@ -82,7 +95,7 @@ function SignIn({ name, title, brief = false, epoch }: Props & Readonly<{ epoch:
   });
   const missing = signInFlowMissing(flow.error);
   const state = flow.data?.state;
-  const account = flow.data?.account ?? "";
+  const who = flow.data?.account ?? "";
   const running =
     id && !missing && (state === undefined || state === "waiting" || state === "starting") ? { id, epoch } : null;
   const active = running !== null;
@@ -96,7 +109,7 @@ function SignIn({ name, title, brief = false, epoch }: Props & Readonly<{ epoch:
   // Everything that waited for this sign-in is read again; until then its card says so instead of asking once more.
   const [again, setAgain] = useState(false);
   useEffect(() => {
-    if (state !== "succeeded" || !id || !announceSignedIn(id, title, account)) return;
+    if (state !== "succeeded" || !id || !announceSignedIn(id, title, who)) return;
     setAgain(true);
     // hz keeps the calendar's last answer for a moment, and that one still says that nobody is signed in.
     const answered = askAfresh();
@@ -108,7 +121,8 @@ function SignIn({ name, title, brief = false, epoch }: Props & Readonly<{ epoch:
       answered();
       setAgain(false);
     });
-  }, [state, id, title, account, client]);
+    signedIn.current?.();
+  }, [state, id, title, who, client]);
 
   const grants = access.data?.status.grants ?? [];
   const holdsOrNeeds = grants.some(
@@ -146,6 +160,17 @@ function SignIn({ name, title, brief = false, epoch }: Props & Readonly<{ epoch:
         : flow.data?.opened === false
           ? t("signIn.notOpened", { computer })
           : t("signIn.waiting", { title });
+  const fields = access.data?.fields ?? [];
+  const enterFields = fields.length > 0 && (
+    <ConnectorFields
+      name={name}
+      title={title}
+      account={account}
+      epoch={epoch}
+      fields={fields}
+      onEntered={isWholeSignIn(fields) ? onSignedIn : undefined}
+    />
+  );
   const start = (event: { currentTarget: Element }, allow?: string[]) => {
     focusProgress.current = document.activeElement === event.currentTarget;
     step.reset();
@@ -158,12 +183,24 @@ function SignIn({ name, title, brief = false, epoch }: Props & Readonly<{ epoch:
     setCustomize(!customize);
   };
 
+  // Every account is one the person added: each signs in on its own row, and the connector has nothing to sign in to.
+  const accounts = access.data?.accounts ?? [];
+  if (!account && accounts.length > 0 && !accounts.some(({ first }) => first)) return null;
+  // What is typed here, such as a password, is typed on the computer that keeps it.
+  if (isWholeSignIn(fields) && !local) return <p>{t("signIn.otherDevice", { title })}</p>;
+  if (isWholeSignIn(fields))
+    return (
+      <div className="space-y-2">
+        {status?.problem && <p>{status.problem}</p>}
+        {enterFields}
+      </div>
+    );
   return (
     <div className="space-y-2">
       {outcome && !missing && !connect.isError && (
         <p role="status" className="wrap-anywhere">
           {flow.data?.message || t(outcome)}
-          {account && !flow.data?.message?.includes(account) && ` ${t("signIn.account", { account })}`}
+          {who && !flow.data?.message?.includes(who) && ` ${t("signIn.account", { account: who })}`}
         </p>
       )}
       {connect.isError && <p role="alert">{t("signIn.couldNotStart", { title })}</p>}
@@ -259,6 +296,7 @@ function SignIn({ name, title, brief = false, epoch }: Props & Readonly<{ epoch:
               </Button>
             </div>
           )}
+          {account && <p className="text-muted-foreground">{t("signIn.chooseAccount", { title, account })}</p>}
           {choice ? (
             <div className="space-y-1">
               <p className="font-medium">{t("signIn.which")}</p>
@@ -368,6 +406,14 @@ function SignIn({ name, title, brief = false, epoch }: Props & Readonly<{ epoch:
               </Button>
             )}
           </div>
+          {enterFields && local && (
+            <details>
+              <summary className="min-h-11 cursor-pointer py-2 font-medium">
+                {t("signIn.fieldsOptional", { title })}
+              </summary>
+              {enterFields}
+            </details>
+          )}
         </>
       )}
     </div>
