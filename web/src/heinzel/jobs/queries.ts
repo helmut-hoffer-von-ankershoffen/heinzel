@@ -5,7 +5,8 @@ import { useEffect, useRef } from "react";
 import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
 import { HEARTBEAT } from "@/lib/refreshFeedback";
-import type { Answered, HeinzelAsk, HeinzelJob, HeinzelJobs, JobRun, TakesOver } from "./types";
+import { holds } from "./access";
+import type { Access, Answered, HeinzelAsk, HeinzelJob, HeinzelJobs, JobRun } from "./types";
 
 const WORKING_MS = 2_000;
 const RESTING_MS = 20_000;
@@ -48,11 +49,15 @@ export function useChatFollowsRuns(sessionId: string) {
 }
 
 /** What stands after a press: hz's answer at once, then everything that counts questions or runs. */
-function settle(client: QueryClient, sessionId: string, jobs?: HeinzelJobs) {
-  if (jobs) client.setQueryData(keys.heinzel.jobs(sessionId), jobs);
+async function settle(client: QueryClient, sessionId: string, jobs?: HeinzelJobs) {
+  if (jobs) {
+    // A read that began before the press must not bring back what stood before it.
+    await client.cancelQueries({ queryKey: keys.heinzel.jobs(sessionId) });
+    client.setQueryData(keys.heinzel.jobs(sessionId), jobs);
+  }
   void client.invalidateQueries({ queryKey: keys.heinzel.sessions });
   void client.invalidateQueries({ queryKey: keys.heinzel.jobRuns.all(sessionId) });
-  return jobs ? undefined : client.invalidateQueries({ queryKey: keys.heinzel.jobs(sessionId) });
+  if (!jobs) await client.invalidateQueries({ queryKey: keys.heinzel.jobs(sessionId) });
 }
 
 /** One press on a question: it names the exact text that was on the screen. A yes to a new Heinzel says which it is. */
@@ -76,16 +81,52 @@ export function useSetRole(sessionId: string) {
   });
 }
 
-/** A new or changed job as a question; nothing of it runs before the yes. */
-export function useAskJob(sessionId: string) {
+/** A new or changed job; it counts at once. One after the other, so that the last thing typed is what stands. */
+export function useSaveJob(sessionId: string) {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: async (asked: { job: HeinzelJob; takes_over?: TakesOver | null }): Promise<HeinzelAsk> =>
-      mine(
-        sessionId,
-        await unwrap(api.POST("/heinzel/ask-job", { body: { session_id: sessionId, why: "", ...asked } })),
-      ),
+    scope: { id: `heinzel-job-${sessionId}` },
+    mutationFn: async ({ job_id, title, task, when, tell, today }: HeinzelJob): Promise<HeinzelJobs> => {
+      const at =
+        when.every_minutes === null ? { at: when.times, days: when.days } : { every_minutes: when.every_minutes };
+      const body = { session_id: sessionId, job_id, title, task, tell, today, ...at };
+      return mine(sessionId, await unwrap(api.POST("/heinzel/save-job", { body })));
+    },
+    onSuccess: (jobs) => settle(client, sessionId, jobs),
+  });
+}
+
+/** Ask for more access: a card with what is new, and nothing of it counts before the press there. */
+export function useAskAccess(sessionId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (access: Access): Promise<HeinzelAsk> =>
+      mine(sessionId, await unwrap(api.POST("/heinzel/ask-access", { body: { session_id: sessionId, access } }))),
     onSuccess: () => settle(client, sessionId),
+  });
+}
+
+/**
+ * Take one thing back, with the one press on it. hz keeps what a Heinzel may use as one text with a yes: the shorter
+ * one is asked for and answered in the same press, and only while it is really shorter than what holds now.
+ */
+export function useTakeBack(sessionId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (left: Access): Promise<HeinzelJobs> => {
+      if (left.may.length === 0)
+        return mine(sessionId, await unwrap(api.POST("/heinzel/take-access", { body: { session_id: sessionId } })));
+      const ask: HeinzelAsk = mine(
+        sessionId,
+        await unwrap(api.POST("/heinzel/ask-access", { body: { session_id: sessionId, access: left } })),
+      );
+      if (!ask.access?.may.every((one) => holds(left, one) && holds(ask.has, one)))
+        throw new Error("This would give more than it takes back.");
+      const body = { session_id: sessionId, ask_id: ask.ask_id, digest: ask.digest, yes: true };
+      return mine(sessionId, await unwrap(api.POST("/heinzel/answer-ask", { body })));
+    },
+    onSuccess: (jobs) => settle(client, sessionId, jobs),
+    onError: () => settle(client, sessionId),
   });
 }
 
@@ -122,7 +163,7 @@ export function useTryJob(sessionId: string) {
   });
 }
 
-/** The latest runs of a job, newest first, without what the commands said. */
+/** The latest runs of a job, newest first. */
 export const useJobRuns = (sessionId: string, jobId: string, working: boolean) =>
   useQuery({
     queryKey: keys.heinzel.jobRuns.job(sessionId, jobId),
@@ -135,7 +176,7 @@ export const useJobRuns = (sessionId: string, jobId: string, working: boolean) =
     meta: HEARTBEAT,
   });
 
-/** One run with everything its commands said. */
+/** One run with its report. */
 export const useJobRun = (sessionId: string, runId: string, enabled: boolean, working = false) =>
   useQuery({
     queryKey: keys.heinzel.jobRuns.run(sessionId, runId),

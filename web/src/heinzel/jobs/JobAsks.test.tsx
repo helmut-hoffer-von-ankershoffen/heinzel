@@ -1,21 +1,26 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
+import answered from "@/test/heinzelJobsAnswer.json";
 import { posted, renderPage } from "@/test/heinzelPage";
-import { ask, heinzelJobs, pip, run, view } from "@/test/jobs";
+import { ask, heinzelJobs, kuno, pip, reads, suggest } from "@/test/jobs";
 import { mockApi } from "@/test/render";
 import { JobAsks } from "./JobAsks";
+import { JobsSection } from "./JobsSection";
 import type { HeinzelJobs } from "./types";
 
 const show = (more: Partial<Parameters<typeof JobAsks>[0]> = {}) =>
   renderPage(<JobAsks sessionId={pip} name="Pip" look={{}} {...more} />);
+const facts = (within_ = screen.getByRole("region", { name: "Pip asks for more access" })) =>
+  within(within_)
+    .getAllByRole("listitem")
+    .map((item) => item.textContent);
 
 function hz(start: HeinzelJobs, press: (body: { digest: string; yes: boolean }) => unknown) {
   let now = start;
   const api = mockApi({
     "/api/heinzel/jobs": () => now,
     "/api/heinzel/answer-ask": async (request: Request) => press(await request.clone().json()),
-    "/api/heinzel/run-job-now": () => run({ outcome: "running", seconds: null }),
   });
   return {
     ...api,
@@ -26,15 +31,20 @@ function hz(start: HeinzelJobs, press: (body: { digest: string; yes: boolean }) 
   };
 }
 
-it("turns into one line after a yes, with the next run and Try it now", async () => {
-  const on = heinzelJobs({ jobs: [view({ last_run: null, next_run: new Date(Date.now() + 60_000).toISOString() })] });
-  const { calls, set } = hz(heinzelJobs({ asks: [ask()] }), () => set(on));
+it("asks for access with what is new, and one press allows exactly this text", async () => {
+  const { calls, set } = hz(heinzelJobs({ asks: [ask()] }), () => set(heinzelJobs({ access: reads("calendar") })));
   show();
-  await userEvent.click(await screen.findByRole("button", { name: "Yes, do this" }));
-  expect(
-    await screen.findByText(/^Look after the blog is on\. It runs next (today|tomorrow) at \d\d:\d\d\.$/),
-  ).toBeVisible();
-  expect(screen.queryByRole("button", { name: "Yes, do this" })).toBeNull();
+  const yes = await screen.findByRole("button", { name: "Allow" });
+  expect(screen.getByText(/^You asked me twice this week/)).toBeVisible();
+  expect(facts()).toEqual([
+    "Reads your calendars",
+    "Only reads: nothing is sent, changed or deleted",
+    "For all of its jobs, until you take it back",
+  ]);
+  expect(screen.queryByText("New")).toBeNull();
+  await userEvent.click(yes);
+  expect(await screen.findByText("Pip may use this in its jobs now.")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Allow" })).toBeNull();
   const [press] = posted(calls, "/heinzel/answer-ask");
   expect(await press?.json()).toEqual({
     session_id: pip,
@@ -43,33 +53,44 @@ it("turns into one line after a yes, with the next run and Try it now", async ()
     yes: true,
   });
   expect(screen.getByRole("region", { name: "Pip asks you" })).toHaveFocus();
-  await userEvent.click(screen.getByRole("button", { name: "Try it now" }));
-  await waitFor(() => expect(posted(calls, "/heinzel/run-job-now")).toHaveLength(1));
+});
+
+it("tells what is new from what it has, and names what it would lose", async () => {
+  const more = ask({ access: reads("calendar", "work-items"), has: reads("calendar", "mail") });
+  hz(heinzelJobs({ asks: [more] }), () => null);
+  show();
+  const list = async (name: string) =>
+    within(await screen.findByRole("list", { name }))
+      .getAllByRole("listitem")
+      .map((item) => item.textContent);
+  expect(await list("New")).toEqual(["Reads your issues"]);
+  expect(await list("It may use already")).toEqual(["Reads your calendars"]);
+  expect(await list("No longer after your yes")).toEqual(["Reads your mail"]);
 });
 
 it("is gone after a no", async () => {
   const { set } = hz(heinzelJobs({ asks: [ask()] }), () => set(heinzelJobs()));
   show();
-  await userEvent.click(await screen.findByRole("button", { name: "No" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Not now" }));
   expect(await screen.findByText("All right. Nothing changed.")).toBeVisible();
   expect(screen.queryByRole("heading", { level: 3 })).toBeNull();
 });
 
 it("shows the new text when hz refuses the old one, and never sends the old one again", async () => {
-  const newer = ask({ ask_id: "ask-blog-0002", digest: "b".repeat(64), why: "Now with the links, too." });
+  const newer = ask({ ask_id: "ask-blog-0002", digest: "b".repeat(64), why: "Now with the issues, too." });
   const { calls, set } = hz(heinzelJobs({ asks: [ask()] }), ({ digest }) => {
-    if (digest === newer.digest) return heinzelJobs({ jobs: [view()] });
+    if (digest === newer.digest) return heinzelJobs();
     set(heinzelJobs({ asks: [newer] }));
     return { status: 409, body: { error: "This is not the text you saw" } };
   });
   show();
-  await userEvent.click(await screen.findByRole("button", { name: "Yes, do this" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Allow" }));
   expect(await screen.findByText(/^This question has changed\./)).toBeVisible();
-  expect(screen.getByText("Now with the links, too.")).toBeVisible();
-  const yes = screen.getByRole("button", { name: "Yes, do this" });
+  expect(screen.getByText("Now with the issues, too.")).toBeVisible();
+  const yes = screen.getByRole("button", { name: "Allow" });
   await waitFor(() => expect(yes).toBeEnabled(), { timeout: 3000 });
   await userEvent.click(yes);
-  await screen.findByText(/^Look after the blog is on\./);
+  await screen.findByText("Pip may use this in its jobs now.");
   const sent = await Promise.all(posted(calls, "/heinzel/answer-ask").map((call) => call.json()));
   expect(sent.map((body) => body.digest)).toEqual(["a".repeat(64), "b".repeat(64)]);
 });
@@ -78,55 +99,72 @@ it("says so when the question was answered elsewhere, and hz's reason when a pre
   let gone = false;
   const { set } = hz(heinzelJobs({ asks: [ask()] }), () => {
     if (gone) set(heinzelJobs());
-    return { status: 400, body: { error: "Only a press in the app can do this" } };
+    return { status: 400, body: { error: "Only a press on the card in the app is a yes" } };
   });
   show();
-  await userEvent.click(await screen.findByRole("button", { name: "Yes, do this" }));
-  const said = await screen.findByRole("alert");
-  expect(said).toHaveTextContent("Only a press in the app can do this.");
+  await userEvent.click(await screen.findByRole("button", { name: "Allow" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Only a press on the card in the app is a yes.");
   gone = true;
-  await waitFor(() => expect(screen.getByRole("button", { name: "Yes, do this" })).toBeEnabled());
-  await userEvent.click(screen.getByRole("button", { name: "Yes, do this" }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Allow" })).toBeEnabled());
+  await userEvent.click(screen.getByRole("button", { name: "Allow" }));
   expect(await screen.findByText("That question was already answered or taken back.")).toBeVisible();
 });
 
-it("shows nothing without a question, and only one when asked for one", async () => {
-  const other = ask({ ask_id: "ask-other", job: null, move: { workspace: "Studio" } });
-  hz(heinzelJobs({ asks: [ask(), other] }), () => null);
-  show({ only: "ask-other" });
-  const list = await screen.findByRole("list");
-  expect(
-    within(list)
-      .getAllByRole("heading", { level: 3 })
-      .map((item) => item.textContent),
-  ).toEqual(["Pip wants to move to Studio"]);
-});
-
-const option = (name: string, title: string) => ({ name, title, status: "ready", in_use: false });
-
 it.each([
-  ["a subscription", null, "plan", "Your subscription, through Claude Code."],
-  ["a key", null, "api", "Your key, through Claude Code. It is billed by use."],
-  ["an access hz knows no more of", null, null, "Claude Code."],
-  ["an access of its own", "chatgpt", "plan", "ChatGPT plan."],
-])("says who pays: %s", async (_, provider, billing, line) => {
-  mockApi({
-    "/api/heinzel/jobs": heinzelJobs({ asks: [ask()] }),
-    "/api/heinzel/level": { session_id: pip, provider, level: "auto", model: null, runs_as: null, problem: null },
-    "/api/ai/access/list": { selected: "claude-code", options: [option("chatgpt", "ChatGPT plan")] },
-    "/api/ai/models": { access: "claude-code", title: "Claude Code", billing, models: [], efforts: [] },
-  });
-  show();
-  expect(await screen.findByText(line)).toBeVisible();
+  ["access", ["Pip asks for more access"]],
+  ["heinzel", ["Kuno"]],
+  [undefined, ["Pip asks for more access", "Kuno"]],
+] as const)("shows only the questions about %s where its page asks for these", async (about, names) => {
+  hz(heinzelJobs({ asks: [ask(), suggest(kuno, { ask_id: "ask-kuno" })] }), () => null);
+  show({ about });
+  const found = await screen.findAllByRole("heading", { level: 3 });
+  expect(found.map((item) => item.textContent)).toEqual(names);
 });
 
-it("has no such line when hz can't tell", async () => {
-  mockApi({
-    "/api/heinzel/jobs": heinzelJobs({ asks: [ask()] }),
-    "/api/ai/access/list": { selected: null, options: [] },
-    "/api/ai/models": { access: null, title: "", billing: null, models: [], efforts: [] },
-  });
+// `heinzelJobsAnswer.json` is what hz itself answers to `GET /api/heinzel/jobs`; a test of the core keeps it exact
+// (tests/integration/heinzel_job_app_answer_test.py).
+it("draws the exact answer of hz: a new Heinzel, a question about access, and the job", async () => {
+  mockApi({ "/api/heinzel/jobs": answered });
+  const first = show();
+  expect(await screen.findByRole("region", { name: "Tick" })).toHaveTextContent(
+    "Every hour, on the hour, day and night",
+  );
+  expect(facts(screen.getByRole("region", { name: "Let Pip use this in its jobs?" }))).toContain(
+    "Reads your calendars",
+  );
+  first.unmount();
+  renderPage(<JobsSection sessionId={pip} name="Pip" look={{}} />);
+  expect(await screen.findByRole("textbox", { name: "What should Pip do?" })).toHaveValue(
+    "Say whether the blog is well.",
+  );
+});
+
+it("says one line for a question it can't show, and leaves everything around it", async () => {
+  const quiet = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  const older = {
+    ...suggest(kuno),
+    ask_id: "ask-older",
+    heinzel: { ...kuno, access: undefined, jobs: [{ may: [{}] }] },
+  };
+  const newer = { ...ask(), ask_id: "ask-newer", access: null, move: { workspace: "Studio" } };
+  mockApi({ "/api/heinzel/jobs": { ...heinzelJobs(), asks: [older, newer, suggest(kuno, { ask_id: "ask-kuno" })] } });
+  renderPage(
+    <>
+      <p>Everything else in the chat</p>
+      <JobAsks sessionId={pip} name="Pip" look={{}} />
+    </>,
+  );
+  expect(await screen.findByRole("button", { name: "Create Kuno" })).toBeVisible();
+  const lines = screen.getAllByRole("alert").map((one) => one.textContent);
+  expect(lines).toEqual(Array(2).fill(expect.stringMatching(/^Pip asks you something this app can't show\./)));
+  expect(screen.getByText("Everything else in the chat")).toBeVisible();
+  quiet.mockRestore();
+});
+
+it("stays one line when the whole answer has another shape", async () => {
+  const quiet = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  mockApi({ "/api/heinzel/jobs": { session_id: pip, asks: [null] } });
   show();
-  await screen.findByRole("button", { name: "Yes, do this" });
-  expect(screen.queryByText("Who pays")).toBeNull();
+  expect(await screen.findByRole("alert")).toHaveTextContent(/^Pip asks you something this app can't show\./);
+  quiet.mockRestore();
 });

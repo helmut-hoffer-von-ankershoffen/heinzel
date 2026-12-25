@@ -44,7 +44,7 @@ describe("the Heinzel's page", () => {
     expect(order).toEqual([
       "What is Helmi there for?",
       "Jobs",
-      "What it may read",
+      "What it may use",
       "How it is doing",
       "Look and name",
       "Pause or retire",

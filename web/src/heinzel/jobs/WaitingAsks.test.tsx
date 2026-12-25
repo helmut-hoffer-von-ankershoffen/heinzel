@@ -3,7 +3,7 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it } from "vitest";
 import { renderPage } from "@/test/heinzelPage";
-import { ask, heinzelJobs, pip, view } from "@/test/jobs";
+import { ask, heinzelJobs, pip, reads } from "@/test/jobs";
 import { mockApi } from "@/test/render";
 import { useWaitingAsks, WaitingAsks } from "./WaitingAsks";
 
@@ -37,18 +37,18 @@ it("shows the cards of those that wait and leaves the others alone", async () =>
     }),
     "/api/heinzel/jobs": () => now,
     "/api/heinzel/answer-ask": () => {
-      now = heinzelJobs({ jobs: [view()] });
+      now = heinzelJobs({ access: reads("calendar") });
       return now;
     },
   });
   renderPage(<Today />);
-  expect(await screen.findByRole("region", { name: "Pip wants a job: Look after the blog" })).toBeInTheDocument();
+  expect(await screen.findByRole("region", { name: "Pip asks for more access" })).toBeInTheDocument();
   expect(screen.getByRole("status")).toHaveTextContent("1");
   const read = calls.filter((call) => new URL(call.url).pathname === "/api/heinzel/jobs");
   expect(new Set(read.map((call) => new URL(call.url).searchParams.get("session_id")))).toEqual(new Set([pip]));
-  await userEvent.click(screen.getByRole("button", { name: "Yes, do this" }));
-  expect(await screen.findByText(/^Look after the blog is on\./)).toBeInTheDocument();
-  await waitFor(() => expect(screen.queryByRole("button", { name: "Yes, do this" })).not.toBeInTheDocument());
+  await userEvent.click(screen.getByRole("button", { name: "Allow" }));
+  expect(await screen.findByText("Pip may use this in its jobs now.")).toBeInTheDocument();
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Allow" })).not.toBeInTheDocument());
 });
 
 it("says nothing when nobody waits", async () => {

@@ -3,7 +3,7 @@
 import { t } from "@/i18n";
 import { addDays, dayKey } from "@/layout/agendaModel";
 import { knownZone, zoneTime } from "@/lib/zoneTime";
-import { type JobWhen, WEEKDAYS, type Weekday } from "./types";
+import { type HeinzelJob, type HeinzelJobs, type JobWhen, WEEKDAYS, type Weekday } from "./types";
 
 const list = new Intl.ListFormat("en-GB", { type: "conjunction" });
 /** "a, b and c". */
@@ -12,16 +12,27 @@ export const together = (items: readonly string[]): string => list.format(items)
 const isSet = (days: readonly Weekday[], wanted: readonly Weekday[]) =>
   days.length === wanted.length && wanted.every((day) => days.includes(day));
 
+export const WORKDAYS: Weekday[] = WEEKDAYS.slice(0, 5);
+export const everyDay = (days: readonly Weekday[]): boolean => days.length === 0 || days.length === 7;
+export const onWorkdays = (days: readonly Weekday[]): boolean => isSet(days, WORKDAYS);
+
 function dayWords(days: readonly Weekday[]): string {
-  if (days.length === 0 || days.length === 7) return t("jobs.when.everyDay");
-  if (isSet(days, WEEKDAYS.slice(0, 5))) return t("jobs.when.weekdays");
+  if (everyDay(days)) return t("jobs.when.everyDay");
+  if (onWorkdays(days)) return t("jobs.when.weekdays");
   if (isSet(days, WEEKDAYS.slice(5))) return t("jobs.when.weekends");
   return together(WEEKDAYS.filter((day) => days.includes(day)).map((day) => t(`jobs.days.${day}`)));
 }
 
-/** "Every day at 00:25 and 07:25", "Mondays at 08:00", "Every hour, on the hour", "Only when you ask". */
-export function whenWords(when: JobWhen): string {
-  const { times, days, every_minutes: every } = when;
+/** The first and the last of full hours in a row, "8:00" and "22:00"; null for any other times. */
+function hourly(times: readonly string[]): { from: string; to: string } | null {
+  if (times.length < 3 || times.some((time) => !time.endsWith(":00"))) return null;
+  const hours = times.map((time) => Number(time.slice(0, 2)));
+  if (hours.some((hour, index) => index > 0 && hour !== (hours[index - 1] ?? 0) + 1)) return null;
+  return { from: `${hours[0]}:00`, to: `${hours.at(-1)}:00` };
+}
+
+/** "Every day at 00:25 and 07:25", "Mondays at 08:00", "Every hour, on the hour, day and night". */
+export function whenWords({ times, days, every_minutes: every }: JobWhen): string {
   if (every !== null) {
     if (every === 60) return t("jobs.when.everyHour");
     return every % 60 === 0
@@ -29,12 +40,22 @@ export function whenWords(when: JobWhen): string {
       : t("jobs.when.everyMinutes", { count: every });
   }
   if (times.length === 0) return t("jobs.when.asked");
-  return t("jobs.when.at", { days: dayWords(days), times: together([...times].sort()) });
+  const sorted = [...times].sort();
+  const row = hourly(sorted);
+  if (row && everyDay(days)) return t("jobs.when.hourly", row);
+  if (row) return t("jobs.when.hourlyOn", { ...row, days: dayWords(days) });
+  return t("jobs.when.at", { days: dayWords(days), times: together(sorted) });
 }
 
 /** "every day at 07:00": the same words inside a sentence; a weekday keeps its capital. */
 export const inSentence = (words: string): string =>
   words.replace(/^(Every|Weekdays|Weekends|Only)/, (word) => word.toLowerCase());
+
+/** "Every hour, on the hour, day and night" says enough of an only job; a time of the day comes with the job's name. */
+export function timeWords({ title, when }: HeinzelJob, only: boolean): string {
+  const often = when.every_minutes !== null || hourly([...when.times].sort()) !== null;
+  return only && often ? whenWords(when) : t("jobs.new.jobAt", { title, when: inSentence(whenWords(when)) });
+}
 
 const longDay = new Intl.DateTimeFormat("en-GB", { weekday: "long", timeZone: "UTC" });
 const date = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", timeZone: "UTC" });
@@ -51,4 +72,24 @@ export function momentWords(iso: string, zone: string | undefined, now: Date = n
   const near = key > addDays(today, -7) && key < addDays(today, 7);
   const noon = new Date(`${key}T12:00:00Z`);
   return t("jobs.moment.on", { day: (near ? longDay : date).format(noon), time });
+}
+
+/** What stands on the card after the press: only what hz knows about the first run and the next one. */
+export function createdWords(
+  { jobs: [view], service, zone, problem }: Pick<HeinzelJobs, "jobs" | "service" | "zone" | "problem">,
+  now: Date = new Date(),
+): string {
+  if (problem) return t("jobs.new.createdWaits", { problem });
+  if (!view) return t("jobs.new.createdAsked");
+  const { next_run, last_run: last } = view;
+  const when = next_run && service ? momentWords(next_run, zone, now).replace(/^today /, "") : null;
+  if (last?.outcome === "failed" || last?.outcome === "skipped") {
+    const start = t("jobs.new.createdFailed", { reason: last.reason });
+    return `${start} ${when ? t("jobs.new.next", { when }) : t("jobs.new.alone")}`;
+  }
+  const kind = view.job.tell === "every-time" ? "notice" : "report";
+  const first = t(last?.outcome === "done" ? `jobs.new.first.${kind}Done` : `jobs.new.first.${kind}`);
+  return when
+    ? t("jobs.new.created", { first, when })
+    : `${t("jobs.new.justCreated")} ${first}. ${t("jobs.new.alone")}`;
 }

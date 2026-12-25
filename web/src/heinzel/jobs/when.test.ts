@@ -1,21 +1,39 @@
 import { expect, it } from "vitest";
-import type { JobWhen } from "./types";
-import { momentWords, whenWords } from "./when";
+import { helga, job, kuno, view } from "@/test/jobs";
+import type { HeinzelJobs, JobWhen } from "./types";
+import { createdWords, momentWords, timeWords, whenWords } from "./when";
 
 const when = (more: Partial<JobWhen>): JobWhen => ({ times: [], days: [], every_minutes: null, ...more });
+const hours = (from: number, to: number) =>
+  Array.from({ length: to - from + 1 }, (_, index) => `${String(from + index).padStart(2, "0")}:00`);
+const WORK: JobWhen["days"] = ["mon", "tue", "wed", "thu", "fri"];
 
 it.each<[Partial<JobWhen>, string]>([
   [{ times: ["07:25", "00:25"] }, "Every day at 00:25 and 07:25"],
   [{ times: ["08:00"], days: ["mon"] }, "Mondays at 08:00"],
   [{ times: ["08:00"], days: ["fri", "mon", "wed"] }, "Mondays, Wednesdays and Fridays at 08:00"],
-  [{ times: ["08:00"], days: ["mon", "tue", "wed", "thu", "fri"] }, "Weekdays at 08:00"],
+  [{ times: ["08:00"], days: WORK }, "Weekdays at 08:00"],
   [{ times: ["10:00"], days: ["sun", "sat"] }, "Weekends at 10:00"],
   [{ times: ["10:00"], days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] }, "Every day at 10:00"],
   [{ every_minutes: 30 }, "Every 30 minutes"],
-  [{ every_minutes: 60 }, "Every hour, on the hour"],
+  [{ every_minutes: 60 }, "Every hour, on the hour, day and night"],
   [{ every_minutes: 240 }, "Every 4 hours"],
+  [{ times: hours(8, 22) }, "Every hour from 8:00 to 22:00"],
+  [{ times: hours(8, 18).reverse(), days: WORK }, "Weekdays, every hour from 8:00 to 18:00"],
+  // Not every hour in between, or not the full one: each time is said.
+  [{ times: ["08:00", "09:00", "11:00"] }, "Every day at 08:00, 09:00 and 11:00"],
+  [{ times: ["08:30", "09:30", "10:30"] }, "Every day at 08:30, 09:30 and 10:30"],
   [{}, "Only when you ask"],
 ])("says %j as %s", (given, words) => expect(whenWords(when(given))).toBe(words));
+
+it("names a job beside its time of the day, and an only job that runs often by its time alone", () => {
+  expect(timeWords(kuno.jobs[0] ?? job(), true)).toBe("Every hour, on the hour, day and night");
+  expect(timeWords(job({ when: when({ times: hours(8, 22) }) }), true)).toBe("Every hour from 8:00 to 22:00");
+  expect(timeWords(job({ title: "Say the time", when: when({ times: hours(8, 22) }) }), false)).toBe(
+    "Say the time, every hour from 8:00 to 22:00",
+  );
+  expect(timeWords(helga.jobs[0] ?? job(), true)).toBe("Morning brief, every day at 07:00");
+});
 
 it("says the next run in the workspace's zone, wherever it is read", () => {
   const now = new Date("2026-03-04T20:00:00Z"); // Wednesday 21:00 in Berlin
@@ -27,4 +45,33 @@ it("says the next run in the workspace's zone, wherever it is read", () => {
   expect(at("2026-03-09T07:00:00Z")).toBe("on Monday at 08:00");
   expect(at("2026-04-09T06:00:00Z")).toBe("on 9 April at 08:00");
   expect(momentWords("2026-03-04T23:25:00Z", "America/New_York", now)).toBe("today at 18:25");
+});
+
+const base = { service: true, zone: "Europe/Berlin", problem: null } satisfies Partial<HeinzelJobs>;
+const ran = (outcome: "done" | "failed", reason = "") => ({
+  ...(view().last_run as NonNullable<HeinzelJobs["jobs"][number]["last_run"]>),
+  outcome,
+  reason,
+});
+
+it.each([
+  [{}, "Created. The first notification is on its way, the next one comes at 13:00."],
+  [{ last_run: ran("done") }, "Created. The first notification has been sent, the next one comes at 13:00."],
+  [
+    { last_run: ran("failed", "The model did not answer.") },
+    "Created, but the first time did not work. The model did not answer. The next one comes at 13:00.",
+  ],
+  [
+    { job: helga.jobs[0], next_run: "2026-03-05T06:00:00Z" },
+    "Created. It is writing its first report, the next one comes tomorrow at 07:00.",
+  ],
+])("says after the press only what hz knows: %#", (more, words) => {
+  const jobs = [view({ job: kuno.jobs[0], next_run: "2026-03-04T12:00:00Z", last_run: null, ...more })];
+  const now = new Date("2026-03-04T11:20:00Z");
+  expect(createdWords({ ...base, jobs }, now)).toBe(words);
+  expect(createdWords({ ...base, jobs, service: false }, now)).toMatch(
+    /\. Nothing starts by itself yet, because the background service is off\.$/,
+  );
+  const problem = "Heinzels work through Claude Code for now. This hz uses Codex.";
+  expect(createdWords({ ...base, jobs, problem }, now)).toBe(`Created, but it can't work yet. ${problem}`);
 });

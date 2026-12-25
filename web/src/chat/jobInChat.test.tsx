@@ -2,13 +2,13 @@
 // that takes one press.
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, expect, it } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 import { keys } from "@/api/keys";
 import { queryClient } from "@/app/providers";
 import { dataRights } from "@/test/dataRights";
 import { shell } from "@/test/fixtures";
 import { posted, sessionId } from "@/test/heinzelPage";
-import { ask, heinzelJobs, job, run, view } from "@/test/jobs";
+import { ask, heinzelJobs, reads, run, view } from "@/test/jobs";
 import { expectAccessible, mockApi } from "@/test/render";
 import { renderAt } from "@/test/renderApp";
 
@@ -100,24 +100,23 @@ it("says once why a run failed, where hz answered it", async () => {
   expect(document.querySelector("[data-job-run=failed]")).toHaveTextContent(/^Look after the blog, 07:25$/);
 });
 
-it("takes a yes in the chat and offers a first try", async () => {
+it("takes a yes in the chat, and the chat goes on", async () => {
   const wish = ask({ session_id: sessionId });
   let now = heinzelJobs({ session_id: sessionId, asks: [wish] });
   const { calls } = mockApi(
     base([{ id: "r", seq: 1, role: "assistant", turn_id: "t", text: "May I?", status: "completed" }], {
       "/api/heinzel/jobs": () => now,
       "/api/heinzel/answer-ask": () => {
-        now = heinzelJobs({ session_id: sessionId, jobs: [view({ job: job() })] });
+        now = heinzelJobs({ session_id: sessionId, access: reads("calendar") });
         return now;
       },
     }),
   );
   renderAt(`/heinzel?chat=${sessionId}`);
-  const card = await screen.findByRole("region", { name: "Pip wants a job: Look after the blog" });
+  const card = await screen.findByRole("region", { name: "Pip asks for more access" });
   await expectAccessible(card);
-  await userEvent.click(within(card).getByRole("button", { name: "Yes, do this" }));
-  expect(await screen.findByText(/^Look after the blog is on\./)).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Try it now" })).toBeInTheDocument();
+  await userEvent.click(within(card).getByRole("button", { name: "Allow" }));
+  expect(await screen.findByText("Pip may use this in its jobs now.")).toBeInTheDocument();
   await waitFor(() => expect(posted(calls, "/heinzel/answer-ask")).toHaveLength(1));
   expect(await posted(calls, "/heinzel/answer-ask")[0]?.json()).toEqual({
     session_id: sessionId,
@@ -125,4 +124,19 @@ it("takes a yes in the chat and offers a first try", async () => {
     digest: wish.digest,
     yes: true,
   });
+});
+
+it("keeps the chat when a question can't be shown", async () => {
+  const quiet = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  const broken = { ...ask({ session_id: sessionId, access: null }), heinzel: { name: "Kuno", jobs: [{}] } };
+  mockApi(
+    base([{ id: "r", seq: 1, role: "assistant", turn_id: "t", text: "This is Kuno.", status: "completed" }], {
+      "/api/heinzel/jobs": { ...heinzelJobs({ session_id: sessionId }), asks: [broken] },
+    }),
+  );
+  renderAt(`/heinzel?chat=${sessionId}`);
+  expect(await screen.findByText(/^Pip asks you something this app can't show\./)).toBeInTheDocument();
+  expect(screen.getByText("This is Kuno.")).toBeInTheDocument();
+  expect(screen.getByRole("textbox", { name: "Message Pip" })).toBeEnabled();
+  quiet.mockRestore();
 });

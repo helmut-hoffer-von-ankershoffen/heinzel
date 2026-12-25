@@ -1,54 +1,80 @@
-// One job on the Heinzel's page: closed, its times, how it stands and the last report's first line; open, everything the
-// yes was given to, its last runs, and what a person can do with it, each in words.
-import { Pause, PencilLine, Play, RotateCw, Trash2 } from "lucide-react";
+// One job on the Heinzel's page: closed, its name, its times and how it stands; open, the job itself as a text box and a
+// time, saved at once, with its last runs and what a person can do with it, each in words.
+import { Pause, Play, RotateCw, Trash2 } from "lucide-react";
 import { type RefObject, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/card";
 import { ConfirmDialog } from "@/heinzel/page/ConfirmDialog";
 import { t } from "@/i18n";
-import { JobText } from "./JobAsk";
 import { reasonOf } from "./JobAsks";
+import { JobFields } from "./JobFields";
 import { JobRuns, runLine, runMoment } from "./JobRuns";
 import { useChangeJob, useTryJob } from "./queries";
 import type { HeinzelJobs, JobView } from "./types";
+import { useDraft } from "./useDraft";
 import { momentWords, whenWords } from "./when";
 
-/** On, paused, working now, or waiting for the person. */
+/** On, paused or working now. */
 function State({ view }: { view: JobView }) {
   if (view.last_run?.outcome === "running") return <Badge tone="primary">{t("jobs.state.working")}</Badge>;
-  if (view.open_ask) return <Badge tone="warn">{t("jobs.state.waiting")}</Badge>;
   if (view.state === "paused") return <Badge>{t("jobs.state.paused")}</Badge>;
   return <Badge tone="ok">{t("jobs.state.on")}</Badge>;
 }
 
-/** When it runs next; without the background service nothing starts it, which one box below says for all jobs. */
-function nextWords(view: JobView, service: boolean, zone: string): string | null {
-  if (view.problem) return null;
+/** When it runs next; what keeps every job from starting is said once, above them all. */
+function nextWords(view: JobView, { service, zone, problem }: HeinzelJobs): string | null {
   if (view.state === "paused") return t("jobs.row.paused");
-  return view.next_run && service ? t("jobs.row.next", { when: momentWords(view.next_run, zone) }) : null;
+  return view.next_run && service && !problem ? t("jobs.row.next", { when: momentWords(view.next_run, zone) }) : null;
 }
 
-export function JobRow({
+/** The job to write in, and one quiet word on whether hz has it. */
+function Editor({ sessionId, name, view }: { sessionId: string; name: string; view: JobView }) {
+  const { job, change, leave, again, missing, state, error } = useDraft(sessionId, view.job);
+  return (
+    <div className="flex flex-col gap-2">
+      <JobFields job={job} name={name} missing={missing} onChange={change} onLeave={leave} />
+      <p role="status" className="min-h-4 text-xs text-muted-foreground">
+        {!missing && (state === "saving" || state === "saved") && t(`jobs.save.${state}`)}
+      </p>
+      {state === "failed" && (
+        <div data-row-actions="" className="flex flex-wrap items-center gap-3">
+          <p role="alert">{t("jobs.save.failed", { reason: reasonOf(error) })}</p>
+          <Button type="button" data-pane-action onClick={again}>
+            {t("jobs.save.again")}
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function JobCard({
   sessionId,
+  name,
   jobs,
   view,
+  retired,
+  opened,
   heading,
-  onChange,
 }: {
   sessionId: string;
+  name: string;
   jobs: HeinzelJobs;
   view: JobView;
-  /** Where the keyboard goes when the job is removed and its row with it. */
+  /** It keeps its job to read, and nothing of it changes. */
+  retired: boolean;
+  /** Open from the start: the only job, or one that was just written. */
+  opened: boolean;
+  /** Where the keyboard goes when the job is removed and its card with it. */
   heading: RefObject<HTMLElement | null>;
-  onChange: () => void;
 }) {
   const { job, last_run: last } = view;
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(opened);
   const [removing, setRemoving] = useState(false);
   const back = useRef<HTMLElement>(null);
   const change = useChangeJob(sessionId);
   const attempt = useTryJob(sessionId);
-  const next = nextWords(view, jobs.service, jobs.zone);
+  const next = nextWords(view, jobs);
   const working = last?.outcome === "running" || attempt.isPending;
   const failure = attempt.isError
     ? t("jobs.tryFailed", { reason: reasonOf(attempt.error) })
@@ -58,6 +84,7 @@ export function JobRow({
   return (
     <li>
       <details
+        open={open}
         className="rounded-lg border border-border bg-card px-3 text-sm"
         onToggle={(event) => {
           if (event.target === event.currentTarget) setOpen(event.currentTarget.open);
@@ -70,7 +97,6 @@ export function JobRow({
           </h3>
           <span className="mt-1 block">{whenWords(job.when)}</span>
           {next && <span className="block text-muted-foreground">{next}</span>}
-          {view.problem && <span className="block text-warn [overflow-wrap:anywhere]">{view.problem}</span>}
           {last && !open && (
             <span className="mt-1 line-clamp-2 text-muted-foreground [overflow-wrap:anywhere]">
               {t("jobs.row.last", { when: runMoment(last, jobs.zone), line: runLine(last) })}
@@ -79,58 +105,59 @@ export function JobRow({
         </summary>
         {open && (
           <div className="flex min-w-0 flex-col gap-4 pb-3">
-            {view.open_ask && <p className="text-warn">{t("jobs.row.asksChange")}</p>}
+            {retired ? (
+              <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{job.task}</p>
+            ) : (
+              <Editor sessionId={sessionId} name={name} view={view} />
+            )}
             <div className="flex flex-col gap-2">
               <h4 className="text-xs font-medium text-muted-foreground">{t("jobs.runs.title")}</h4>
               <JobRuns sessionId={sessionId} jobId={job.job_id} zone={jobs.zone} working={working} />
             </div>
-            <JobText job={job} approved={null} home={jobs.home} together={jobs.together_minutes} times={false} />
             {failure && <p role="alert">{failure}</p>}
-            <div data-row-actions="" className="flex flex-wrap gap-2">
-              {view.state === "on" && (
+            {!retired && (
+              <div data-row-actions="" className="flex flex-wrap gap-2">
+                {view.state === "on" && (
+                  <Button
+                    type="button"
+                    data-pane-action
+                    disabled={working}
+                    onClick={() => {
+                      change.reset();
+                      attempt.mutate(job.job_id);
+                    }}
+                  >
+                    <Play aria-hidden />
+                    {t(working ? "jobs.state.working" : "jobs.try")}
+                  </Button>
+                )}
                 <Button
                   type="button"
                   data-pane-action
-                  disabled={working}
+                  disabled={change.isPending}
                   onClick={() => {
-                    change.reset();
-                    attempt.mutate(job.job_id);
+                    attempt.reset();
+                    change.mutate({ job_id: job.job_id, change: view.state === "paused" ? "resume" : "pause" });
                   }}
                 >
-                  <Play aria-hidden />
-                  {t(working ? "jobs.state.working" : "jobs.try")}
+                  {view.state === "paused" ? <RotateCw aria-hidden /> : <Pause aria-hidden />}
+                  {t(view.state === "paused" ? "jobs.resume" : "jobs.pause")}
                 </Button>
-              )}
-              <Button
-                type="button"
-                data-pane-action
-                disabled={change.isPending}
-                onClick={() => {
-                  attempt.reset();
-                  change.mutate({ job_id: job.job_id, change: view.state === "paused" ? "resume" : "pause" });
-                }}
-              >
-                {view.state === "paused" ? <RotateCw aria-hidden /> : <Pause aria-hidden />}
-                {t(view.state === "paused" ? "jobs.resume" : "jobs.pause")}
-              </Button>
-              <Button type="button" data-pane-action onClick={onChange}>
-                <PencilLine aria-hidden />
-                {t("jobs.change")}
-              </Button>
-              <Button
-                type="button"
-                data-pane-action
-                className="text-bad"
-                disabled={change.isPending}
-                onClick={(event) => {
-                  back.current = event.currentTarget;
-                  setRemoving(true);
-                }}
-              >
-                <Trash2 aria-hidden />
-                {t("jobs.remove")}
-              </Button>
-            </div>
+                <Button
+                  type="button"
+                  data-pane-action
+                  className="text-bad"
+                  disabled={change.isPending}
+                  onClick={(event) => {
+                    back.current = event.currentTarget;
+                    setRemoving(true);
+                  }}
+                >
+                  <Trash2 aria-hidden />
+                  {t("jobs.remove")}
+                </Button>
+              </div>
+            )}
           </div>
         )}
       </details>
