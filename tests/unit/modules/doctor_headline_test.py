@@ -2,11 +2,13 @@
 
 import ast
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 import heinzel
 from heinzel import Check, Status
+from heinzel.services.core import _health_runs
 from heinzel.services.core._headline import THEN, WRONG, headline
 
 pytestmark = pytest.mark.unit
@@ -55,6 +57,30 @@ def test_what_the_person_must_do_comes_before_what_heinzel_mends_by_itself():
         "b": [finding("Yours", remedy="Do it")],
     }
     assert words(checks)[0] == "Yours"
+
+
+def record(name: str, plugin: str | None = None) -> SimpleNamespace:
+    return SimpleNamespace(qualname=name, origin=SimpleNamespace(builtin=plugin is None, distribution=plugin))
+
+
+@pytest.mark.parametrize("real", [{"remedy": "Do it"}, {"by_itself": "Heinzel tries again by itself"}, {}])
+def test_a_check_that_did_not_answer_comes_after_everything_that_is_really_wrong(real):
+    checks = {"a": [_health_runs._no_answer(record("a"), 0.0)], "b": [finding("Really wrong", **real)]}
+    assert words(checks)[0] == "Really wrong"
+    assert words(checks)[1].endswith((" 1 more in Doctor.", " 1 more there."))
+
+
+def test_checks_that_did_not_answer_are_told_when_nothing_else_is_wrong():
+    checks = {name: [_health_runs._no_answer(record(name), 0.0)] for name in ("acme.feed", "system.daemon")}
+    assert words(checks) == ("A health check did not answer in time", "Look again later. 1 more in Doctor.")
+
+
+@pytest.mark.parametrize(
+    ("plugin", "then"), [(None, "Report it."), ("heinzel-acme", "Update, reinstall or remove the plugin heinzel-acme.")]
+)
+def test_a_check_that_tried_to_end_the_program_names_what_was_not_checked(plugin, then):
+    checks = {"acme.feed": [_health_runs._exited(record("acme.feed", plugin))]}
+    assert words(checks) == ("Heinzel couldn't check feed", then)
 
 
 def test_alike_findings_keep_one_order_whatever_order_the_modules_come_in():

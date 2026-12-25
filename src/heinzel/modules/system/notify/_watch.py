@@ -111,6 +111,9 @@ def _report(kernel: Kernel) -> Report | None:
     named = [(f"{qualname}: {check.name}", check.status) for qualname, checks in others.items() for check in checks]
     problems = sorted(name for name, status in named if status is not Status.UP)
     up = {name for name, status in named if status is Status.UP}
+    # A module whose checks failed or did not answer has the one finding `checks`. Once it answers, that is over,
+    # though no check has that name.
+    up |= {f"{qualname}: checks" for qualname in others}
     return report.status, problems, up - set(problems), headline(others)
 
 

@@ -1,16 +1,33 @@
-"""One look at a time: whoever asks while the doctor is at work shares the answer of the look that comes next."""
+"""One look at a time: whoever asks while one is at work shares the answer of the look that comes next.
+
+Doctor, the connectors and a playbook's checklist look at health checks this way.
+"""
 
 import threading
 from collections.abc import Callable, Hashable
 from concurrent.futures import Future
 from contextvars import ContextVar
+from typing import Protocol
 
-from heinzel import HeinzelError
+from heinzel.services.core._identity import CurrentUser
+from heinzel.spec._errors import HeinzelError
 
 LIMIT = 15.0
 """Seconds the look at work may hold up the next one. A look takes a few; one that takes longer may never come back."""
-_at_work: ContextVar[object] = ContextVar("doctor_at_work", default=None)
-"""The `Looks` whose look runs here, so a health check that asks the doctor is not left waiting for itself."""
+_at_work: ContextVar[tuple[object, ...]] = ContextVar("looks_at_work", default=())
+"""Every `Looks` whose look runs here, so a health check that asks for one is not left waiting for itself."""
+
+
+class _Kernel(Protocol):
+    def resolve[S](self, kind: type[S]) -> S: ...
+
+
+def reader(kernel: _Kernel) -> frozenset[str] | None:
+    """What the asker may read: some checks say less to one who may not read private details."""
+    try:
+        return kernel.resolve(CurrentUser).context().permissions
+    except HeinzelError:
+        return None
 
 
 class Looks[T]:
@@ -21,10 +38,13 @@ class Looks[T]:
     that had already begun: it may have read a file before the asker changed it.
 
     Nobody waits without end: a health check, a plugin's too, may never come back. After `LIMIT` seconds its look
-    holds nobody any longer and the next one begins, so at most one more runs beside it every `LIMIT` seconds.
+    holds nobody any longer and the next one begins, so at most one more runs beside it every `LIMIT` seconds. The look
+    itself goes on without such a check (`_health_runs`), so it comes to its end as well.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, who: str = "The Doctor") -> None:
+        """Nobody looks yet; `who` is the one asked, as a refusal names it."""
+        self._who = who
         self._guard = threading.Lock()
         self._working = threading.Lock()
         self._next: dict[Hashable, Future[T]] = {}
@@ -35,8 +55,8 @@ class Looks[T]:
         Raises:
             HeinzelError: If a health check asks, or no look came back in time.
         """
-        if _at_work.get() is self:
-            msg = "A health check asked the Doctor for its report. The Doctor is waiting for that check."
+        if self in _at_work.get():
+            msg = f"{self._who} was asked by a health check it is waiting for."
             raise HeinzelError(msg)
         mine = Future[T]()
         with self._guard:
@@ -45,7 +65,7 @@ class Looks[T]:
             return self._shared(reader, answer)
         try:
             turn = self._turn()
-            mark = _at_work.set(self)
+            mark = _at_work.set((*_at_work.get(), self))
             try:
                 self._begin(reader)
                 answer.set_result(look())
@@ -55,7 +75,7 @@ class Looks[T]:
         except BaseException as exc:
             self._begin(reader, answer)
             # an exit or an interrupt is for this asker alone
-            answer.set_exception(exc if isinstance(exc, Exception) else HeinzelError("The Doctor was stopped."))
+            answer.set_exception(exc if isinstance(exc, Exception) else HeinzelError(f"{self._who} was stopped."))
             raise
         return answer.result()
 
@@ -73,7 +93,7 @@ class Looks[T]:
                 return coming.result()
             self._begin(reader, coming)
             msg = (
-                f"The Doctor has not answered in {2 * LIMIT:g} seconds: a health check is slow or does not come back. "
+                f"{self._who} has not answered in {2 * LIMIT:g} seconds: a health check is slow or does not come back. "
                 "Ask again, or restart hz."
             )
             raise HeinzelError(msg) from exc

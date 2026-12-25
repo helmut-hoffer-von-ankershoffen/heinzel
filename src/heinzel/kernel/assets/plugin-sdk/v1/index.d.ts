@@ -21,7 +21,15 @@ export interface ViewProps<T = unknown> {
    * failed. Older hosts: check `"confirm-summary"` before passing `options`.
    */
   submit(name: string, values: Record<string, FormValue>, options?: RunOptions): Promise<unknown>;
+  /**
+   * What the person's press does now for a write this view declares, with `run` or `submit` alike, so the view can word
+   * its button: `saves` at once, or `asks` in the confirmation first. Undefined for any other name. Call it while you
+   * draw: the host draws the view again when the answer changes. It is no consent: the host decides anew at the press.
+   * Absent on older hosts (`press-answer`): `pressDoes?.("save") === "asks"`.
+   */
+  pressDoes?(name: string): PressAnswer | undefined;
 }
+export type PressAnswer = "saves" | "asks";
 export type FormValue = string | number | boolean;
 /** `summary`: one plain line under the confirmation's headline, e.g. "Save 10 verdicts: 7 approved, 3 rejected". */
 export interface RunOptions {
@@ -30,9 +38,19 @@ export interface RunOptions {
 /**
  * What this host's SDK can do beyond the first ABI 1 release; check before relying on it, e.g.
  * `sdk.features?.includes("save-on-click")`. Known: `form-long-values`, `settings-diagnostics`, `open-link`,
- * `confirm-summary`, `save-on-click` (a write declared `consent="click"` saves on a genuine click, ADR 0186).
+ * `confirm-summary`, `save-on-click` (a write declared `consent="click"` saves on a genuine click, ADR 0186),
+ * `save-retry` (`submit` settles as the toast's Retry ends), `key-press` (the key a button names in
+ * `aria-keyshortcuts` counts as its press), `press-answer` (`pressDoes` says whether a press saves or asks).
  */
-export type Feature = "form-long-values" | "settings-diagnostics" | "open-link" | "confirm-summary" | "save-on-click";
+export type Feature =
+  | "form-long-values"
+  | "settings-diagnostics"
+  | "open-link"
+  | "confirm-summary"
+  | "save-on-click"
+  | "save-retry"
+  | "key-press"
+  | "press-answer";
 export interface PluginSDK {
   abi: 1;
   /** Absent on the oldest hosts: treat a missing list as empty. */

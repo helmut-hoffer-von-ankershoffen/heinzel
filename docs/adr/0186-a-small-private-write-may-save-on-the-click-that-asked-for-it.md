@@ -168,3 +168,16 @@ already running through a queue or event of its own (data flow, like the first t
 - **An action may name its words.** `saving`, `saved` and `not_saved` on `RunOperation`, optional, plain text of at most
   40 characters, because "Saved" is wrong for a question that was asked. The operation's declaration still decides
   everything else.
+
+**Amendment: a view may ask what a press does.**
+
+- **The question.** `pressDoes(action)`, a prop beside `run` and `submit`, answers `saves` or `asks` for a write the view
+  declares, so a page can word its button by it. Asking once with the offer to save from then on is `asks` too: the
+  person meets the same confirmation. A name that is no write of this view gets `undefined`, whether it exists elsewhere
+  or not. `sdk.features` includes `press-answer`; an older hz has no such prop.
+- **Information, never a consent.** The answer and the press read the same rule in the app (`savesOnPress`), but the press
+  reads it anew, with the checks of a genuine activation. The server and what it sends are unchanged.
+- **Live, without a poll of its own.** The view is drawn again when the listed views change: at once in the window where
+  the person chose. A window that comes back to the front now reads its views again, so a choice made in another window
+  or on the command line arrives then, at the latest with the regular refresh; the same narrows how long another tab
+  goes on saving on click after it was turned off.

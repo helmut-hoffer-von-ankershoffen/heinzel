@@ -15,6 +15,8 @@ from heinzel.spec._model import BaseModel
 
 WRONG, THEN = 80, 56
 """Characters of a sentence taken from a check's `detail` and `fix`: with more, a card on a phone cuts words off."""
+UNANSWERED = "A health check did not answer in time"
+"""The cause of the finding that stands in for a check that did not answer (`_health_runs`)."""
 _TECHNICAL = re.compile(r"[`_@\\{}\[\]<>=|$~/]|--|::|\bhz\b|\w(?:Error|Exception)\b")
 """A command, path, address, setting, account or name from a program."""
 _OWNER = re.compile(r"^[a-z_]+(?:\.[a-z_]+)+: ")
@@ -32,16 +34,21 @@ def headline(checks: Mapping[str, Sequence[Check]]) -> Headline | None:
     """The headline of these checks by module; None when all of them are up.
 
     What is down comes before what is degraded, then what the person must act on before what Heinzel mends by itself,
-    then the modules by name and each one's checks in their order.
+    then the modules by name and each one's checks in their order. A check that did not answer in time comes after all
+    of them: nobody knows whether anything is wrong there.
     """
     found = [check for module in sorted(checks) for check in checks[module] if check.status is not Status.UP]
     if not found:
         return None
-    first = min(found, key=lambda check: (check.status is not Status.DOWN, _by_itself(check) is not None))
+    first = min(found, key=_rank)
     then = _then(first)
     if more := len(found) - 1:
         then += f" {more} more there." if "Doctor" in then else f" {more} more in Doctor."
     return Headline(title=_wrong(first), detail=then)
+
+
+def _rank(check: Check) -> tuple[bool, bool, bool]:
+    return check.cause == UNANSWERED, check.status is not Status.DOWN, _by_itself(check) is not None
 
 
 def _by_itself(check: Check) -> str | None:
@@ -75,4 +82,4 @@ def _plain(text: str, longest: int) -> str:
     return "" if len(first) > longest or _TECHNICAL.search(first) else first
 
 
-__all__ = ["Headline", "headline"]
+__all__ = ["UNANSWERED", "Headline", "headline"]
