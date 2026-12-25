@@ -92,13 +92,13 @@ function Card({
 
 export function Home() {
   const today = useToday({ deferSetup: useOnboardingOpen() });
+  const [undo, setUndo] = useState<string | null>(null);
+  const undone = useCallback(() => setUndo(null), []);
   const [params] = useSearchParams();
   const focused = params.get("card");
   const ask = useAskHeinzel();
   const shell = useOutletContext<ShellContext | undefined>();
   const waiting = useWaitingAsks();
-  const [undo, setUndo] = useState<string | null>(null);
-  const undone = useCallback(() => setUndo(null), []);
 
   return (
     <div className="mx-auto max-w-6xl">

@@ -8,6 +8,7 @@ import { api, type SchemaWidgetEntry, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
+import { useKeepsPage } from "@/lib/useKeepsPage";
 import { cn } from "@/lib/utils";
 
 /** One slide of a card or pane: what its dot is called, and what it draws. */
@@ -151,6 +152,7 @@ export function ViewSwitcher<Widget>({
     if (tabs.current.includes(event.target as HTMLButtonElement)) tabs.current[next]?.focus();
     go(next);
   };
+  useKeepsPage(strip, index);
 
   return (
     // biome-ignore lint/a11y/useSemanticElements: a carousel is a labelled group, not a set of form fields
