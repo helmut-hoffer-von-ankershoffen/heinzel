@@ -19657,8 +19657,14 @@ export interface components {
              */
             others?: string[];
             /**
+             * Partly
+             * @description Which of several connectors can't be read now and what to do, while the others are; else empty.
+             * @default
+             */
+            partly: string;
+            /**
              * Problem
-             * @description Why it can't be read now and what to do, in one line; empty when nothing is missing.
+             * @description Why none of it can be read now and what to do, in one line; empty while some of it can.
              * @default
              */
             problem: string;

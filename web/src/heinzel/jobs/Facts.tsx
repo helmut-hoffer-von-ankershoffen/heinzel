@@ -67,19 +67,18 @@ function useSource({ may, source }: SourceProps): { from: string; without: strin
   const { data } = useCalendars(isCalendar);
   // The answer stands in the cache for every row, and it is only about this one.
   const { read = [], switched_off = [], problem = "" } = (isCalendar && data) || {};
-  const wrong = source?.problem || problem || "";
+  const unread = source?.problem || problem || "";
   const names = named(read);
-  // Several connectors may be read at once: a yes is a yes to each, so each is named, also while one has a problem.
-  const beside = source?.beside ?? [];
-  const connectors = source?.provider ? together([source.provider, ...beside].map(providerName)) : "";
+  // Several connectors may be read at once: a yes is a yes to each, so each is named, also while one can't be read.
+  const connectors = source?.provider ? together([source.provider, ...(source.beside ?? [])].map(providerName)) : "";
   const off = switched_off.length ? t("jobs.access.off", { names: named(switched_off) }) : "";
   const others = source?.others.length
     ? t("jobs.access.others", { names: named(source.others.map((other) => displayName(other))) })
     : "";
   return {
-    from: names || (!wrong || beside.length ? connectors : ""),
+    from: names || (unread ? "" : connectors),
     without: off + others,
-    wrong,
+    wrong: unread || source?.partly || "",
   };
 }
 
@@ -136,7 +135,7 @@ export const MayFacts = ({ may, home, sources, has }: MayFactsProps) =>
 export function ConnectButton({ may, sources }: { may: Access["may"]; sources: readonly Source[] }) {
   const navigate = useNavigate();
   const settings = useSettingsTarget(CONNECTORS);
-  if (!may.some((one) => sourceOf(one, sources)?.problem)) return null;
+  if (!may.some((one) => sourceOf(one, sources)?.problem || sourceOf(one, sources)?.partly)) return null;
   return (
     <Button type="button" data-pane-action onClick={() => void navigate(settings)}>
       {t("jobs.access.connect")}

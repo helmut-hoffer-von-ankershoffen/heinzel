@@ -19031,9 +19031,15 @@
             "title": "Others",
             "type": "array"
           },
+          "partly": {
+            "default": "",
+            "description": "Which of several connectors can't be read now and what to do, while the others are; else empty.",
+            "title": "Partly",
+            "type": "string"
+          },
           "problem": {
             "default": "",
-            "description": "Why it can't be read now and what to do, in one line; empty when nothing is missing.",
+            "description": "Why none of it can be read now and what to do, in one line; empty while some of it can.",
             "title": "Problem",
             "type": "string"
           },

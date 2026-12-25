@@ -79,6 +79,7 @@ const from = (data: "mail" | "calendar", more: Partial<Source> = {}): Source => 
   beside: [],
   others: [],
   problem: "",
+  partly: "",
   ...more,
 });
 const showFrom = (sources: Source[], more: object = {}) => {
@@ -107,11 +108,11 @@ it("says where it reads from, and who is connected too but not read", async () =
   expect(screen.queryByRole("button", { name: "Open Settings" })).toBeNull();
 });
 
-it("names every connector that is read, also while one of them has a problem", async () => {
-  const problem = "You are not signed in to Spare Mail. Sign in there in Settings.";
-  showFrom([from("mail", { beside: ["spare-mail"], problem })]);
+it("names every connector that is read, also while one of them can't be", async () => {
+  const partly = "You are not signed in to Spare Mail. Sign in there in Settings.";
+  showFrom([from("mail", { beside: ["spare-mail"], partly })]);
   expect(await screen.findByText("Reads your mail: Larch Mail and Spare Mail")).toBeVisible();
-  expect(facts()).toEqual(expect.arrayContaining([problem]));
+  expect(facts()).toEqual(expect.arrayContaining([partly]));
 });
 
 it("says before the press what can't be read here yet, with the way to mend it", async () => {

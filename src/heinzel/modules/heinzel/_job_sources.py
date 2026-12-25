@@ -41,8 +41,8 @@ def kinds_in(access: Access) -> frozenset[DataKind]:
 
 
 def what_is_missing(kernel: Kernel, access: Access) -> list[str]:
-    """What the person should know before a yes to `access`: a line for each kind that can't be read now."""
-    return [each.problem for each in sources(kernel, kinds_in(access)) if each.problem]
+    """What the person should know before a yes to `access`: a line for each kind that can't be read now, or not all."""
+    return [said for each in sources(kernel, kinds_in(access)) if (said := each.problem or each.partly)]
 
 
 def _source(kernel: Kernel, capability: str, kind: DataKind) -> JobSource:
@@ -64,9 +64,12 @@ def _source(kernel: Kernel, capability: str, kind: DataKind) -> JobSource:
         none = _NONE.get(kind, f"Nothing is connected yet for your {called(kind)}. Connect it in Settings.")
         return JobSource(data=kind, provider=None, others=others, problem=none)
     gone = [name for name in used if name not in read]
-    problems = [f"{_listed(gone, 'and')} can't be reached for your {called(kind)}. Look in Settings."] if gone else []
-    problems += filter(None, (_sign_in(kernel, name, capability, kind) for name in read))
-    return JobSource(data=kind, provider=read[0], beside=read[1:], others=others, problem=" ".join(problems))
+    troubles = [_sign_in(kernel, name, capability, kind) for name in read]
+    said = [f"{_listed(gone, 'and')} can't be reached for your {called(kind)}. Look in Settings."] if gone else []
+    line = " ".join([*said, *filter(None, troubles)])
+    # One that fails hides nothing of the others (ADR 0200): it is a problem only when not one of them can be read.
+    where = {"partly": line} if not all(troubles) else {"problem": line}
+    return JobSource(data=kind, provider=read[0], beside=read[1:], others=others, **where)
 
 
 def _sign_in(kernel: Kernel, adapter: str, capability: str, kind: DataKind) -> str:

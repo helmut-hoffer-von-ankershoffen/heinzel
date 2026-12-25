@@ -23,5 +23,10 @@ class JobSource(BaseModel):
         default_factory=list[str], description="Other connectors installed here for it, which are not read."
     )
     problem: str = Field(
-        default="", description="Why it can't be read now and what to do, in one line; empty when nothing is missing."
+        default="",
+        description="Why none of it can be read now and what to do, in one line; empty while some of it can.",
+    )
+    partly: str = Field(
+        default="",
+        description="Which of several connectors can't be read now and what to do, while the others are; else empty.",
     )
