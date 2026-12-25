@@ -105,9 +105,9 @@ def test_many_who_ask_afresh_at_once_share_one_read() -> None:
         first = pool.submit(ask, "second")
         until = time.monotonic() + scaled(5)
         while not calls and time.monotonic() < until:
-            time.sleep(0.001)
+            time.sleep(scaled(0.001))
         others = [pool.submit(ask, f"pull {number}") for number in range(4)]
-        assert not wait(others, timeout=0.05).done  # they wait for the read that runs
+        assert not wait(others, timeout=scaled(0.05)).done  # they wait for the read that runs
         gate.set()
         assert {ask.result(scaled(5)) for ask in (first, *others)} == {"second"}
     assert calls == ["second"]
