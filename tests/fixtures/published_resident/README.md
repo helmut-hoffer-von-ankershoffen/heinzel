@@ -75,4 +75,5 @@ object with a default: `tests/unit/modules/older_message_test.py`.
 The `call` lines say how a resident module calls what it takes from a module that is not in memory yet: how many
 arguments it gives, and which by name. They were added on 25 December 2026, read by `record.py` from the same published
 wheels; the other lines stayed as they were. `tests/unit/older_process_test.py` holds today's signatures against them,
-so a new parameter without a default is found.
+so a new parameter without a default is found. It does not see calls of methods, calls with `*` or `**`, nor the other
+way round: a new file that gives an older function an argument it does not take. Look for those by hand.

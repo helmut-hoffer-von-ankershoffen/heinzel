@@ -10,6 +10,7 @@ import importlib.util
 import inspect
 import sys
 import threading
+from collections.abc import Collection
 from datetime import UTC, datetime
 from enum import StrEnum
 from http import HTTPStatus
@@ -46,15 +47,15 @@ from tests.unit.modules.claude_subscription_model_test import FixtureSlots, Fixt
 pytestmark = pytest.mark.unit
 
 SERVICE = "heinzel.modules.org._attention_service"
-BUILT_AT_START = "heinzel.heads._compose_owned"
-"""Every `hz` makes its command line with it before anything else, which a record of the kernel alone does not show."""
+BUILT_AT_START = {"0.9.66": {"heinzel.heads._compose_owned"}}
+"""What an `hz` command loads for its command line, before any update: that record is of the kernel alone."""
 
 
-def _refused_calls(old: Published) -> list[str]:
+def _refused_calls(old: Published, loaded: Collection[str] = ()) -> list[str]:
     """The calls of modules in memory that today's code refuses: a new parameter without a default, one that is gone."""
     problems: list[str] = []
     for call in old.calls:
-        if call.importer not in old.resident or call.target in {*old.resident, *RETIRED_MODULES, BUILT_AT_START}:
+        if call.importer not in old.resident or call.target in {*old.resident, *RETIRED_MODULES, *loaded}:
             continue
         called = getattr(importlib.import_module(call.target), call.name, None)
         try:
@@ -74,7 +75,8 @@ def _refused_calls(old: Published) -> list[str]:
 @pytest.mark.parametrize("version", VERSIONS)
 def test_new_files_take_the_calls_of_the_modules_in_memory(version: str) -> None:
     # On 25 December 2026 an MCP server of 0.9.98 lost its notices to a new parameter of `_push_support.Background`.
-    assert _refused_calls(published(version)) == [], "give the new parameter a default that is right for the older hz"
+    refused = _refused_calls(published(version), BUILT_AT_START.get(version, ()))
+    assert refused == [], "give the new parameter a default that is right for the older hz"
 
 
 def test_a_call_that_new_files_refuse_is_found() -> None:

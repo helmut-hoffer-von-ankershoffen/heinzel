@@ -239,7 +239,7 @@ type Import = tuple[str, tuple[str, ...], Asked | None]
 
 def _running(node: ast.If) -> list[ast.stmt]:
     """The body, unless it is for type checkers alone."""
-    return [] if ast.unparse(node.test).rpartition(".")[2] == "TYPE_CHECKING" else node.body
+    return [] if ast.unparse(node.test) in {"TYPE_CHECKING", "typing.TYPE_CHECKING"} else node.body
 
 
 def _question(test: ast.expr, modules: Mapping[str, str]) -> Asked | None:
@@ -527,10 +527,11 @@ def test_a_held_module_that_serves_names_on_first_use_is_no_excuse() -> None:
     assert swap_problems(old, tree) == {"heinzel.fresh": ["heinzel.fresh needs heinzel.held.gone"]}
 
 
-@pytest.mark.parametrize(("when", "runs"), [("TYPE_CHECKING", False), ("not TYPE_CHECKING", True)])
-def test_only_what_is_for_type_checkers_alone_is_left_out(when: str, runs: bool) -> None:
+@pytest.mark.parametrize("name", ["TYPE_CHECKING", "typing.TYPE_CHECKING"])
+@pytest.mark.parametrize(("when", "runs"), [("", False), ("not ", True)])
+def test_only_what_is_for_type_checkers_alone_is_left_out(name: str, when: str, runs: bool) -> None:
     tree = Tree(SOURCE)
-    tree.modules["heinzel.fresh"] = (ast.parse(f"if {when}:\n    from heinzel.held import gone\n"), False)
+    tree.modules["heinzel.fresh"] = (ast.parse(f"if {when}{name}:\n    from heinzel.held import gone\n"), False)
     old = Published(resident={"heinzel": set(), "heinzel.held": set()}, lazy=[("x", "heinzel.fresh", [])])
     assert bool(swap_problems(old, tree)) is runs
 
