@@ -396,18 +396,22 @@ class Changes:
         """What stands today as the Heinzel wrote it after it had read something.
 
         Also what a person has corrected since, as long as one of the words it brought is left: a letter more does not
-        make a stranger's words theirs.
+        make a stranger's words theirs. A text that comes back just as it stood, by an Undo, is again what it was then.
         """
         born = list[_Step]()
         steps, _ = _steps(self._crud.repository.control_read(self._session).events, born)
-        left = dict[tuple[Thing, What], set[str]]()
+        left, stood = dict[tuple[Thing, What], set[str]](), dict[tuple[Thing, What, str], set[str]]()
         # The name comes first, in a record of its own, so what was made with it says where it is from.
         strange = any(step.marked("after_reading") for step in born)
         for at, step in enumerate([*born, *steps]):
             read, named = self._read(step), strange and at < len(born) and step.thing[0] == "profile"
             for what in _SHOWN if read.damaged else read.differs:
                 key, text = (step.thing, what), read.after.get(what, _NOTHING)[1]
-                left[key] = _still_there(left.get(key, set()), text)
+                brought = left.get(key, set())
+                left[key] = _still_there(brought, text)
+                if not read.damaged:
+                    stood[*key, read.before.get(what, _NOTHING)[1]] = brought
+                    left[key] = stood.get((*key, text), left[key])
                 if step.marked("after_reading") or (named and what == "name"):
                     now = _words(text)
                     left[key] |= now - _words(read.before.get(what, _NOTHING)[1]) or now

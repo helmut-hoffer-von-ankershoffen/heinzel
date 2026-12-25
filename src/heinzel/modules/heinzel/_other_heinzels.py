@@ -191,13 +191,14 @@ class Others:
             for ask in self._journal.standing(self._session).asks
             if ask.other is not None and ask.other.session_id == one.session and ask.other.job_id is not None
         }
-        # Without a name it is about the one job a card is about.
-        meant = self._which(one, job or (next(iter(waiting)) if len(waiting) == 1 else ""), whole=not (fields or times))
+        # New words or times without a name are about the one job a card is about; “pause Anton” is about all of him.
+        told = bool(fields) or times is not None
+        meant = self._which(one, job or (next(iter(waiting)) if told and len(waiting) == 1 else ""), whole=not told)
         was = meant[0].job if len(meant) == 1 else None
         after = None
         if was is not None:
             begun, waits = was, waiting.get(was.job_id)
-            if (fields or times is not None) and waits is not None and waits.other is not None and waits.other.job:
+            if told and waits is not None and waits.other is not None and waits.other.job:
                 # The words on the card come along, and so does whose they may be.
                 begun, after_reading = waits.other.job, after_reading or waits.after_reading
             if times is not None:
@@ -262,7 +263,8 @@ class Others:
             job = now.model_copy(update=different(ask.was or now, other.job))
             said |= {"was": now, "other": other.model_copy(update={"job": job})}
         words = other.job is not None and said["other"].job != said["was"]
-        if not words and other.state != "retire" and all(each.paused is _PAUSED.get(other.state) for each in jobs):
+        so = other.state is None or all(each.paused is _PAUSED.get(other.state) for each in jobs)
+        if not words and other.state != "retire" and so:
             said["problem"] = f"{one.name} is like this already, so nothing would change."
         return said
 
