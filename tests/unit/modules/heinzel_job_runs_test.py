@@ -613,7 +613,8 @@ def test_a_heinzel_puts_its_report_on_today_when_its_person_says_so(house):
     house.job()
     tools.dispatch("job_change", {"today": True})
     assert house.journal.standing(house.session).jobs[0].job.today
-    assert "- On Today: yes. Before: no." in tools.with_changes("Done.")
+    said = tools.with_changes("Done. <!--")
+    assert said.index("- On Today: yes. Before: no.") < said.index("Done.")  # an open comment hides what follows it
 
 
 def test_a_run_that_can_not_read_what_it_may_says_so_and_is_not_done(house):

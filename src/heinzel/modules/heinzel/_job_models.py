@@ -187,7 +187,13 @@ class JobRun(BaseModel):
     seconds: float | None = Field(default=None, description="How long it took; null while it runs.")
     outcome: Literal["running", "done", "failed", "skipped"] = Field(description="How it ended.")
     reason: str = Field(default="", max_length=600, description="Why it failed or was skipped, in plain words.")
-    report: str = Field(default="", description="The Heinzel's report.")
+    report: str = Field(default="", description="The Heinzel's report, in its own words.")
+    unread: list[str] = Field(
+        default_factory=list[str],
+        description="What this run could not read or did not look at: plain lines in hz's own words, to show before "
+        "the report and never as Markdown.",
+    )
+    read: list[DataWord] = Field(default_factory=list[DataWord], description="The kinds of your data it read.")
 
 
 class JobView(BaseModel):
@@ -197,6 +203,19 @@ class JobView(BaseModel):
     state: Literal["on", "paused"] = Field(description="Whether its times count.")
     next_run: AwareDatetime | None = Field(default=None, description="When it runs next.")
     last_run: JobRun | None = Field(default=None, description="The latest run.")
+
+
+class JobSource(BaseModel):
+    """Where one kind of data comes from, as far as hz knows without asking the service."""
+
+    data: DataWord = Field(description="The kind of data.")
+    provider: str | None = Field(default=None, description="The connector it is read from; null when there is none.")
+    others: list[str] = Field(
+        default_factory=list[str], description="Other connectors installed here for it, which are not read."
+    )
+    problem: str = Field(
+        default="", description="Why it can't be read now and what to do, in one line; empty when nothing is missing."
+    )
 
 
 class HeinzelJobs(BaseModel):
@@ -216,6 +235,9 @@ class HeinzelJobs(BaseModel):
     readable: list[DataWord] = Field(
         description="The kinds of data a Heinzel can read here now; asking for another one is refused."
     )
+    sources: list[JobSource] = Field(
+        default_factory=list[JobSource], description="Where each of these kinds comes from, and what is missing for it."
+    )
 
 
 class Answered(HeinzelJobs):
@@ -233,6 +255,10 @@ class JobReport(BaseModel):
     job_id: RequestId = Field(description="The job.")
     title: str = Field(description="The job's name.")
     report: str = Field(default="", description="The latest report; empty before the first one is done.")
+    unread: list[str] = Field(
+        default_factory=list[str], description="What that run could not read or did not look at, in hz's own words."
+    )
+    running: bool = Field(default=False, description="Whether its Heinzel is writing a report now.")
     made_at: AwareDatetime | None = Field(default=None, description="When that report was done.")
     problem: str = Field(default="", description="Why a newer run did not get done; empty when none failed since.")
     failed_at: AwareDatetime | None = Field(default=None, description="When that newer run was meant for, or began.")

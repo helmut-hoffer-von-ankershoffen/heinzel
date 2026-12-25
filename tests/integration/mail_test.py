@@ -8,8 +8,10 @@ import pytest
 from heinzel import Config, HeinzelError, Kernel, MailContent, MailMessage, Module, Participant, Window
 from heinzel.kernel import CAPABILITIES
 from heinzel.modules.heinzel._job_reads import readable
-from heinzel.modules.mail._models import BEGINNING, LISTED, OPENED
+from heinzel.modules.mail._models import BEGINNING, LISTED, OPENED, OPENING_SECONDS, NewMail
 from heinzel.modules.mail._service import read_new
+from heinzel.services.session._chat_policy import _result_text
+from heinzel.spec._chat_tool_contracts import RESULT_LIMIT
 from heinzel.testing.heads import operate
 
 pytestmark = pytest.mark.integration
@@ -81,7 +83,7 @@ def test_says_who_wrote_about_what_and_how_it_begins_and_never_an_address():
     came(30)
     found = read_new(Mailbox(), 24, NOW)
     assert [(each.sender, each.subject, each.unread, each.others, each.mailing_list) for each in found.mails] == [
-        ("Ada Lovelace", "Mail 1", True, 0, False),
+        ("Ada Lovelace (example.com)", "Mail 1", True, 0, False),
         ("somebody at shop.example", "Mail 3", False, 0, True),
         ("somebody at example.net", "Mail 5", True, 2, False),
     ]
@@ -101,6 +103,59 @@ def test_a_full_inbox_opens_what_is_unread_first_and_counts_the_rest():
     assert all(each.unread for each in opened)
     assert len(opened[0].beginning or "") <= BEGINNING
     assert len(found.model_dump_json()) < 20_000  # what a Heinzel's AI gets of one answer
+
+
+def heard(found: NewMail) -> str:
+    """What a Heinzel's AI gets of it, which may not be cut."""
+    said = _result_text(found)
+    assert len(said) <= RESULT_LIMIT
+    return said
+
+
+def test_an_ordinary_full_inbox_is_heard_whole():
+    """Long subjects and web addresses leave less room for the first words, and take no mail away (review, H2)."""
+    subject = "Re: Minutes of Tuesday's meeting and the open points for next week"
+    link = "https://mail.example.com/mail/?authuser=somebody#all/18c2f0a9b7d6e5f4"
+    for number in range(LISTED):
+        came(number, 'He said "no". ' * 90, subject=f"{subject} no. {number}.", url=link)
+    found = read_new(Mailbox(), 72, NOW)
+    said = heard(found)
+    assert (len(found.mails), found.left_out) == (LISTED, 0)
+    assert all(f"no. {number}." in said for number in range(LISTED))
+    assert len([each for each in found.mails if each.beginning]) == OPENED
+
+
+@pytest.mark.parametrize("where", ["subject", "name", "both"])
+def test_a_stranger_s_long_words_hide_no_other_mail(where):
+    long = 'a@b.example "' * 1000
+    for number in range(1, 39):
+        came(
+            number,
+            long,
+            subject=long if where != "name" else "Hi",
+            sender=Participant(name="x" * 10_000 if where != "subject" else "Bo", email="bo@evil.example"),
+            url="https://evil.example/" + "y" * 10_000,
+            received_at=NOW - timedelta(minutes=number),
+        )
+    came(20, subject="Your appointment today was moved to 08:15")
+    found = read_new(Mailbox(), 24, NOW)
+    assert found.left_out + len(found.mails) == 39
+    assert "moved to 08:15" in heard(found) or found.left_out > 0
+    assert len(found.mails) > 30
+
+
+def test_a_mailbox_that_opens_several_at_once_is_asked_once():
+    class Quick(Mailbox):
+        def read_several(self, messages: list[str], seconds: float) -> list[MailContent]:
+            self.asked.append(f"{len(messages)} in {seconds:g} s")
+            return [each for each in self.mails if each.message.id in messages and each.message.id != "m2"]
+
+    for number in range(1, 4):
+        came(number)
+    found = read_new(Quick(), 24, NOW)
+    assert (Mailbox.asked, Mailbox.opened) == (["label:INBOX", f"3 in {OPENING_SECONDS} s"], [])
+    assert [each.beginning for each in found.mails] == ["Hello.", None, "Hello."]
+    assert found.warnings == ["1 mail was not opened; sender and subject are listed."]
 
 
 def test_too_much_for_the_mailbox_gives_the_newest_part_and_says_so():

@@ -1780,6 +1780,14 @@
             "title": "Session Id",
             "type": "string"
           },
+          "sources": {
+            "description": "Where each of these kinds comes from, and what is missing for it.",
+            "items": {
+              "$ref": "#/components/schemas/JobSource"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
           "zone": {
             "description": "The time zone of the workspace, whose clock the times mean, e.g. Europe/Berlin.",
             "title": "Zone",
@@ -3122,6 +3130,53 @@
           }
         },
         "title": "CalendarWeekSelection",
+        "type": "object"
+      },
+      "Calendars": {
+        "description": "The calendars hz reads for you, by name.",
+        "properties": {
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why their names are not known; none when they are.",
+            "title": "Problem"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The connector they come from; null when there is none.",
+            "title": "Provider"
+          },
+          "read": {
+            "description": "The calendars that are read.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Read",
+            "type": "array"
+          },
+          "switched_off": {
+            "description": "The calendars you have switched off; they are not read.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Switched Off",
+            "type": "array"
+          }
+        },
+        "title": "Calendars",
         "type": "object"
       },
       "CallerActivity": {
@@ -11328,6 +11383,14 @@
             "title": "Session Id",
             "type": "string"
           },
+          "sources": {
+            "description": "Where each of these kinds comes from, and what is missing for it.",
+            "items": {
+              "$ref": "#/components/schemas/JobSource"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
           "zone": {
             "description": "The time zone of the workspace, whose clock the times mean, e.g. Europe/Berlin.",
             "title": "Zone",
@@ -12585,6 +12648,12 @@
             "title": "Report",
             "type": "string"
           },
+          "running": {
+            "default": false,
+            "description": "Whether its Heinzel is writing a report now.",
+            "title": "Running",
+            "type": "boolean"
+          },
           "session_id": {
             "description": "The Heinzel that wrote it.",
             "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
@@ -12595,6 +12664,14 @@
             "description": "The job's name.",
             "title": "Title",
             "type": "string"
+          },
+          "unread": {
+            "description": "What that run could not read or did not look at, in hz's own words.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Unread",
+            "type": "array"
           }
         },
         "required": [
@@ -12655,6 +12732,20 @@
             "title": "Outcome",
             "type": "string"
           },
+          "read": {
+            "description": "The kinds of your data it read.",
+            "items": {
+              "enum": [
+                "work-items",
+                "mail",
+                "calendar",
+                "documents"
+              ],
+              "type": "string"
+            },
+            "title": "Read",
+            "type": "array"
+          },
           "reason": {
             "default": "",
             "description": "Why it failed or was skipped, in plain words.",
@@ -12664,7 +12755,7 @@
           },
           "report": {
             "default": "",
-            "description": "The Heinzel's report.",
+            "description": "The Heinzel's report, in its own words.",
             "title": "Report",
             "type": "string"
           },
@@ -12690,6 +12781,14 @@
             "format": "date-time",
             "title": "Started At",
             "type": "string"
+          },
+          "unread": {
+            "description": "What this run could not read or did not look at: plain lines in hz's own words, to show before the report and never as Markdown.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Unread",
+            "type": "array"
           }
         },
         "required": [
@@ -12699,6 +12798,53 @@
           "outcome"
         ],
         "title": "JobRun",
+        "type": "object"
+      },
+      "JobSource": {
+        "description": "Where one kind of data comes from, as far as hz knows without asking the service.",
+        "properties": {
+          "data": {
+            "description": "The kind of data.",
+            "enum": [
+              "work-items",
+              "mail",
+              "calendar",
+              "documents"
+            ],
+            "title": "Data",
+            "type": "string"
+          },
+          "others": {
+            "description": "Other connectors installed here for it, which are not read.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Others",
+            "type": "array"
+          },
+          "problem": {
+            "default": "",
+            "description": "Why it can't be read now and what to do, in one line; empty when nothing is missing.",
+            "title": "Problem",
+            "type": "string"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The connector it is read from; null when there is none.",
+            "title": "Provider"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "JobSource",
         "type": "object"
       },
       "JobView": {
@@ -13829,7 +13975,7 @@
             "type": "string"
           },
           "sender": {
-            "description": "Who wrote: the name, or only where the mail comes from. Never the address.",
+            "description": "Who wrote: the name they chose, and where the mail comes from. Never the address.",
             "title": "Sender",
             "type": "string"
           },
@@ -25717,6 +25863,17 @@
             ],
             "description": "When the text was made; the card says it in words."
           },
+          "notes": {
+            "description": "Plain lines before the text, never read as Markdown and never folded away: what to know about the text, such as what it is missing.",
+            "items": {
+              "maxLength": 800,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 16,
+            "title": "Notes",
+            "type": "array"
+          },
           "size": {
             "anyOf": [
               {
@@ -25735,9 +25892,9 @@
             "title": "Size"
           },
           "text": {
-            "description": "Up to 4,000 characters of small Markdown: paragraphs, bold, lists and links. Pictures and HTML are left out.",
+            "default": "",
+            "description": "Up to 4,000 characters of small Markdown: paragraphs, bold, lists and links. Pictures and HTML are left out. It may be empty when `notes` say why.",
             "maxLength": 4000,
-            "minLength": 1,
             "title": "Text",
             "type": "string"
           },
@@ -25750,8 +25907,7 @@
           }
         },
         "required": [
-          "title",
-          "text"
+          "title"
         ],
         "title": "TextWidget",
         "type": "object"
@@ -38418,6 +38574,28 @@
           }
         },
         "summary": "Set where you work on one day: at home, in an office or at a place you name.",
+        "tags": [
+          "org"
+        ]
+      }
+    },
+    "/org/calendars": {
+      "get": {
+        "description": "List the calendars hz reads for you, by name, and the ones you have switched off.",
+        "operationId": "org_calendars",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Calendars"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List the calendars hz reads for you, by name, and the ones you have switched off.",
         "tags": [
           "org"
         ]

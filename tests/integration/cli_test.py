@@ -299,6 +299,8 @@ def test_system_info_json(app):
             "org meetings → calendar:read": "optional: not connected: no adapter bound",
             "org calendar → calendar:read": "optional: not connected: no adapter bound",
             "org calendar-selection → calendar:read": "optional: not connected: no adapter bound",
+            "org calendars → calendar:read": "optional: not connected: no adapter bound",
+            "org coming → calendar:read": "optional: not connected: no adapter bound",
             "system.runner ask → agent-runner:read": "claude-code → api.anthropic.com",
             "system.runner.chat send → agent-runner:read": "claude-code → api.anthropic.com",
             "tracker list → tracker:read": "optional: not connected: no adapter bound",

@@ -17,10 +17,21 @@ import hashlib
 from datetime import UTC, datetime, timedelta
 from typing import Final
 
-from heinzel import HeinzelError, HeinzelLook, LiveTime, TextWidget, WidgetHeinzel, WidgetView, WidgetViews
+from heinzel import (
+    HeinzelError,
+    HeinzelLook,
+    LiveTime,
+    RunOperation,
+    TextWidget,
+    WidgetAction,
+    WidgetHeinzel,
+    WidgetView,
+    WidgetViews,
+)
 from heinzel.modules.heinzel._job_journal import JobJournal, StandingJob
 from heinzel.modules.heinzel._job_models import JobReport, JobReports, JobRun
 from heinzel.modules.heinzel._job_times import next_time
+from heinzel.modules.heinzel._job_unread import HEAD
 from heinzel.modules.heinzel._session_crud import SessionCrud
 
 MOST: Final = 6
@@ -58,6 +69,8 @@ def _report(crud: SessionCrud, journal: JobJournal, session: str, job: StandingJ
         job_id=job.job.job_id,
         title=job.job.title,
         report=done.report if done is not None else "",
+        unread=done.unread if done is not None else [],
+        running=any(run.outcome == "running" for run in journal.runs(session, job.job.job_id)),
         made_at=_ended(done) if done is not None else None,
         problem=failed.reason if failed is not None else "",
         failed_at=(failed.meant_for or failed.started_at) if failed is not None else None,
@@ -93,7 +106,9 @@ def _widget(each: JobReport) -> TextWidget:
     look = HeinzelLook.model_validate(each.appearance.model_dump(include=set(HeinzelLook.model_fields)))
     return TextWidget(
         title=_line(each.title),
-        text=_text(each),
+        notes=_notes(each),
+        text=_cut(each.report.strip()),
+        actions=[_again(each)] if _was_missed(each) else [],
         made_at=LiveTime(at=each.made_at) if each.made_at is not None else None,
         heinzel=WidgetHeinzel(session_id=each.session_id, name=_line(each.name), look=look),
     )
@@ -108,17 +123,39 @@ def _clock(moment: datetime) -> str:
     return f"{moment.astimezone():%a, %H:%M}"
 
 
-def _text(each: JobReport) -> str:
-    """The report, after what is wrong with it: that a newer one did not get done, or that there is none yet."""
-    said = list[str]()
-    if each.problem and each.failed_at is not None:
-        said.append(f"**The run of {_clock(each.failed_at)} did not get done:** {each.problem.rstrip('.')}.")
-        if each.report:
-            said.append("This is the report before it.")
-    if not each.report:
+def _was_missed(each: JobReport) -> bool:
+    """Whether the newest run did not get done, and none works on it now."""
+    return bool(each.problem) and each.failed_at is not None and not each.running
+
+
+def _again(each: JobReport) -> WidgetAction:
+    """The button after a run that did not get done: else its person waits a day for the next one."""
+    return WidgetAction(
+        label="Try again",
+        icon="play",
+        effect=RunOperation(
+            operation="run-job-now",
+            arguments={"session_id": each.session_id, "job_id": each.job_id},
+            confirm="Try again",
+            confirm_detail=_line(f"{each.name} does the job once more now: {each.title}"),
+        ),
+    )
+
+
+def _notes(each: JobReport) -> list[str]:
+    """What hz itself has to say, in plain lines before the report.
+
+    That a newer run did not get done, that there is no report yet, and what the report could not know.
+    """
+    said, missed = list[str](), _was_missed(each)
+    if each.failed_at is not None and missed:
+        before = " This is the report before it." if each.report else ""
+        said.append(f"The run of {_clock(each.failed_at)} did not get done: {each.problem.rstrip('.')}.{before}")
+    if each.running and (each.problem or not each.report):
+        said.append(f"{_line(each.name)} is writing {'a new' if each.report else 'the first'} report.")
+    elif not each.report:
         said.append(f"The first report comes {_clock(each.next_run)}." if each.next_run else "No report yet.")
-    before = " ".join(said)
-    return _cut("\n\n".join(filter(None, [before, each.report.strip()])))
+    return [*said, *([HEAD, *each.unread] if each.unread else [])]
 
 
 def _cut(text: str) -> str:

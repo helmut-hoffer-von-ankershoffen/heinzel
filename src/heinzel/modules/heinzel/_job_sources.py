@@ -1,0 +1,83 @@
+"""Where the data a Heinzel may read comes from, and what is missing for it, before the person says yes (ADR 0194).
+
+A yes to "reads your mail" is worth little when no mailbox is connected, and the first run is the wrong place to learn
+that. So the card names the connector, and says in one line what to do when there is none or nobody is signed in there.
+It is what hz knows by itself: no service is asked.
+
+A file of its own, which no published hz has loaded (ADR 0180).
+"""
+
+__lazy_modules__ = ["heinzel.modules.heinzel._data_journal"]
+
+import time
+from collections.abc import Collection
+from typing import Final
+
+from heinzel import Kernel, SignInStatus
+from heinzel.kernel import CapabilityView, Requirement, SignInLet
+from heinzel.modules.heinzel._data_journal import WORDS
+from heinzel.modules.heinzel._job_models import Access, JobSource, MayRead
+from heinzel.spec._private_data import KIND_OF_CAPABILITY, DataKind
+from heinzel.spec._text import display_name
+
+_FRESH: Final = 30.0
+"""How many seconds what a connector says of its sign-in counts: the page asks again every few seconds."""
+_NONE: Final[dict[DataKind, str]] = {
+    "mail": "No mailbox is connected yet. Connect one in Settings.",
+    "calendar": "No calendar is connected yet. Connect one in Settings.",
+}
+_SAID: Final[dict[tuple[str, str], tuple[float, SignInStatus | None]]] = {}
+
+
+def sources(kernel: Kernel, kinds: Collection[DataKind]) -> list[JobSource]:
+    """Where each of `kinds` comes from, in a fixed order."""
+    return [_source(kernel, capability, kind) for capability, kind in KIND_OF_CAPABILITY.items() if kind in kinds]
+
+
+def kinds_in(access: Access) -> frozenset[DataKind]:
+    """The kinds of data `access` allows to read."""
+    return frozenset(may.data for may in access.may if isinstance(may, MayRead))
+
+
+def what_is_missing(kernel: Kernel, access: Access) -> list[str]:
+    """What the person should know before a yes to `access`: a line for each kind that can't be read now."""
+    return [each.problem for each in sources(kernel, kinds_in(access)) if each.problem]
+
+
+def _source(kernel: Kernel, capability: str, kind: DataKind) -> JobSource:
+    view = kernel.resolve(CapabilityView)
+    adapter, problem = view.serves(Requirement.parse(f"{capability}:read"))
+    used = view.bindings(capability)[0]
+    others = [name for name in view.installed(capability) if name not in used and name != adapter]
+    if adapter is None or problem is not None:
+        none = _NONE.get(kind, f"Nothing is connected yet for your {WORDS[kind]}. Connect it in Settings.")
+        return JobSource(data=kind, provider=None, others=others, problem=none)
+    return JobSource(data=kind, provider=adapter, others=others, problem=_sign_in(kernel, adapter, capability, kind))
+
+
+def _sign_in(kernel: Kernel, adapter: str, capability: str, kind: DataKind) -> str:
+    """What is wrong with the sign-in there, by what this computer holds; empty when nothing says so."""
+    said, name = _status(kernel, adapter), display_name(adapter)
+    if said is None:
+        return ""
+    if said.signed_in is False or said.problem:
+        return f"You are not signed in to {name}. Sign in there in Settings."
+    refused = [
+        each
+        for each in said.grants
+        if each.state == "missing" and each.grant.capability == capability and "read" in each.grant.modes
+    ]
+    return f"{name} does not let hz read your {WORDS[kind]} yet. Allow it in Settings." if refused else ""
+
+
+def _status(kernel: Kernel, adapter: str) -> SignInStatus | None:
+    key, now = (str(kernel.settings.state_dir), adapter), time.monotonic()
+    if (kept := _SAID.get(key)) is not None and now - kept[0] < _FRESH:
+        return kept[1]
+    let = next((let for record, let in kernel.lets(SignInLet) if record.qualname == adapter), None)
+    try:
+        said = kernel.call(let.factory).status(live=False) if let is not None else None
+    except Exception:  # noqa: BLE001 - a connector that can't say is not signed out
+        said = None
+    _SAID[key] = now, said
+    return said

@@ -28,6 +28,9 @@ from heinzel.modules.heinzel._turn_pace import TurnPace
 from heinzel.spec._private_data import DataKind
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from heinzel.modules.heinzel._job_report import ReportCheck
     from heinzel.modules.heinzel._job_tools import JobTools
 
 REQUESTS: Final = 12
@@ -50,10 +53,18 @@ _TELL: Final = {
 _LANGUAGE: Final = (
     "Write in the language in which “What to do” is written, whatever language the data and dates are in."
 )
+_ON_TODAY: Final = (
+    "Your report stands as a card on your person's start page, under the job's name and the time: no title, no date, "
+    "no greeting. They read it on a phone in half a minute: at most 120 words, unless the job asks for more. Short "
+    "lines, short headings in **bold**. If it is about their day: first what needs them today, with the time it is "
+    "due, then what is on, in the order of time, then what to watch out for, such as two things at once. Leave out "
+    "what needs nothing from them, or name it in one line."
+)
 _RUN: Final = (
     "You are a Heinzel, a helper on your person's computer, and this is one run of your job. Nobody watches it and "
-    "nobody answers a question. Do the job, then answer once: put what your person reads into `report`, "
-    "or into `summary` too if it is longer than 2000 characters. Leave every other field out. "
+    "nobody answers a question. Do the job, then answer once: put what your person reads into `report`. It holds 250 "
+    "words; if the job needs more, put the whole text into `summary` and its first sentence into `report`. Leave every "
+    "other field out. "
     "Say only what you know; name what you could not find out."
 )
 _READING: Final = (
@@ -79,6 +90,12 @@ class JobTurn:
         if self.reads:
             parts.append(_READING.format(what=" and their ".join(WORDS[kind] for kind in sorted(self.reads))))
         return " ".join(parts)
+
+    def checks(self) -> "Sequence[ReportCheck]":
+        """What looks at the answer before it counts as a report."""
+        from heinzel.modules.heinzel._job_report import ReportCheck  # noqa: PLC0415 - only a run needs the engine
+
+        return [ReportCheck()]
 
     def rights(self, *turn: Any) -> "JobRights | None":  # noqa: ANN401 - the turn as `TurnDataRights` takes it
         """What this run may read; None when it reads nothing."""
@@ -143,15 +160,18 @@ def _time(meant_for: datetime | None, began: datetime) -> str:
     return f"It is {moment_words(meant_for)}."
 
 
-def said_to(job: HeinzelJob, role: str, run: JobRun) -> str:
-    """The run in hz's words."""
+def said_to(job: HeinzelJob, role: str, run: JobRun, before: datetime | None = None) -> str:
+    """The run in hz's words; `before` is when the job's last report was made."""
+    last = f"Your report before this one is from {moment_words(before)}." if before is not None else ""
     return "\n".join(
         [
             _time(run.meant_for, run.started_at),
+            *([f"{last} What has come since then is new to your person."] if last else []),
             *([f"What you are there for: {role}"] if role else []),
             f"The job: {job.title}",
             f"What to do: {job.task}",
             _TELL[job.tell],
+            *([_ON_TODAY] if job.today else []),
             _LANGUAGE,
         ]
     )

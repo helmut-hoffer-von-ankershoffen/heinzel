@@ -12,6 +12,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_reads",
     "heinzel.modules.heinzel._job_records",
     "heinzel.modules.heinzel._job_runs",
+    "heinzel.modules.heinzel._job_sources",
     "heinzel.modules.heinzel._job_times",
     "heinzel.modules.heinzel._job_today",
     "heinzel.modules.heinzel._job_tools",
@@ -49,6 +50,7 @@ from heinzel.modules.heinzel._job_models import (
 from heinzel.modules.heinzel._job_reads import readable, refuse_unable
 from heinzel.modules.heinzel._job_records import PAUSED, PRESSES, READERS, REMOVED, RESUMED
 from heinzel.modules.heinzel._job_runs import JobRuns
+from heinzel.modules.heinzel._job_sources import kinds_in, sources
 from heinzel.modules.heinzel._job_times import next_time, zone_name
 from heinzel.modules.heinzel._job_today import reports_for_today, today_card
 from heinzel.modules.heinzel._job_tools import job_id_for
@@ -158,7 +160,8 @@ def jobs_view(crud: SessionCrud, kernel: Kernel, session: str) -> HeinzelJobs:
         zone=zone_name(),
         home=str(Path.home()),
         service=_service_runs(kernel),
-        readable=sorted(readable(kernel)),
+        readable=sorted(can := readable(kernel)),
+        sources=sources(kernel, can | kinds_in(now.access)),
     )
 
 

@@ -19,6 +19,7 @@ from heinzel.modules.heinzel._claude_subscription_model import (
     SubscriptionDeniedError,
 )
 from heinzel.modules.heinzel._claude_subscription_model import ClaudeSubscriptionModel as _ClaudeSubscriptionModel
+from heinzel.modules.heinzel._engine import build_agent
 
 
 class FixtureSlots:
@@ -266,6 +267,21 @@ def test_an_answer_in_words_is_the_output_when_a_text_is_all_it_needs(tmp_path):
     assert (part.tool_name, part.args) == ("final_result", {"report": "It is 13:00."})
     for other in (parts("report", limit=3), parts("steps"), parts("report", "steps"), parts()):
         assert [part.content for part in other] == ["It is 13:00."]  # the engine asks for its output tool then
+
+
+def test_an_empty_form_is_asked_for_once_more_and_ends_no_turn(tmp_path):
+    """Claude Code answers with its form empty now and then; a run of the night must not end on that."""
+    policy, sent = admission(), []
+    empty = {"kind": "text", "name": None, "arguments": None, "text": None}
+    whole = {"kind": "tool", "name": "final_result", "arguments": {"report": "All read."}, "text": None}
+
+    def fake(command, **more):
+        return _answering([empty, whole][len(sent)], sent)(command, **more)
+
+    model = fixture_model(fake_cli(tmp_path), policy, FixtureVerifier(), lambda: policy, execute=fake)
+    assert asyncio.run(build_agent(model, "Do the job").run("go")).output.report == "All read."
+    [wrong] = sent[1]["messages"][-1]["parts"][0]["content"]
+    assert (wrong["loc"], wrong["msg"]) == (["report"], "Field required")
 
 
 def add(one: int, two: int) -> str:

@@ -6,7 +6,7 @@ import pytest
 
 from heinzel import CalendarSource, Event, HeinzelError
 from heinzel.modules.org._agenda import read_agenda, read_week
-from heinzel.modules.org._coming import ROOM, read_coming, render_coming
+from heinzel.modules.org._coming import ROOM, read_calendars, read_coming, render_calendars, render_coming
 from heinzel.services.session._chat_policy import RESULT_LIMIT
 from tests.unit.modules.org_calendar_selection_test import NOW, Bindings, TwoCalendars, choice, meeting  # noqa: F401
 
@@ -77,3 +77,41 @@ def test_no_calendar_is_a_sentence(choice):  # noqa: F811
     found = read_coming(TwoCalendars(), Unbound(), NOW, 2, choice)
     assert (found.entries, found.problem.startswith("No calendar can be read.")) == ([], True)
     assert read_coming(TwoCalendars(), Bindings(), NOW + timedelta(days=30), 1, choice).entries == []
+
+
+def test_a_flood_of_invitations_does_not_push_out_what_is_agreed(choice):  # noqa: F811
+    """Anybody can send invitations; what the person has not answered gives way first."""
+    calendar, start = TwoCalendars(), NOW + timedelta(minutes=1)
+    calendar.by_id["second"] = [
+        Event(
+            id=f"l{at}",
+            title="x" * 160,
+            location="y" * 160,
+            description="z" * 200,
+            response="pending",
+            start=start,
+            end=start + timedelta(hours=1),
+        )
+        for at in range(40)
+    ]
+    later = start + timedelta(hours=3)
+    calendar.by_id["default"] = [Event(id="own", title="Clinic", start=later, end=later + timedelta(hours=1))]
+    found = read_coming(calendar, Bindings(), NOW, 2, choice)
+    assert found.left_out > 0
+    assert found.entries[-1].title == "Clinic"
+    assert found.left_out + len(found.entries) == 41
+
+
+def test_the_calendars_that_are_read_are_known_by_name(choice):  # noqa: F811
+    choice.choose("google", ["second"])
+    found = read_calendars(TwoCalendars(), Bindings(), choice)
+    assert (found.provider, found.read, found.switched_off, found.problem) == ("google", ["Default"], ["Second"], None)
+    assert render_calendars(found).plain == "  Default\nSwitched off:\n  Second"
+
+    class Away(TwoCalendars):
+        def calendars(self):
+            msg = "The sign-in ended"
+            raise HeinzelError(msg)
+
+    away = read_calendars(Away(), Bindings(), choice)
+    assert (away.provider, away.read, away.problem) == ("google", [], "The sign-in ended")

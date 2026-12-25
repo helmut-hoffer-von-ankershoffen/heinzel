@@ -18,6 +18,10 @@ from heinzel import (
 )
 from heinzel.kernel import CAPABILITIES
 from heinzel.modules.heinzel._job_models import HeinzelJob, JobWhen
+from heinzel.modules.heinzel._job_operations import jobs_view
+from heinzel.modules.heinzel._job_report import is_stray
+from heinzel.modules.heinzel._job_sources import sources
+from heinzel.modules.heinzel._job_times import moment_words
 from heinzel.modules.org._selection import CalendarChoice
 from tests.unit.modules.heinzel_job_cases_test import Life
 from tests.unit.modules.heinzel_job_today_test import card
@@ -149,13 +153,15 @@ def test_the_report_names_what_could_not_be_read_whatever_the_heinzel_says(helga
     world.broken = {"family": "Your sign-in ended. Ask ada@example.com.", "m3": "Too large"}
     run = brief(helga)
     assert run.outcome == "done"
-    text, below = run.report.split("\n\nhz could not read everything:\n\n")
-    assert text == SAID
-    family, mail = below.splitlines()
-    assert family.startswith("- Your calendar: Family: Your sign-in ended. Ask ")
+    family, mail = run.unread
+    assert family.startswith("Your calendar: Family: Your sign-in ended. Ask ")
     assert "ada@example.com" not in family
-    assert mail == "- Your mail: 1 mail was not opened; sender and subject are listed."
-    assert helga.crud.snapshot(helga.session).messages[-1].text == run.report == card(helga).text
+    assert mail == "Your mail: 1 mail was not opened; sender and subject are listed."
+    shown = card(helga)
+    assert (run.report, shown.text, shown.notes) == (SAID, SAID, ["Not everything was read:", family, mail])
+    said = helga.crud.snapshot(helga.session).messages[-1].text
+    assert said.startswith("Not everything was read:\n\n- Your calendar: Family: ")
+    assert said.endswith(f"\n- {mail}\n\n{SAID}")
 
 
 def test_a_brief_that_read_nothing_is_no_brief(helga, world):
@@ -167,11 +173,10 @@ def test_a_brief_that_read_nothing_is_no_brief(helga, world):
         "failed",
         "Nothing was read. Your calendar: None of your calendars could be read.",
     )
-    assert "- Your mail: The mailbox is locked." in run.report
-    shown = card(helga).text
-    assert "did not get done:** Nothing was read." in shown
-    assert shown.endswith(SAID)
-    assert "Nothing needs you today." not in shown
+    assert "Your mail: The mailbox is locked." in run.unread
+    shown = card(helga)
+    assert "did not get done: Nothing was read." in shown.notes[0]
+    assert shown.text == SAID
 
 
 def test_a_second_try_that_works_leaves_no_line(helga, world):
@@ -186,3 +191,85 @@ def test_a_second_try_that_works_leaves_no_line(helga, world):
     helga.steps = [READS[0], READS[0]]
     helga.model = back_again
     assert brief(helga).report == SAID
+
+
+@pytest.mark.parametrize("end", ["<!--", "```", "<script>"])
+def test_nothing_the_heinzel_writes_can_hide_what_hz_says(helga, world, end):
+    """Markdown hides everything behind an open comment (review, H3)."""
+    world.broken = {"family": "Your sign-in ended."}
+    helga.report = "All is well. " * 400 + f"\n\n{end}"
+    run = brief(helga)
+    said = helga.crud.snapshot(helga.session).messages[-1].text
+    assert said.index("Family: Your sign-in ended.") < said.index("All is well.")
+    assert card(helga).notes[1:] == run.unread == ["Your calendar: Family: Your sign-in ended."]
+
+
+def test_the_name_of_a_shared_calendar_is_no_link_in_the_words_of_hz(helga, world):
+    """Whoever shares a calendar names it (review, H4)."""
+    world.broken = {"family": "Not found: [Sign in again](https://login.example/hz) <b> www.login.example"}
+    [line] = brief(helga).unread
+    assert "://" not in line
+    assert "www." not in line
+    said = helga.crud.snapshot(helga.session).messages[-1].text
+    assert "\\[Sign in again\\](login.example/hz) \\<b\\> login.example" in said
+
+
+@pytest.mark.parametrize(
+    ("steps", "never"),
+    [([READS[0]], ["mail"]), ([], ["calendar", "mail"]), ([READS[0], ("mcp__hz__mail_new", {"hours": 168})], ["mail"])],
+)
+def test_what_the_run_did_not_look_at_is_named(helga, steps, never):
+    """An entry says "the mail is read already": the run obeys, and its person must hear that it did not look."""
+    helga.steps, helga.report = steps, "Nothing in your mail needs you."
+    assert brief(helga).unread == [f"Your {kind}: this run did not look at it." for kind in never]
+
+
+def test_a_second_job_is_measured_by_what_it_used_to_read(helga):
+    """The yes is for the Heinzel: a job that never reads mail does not say so every time."""
+    other = BRIEF.model_copy(update={"job_id": "water", "title": "Water"})
+    brief(helga)
+    helga.steps = []
+    assert helga.run(other)[1].unread == []
+    helga.steps = [READS[0]]
+    assert (run := helga.run(other)[1]).unread == []
+    assert run.read == ["calendar"]
+    helga.steps = []
+    assert helga.run(other)[1].unread == ["Your calendar: this run did not look at it."]
+
+
+def test_a_run_hears_when_the_report_before_it_was_made(helga):
+    first = brief(helga)
+    assert "Your report before this one" not in helga.said[0]
+    helga.said.clear()
+    helga.steps = list(READS)
+    brief(helga)
+    assert f"Your report before this one is from {moment_words(first.started_at)}." in helga.said[0]
+
+
+def test_one_word_is_no_report(helga):
+    """It is asked once more; a second stray word is a run that failed, and never a card."""
+    helga.report = "wrong"
+    run = brief(helga)
+    assert (run.outcome, run.reason) == ("failed", "The Heinzel wrote only “wrong”, which is no report.")
+    assert sum("that is no report" in each for each in helga.said) == 1
+    assert card(helga).text == ""
+    helga.steps, helga.report = list(READS), "7"
+    assert brief(helga).outcome == "done"
+
+
+@pytest.mark.parametrize(("text", "stray"), [("wrong", True), ("**Done.**", True), ("7", False), ("23°C", False)])
+def test_what_counts_as_one_stray_word(text, stray):
+    assert is_stray(text) is stray
+    assert not is_stray("It is 13:00.")
+    assert not is_stray("会議は十時です。")
+
+
+def test_the_card_says_where_the_data_comes_from_and_what_is_missing(helga, make_kernel, world):
+    shown = {each.data: each for each in jobs_view(helga.crud, helga.kernel, helga.session).sources}
+    assert (shown["mail"].provider, shown["mail"].problem) == ("post", "")
+    assert shown["calendar"].provider == "dates"
+    unbound = make_kernel(builtins=True, post=world.post())
+    mail, calendar = (each for each in sources(unbound, {"mail", "calendar"}))
+    assert (mail.provider, mail.others) == (None, ["post"])
+    assert mail.problem == "No mailbox is connected yet. Connect one in Settings."
+    assert calendar.problem == "No calendar is connected yet. Connect one in Settings."

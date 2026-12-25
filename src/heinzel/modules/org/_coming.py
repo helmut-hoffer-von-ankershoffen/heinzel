@@ -10,11 +10,11 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = ["heinzel.modules.org._models", "heinzel.modules.org._selection"]
 
 from datetime import UTC, datetime, time, timedelta
-from typing import TYPE_CHECKING, Annotated, Final
+from typing import TYPE_CHECKING, Annotated, Final, cast
 
 from pydantic import AwareDatetime, Field
 
-from heinzel import Calendar, Event, HeinzelError, Module, Window, clean_text
+from heinzel import Calendar, Event, HeinzelError, Module, NotSupportedError, Window, clean_text
 from heinzel.kernel import CapabilityView
 from heinzel.modules.org._agenda import (
     CALENDAR,
@@ -34,6 +34,7 @@ if TYPE_CHECKING:
     from rich.console import RenderableType
 
     from heinzel import CalendarSource
+    from heinzel.kernel import CalendarSources
 
 Days = Annotated[int, Field(ge=1, le=14, description="How many days, today included.")]
 ROOM: Final = 16_000
@@ -138,12 +139,18 @@ def _line(text: str, room: int = _LINE) -> str:
 
 
 def _that_fit(entries: list[ComingEntry]) -> tuple[list[ComingEntry], int]:
-    size = 0
-    for index, each in enumerate(entries):
-        size += len(each.model_dump_json())
+    """The entries that have room, soonest first, and how many have none.
+
+    What the person has not answered gives way first: anybody can send invitations, and a flood of them must not push
+    out what is agreed.
+    """
+    size, kept = 0, set[int]()
+    for index in sorted(range(len(entries)), key=lambda at: (entries[at].answer == "pending", at)):
+        size += len(entries[index].model_dump_json())
         if size > ROOM:
-            return entries[:index], len(entries) - index
-    return entries, 0
+            break
+        kept.add(index)
+    return [each for index, each in enumerate(entries) if index in kept], len(entries) - len(kept)
 
 
 def render_coming(coming: Coming) -> "RenderableType":
@@ -164,6 +171,49 @@ def render_coming(coming: Coming) -> "RenderableType":
     return Text("\n".join(said).strip("\n"))
 
 
+class Calendars(BaseModel):
+    """The calendars hz reads for you, by name."""
+
+    provider: str | None = Field(default=None, description="The connector they come from; null when there is none.")
+    read: list[str] = Field(default_factory=list[str], description="The calendars that are read.")
+    switched_off: list[str] = Field(
+        default_factory=list[str], description="The calendars you have switched off; they are not read."
+    )
+    problem: str | None = Field(default=None, description="Why their names are not known; none when they are.")
+
+
+def read_calendars(calendar: Calendar, bindings: Bindings, choice: Chosen) -> Calendars:
+    """The names of the calendars and which of them are switched on; it never fails, but says why."""
+    adapter, problem = bindings.serves(CALENDAR)
+    if adapter is None or problem is not None:
+        return Calendars(problem=f"No calendar can be read. {bindings.fix(CALENDAR.capability)}")
+    try:
+        sources = cast("CalendarSources", calendar).calendars()
+    except NotSupportedError:
+        return Calendars(provider=adapter, problem=single_source_note(adapter))
+    except HeinzelError as exc:
+        return Calendars(provider=adapter, problem=str(exc))
+    except Exception as exc:  # noqa: BLE001 - a broken connector is a sentence in the answer, as in the agenda
+        return Calendars(provider=adapter, problem=f"Reading your calendars failed: {type(exc).__name__}")
+    off = set(effective_selection(adapter, None, choice).excluded)
+    named = sorted(sources, key=lambda each: not each.primary)
+    return Calendars(
+        provider=adapter,
+        read=[_line(each.title) for each in named if each.id not in off],
+        switched_off=[_line(each.title) for each in named if each.id in off],
+    )
+
+
+def render_calendars(result: Calendars) -> "RenderableType":
+    """The names, one to a line."""
+    from rich.text import Text  # noqa: PLC0415 - CLI presentation is loaded only when rendered
+
+    said = [*([result.problem] if result.problem else []), *(f"  {name}" for name in result.read)]
+    if result.switched_off:
+        said += ["Switched off:", *(f"  {name}" for name in result.switched_off)]
+    return Text("\n".join(said) or "This connector has no calendar.")
+
+
 def register(module: Module) -> None:
     """Give the org module its operation; private like the agenda, and it carries no word out of hz."""
 
@@ -180,3 +230,11 @@ def register(module: Module) -> None:
     ) -> Coming:
         """Show what is coming up in all your calendars, today and the next days, and what could not be read."""
         return read_coming(calendar, view, local_now(settings.timezone), days, choice)
+
+    # A yes to "reads your calendar" is a yes to these: the card names them before the press (ADR 0194).
+    @module.operation(
+        render=render_calendars, private=True, heads={"cli", "web"}, requires=["calendar:read"], optional=True
+    )
+    def calendars(calendar: Calendar, view: CapabilityView, choice: CalendarChoice) -> Calendars:
+        """List the calendars hz reads for you, by name, and the ones you have switched off."""
+        return read_calendars(calendar, view, choice)

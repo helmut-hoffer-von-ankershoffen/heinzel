@@ -9,6 +9,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel._data_journal",
     "heinzel.modules.heinzel._job_times",
+    "heinzel.modules.heinzel._job_unread",
 ]
 
 import shutil
@@ -34,6 +35,7 @@ from heinzel.modules.heinzel._job_models import (
     MayRead,
 )
 from heinzel.modules.heinzel._job_times import when_in_words
+from heinzel.modules.heinzel._job_unread import HEAD
 
 _TELLS: Final = {
     "needs-you": "when something needs you",
@@ -154,7 +156,8 @@ def render_jobs(result: HeinzelJobs) -> RenderableType:
     parts += [Text("\n".join(["", *_view_lines(view)])) for view in result.jobs]
     if not result.jobs:
         parts.append(Text("\nNo jobs yet."))
-    parts.append(Text("\n".join(["", "In its jobs:", *_access_lines(result.access)])))
+    missing = [f"  {each.problem}" for each in result.sources if each.problem]
+    parts.append(Text("\n".join(["", "In its jobs:", *_access_lines(result.access), *missing])))
     parts += [Text("\n".join(["", *_ask_lines(ask)])) for ask in result.asks]
     if result.jobs and not result.service:
         parts.append(
@@ -163,11 +166,19 @@ def render_jobs(result: HeinzelJobs) -> RenderableType:
     return Group(*parts)
 
 
+def _whole_run(run: JobRun) -> list[str]:
+    return [_run_line(run), *_unread_lines(run.unread), *([run.report] if run.report else [])]
+
+
+def _unread_lines(unread: list[str]) -> list[str]:
+    return [HEAD, *(f"  {each}" for each in unread)] if unread else []
+
+
 def render_runs(runs: list[JobRun]) -> RenderableType:
     """One line for each run, with its report."""
     if not runs:
         return Text("This job has not run yet.")
-    return Text("\n\n".join("\n".join([_run_line(run), *([run.report] if run.report else [])]) for run in runs))
+    return Text("\n\n".join("\n".join(_whole_run(run)) for run in runs))
 
 
 def render_reports(result: JobReports) -> RenderableType:
@@ -182,9 +193,11 @@ def _report_lines(each: JobReport) -> list[str]:
     lines = _said(f"{each.name}, {made}:", each.title, "")
     if each.problem and each.failed_at is not None:
         lines += _said(f"The run of {_local(each.failed_at)} did not get done:", each.problem)
-    return [*lines, *([each.report] if each.report else [])]
+    if each.running:
+        lines.append("  It is being written now.")
+    return [*lines, *_unread_lines(each.unread), *([each.report] if each.report else [])]
 
 
 def render_run(run: JobRun) -> RenderableType:
     """How it went, and the report."""
-    return Text("\n".join([_run_line(run), *([run.report] if run.report else [])]))
+    return Text("\n".join(_whole_run(run)))

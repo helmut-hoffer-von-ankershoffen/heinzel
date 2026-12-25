@@ -8,9 +8,11 @@ MAX_HOURS = 72
 LISTED = 40
 """The newest mails a list shows; the rest is counted."""
 OPENED = 20
-"""The mails of a list that are opened for their first words: a mailbox answers one at a time."""
+"""The mails of a list that are opened for their first words."""
 BEGINNING = 400
-"""Together a full list stays under the 20,000 characters a Heinzel's AI gets of one answer."""
+"""The most of a mail's first words; in a full list each gets less."""
+ROOM = 19_000
+"""Characters of all mails together: a Heinzel's AI gets 20,000 of one answer, and nobody hears of what is cut there."""
 OPENING_SECONDS = 60
 """A mailbox that opens slowly gives fewer first words, not a run that ends without a report."""
 
@@ -18,7 +20,7 @@ OPENING_SECONDS = 60
 class MailLine(BaseModel):
     """One mail."""
 
-    sender: str = Field(description="Who wrote: the name, or only where the mail comes from. Never the address.")
+    sender: str = Field(description="Who wrote: the name they chose, and where the mail comes from. Never the address.")
     subject: str = Field(description="Its subject; empty if it has none.")
     received_at: AwareDatetime = Field(description="When it came.")
     unread: bool = Field(description="Whether you have not opened it yet.")
@@ -42,4 +44,4 @@ class NewMail(BaseModel):
     mails: list[MailLine] = Field(description="The mails, the newest first.")
 
 
-__all__ = ["BEGINNING", "LISTED", "MAX_HOURS", "OPENED", "OPENING_SECONDS", "MailLine", "NewMail"]
+__all__ = ["BEGINNING", "LISTED", "MAX_HOURS", "OPENED", "OPENING_SECONDS", "ROOM", "MailLine", "NewMail"]

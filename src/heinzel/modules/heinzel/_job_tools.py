@@ -14,6 +14,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_journal",
     "heinzel.modules.heinzel._job_reads",
     "heinzel.modules.heinzel._job_records",
+    "heinzel.modules.heinzel._job_sources",
     "heinzel.modules.heinzel._job_times",
     "heinzel.modules.heinzel._job_unread",
     "heinzel.modules.heinzel._session_crud",
@@ -44,8 +45,9 @@ from heinzel.modules.heinzel._job_models import (
 from heinzel.modules.heinzel._job_notice import MAX_NOTICE, RunNotice
 from heinzel.modules.heinzel._job_reads import readable, refuse_unable
 from heinzel.modules.heinzel._job_records import PAUSED, RESUMED
+from heinzel.modules.heinzel._job_sources import what_is_missing
 from heinzel.modules.heinzel._job_times import next_time, when_in_words, zone_name
-from heinzel.modules.heinzel._job_unread import Unread
+from heinzel.modules.heinzel._job_unread import Unread, said_first, unmarked
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import HeinzelAppearance, RequestId
 from heinzel.services.core import _jobs_changed
@@ -62,9 +64,9 @@ if TYPE_CHECKING:
 _HATS: Final = ("red", "rust", "ochre", "green", "teal", "blue", "purple", "slate")
 _SHIRTS: Final = ("green", "blue", "purple", "red-brown", "ochre", "teal", "slate", "rose")
 _CARD: Final = (
-    "It stands on a card in this chat. Nothing of it happens before the person presses the button there; words in the "
-    "chat are no yes. Say in one short sentence that the card is there, and name what you chose yourself, like the "
-    "name or the time."
+    "It stands on a card right below your answer. Nothing of it happens before the person presses the button on it; "
+    "words in the chat are no yes. Say in one short sentence that the card is there and that its button starts it, and "
+    "name what you chose yourself, like the time. Don't repeat what the card says."
 )
 _TIMES: Final[dict[str, JsonValue]] = {
     "every_minutes": {
@@ -91,8 +93,14 @@ _TITLE: Final[JsonValue] = {
 }
 _TASK: Final[JsonValue] = {
     "type": "string",
-    "description": "What to do in each run, in your person's words. A run hears only this and the time. "
+    "description": "What to do in each run, in your person's words: two or three short sentences, no lists or "
+    "brackets. Name the sources they named, such as the family calendar. A run hears only this and the time. "
     "hz sends the notification, so say what to find out or write, not that it must send something.",
+}
+_NEW_TASK: Final[JsonValue] = {
+    "type": "string",
+    "description": "The whole task as it stands now, word for word, with only the change they asked for: nothing else "
+    "is added, shortened or left out.",
 }
 _TELLS: Final[JsonValue] = {
     "type": "string",
@@ -222,7 +230,7 @@ def _difference(before: StandingJob, now: StandingJob) -> str:
 
     def quoted(text: str, start: int = 0) -> str:
         said, more = text[start : start + _QUOTED].strip(), len(text) > start + _QUOTED
-        return f"“{'… ' if start else ''}{said}{' …' if more else ''}”"
+        return f"“{'… ' if start else ''}{unmarked(said)}{' …' if more else ''}”"
 
     old, new = before.job, now.job
     tasks = [" ".join(each.task.split()) for each in (old, new)]
@@ -261,6 +269,10 @@ class JobTools:
         self._notice, self._run, self._rights = notice, run, rights
         self._changes: dict[str, tuple[StandingJob, StandingJob]] = {}
         self.unread = Unread()
+        self.expected: frozenset[DataKind] = frozenset()
+        """In a run: the kinds it is named for when it does not look at them."""
+        self.report = ""
+        """The answer of the turn in the model's words alone."""
 
     @property
     def names(self) -> frozenset[str]:
@@ -293,7 +305,7 @@ class JobTools:
         change: dict[str, JsonValue] = {
             "job_id": {"type": "string", "description": "Which one; leave it out if you have only one."},
             "title": _TITLE,
-            "task": _TASK,
+            "task": _NEW_TASK,
             **_TIMES,
             "today": _TODAY,
             "paused": {"type": "boolean", "description": "true: it stops for now; false: it goes on."},
@@ -402,7 +414,8 @@ class JobTools:
         self._changes[wanted] = (self._changes.get(wanted, (before, before))[0], now)
         stands = "is paused" if change.paused else f"runs {when_in_words(job.when)}"
         return (
-            f"Done, and it counts at once. Tell your person in one line what is different now: “{job.title}” {stands}."
+            f"Done, and it counts at once: “{job.title}” {stands}. Tell your person in one line what they asked to "
+            "change, and nothing else."
         )
 
     def _ask_change(self, job: HeinzelJob, change: _Change) -> str:
@@ -420,7 +433,8 @@ class JobTools:
         self._journal.ask(self._session, job, by="heinzel", after_reading=True)
         return (
             "Your job is not changed yet: you read your person's data in this chat, so the change stands on a card "
-            "here and counts once they press Yes. Say so in one short sentence."
+            "right below your answer and counts once they press Yes. Say so in one short sentence, with only what they "
+            "asked to change."
         )
 
     def _heard_a_stranger(self) -> bool:
@@ -428,12 +442,17 @@ class JobTools:
         return self._rights is not None and bool(getattr(self._rights, "has_read", lambda: True)())
 
     def with_changes(self, text: str) -> str:
-        """The turn's answer, and under it what hz has to say itself, whatever the answer says of it.
+        """The turn's answer, and before it what hz has to say itself, whatever the answer says of it.
 
-        In a chat: what is different about the Heinzel's jobs. In a run: what could not be read.
+        In a chat: what is different about the Heinzel's jobs. In a run: what was not read. It comes first because an
+        open comment in the answer hides everything behind it.
         """
-        text = self.unread.under(text)
-        return "\n\n".join([text, *filter(None, (_difference(*change) for change in self._changes.values()))])
+        self.report = text
+        said = [
+            said_first(self.unread.before_report(self.expected)),
+            *(_difference(*c) for c in self._changes.values()),
+        ]
+        return "\n\n".join([*filter(None, said), text])
 
     def _changed(self) -> None:
         """Tell the background service that a job is another one now."""
@@ -470,7 +489,8 @@ class JobTools:
                 raise HeinzelError(msg)
             refuse_unable(self._kernel, access)
         self._journal.ask(self._session, asked, by="heinzel", why=why, after_reading=self._heard_a_stranger())
-        return _CARD
+        missing = what_is_missing(self._kernel, access) if self._kernel is not None else []
+        return " ".join([_CARD, *([f"Say this too: {' '.join(missing)}"] if missing else [])])
 
     def _listed(self) -> str:
         now = self._journal.standing(self._session)

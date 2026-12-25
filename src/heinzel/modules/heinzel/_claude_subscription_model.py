@@ -415,6 +415,10 @@ class ClaudeSubscriptionModel(Model):
                 parts = [
                     TextPart(wire.text) if model_request_parameters.allow_text_output else _said(wire.text, outputs)
                 ]
+            elif wire.kind == "text" and not wire.text and name is not None and wire.arguments is None:
+                # The form came back empty, which Claude Code does now and then: the output without its words, so the
+                # engine says what is missing and asks once more.
+                parts = [_call(name, {}, names)]
             else:
                 raise SubscriptionDeniedError(Denial.OUTPUT_INVALID)  # noqa: TRY301
             return ModelResponse(parts, model_name=self.model_name, usage=RequestUsage(unmeasured_requests=1))

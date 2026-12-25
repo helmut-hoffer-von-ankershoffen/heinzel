@@ -119,8 +119,14 @@ def test_a_run_that_did_not_get_done_leaves_the_report_before_it(pip, monkeypatc
         patched.setattr("heinzel.modules.heinzel._job_runs.said_to", broken)
         pip.run(BRIEF)
     shown = card(pip)
-    assert shown.text.startswith("**The run of ")
-    assert "did not get done:** The AI can't be reached. This is the report before it.\n\nTwo mails wait." in shown.text
+    [note] = shown.notes
+    assert note.startswith("The run of ")
+    assert note.endswith("did not get done: The AI can't be reached. This is the report before it.")
+    assert shown.text == "Two mails wait."
+    [again] = shown.actions
+    assert again.label == "Try again"
+    assert again.effect.operation == "run-job-now"
+    assert again.effect.arguments == {"session_id": pip.session, "job_id": BRIEF.job_id}
     assert shown.made_at.at - done.started_at < timedelta(minutes=1)
     pip.report = "All read."
     pip.run(BRIEF)
@@ -131,8 +137,16 @@ def test_before_the_first_report_the_card_says_when_it_comes(pip):
     with pip.user.local("web-session"):
         pip.journal.save(pip.session, BRIEF)
     shown = card(pip)
-    assert (shown.text.startswith("The first report comes "), shown.made_at) == (True, None)
-    assert one(report="", made_at=None).text == "No report yet."
+    assert (shown.notes[0].startswith("The first report comes "), shown.text, shown.made_at) == (True, "", None)
+    assert one(report="", made_at=None).notes == ["No report yet."]
+    writing = one(report="", made_at=None, running=True, next_run=NOW)
+    assert writing.notes == ["Helga is writing the first report."]
+    missed = {"problem": "The AI can't be reached.", "failed_at": NOW}
+    assert (one(**missed, running=True).notes, one(**missed, running=True).actions) == (
+        ["Helga is writing a new report."],
+        [],
+    )
+    assert one(running=True).notes == []  # the report there is good until the next one comes
 
 
 def test_several_jobs_share_one_card_in_an_order_that_stays():
