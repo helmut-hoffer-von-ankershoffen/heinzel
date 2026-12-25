@@ -23,7 +23,7 @@ What is new: On a phone every page now has the full width.
 
 `scripts/pr.sh` checks the line before it pushes. The run "What is new" on the pull request says in a notice that it is
 missing or wrong, and stays green; it runs again whenever the title or text is edited. By hand:
-`TITLE="feat(web): ..." BODY="$(cat text.md)" make news-line`.
+`BODY="$(cat text.md)" uv run python scripts/changelog_news.py --check "feat(web): ..."`.
 
 For a pull request that is merged already, `scripts/what_is_new.toml` holds its sentences by its number. They count
 instead of the line in its text or its title; `[]` says nothing about it, as for a change behind a flag.

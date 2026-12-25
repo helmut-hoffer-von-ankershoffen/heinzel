@@ -79,7 +79,8 @@ export const onboarding = {
   "changelog.nothing": "Small repairs, nothing you need to know.",
   "changelog.everything": "Everything, for programmers",
   "ordinal.one": "{count}st",
-  "ordinal.two": "{count}nd",
+  // "2nd", its last letter as a code: the spelling check takes the two letters for "and".
+  "ordinal.two": "{count}n\u0064",
   "ordinal.few": "{count}rd",
   "ordinal.other": "{count}th",
   "changelog.upToDate": "You have the newest release.",

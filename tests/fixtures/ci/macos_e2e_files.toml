@@ -13,8 +13,6 @@ share = 0.7
 unmeasured = 90
 
 [seconds]
-# Skipped on the hosted Mac: its lanes are at their share, and Linux runs both engines.
-"tests/e2e/about_numbers_test.py" = 0
 "tests/e2e/about_plugins_test.py" = 26
 "tests/e2e/activity_doctor_test.py" = 167
 "tests/e2e/activity_share_test.py" = 40

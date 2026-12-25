@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: desktop-swift-admit-release desktop-swift-sign-release desktop-electron-sign-release desktop-electron-notarize desktop-bind-signed-release-assets ci-macos-arm help pyyaml install setup release-local doctor tools-verify check check-fast check-push linux-user-manager-proof preflight fix lint format typecheck test test-cover coverage-combine test-parallel commits news-line test-all-pythons test-unit test-integration test-perf apple-integration-prepare test-macos-specific test-apple-ci build-apple-ci mac-dev build-apple-ios-ci test-macos-smoke test-notifier test-quarantine quarantine-check quarantine-plan test-e2e test-plugins-browser test-upgrade e2e-prepare web-pnpm test-browser-deps browser-image browser-image-push browser-image-summary browser-image-pin audit licenses secrets template-test template-sync docs attributions fuzz demo terminal-art notifier icons web-build web-dev test-web test-site managed-backend-setup managed-backend-static managed-backend-check desktop-electron-test desktop-electron-sandbox desktop-electron-native desktop-browser-journey desktop-electron-package desktop-swift-package desktop-bind-release-assets build pypi-clean-build-marker changelog ci-logs pr review sync docs-plugins docs-record docs-site docs-stage-apple-association docs-catalog docs-vendor docs-site-check docs-publish-check design-check release clean
+.PHONY: desktop-swift-admit-release desktop-swift-sign-release desktop-electron-sign-release desktop-electron-notarize desktop-bind-signed-release-assets ci-macos-arm help pyyaml install setup release-local doctor tools-verify check check-fast check-push linux-user-manager-proof preflight fix lint format typecheck test test-cover coverage-combine test-parallel commits test-all-pythons test-unit test-integration test-perf apple-integration-prepare test-macos-specific test-apple-ci build-apple-ci mac-dev build-apple-ios-ci test-macos-smoke test-notifier test-quarantine quarantine-check quarantine-plan test-e2e test-plugins-browser test-upgrade e2e-prepare web-pnpm test-browser-deps browser-image browser-image-push browser-image-summary browser-image-pin audit licenses secrets template-test template-sync docs attributions fuzz demo terminal-art notifier icons web-build web-dev test-web test-site managed-backend-setup managed-backend-static managed-backend-check desktop-electron-test desktop-electron-sandbox desktop-electron-native desktop-browser-journey desktop-electron-package desktop-swift-package desktop-bind-release-assets build pypi-clean-build-marker changelog ci-logs pr review sync docs-plugins docs-record docs-site docs-stage-apple-association docs-catalog docs-vendor docs-site-check docs-publish-check design-check release clean
 
 # Quiet by default: one line per passing step, the tail of a failing one. VERBOSE=1 streams everything.
 # A step starting with & runs concurrently with the one before it; the first failure cancels the rest.
@@ -348,9 +348,6 @@ commits: ## Commit messages since BASE, and $$TITLE and $$BRANCH when set: conve
 		'&title=[ -z "$$TITLE" ] || { uv run cz check --message "$$TITLE" && uv run --script scripts/check_confidentiality.py --text "$$TITLE"; }' \
 		'&branch=[ -z "$$BRANCH" ] || uv run --script scripts/check_confidentiality.py --text "$$BRANCH"'
 
-news-line: ## Check that $$BODY, the text of a pull request called $$TITLE, says in a plain sentence what is new (WARN=1: only say it)
-	@uv run --quiet --no-project --no-build --python 3.15 python -I scripts/changelog_news.py $(if $(WARN),--warn) --check "$$TITLE"
-
 test-all-pythons: ## Run unit and integration tests on every supported Python, in isolated environments
 	$(STEPS) $(foreach python,3.15,"python-$(python)=uv run --isolated --python $(python) pytest -m '(unit or integration) and not perf' -q -p no:cacheprovider")
 
@@ -414,8 +411,9 @@ web-pnpm: ## Fetch the pinned pnpm alone; with GH_TOKEN, gh covers a refused ano
 # BROWSER_FIRST_ATTEMPT seconds: APT has no minimum rate, so a mirror that trickles (main run 49886498431: 115 MB at
 # about 150 kB/s from archive.ubuntu.com) would otherwise spend the whole step. A failed or stopped first attempt tries
 # once more with the runner's Azure mirror first; anywhere else, and when the second attempt fails, the failure stands.
-# 180 s: a healthy cold install takes 1 to 3 minutes; with a stop of at most 50 s (bounded_attempt.py) the 6-minute warm
-# and 11-minute cold step limits leave the second attempt its time. Exit 125 (a lock still held) ends the step at once.
+# 180 s: a healthy cold install takes 1 to 3 minutes. A stop takes at most 50 s while the host answers, longer on one that
+# stalls (bounded_attempt.py), so the 6-minute warm and 11-minute cold step limits leave the second attempt its time.
+# Exit 125 (a lock still held) ends the step at once.
 BROWSER_MIRRORS ?= /etc/apt/heinzel-browser-mirrors.txt
 BROWSER_FIRST_ATTEMPT ?= 180
 # The job container of the Linux browser lanes (bead 08jv0, .github/browser-image/): built and pushed by
@@ -488,7 +486,7 @@ E2E_STEP_TIMEOUT := $(shell expr $(E2E_SESSION_TIMEOUT) + 60)
 # there. web_ui_test.py is nearly half of all: web-1 runs it but for the tests that the other lanes name as nodes.
 E2E_WEB_1_FILES := tests/e2e/channel_choice_browser_test.py tests/e2e/doctor_notice_recovery_test.py tests/e2e/footer_panes_mobile_test.py tests/e2e/plugin_view_style_test.py tests/e2e/private_skill_mobile_test.py tests/e2e/read_set_approval_prototype_test.py tests/e2e/sw_activation_bound_test.py tests/e2e/web_durable_composer_test.py tests/e2e/web_ui_test.py
 E2E_WEB_2_NODES := tests/e2e/web_ui_test.py::test_plugin_gallery_is_lazy_accessible_and_responsive_in_both_engines
-E2E_WEB_3_FILES := tests/e2e/about_numbers_test.py tests/e2e/chat_profile_color_test.py tests/e2e/chrome_cookie_import_test.py tests/e2e/connected_read_test.py tests/e2e/connector_bindings_test.py tests/e2e/from_claude_switch_test.py tests/e2e/pull_refresh_test.py tests/e2e/source_suggestion_test.py tests/e2e/template_scheduled_test.py
+E2E_WEB_3_FILES := tests/e2e/chat_profile_color_test.py tests/e2e/chrome_cookie_import_test.py tests/e2e/connected_read_test.py tests/e2e/connector_bindings_test.py tests/e2e/from_claude_switch_test.py tests/e2e/pull_refresh_test.py tests/e2e/source_suggestion_test.py tests/e2e/template_scheduled_test.py
 E2E_WEB_3_NODES := tests/e2e/web_ui_test.py::test_mobile_touch_viewports_keep_navigation_settings_and_chat_reachable
 E2E_WEB_4_FILES := tests/e2e/activity_doctor_test.py tests/e2e/ai_access_install_ownership_test.py tests/e2e/generic_agent_chat_test.py tests/e2e/multi_documents_test.py tests/e2e/onboarding_team_name_test.py tests/e2e/scheduled_connected_test.py tests/e2e/view_form_submit_test.py tests/e2e/web_heinzel_jobs_test.py
 E2E_WEB_4_NODES := tests/e2e/web_ui_test.py::test_a_paired_browser_reopens_signed_in_without_a_link_after_hz_ui_restarts
