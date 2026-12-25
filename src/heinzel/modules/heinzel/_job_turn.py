@@ -9,6 +9,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._data_journal",
+    "heinzel.modules.heinzel._job_language",
     "heinzel.modules.heinzel._job_reads",
     "heinzel.modules.heinzel._job_times",
 ]
@@ -20,6 +21,7 @@ from typing import TYPE_CHECKING, Any, Final
 from heinzel import Kernel
 from heinzel.modules.heinzel._data_journal import WORDS
 from heinzel.modules.heinzel._data_rights import TurnDataRights
+from heinzel.modules.heinzel._job_language import language_line
 from heinzel.modules.heinzel._job_models import Access, HeinzelJob, JobRun, MayRead, Thinking
 from heinzel.modules.heinzel._job_reads import reading_tools
 from heinzel.modules.heinzel._job_times import moment_words
@@ -61,13 +63,11 @@ _ON_TODAY: Final = (
     "two things at once. Say each thing once, under the heading where it matters most. Leave out what needs nothing "
     "from them, or name it in one line."
 )
-# The language is said here, once and by the way. A line of its own after the job, which spoke of other languages or of
-# the time zone, made six of twenty-one reports of an English job German; without it, none of twenty-nine.
 _RUN: Final = (
     "You are a Heinzel, a helper on your person's computer, and this is one run of your job. Nobody watches it and "
-    "nobody answers a question. Do the job, then answer once: put what your person reads into `report`, in the "
-    "language of the job. It holds 250 words; if the job needs more, put the whole text into `summary` and its first "
-    "sentence into `report`. Leave every other field out. "
+    "nobody answers a question. Do the job, then answer once: put what your person reads into `report`. It holds 250 "
+    "words; if the job needs more, put the whole text into `summary` and its first sentence into `report`. Leave every "
+    "other field out. "
     "Say only what you know. The time you hear is exact: never round it. If something the job needs could not be found "
     "out, say what; if nothing is missing, don't speak of it."
 )
@@ -194,5 +194,6 @@ def said_to(job: HeinzelJob, role: str, run: JobRun, before: datetime | None = N
             f"What to do: {job.task}",
             _TELL[job.tell],
             *([_ON_TODAY] if job.today else []),
+            language_line(job.task),
         ]
     )
