@@ -21,6 +21,7 @@ from heinzel.kernel import AiModelsSource
 from heinzel.kernel._bindings import CapabilitySettings
 from heinzel.kernel.ai._ai_models import PluginModelChoice
 from heinzel.modules.heinzel._autonomous_schedule import model_binding_fingerprint
+from heinzel.modules.heinzel._levels import LevelChange
 from heinzel.modules.heinzel._models import HeinzelSettings
 from heinzel.modules.heinzel._user_chat import UserChatService
 from heinzel.modules.system.runner._models import RunnerSettings
@@ -180,6 +181,21 @@ def test_an_unavailable_model_is_refused_before_the_turn_and_names_others(tmp_pa
         assert not any(e.kind == "interactive.started" for e in crud.repository.control_read(session).events)
     assert refused.value.others == ["fast", "slow"]
     assert plugin.built == []
+
+
+def test_a_heinzel_on_its_own_way_is_not_held_to_the_model_pinned_for_another(tmp_path):
+    """The pinned model and effort belong to the way chosen in Settings; "acme" has never heard of either."""
+    current = CurrentUser(tmp_path / "identity")
+    with current.local("cli"):
+        current, crud, session = setup_chat(current)
+        crud.profile(session, "own-way", 1, level=LevelChange(provider="acme"))
+        plugin = Plugin()
+        chat = service(crud, current, plugin, Settings(access="claude-code", model="opus", effort="high"), [])
+        chosen = chat.plugin_selected(session)
+        replied = asyncio.run(chat.answer(session, "hello"))
+    assert (chosen.offer.id, chosen.effort) == ("fast", None)
+    assert replied.message.text == REPLY
+    assert plugin.built == ["fast"]
 
 
 def test_dollar_caps_refuse_a_plugin_model_before_it_is_built(tmp_path):

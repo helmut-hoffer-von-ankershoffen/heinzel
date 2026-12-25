@@ -190,9 +190,12 @@ class UserChatService:
                 offer = choose(offers, picked.model, picked.effort)
                 setting = (choice.plugin_model, choice.plugin_effort)
                 return PluginTurnChoice(limits, source, offer, picked.effort, *setting, session, intelligence, level)
-        # No Heinzel, or a plugin that marks no level: its pinned default runs, as Settings set it.
-        offer = choose(offers, choice.plugin_model, choice.plugin_effort)
-        effort = choice.plugin_effort if offer.thinking is not None else None
+        # No Heinzel, or a plugin that marks no level: its pinned default runs, as Settings set it. The pin belongs to
+        # the way chosen in Settings; a Heinzel on a way of its own gets that plugin's first usable model.
+        chosen = access == config.settings(CapabilitySettings, "capabilities").ai_access
+        pinned = (choice.plugin_model, choice.plugin_effort) if chosen else (None, None)
+        offer = choose(offers, *pinned)
+        effort = pinned[1] if offer.thinking is not None else None
         return PluginTurnChoice(
             limits, source, offer, effort, choice.plugin_model, choice.plugin_effort, session, intelligence, level
         )
