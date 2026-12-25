@@ -167,7 +167,8 @@ card, a dialog, a panel, a page, a settings section, a toast) places its actions
    outlined icon+words actions in their header.
 6. **No links as actions.** A text link exists only inside running text (see Links below). `to=` navigates inside
    the app (a real link styled as a button), `href=` opens outside it in a new tab.
-7. **Exception:** the version pane (about card and release notes are prose), marked `freeform` with its reason.
+7. **No exception.** A pane that can't follow this says why in `freeform`, on the list in
+   `paneActionsStandards.test.ts`. The version pane was on it until its two actions got their words (2026-12-25).
 
 ```text
 ┌──────────────────────────────────────────┐
@@ -193,7 +194,7 @@ card, a dialog, a panel, a page, a settings section, a toast) places its actions
 | Today card | title row with [x] Dismiss; body; divider; [↗ Open] [💬] |
 | Operation dialog | title row with [x]; question; divider; right: [Cancel] [Install] |
 | Plugins list row | ghost [⏻] [🗑] (red); Remove opens a confirming dialog |
-| Version pane (exception) | About card with the release link, release notes as prose; no action row |
+| Version pane | About card; what is new in at most eight sentences; divider; [ℹ About Heinzelmännchen] [↗ GitHub release] |
 
 Bad: an underlined "Open chat" line; an underlined "Allow ..." under the action row; two rows of buttons; a refresh button between two status lines; "Ask about it"
 top-right on one card and bottom-left on the next; a wizard that puts Next before Back; a Remove that just removes.
@@ -244,7 +245,7 @@ top-right on one card and bottom-left on the next; a wizard that puts Next befor
 - `web/src/lib/paneActionsStandards.test.ts` fails on a hand-drawn `border-t`
   row, a right-aligned button row outside `PaneActions`, an icon button without a name, a raw `<button>` outside the
   listed kinds (switch, tab, menu row, nav) and an unlisted `freeform` container; in a file that draws a footer pane
-  also on an unlisted own `PaneActions` row, a raw link (only the version pane's) and an `underline` class.
+  also on an unlisted own `PaneActions` row, a raw link and an `underline` class.
 - The mobile browser sweep opens every footer pane, one dialog and one Today card at phone width on Chromium and
   WebKit and asserts one row, a lead with words or a declared fallback, and 44px targets. `web/e2e/footer-panes.mjs`
   mounts Core's and a plugin's footer panes at 375px on both engines and asserts the frame's row after all content, a

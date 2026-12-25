@@ -5,14 +5,13 @@ import { useQuery } from "@tanstack/react-query";
 import { ExternalLink, Info as InfoIcon, MousePointerClick, TriangleAlert } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { requestMenuAction } from "@/about/menu";
-import { useChangelog, useInfo, useReleased } from "@/api/queries";
+import { useInfo, useNews, useReleased } from "@/api/queries";
 import { eventLink, useMeetings } from "@/calendar/meetings";
 import { NATIVE_FOOTER, StatusItems, useShown } from "@/components/Contributions";
 import { FooterItem } from "@/components/FooterItem";
 import { FooterLayout, FooterMore, FooterPart, FooterWord, useOpenFooterOverflow } from "@/components/FooterLayout";
 import { HeinzelSwarm } from "@/components/HeinzelSwarm";
 import { PaneAction } from "@/components/PaneActions";
-import { Prose } from "@/components/Prose";
 import { Button } from "@/components/ui/button";
 import { POINT_KEY, POINT_KEYSHORTCUTS, POINT_WARM, usePointReady } from "@/features/point/entry";
 import { AutoUpdate } from "@/features/runtime/updates/AutoUpdate";
@@ -28,6 +27,7 @@ import { calendarActions } from "./CalendarSummary";
 import { openText } from "./calendarModel";
 import { DurableHeinzelStatus } from "./DurableHeinzelStatus";
 import { HealthStatus } from "./HealthStatus";
+import { Sentences } from "./InfoDialog";
 import { PluginsPending } from "./PluginsPending";
 
 function useNow(): Date {
@@ -40,19 +40,6 @@ function useNow(): Date {
 }
 
 const RELEASES = "https://github.com/helmut-hoffer-von-ankershoffen/heinzel/releases/tag";
-
-/** Keep the version pane focused on the installed release rather than repeating the full history. */
-function installedReleaseNotes(changelog: string, version: string): string | null {
-  const escaped = version.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const heading = new RegExp(`^##\\s+\\[?${escaped}\\]?(?:\\s|\\(|$).*?$`, "m");
-  const match = heading.exec(changelog);
-  if (!match) return null;
-  const start = match.index + match[0].length;
-  const next = /^##\s+/gm;
-  next.lastIndex = start;
-  const end = next.exec(changelog)?.index ?? changelog.length;
-  return changelog.slice(start, end).trim() || null;
-}
 
 type DesktopAbout = { version: string; path?: string };
 /** The native shell's own build and when this device first ran it (its install or update), or null when unknown. */
@@ -85,9 +72,9 @@ function useDesktopVersion() {
   });
 }
 
-/** The installed version, its mascot, concise tagline and release link. */
+/** The installed version, its mascot, concise tagline and what is new in it. */
 function ReleaseNotes({ version }: { version: string }) {
-  const changelog = useChangelog(false);
+  const news = useNews(false);
   const desktop = useDesktopVersion().data;
   const installed = useInfo().data?.installed;
   const native = nativeBuild();
@@ -95,13 +82,10 @@ function ReleaseNotes({ version }: { version: string }) {
   const time = response?.version === version ? response : undefined;
   const publication = time?.source === "github";
   const when = time?.source ? releaseTime(publication ? time.published_at : null, time.day) : null;
-  const notes = typeof changelog.data === "string" ? installedReleaseNotes(changelog.data, version) : null;
+  const own = news.data?.find((notes) => notes.version === version);
   return (
-    <div className="px-1.5 pb-1" aria-busy={changelog.isPending}>
-      <section
-        aria-label={t("status.about")}
-        className="mb-2 flex items-center justify-between gap-2 border-b border-border pb-2"
-      >
+    <div className="px-1.5 pb-1" aria-busy={news.isPending}>
+      <section aria-label={t("status.about")} className="flex items-center justify-between gap-2">
         <span role="img" aria-label={t("app.name")} className="shrink-0">
           <HeinzelSwarm className="size-10" />
         </span>
@@ -131,16 +115,10 @@ function ReleaseNotes({ version }: { version: string }) {
             )}
           </div>
         </div>
-        <PaneAction ghost icon={InfoIcon} onClick={() => requestMenuAction("about")}>
-          {t("about.open")}
-        </PaneAction>
-        <PaneAction ghost icon={ExternalLink} href={`${RELEASES}/v${version}`}>
-          {t("status.release")}
-        </PaneAction>
       </section>
-      {notes && (
-        <div className="max-h-64 overflow-y-auto pr-1 text-xs">
-          <Prose>{notes}</Prose>
+      {own && (
+        <div className="mt-2 border-t border-border pt-2 text-xs">
+          <Sentences lines={own.sentences ?? []} />
         </div>
       )}
     </div>
@@ -266,7 +244,16 @@ export function StatusBar({
                 state="off"
                 text={`v${shownVersion(info.data.version)}`}
                 align="left"
-                freeform="The about card links to its release on GitHub and the release notes are prose with their own links."
+                actions={
+                  <>
+                    <PaneAction icon={InfoIcon} leaves onClick={() => requestMenuAction("about")}>
+                      {t("about.open")}
+                    </PaneAction>
+                    <PaneAction icon={ExternalLink} href={`${RELEASES}/v${info.data.version}`}>
+                      {t("status.release")}
+                    </PaneAction>
+                  </>
+                }
                 popoverClassName="w-[min(28rem,calc(var(--hz-viewport-width,100vw)_-_2rem))]"
               >
                 <ReleaseNotes version={info.data.version} />

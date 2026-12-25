@@ -95,9 +95,21 @@ describe("channel words", () => {
       "Beta today: couldn't check right now.",
       "Dev today: 0.9.99rc27.",
     ]);
-    expect(channelsToday({ beta: "0.9.98", dev: "0.9.99rc70", beta_is_stable: true })[0]).toBe(
-      "Beta today: nothing yet. It gets Stable's 0.9.98 until there is one.",
+  });
+
+  it("says why nothing is on Beta, from what the channels take now, and what it gets until then", () => {
+    const empty = (dev: string | null) => channelsToday({ beta: "0.9.98", dev, beta_is_stable: true })[0];
+    expect(empty("0.9.99rc75")).toBe(
+      "Beta today: empty, because the test versions of 0.9.99 go to Dev only; until then it gets Stable's 0.9.98.",
     );
+    expect(empty("0.9.99")).toBe(
+      "Beta today: empty, because 0.9.99 has not passed all tests for Beta yet; until then it gets Stable's 0.9.98.",
+    );
+    // Dev at Stable's version, at a build, or not known now: no reason is claimed that the channels don't give.
+    for (const dev of ["0.9.98", "0.9.99.dev3", null])
+      expect(empty(dev)).toBe(
+        "Beta today: empty, because no next version is ready to try; until then it gets Stable's 0.9.98.",
+      );
   });
 
   it("says a failed save in one plain sentence that nothing changed", () => {

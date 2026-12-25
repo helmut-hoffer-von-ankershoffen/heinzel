@@ -1,5 +1,5 @@
 // One query per operation the screens read; TanStack Query caches them, so screens share what they fetched.
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { isLocalServer } from "@/lib/browser";
 import { type Phase, parsePhase } from "@/lib/operationRun";
 import { splash, unreachableError } from "@/splash/store";
@@ -8,8 +8,17 @@ import { keys } from "./keys";
 import type { components } from "./schema";
 import { stream } from "./stream";
 
-export const useDoctor = () =>
-  useQuery({ queryKey: keys.system.doctor, queryFn: () => unwrap(api.GET("/system/doctor")) });
+/** `hz system doctor`; `every` so many milliseconds again while the screen that asks is open. */
+export const useDoctor = (every: number | false = false) =>
+  useQuery({
+    queryKey: keys.system.doctor,
+    queryFn: () => unwrap(api.GET("/system/doctor")),
+    refetchInterval: every,
+  });
+
+/** hz just saved what the doctor may have asked for: where its findings are shown it looks again; nobody waits for it. */
+export const askDoctorAgain = (client: QueryClient) =>
+  void client.invalidateQueries({ queryKey: keys.system.doctor, exact: true });
 export const useConfig = () =>
   useQuery({ queryKey: keys.system.config.show, queryFn: () => unwrap(api.GET("/system/config/show")) });
 /** `hz heinzel sessions`: your durable Heinzels, newest first; the chat's header and default Heinzel read it. */
@@ -207,6 +216,7 @@ export const useSetSetting = () => {
             }),
           ),
     onSettled: async (_data, _error, variables) => {
+      askDoctorAgain(client);
       await Promise.all([
         client.invalidateQueries({ queryKey: keys.system.config.show }),
         ...(variables.key.startsWith("org.") ? [client.invalidateQueries({ queryKey: keys.org.show })] : []),
@@ -226,6 +236,7 @@ export const useSetSettings = () => {
     mutationFn: (variables: { assign: string[]; unset: string[] }) =>
       unwrap(api.POST("/system/config/set-many", { params: { query: { ...variables, scope: "user" } } })),
     onSettled: async (_data, _error, variables) => {
+      askDoctorAgain(client);
       await Promise.all([
         client.invalidateQueries({ queryKey: keys.system.config.show }),
         ...([...variables.assign, ...variables.unset].some((change) => change.startsWith("org."))
@@ -243,7 +254,15 @@ export const useRevealConfig = () =>
       unwrap(api.POST("/system/config/reveal", { params: { query: { scope } } })),
   });
 
-/** `hz system changelog`: this version's changelog as Markdown, or with `newer` what newer releases bring. */
+/** `hz system changelog news`: what is new for a person, for this version and the ones before it, or in newer releases. */
+export const useNews = (newer: boolean) =>
+  useQuery({
+    queryKey: keys.system.news(newer),
+    queryFn: () => unwrap(api.GET("/system/changelog/news", { params: { query: { newer } } })),
+    staleTime: 60 * 60 * 1000,
+  });
+
+/** `hz system changelog`: every change as Markdown, or with `newer` of each newer release. Large: read on demand. */
 export const useChangelog = (newer: boolean) =>
   useQuery({
     queryKey: keys.system.changelog(newer),
@@ -303,6 +322,7 @@ export const useSetAiAccess = () => {
     onSettled: () => {
       // Every Heinzel that has no AI of its own runs on it.
       void client.invalidateQueries({ queryKey: keys.heinzel.levels });
+      askDoctorAgain(client);
       return client.invalidateQueries({ queryKey: keys.ai.access.list });
     },
   });
@@ -338,7 +358,10 @@ export const useSetAiKey = () => {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (value: string) => unwrap(api.POST("/ai/access/set-key", { body: { value } })),
-    onSettled: () => client.invalidateQueries({ queryKey: keys.ai.access.all }),
+    onSettled: () => {
+      askDoctorAgain(client);
+      return client.invalidateQueries({ queryKey: keys.ai.access.all });
+    },
   });
 };
 
@@ -347,7 +370,10 @@ export const useRemoveAiKey = () => {
   const client = useQueryClient();
   return useMutation({
     mutationFn: () => unwrap(api.POST("/ai/access/remove-key")),
-    onSettled: () => client.invalidateQueries({ queryKey: keys.ai.access.all }),
+    onSettled: () => {
+      askDoctorAgain(client);
+      return client.invalidateQueries({ queryKey: keys.ai.access.all });
+    },
   });
 };
 
