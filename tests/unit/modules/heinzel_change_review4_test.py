@@ -183,6 +183,20 @@ def test_every_night_belongs_to_the_evening_it_began(days, first, last, every):
     assert len(crons(when)) <= len(clock_times(when)) * 2
 
 
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Not 06:30 and 07:30",
+        "Not at 07:30, 06:30 or 08:30.",
+        "I can't at 06:30, not at 7",
+        "Not at 7 when I write 06:30",
+        "Bitte nicht um 7 oder um 06:30!",
+    ],
+)
+def test_a_not_is_about_every_time_that_follows_it(message):
+    assert asks_for(message, BRIEF, BRIEF.model_copy(update={"when": JobWhen(times=["06:30"])})) is False
+
+
 def test_the_words_a_person_wrote_themselves_are_theirs_again_after_an_undo(helga):  # noqa: F811
     """Fifth review, F1: only what the read brought counts, not every word that comes back with it."""
     helga.later += timedelta(minutes=6)

@@ -93,7 +93,7 @@ _CARD: Final = (
 )
 _NOT_THIS: Final = (
     "If that is not what your person asked for, don't tell them to wait or to ask again: call this tool once more now, "
-    "with all they asked for, and the new card takes the place of this one."
+    "with the same name and all they asked for, and the new card takes the place of this one."
 )
 _TIMES: Final[dict[str, JsonValue]] = {
     "every_minutes": {
@@ -325,6 +325,10 @@ class JobTools:
         self._stranger = stranger or any(what in _ITS_WORDS for _, what in words)
         self._changes: dict[str, tuple[StandingJob, StandingJob]] = {}
         self._roles: tuple[str, str] | None = None
+        self._called, self._alone = "", True
+        """Its name, and whether it has one job: read with a change, for the end of an answer must not fail on it."""
+        self._cards = dict[str, str]()
+        """The cards for a new Heinzel that this turn made, by its name."""
         self.unread = Unread()
         self.expected: frozenset[DataKind] = frozenset()
         """In a run: the kinds it is named for when it does not look at them."""
@@ -471,7 +475,6 @@ class JobTools:
             for each in map(_Described.model_validate, self.schemas())
         ]
 
-    @property
     def _name(self) -> str:
         """What the person calls this Heinzel."""
         return self._journal.crud.profile_of(self._session).name
@@ -552,7 +555,8 @@ class JobTools:
         )
         self._changed()
         self._changes[wanted] = (self._changes.get(wanted, (before, before))[0], now)
-        if line := job_line(self._name, *self._changes[wanted], only=len(jobs) == 1):
+        self._called, self._alone = self._name(), len(jobs) == 1
+        if line := job_line(self._called, *self._changes[wanted], only=self._alone):
             return f"Done, and it counts at once. {line} {SAID}"
         return f"Done: “{now.job.title}” is again as it was before this answer. Say so in one line."
 
@@ -613,7 +617,7 @@ class JobTools:
         with self._refused_in_words_it_may_hear(""):
             self._journal.set_role(self._session, change.role, author, saw=self._saw_role)
         now = self._saw_role = self._journal.standing(self._session).role
-        self._roles = (self._roles or (before, before))[0], now
+        self._roles, self._called = ((self._roles or (before, before))[0], now), self._name()
         return f"Done, and it counts at once, also for this answer. {SAID}"
 
     def _read(self) -> str:
@@ -656,9 +660,8 @@ class JobTools:
         """
         self.still()
         self.report = text
-        role = role_line(self._name, *self._roles) if self._roles is not None else ""
-        only = not self._changes or len(self._journal.standing(self._session).jobs) == 1
-        jobs = (job_line(self._name, *change, only=only) for change in self._changes.values())
+        role = role_line(self._called, *self._roles) if self._roles is not None else ""
+        jobs = (job_line(self._called, *change, only=self._alone) for change in self._changes.values())
         said = [*filter(None, [role, *jobs])]
         text = without_repeating(text) if said else text
         return "\n\n".join(filter(None, [said_first(self.missing()), *said, text]))
@@ -702,7 +705,11 @@ class JobTools:
                 msg = "hz can't tell here what a Heinzel could use by itself; leave that out"
                 raise HeinzelError(msg)
             refuse_unable(self._kernel, access)
-        self._journal.ask(self._session, asked, by="heinzel", why=why, after_reading=self._heard_a_stranger())
+        name = asked.name.casefold() if isinstance(asked, NewHeinzel) else ""
+        heard, instead = self._heard_a_stranger(), self._cards.get(name, "")
+        ask = self._journal.ask(self._session, asked, by="heinzel", why=why, after_reading=heard, instead=instead)
+        if name:
+            self._cards[name] = ask.ask_id
         missing = what_is_missing(self._kernel, access) if self._kernel is not None else []
         return " ".join([_CARD, *([f"Say this too: {' '.join(missing)}"] if missing else [])])
 

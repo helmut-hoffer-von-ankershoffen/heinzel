@@ -16,7 +16,7 @@ from heinzel.modules.heinzel._job_models import HeinzelJob, JobWhen
 
 _BEFORE: Final = r"\b(?:at|it|um|auf)\s+"
 _AFTER: Final = (
-    r"(?=\s*(?:$|[!;|]|\.(?!\d)|(?:now|again|in the (?:morning|afternoon|evening))\b"
+    r"(?=\s*(?:$|[!;]|,?\s*\||\.(?!\d)|(?:now|again|in the (?:morning|afternoon|evening))\b"
     r"|,?\s*(?:please|bitte|and|und|instead|but|aber)\b))"
 )
 """What stands around a number that is a clock time by itself: “make it 9”, “at 9, please”; not “at 9 people”, “5
@@ -36,10 +36,13 @@ _TIME: Final = r"\d{1,2}(?:[:.]\d{2})?(?:\s*(?:am|pm|uhr|o.?clock)\b)?"
 _LEFT_OUT: Final = re.compile(
     r"\b(?:instead of|rather than|(?:an)?statt|au(?:ß|ss)er|except|without|ohne|no|(?:any|every)\w*(?: time)? but)\s+"
     rf"(?:(?:at|for|um)\s+)?{_TIME}(?:\s*(?:and|or|und|oder)\s+(?:(?:at|um)\s+)?{_TIME})*"
+    rf"|\b(?:not|nicht)\s+(?:mehr\s+)?(?:(?:at|for|um)\s+)?{_TIME}"
+    rf"(?:\s*(?:,|\b(?:and|or|nor|und|oder|noch)\b)\s*(?:(?:at|um)\s+)?{_TIME})*(?=\s*(?:$|[.!?;]))"
     rf"|\b{_TIME}\s+(?:was|were|war|waren|(?:is|ist)\s+(?:wrong|too|falsch|zu))\b",
     re.IGNORECASE,
 )
-"""“08:00 instead of 06:30”, “anything but 06:30”, “no 06:30 please”, “06:30 was wrong”: only that one time is out."""
+"""“08:00 instead of 06:30”, “anything but 06:30”, “no 06:30 please”, “06:30 was wrong”: only that one time is out.
+So it is with a “not at 7” at the end of a sentence; any other “not” is about all of it."""
 _ASKS: Final = re.compile(
     r"\b(?:(?:can|could|would|will) you|(?:kannst|könntest|würdest) du|please|bitte|(?:what|how) about)\b"
     r"|^\W*(?:(?:and|then|ok|okay)\W+)*make it\b",

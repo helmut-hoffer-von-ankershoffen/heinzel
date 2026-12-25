@@ -90,6 +90,8 @@ def _asked(facts: Facts, ask: str, event: SessionEvent) -> None:
     if isinstance(about, str) and about != "heinzel":
         # It names all of what it is about, so it takes the older one's place.
         _close(facts, about, job, event)
+    if isinstance(instead := event.data.get("instead"), str):
+        facts.open.pop(instead, None)  # the same turn put its own card right
     facts.open[ask] = event
 
 

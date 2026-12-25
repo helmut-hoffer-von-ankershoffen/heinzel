@@ -55,6 +55,16 @@ def test_a_heinzel_with_two_jobs_names_the_one_that_is_different(helga):  # noqa
     assert tools.with_changes(ONE) == f"“{BRIEF.title}” is paused."
 
 
+def test_the_end_of_an_answer_reads_nothing_any_more(helga, monkeypatch):  # noqa: F811
+    """What was changed is saved by then; a journal that can't be read must not take the answer away."""
+    tools = helga.tools("turn-1")
+    tools.dispatch("job_change", {"at": ["06:30"]})
+    tools.dispatch("role_change", {"role": "Look after my mornings."})
+    monkeypatch.setattr(JobJournal, "_events", None)
+    monkeypatch.setattr(type(helga.crud), "profile_of", None)
+    assert tools.with_changes("Good morning.").startswith("Helga is there for something else now: ")
+
+
 def test_a_name_and_words_are_only_themselves(helga):  # noqa: F811
     """They stand where Markdown is read, so a link in them would be one."""
     with helga.user.local("cli"):
@@ -100,6 +110,13 @@ def test_the_model_hears_what_the_card_says_and_puts_a_wrong_one_right_itself(he
     assert "every hour, on the hour, day and night" in tools.dispatch("heinzel_propose", again)
     [ask] = helga("jobs").asks  # and there is only the right one
     assert ask.heinzel.jobs[0].when.first is None
+    tools.dispatch("heinzel_propose", asked | {"name": "Berta"})
+    helga.tools("turn-2").dispatch("heinzel_propose", asked | {"title": "Another"})
+    assert [each.heinzel.name for each in helga("jobs").asks] == [
+        "Anton",
+        "Berta",
+        "Anton",
+    ]  # another wish stands beside
 
 
 @pytest.mark.parametrize(

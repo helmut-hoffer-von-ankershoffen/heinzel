@@ -89,6 +89,7 @@ def test_pause_all_of_anton_does_not_drop_what_waits_about_one_job(two):  # noqa
         ("Make it 9, but be short", "09:00"),
         ("Make it 9 rather than 7", "09:00"),
         ("Lieber um 9 statt um 7", "09:00"),
+        ("Lieber um 9, nicht um 7.", "09:00"),
         ("Make it 09:00 instead of 7", "09:00"),
         ("Instead of 7 make it 9", "09:00"),
         ("Could you come at 9 am?", "09:00"),

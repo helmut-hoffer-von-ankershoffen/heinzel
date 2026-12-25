@@ -754,7 +754,7 @@ def test_the_words_of_a_job_are_told_only_where_the_talk_may_have_said_others(ho
 def test_what_its_person_wants_from_now_on_reaches_every_answer_and_every_run(house):
     house.job()
     chat(house, ("role_change", {"role": "Looks after my blog. Always answers in German."}))
-    assert "is there for something else now: “Looks after my blog. Always" in house.messages()[-1][1]
+    assert "is there for this now: “Looks after my blog. Always" in house.messages()[-1][1]
     assert house.crud.snapshot(house.session).messages[-1].changed
     chat_again(house)
     assert "Always answers in German." in house.prompts[-1].partition("How you stand right now")[2]
