@@ -31,7 +31,7 @@ if TYPE_CHECKING:
 
 from heinzel.heads import _desktop_kept
 from heinzel.heads._desktop_behind import AppWord
-from heinzel.heads._desktop_lifecycle import REOPEN_BEHIND
+from heinzel.heads._desktop_reopen import REOPEN_BEHIND
 from heinzel.kernel._desktop_update_failure import desktop_update_failure, desktop_update_started, may_replace_app
 from heinzel.kernel._logging import log_event
 from heinzel.services.core import _github_limit

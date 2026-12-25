@@ -30,7 +30,7 @@ from pydantic_ai.messages import (
     ToolReturnPart,
     UserPromptPart,
 )
-from pydantic_ai.models import ModelRequestContext
+from pydantic_ai.models import Model, ModelRequestContext
 
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._engine import TurnDeps
@@ -127,6 +127,16 @@ def too_large(error: Exception) -> bool:
     if isinstance(error, ModelHTTPError):
         return error.status_code in TOO_LONG_STATUS and TOO_LONG.search(str(error.body)) is not None
     return str(getattr(error, "reason", "")) == "too-long"
+
+
+def reopen(model: Model) -> None:
+    """Let Claude Code take the turn's next request though an earlier one was interrupted.
+
+    Any other model takes it anyway. That of an hz up to 0.9.98 that has replaced its files can't, so it refuses the
+    request, and hz writes the closing answer itself.
+    """
+    if (allowed := getattr(model, "reopen", None)) is not None:
+        allowed()
 
 
 @dataclass

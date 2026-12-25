@@ -99,17 +99,17 @@ def test_initial_prompt_is_first_private_and_exactly_once_across_restart(service
 
 def test_interrupted_initial_prompt_blocks_other_messages_until_exact_recovery(services, monkeypatch):
     service, repository, current = services
-    original = service._accept_locked
+    original = service.accept_within
 
     def crash(*_args, **_kwargs):
         msg = "interrupted after profile, before initial inbox acceptance"
         raise OSError(msg)
 
-    monkeypatch.setattr(service, "_accept_locked", crash)
+    monkeypatch.setattr(service, "accept_within", crash)
     with pytest.raises(OSError, match="interrupted after profile"):
         service.new_chat("frontdoor-crash", "Turing", initial_message="The exact original prompt.")
     [session] = repository.reserved_session_ids()
-    monkeypatch.setattr(service, "_accept_locked", original)
+    monkeypatch.setattr(service, "accept_within", original)
     with pytest.raises(HeinzelError, match="original prompt"):
         service.accept(session, MessageRequest(request_id="later", text="Do something else first"))
     with pytest.raises(HeinzelError, match="original prompt"):

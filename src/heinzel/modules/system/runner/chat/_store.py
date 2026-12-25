@@ -33,7 +33,7 @@ from heinzel import ActionGate, CurrentUser, HeinzelError, Kernel, ProposedCall,
 from heinzel.kernel import McpChatSessions
 from heinzel.kernel._browser import BROWSER_MODULE, QUOTED_NOTICE
 from heinzel.modules.system.runner._models import RunnerSettings
-from heinzel.modules.system.runner.chat._card import describe
+from heinzel.modules.system.runner.chat._card import describe, spoken
 from heinzel.modules.system.runner.chat._find import EMPTY_GRACE, move_aside, naming, unread_chat
 from heinzel.modules.system.runner.chat._models import (
     ChatAction,
@@ -270,6 +270,7 @@ class ChatStore(McpChatSessions):
                 pass
             else:
                 action.command = describe(self._kernel, action.module, action.operation, action.arguments)
+            action.does, action.more, action.values = spoken(self._kernel, action)
         chat.costs = self.costs(chat.messages)
         return chat
 

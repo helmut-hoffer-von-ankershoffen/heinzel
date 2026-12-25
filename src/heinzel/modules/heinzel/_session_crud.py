@@ -427,7 +427,7 @@ class SessionCrud(ApprovalIssuer):
                         )
                     control.append("profile.updated", key="created", data=data)
                 if initial is not None:
-                    self._accept_locked(session_id, initial, control)
+                    self.accept_within(session_id, initial, control)
         return self.snapshot(session_id)
 
     def _profile(self, session_id: str, events: list[SessionEvent]) -> tuple[PersonalProfile, int]:
@@ -568,7 +568,7 @@ class SessionCrud(ApprovalIssuer):
             msg = "Attachments need a retained upload before they can be sent in this conversation"
             raise HeinzelError(msg)
         with self.repository.control_writer(session_id) as writer:
-            return self._accept_locked(session_id, request, writer)
+            return self.accept_within(session_id, request, writer)
 
     def accept_answer(self, session_id: str, request: MessageRequest, question: int) -> MessageAccepted | None:
         """Accept a chat answer to the reply at `question` only if nothing came after it (ADR 0160); else None.
@@ -584,10 +584,10 @@ class SessionCrud(ApprovalIssuer):
             events = self.repository.control_read(session_id).events
             if any(e.seq > question and e.kind in {"message.accepted", "message.replied"} for e in events):
                 return None
-            return self._accept_locked(session_id, request, writer)
+            return self.accept_within(session_id, request, writer)
 
-    def _accept_locked(self, session_id: str, request: MessageRequest, writer: SessionWriter) -> MessageAccepted:
-        """Accept under the owning control lock, retaining a creation prompt's first inbox position.
+    def accept_within(self, session_id: str, request: MessageRequest, writer: SessionWriter) -> MessageAccepted:
+        """Accept under the control lock the caller holds, retaining a creation prompt's first inbox position.
 
         Raises:
             HeinzelError: If an initial prompt is pending or exact request terms changed.

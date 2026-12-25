@@ -23,7 +23,8 @@ from heinzel.kernel._text import redact_emails
 from heinzel.kernel.session._chat_services import McpChatSessions
 from heinzel.kernel.session._chat_tools import AUTHENTICATION, HEAD, ChatTool, ChatToolError, chat_tools
 from heinzel.modules.ui.browser.cookie._service import forward
-from heinzel.services.core._cookie_bridge import APP_COOKIES, COOKIES
+from heinzel.services.core._cookie_bridge import APP_COOKIES, COOKIES, CookieBridge
+from heinzel.services.core._restart_first import RESTART_FIRST
 
 log = logging.getLogger(__name__)
 REFUSED = "This is not a browser tool of this chat."
@@ -38,13 +39,26 @@ def handle(kernel: Kernel, kind: str, session: str, tool: str, arguments: dict[s
         if kind == "external":
             return _for_local_agent(kernel, tool, arguments)
         if kind in {COOKIES, APP_COOKIES}:
-            # The person's terminal removes or imports cookies (ADR 0173): checked, then only passed to that app.
-            return {"result": forward(kernel, tool, arguments, app=kind == APP_COOKIES)}
+            return {"result": _hand_over(kernel, tool, arguments, app=kind == APP_COOKIES)}
     except ChatToolError as exc:
         return {"error": str(exc)}
     except HeinzelError as exc:
         return {"error": redact_emails(str(exc))}
     return {"error": REFUSED}
+
+
+def _hand_over(kernel: Kernel, action: str, arguments: dict[str, JsonValue], *, app: bool) -> dict[str, JsonValue]:
+    """The person's terminal removes or imports cookies (ADR 0173): checked, then only passed to that app.
+
+    Raises:
+        HeinzelError: If it is refused, or for the Mac app in an hz up to 0.9.98 that has replaced its files: it knows
+            the desktop app's bridge only.
+    """
+    if not app:
+        return forward(kernel, action, arguments)
+    if not kernel.provides(CookieBridge):
+        raise HeinzelError(RESTART_FIRST)
+    return forward(kernel, action, arguments, app=True)
 
 
 def _for_heinzel(kernel: Kernel, session: str, tool: str, arguments: dict[str, JsonValue]) -> dict[str, JsonValue]:
@@ -89,10 +103,15 @@ class RelayHost:
         self._relay: BrowserRelay | None = None
         self._bridges: set[str] = set()
 
-    def follow(self, bridge: str, connected: bool) -> None:
-        """Open on the first app, close on the last; a relay that cannot open leaves this process working."""
+    def follow(self, bridge: str | bool, connected: bool | None = None) -> None:
+        """Open on the first app, close on the last; a relay that cannot open leaves this process working.
+
+        An hz up to 0.9.98 that has replaced its files has one bridge and tells only whether an app is connected.
+        """
+        if connected is None:
+            bridge, connected = "", bool(bridge)
         with self._lock:
-            (self._bridges.add if connected else self._bridges.discard)(bridge)
+            (self._bridges.add if connected else self._bridges.discard)(str(bridge))
             connected = bool(self._bridges)
             if connected and self._relay is None:
                 try:

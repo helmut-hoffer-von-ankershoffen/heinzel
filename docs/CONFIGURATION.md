@@ -308,3 +308,9 @@ does not inherit it.
 | `repository` | `HZ_TEAM__REPOSITORY` | `None` | Your team repository's address, the invite others join with; empty for a team repository that exists only on this computer. Example: "https://github.com/example/team.git". Never read from a project's hz.toml. |
 | `checkout` | `HZ_TEAM__CHECKOUT` | `None` | The folder your team repository is checked out in; its workflows folder holds the team's contracts. Never read from a project's hz.toml. |
 | `layer` | `HZ_TEAM__LAYER` | `None` | The layer plugin your team uses, by module name, when your team repository names none or you want another. Example: "acme-payments". Never read from a project's hz.toml. |
+
+## `[tracker]`
+
+| Key | Environment variable | Default | Description |
+| --- | --- | --- | --- |
+| `projects` | `HZ_TRACKER__PROJECTS` | `['heinzel']` | The projects in your tracker that are read and filed into, by the tracker's own names; the first one gets a new work item that names none. |
