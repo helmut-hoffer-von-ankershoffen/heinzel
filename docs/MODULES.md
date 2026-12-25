@@ -17,7 +17,7 @@ mode (`hz system expert on`); every one runs either way, and MCP and REST list t
 | [`org`](#org) | Your profile, and the team, org and company you work with. |
 | [`org.countdown`](#orgcountdown) | What extending a meeting in the countdown also does: a Slack message, calendar moves. |
 | [`report`](#report) | Telemetry: log what a Heinzelmännchen did, for your team's graph (`hz report published <id> <url>`). |
-| [`suggest`](#suggest) | Suggest a change to Heinzel: it becomes an issue in your own tracker. |
+| [`suggest`](#suggest) | Suggest a change to Heinzel: it becomes an issue in the tracker you choose for it. |
 | [`system`](#system) | Inspect, configure, diagnose and update Heinzelmännchen itself. |
 | [`system.agent`](#systemagent) | Install the Heinzelmännchen skills for coding agents. |
 | [`system.bookmark`](#systembookmark) | Keep the built-in browser's bookmarks: a tree of folders and bookmarks. |
@@ -259,12 +259,12 @@ Settings: [`[report]`](CONFIGURATION.md#report).
 
 ## `suggest`
 
-Suggest a change to Heinzel: it becomes an issue in your own tracker.
+Suggest a change to Heinzel: it becomes an issue in the tracker you choose for it.
 
 | Operation | CLI | MCP tool | REST | Web | Changes state | Expert |
 | --- | --- | --- | --- | --- | --- | --- |
-| File a suggestion about Heinzel as an issue in your tracker, with its place and a picture. | `hz suggest send` | — | — | `POST /api/suggest/send` | yes | expert |
-| Show what you suggested from this computer and how each one stands in your tracker now. | `hz suggest list` | — | — | `GET /api/suggest/list` |  | expert |
+| File a suggestion about Heinzel as an issue in the tracker you chose, with its place and a picture. | `hz suggest send` | — | — | `POST /api/suggest/send` | yes | expert |
+| Show what you suggested from this computer and how each one stands now in the tracker that got it. | `hz suggest list` | — | — | `GET /api/suggest/list` |  | expert |
 | Say whether a suggestion can be sent now, and where it goes. | — | — | — | `GET /api/suggest/ready` |  | expert |
 
 Settings: [`[suggest]`](CONFIGURATION.md#suggest).

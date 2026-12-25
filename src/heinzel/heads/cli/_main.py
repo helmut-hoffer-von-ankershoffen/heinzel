@@ -118,7 +118,11 @@ def _tree(kernel: "HeadKernel", words: list[str], *, later: bool, completing: bo
 
 
 def main(loaded: Callable[[], object] | None = None) -> None:
-    """Entry point of the `hz` executable; `loaded` is called when all is loaded, right before the command runs."""
+    """Entry point of the `hz` executable; `loaded` is called when all is loaded, right before the command runs.
+
+    Raises:
+        SystemExit: With the command's exit code.
+    """
     from heinzel.heads import cli  # noqa: PLC0415 - historical facade hooks, resolved per call
     from heinzel.heads.cli._mount import looks_like_core  # noqa: PLC0415 - imports the facade
     from heinzel.kernel._boot import plugins_later  # noqa: PLC0415 - as above
@@ -166,6 +170,11 @@ def main(loaded: Callable[[], object] | None = None) -> None:
         if loaded is not None:
             loaded()
         app()
+    except SystemExit as end:
+        # Only what asked a health check has loaded it: a check that hangs must not hold this process.
+        if (health := sys.modules.get("heinzel.services.core._health_runs")) is not None:
+            health.end_in_time(end.code)
+        raise
     finally:
         if check is not None:
             check.wait()

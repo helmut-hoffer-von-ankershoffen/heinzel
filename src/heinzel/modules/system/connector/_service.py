@@ -24,6 +24,8 @@ from heinzel.modules.system.connector._models import (
     Tool,
 )
 from heinzel.modules.system.connector._sign_in import SignIns
+from heinzel.services.core._health_runs import HealthLook
+from heinzel.services.core._looks import Looks, reader
 
 PROBLEMS = (Status.DEGRADED, Status.DOWN)
 _BRANDS = {"github": "GitHub", "gitlab": "GitLab"}
@@ -63,10 +65,15 @@ def _run(kernel: Kernel, provider: Callable[..., list[Check]]) -> list[Check]:
     """A provider's checks; a provider that fails is a down check that says why, never a crash or a traceback."""
     try:
         return kernel.call(provider)
-    except HeinzelError as exc:  # written for people: it says what to do
-        return [Check(name="checks", status=Status.DOWN, detail=str(exc))]
-    except Exception as exc:  # noqa: BLE001 - isolate plugins; their messages may carry what a terminal shouldn't show
-        return [Check(name="checks", status=Status.DOWN, detail=f"the checks failed ({type(exc).__name__})")]
+    except Exception as exc:  # noqa: BLE001 - isolate plugins
+        return [_failed(exc)]
+
+
+def _failed(exc: Exception) -> Check:
+    if isinstance(exc, HeinzelError):  # written for people: it says what to do
+        return Check(name="checks", status=Status.DOWN, detail=str(exc))
+    # Any other message may carry what a terminal shouldn't show.
+    return Check(name="checks", status=Status.DOWN, detail=f"the checks failed ({type(exc).__name__})")
 
 
 def _summary(method: Callable[..., object]) -> str:
@@ -81,6 +88,7 @@ class ConnectorService:
         self._kernel = kernel
         self._view = view
         self._sign_ins = sign_ins
+        self._looks = Looks[ConnectorReport]("The list of connectors")
 
     def _records(self) -> dict[str, tuple[ModuleRecord, list[ProviderLet]]]:
         """Every module that provides adapters, with its adapters, by qualified name."""
@@ -98,12 +106,19 @@ class ConnectorService:
             if record.qualname == qualname and let.live is live and self._kernel.available(let.provider)
         ]
 
-    def _connector(self, record: ModuleRecord, adapters: list[ProviderLet]) -> Connector:
-        checks = [
-            check for provider in self._health(record.qualname, live=False) for check in _run(self._kernel, provider)
-        ]
+    def _checks(self, records: Iterable[ModuleRecord]) -> dict[str, list[Check]]:
+        """What the offline checks of each module say, by qualified name."""
+        asked = [(record, provider) for record in records for provider in self._health(record.qualname, live=False)]
+        checks: dict[str, list[Check]] = {}
+        for (record, _), found in zip(asked, HealthLook(self._kernel).ask(asked), strict=True):
+            checks.setdefault(record.qualname, []).extend([_failed(found)] if isinstance(found, Exception) else found)
+        return checks
+
+    def _connector(self, record: ModuleRecord, adapters: list[ProviderLet], checks: list[Check]) -> Connector:
         uses: list[ConnectorCapability] = []
         tools: list[Tool] = []
+        # What a built-in module's own setting names is in use too, whatever is bound (ADR 0141).
+        chosen = {(use.capability, use.adapter) for use in self._view.matrix() if use.setting and use.adapter}
         for let in adapters:
             spec = CAPABILITIES[let.capability]
             bound, how = self._view.binding(let.capability)
@@ -114,7 +129,7 @@ class ConnectorService:
                     title=spec.title or let.capability,
                     adapter=let.adapter,
                     modes=[mode for mode in MODES if mode in let.modes],
-                    used=let.adapter in serving,
+                    used=let.adapter in serving or (let.capability, let.adapter) in chosen,
                     bound=bound,
                     how=how,
                 )
@@ -154,8 +169,18 @@ class ConnectorService:
         )
 
     def report(self) -> ConnectorReport:
-        """Every connector with its state, and every capability with who serves it and who could; nothing live."""
-        connectors = [self._connector(record, adapters) for record, adapters in self._records().values()]
+        """Every connector with its state, and every capability with who serves it and who could; nothing live.
+
+        Whoever asks while it looks shares the next look, as with Doctor: slow checks don't queue for every open page.
+        """
+        return self._looks.share(reader(self._kernel), self._report)
+
+    def _report(self) -> ConnectorReport:
+        records = self._records()
+        checks = self._checks(record for record, _ in records.values())
+        connectors = [
+            self._connector(record, adapters, checks.get(name, [])) for name, (record, adapters) in records.items()
+        ]
         by_name = {connector.name: connector for connector in connectors}
         choices: list[CapabilityChoice] = []
         for spec in CAPABILITIES.values():

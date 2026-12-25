@@ -46,6 +46,7 @@ def env(tmp_path: Path) -> dict[str, str]:
         "HZ_ORG__NAME": "Mira Example",
         "HZ_ORG__EMAIL": "mira@example.com",
         "HZ_FEATURES": "point_at_it",
+        "HZ_SUGGEST__TRACKER": "acme-tracker",
         "ACME_TRACKER_DIR": str(tmp_path / "tracker"),
     }
 
