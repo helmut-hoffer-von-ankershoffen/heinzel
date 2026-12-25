@@ -382,13 +382,11 @@ def _register_access(module: Module) -> None:
         """
         _pressed(current)
         made = None
-        if answer_day(service, session_id, ask_id, digest, yes=yes):
-            _jobs_changed.tell(kernel.settings.state_dir)
-        else:
+        if not answer_day(service, session_id, ask_id, digest, yes=yes):
             made = JobJournal(service).answer(session_id, ask_id, digest, yes=yes)
+        _jobs_changed.tell(kernel.settings.state_dir)  # a yes may also have changed a job's times, or the day's limit
         if made is not None:
             created, new = made
-            _jobs_changed.tell(kernel.settings.state_dir)
             for job in new.jobs:
                 with contextlib.suppress(HeinzelError):  # the Heinzel is there all the same, and runs at its times
                     runs.first(created, job.job_id)

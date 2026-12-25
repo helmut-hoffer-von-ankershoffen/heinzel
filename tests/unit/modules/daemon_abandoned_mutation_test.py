@@ -667,6 +667,31 @@ def test_an_update_that_failed_uncertain_in_a_live_server_no_longer_fences_the_n
     assert receipt["recorded_pid"] == os.getpid()
 
 
+def test_doctor_says_until_when_a_change_that_just_failed_holds_the_rest(service, monkeypatch):
+    """The web server lives on after its update failed: for half an hour nobody can tell that apart from a change."""
+    monkeypatch.setattr(abandoned, "process_started_ns", lambda pid: None)
+    service._write_state("mutation-pending.json", {"token": TOKEN, "pid": os.getppid(), "boot": BOOT_BEFORE})
+    _age(service, timedelta(minutes=10))
+    finding = service.gate_finding()
+    until = service._clock() + abandoned.SCOPE_RELEASED_AFTER - timedelta(minutes=10)
+    assert finding is not None
+    assert (finding.apply, finding.automatic, finding.person) == (None, False, None)
+    assert f"from {until.astimezone():%H:%M} on" in finding.goes_on
+    _age(service, abandoned.SCOPE_RELEASED_AFTER)  # now the repair may archive it, so it is a repair again
+    finding = service.gate_finding()
+    assert finding is not None
+    assert (finding.goes_on, finding.automatic) == ("", True)
+
+
+def test_a_change_nothing_is_known_about_never_goes_on_by_itself(service, host):
+    service._write_state("mutation-pending.json", {"token": TOKEN, "pid": os.getppid(), "boot": BOOT_BEFORE})
+    _age(service, timedelta(minutes=10))
+    host.boot, host.started = None, None
+    finding = service.gate_finding()
+    assert finding is not None
+    assert finding.goes_on == ""
+
+
 def test_a_live_owner_whose_scope_ended_long_ago_is_archived_by_another_process(service, monkeypatch):
     # The service's clock is a fixed day in the past, so the child's real start says nothing about the marker.
     monkeypatch.setattr(abandoned, "process_started_ns", lambda pid: None)

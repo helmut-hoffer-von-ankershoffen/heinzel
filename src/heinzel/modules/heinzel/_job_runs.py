@@ -80,6 +80,8 @@ MARGIN: Final = timedelta(minutes=2)
 EARLY: Final = timedelta(seconds=1)
 LONGEST: Final = timedelta(minutes=5) + BUSY + MARGIN
 """How long a run may take in all; the five minutes are `PACE`'s."""
+_FIRST_LOOK: Final = timedelta(hours=24)
+"""How far back the mail of a job without a report before must go, or the run says that it did not."""
 _LOOKED_BACK: Final = 10
 """The runs of the same job that say what it usually reads, and when its last report was made."""
 
@@ -265,6 +267,8 @@ class JobRuns:
         last = done[0].started_at if done else None
         said = said_to(job, standing.role, run, last)
         turn = JobTurn(said, tools, kinds_of(access), job.job_id, job.title, job.thinking, run.run_id, meters)
+        mail = next((each.started_at for each in done if "mail" in each.read), last)
+        tools.unread.back_to = {"mail": mail or run.started_at - _FIRST_LOOK}
         alone = len(standing.jobs) == 1  # else the yes may be for another job, and this one says what it used to read
         tools.not_asked = not_asked(self._kernel, turn.reads)
         tools.expected = turn.reads if alone else turn.reads & {kind for each in done for kind in each.read}

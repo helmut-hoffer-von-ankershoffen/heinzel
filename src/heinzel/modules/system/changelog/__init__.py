@@ -1,10 +1,12 @@
 """The changelog submodule of system: release notes of the installed version, and of the releases newer than it."""
 
 __lazy_modules__ = [
+    "heinzel.modules.system._github",
     "heinzel.modules.system._models",
     "heinzel.modules.system._service",
 ]
 
+import time
 import urllib.error
 from datetime import datetime
 from importlib.resources import files
@@ -20,8 +22,9 @@ from rich.text import Text
 
 from heinzel import HeinzelError, Kernel, Module, ModuleSettings, __version__
 from heinzel.kernel import Installation
+from heinzel.modules.system._github import RateLimitedError
 from heinzel.modules.system._models import ReleaseNotes, ReleaseTime
-from heinzel.modules.system._service import RELEASE_TIMEOUT, clean, installed_releases, release_time
+from heinzel.modules.system._service import RELEASE_TIMEOUT, GitHubReleases, clean, github_releases, release_time
 
 FILENAME = "CHANGELOG.md"
 
@@ -108,25 +111,27 @@ def render(result: str | list[ReleaseNotes]) -> RenderableType:
 def changelog(
     installation: Installation,
     settings: ChangelogSettings,
+    kernel: Kernel,
     newer: Annotated[
         bool,
         Field(
-            description="Show what the releases newer than the installed version bring instead, newest first; "
-            "asks GitHub, with GH_TOKEN or GITHUB_TOKEN if set. As JSON: a list of {version, date, notes, url}."
+            description="Show what the newer releases of your update channel bring instead, newest first, at most ten; "
+            "asks PyPI and GitHub. As JSON: a list of {version, date, notes, url}."
         ),
     ] = False,
 ) -> str | list[ReleaseNotes]:
     """Show the installed version's changelog as Markdown, or with `--newer` what newer releases bring.
 
-    Only `--newer` uses the network: GETs to the GitHub releases API of the repository in the uv tool receipt (or the
-    default repository) with a `heinzel/<version>` User-Agent, a few pages at most, and the GitHub token
-    of the settings (GH_TOKEN, GITHUB_TOKEN) if one is set; unauthenticated otherwise.
+    Only `--newer` uses the network: GETs with a `heinzel/<version>` User-Agent to PyPI for the versions and to
+    `raw.githubusercontent.com` for the changelog at each release's tag. For another repository in the uv tool receipt,
+    or when those don't answer, to the GitHub releases API, a few pages at most, with the GitHub token of the settings
+    (GH_TOKEN, GITHUB_TOKEN) if one is set; unauthenticated otherwise.
 
     Raises:
         HeinzelError: If the changelog is not part of this installation, or, with `--newer`, GitHub can't be asked.
     """
     if newer:
-        return _newer(installation, settings.github_token)
+        return _newer(github_releases(installation, kernel), settings.github_token)
     packaged = files("heinzel").joinpath(FILENAME)
     if packaged.is_file():
         return packaged.read_text(encoding="utf-8")
@@ -155,18 +160,24 @@ def released(installation: Installation, kernel: Kernel, settings: ChangelogSett
     return release_time(installation, kernel.settings.cache_dir, __version__, _read_changelog(), settings.github_token)
 
 
-def _newer(installation: Installation, token: SecretStr | None) -> list[ReleaseNotes]:
+def _newer(releases: GitHubReleases, token: SecretStr | None) -> list[ReleaseNotes]:
     try:
         Version(__version__)
     except InvalidVersion as exc:
         msg = f"hz {__version__} is no release version, so no release is newer or older than it."
         raise HeinzelError(msg) from exc
-    releases = installed_releases(installation)
     try:
         return releases.newer_than(__version__, RELEASE_TIMEOUT, token)
-    # Offline, rate-limited or an odd answer: one clear error, never a traceback.
+    except RateLimitedError as exc:
+        when = f" until {time.strftime('%H:%M', time.localtime(exc.reset))}" if exc.reset else " for now"
+        msg = (
+            f"GitHub takes no more questions from this network{when}. Try again then, or read what is new on "
+            f"https://github.com/{releases.repository}/releases."
+        )
+        raise HeinzelError(msg) from exc
+    # Offline or an odd answer: one clear error, never a traceback.
     except (OSError, ValueError, TypeError) as exc:
-        # An HTTPError reads best whole (it carries the status, e.g. 403 when rate-limited); others by reason.
+        # An HTTPError reads best whole (it carries the status); others by reason.
         reason: object = exc
         if isinstance(exc, urllib.error.URLError) and not isinstance(exc, urllib.error.HTTPError):
             reason = exc.reason
@@ -175,7 +186,7 @@ def _newer(installation: Installation, token: SecretStr | None) -> list[ReleaseN
         if token is None and isinstance(exc, urllib.error.HTTPError) and exc.code in RATE_LIMITED:
             hint = " Set GH_TOKEN or GITHUB_TOKEN for a higher rate limit."
         msg = (
-            f"Could not ask GitHub for the releases newer than hz {__version__} ({reason}). Try again when online, "
-            f"or read them on https://github.com/{releases.repository}/releases.{hint}"
+            f"Could not read what is newer than hz {__version__} ({reason}). Try again in a minute, "
+            f"or read it on https://github.com/{releases.repository}/releases.{hint}"
         )
         raise HeinzelError(msg) from exc

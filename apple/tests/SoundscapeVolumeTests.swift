@@ -9,7 +9,7 @@ import MediaPlayer
 struct SoundscapeVolumeTests {
     static func run(library: AlbumLibrary, defaults: UserDefaults) async throws {
         let queue = AVQueuePlayer()
-        let playback = SoundscapePlayback(library: library, defaults: defaults,
+        let playback = SoundscapePlayback(libraries: [library], defaults: defaults,
                                           player: queue, publish: { _ in })
         func require(_ condition: Bool) throws {
             if !condition { throw SoundscapeAlbumTests.Failure(description: "Volume and transport diverged") }
@@ -51,7 +51,7 @@ struct SoundscapeVolumeTests {
         await playback.openWidgetTrack(selected)
         try require(playback.selectedID == selected && abs(queue.currentTime().seconds - 0.75) <= 0.05 && queue.rate == 0)
         let coldQueue = AVQueuePlayer()
-        let cold = SoundscapePlayback(library: library, defaults: defaults, player: coldQueue, publish: { _ in })
+        let cold = SoundscapePlayback(libraries: [library], defaults: defaults, player: coldQueue, publish: { _ in })
         await cold.openWidgetTrack(other.id)
         try require(cold.selectedID == other.id && cold.showingDock && !cold.showingPicker && coldQueue.rate == 0)
         let trackRequest = cold.dockRequest
@@ -73,7 +73,7 @@ struct SoundscapeVolumeTests {
                 throw SoundscapeAlbumTests.Failure(description: "Invalid volume accepted")
             } catch SoundscapePlayback.PlaybackError.invalidGain { }
         }
-        let restored = SoundscapePlayback(library: library, defaults: defaults,
+        let restored = SoundscapePlayback(libraries: [library], defaults: defaults,
                                          player: AVQueuePlayer(), publish: { _ in })
         try require(abs(restored.volume - 0.65) < 0.0001 && !restored.isPlaying)
         playback.releasePlayback()

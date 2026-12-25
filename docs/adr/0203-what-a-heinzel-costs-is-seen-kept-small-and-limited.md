@@ -89,8 +89,9 @@ miss.
 **Beside an older hz**
 
 10. **An hz without levels and limits goes on with the same Heinzels.** A job's level stands beside the job in the
-    journal, not in it, so an older one reads the job and lets the kind of job choose. Only while a question about a new
-    or changed job with a level of its own waits, that older one can't read this Heinzel; the answer ends that.
+    journal, not in it, so an older one reads the job and lets the kind of job choose. A question about a job or about
+    the limit is a record of a kind which the older one passes over. Only while the question about a new Heinzel waits,
+    and one of its jobs has a level of its own, that older one can't read the Heinzel that asks; the answer ends that.
 
 ### Consequences
 

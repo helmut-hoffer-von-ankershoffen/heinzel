@@ -2986,9 +2986,10 @@ export interface paths {
          * Show the installed version's changelog as Markdown, or with `--newer` what newer releases bring.
          * @description Show the installed version's changelog as Markdown, or with `--newer` what newer releases bring.
          *
-         *     Only `--newer` uses the network: GETs to the GitHub releases API of the repository in the uv tool receipt (or the
-         *     default repository) with a `heinzel/<version>` User-Agent, a few pages at most, and the GitHub token
-         *     of the settings (GH_TOKEN, GITHUB_TOKEN) if one is set; unauthenticated otherwise.
+         *     Only `--newer` uses the network: GETs with a `heinzel/<version>` User-Agent to PyPI for the versions and to
+         *     `raw.githubusercontent.com` for the changelog at each release's tag. For another repository in the uv tool receipt,
+         *     or when those don't answer, to the GitHub releases API, a few pages at most, with the GitHub token of the settings
+         *     (GH_TOKEN, GITHUB_TOKEN) if one is set; unauthenticated otherwise.
          *
          *     Raises:
          *         HeinzelError: If the changelog is not part of this installation, or, with `--newer`, GitHub can't be asked.
@@ -5836,13 +5837,15 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /**
-         * Show which sites a Chrome profile has cookies for, without reading any of them; nothing is imported.
-         * @description Show which sites a Chrome profile has cookies for, without reading any of them; nothing is imported.
-         */
-        get: operations["ui_browser_cookie_preview"];
+        get?: never;
         put?: never;
-        post?: never;
+        /**
+         * Show which sites a Chrome profile has cookies for, never a cookie; nothing is imported.
+         * @description Show which sites a Chrome profile has cookies for, never a cookie; nothing is imported.
+         *
+         *     The Heinzel Mac app asks you first, in its own window. macOS may ask you too.
+         */
+        post: operations["ui_browser_cookie_preview"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5856,13 +5859,15 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        get?: never;
+        put?: never;
         /**
          * List the Chrome profiles on this Mac you can import sign-ins from.
          * @description List the Chrome profiles on this Mac you can import sign-ins from.
+         *
+         *     The Heinzel Mac app asks you first, in its own window. macOS may ask you too.
          */
-        get: operations["ui_browser_cookie_profiles"];
-        put?: never;
-        post?: never;
+        post: operations["ui_browser_cookie_profiles"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5883,6 +5888,26 @@ export interface paths {
          * @description Take a site's imported cookies out of the built-in browser again; its app asks you first.
          */
         post: operations["ui_browser_cookie_remove"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ui/browser/cookie/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Say whether sign-ins from Chrome can be imported here, without looking at Chrome.
+         * @description Say whether sign-ins from Chrome can be imported here, without looking at Chrome.
+         */
+        get: operations["ui_browser_cookie_status"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -7456,6 +7481,12 @@ export interface components {
              */
             fix?: string | null;
             /**
+             * Has Working Locations
+             * @description False when the adapter knows that this account can't have working locations.
+             * @default true
+             */
+            has_working_locations: boolean;
+            /**
              * Problem
              * @description Why the calendar could not be read, if unavailable.
              */
@@ -7491,7 +7522,7 @@ export interface components {
             web?: components["schemas"]["CalendarWeb"] | null;
             /**
              * Working Location Editable
-             * @description Whether the working location of a day can be set here: the bound adapter defines `set_working_location` and may write the calendar. Says nothing about the granted sign-in scope.
+             * @description Whether the working location of a day can be set here: the bound adapter defines `set_working_location` and may write the calendar, and the account can have one. Says nothing about the granted sign-in scope.
              * @default false
              */
             working_location_editable: boolean;
@@ -8105,6 +8136,12 @@ export interface components {
              */
             beta?: string | null;
             /**
+             * Beta Is Stable
+             * @description Whether nothing is on Beta now, so that it takes Stable's release.
+             * @default false
+             */
+            beta_is_stable: boolean;
+            /**
              * Changed
              * @description Whether this call switched the channel.
              */
@@ -8672,8 +8709,13 @@ export interface components {
             /** @description The one action that fixes it, as data; left out if none. */
             action?: components["schemas"]["CheckAction"] | null;
             /**
+             * By Itself
+             * @description What Heinzel does about it by itself, as one plain sentence, so nobody has to act; only what the code really does, left out otherwise.
+             */
+            by_itself?: string | null;
+            /**
              * Cause
-             * @description The cause in a few words, e.g. `Nobody serves mail`, so heads group checks by cause; left out if none.
+             * @description The cause in a few plain words, e.g. `No connector is chosen for mail`, so heads group checks by cause; left out if none.
              */
             cause?: string | null;
             /**
@@ -8695,6 +8737,11 @@ export interface components {
              * @description What was checked.
              */
             name: string;
+            /**
+             * Remedy
+             * @description What the person does about it, as one plain sentence without a command, e.g. `Sign in under AI access in Settings`; left out if `fix` is one already.
+             */
+            remedy?: string | null;
             /** @description Outcome: up, degraded or down. */
             status: components["schemas"]["Status"];
         };
@@ -8889,6 +8936,11 @@ export interface components {
              */
             desktop: boolean;
             /**
+             * Grant
+             * @description For the page that asked, never at a terminal: what it brings along to be shown more for five minutes.
+             */
+            grant?: string | null;
+            /**
              * Profiles
              * @description Chrome's profiles on this computer.
              * @default []
@@ -8896,12 +8948,34 @@ export interface components {
             profiles: components["schemas"]["ChromeProfileInfo"][];
             /**
              * Reason
+             * @description Why there are no profiles, such as macOS not allowing it, and what to do about it.
+             */
+            reason?: string | null;
+            /**
+             * Supported
+             * @description False only where nothing can be imported: a computer with no supported way, or without Chrome.
+             */
+            supported: boolean;
+        };
+        /**
+         * ChromeStatus
+         * @description Whether sign-ins from Chrome can be imported here, as far as it shows without a look at Chrome.
+         */
+        ChromeStatus: {
+            /**
+             * Desktop
+             * @description Whether the Heinzel Mac app is connected, which alone imports.
+             * @default false
+             */
+            desktop: boolean;
+            /**
+             * Reason
              * @description Why not, when `supported` is false.
              */
             reason?: string | null;
             /**
              * Supported
-             * @description False where hz has no supported way to read Chrome's cookies.
+             * @description False on a computer with no supported way to import.
              */
             supported: boolean;
         };
@@ -10094,6 +10168,11 @@ export interface components {
          */
         CookieSites: {
             /**
+             * Grant
+             * @description For the page that asked, never at a terminal: what it brings along to be shown more for five minutes.
+             */
+            grant?: string | null;
+            /**
              * Profile
              * @description The Chrome profile.
              */
@@ -10408,6 +10487,12 @@ export interface components {
              * @description When the background repair (`hz system doctor heal`) last repaired it by itself.
              */
             repaired_at?: string | null;
+            /**
+             * Stalled
+             * @description Whether the loaded service has done nothing for too long: a restart helps.
+             * @default false
+             */
+            stalled: boolean;
             /** @description The resident supervisor, while its heartbeat is fresh. */
             supervisor?: components["schemas"]["Supervisor"] | null;
             /**
@@ -10697,15 +10782,30 @@ export interface components {
              */
             badge?: string | null;
             /**
+             * Effect
+             * @description What a press on the line does, by keyboard too; without one the line only says it.
+             */
+            effect?: (components["schemas"]["Navigate"] | components["schemas"]["OpenUrl"] | components["schemas"]["RunOperation"] | components["schemas"]["RunCommand"]) | null;
+            /**
              * Icon
-             * @description Optional semantic state icon.
+             * @description Optional semantic state icon, before the text in its tone.
              */
             icon?: ("activity" | "alarm-clock" | "bell" | "bot" | "briefcase-business" | "calendar" | "calendar-clock" | "chart-line" | "circle-alert" | "circle-check" | "clock" | "cloud" | "cloud-drizzle" | "cloud-fog" | "cloud-lightning" | "cloud-rain" | "cloud-snow" | "cloud-sun" | "code" | "file-text" | "git-pull-request" | "globe" | "heart" | "inbox" | "info" | "link" | "list-checks" | "mail" | "message-square" | "moon" | "party-popper" | "play" | "rocket" | "ship-wheel" | "star" | "sun" | "terminal" | "timer" | "users" | "video" | "wind" | "zap") | null;
+            /**
+             * Icon Src
+             * @description Set by the host only: where the app loads `plugin_icon` from; none when the file can't be used.
+             */
+            icon_src?: string | null;
             /**
              * Live
              * @description Optional live value rendered after the text.
              */
             live?: (components["schemas"]["LiveClock"] | components["schemas"]["LiveTime"] | components["schemas"]["LiveUntil"]) | null;
+            /**
+             * Plugin Icon
+             * @description An icon of the plugin's own, `<package>/icons/<name>.svg`, drawn instead of `icon` wherever the app can show it.
+             */
+            plugin_icon?: string | null;
             /**
              * Secondary
              * @description Optional supporting text.
@@ -12156,6 +12256,28 @@ export interface components {
             share: number;
         };
         /**
+         * Headline
+         * @description The most important finding, for a person who is no programmer.
+         */
+        Headline: {
+            /**
+             * Calm
+             * @description Whether Heinzel mends all of it by itself and nothing is down: no cause for alarm.
+             * @default false
+             */
+            calm: boolean;
+            /**
+             * Detail
+             * @description Who does something about it and what, then how many more findings there are.
+             */
+            detail: string;
+            /**
+             * Title
+             * @description What is wrong, in plain words.
+             */
+            title: string;
+        };
+        /**
          * HealthReport
          * @description All health checks, and the overall status: DOWN beats DEGRADED beats UP.
          */
@@ -12167,6 +12289,8 @@ export interface components {
             checks: {
                 [key: string]: components["schemas"]["Check"][];
             };
+            /** @description The most important finding in plain words and who acts on it; none if all is up. */
+            headline?: components["schemas"]["Headline"] | null;
             /** @description Overall status: the worst of all checks. */
             status: components["schemas"]["Status"];
         };
@@ -17255,6 +17379,12 @@ export interface components {
          * @description Why the background service no longer runs a job, and what lets it run again.
          */
         Quarantine: {
+            /**
+             * Failed Again
+             * @description Whether it ran again since and that didn't work either.
+             * @default false
+             */
+            failed_again: boolean;
             /**
              * Lifted By
              * @description What lets it run again, with the command that does it now.
@@ -24616,6 +24746,11 @@ export interface components {
         /** ui_browser_cookie_import_Input */
         ui_browser_cookie_import_Input: {
             /**
+             * Grant
+             * @description What an earlier answer to the same page said to bring along; a terminal has none.
+             */
+            grant?: string | null;
+            /**
              * Profile
              * @description Chrome's profile folder, such as Default or Profile 1.
              * @default Default
@@ -24626,6 +24761,28 @@ export interface components {
              * @description A site as the dry run lists it, such as example.org; repeat for each.
              */
             site: string[];
+        };
+        /** ui_browser_cookie_preview_Input */
+        ui_browser_cookie_preview_Input: {
+            /**
+             * Grant
+             * @description What an earlier answer to the same page said to bring along; a terminal has none.
+             */
+            grant?: string | null;
+            /**
+             * Profile
+             * @description Chrome's profile folder, such as Default or Profile 1.
+             * @default Default
+             */
+            profile: string;
+        };
+        /** ui_browser_cookie_profiles_Input */
+        ui_browser_cookie_profiles_Input: {
+            /**
+             * Grant
+             * @description What an earlier answer to the same page said to bring along; a terminal has none.
+             */
+            grant?: string | null;
         };
         /** ui_browser_cookie_remove_Input */
         ui_browser_cookie_remove_Input: {
@@ -24726,6 +24883,7 @@ export type SchemaChecklistRow = components['schemas']['ChecklistRow'];
 export type SchemaChoice = components['schemas']['Choice'];
 export type SchemaChromeProfileInfo = components['schemas']['ChromeProfileInfo'];
 export type SchemaChromeProfiles = components['schemas']['ChromeProfiles'];
+export type SchemaChromeStatus = components['schemas']['ChromeStatus'];
 export type SchemaClaudeScan = components['schemas']['ClaudeScan'];
 export type SchemaClaudeSummary = components['schemas']['ClaudeSummary'];
 export type SchemaClickAction = components['schemas']['ClickAction'];
@@ -24814,6 +24972,7 @@ export type SchemaGuestGroups = components['schemas']['GuestGroups'];
 export type SchemaHttpValidationError = components['schemas']['HTTPValidationError'];
 export type SchemaHeadRefresh = components['schemas']['HeadRefresh'];
 export type SchemaHeadShare = components['schemas']['HeadShare'];
+export type SchemaHeadline = components['schemas']['Headline'];
 export type SchemaHealthReport = components['schemas']['HealthReport'];
 export type SchemaHeinzelAppearance = components['schemas']['HeinzelAppearance'];
 export type SchemaHeinzelAsk = components['schemas']['HeinzelAsk'];
@@ -25200,6 +25359,8 @@ export type SchemaSystemUiSaveOnClickInput = components['schemas']['system_ui_sa
 export type SchemaTrackerFileInput = components['schemas']['tracker_file_Input'];
 export type SchemaTrackerNoteInput = components['schemas']['tracker_note_Input'];
 export type SchemaUiBrowserCookieImportInput = components['schemas']['ui_browser_cookie_import_Input'];
+export type SchemaUiBrowserCookiePreviewInput = components['schemas']['ui_browser_cookie_preview_Input'];
+export type SchemaUiBrowserCookieProfilesInput = components['schemas']['ui_browser_cookie_profiles_Input'];
 export type SchemaUiBrowserCookieRemoveInput = components['schemas']['ui_browser_cookie_remove_Input'];
 export type $defs = Record<string, never>;
 export interface operations {
@@ -29761,7 +29922,7 @@ export interface operations {
     system_changelog: {
         parameters: {
             query?: {
-                /** @description Show what the releases newer than the installed version bring instead, newest first; asks GitHub, with GH_TOKEN or GITHUB_TOKEN if set. As JSON: a list of {version, date, notes, url}. */
+                /** @description Show what the newer releases of your update channel bring instead, newest first, at most ten; asks PyPI and GitHub. As JSON: a list of {version, date, notes, url}. */
                 newer?: boolean;
             };
             header?: never;
@@ -33672,15 +33833,16 @@ export interface operations {
     };
     ui_browser_cookie_preview: {
         parameters: {
-            query?: {
-                /** @description Chrome's profile folder, such as Default or Profile 1. */
-                profile?: string;
-            };
+            query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ui_browser_cookie_preview_Input"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -33709,7 +33871,11 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ui_browser_cookie_profiles_Input"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -33718,6 +33884,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ChromeProfiles"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -33751,6 +33926,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ui_browser_cookie_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChromeStatus"];
                 };
             };
         };

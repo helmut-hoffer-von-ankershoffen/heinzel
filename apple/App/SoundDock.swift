@@ -21,7 +21,7 @@ struct SoundDock: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
-                    if playback.videoURL != nil, AlbumLibrary.shared.approvedFilm(for: playback.selectedID) {
+                    if showsFilm {
                         let videoSize = SoundDockGeometry.videoSize(
                             width: SoundDockGeometry.width(requested: playback.dockWidth, available: availableSize.width) - 32,
                             height: availableSize.height, aspect: videoAspect
@@ -37,14 +37,17 @@ struct SoundDock: View {
                         .frame(width: videoSize.width, height: videoSize.height)
                         .frame(maxWidth: .infinity)
                     }
-                    if playback.videoURL == nil,
+                    if !showsFilm,
                        let poster = playback.selectedID == nil
-                        ? AlbumLibrary.shared.approvedSavedCover()
-                        : AlbumLibrary.shared.approvedSavedPoster(for: playback.selectedID) {
-                        AsyncImage(url: poster) { image in
-                            image.resizable().scaledToFit()
-                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        } placeholder: { Color.clear }
+                        ? playback.library.approvedSavedCover()
+                        : playback.library.approvedSavedPoster(for: playback.selectedID) {
+                        // One square for every track: a square cover fills it, an upright poster stands whole in it.
+                        Color.clear.aspectRatio(1, contentMode: .fit).overlay {
+                            AsyncImage(url: poster) { image in
+                                image.resizable().scaledToFit()
+                                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            } placeholder: { Color.clear }
+                        }
                     }
                     HStack(spacing: 4) {
                         Text("By")
@@ -59,7 +62,7 @@ struct SoundDock: View {
                         .contentShape(Rectangle())
                     }
                     .accessibilityHint("Choose a saved track")
-                    Text("Dreaming of Electric Snow").font(.headline)
+                    Text(playback.album.title).font(.headline)
                     if let message = error ?? playback.errorMessage {
                         Text(message).foregroundStyle(.red).accessibilityAddTraits(.updatesFrequently)
                     }
@@ -105,6 +108,8 @@ struct SoundDock: View {
                         .accessibilityHint("Cycles off, repeat all, repeat one")
                     Button("Watch", systemImage: "video") { playback.openVideo() }
                     if playback.showingPicker {
+                        ForEach(SoundscapeAlbum.all) { album in albumRow(album) }
+                        Divider()
                         if tracks.isEmpty { Text("No tracks available.") }
                         ForEach(tracks, id: \.id) { track in
                             Button { performAsync { try await playback.selectApp(track.id) } } label: {
@@ -137,13 +142,44 @@ struct SoundDock: View {
             // Reset on item replacement; presentation size includes the selected movie's orientation.
             videoAspect = SoundDockGeometry.aspect(size)
         }
-        .task(id: playback.showingPicker) {
+        .task(id: playback.showingPicker ? playback.album.id : nil) {
             guard playback.showingPicker else { return }
-            do { tracks = try await AlbumLibrary.shared.catalogTracks() }
-            catch { self.error = error.localizedDescription }
+            let album = playback.album
+            tracks = (try? playback.savedTracks()) ?? []
+            do {
+                let listed = try await playback.library.catalogTracks()
+                if playback.album == album { tracks = listed }
+            } catch { self.error = error.localizedDescription }
         }
         .onReceive(NotificationCenter.default.publisher(for: AlbumLibrary.progress)) { _ in refresh() }
         .onReceive(NotificationCenter.default.publisher(for: AlbumLibrary.changed)) { _ in refresh() }
+    }
+
+    /// Only an approved film moves; every other track shows its poster, also after Watch.
+    private var showsFilm: Bool { playback.videoURL != nil && playback.library.approvedFilm(for: playback.selectedID) }
+
+    private func albumRow(_ album: SoundscapeAlbum) -> some View {
+        let picked = album == playback.album
+        return Button {
+            performAsync {
+                try await playback.playAlbum(album)
+                playback.chooseAlbumArtwork()
+            }
+        } label: {
+            HStack(spacing: 12) {
+                Image("AlbumCover-\(album.id)").resizable().scaledToFit()
+                    .frame(width: 56, height: 56)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(album.title).font(.headline)
+                    Text(album.line).font(.subheadline).foregroundStyle(.secondary)
+                }
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "checkmark").opacity(picked ? 1 : 0).accessibilityHidden(true)
+            }
+        }
+        .accessibilityAddTraits(picked ? .isSelected : [])
     }
 
     private func performAsync(_ action: @escaping () async throws -> Void) {
@@ -198,7 +234,7 @@ struct SoundDock: View {
     }
 
     private func transfer(_ action: SoundscapeTransferAction) {
-        perform { try action.apply(to: AlbumLibrary.shared) }
+        perform { try action.apply(to: playback.library) }
     }
 
     private func perform(_ action: () throws -> Void) {
@@ -208,7 +244,7 @@ struct SoundDock: View {
     }
 
     private func refresh() {
-        let state = AlbumLibrary.shared.snapshot()
+        let state = playback.library.snapshot()
         phase = state["phase"] as? String ?? "unavailable"
         verified = state["verified"] as? Int ?? 0
         total = state["total"] as? Int ?? 0

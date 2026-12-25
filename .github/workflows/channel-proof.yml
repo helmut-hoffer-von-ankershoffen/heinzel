@@ -1,0 +1,89 @@
+name: Channel proof
+run-name: "Channel proof ${{ inputs.from || 'both ways' }} to ${{ inputs.to || 'dev' }}"
+
+# Prove on clean machines that choosing another channel in Settings works by itself (scripts/acceptance/channels.py):
+# a published hz on Stable, a person who chooses Dev, and from there only hz's own automatic updater; then the way back,
+# where nothing is downgraded. After every release tail, against the candidate it accepted, once from the candidate
+# before it and once from today's Stable. A red run means that people who choose Dev get no update.
+# It installs only public bytes in a private home and publishes nothing. The job's read-only token only lists the
+# releases, so the runners' shared limit for calls without a login does not fail the proof.
+
+on:
+  workflow_run: # zizmor: ignore[dangerous-triggers] runs main's own script against published releases; no code of the run
+    workflows: [Release tail]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      from:
+        description: "Where the person starts: X.Y.Z, X.Y.ZrcN, `stable` or `previous`; empty takes both names"
+        type: string
+        default: ""
+      to:
+        description: "The candidate X.Y.ZrcN; empty takes the newest accepted one"
+        type: string
+        default: ""
+  pull_request:
+    paths:
+      - ".github/workflows/channel-proof.yml"
+      - "scripts/acceptance/channels.py"
+      - "tests/unit/acceptance_channels_test.py"
+
+permissions: {}
+
+concurrency:
+  group: channel-proof-${{ github.event_name }}-${{ github.head_ref || inputs.to || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  change:
+    name: Choose Dev, starting from ${{ matrix.start }}
+    if: >-
+      github.repository == 'helmut-hoffer-von-ankershoffen/heinzel' &&
+      (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') &&
+      (github.event_name != 'pull_request' || !startsWith(github.head_ref, 'release/'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        start: ${{ inputs.from && fromJSON(format('["{0}"]', inputs.from)) || fromJSON('["previous", "stable"]') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-uv
+        with:
+          enable-cache: false
+      - run: uv python install 3.15
+      - name: Choose Dev and let hz update itself
+        timeout-minutes: 25
+        env:
+          TMPDIR: /tmp
+          START: ${{ matrix.start }}
+          TARGET: ${{ inputs.to || 'dev' }}
+          HZ_ACCEPTANCE_GH_TOKEN: ${{ github.token }}
+        run: >-
+          "$(uv python find 3.15)" -I scripts/acceptance/channels.py --from "$START" --to "$TARGET"
+          --output reports/acceptance/channels.json --diagnostics reports/acceptance/channels-diagnostics
+      - name: Summarize the proof
+        if: always()
+        run: >-
+          "$(uv python find 3.15)" -I scripts/acceptance/channels.py --summary
+          >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload the result
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: channel-proof-${{ strategy.job-index }}
+          path: reports/acceptance/channels.json
+          if-no-files-found: error
+      - name: Upload the logs, the updater's plan and the receipts
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: channel-proof-diagnostics-${{ strategy.job-index }}
+          path: reports/acceptance/channels-diagnostics/
+          if-no-files-found: ignore
+          retention-days: 7

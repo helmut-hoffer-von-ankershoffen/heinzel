@@ -155,7 +155,7 @@ def missing_check(
         status=Status.DEGRADED,
         detail="; ".join([f"{_names(found)} {verb} recorded but not installed", *map(_gone_line, gone)]),
         fix=_fix(found, restorable=bool(restorable)),
-        cause="Plugins dropped from the environment",
+        cause="A plugin you installed is gone" if len(found) == 1 else f"{len(found)} plugins you installed are gone",
     )
 
 

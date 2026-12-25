@@ -194,6 +194,7 @@ def saved_state_checks(roots: Path | Sequence[Path]) -> list[Check]:
                 detail=f"{_names(closed, folders_of_hz)} belong to another user or are closed to you; "
                 "the lists in them can't be read or changed",
                 fix=f"Run: {command}",
+                cause="Heinzel may not open some of its own saved files",
             )
         )
     if found.unread:
@@ -208,6 +209,7 @@ def saved_state_checks(roots: Path | Sequence[Path]) -> list[Check]:
                     f"mv {shlex.quote(str(path))} {shlex.quote(str(path) + '.unreadable')}" for path in unread[:NAMED]
                 )
                 + " (hz starts the list new; the old file stays beside it)",
+                cause="Heinzel can't read some of its saved lists",
             )
         )
     if found.cut:

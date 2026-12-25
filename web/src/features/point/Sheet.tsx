@@ -142,7 +142,7 @@ export function Sheet({
           selectOnArrow
           onSelect={(kind) => changeDraft({ kind })}
         />
-        <details className="text-sm">
+        <details className="scroll-mb-4 text-sm" onToggle={unfolded}>
           <summary className="cursor-pointer rounded py-1 text-muted-foreground pointer-coarse:py-3">
             {t("point.along", { what: short.filter(Boolean).join(", ") })}
           </summary>
@@ -184,6 +184,12 @@ export function Sheet({
 /** "the card "Doctor"": what was pointed at; nothing for the page itself. */
 const aside = ({ page, element, sort }: Draft["place"]): string =>
   element === page ? "" : t(`point.sort.${sort}`, { name: element });
+
+/** It lies at the end of a part that scrolls: opened there, only half a line of the list was in sight. */
+function unfolded({ currentTarget: details }: React.ToggleEvent<HTMLDetailsElement>) {
+  const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (details.open) details.scrollIntoView({ block: "nearest", behavior: calm ? "instant" : "smooth" });
+}
 
 /** On a phone the end of the sheet is out of sight: why nothing was sent must not wait there for a second press. */
 const intoView = (element: HTMLElement | null) => element?.scrollIntoView({ block: "nearest" });

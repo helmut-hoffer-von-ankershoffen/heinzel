@@ -14,6 +14,7 @@ from heinzel.modules.system.plugin._sources import PluginSource
 from heinzel.modules.system.updater import _adapter_tags
 from heinzel.modules.system.updater._plugin_releases import PyPIPluginReleases
 from heinzel.modules.system.updater._schedule_policy import AgeGate
+from tests._local_time import local
 from tests.unit.runtime.updater.plugin_releases_test import API as TAG_API
 from tests.unit.runtime.updater.plugin_releases_test import NEW, TAGGED, tagged_pin, weather
 from tests.unit.runtime.updater.plugin_releases_test import GitHub as TaggedGitHub
@@ -90,7 +91,9 @@ def test_on_dev_a_third_party_release_waits_the_minimum_age():
     github.answers.clear()  # the first-party repository never released it
     found = news(github)
     assert found.releases == {}
-    assert found.held == [f"{NAME} 0.5.0 is not accepted yet: automatic updates install it from 2026-12-14 09:00 UTC."]
+    assert found.held == [
+        f"{NAME} 0.5.0 waits: it is under 24 hours old; it installs itself from {local('2026-12-14 09:00')}."
+    ]
 
 
 def test_on_stable_a_first_party_release_waits_and_github_is_not_asked():
@@ -202,7 +205,7 @@ def followed(*, dev, now=TAGGED + timedelta(minutes=1), version="0.4.1", release
     return releases.announceable(5.0, AgeGate(24, now, dev=dev))
 
 
-WAITS = f"{NAME} 0.4.1 is not accepted yet: automatic updates install it from 2026-10-21 08:00 UTC."
+WAITS = f"{NAME} 0.4.1 waits: it is under 24 hours old; it installs itself from {local('2026-10-21 08:00')}."
 
 
 @pytest.mark.parametrize("repository", ["heinzel-media", "heinzel-acme", "heinzel-plugins", "Heinzel-Media"])

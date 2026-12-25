@@ -71,6 +71,13 @@ it("labels the second card by its relation to the first", () => {
   expect(thenLabel(plain.then as never, plain.first, at("now-on-time-then"), plain).text).toMatch(
     /^Then \u00b7 \d\d:\d\d \u00b7 in /,
   );
+  // Not today: the day has the time with it already, so it stands there once.
+  const start = Date.parse(plain.then?.event.start ?? "");
+  const day = 24 * 3_600_000;
+  expect(thenLabel(plain.then as never, plain.first, start - day, plain).text).toMatch(
+    /^Then \u00b7 tomorrow \d\d:\d\d$/,
+  );
+  expect(thenLabel(plain.then as never, plain.first, start - 3 * day, plain).text.match(/\d\d:\d\d/g)).toHaveLength(1);
 });
 
 it("tells the guests in one line and groups a picked meeting by answer", () => {

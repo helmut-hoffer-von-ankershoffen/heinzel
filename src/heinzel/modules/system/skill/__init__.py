@@ -152,6 +152,7 @@ def health(service: SkillService) -> list[Check]:
             status=Status.DEGRADED,
             detail="; ".join(problems),
             fix="hz system skill list",
+            cause="Some skills can't be used, or two have the same name",
         )
     ]
 

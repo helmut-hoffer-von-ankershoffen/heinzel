@@ -17,15 +17,32 @@ _TRUSTED_EVENT = (
     "github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' "
     "&& (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]')))"
 )
-TRUSTED = _TRUSTED_EVENT + ' && fromJSON(\'["self-hosted","heinzel-mac-ci"]\')'
+# The urgency of a job, one more label. GitHub gives a free machine any waiting job its labels allow, often not the
+# oldest, so a machine started for main's job registers without the labels of batches, single pull requests and
+# schedules, and cannot be given one of theirs. Main and a release's pull request name none: they are the most urgent CI
+# jobs. The owner sets the repository variable MAC_ORDER_LABELS to on after every host registers the labels; until then
+# no job asks.
+_ORDER = (
+    "vars.MAC_ORDER_LABELS == 'on' && (github.event_name == 'schedule' && ',\"heinzel-mac-later\"' || "
+    "startsWith(github.head_ref, 'batch/') && ',\"heinzel-mac-batch\"' || (github.event_name == 'pull_request' && "
+    "!startsWith(github.head_ref, 'release/') || github.event_name == 'workflow_dispatch' && "
+    "github.ref != 'refs/heads/main') && ',\"heinzel-mac-pr\"') || ''"
+)
+
+
+def _labels(*names: str) -> str:
+    listed = ",".join(f'"{name}"' for name in names)
+    return f"fromJSON(format('[{listed}{{0}}]', {_ORDER}))"
+
+
+TRUSTED = f"{_TRUSTED_EVENT} && {_labels('self-hosted', 'heinzel-mac-ci')}"
 # The long end-to-end jobs (macos-web, macos-supervised) prefer the fast hosts (the Mac mini Pro and the Mac mini): they
 # ask for heinzel-mac-fast, which only those hosts register, so the slower Air takes what fits. Until the owner sets the
 # repository variable MAC_FAST_LABEL to on (after the hosts register the label) they route like every CI job, so a
 # missing label never leaves a job waiting for a runner that does not exist.
 TRUSTED_FAST = (
-    _TRUSTED_EVENT
-    + ' && (vars.MAC_FAST_LABEL == \'on\' && fromJSON(\'["self-hosted","heinzel-mac-ci","heinzel-mac-fast"]\')'
-    ' || fromJSON(\'["self-hosted","heinzel-mac-ci"]\'))'
+    f"{_TRUSTED_EVENT} && (vars.MAC_FAST_LABEL == 'on' && "
+    f"{_labels('self-hosted', 'heinzel-mac-ci', 'heinzel-mac-fast')} || {_labels('self-hosted', 'heinzel-mac-ci')})"
 )
 HOSTED_OR_SELF_HOSTED = f"${{{{ {TRUSTED} || 'macos-latest' }}}}"
 FAST_OR_HOSTED = f"${{{{ {TRUSTED_FAST} || 'macos-latest' }}}}"

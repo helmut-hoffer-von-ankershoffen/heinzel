@@ -105,6 +105,16 @@ class ApprovalIssuer:
         """
         return False
 
+    def decline(self, _module: str, _operation: str, _arguments: dict[str, JsonValue]) -> None:
+        """Record the person's no to an exact stored proposal where the question itself is kept.
+
+        Without this the question would stand there and be asked again. A proposal that is kept nowhere else needs
+        nothing recorded, and neither does one that has changed since.
+
+        Raises:
+            HeinzelError: If the no can't be recorded; the proposal then stays open.
+        """
+
 
 class ApprovalConfirmation:
     """A short-lived in-process marker for the exact call a trusted confirmation boundary is invoking.

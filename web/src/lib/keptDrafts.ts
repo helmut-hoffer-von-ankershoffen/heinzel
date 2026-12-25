@@ -40,7 +40,7 @@ function eachKept(visit: (area: Storage, key: string) => void): void {
 export function forgetDrafts(): void {
   eachKept((area, key) => area.removeItem(key));
   try {
-    sessionStorage.removeItem(POINT_DRAFT);
+    for (const key of [POINT_DRAFT, LEFT_REASONS]) sessionStorage.removeItem(key);
   } catch {
     // No storage, nothing kept.
   }
@@ -48,6 +48,8 @@ export function forgetDrafts(): void {
 
 /** Where "Suggest a change" keeps its one draft for this tab: its words, and a picture of the page. */
 export const POINT_DRAFT = "hz.point.draft";
+/** Where the chat keeps, for this tab, why the messages one left got no answer (`@/chat/leftTurns`). */
+export const LEFT_REASONS = "hz.chat.left";
 
 /** Remove what stands on disk for longer than a day, whatever chat it belongs to. */
 export function expireDrafts(now: number = Date.now()): void {

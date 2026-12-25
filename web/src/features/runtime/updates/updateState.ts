@@ -245,6 +245,9 @@ export function describe(input: Inputs): View {
     retryAt.getTime() > now.getTime() &&
     now.getTime() - failedAt.getTime() <= RETRY_HOLD_MS;
   const autoFailed = Boolean(failure && holding && !applying && !input.problem && !input.changed);
+  // An update that went through since, by hand or by itself, settles it: nothing about it is left to do or to know.
+  const installedAt = parse(status?.installed_at);
+  const settled = failedAt !== null && installedAt !== null && installedAt.getTime() > failedAt.getTime();
   const pastFailure = Boolean(failure && failedAt && !holding);
 
   // What is being installed, or was just installed or refused.
@@ -261,7 +264,7 @@ export function describe(input: Inputs): View {
   if (failure && failedAt && !applying && !input.problem) {
     if (autoFailed && !rows.some((row) => row.id === "message"))
       rows.push({ id: "last-failure", tone: "off", text: failure.reason, logs: true });
-    else if (pastFailure)
+    else if (pastFailure && !settled)
       rows.push({
         id: "last-failure",
         tone: "off",

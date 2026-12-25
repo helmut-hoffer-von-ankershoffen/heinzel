@@ -3,6 +3,7 @@
 // the Heinzel's page) and Close.
 // There is no "Back to chat": switching Heinzels is the only way between chats. Both popovers keep the keyboard path of
 // the session switcher: Escape closes and focus returns to the button that opened them; Tab out closes too.
+import { skipToken, useQuery } from "@tanstack/react-query";
 import {
   BellRing,
   ChartNoAxesCombined,
@@ -17,6 +18,8 @@ import {
 } from "lucide-react";
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
+import type { SchemaSessionSnapshot } from "@/api/client";
+import { keys } from "@/api/keys";
 import { useHeinzelSessions } from "@/api/queries";
 import { AnchoredPopover } from "@/components/AnchoredPopover";
 import { HeinzelAvatar } from "@/components/HeinzelAvatar";
@@ -168,6 +171,17 @@ export function HeinzelHeader({
     if (wasBusy.current !== busy) void refetch();
     wasBusy.current = busy;
   }, [busy, refetch]);
+  // A yes or a no here settles what waits for the person: the word goes with it, not at the next round.
+  const { data: schedule } = useQuery({
+    queryKey: keys.heinzel.session(sessionId),
+    queryFn: skipToken,
+    select: (snapshot: SchemaSessionSnapshot) => snapshot.schedule?.status ?? "none",
+  });
+  const lastSchedule = useRef(schedule);
+  useEffect(() => {
+    if (lastSchedule.current && lastSchedule.current !== schedule) void refetch();
+    lastSchedule.current = schedule;
+  }, [schedule, refetch]);
   const current = (sessions.data?.sessions ?? []).find((item) => item.session_id === sessionId);
   // A turn on its way is work: face and word say so together, whatever the list last said about a quiet Heinzel.
   const quiet = !current || ["idle", "asleep", "proud"].includes(current.activity);

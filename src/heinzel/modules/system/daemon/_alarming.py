@@ -8,11 +8,16 @@ __lazy_modules__ = [
 
 from collections.abc import Collection
 from datetime import datetime, timedelta, tzinfo
+from itertools import islice
+from typing import TYPE_CHECKING
 
 from heinzel import Check, HeinzelError, Status
 from heinzel.modules.system.daemon import _schedule as schedule
 from heinzel.modules.system.daemon._ledger import Ledger
 from heinzel.modules.system.daemon._models import Disposition, JobInfo
+
+if TYPE_CHECKING:
+    from heinzel.modules.system.daemon._models import Quarantine
 
 _OVERDUE_PERIODS = 2
 """One failed run older than this many of its job's periods counts, though the run before it worked."""
@@ -40,12 +45,19 @@ def alarming_jobs(jobs: list[JobInfo], ledger: Ledger, now: datetime, zone: tzin
     return failing
 
 
-def job_checks(
-    jobs: list[JobInfo], ledger: Ledger, now: datetime, zone: tzinfo, alone: Collection[str] = ()
+def job_checks(  # noqa: PLR0913 - the jobs, the clock and what is known of the service
+    jobs: list[JobInfo],
+    ledger: Ledger,
+    now: datetime,
+    zone: tzinfo,
+    alone: Collection[str] = (),
+    *,
+    working: bool = True,
 ) -> list[Check]:
     """The doctor's findings about jobs: each quarantined one with why and what lifts it, then the failing ones.
 
     `alone` are the jobs that start with only their own plugin loaded: if one fails, the way out of that is named too.
+    `working`: the service is loaded and not paused. Else it tries no job again.
     """
     checks = [
         Check(
@@ -53,6 +65,8 @@ def job_checks(
             status=Status.DEGRADED,
             detail=job.quarantine.text,
             fix=job.quarantine.lifted_by + _load_all([job.job], alone),
+            cause=f"The job {job.job} was stopped, because it kept failing",
+            by_itself=_trial(job.quarantine) if working else None,
         )
         for job in jobs
         if job.quarantine is not None
@@ -64,9 +78,23 @@ def job_checks(
                 status=Status.DEGRADED,
                 detail=f"failing: {', '.join(failing)}",
                 fix="See `hz system daemon jobs` and `hz system daemon logs`" + _load_all(failing, alone),
+                cause=f"The job {failing[0]} keeps failing"
+                if len(failing) == 1
+                else f"{len(failing)} jobs keep failing",
             )
         )
     return checks
+
+
+def _trial(quarantine: "Quarantine") -> str | None:
+    """What the background service does about a quarantined job; None if it never tries it again, or did in vain."""
+    # Not yet known to an hz up to 0.9.98 that has replaced its files.
+    if getattr(quarantine, "failed_again", False):
+        return None
+    if quarantine.trying:
+        return "Heinzel is trying it again now"
+    at = quarantine.next_trial
+    return None if at is None else f"Heinzel tries it again by itself, next at {at:%Y-%m-%d %H:%M}"
 
 
 def _load_all(failing: list[str], alone: Collection[str]) -> str:
@@ -82,10 +110,10 @@ def _load_all(failing: list[str], alone: Collection[str]) -> str:
 def _failed_once_after_success(ledger: Ledger, job: str) -> bool:
     """Whether the job's newest run failed and the run before it worked; skipped slots don't count as runs."""
     try:
-        ran = [receipt for receipt in ledger.chain(job) if receipt.disposition is not Disposition.SKIPPED]
+        ran = (one.disposition for one in ledger.newest_first(job) if one.disposition is not Disposition.SKIPPED)
+        return [*islice(ran, 2)] == [Disposition.FAILED, Disposition.RENDERED]
     except HeinzelError:
         return False
-    return len(ran) > 1 and ran[-1].disposition is Disposition.FAILED and ran[-2].disposition is Disposition.RENDERED
 
 
 def _overdue(job: JobInfo, now: datetime, zone: tzinfo) -> bool:

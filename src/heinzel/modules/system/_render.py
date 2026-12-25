@@ -295,7 +295,7 @@ def _schedule(automatic: "AutomaticUpdates") -> list[str]:
     else:
         lines = []
     if held:
-        lines += ["Not accepted by automatic updates yet:", *(f"  {line}" for line in held)]
+        lines += ["Not installed automatically yet:", *(f"  {line}" for line in held)]
     return lines
 
 

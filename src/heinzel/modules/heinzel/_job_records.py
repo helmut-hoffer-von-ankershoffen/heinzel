@@ -29,12 +29,16 @@ ENDED: Final = "job.ended"
 TOLD: Final = "job.told"
 """The notification of a run, by the run's key; `held` when the run before had said the same."""
 ASKED: Final = "heinzel.asked"
+JOB_ASKED: Final = "job.asked"
+"""A question about one job. A kind of its own, which an hz from before it passes over: it could not read the question
+as `heinzel.asked`, and would then show none of this Heinzel."""
 ANSWERED: Final = "heinzel.answered"
 TAKEN: Final = "heinzel.access-taken"
 """The person took back all this Heinzel may use."""
 RETIRED: Final = "heinzel.retired"
 RESTORED: Final = "heinzel.restored"
 
+QUESTIONS: Final = frozenset({ASKED, JOB_ASKED})
 PRESSES: Final = frozenset({"web-session", "web-device"})
 """Where a yes can come from: the signed-in app, on this computer or on a paired device."""
 READERS: Final = PRESSES | {"cli", "api-bearer"}
@@ -67,7 +71,7 @@ def facts_of(events: Iterable[SessionEvent]) -> Facts:
             facts.paused |= set(facts.jobs)  # after a restore the person starts them again
         elif event.kind == TAKEN:
             facts.access = None
-        elif event.kind == ASKED and event.key:
+        elif event.kind in QUESTIONS and event.key:
             _asked(facts, event.key, event)
         elif event.kind == ANSWERED and event.key:
             _answered(facts, event.key, event)

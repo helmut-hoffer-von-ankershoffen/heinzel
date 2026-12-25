@@ -176,7 +176,7 @@ Status says whether we agreed. The second line of the Status column says whether
 | [0189](0189-the-signed-mac-app-reads-chromes-key-and-imports-the-cookies-itself.md) The signed Mac app reads Chrome's key and imports the cookies itself | accepted · 20 Dec<br>partial |  |
 | [0190](0190-an-invitation-asks-once-and-waits-in-the-calendar.md) An invitation asks once and then waits in the calendar | proposed · 22 Dec<br>partial |  |
 | [0191](0191-ending-is-easy-and-what-comes-next-decides-the-choices.md) Ending is easy, and what comes next decides the choices | proposed · 22 Dec<br>partial |  |
-| [0192](0192-a-heinzel-works-in-a-folder-you-give-it-as-a-hosted-coding-session.md) A Heinzel works in a folder you give it, as a hosted coding session | proposed · 24 Dec<br>planned |  |
+| [0192](0192-a-heinzel-works-in-a-folder-you-give-it-as-a-hosted-coding-session.md) A Heinzel works in a folder you give it, as a hosted coding session | proposed · 24 Dec<br>partial |  |
 | [0193](0193-a-heinzel-reads-a-kind-of-your-data-once-you-pressed-yes.md) A Heinzel reads a kind of your data once you pressed yes | proposed · 24 Dec<br>built |  |
 | [0194](0194-a-heinzel-has-jobs-and-you-approve-what-it-may-use.md) A Heinzel has jobs, and you approve what it may use | proposed · 25 Dec<br>partial |  |
 | [0203](0203-what-a-heinzel-costs-is-seen-kept-small-and-limited.md) What a Heinzel costs is seen, kept small and limited | proposed · 25 Dec<br>built |  |

@@ -124,14 +124,39 @@ def encoded(value: JsonValue) -> bytes:
     ).encode()
 
 
+def _set_aside_unfinished(parent: int, descriptor: int) -> None:
+    """Move what an interrupted write left after the last complete line into a file of its own.
+
+    Such a rest was never confirmed to anybody: an append returns only after its whole line is on disk.
+
+    Raises:
+        HeinzelError: If the rest is longer than any line hz writes.
+    """
+    size = os.fstat(descriptor).st_size
+    if size == 0 or os.pread(descriptor, 1, size - 1) == b"\n":
+        return
+    tail = os.pread(descriptor, MAX_LINE, max(0, size - MAX_LINE))
+    rest = tail[tail.rfind(b"\n") + 1 :]
+    if len(rest) == len(tail) < size:
+        msg = "The session ends with a line that hz did not write; repair it before continuing"
+        raise HeinzelError(msg)
+    aside = open_file(parent, f".unfinished-{secrets.token_hex(12)}", os.O_WRONLY | os.O_CREAT | os.O_EXCL)
+    with os.fdopen(aside, "wb") as handle:
+        handle.write(rest)
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.ftruncate(descriptor, size - len(rest))
+
+
 def append_line(parent: int, name: str, line: bytes) -> None:
     """Append one line and sync the file and directory before returning.
 
     Raises:
         HeinzelError: If the target is not a private regular file owned by this user.
     """
-    descriptor = open_file(parent, name, os.O_WRONLY | os.O_APPEND | os.O_CREAT)
+    descriptor = open_file(parent, name, os.O_RDWR | os.O_APPEND | os.O_CREAT)
     with os.fdopen(descriptor, "ab") as handle:
+        _set_aside_unfinished(parent, descriptor)
         handle.write(line)
         handle.flush()
         os.fsync(handle.fileno())
@@ -202,6 +227,9 @@ def replace_checkpoint(parent: int, name: str, value: dict[str, JsonValue]) -> N
 def scan(parent: int) -> SessionRead:
     """Verify the entire chain, including unknown kinds; retain the good prefix after damage.
 
+    A last line without its end is what an interrupted write leaves: it was never confirmed, so it isn't read and is no
+    damage, and the next append sets it aside. A confirmed line that got lost shows against the index.
+
     Raises:
         HeinzelError: If a spine is not a private regular file owned by this user.
     """
@@ -214,8 +242,10 @@ def scan(parent: int) -> SessionRead:
     with os.fdopen(descriptor, "rb") as handle:
         while line := handle.readline(MAX_LINE + 1):
             number = len(result.events) + 1
-            if len(line) > MAX_LINE or not line.endswith(b"\n"):
-                result.problem = f"Session line {number} is oversized or incomplete"
+            if len(line) > MAX_LINE:
+                result.problem = f"Session line {number} is oversized"
+                break
+            if not line.endswith(b"\n"):
                 break
             try:
                 event = SessionEvent.model_validate_json(line)

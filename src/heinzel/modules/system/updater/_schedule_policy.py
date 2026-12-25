@@ -11,7 +11,7 @@ import re
 import sys
 from collections.abc import Callable, Collection, Iterator, Mapping
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Literal, cast
 
@@ -221,8 +221,7 @@ class AgeGate:
         accepted = self.accepted_at(release)
         if accepted is None or self(release):
             return None
-        when = accepted.astimezone(UTC)
         return (
-            f"{name} {release.version} is not accepted yet: automatic updates install it from "
-            f"{when:%Y-%m-%d %H:%M} UTC."
+            f"{name} {release.version} waits: it is under {self.hours} hours old; it installs itself from "
+            f"{accepted.astimezone():%Y-%m-%d %H:%M %Z}."
         )

@@ -19,6 +19,7 @@ from heinzel.modules.system.updater._schedule_clock import times_ahead
 from heinzel.modules.system.updater._schedule_plan import Plan, refuse, settle
 from heinzel.modules.system.updater._trial import put_back_message
 from heinzel.modules.system.updater._trial_check import update_trial_checks
+from tests._local_time import local
 from tests.unit.heads.web_auto_update_test import Result, updater
 from tests.unit.runtime.updater.oldest_enough_test import NAME, TIMES, UPLOADED, World
 
@@ -198,8 +199,8 @@ def test_the_message_says_from_when_they_install(make_kernel, tmp_path):
     assert (version, mac.made.plan.plugins) == ("0.3.63", {NAME: "0.3.65"})
     again = first + timedelta(seconds=31) + 12 * HOUR
     line = (
-        f"Plugin updates install from {again:%Y-%m-%d %H:%M} UTC: on Stable automatic updates restart hz at most "
-        "every 12 hours. To update now, use Update in the footer."
+        f"Plugin updates install from {again.astimezone():%Y-%m-%d %H:%M %Z}: on Stable automatic updates "
+        "restart hz at most every 12 hours. To update now, use Update in the footer."
     )
     status = mac.made.status()
     assert (status.phase, status.next_window_at, status.plugins_held[0]) == ("waiting", again, line)
@@ -244,8 +245,8 @@ def test_a_new_hz_waits_for_the_same_pause_and_takes_the_plugins_along(make_kern
         datetime(2026, 12, 23, 4, 10, 31, tzinfo=UTC),
     )
     line = (
-        "hz 1.1.0 and plugin updates install from 2026-12-23 04:10 UTC: on Stable automatic updates restart hz at most "
-        "every 12 hours. To update now, use Update in the footer."
+        f"hz 1.1.0 and plugin updates install from {local('2026-12-23 04:10')}: on Stable automatic updates "
+        "restart hz at most every 12 hours. To update now, use Update in the footer."
     )
     assert status.plugins_held[0] == line
     assert mac.made.check_schedule()["update_holds"][0] == line  # what `hz system update --check` prints
@@ -296,7 +297,8 @@ def test_plugins_wait_a_little_for_an_hz_that_is_about_to_be_old_enough(make_ker
     mac.run(datetime(2026, 12, 22, 17, tzinfo=UTC))
     assert mac.restarts == []
     assert mac.lines()[0].startswith(
-        "Plugin updates install from 2026-12-22 18:00 UTC, with the next hz release, so that one restart is enough."
+        f"Plugin updates install from {local('2026-12-22 18:00')}, with the next hz release, "
+        "so that one restart is enough."
     )
     mac.run(datetime(2026, 12, 23, tzinfo=UTC))
     assert [(at.hour, core) for at, core, _ in mac.restarts] == [(18, "1.1.0")]
@@ -338,7 +340,7 @@ def test_they_wait_until_nobody_uses_hz_but_not_for_ever(make_kernel, tmp_path):
     mac.run(datetime(2026, 12, 22, 18, tzinfo=UTC), use=lambda now: now < evening)
     assert mac.restarts == []
     assert "once nobody has used hz for 15 minutes" in mac.lines()[0]
-    assert "at the latest at 2026-12-23 04:10 UTC" in mac.lines()[0]
+    assert f"at the latest at {local('2026-12-23 04:10')}" in mac.lines()[0]
     mac.run(datetime(2026, 12, 22, 21, tzinfo=UTC), use=lambda now: now < evening)
     assert [at.strftime("%H:%M") for at, _, _ in mac.restarts] == ["19:10"]
 

@@ -142,6 +142,8 @@ session; what leaves the machine is lineage without content.** Checkable stateme
      references every body by turn id and content hash, so a body that is gone is a gap the user can see, never a break
      in the chain.
    - Files are private (0700/0600) and written atomically with fsync, like receipts.
+     A last spine line without its newline is the rest of an interrupted write that nobody was told of: readers leave it
+     out, and the next append moves it to `.unfinished-<random>` beside the spine.
 4. **Turns and their causes.** Every wake is a turn with one cause, recorded in `turn.started`: `schedule` (the
    contract's slot, [ADR 0020](0020-daemon-head.md) §4), `source-changed` (an input's fingerprint differs from the one
    the last turn saw, ADR 0021 §8), `discovered` (a playbook hint or the user's artifacts turned up a source the contract

@@ -40,6 +40,7 @@ from heinzel.modules.system.daemon._abandoned_mutation import (
     Evidence,
     archive_plan,
     ended_half_way,
+    held_until,
     needs_reinstall,
     retire_orphan,
     work_left,
@@ -70,6 +71,7 @@ LOAD_CHECK = "daemon"
 LOCK_WAIT_SECONDS = 180.0
 """How long the repair waits for a tick or another change to let go of the lifecycle lock: a tick after sleep."""
 LOCK_POLL_SECONDS = 2.0
+AT_WORK = "Nothing is broken: Heinzel is at work and goes on by itself."
 STARTUP_PENDING = ".heinzel-startup-pending"
 WEB_TRANSITION = "ui/launcher-transition.json"
 """The web launcher transition's journal: while it exists, the gates it holds are its own, finished by the web step."""
@@ -137,10 +139,19 @@ class LifecycleRepair:
                 action=f"Wait for it to let go (up to {LOCK_WAIT_SECONDS / 60:g} minutes), then look again",
                 apply=self._wait_for_lifecycle,
                 automatic=True,
+                goes_on=f"{AT_WORK} Look again in a few minutes.",
             )
         gates = self._open_gates()
         mutation = self.state_dir / "mutation-pending.json"
         if mutation in gates:
+            until = held_until(self.state_dir.parent, self._free_evidence, self._clock())
+            if until is not None:
+                return RepairFinding(
+                    check=GATES_CHECK,
+                    problem="An update or a plugin change has just stopped or still ends, so every other change waits.",
+                    action="Wait",
+                    goes_on=f"{AT_WORK} It clears this up from {until.astimezone():%H:%M} on.",
+                )
             return RepairFinding(
                 check=GATES_CHECK,
                 problem="mutation-pending.json remained from an installation change that did not finish, so every "
@@ -184,6 +195,10 @@ class LifecycleRepair:
     def work_left(self) -> bool:
         """Whether uv of a change whose hz was killed is still at work: until then nobody else touches the tool."""
         return work_left(self.state_dir.parent, self._orphan_evidence)
+
+    def _free_evidence(self) -> "Evidence":
+        """What the host says about a marker's owner now, for a caller that does not hold the lifecycle lock."""
+        return Evidence(*self._host_boot_evidence())
 
     def _held_evidence(self) -> "Evidence":
         """What the host says about a marker's owner now, for a caller that holds the lifecycle lock."""

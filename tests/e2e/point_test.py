@@ -3,6 +3,7 @@ done, in Chromium and WebKit, on a wide window and a phone, dark and light."""
 
 import json
 import os
+import re
 import subprocess
 import sys
 from collections.abc import Iterator
@@ -114,7 +115,7 @@ def test_a_person_points_at_a_card_sends_a_wish_and_hears_when_it_is_done(tmp_pa
         )
         window = "390 x 844" if size == "phone" else "1440 x 900"
         assert f"- Window: {window}\n- Look: {scheme}" in issue["body"]
-        assert "- Page: Today\n- Element: Doctor: " in issue["body"]
+        assert re.search(r"- Page: Today\n- Element: \S.{10,}\n", issue["body"])  # the card of what doctor found
         assert "correct horse" not in json.dumps(issue)
         assert (tracker / "files" / issue["key"] / "picture.png").read_bytes().startswith(b"\x89PNG")
 

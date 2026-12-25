@@ -1144,10 +1144,10 @@ def test_the_house_weighs_less_than_60_kilobytes_and_loads_nothing_else():
 # The front page: what a visitor sees first, and what must never ship.
 
 
-def test_the_culture_band_is_an_advertisement_and_has_no_holes():
-    """Facts about the album, the merch and the blog come from their owners; a value in [brackets] is still missing."""
+def test_the_culture_band_has_no_label_and_no_holes():
+    """The owner wants no "Advertisement" on it (25 Dec 2026). A value in [brackets] is a fact that is still missing."""
     band = (ROOT / "docs/overrides/partials/culture-band.html").read_text()
-    assert ">Advertisement<" in band
+    assert "Advertisement" not in band
     assert re.findall(r"\[MEDIA:[^\]]*\]|#media-\w+", band) == []
 
 
