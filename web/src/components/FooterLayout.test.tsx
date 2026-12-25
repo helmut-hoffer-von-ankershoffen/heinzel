@@ -259,6 +259,16 @@ describe("measured footer controls", () => {
     expect([...hidden]).toEqual([]);
   });
 
+  it("shows what a voice command can say: a sign's own text and its word are two words", async () => {
+    measuredFooter(
+      520,
+      undefined,
+      <FooterItem label="Heinzels" triggerLabel="3 Heinzels" word="Heinzels" state="off" content={<b>3</b>} />,
+    );
+    const button = await screen.findByRole("button", { name: "3 Heinzels, off" });
+    expect(button).toHaveTextContent(/^3 Heinzels$/);
+  });
+
   it("says a name under More once, also of an item that had it beside its icon in the bar", async () => {
     const { resize } = measuredFooter(
       520,

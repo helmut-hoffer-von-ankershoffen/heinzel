@@ -345,7 +345,7 @@ export function FooterPart({
 function nameOf(button: HTMLElement | null | undefined): string | null {
   if (!button) return null;
   const words = [...button.querySelectorAll("[data-footer-word]")].map((word) => word.textContent ?? "").join("");
-  return button.getAttribute("aria-label") ?? button.textContent?.slice(0, -words.length || undefined) ?? null;
+  return button.getAttribute("aria-label") ?? button.textContent?.slice(0, -words.length || undefined).trim() ?? null;
 }
 
 /** Whether an item says `name` for everyone to read; a text only for screen readers does not count. */
@@ -379,6 +379,7 @@ export function FooterWord({ children, first = false }: { children: string; firs
   const wordless = !layout.worded.includes(id) && !inMore;
   return (
     <span aria-hidden className="overflow-hidden" style={wordless ? { width: 0 } : undefined}>
+      {/* Not painted, but read: what stands before it is another word ("3 Heinzels"), as its spoken name has it. */}{" "}
       <span
         data-footer-word={first ? "first" : ""}
         className="inline-block whitespace-pre pl-1.5 text-ui-sm font-normal"
