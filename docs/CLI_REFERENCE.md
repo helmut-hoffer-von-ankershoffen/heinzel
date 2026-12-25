@@ -844,8 +844,10 @@ $ hz heinzel [OPTIONS] COMMAND [ARGS]...
 
 * `abandon-chat-turn`: Set aside a stopped uncertain turn or...
 * `amend-scheduled-agent`: Propose revised terms; an independent...
+* `answer-ask`: Answer a Heinzel&#x27;s question; only your own...
 * `answer-chat`: Answer one authenticated user&#x27;s accepted...
 * `approve-release-draft`: Review the current edited section and...
+* `ask-job`: Ask for a new or a changed job; nothing of...
 * `associate-artifact`: Associate a Google file locally; no...
 * `calendar-heinzel-choose`: (expert) Choose which personal Heinzel...
 * `chat`: Durably queue a message for this Heinzel;...
@@ -857,12 +859,16 @@ $ hz heinzel [OPTIONS] COMMAND [ARGS]...
 * `drafts`: List the drafts runs saved locally, newest...
 * `graph`: (expert) Show the workflow your contracts...
 * `input-snapshot-history`: Show recent private exact-result...
+* `job-run`: Show one run with every command&#x27;s raw...
+* `job-runs`: List the latest runs of a job with their...
+* `jobs`: Show a Heinzel&#x27;s role, its jobs with their...
 * `latest-profile-proposal`: Inspect the latest suggested name and...
 * `latest-scheduled-agent-proposal`: Read the current inert proposal for the...
 * `level`: Read this Heinzel&#x27;s intelligence level,...
 * `list`: List your Heinzelmännchen, one per...
 * `new`: Write a starter contract into your...
 * `new-chat`: Create a durable personal Heinzel with an...
+* `pause-job`: Pause a job; it keeps your yes and runs at...
 * `personal-artifacts`: List local principal-submitted file...
 * `playbooks`: (expert) List the playbooks plugins...
 * `profile`: Save this Heinzel&#x27;s name or look against...
@@ -871,16 +877,20 @@ $ hz heinzel [OPTIONS] COMMAND [ARGS]...
 * `prune`: (expert) Delete drafts and records older...
 * `publish-draft-workflow`: Publish only the exact standing draft...
 * `release-workflow`: Read the published workflow and durable...
+* `remove-job`: Remove a job and take back your yes; its...
 * `restore`: Bring a retired Heinzel back with its...
+* `resume-job`: Let a paused job run again as you approved...
 * `retire`: Retire this Heinzel: hidden from your...
 * `review-release-draft`: Capture the human-edited marked section...
 * `revoke-release-workflow`: Revoke future recurring draft and notice...
+* `run-job-now`: Try an approved job now; the answer is the...
 * `schedule-control`: Pause a schedule; activation and resume...
 * `scheduled-agent-proposal`: Inspect the exact inert proposal; a...
 * `sent`: (expert) Record how much of a draft you...
 * `session`: Open one durable Heinzel and an ordered...
 * `sessions`: List your durable personal Heinzels,...
 * `set-level`: Set this Heinzel&#x27;s level, provider or...
+* `set-role`: Say what a Heinzel is there for; a role...
 * `share-draft-link`: Deliver one document link for the exact...
 * `show`: Show a contract as the daemon runs it:...
 * `skill-draft`: Read exact private skill draft files and...
@@ -939,6 +949,29 @@ $ hz heinzel amend-scheduled-agent [OPTIONS] {session_id} {request_id} {expected
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
 
+### `hz heinzel answer-ask`
+
+Answer a Heinzel&#x27;s question; only your own press in the app or your word at a terminal counts.
+
+**Usage**:
+
+```console
+$ hz heinzel answer-ask [OPTIONS] {session_id} {ask_id} {digest} {yes}
+```
+
+**Arguments**:
+
+* `session_id <str>`: [required]
+* `ask_id <str>`: [required]
+* `digest <str>`: The digest of the text you saw.  [required]
+* `yes <bool>`: Yes, it may do exactly this; or no.  [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
 ### `hz heinzel answer-chat`
 
 Answer one authenticated user&#x27;s accepted message; an interrupted request is never silently replayed.
@@ -977,6 +1010,29 @@ $ hz heinzel approve-release-draft [OPTIONS] {session_id} {draft_key}
 
 **Options**:
 
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel ask-job`
+
+Ask for a new or a changed job; nothing of it runs before a person says yes to it.
+
+**Usage**:
+
+```console
+$ hz heinzel ask-job [OPTIONS] {session_id} {JSON}
+```
+
+**Arguments**:
+
+* `session_id <str>`: [required]
+* `JSON <str>`: The whole job, new or changed; the same job_id changes it.  [required]
+
+**Options**:
+
+* `--why <str>`: Why, in a sentence or two.
+* `--takes-over JSON`: What does this task today, if something does.
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
@@ -1196,6 +1252,69 @@ $ hz heinzel input-snapshot-history [OPTIONS] {session_id}
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
 
+### `hz heinzel job-run`
+
+Show one run with every command&#x27;s raw answer, to check the report against.
+
+**Usage**:
+
+```console
+$ hz heinzel job-run [OPTIONS] {session_id} {run_id}
+```
+
+**Arguments**:
+
+* `session_id <str>`: [required]
+* `run_id <str>`: [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel job-runs`
+
+List the latest runs of a job with their reports, without the commands&#x27; raw answers.
+
+**Usage**:
+
+```console
+$ hz heinzel job-runs [OPTIONS] {session_id} {job_id}
+```
+
+**Arguments**:
+
+* `session_id <str>`: [required]
+* `job_id <str>`: [required]
+
+**Options**:
+
+* `--limit <int>`: How many, newest first.  [default: 10]
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel jobs`
+
+Show a Heinzel&#x27;s role, its jobs with their times, and what it asks you now.
+
+**Usage**:
+
+```console
+$ hz heinzel jobs [OPTIONS] {session_id}
+```
+
+**Arguments**:
+
+* `session_id <str>`: [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
 ### `hz heinzel latest-profile-proposal`
 
 Inspect the latest suggested name and look; it has not been applied.
@@ -1316,6 +1435,27 @@ $ hz heinzel new-chat [OPTIONS] {request_id}
 
 * `--name <str>`: Your personal display name for this Heinzel.  [default: New Heinzel]
 * `--appearance JSON`: The complete personal appearance overrides; null leaves the current look unchanged.
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel pause-job`
+
+Pause a job; it keeps your yes and runs at none of its times.
+
+**Usage**:
+
+```console
+$ hz heinzel pause-job [OPTIONS] {session_id} {job_id}
+```
+
+**Arguments**:
+
+* `session_id <str>`: [required]
+* `job_id <str>`: [required]
+
+**Options**:
+
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
@@ -1486,6 +1626,27 @@ $ hz heinzel release-workflow [OPTIONS] {session_id}
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
 
+### `hz heinzel remove-job`
+
+Remove a job and take back your yes; its reports stay in the chat.
+
+**Usage**:
+
+```console
+$ hz heinzel remove-job [OPTIONS] {session_id} {job_id}
+```
+
+**Arguments**:
+
+* `session_id <str>`: [required]
+* `job_id <str>`: [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
 ### `hz heinzel restore`
 
 Bring a retired Heinzel back with its history; its schedules wait, paused, for a new approval.
@@ -1500,6 +1661,27 @@ $ hz heinzel restore [OPTIONS] {session_id} {request_id}
 
 * `session_id <str>`: [required]
 * `request_id <str>`: [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel resume-job`
+
+Let a paused job run again as you approved it; it needs no new yes.
+
+**Usage**:
+
+```console
+$ hz heinzel resume-job [OPTIONS] {session_id} {job_id}
+```
+
+**Arguments**:
+
+* `session_id <str>`: [required]
+* `job_id <str>`: [required]
 
 **Options**:
 
@@ -1563,6 +1745,27 @@ $ hz heinzel revoke-release-workflow [OPTIONS] {session_id} {request_id}
 
 * `session_id <str>`: [required]
 * `request_id <str>`: [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel run-job-now`
+
+Try an approved job now; the answer is the run as it begins, `job-run` shows how it goes on.
+
+**Usage**:
+
+```console
+$ hz heinzel run-job-now [OPTIONS] {session_id} {job_id}
+```
+
+**Arguments**:
+
+* `session_id <str>`: [required]
+* `job_id <str>`: [required]
 
 **Options**:
 
@@ -1700,6 +1903,27 @@ $ hz heinzel set-level [OPTIONS] {session_id} {request_id} {expected_revision}
 * `--level <auto|low|medium|high>`: auto, low, medium or high; null leaves it unchanged.
 * `--provider <str>`: An AI access option&#x27;s name; empty for the configured one; null leaves it.
 * `--model <str>`: An exact model id; empty clears it; null leaves it unchanged.
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel set-role`
+
+Say what a Heinzel is there for; a role alone lets it do nothing.
+
+**Usage**:
+
+```console
+$ hz heinzel set-role [OPTIONS] {session_id} {role}
+```
+
+**Arguments**:
+
+* `session_id <str>`: [required]
+* `role <str>`: What it is there for, in plain words.  [required]
+
+**Options**:
+
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.

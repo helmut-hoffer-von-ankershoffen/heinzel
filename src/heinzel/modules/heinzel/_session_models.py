@@ -6,6 +6,7 @@ the public session identity, pending decisions or contract versions.
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._levels",
+    "heinzel.modules.heinzel._message_run",
 ]
 
 import json
@@ -18,6 +19,7 @@ from pydantic import ConfigDict, Field, JsonValue, model_validator
 from heinzel.kernel import Billing, Effort, skill_name_problem
 from heinzel.modules.heinzel._activity import MAX_TURN_SECONDS, Activity
 from heinzel.modules.heinzel._levels import TurnLevel
+from heinzel.modules.heinzel._message_run import MessageJobRun
 from heinzel.modules.heinzel._turn_words import TurnEnding
 from heinzel.spec._model import BaseModel
 
@@ -315,6 +317,9 @@ class SessionMessage(BaseModel):
         ge=0,
         allow_inf_nan=False,
     )
+    job_run: MessageJobRun | None = Field(
+        default=None, description="The job's run this message belongs to; null for everything else."
+    )
 
 
 class RecipientPreview(BaseModel):
@@ -566,7 +571,7 @@ class SessionSummary(BaseModel):
     waiting_count: int = Field(
         default=0,
         ge=0,
-        description="Items open for the owner: unsettled write drafts plus a pending check-in proposal.",
+        description="Items open for the owner: open questions about jobs plus a pending check-in proposal.",
     )
     runs_last_hour: int = Field(default=0, ge=0, description="Runs (turns) started in the last hour.")
     queued_runs: int = Field(default=0, ge=0, description="Accepted messages whose run has not started yet.")

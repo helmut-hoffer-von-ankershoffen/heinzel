@@ -144,6 +144,16 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Durably queue a message for this Heinzel; acceptance is distinct from a completed model answer. | `hz heinzel chat` | `heinzel_chat` | — | `POST /api/heinzel/chat` | yes |  |
 | Show what this Heinzel may read of your data, and what it asks you now. | `hz heinzel data-rights` | — | — | `GET /api/heinzel/data-rights` |  |  |
 | Take back that this Heinzel may always read a kind of your data; it ends for a running answer too. | `hz heinzel take-back-data` | — | — | `POST /api/heinzel/take-back-data` | yes |  |
+| Show a Heinzel's role, its jobs with their times, and what it asks you now. | `hz heinzel jobs` | — | — | `GET /api/heinzel/jobs` |  |  |
+| Say what a Heinzel is there for; a role alone lets it do nothing. | `hz heinzel set-role` | — | — | `POST /api/heinzel/set-role` | yes |  |
+| Ask for a new or a changed job; nothing of it runs before a person says yes to it. | `hz heinzel ask-job` | — | — | `POST /api/heinzel/ask-job` | yes |  |
+| Answer a Heinzel's question; only your own press in the app or your word at a terminal counts. | `hz heinzel answer-ask` | — | — | `POST /api/heinzel/answer-ask` | yes |  |
+| Pause a job; it keeps your yes and runs at none of its times. | `hz heinzel pause-job` | — | — | `POST /api/heinzel/pause-job` | yes |  |
+| Let a paused job run again as you approved it; it needs no new yes. | `hz heinzel resume-job` | — | — | `POST /api/heinzel/resume-job` | yes |  |
+| Remove a job and take back your yes; its reports stay in the chat. | `hz heinzel remove-job` | — | — | `POST /api/heinzel/remove-job` | yes |  |
+| Try an approved job now; the answer is the run as it begins, `job-run` shows how it goes on. | `hz heinzel run-job-now` | — | — | `POST /api/heinzel/run-job-now` | yes |  |
+| List the latest runs of a job with their reports, without the commands' raw answers. | `hz heinzel job-runs` | — | — | `GET /api/heinzel/job-runs` |  |  |
+| Show one run with every command's raw answer, to check the report against. | `hz heinzel job-run` | — | — | `GET /api/heinzel/job-run` |  |  |
 | Choose which personal Heinzel speaks for your calendar: countdown, push and menu bar head. | `hz heinzel calendar-heinzel-choose` | — | — | `POST /api/heinzel/calendar-heinzel-choose` | yes | expert |
 | List your Heinzelmännchen, one per contract: owner, schedule, state, last and next run. | `hz heinzel list` | `heinzel_list` | — | `GET /api/heinzel/list` |  |  |
 | Write a starter contract into your contracts folder, or the template of a playbook. | `hz heinzel new` | `heinzel_new` | — | — | yes |  |
