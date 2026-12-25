@@ -12,12 +12,15 @@ import re
 import subprocess
 import sys
 import threading
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from typing import ClassVar
 
 import pytest
 import yaml
+
+from heinzel.testing import scaled
+from tests.fixtures.local_http import LoopbackThreadingHTTPServer
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -121,7 +124,7 @@ class _GitHub(BaseHTTPRequestHandler):
 def _run_step(pages, status=200, **changed):
     """The workflow's own line, against a made-up GitHub."""
     handler = type("GitHub", (_GitHub,), {"pages": pages, "status": status, "asked": []})
-    server = HTTPServer(("127.0.0.1", 0), handler)
+    server = LoopbackThreadingHTTPServer(("127.0.0.1", 0), handler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     env = {
@@ -135,7 +138,13 @@ def _run_step(pages, status=200, **changed):
     }
     try:
         done = subprocess.run(
-            ["bash", "-e", "-c", ASK], cwd=REPO, env=env, capture_output=True, text=True, timeout=30, check=False
+            ["bash", "-e", "-c", ASK],
+            cwd=REPO,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=scaled(30),
+            check=False,
         )
     finally:
         server.shutdown()

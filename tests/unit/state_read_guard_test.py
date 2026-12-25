@@ -175,7 +175,7 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("services/install/_trusted_profile.py", "local_profile"): RUNTIME,
     ("services/install/_trusted_profile.py", "local_wheel"): RUNTIME,
     ("modules/system/daemon/_scheduler.py", "Scheduler._stored"): KEPT,
-    ("modules/system/doctor/_self_heal.py", "Healer._load"): CACHE + " (the counters of repair tries)",
+    ("modules/system/doctor/_self_heal.py", "_load"): CACHE + " (the counters of repair tries)",
     ("modules/system/lifecycle/_service.py", "WebService.restart_job"): RUNTIME,
     ("services/core/_durable_state.py", "read_text"): "the helper itself: its handler refuses through `_refuse`",
     ("services/core/_durable_state.py", "keep_damaged"): "the helper itself: a copy that can't be made refuses",
