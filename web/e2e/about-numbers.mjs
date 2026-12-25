@@ -32,7 +32,15 @@ const cards = {
   chart: [{ kind: "chart", title: "Orders by hour", summary: "Rises from 3 to 12 by 13:00", series, about }, open],
   graphic: [{ kind: "graphic", label: "Returned", value: "2%", caption: "of all parcels this month", about }, open],
   picture: [
-    { kind: "graphic", label: "Shop is open", value: "till 18:00", caption: "Main street", icon: "clock", about },
+    {
+      kind: "graphic",
+      label: "Shop is open",
+      value: "till 18:00",
+      caption: "Main street",
+      detail: "Every shop opens at nine in the morning; on Saturdays the one in Main street closes at two.",
+      icon: "clock",
+      about,
+    },
   ],
   text: [
     { kind: "text", title: "Morning report", text: "Orders are **up**. Two parcels wait for a label.", about },
@@ -172,6 +180,12 @@ try {
               element.querySelector("[data-about-sign]").getBoundingClientRect().bottom,
           );
           assert.ok(under >= 0, `${where}: the bar begins under the sign (${under})`);
+          const beyond = await card("shop:picture").evaluate(
+            (element) =>
+              [...element.querySelectorAll("p")].at(-1).getBoundingClientRect().right -
+              element.querySelector("[data-about-sign]").getBoundingClientRect().right,
+          );
+          assert.ok(beyond > 0, `${where}: only the label makes room for the sign, not the text under it (${beyond})`);
           await page.evaluate(() => window.scrollTo(0, 0));
           await picture("cards");
 

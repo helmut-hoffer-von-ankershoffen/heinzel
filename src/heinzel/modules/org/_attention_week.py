@@ -34,7 +34,7 @@ FRIDAY = 4
 ABOUT = About(
     where="Your calendar's planned times, and what you pressed in Heinzel's meeting countdown.",
     what="Meetings with other people since Monday that ran while Heinzel was counting them down.",
-    how="In time allows one extra minute, and time given back is what was left when you ended early.",
+    how="“In time” allows one extra minute; “given back” is the time left when you ended early.",
     missing="How a meeting ended when you pressed nothing; it counts as unknown.",
 )
 """Where the week's counts come from, for the (i) beside them; written from `note`, `acted` and `week_line` below."""

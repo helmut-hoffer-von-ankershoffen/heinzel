@@ -354,15 +354,15 @@ def test_the_lines_name_the_window_that_was_asked_for(seconds, words):
 def test_an_estimate_says_how_it_was_estimated():
     about = _explained().about
     assert about is not None
-    assert "charges the time" in str(about.work.how)
-    assert "less what it had used" in str(about.compute.how)
+    assert "the time just used goes to the work found running" in str(about.work.how)
+    assert "The difference between now and" in str(about.compute.how)
     scaled = _activity.work_about(_explained(), _with(_web(), precision="estimated"))
     assert scaled is not None
-    assert scaled.how == "This computer only tells the total, so it is split evenly among the work found running."
+    assert scaled.how == "This computer only tells the total, which is split evenly among the work found running."
     averaged = _explained().model_copy(update={"compute": ComputeBreakdown(window=300, estimated=True)})
     about = _activity.explained(averaged, NOW).about
     assert about is not None
-    assert "average since they started" in str(about.compute.how)
+    assert "average since it started" in str(about.compute.how)
 
 
 def test_a_card_without_figures_explains_none():
@@ -377,5 +377,5 @@ def test_the_terminal_says_it_under_the_tables(capsys):
     console = Console(width=200, record=True)
     console.print(_activity.render(_explained()))
     lines = [line.strip() for line in console.export_text().splitlines()]
-    assert lines.count("Where from: Heinzel watches its own work while it runs, up to ten times a second.") >= 1
+    assert lines.count("Where from: Heinzel looks at its own work as it runs, up to ten times a second.") >= 1
     assert "Where from: The computer's own record of the processor time each program has used." in lines

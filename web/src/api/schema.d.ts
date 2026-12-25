@@ -22541,7 +22541,7 @@ export interface components {
             /**
              * @description Where these counts come from, and what is missing.
              * @default {
-             *       "how": "In time allows one extra minute, and time given back is what was left when you ended early.",
+             *       "how": "“In time” allows one extra minute; “given back” is the time left when you ended early.",
              *       "missing": "How a meeting ended when you pressed nothing; it counts as unknown.",
              *       "what": "Meetings with other people since Monday that ran while Heinzel was counting them down.",
              *       "where": "Your calendar's planned times, and what you pressed in Heinzel's meeting countdown."

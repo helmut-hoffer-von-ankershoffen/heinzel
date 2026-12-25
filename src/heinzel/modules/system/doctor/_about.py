@@ -11,8 +11,8 @@ from heinzel import About
 from heinzel.spec._activity import WindowSeconds
 from heinzel.spec._model import BaseModel
 
-_WATCHED = "Heinzel watches its own work while it runs, up to ten times a second."
-_TOTAL_ONLY = "This computer only tells the total, so it is split evenly among the work found running."
+_WATCHED = "Heinzel looks at its own work as it runs, up to ten times a second."
+_TOTAL_ONLY = "This computer only tells the total, which is split evenly among the work found running."
 
 
 class ActivityAbout(BaseModel):
@@ -41,9 +41,9 @@ def activity_about(window: WindowSeconds, *, averaged: bool, read_at: datetime) 
     """
     work = About(
         where=_WATCHED,
-        what=f"How busy this kept the processor in the {last(window)}; 100% is one core without a pause.",
-        how="Each look charges the time used since the last one to the work it finds running.",
-        missing="Time it could not assign is shown as “Native code”; other programs are not counted.",
+        what=f"How busy one core was kept in the {last(window)}, and each kind of work's part of that time.",
+        how="At each look, the time just used goes to the work found running, or else to “Native code”.",
+        missing="Programs that Heinzel started, except those of its scheduled jobs.",
     )
     return ActivityAbout(
         work=work,
@@ -51,21 +51,21 @@ def activity_about(window: WindowSeconds, *, averaged: bool, read_at: datetime) 
         heads=About(
             where=_WATCHED,
             what="How the work was asked for: in the app, by a schedule, in a terminal or by another program.",
-            how=f"Each part is its share of all the time this process used in the {last(window)}.",
+            how=f"Each part is its share of all the processor time this program used in the {last(window)}.",
             missing="Work that nobody asked for, so the parts may add up to less than 100%.",
         ),
         process=About(
             where="The computer's own list of running programs.",
-            what="The programs and threads of this process that run now, and the memory it holds itself.",
+            what="This program's threads, the programs it has started and the memory it holds itself, as of now.",
             missing="The memory of the programs it has started.",
             read_at=read_at,
         ),
         compute=About(
             where="The computer's own record of the processor time each program has used.",
-            what=f"Heinzel, its Mac app and every program they started, in the {last(window)}.",
-            how="Programs not seen before are estimated from their average since they started."
+            what=f"Processor time of Heinzel, its Mac app and every program they started, in the {last(window)}.",
+            how="A program Heinzel had not looked at before is estimated from its average since it started."
             if averaged
-            else "What each program has used by now, less what it had used at the start of that time.",
+            else f"The difference between now and Heinzel's first look at these programs in the {last(window)}.",
             missing="Programs that have already ended, and Heinzel open in an ordinary browser.",
             read_at=read_at,
         ),

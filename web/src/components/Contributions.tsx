@@ -1207,10 +1207,12 @@ function WidgetBody({
       // Data only: a big value beside an icon or a Heinzelmännchen dressed by the closed list of accessories.
       // Without an illustration only the label shares a line with Open and Hide. Leave the rest full-width.
       const illustrated = Boolean(widget.avatar || widget.icon);
+      // A third button there would leave a phone's text a narrow strip: with the sign, too, only the label makes room.
+      const wholeHead = illustrated && !widget.about;
       return (
         <div className="@container/graphic flex flex-col gap-3">
           <div
-            data-widget-head={illustrated ? "" : undefined}
+            data-widget-head={wholeHead ? "" : undefined}
             data-about={widget.about ? "" : undefined}
             className={cn("flex items-center gap-4", widget.about && CARD_HEAD)}
           >
@@ -1226,7 +1228,7 @@ function WidgetBody({
             )}
             <div className="min-w-0 flex-1 wrap-anywhere">
               <h3
-                data-widget-head={illustrated ? undefined : ""}
+                data-widget-head={wholeHead ? undefined : ""}
                 className={cn(
                   "text-xs text-muted-foreground",
                   !illustrated && "flex min-h-[calc(var(--widget-action-size,2rem)-0.25rem)] items-center",
