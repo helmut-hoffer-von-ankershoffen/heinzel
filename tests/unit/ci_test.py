@@ -2210,8 +2210,8 @@ def test_macos_specific_tests_are_required_and_serial_on_macos():
     assert (job["name"], job["runs-on"]) == ("macOS tests", HOSTED_OR_SELF_HOSTED)
     assert "macos-tests" in jobs["ci-ok"]["needs"]
     recipe = (REPO / "Makefile").read_text(encoding="utf-8").split("\ntest-macos-specific:", 1)[1].split("\n\n", 1)[0]
-    assert "-m macos_specific" in recipe
-    assert " -n " not in recipe  # serial: no worker contention for the machine-wide notifier tests
+    [launches] = [line for line in recipe.splitlines() if "'macos_specific and e2e'" in line]
+    assert " -n " not in launches  # serial: no worker contention for the machine-wide notifier tests
     assert any(step.get("run") == "make test-macos-specific" for step in job["steps"])
 
 
@@ -2248,8 +2248,10 @@ def test_native_face_compile_has_a_required_serial_job_with_a_real_notifier_buil
     assert commands.index("make notifier") < commands.index(f"make {target}")
     makefile = (REPO / "Makefile").read_text(encoding="utf-8")
     recipe = makefile.split(f"\n{target}:", 1)[1].split("\n\n", 1)[0]
-    assert "-m macos_specific" in recipe
-    assert " -n " not in recipe
+    # The face proof is an e2e test: it is in the smoke's one session and in the serial one of the full target.
+    serial = re.compile(r"-m (macos_specific |'macos_specific and e2e')")
+    [session] = [line for line in recipe.splitlines() if serial.search(line)]
+    assert " -n " not in session
     assert "test-e2e: e2e-prepare" in makefile
 
 

@@ -363,8 +363,9 @@ test-perf: ## Run the performance tests (timing assertions such as linear time);
 test-plugins-browser: ## Browser tests of the standard app's plugins against a core wheel; PLUGINS=<heinzel-plugins checkout> CORE=<wheel>
 	@uv run --no-project --script scripts/plugins_browser.py "$(PLUGINS)" "$(CORE)"
 
-test-macos-specific: ## Tests that exercise only macOS behaviour, serially (CI's required macOS job; build the notifier first: make notifier)
-	$(STEPS) "macos=uv run pytest -m macos_specific -q -p no:cacheprovider --durations=10 --session-timeout=570"
+test-macos-specific: ## Tests that exercise only macOS behaviour (make notifier first); MACOS_ONLY=e2e: only its real launches, after a run of every unit and integration session
+	$(STEPS) $(if $(filter e2e,$(MACOS_ONLY)),,"macos-tests=uv run pytest -m 'macos_specific and not e2e' -n $(PARALLEL_WORKERS) -q -p no:cacheprovider --durations=10 --session-timeout=570") \
+		"macos=uv run pytest -m 'macos_specific and e2e' -q -p no:cacheprovider --durations=10 --session-timeout=570"
 
 test-apple-ci: ## Verify iOS widget source configuration and required Apple fixtures
 	uv run --frozen --no-sync python apple/scripts/widget_configuration.py source

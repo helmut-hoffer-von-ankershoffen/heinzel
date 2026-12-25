@@ -1041,7 +1041,7 @@ jobs:
       - name: Build Heinzel Notifier for the real-launch tests
         if: ${{ !cancelled() && steps.deps.outcome == 'success' && env.MAC_SPECIFIC == 'true' }}
         run: make notifier
-      # Serial on purpose (no -n): the notifier tests share one machine-wide bundle id, and contention must not hit them.
+      # The launches of the built Notifier are serial on purpose (no -n): they share one machine-wide bundle id.
       - name: Tests that only exercise macOS behaviour (marker macos_specific)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' && env.MAC_SPECIFIC == 'true' }}
         env:
@@ -1049,6 +1049,8 @@ jobs:
           HZ_TEST_APPLE_DEBUG_BUILD: ${{ runner.temp }}/heinzel-apple-debug
           UV_NO_SYNC: "1"
           VERBOSE: "1"
+          # The unit and integration sessions of a whole Mac suite ran the others; only the Notifier's launches are left.
+          MACOS_ONLY: ${{ env.MAC_PYTHON == 'true' && needs.changes.outputs.mac_affected != 'true' && 'e2e' || '' }}
         run: make test-macos-specific
 
   macos-units:

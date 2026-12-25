@@ -33,6 +33,8 @@ browser, Electron, release acceptance) and its limits.
   `web-4`) and `macOS apps and CLI end-to-end` (`cli`, Notifier, Apple build, Electron). A job's `if` is the union of
   its parts, each step tests its own part, and a failed part does not stop the next. The matrices `setup`, `test`, `e2e`
   and `electron` are Linux only.
+- The `macos_specific` tests are unit and integration tests too, so when the whole Mac suite runs its sessions run them,
+  and the step of that name only launches the built Notifier (`MACOS_ONLY=e2e`). Otherwise it runs all of them.
 - Job caps follow the measured p95 in `tests/fixtures/ci/macos_sessions.toml` (`tests/unit/ci_macos_budget_test.py`).
 
 ## What runs when
