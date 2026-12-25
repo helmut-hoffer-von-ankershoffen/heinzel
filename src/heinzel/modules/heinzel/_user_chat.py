@@ -89,6 +89,7 @@ if TYPE_CHECKING:
     from pydantic_ai.capabilities import AbstractCapability
     from pydantic_ai.models import Model
 
+    from heinzel.modules.heinzel._claude_subscription_model import ClaudeSubscriptionModel
     from heinzel.modules.heinzel._engine import TurnDeps
     from heinzel.modules.heinzel._job_turn import JobTurn
     from heinzel.modules.heinzel._plugin_turn import PluginTurnGuard
@@ -108,6 +109,15 @@ def _person_watches() -> bool:
     """Whether a person head made the call that runs this turn (ADR 0162); any other caller, or none, is not."""
     caller = caller_or_none()
     return caller is not None and caller.kind == "person" and caller.attended
+
+
+def _shown(model: "ClaudeSubscriptionModel", emit: Emit) -> "AbstractCapability[TurnDeps]":
+    """Shows the words of Claude Code's answers to the person who waits, while they are written."""
+    from heinzel.modules.heinzel._claude_pieces import ReplyPieces  # noqa: PLC0415 - model execution only during a turn
+
+    pieces = ReplyPieces(emit)
+    model.show_to(pieces)
+    return pieces
 
 
 class UserChatService:
@@ -429,7 +439,10 @@ class UserChatService:
         limits = TurnLimits(requests=max_requests, total_tokens=None, output_tokens=None, timeout_seconds=duration)
         if plugin is None:
             admitted = max_requests if pace is None else max_requests + SPARE_REQUESTS
-            model, unchanged, binding = await self._claude_model(session, turn, verify, admitted, duration)
+            claude, unchanged, binding = await self._claude_model(session, turn, verify, admitted, duration)
+            model: Model = claude
+            if emit is not None and attended:  # a turn nobody watches is asked for one result, as ever
+                hooks.append(_shown(claude, emit))
         else:
             cause: UsageCause = "chat" if user_proposals else "scheduled"
             model, unchanged, binding, hook = await self._plugin_model(plugin, verify, cause)
@@ -555,7 +568,7 @@ class UserChatService:
 
     async def _claude_model(
         self, session: str, turn: str, verify: Callable[[], None], max_requests: int, duration: float
-    ) -> "tuple[Model, Callable[[], bool], BackendBinding]":
+    ) -> "tuple[ClaudeSubscriptionModel, Callable[[], bool], BackendBinding]":
         """The selected Claude Code subscription as the turn's model, with its continuity check.
 
         Raises:

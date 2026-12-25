@@ -5,12 +5,14 @@ The verifier is a trusted host boundary, not an assertion from the CLI, model, u
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._claude_pieces",
     "heinzel.modules.heinzel._subscription_slots",
     "heinzel.modules.heinzel._turn_authority_fence",
 ]
 
 import asyncio
 import contextlib
+import contextvars
 import json
 import logging
 import math
@@ -20,7 +22,7 @@ import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Protocol, cast
+from typing import TYPE_CHECKING, Any, Protocol, cast
 
 from pydantic import JsonValue
 from pydantic_ai._instrumentation import get_instructions
@@ -66,8 +68,19 @@ from heinzel.kernel._claude_code import (
     valid_version,
 )
 from heinzel.kernel._logging import log_event
+from heinzel.modules.heinzel._claude_pieces import (
+    MAX_PIECES,
+    PIECES_ENVIRONMENT,
+    closed_result,
+    offers_pieces,
+    pieces_flags,
+    remember_offer,
+)
 from heinzel.modules.heinzel._subscription_slots import SubscriptionSlots
 from heinzel.modules.heinzel._turn_authority_fence import TurnAuthorityFence
+
+if TYPE_CHECKING:
+    from heinzel.modules.heinzel._claude_pieces import ReplyPieces
 
 logger = logging.getLogger(__name__)
 _MAX_INPUT = 256 * 1024
@@ -142,10 +155,24 @@ async def _run_cancelable(execute: Callable[..., Outcome], command: list[str], *
         raise
 
 
-async def _admit(
-    execute: Callable[..., Outcome], executable: Path, digest: str, cwd: Path, environment: dict[str, str]
+def _on_the_loop(hear: Callable[[str], None]) -> Callable[[str], None]:
+    """`hear`, called in this turn's own thread and context: the lines of a program come on a thread without them."""
+    loop, turn = asyncio.get_running_loop(), contextvars.copy_context()
+    return lambda line: cast("None", loop.call_soon_threadsafe(hear, line, context=turn))
+
+
+async def _admit(  # noqa: PLR0913 - the program, and how it is run
+    execute: Callable[..., Outcome],
+    executable: Path,
+    digest: str,
+    cwd: Path,
+    environment: dict[str, str],
+    *,
+    watched: bool,
 ) -> str:
     """Admit this exact executable: its help lists every option, proven once per digest.
+
+    For a `watched` turn the same help says whether it can also print its events as they come.
 
     Raises:
         SubscriptionDeniedError: If the release, its options or its bytes cannot be admitted.
@@ -155,16 +182,16 @@ async def _admit(
             execute, [str(executable), "--version"], input=None, cwd=cwd, env=environment, timeout=5, limit=1024
         )
     )
-    if not contract_proven(executable, digest):
-        prove_contract(
-            await _run_cancelable(
-                execute, [str(executable), "--help"], input=None, cwd=cwd, env=environment, timeout=10, limit=MAX_HELP
-            ),
-            version,
+    if not contract_proven(executable, digest) or (watched and offers_pieces(executable, digest) is None):
+        helps = await _run_cancelable(
+            execute, [str(executable), "--help"], input=None, cwd=cwd, env=environment, timeout=10, limit=MAX_HELP
         )
+        prove_contract(helps, version)
         if executable_digest(executable) != digest:
             raise SubscriptionDeniedError(Denial.EXECUTABLE_CHANGED)
         remember_contract(executable, digest)
+        if watched:
+            remember_offer(executable, digest, helps.stdout)
     return version
 
 
@@ -255,6 +282,7 @@ class ClaudeSubscriptionModel(Model):
         self._interrupted = False
         self._inflight = False
         self._digest: str | None = None
+        self._pieces: ReplyPieces | None = None
         if (
             not executable.is_absolute()
             or re.fullmatch(r"u-[0-9a-f]{32}", policy.owner) is None
@@ -285,6 +313,10 @@ class ClaudeSubscriptionModel(Model):
             msg = "The subscription policy belongs to another owner"
             raise HeinzelError(msg)
         self._fence = fence
+
+    def show_to(self, pieces: "ReplyPieces") -> None:
+        """Show the words of each answer while they are written, to a person who watches this turn."""
+        self._pieces = pieces
 
     def reopen(self) -> None:
         """Allow the turn's closing answer after a request was interrupted; a refusal stays final.
@@ -371,6 +403,10 @@ class ClaudeSubscriptionModel(Model):
             raise SubscriptionDeniedError(getattr(Denial, "TOO_LONG", Denial.REFUSED))
         self._inflight = True
         reserved = False
+        pieces = self._pieces
+        flags = pieces_flags(self._policy.model) if pieces is not None else command_flags(self._policy.model)
+        if pieces is not None:
+            pieces.begins(frozenset(tool.name for tool in model_request_parameters.output_tools))
         try:
             try:
                 executable = self._executable.resolve(strict=True)
@@ -381,19 +417,21 @@ class ClaudeSubscriptionModel(Model):
                 raise SubscriptionDeniedError(Denial.EXECUTABLE_CHANGED)  # noqa: TRY301 - typed, redacted at this boundary
             self._digest = digest
             if self._current_policy() != self._policy or not self._verifier.verify(
-                executable, digest, VERSION, command_flags(self._policy.model), self._policy
+                executable, digest, VERSION, flags, self._policy
             ):
                 raise SubscriptionDeniedError(Denial.ACCESS_CHANGED)  # noqa: TRY301
             environment = subscription_environment()
             with tempfile.TemporaryDirectory(prefix="hz-model-") as directory:
-                version = await _admit(self._execute, executable, digest, Path(directory), environment)
+                version = await _admit(
+                    self._execute, executable, digest, Path(directory), environment, watched=pieces is not None
+                )
+                if pieces is not None and not offers_pieces(executable, digest):
+                    pieces, flags = None, command_flags(self._policy.model)  # an older one answers whole, as before
                 if self._current_policy() != self._policy:
                     raise SubscriptionDeniedError(Denial.ACCESS_CHANGED)  # noqa: TRY301
                 if executable_digest(executable) != digest:
                     raise SubscriptionDeniedError(Denial.EXECUTABLE_CHANGED)  # noqa: TRY301
-                if not self._verifier.verify(
-                    executable, digest, version, command_flags(self._policy.model), self._policy
-                ):
+                if not self._verifier.verify(executable, digest, version, flags, self._policy):
                     raise SubscriptionDeniedError(Denial.ACCESS_CHANGED)  # noqa: TRY301
                 self._slots.reserve(
                     self._policy.owner,
@@ -411,13 +449,16 @@ class ClaudeSubscriptionModel(Model):
                     raise SubscriptionDeniedError(Denial.ACCESS_CHANGED)  # noqa: TRY301
                 outcome = await _run_cancelable(
                     self._execute,
-                    [str(executable), *command_flags(self._policy.model)],
+                    [str(executable), *flags],
                     input=payload,
                     cwd=Path(directory),
-                    env=environment,
+                    env=environment if pieces is None else environment | PIECES_ENVIRONMENT,
                     timeout=self._policy.timeout_seconds,
-                    limit=self._policy.max_output_bytes,
+                    limit=self._policy.max_output_bytes if pieces is None else MAX_PIECES,
+                    **({} if pieces is None else {"on_line": _on_the_loop(pieces.hear)}),
                 )
+                if pieces is not None:
+                    outcome = closed_result(outcome, self._policy.max_output_bytes)
             wire = structured_result(outcome)
             parts: list[TextPart | ToolCallPart]
             outputs = model_request_parameters.output_tools
@@ -435,6 +476,8 @@ class ClaudeSubscriptionModel(Model):
                 parts = [_said(wire.text, model_request_parameters)]
             else:
                 raise SubscriptionDeniedError(Denial.OUTPUT_INVALID)  # noqa: TRY301
+            if self._pieces is not None:
+                self._pieces.ends(refused=False)
             return ModelResponse(parts, model_name=self.model_name, usage=RequestUsage(unmeasured_requests=1))
         except asyncio.CancelledError:
             self._blocked = self._interrupted = True
@@ -442,6 +485,8 @@ class ClaudeSubscriptionModel(Model):
                 self._calls -= 1
             raise
         except Exception as error:  # noqa: BLE001 - verifier, process and response errors can contain private data
+            if self._pieces is not None:
+                self._pieces.ends(refused=True)
             # Only a request refused for its size may be sent again, shorter; its slot stays used.
             self._blocked = getattr(error, "reason", None) != _TOO_LONG
             if isinstance(error, SubscriptionUsageLimitError):

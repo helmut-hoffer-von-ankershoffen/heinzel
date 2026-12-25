@@ -864,7 +864,8 @@ function DurableSessionView({
           setLive((work) => (work && workAfter(work, event)) ?? work);
           setPartial((previous) => {
             const text = grownReply(previous?.requestId === request.request_id ? previous.text : "", event);
-            return text ? { requestId: request.request_id, text } : previous;
+            if (text) return { requestId: request.request_id, text };
+            return event.event === "text" ? null : previous; // an answer hz refused leaves the screen
           });
         },
         undefined,

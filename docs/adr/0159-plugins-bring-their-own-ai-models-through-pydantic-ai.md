@@ -215,6 +215,16 @@ Checkable statements:
     Messages API at `base_url`, with the stored key as a bearer token, and lists no models. There is no token
     command (owner decision). `run_granted` refuses any binding that no pricing policy covers (any plugin, any
     endpoint) before building a model; `run_connected`, which is bounded by tokens, serves them.
+21. **Reading along on Claude Code** (2026-12-25). Pydantic AI can't stream the subscription bridge, so its answers came
+    whole. In a turn whose person watches, the bridge now asks Claude Code for its events as they come and shows the
+    words of the answer it is writing.
+    - The answer is still the one closed result at the end, checked as before. The words before it are for the screen
+      and never enter the engine's messages.
+    - An answer that Claude Code or hz refuses leaves the screen and is not kept. When the person stops the turn while
+      an answer is being written, the words they have read stay as its reply, as on every other AI.
+    - The flags are those of every other request with another form of the output, and the host admits these two sets
+      alone: no tool, no settings, no server of this Mac. A Claude Code without the options answers whole.
+    - A turn nobody watches, like a job, asks for one result.
 
 **Hard-wiring found, and where each is answered**
 

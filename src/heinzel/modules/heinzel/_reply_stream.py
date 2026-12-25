@@ -3,22 +3,18 @@
 A turn's model answers with hz's typed `Outcome` through Pydantic AI's output tool, so the reply people read is a
 field of that tool call's arguments. This capability listens to Pydantic AI's own run events (listening is what
 makes `AgentRun.next()` stream each model request), parses the output call's arguments so far as partial JSON and
-relays the reply's new text through the operation's `Progress` events: `text` with `{"text": delta}`, the same event
-the old general chat streamed (ADR 0045, ADR 0159). When the field being shown changes, or a retried request starts
-the reply over, one `text` event carries the whole text with `"replace": true`.
+relays the reply's new text to the screen (`_reply_shown`), the same event the old general chat streamed (ADR 0045,
+ADR 0159). When the field being shown changes, or a retried request starts the reply over, the whole text is sent again.
 
-Nothing here is persisted: the journal keeps only the final, validated message (ADR 0122), and a relay that fails
-is logged, never a failed turn. A model that can't stream (Claude Code's subscription model) gets no capability and
-answers whole, as before.
+Nothing here is persisted: the journal keeps only the final, validated message (ADR 0122). A model that can't stream
+gets no capability and answers whole; Claude Code's own words are read from its events (`_claude_pieces`).
 """
 
 import json
-import logging
 from dataclasses import dataclass, field
 from typing import cast
 
 from pydantic_ai import RunContext
-from pydantic_ai.capabilities import AbstractCapability
 from pydantic_ai.messages import (
     AgentStreamEvent,
     FinalResultEvent,
@@ -32,10 +28,8 @@ from pydantic_ai.models.function import FunctionModel
 from pydantic_core import from_json
 
 from heinzel.kernel import Emit
-from heinzel.kernel._logging import log_event
 from heinzel.modules.heinzel._engine import TurnDeps
-
-logger = logging.getLogger(__name__)
+from heinzel.modules.heinzel._reply_shown import ReplyShown
 
 REPLY_FIELDS = ("summary", "question")
 """The outcome's fields people read, in the order the final message picks them."""
@@ -65,19 +59,12 @@ def reply_text(arguments: str) -> str | None:
 
 
 @dataclass
-class ReplyStream(AbstractCapability[TurnDeps]):
+class ReplyStream(ReplyShown):
     """Relay the reply of a streamed turn as it grows; drop everything else the model streams."""
 
-    emit: Emit
     _arguments: dict[int, str] = field(default_factory=dict[int, str], init=False)
     _calls: dict[int, str] = field(default_factory=dict[int, str], init=False)
     _output: int | None = field(default=None, init=False)
-    _sent: str = field(default="", init=False)
-
-    @property
-    def text(self) -> str:
-        """The reply as far as it was relayed: what the person has read so far."""
-        return self._sent
 
     async def on_event(self, ctx: RunContext[TurnDeps], *, event: AgentStreamEvent) -> None:
         """Follow the output tool call's arguments and relay the reply's new text."""
@@ -122,17 +109,8 @@ class ReplyStream(AbstractCapability[TurnDeps]):
         if self._output is None:
             return
         text = reply_text(self._arguments.get(self._output, ""))
-        if text is None or text == self._sent:
-            return
-        if text.startswith(self._sent):
-            data: dict[str, object] = {"text": text[len(self._sent) :]}
-        else:
-            data = {"text": text, "replace": True}
-        self._sent = text
-        try:
-            self.emit("text", data)
-        except Exception as exc:  # noqa: BLE001 - a relay that fails never fails the turn: the final message shows
-            log_event(logger, "heinzel.reply_stream.failed", level=logging.WARNING, error=type(exc).__name__)
+        if text is not None:
+            self.show(text)
 
 
 def reply_streams(emit: Emit | None, model: Model) -> list[ReplyStream]:

@@ -30,7 +30,7 @@ from heinzel.kernel._claude_code import Denial, SubscriptionDeniedError
 from heinzel.kernel.ai._ai_models import PluginModelError
 from heinzel.modules.heinzel._engine import EngineCheckpoint, EngineResult, Outcome, TurnDeps, TurnLimits, run_turn
 from heinzel.modules.heinzel._plugin_turn import TurnNoLongerHoldsError
-from heinzel.modules.heinzel._reply_stream import ReplyStream
+from heinzel.modules.heinzel._reply_shown import ReplyShown
 from heinzel.modules.heinzel._turn_bounds import Did, RequestTimedOutError, TurnBounds, reopen
 from heinzel.modules.heinzel._turn_pace import TurnPace
 from heinzel.modules.heinzel._turn_stop import HALTS, TurnWork
@@ -237,7 +237,7 @@ async def run_long_turn(  # noqa: PLR0913 - the engine's own inputs, the pace an
 
 def _written(capabilities: Sequence[AbstractCapability[TurnDeps]]) -> str:
     """What the person has already seen of an answer that was cut off."""
-    return next((hook.text for hook in capabilities if isinstance(hook, ReplyStream)), "")
+    return next((hook.text for hook in capabilities if isinstance(hook, ReplyShown)), "")
 
 
 def answer_text(turn: LongTurn, pace: TurnPace, work: TurnWork, steps: Sequence[Step]) -> str:

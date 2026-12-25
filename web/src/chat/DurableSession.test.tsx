@@ -2145,6 +2145,48 @@ it("shows the reply as the Heinzel writes it, then only the final message from t
   expect(screen.getAllByText(/Hello from the model/)).toHaveLength(1);
 });
 
+it("takes an answer hz refused off the screen while the next one is written", async () => {
+  const releases: (() => void)[] = [];
+  const held = () => new Promise<void>((release) => releases.push(release));
+  mockApi({
+    ...shell,
+    "/api/heinzel/session": { ...snapshot, name: "Bruno", profile_revision: 1, messages: [] },
+    "/api/heinzel/chat": async (request: Request) => {
+      const body = await request.json();
+      return { session_id: sessionId, request_id: body.request_id, disposition: "queued", inbox_position: 1 };
+    },
+    "/api/stream/heinzel/answer-chat": () => {
+      const encoder = new TextEncoder();
+      const stream = new ReadableStream({
+        async start(controller) {
+          controller.enqueue(encoder.encode(frame("text", { text: "A first try" })));
+          await held();
+          controller.enqueue(encoder.encode(frame("text", { text: "", replace: true })));
+          await held();
+          controller.enqueue(encoder.encode(frame("text", { text: "The second" })));
+          await held();
+          controller.close();
+        },
+      });
+      return new Response(stream, { headers: { "Content-Type": "text/event-stream" } });
+    },
+  });
+  renderAt(`/?chat=${sessionId}`);
+  const composer = await screen.findByLabelText(/^Message /);
+  fireEvent.change(composer, { target: { value: "Hi" } });
+  fireEvent.keyDown(composer, { key: "Enter" });
+  await screen.findByText("A first try");
+  await waitFor(() => expect(releases).toHaveLength(1));
+  await act(async () => releases[0]?.());
+  await waitFor(() => expect(document.querySelector("[data-streaming]")).toBeNull());
+  expect(screen.queryByText("A first try")).not.toBeInTheDocument();
+  await waitFor(() => expect(releases).toHaveLength(2));
+  await act(async () => releases[1]?.());
+  expect(await screen.findByText("The second")).toBeInTheDocument();
+  await waitFor(() => expect(releases).toHaveLength(3));
+  await act(async () => releases[2]?.());
+});
+
 it("falls back to the journal's whole answer when the stream breaks mid-reply", async () => {
   let stored: Record<string, unknown> = { ...snapshot, name: "Bruno", profile_revision: 1, messages: [] };
   mockApi({
