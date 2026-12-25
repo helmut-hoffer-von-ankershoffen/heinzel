@@ -139,6 +139,8 @@ def test_old_receipts_go_into_a_file_for_each_job_and_month(folder, receipts):
     pack_all(receipts)
     assert [path.name[:7] for path in packs(folder, JOB)] == ["2026-11", "2026-12"]
     assert len(packs(folder)) == 4
+    assert {path.stat().st_mode & 0o777 for path in packs(folder)} == {0o600}
+    assert {path.parent.stat().st_mode & 0o777 for path in packs(folder)} == {0o700}
     assert packed(folder) | singles(folder) == before  # every field, and the name with the time it was written
     assert not packed(folder).keys() & singles(folder).keys()
     kept = [name for name in before if name >= f"{NOW - packing.KEEP:%Y%m%dT}"]
