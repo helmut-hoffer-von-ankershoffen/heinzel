@@ -3,11 +3,8 @@
 Every case uses a fake home and a fake system Applications folder; bundles are inert files and nothing is launched.
 """
 
-import json
 import os
-import plistlib
 import shutil
-import struct
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -15,36 +12,18 @@ from types import SimpleNamespace
 import pytest
 from pydantic import BaseModel, ConfigDict, ValidationError
 
+from heinzel import HeinzelError
 from heinzel.heads import _desktop_installation as desktop
+from heinzel.heads import _desktop_previous as previous
+from tests._desktop_app import extract_native, install_electron, make_bundle, no_native_processes
 
 pytestmark = pytest.mark.unit
 
 
-def _fetch(version: str, directory: Path, _reporter: object = None) -> Path:
+def _fetch(version: str, directory: Path, _reporter: object = None, **_flavor: object) -> Path:
     archive = directory / "archive"
     archive.write_text(version)
     return archive
-
-
-def _extract(archive: Path, staging: Path) -> Path:
-    version = archive.read_text()
-    bundle = staging / desktop.BUNDLE_NAME
-    macos = bundle / "Contents" / "MacOS"
-    macos.mkdir(parents=True)
-    (bundle / "release").write_text(version)
-    (bundle / "Contents" / "Info.plist").write_bytes(
-        plistlib.dumps(
-            {
-                "CFBundleIdentifier": "org.heinzelmaennchen.desktop",
-                "CFBundleExecutable": "Heinzelmaennchen",
-                "CFBundleShortVersionString": version,
-            }
-        )
-    )
-    executable = macos / "Heinzelmaennchen"
-    executable.write_bytes(struct.pack("<8I", 0xFEEDFACF, 0x0100000C, 0, 2, 0, 0, 0, 0))
-    executable.chmod(0o700)
-    return bundle
 
 
 def _rename(source: Path, target: Path, *, swap: bool = False) -> None:
@@ -70,17 +49,13 @@ def mac(monkeypatch, tmp_path):
     executable.touch(mode=0o700)
     monkeypatch.setattr(desktop, "SYSTEM_APPLICATIONS", system)
     monkeypatch.setattr(desktop, "_check_platform", lambda: None)
-    monkeypatch.setattr(desktop, "NEW_INSTALL_FLAVOR", desktop.DesktopFlavor.ELECTRON)  # these bundles are Electron
     monkeypatch.setattr(desktop, "fetch_archive", _fetch)
-    monkeypatch.setattr(desktop, "extract_bundle", _extract)
+    monkeypatch.setattr(desktop, "extract_bundle", extract_native)
     monkeypatch.setattr(desktop, "_prepare_for_gatekeeper", lambda _bundle, **_options: None)
     monkeypatch.setattr(desktop, "require_download", lambda _bundle: None)
     monkeypatch.setattr(desktop, "_in_use", lambda _bundle: False)
-    # Location/transaction fixtures have no native processes or LaunchServices registration.
-    # Keep production lifecycle decisions, but isolate both OS boundaries for every flavor.
-    monkeypatch.setattr(desktop.widget, "inventory", lambda: ())
-    native = SimpleNamespace(register=lambda _bundle: True)
-    monkeypatch.setattr(desktop.widget, "Native", lambda: native)
+    # Keep production lifecycle decisions, but isolate both OS boundaries.
+    no_native_processes(monkeypatch)
     if sys.platform != "darwin":
         monkeypatch.setattr(desktop, "_rename", _rename)
     yield home, system, executable
@@ -95,32 +70,22 @@ def _bundles(home: Path, system: Path) -> list[Path]:
     ]
 
 
-def test_swift_install_and_update_preserve_flavor(mac, monkeypatch):
-    home, _system, executable = mac
+def test_an_install_and_an_update_take_the_native_app(mac, monkeypatch):
+    home, system, executable = mac
     flavors = []
 
     def fetch(version, directory, reporter, *, flavor):
         flavors.append(flavor)
         return _fetch(version, directory, reporter)
 
-    def extract(archive, staging):
-        bundle = _extract(archive, staging)
-        info = bundle / "Contents" / "Info.plist"
-        data = plistlib.loads(info.read_bytes())
-        data.update(CFBundleIdentifier="team.heinzel.apple", CFBundleExecutable="Heinzel")
-        info.write_bytes(plistlib.dumps(data))
-        (bundle / "Contents" / "MacOS" / "Heinzelmaennchen").rename(bundle / "Contents" / "MacOS" / "Heinzel")
-        return bundle
-
     monkeypatch.setattr(desktop, "fetch_archive", fetch)
-    monkeypatch.setattr(desktop, "extract_bundle", extract)
     assert desktop.install_desktop("1.0.0", executable, home=home, flavor=desktop.DesktopFlavor.NATIVE) == "installed"
     assert desktop.install_desktop("1.0.1", executable, home=home, update_only=True) == "updated"
     assert flavors == [desktop.DesktopFlavor.NATIVE, desktop.DesktopFlavor.NATIVE]
     config = home / ".config" / "heinzel"
     assert desktop._locate(home, config)[1].flavor == "swift"
     assert not (config / desktop._JOURNAL).exists()
-    assert not list(_system.glob(".heinzel-desktop-*"))
+    assert not list(system.glob(".heinzel-*"))  # nothing is kept aside: no Electron app was replaced
 
     def unavailable_inventory():
         raise desktop.widget.NativeUnavailableError
@@ -131,6 +96,13 @@ def test_swift_install_and_update_preserve_flavor(mac, monkeypatch):
     assert desktop.install_desktop("1.0.2", executable, home=home, update_only=True) == "deferred"
     assert (config / desktop._RECEIPT).read_bytes() == before
     assert flavors == [desktop.DesktopFlavor.NATIVE, desktop.DesktopFlavor.NATIVE]
+
+
+def test_the_installer_takes_no_electron_app_for_a_mac(mac):
+    home, system, executable = mac
+    with pytest.raises(HeinzelError, match="no longer makes an Electron app for the Mac"):
+        desktop.install_desktop("1.0.0", executable, home=home, flavor=desktop.DesktopFlavor.ELECTRON)
+    assert _bundles(home, system) == []
 
 
 class LegacyReceipt(BaseModel):
@@ -144,46 +116,14 @@ class LegacyReceipt(BaseModel):
     executable: str
 
 
-@pytest.mark.parametrize("original", [desktop.DesktopFlavor.ELECTRON, desktop.DesktopFlavor.NATIVE])
 @pytest.mark.parametrize("after_move", [1, 2, 3])
-def test_interrupted_flavor_switch_restores_original_bundle_and_receipt(  # noqa: PLR0915 - whole interrupted transaction
-    mac, monkeypatch, original, after_move
-):
+def test_an_interrupted_change_to_the_native_app_restores_the_electron_app_and_its_record(mac, monkeypatch, after_move):
     home, system, executable = mac
-    selected = desktop.DesktopFlavor.ELECTRON
-
-    def fetch(version, directory, reporter, *, flavor=desktop.DesktopFlavor.ELECTRON):
-        nonlocal selected
-        selected = flavor
-        return _fetch(version, directory, reporter)
-
-    def extract(archive, staging):
-        bundle = _extract(archive, staging)
-        if selected == desktop.DesktopFlavor.NATIVE:
-            info = bundle / "Contents" / "Info.plist"
-            data = plistlib.loads(info.read_bytes())
-            data.update(CFBundleIdentifier="team.heinzel.apple", CFBundleExecutable="Heinzel")
-            info.write_bytes(plistlib.dumps(data))
-            (bundle / "Contents" / "MacOS" / "Heinzelmaennchen").rename(bundle / "Contents" / "MacOS" / "Heinzel")
-        return bundle
-
-    monkeypatch.setattr(desktop, "fetch_archive", fetch)
-    monkeypatch.setattr(desktop, "extract_bundle", extract)
-    assert desktop.install_desktop("1.0.0", executable, home=home, flavor=original) == "installed"
     config = home / ".config" / "heinzel"
-    bundle = system / desktop.BUNDLE_NAME
+    bundle = install_electron(home, executable, "0.9.0", system)
     receipt = config / desktop._RECEIPT
     before_receipt, before_inode = receipt.read_bytes(), bundle.stat().st_ino
-    if original == desktop.DesktopFlavor.NATIVE:
-        with pytest.raises(ValidationError):
-            LegacyReceipt.model_validate_json(before_receipt)
-    else:
-        LegacyReceipt.model_validate_json(before_receipt)
-        assert "flavor" not in json.loads(before_receipt)
-
-    target = (
-        desktop.DesktopFlavor.NATIVE if original == desktop.DesktopFlavor.ELECTRON else desktop.DesktopFlavor.ELECTRON
-    )
+    LegacyReceipt.model_validate_json(before_receipt)
     apply, recover = desktop._Move.apply, desktop._recover_transaction
     count = 0
 
@@ -198,24 +138,19 @@ def test_interrupted_flavor_switch_restores_original_bundle_and_receipt(  # noqa
     monkeypatch.setattr(desktop._Move, "apply", interrupt)
     monkeypatch.setattr(desktop, "_recover_transaction", lambda *_args: None)
     with pytest.raises(KeyboardInterrupt):
-        desktop.install_desktop("1.0.0", executable, home=home, flavor=target)
+        desktop.install_desktop("1.0.0", executable, home=home)
     assert (config / desktop._JOURNAL).exists()
     monkeypatch.setattr(desktop, "_recover_transaction", recover)
     assert desktop._recover_before_use(home, config)
     assert not (config / desktop._JOURNAL).exists()
     assert receipt.read_bytes() == before_receipt
     assert bundle.stat().st_ino == before_inode
-    assert desktop.DesktopFlavor(desktop._locate(home, config)[1].flavor) == original
+    assert desktop._locate(home, config)[1].flavor == "electron"
     desktop._confirm_installed(bundle, config, desktop.SILENT)
     monkeypatch.setattr(desktop._Move, "apply", apply)
-    assert desktop.install_desktop("1.0.0", executable, home=home, flavor=target) == "updated"
-    switched_receipt = receipt.read_bytes()
-    if target == desktop.DesktopFlavor.ELECTRON:
-        LegacyReceipt.model_validate_json(switched_receipt)
-        assert "flavor" not in json.loads(switched_receipt)
-    else:
-        with pytest.raises(ValidationError):
-            LegacyReceipt.model_validate_json(switched_receipt)
+    assert desktop.install_desktop("1.0.0", executable, home=home) == "updated"
+    with pytest.raises(ValidationError):
+        LegacyReceipt.model_validate_json(receipt.read_bytes())
 
 
 @pytest.mark.parametrize("writable", [True, False], ids=["admin", "standard-user"])
@@ -276,7 +211,7 @@ def test_a_running_app_is_not_moved(mac, monkeypatch):
     system.chmod(0o555)
     desktop.install_desktop("1.0.0", executable, home=home)
     system.chmod(0o755)
-    monkeypatch.setattr(desktop, "_in_use", lambda _bundle: True)
+    monkeypatch.setattr(desktop.widget, "in_use", lambda _bundle: True)
     assert desktop.install_desktop("1.0.0", executable, home=home) == "current"
     assert _bundles(home, system) == [home / "Applications" / desktop.BUNDLE_NAME]
 
@@ -534,16 +469,9 @@ def test_a_failed_step_logs_the_same_two_lines_the_person_reads(mac, caplog):
 # A genuine Heinzel app hz did not record is replaced unasked; anything else is refused with its reason.
 
 
-def _copy_of(folder: Path, *, bundle_id: str = "org.heinzelmaennchen.desktop", version: str = "0.9.0") -> Path:
+def _copy_of(folder: Path, *, variant: str = "electron", version: str = "0.9.0", **info: str) -> Path:
     """A Heinzel app that arrived by a download, an older hz or its own updater: no install record matches it."""
-    staging = folder.parent / f"staging-{folder.name}"
-    staging.mkdir()
-    archive = staging / "archive"
-    archive.write_text(version)
-    bundle = _extract(archive, staging)
-    info = bundle / "Contents" / "Info.plist"
-    info.write_bytes(plistlib.dumps({**plistlib.loads(info.read_bytes()), "CFBundleIdentifier": bundle_id}))
-    return bundle.rename(folder / desktop.BUNDLE_NAME)
+    return make_bundle(folder, version, variant, **info)
 
 
 @pytest.fixture
@@ -554,18 +482,88 @@ def sealed(monkeypatch):
     return reports
 
 
-def test_a_genuine_app_without_a_record_is_moved_to_the_trash_and_replaced(mac, sealed):
+def _ran(home: Path, system: Path, monkeypatch) -> list[str]:
+    """What is in the Trash, by release, once the new app was seen to run."""
+    monkeypatch.setattr(desktop, "is_open", lambda _bundle: True)
+    monkeypatch.setattr(previous, "STEADY_SECONDS", 0.0)
+    assert list((home / ".Trash").iterdir()) == []
+    previous.seen(system / desktop.BUNDLE_NAME, "1.0.0", home / ".config/heinzel")
+    assert not list(system.glob(".heinzel-*"))
+    return [(path / "release").read_text() for path in (home / ".Trash").iterdir()]
+
+
+@pytest.mark.parametrize("replace", [False, True])
+@pytest.mark.parametrize("variant", ["electron", "native"])
+def test_a_genuine_app_without_a_record_is_replaced_and_goes_to_the_trash_later(
+    mac, sealed, monkeypatch, variant, replace
+):
+    home, system, executable = mac
+    (home / ".Trash").mkdir()
+    _copy_of(system, variant=variant)
+    notes: list[str] = []
+    assert desktop.install_desktop("1.0.0", executable, home=home, notes=notes, replace=replace) == "updated"
+    assert (system / desktop.BUNDLE_NAME / "release").read_text() == "1.0.0"
+    assert desktop.desktop_location(home) == system / desktop.BUNDLE_NAME
+    assert len(notes) == 1
+    assert "until the new app runs" in notes[0]
+    assert _ran(home, system, monkeypatch) == ["0.9.0"]  # nothing is deleted
+
+
+def test_a_genuine_app_is_replaced_even_by_its_own_version(mac, sealed):
+    """hz vouches only for what it downloaded and checked: the copy that lay there is never just recorded."""
+    home, system, executable = mac
+    (home / ".Trash").mkdir()
+    copy = _copy_of(system, variant="native", version="1.0.0").stat().st_ino
+    assert desktop.install_desktop("1.0.0", executable, home=home) == "updated"
+    assert (system / desktop.BUNDLE_NAME).stat().st_ino != copy
+
+
+def test_two_genuine_apps_end_as_one(mac, sealed, monkeypatch):
     home, system, executable = mac
     (home / ".Trash").mkdir()
     _copy_of(system)
+    second = home / "Applications"
+    second.mkdir(mode=0o700)
+    _copy_of(second, version="0.8.0")
+    assert desktop.install_desktop("1.0.0", executable, home=home) == "updated"
+    assert _bundles(home, system) == [system / desktop.BUNDLE_NAME]
+    [trashed] = (home / ".Trash").iterdir()
+    assert (trashed / "release").read_text() == "0.8.0"
+
+
+def test_a_copy_beside_hzs_own_app_goes_to_the_trash_only_when_asked(mac, sealed):
+    home, system, executable = mac
+    (home / ".Trash").mkdir()
     assert desktop.install_desktop("1.0.0", executable, home=home) == "installed"
-    assert (system / desktop.BUNDLE_NAME / "release").read_text() == "1.0.0"
-    (trashed,) = (home / ".Trash").iterdir()
-    assert (trashed / "release").read_text() == "0.9.0"  # nothing is deleted
-    assert desktop.desktop_location(home) == system / desktop.BUNDLE_NAME
+    beside = home / "Applications"
+    beside.mkdir(mode=0o700)
+    _copy_of(beside)
+    assert desktop.install_desktop("1.0.0", executable, home=home) == "current"
+    assert len(_bundles(home, system)) == 2
+    assert desktop.install_desktop("1.0.0", executable, home=home, replace=True) == "current"
+    assert _bundles(home, system) == [system / desktop.BUNDLE_NAME]
+    assert len(list((home / ".Trash").iterdir())) == 1
 
 
-def test_a_genuine_app_whose_record_does_not_match_is_replaced(mac, sealed):
+@pytest.mark.parametrize("replace", [False, True])
+def test_no_app_leaves_its_place_before_the_new_one_is_here(mac, sealed, monkeypatch, replace):
+    home, system, executable = mac
+    (home / ".Trash").mkdir()
+    bundle = _copy_of(system, **({"CFBundleIdentifier": "com.example.other"} if replace else {}))
+    here = bundle.stat().st_ino
+
+    def offline(*_args, **_kwargs):
+        assert bundle.stat().st_ino == here
+        raise ConnectionError
+
+    monkeypatch.setattr(desktop, "fetch_archive", offline)
+    with pytest.raises(ConnectionError):
+        desktop.install_desktop("1.0.0", executable, home=home, replace=replace)
+    assert bundle.stat().st_ino == here
+    assert list((home / ".Trash").iterdir()) == []
+
+
+def test_a_genuine_app_whose_record_does_not_match_is_replaced(mac, sealed, monkeypatch):
     home, system, executable = mac
     (home / ".Trash").mkdir()
     desktop.install_desktop("1.0.0", executable, home=home)
@@ -573,24 +571,24 @@ def test_a_genuine_app_whose_record_does_not_match_is_replaced(mac, sealed):
     bundle.rename(system / "kept.app")  # its own updater put another copy in place
     _copy_of(system, version="1.0.1")
     assert desktop.desktop_installed(home) is None  # the record names the old copy
-    assert desktop.install_desktop("1.1.0", executable, home=home) == "installed"
+    assert desktop.install_desktop("1.1.0", executable, home=home) == "updated"
     assert desktop.desktop_installed(home) == (bundle, "1.1.0")
-    assert [(path / "release").read_text() for path in (home / ".Trash").iterdir()] == ["1.0.1"]
+    assert _ran(home, system, monkeypatch) == ["1.0.1"]
 
 
 @pytest.mark.parametrize(
     ("make", "reason"),
     [
-        (lambda system: _copy_of(system, bundle_id="com.example.other"), "identifier com.example.other, not"),
+        (lambda system: _copy_of(system, CFBundleIdentifier="com.example.other"), "identifier com.example.other, not"),
+        (lambda system: _copy_of(system, CFBundleExecutable="other"), "it starts other, not Heinzelmaennchen"),
         (lambda system: (system / desktop.BUNDLE_NAME).symlink_to(system.parent), "a link to another place"),
-        (lambda system: _copy_of(system, bundle_id="team.heinzel.apple"), "it is the Native app, not the Electron"),
     ],
 )
 def test_an_app_that_is_not_a_genuine_heinzel_app_is_refused_with_its_reason(mac, sealed, make, reason):
     home, system, executable = mac
     make(system)
     with pytest.raises(desktop.DesktopInstallationError) as failure:
-        desktop.install_desktop("1.0.0", executable, home=home, flavor=desktop.DesktopFlavor.ELECTRON)
+        desktop.install_desktop("1.0.0", executable, home=home)
     assert reason in str(failure.value)
     assert failure.value.problem is not None
     assert reason in failure.value.problem.happened
@@ -606,31 +604,12 @@ def test_a_copy_whose_signature_is_broken_is_refused(mac, sealed):
     assert (system / desktop.BUNDLE_NAME / "release").read_text() == "0.9.0"
 
 
-def test_a_new_mac_gets_the_native_app():
-    assert desktop.NEW_INSTALL_FLAVOR == desktop.DesktopFlavor.NATIVE
-
-
-def test_an_installed_app_keeps_its_flavor_and_a_new_mac_gets_the_default(mac, monkeypatch):
-    home, system, _executable = mac
-    config = home / ".config" / "heinzel"
-    monkeypatch.setattr(desktop, "NEW_INSTALL_FLAVOR", desktop.DesktopFlavor.NATIVE)
-    assert desktop._chosen_flavor(None, home, config) == desktop.DesktopFlavor.NATIVE
-    _copy_of(system)
-    assert desktop._chosen_flavor(None, home, config) == desktop.DesktopFlavor.ELECTRON  # never switched unasked
-    assert desktop._chosen_flavor(desktop.DesktopFlavor.NATIVE, home, config) == desktop.DesktopFlavor.NATIVE
-
-
-def test_a_leftover_electron_record_without_its_app_gets_the_native_app(mac, monkeypatch):
-    """l8jsj: after a reset only an old Electron receipt is left; with no app on the Mac, the default applies."""
-    home, _system, _executable = mac
-    config = home / ".config" / "heinzel"
-    config.mkdir(parents=True, exist_ok=True)
-    monkeypatch.setattr(desktop, "NEW_INSTALL_FLAVOR", desktop.DesktopFlavor.NATIVE)
-    legacy = {"release": "0.9.40", "device": 1, "inode": 2, "birth_time": None, "executable": "/usr/bin/hz"}
-    (config / desktop._RECEIPT).write_text(json.dumps(legacy))  # an Electron-era receipt names no flavor
-    (config / desktop._RECEIPT).chmod(0o600)
-    assert desktop._chosen_flavor(None, home, config) == desktop.DesktopFlavor.NATIVE
-    assert desktop._chosen_flavor(desktop.DesktopFlavor.ELECTRON, home, config) == desktop.DesktopFlavor.ELECTRON
+def test_a_leftover_electron_record_without_its_app_gets_the_native_app(mac):
+    """l8jsj: after a reset only an old Electron receipt is left."""
+    home, system, executable = mac
+    shutil.rmtree(install_electron(home, executable, "0.9.40", system))
+    assert desktop.install_desktop("1.0.0", executable, home=home, forget=True) == "installed"
+    assert desktop._locate(home, home / ".config/heinzel")[1].flavor == "swift"
 
 
 def test_the_open_genuine_copy_is_what_an_update_quits(mac, sealed):

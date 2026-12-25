@@ -241,7 +241,7 @@ $ hz app doctor [OPTIONS]
 Install the desktop app for this version of Heinzel.
 
 Install or refresh the desktop app to match this hz version. Use `hz system update` to update Heinzel core
-and plugins. An installed app keeps its flavor unless you choose another.
+and plugins. On a Mac this is the native app; an Electron app from an earlier version is replaced by it.
 
 Heinzel installs only an app that this project signed with its Apple Developer ID and that Apple
 notarized. It checks the download&#x27;s origin and sha256 too, and by default does not quarantine the app.
@@ -255,11 +255,11 @@ $ hz app install [OPTIONS]
 **Options**:
 
 * `--keep-quarantine`: Mark the app as downloaded so macOS asks once before the first open (Open Anyway in System Settings, Privacy &amp; Security).
-* `--replace`: Move a Heinzelmaennchen.app that hz app install did not install to the Trash (nothing is deleted), then install a verified copy.
+* `--replace`: Also replace a Heinzelmaennchen.app that hz app install did not install. It goes to the Trash once the verified copy is here; nothing is deleted.
 * `-y, --yes`: Forget an earlier install whose app is gone, without asking.
 * `--details`: Also print the installer&#x27;s full diagnosis (paths and internal state) when something fails.
-* `--flavor <native|electron>`: Which desktop app: native (the default for a new install on macOS) or electron (the only one on Linux). An installed app keeps its flavor unless you name the other one.
-* `--restart`: If the app is open and needs the update, quit it, install, and open it again. It waits up to 20 seconds for the quit and never forces it: an app still open then is left open and the command ends with exit code 75. Switching to the other --flavor always does this.
+* `--flavor <native|electron>`: Which desktop app: native (the only one on macOS) or electron (the only one on Linux). On a Mac that still has the Electron app, native also quits it and opens the new app; without this option it follows with its update.
+* `--restart`: If the app is open and needs the update, quit it, install, and open it again. It waits up to 20 seconds for the quit and never forces it: an app still open then is left open and the command ends with exit code 75. --flavor native always does this to an Electron app.
 * `--help`: Show this message and exit.
 
 ### `hz app open`
@@ -312,7 +312,8 @@ $ hz app uninstall [OPTIONS]
 Update the managed desktop to this hz version; keep a newer desktop.
 
 Run hz app install first for an absent or unmanaged app. Use hz system update for core and plugins.
-Switching flavor quits and reopens the owned app. An app that cannot quit is left unchanged.
+An Electron app from an earlier version is replaced by the native one. An app that cannot quit is left
+unchanged.
 
 **Usage**:
 
@@ -326,7 +327,7 @@ $ hz app update [OPTIONS]
 * `--replace`: Replacement requires hz app install --replace.
 * `-y, --yes`: Compatibility flag; update never adopts an unmanaged app.
 * `--details`: Also print the installer&#x27;s full diagnosis (paths and internal state) when something fails.
-* `--flavor <native|electron>`: Which desktop app: native (the default for a new install on macOS) or electron (the only one on Linux). An installed app keeps its flavor unless you name the other one.
+* `--flavor <native|electron>`: Which desktop app: native (the only one on macOS) or electron (the only one on Linux). On a Mac that still has the Electron app, native also quits it and opens the new app; without this option it follows with its update.
 * `--restart`: Quit and reopen an owned app that needs updating.
 * `--help`: Show this message and exit.
 

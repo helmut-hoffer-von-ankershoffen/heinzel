@@ -210,7 +210,7 @@ def test_committed_install_retains_journal_and_resources_then_same_version_retri
         (staging / desktop.BUNDLE_NAME / "new-resource").write_text("new")
         for name in (desktop._BINDING, desktop._RECEIPT):
             (files / name).write_text("new")
-        desktop._commit(bundle, config, staging, files, "install", native_lifecycle=True)
+        desktop._commit(bundle, config, staging, files, "install")
     assert (bundle / "new-resource").exists()
     assert (staging / desktop.BUNDLE_NAME / "old-resource").read_text() == "keep while mapped"
     assert (config / desktop._JOURNAL).exists()
@@ -233,7 +233,7 @@ def test_retired_inode_substitution_is_never_cleaned(tmp_path, monkeypatch):
         (staging / desktop.BUNDLE_NAME).mkdir()
         for name in (desktop._BINDING, desktop._RECEIPT):
             (files / name).write_text("new")
-        desktop._commit(bundle, config, staging, files, "install", native_lifecycle=True)
+        desktop._commit(bundle, config, staging, files, "install")
     retired = staging / desktop.BUNDLE_NAME
     retired.rename(staging / "original")
     retired.mkdir()
@@ -266,9 +266,7 @@ def test_late_widget_after_final_inventory_keeps_committed_resources(tmp_path, m
         (staging / desktop.BUNDLE_NAME).mkdir()
         for name in (desktop._BINDING, desktop._RECEIPT):
             (files / name).write_text("new")
-        state = desktop._install_candidate(
-            bundle, config, staging, files, receipt, desktop.SILENT, native_lifecycle=True
-        )
+        state = desktop._install_candidate(bundle, config, staging, files, receipt, desktop.SILENT)
     assert state == "installed-pending"
     assert (staging / desktop.BUNDLE_NAME / "old-resource").exists()
     assert not desktop._recover_before_use(tmp_path, config)
@@ -298,7 +296,7 @@ def test_native_transaction_rolls_back_each_failed_move_without_deleting_active_
         for name in (desktop._BINDING, desktop._RECEIPT):
             (files / name).write_text("new")
         with pytest.raises(PermissionError):
-            desktop._commit(bundle, config, staging, files, "install", native_lifecycle=True)
+            desktop._commit(bundle, config, staging, files, "install")
     assert (bundle / "old-resource").exists()
     assert (staging / desktop.BUNDLE_NAME / "candidate-resource").exists()
     assert (config / desktop._JOURNAL).exists()
@@ -345,7 +343,7 @@ def test_same_version_install_retries_registration_before_current_fast_path(tmp_
         (staging / desktop.BUNDLE_NAME).mkdir()
         for name in (desktop._BINDING, desktop._RECEIPT):
             (files / name).write_text("new")
-        desktop._commit(bundle, config, staging, files, "install", native_lifecycle=True)
+        desktop._commit(bundle, config, staging, files, "install")
 
     @contextmanager
     def locked(*_):
@@ -388,9 +386,7 @@ def test_failed_download_never_signals_existing_widget(tmp_path, monkeypatch):
 
     monkeypatch.setattr(desktop, "fetch_archive", fetch)
     with pytest.raises(ConnectionError):
-        desktop._install_release(
-            "0.9.51", executable, bundle, config, existing, keep_quarantine=False, flavor=desktop.DesktopFlavor.NATIVE
-        )
+        desktop._install_release("0.9.51", executable, bundle, config, existing, keep_quarantine=False)
     assert (bundle / "old-resource").exists()
     assert not (config / desktop._JOURNAL).exists()
 
@@ -414,7 +410,7 @@ def test_cleanup_crash_after_retired_directory_removal_is_resumable(tmp_path, mo
         for name in (desktop._BINDING, desktop._RECEIPT):
             (files / name).write_text("new")
         with pytest.raises(PermissionError):
-            desktop._commit(bundle, config, staging, files, "install", native_lifecycle=True)
+            desktop._commit(bundle, config, staging, files, "install")
     assert not staging.exists()
     assert files.exists()
     desktop._recover_transaction(bundle, config)
@@ -491,10 +487,7 @@ def test_unknown_inventory_is_never_idle_but_verified_gone_or_unrelated_images_a
 
 
 @pytest.mark.parametrize("phase", ["before-staging", "before-commit"])
-@pytest.mark.parametrize("target", [desktop.DesktopFlavor.NATIVE, desktop.DesktopFlavor.ELECTRON])
-def test_native_install_never_uses_false_legacy_comm_guard_to_admit_hidden_main(
-    model, monkeypatch, tmp_path, phase, target
-):
+def test_native_install_never_uses_false_legacy_comm_guard_to_admit_hidden_main(model, monkeypatch, tmp_path, phase):
     model.rows[0] = replace(model.rows[0], path=model.bundle / "Contents/MacOS/Heinzel")
     config = tmp_path / "config"
     config.mkdir(mode=0o700)
@@ -516,11 +509,10 @@ def test_native_install_never_uses_false_legacy_comm_guard_to_admit_hidden_main(
             config,
             receipt,
             keep_quarantine=False,
-            flavor=target,
         )
     else:
         state = desktop._install_candidate(
-            model.bundle, config, tmp_path / "stage", tmp_path / "files", receipt, desktop.SILENT, native_lifecycle=True
+            model.bundle, config, tmp_path / "stage", tmp_path / "files", receipt, desktop.SILENT
         )
     assert state == "deferred"
     assert not model.signaled
@@ -543,41 +535,41 @@ def test_native_migration_cannot_move_a_hidden_running_main(model, monkeypatch, 
 
 
 @pytest.mark.parametrize("late_widget", [False, True])
-def test_swift_to_electron_stages_before_stopping_old_widget_and_retains_late_image(tmp_path, monkeypatch, late_widget):
+def test_an_update_stages_before_stopping_the_old_widget_and_retains_a_late_image(tmp_path, monkeypatch, late_widget):
     bundle, config = _transaction(tmp_path, monkeypatch)
     executable = _fixture_cli(tmp_path)
     existing = desktop._Receipt(
         release="0.9.51", flavor="swift", device=1, inode=2, birth_time=None, executable=str(executable)
     )
     monkeypatch.setattr(desktop, "_owned_installation", lambda *_: existing)
-    events = []
-    running = {"widget": True, "late": False}
+    events, running = [], {"widget": True, "late": False}
     monkeypatch.setattr(desktop, "_in_use", lambda _: False)  # legacy comm could conceal the old widget
     monkeypatch.setattr(widget, "in_use", lambda _: running["widget"])
     monkeypatch.setattr(widget, "can_stage", lambda _: True)
-    monkeypatch.setattr(desktop, "fetch_archive", lambda _version, staging, _reporter: staging / "fixture.zip")
+    monkeypatch.setattr(desktop, "fetch_archive", lambda _version, staging, *_args, **_: staging / "fixture.zip")
 
     def extract(_archive, expanded):
         candidate = expanded / desktop.BUNDLE_NAME
         candidate.mkdir()
-        (candidate / "new-electron-resource").write_text("new")
+        (candidate / "new-resource").write_text("new")
         return candidate
 
     monkeypatch.setattr(desktop, "extract_bundle", extract)
 
     def verify(_candidate, version, flavor):
-        assert version == "0.9.51"
-        assert flavor == desktop.DesktopFlavor.ELECTRON
-        events.append("verify-electron")
+        assert version == "0.9.52"
+        assert flavor == desktop.DesktopFlavor.NATIVE
+        events.append("verify")
 
     monkeypatch.setattr(desktop, "_verify_bundle", verify)
+    monkeypatch.setattr(desktop, "newer_macos", lambda _bundle: None)
     monkeypatch.setattr(desktop, "_prepare_for_gatekeeper", lambda *_args, **_kwargs: events.append("seal"))
 
     def quiesce(old_bundle):
         assert old_bundle == bundle
         assert (old_bundle / "old-resource").exists()
-        assert events == ["verify-electron", "seal"]
-        events.append("stop-old-swift-widget")
+        assert events == ["verify", "seal"]
+        events.append("stop-old-widget")
         running["widget"] = False
         return True
 
@@ -590,13 +582,11 @@ def test_swift_to_electron_stages_before_stopping_old_widget_and_retains_late_im
             running["late"] = late_widget
 
     monkeypatch.setattr(desktop, "_rename", rename)
-    monkeypatch.setattr(widget, "register", lambda _: (bundle / "new-electron-resource").exists())
+    monkeypatch.setattr(widget, "register", lambda _: (bundle / "new-resource").exists())
     monkeypatch.setattr(widget, "retired_in_use", lambda *_: running["late"])
-    result = desktop._install_release(
-        "0.9.51", executable, bundle, config, existing, keep_quarantine=False, flavor=desktop.DesktopFlavor.ELECTRON
-    )
-    assert events[-1] == "stop-old-swift-widget"
-    assert (bundle / "new-electron-resource").exists()
+    result = desktop._install_release("0.9.52", executable, bundle, config, existing, keep_quarantine=False)
+    assert events[-1] == "stop-old-widget"
+    assert (bundle / "new-resource").exists()
     assert result == ("installed-pending" if late_widget else "updated")
     journal_bytes = desktop._read_metadata(config / desktop._JOURNAL)
     if late_widget:
@@ -607,4 +597,4 @@ def test_swift_to_electron_stages_before_stopping_old_widget_and_retains_late_im
     else:
         assert journal_bytes is None
     new_receipt = desktop._Receipt.model_validate_json(desktop._read_metadata(config / desktop._RECEIPT))
-    assert new_receipt.flavor == "electron"
+    assert (new_receipt.flavor, new_receipt.release) == ("swift", "0.9.52")

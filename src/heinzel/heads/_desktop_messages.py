@@ -93,12 +93,6 @@ def reason_bundle_id(found: str | None, wanted: str) -> str:
     return f"it is another app (identifier {found or 'unreadable'}, not {wanted})"
 
 
-def reason_other_variant(variant: str) -> str:
-    """The other Heinzel variant sits there: hz never swaps one for the other unasked."""
-    other = "electron" if variant == "native" else "native"
-    return f"it is the {'Native' if variant == 'native' else 'Electron'} app, not the {other.capitalize()} app"
-
-
 def reason_executable(found: str | None, wanted: str) -> str:
     """The app starts another program than Heinzel's."""
     return f"it starts {found or 'no program'}, not {wanted}"
@@ -109,22 +103,34 @@ REASON_SIGNATURE = "its signature is broken, so macOS would call it damaged"
 
 def not_genuine(app: Path, reason: str, *, everyone: bool) -> Problem:
     """A copy hz did not install and will not replace unasked, with the reason."""
-    variant = next((name for name in ("Native", "Electron") if f"the {name} app, not" in reason), None)
-    action = (
-        f"Run hz app install --flavor {variant.lower()} to keep the {variant} app, or --replace to switch it."
-        if variant
-        else "Move it out of the folder in Finder, or run hz app install --replace to move it to the Trash."
+    return Problem(
+        f"The {app.name} in {folder(app.parent, everyone=everyone)} was left alone: {reason}.",
+        "Move it out of the folder in Finder, or run hz app install --replace to move it to the Trash.",
     )
-    return Problem(f"The {app.name} in {folder(app.parent, everyone=everyone)} was left alone: {reason}.", action)
 
 
 def trashed_copy(app: Path, name: str) -> str:
-    """The step row after --replace moved a foreign copy to the Trash."""
+    """The step row after a copy hz did not install was moved to the Trash."""
     return f"Moved      the copy hz did not install from {app.parent} to the Trash as {name}"
 
 
+def taken_over(app: Path) -> str:
+    """The step row after a genuine copy hz did not install was replaced."""
+    return f"Kept       the copy that was in {app.parent} until the new app runs; then it goes to the Trash"
+
+
+def not_trashed(app: Path) -> str:
+    """The step row after an uninstall that macOS did not let move the app before to the Trash."""
+    return f"Kept       the app you had before, for macOS did not take it into the Trash: {app}"
+
+
+def not_told_apart(app: Path) -> str:
+    """The step row about an app hz replaced and did not delete, for its note of the person's app can't be read."""
+    return f"Kept       an app that may be your own, for hz can't read its note about it: {app}"
+
+
 def trash_failed(app: Path, *, everyone: bool) -> Problem:
-    """--replace could not move the foreign copy."""
+    """Such a copy could not be moved."""
     return Problem(
         f"The {app.name} in {folder(app.parent, everyone=everyone)} could not be moved to the Trash.",
         "Move it to the Trash in Finder, then run hz app install again.",
@@ -260,6 +266,26 @@ def needs_apple_silicon() -> Problem:
     return Problem(
         "The Heinzelmännchen desktop app needs a Mac with Apple silicon (M1 or newer).",
         "Run hz ui open instead to use Heinzel in your browser.",
+    )
+
+
+NOT_STARTED = "The new Heinzelmännchen app did not start on this Mac."
+
+
+def did_not_start() -> Problem:
+    """The native app that replaced the Electron app did not start on this Mac, so the Electron app is back."""
+    return Problem(
+        "The new Heinzelmännchen app did not start on this Mac, so the app you had is back.",
+        "hz tries its next version by itself. To try this one again, run hz app install --restart.",
+    )
+
+
+def not_put_back(kept: Path | None, trashed: Path | None = None) -> Problem:
+    """As `did_not_start`, but the app before could not be put back: it is `kept` where it was, or `trashed` now."""
+    where = f"It is still in {kept}. " if kept else f"It is in the Trash, as {trashed.name}. " if trashed else ""
+    return Problem(
+        "The new Heinzelmännchen app did not start on this Mac, and the app you had could not be put back.",
+        f"{where}To try the new one again, run hz app open. Until then, run hz ui open for the browser.",
     )
 
 
