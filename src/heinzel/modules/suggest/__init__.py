@@ -208,8 +208,8 @@ def send(  # noqa: PLR0913, PLR0917 - the injected lets, then what the person se
     if not users_feature_enabled(FEATURE):
         raise HeinzelError(OFF if terminal else OFF_IN_THE_APP)
     adapter = _taker(view, settings, TRACKER_WRITE)
-    if isinstance(adapter, _Missing):
-        raise HeinzelError(adapter.terminal if terminal else adapter.app)
+    if isinstance(adapter, _Missing):  # the kernel refuses most of these before; the app then shows what `ready` says
+        raise HeinzelError(adapter.terminal)
     if not terminal and not (to_tracker and to_project):
         raise HeinzelError(UNSAID)
     goes = (adapter, kernel.resolve(SuggestSettings).project)
