@@ -357,7 +357,10 @@ def test_unchanged_index_install_says_when_the_newest_release_could_not_be_check
     assert releases.asked == [False]
     assert uv.commands == [install_command(requirement, PLUGIN)]
     assert (result.after, result.latest, result.pinned_to, result.updated) == ("0.2.0", None, pinned_to, False)
-    assert result.message == "hz 0.2.0 stays installed. The newest stable release could not be checked."
+    assert result.message.splitlines() == [
+        "hz 0.2.0 stays installed. The newest stable release could not be checked.",
+        "hz asks again with the next `hz system update`, and by itself while automatic updates are on.",
+    ]
     assert [(plugin.distribution, plugin.status) for plugin in result.plugins] == [("heinzel-acme", "unchanged")]
 
 

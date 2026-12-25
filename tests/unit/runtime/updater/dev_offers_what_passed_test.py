@@ -17,7 +17,7 @@ from heinzel.modules import system
 from heinzel.modules.system._models import UpdateResult
 from heinzel.modules.system._service import DEFAULT_REPOSITORY, GitHubReleases, SystemService
 from heinzel.modules.system.doctor import release_check
-from heinzel.modules.system.updater import _update_channels
+from heinzel.modules.system.updater import _github_kept, _update_channels
 from heinzel.modules.system.updater._schedule_early import check_early_core
 from heinzel.modules.system.updater._schedule_plan import Plan
 from heinzel.modules.system.updater._update import UpdateService
@@ -262,6 +262,18 @@ def test_who_has_a_failed_version_is_told_of_it_and_of_the_one_being_tested(hz, 
 
 
 # --- by its number --------------------------------------------------------------------------------------------------
+
+
+def test_a_version_by_its_number_is_a_new_look_at_the_plugins_as_well(hz, monkeypatch):
+    asked = []
+    monkeypatch.setattr(_github_kept, "get_json", lambda url, *_rest: asked.append(url) or {})
+    kept, url = _github_kept.KeptAnswers(), "https://api.github.com/repos/org/heinzel-acme/tags"
+    kept(url, None, 1.0)
+    kept(url, None, 1.0)
+    assert asked == [url]
+    hz("0.9.99rc74").named("0.9.99rc75", "0.9.99rc74")
+    kept(url, None, 1.0)
+    assert asked == [url, url]
 
 
 def command(service, version, *, channel="dev", running="0.9.99rc74", prompter=None, **options):

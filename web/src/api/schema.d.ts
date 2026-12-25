@@ -2999,7 +2999,7 @@ export interface paths {
          *     few tests).
          *     Switching installs nothing until `hz system update`, and survives updates. Going back never downgrades: what is
          *     installed stays until the chosen channel is as new. The report also names what Beta and Dev take today, the newest
-         *     release there that passed its tests, and what is newer but left out, and why.
+         *     release there that passed its tests, and what is newer than the followed channel's release but left out, and why.
          */
         post: operations["system_channel"];
         delete?: never;
@@ -5537,14 +5537,13 @@ export interface paths {
          *     The terminal, `--json`, the REST API and MCP all run these defaults and never ask; `--yes` is accepted and does
          *     nothing.
          *
-         *     On Beta and Dev it installs the newest release that passed its tests and says in one line what is newer and left
-         *     out: one that did not pass, or one still being tested. If hz can't ask, it says so and installs nothing newer. On
-         *     Dev, `hz system update 0.9.99rc76` installs exactly that version all the same: the only update that asks, and only
-         *     when that version did not pass (without a terminal it needs `--yes`).
+         *     On every channel but `main` it installs the newest release that passed its tests and says in one line what is newer
+         *     and left out: one that did not pass, or one still being tested. If hz can't ask, it says so and installs nothing
+         *     newer. On Dev, `hz system update 0.9.99rc76` installs exactly that version all the same: the only update that asks,
+         *     and only when that version did not pass (without a terminal it needs `--yes`).
          *
-         *     Installed from a release tag (`@vX.Y.Z`), it moves to the tag of the highest release in SemVer order (pre-releases
-         *     only if a pre-release is installed): one unauthenticated GET to the GitHub releases API, as `hz system release`
-         *     makes. With `--channel main` (or the setting
+         *     On Stable that is GitHub's latest release, exactly, wherever hz was installed from: a release tag (`@vX.Y.Z`), the
+         *     package index, or a wheel of Beta or Dev. With `--channel main` (or the setting
          *     `update_channel`) it updates to the newest commit of `main`. Pinned to another branch, a commit or a local source,
          *     it changes nothing and says which `--source` moves it. It never moves or suggests a release older than the
          *     installed version.
@@ -8144,7 +8143,7 @@ export interface components {
             installed_candidate: boolean;
             /**
              * Left Out
-             * @description On Beta and Dev: what is newer than the followed channel's release but not offered, and why, such as a release that did not pass its tests; also when the installed version did not.
+             * @description What is newer than the followed channel's release but not offered, and why, such as a release that did not pass its tests; also when the installed version did not.
              */
             left_out?: string | null;
             /**
@@ -22046,7 +22045,7 @@ export interface components {
             latest: string | null;
             /**
              * Left Out
-             * @description On Beta and Dev: what is newer but not offered, and why, such as a release that did not pass its tests; also when the installed version did not. None when nothing was left out.
+             * @description What is newer but not offered, and why, such as a release that did not pass its tests; also when the installed version did not. None when nothing was left out.
              */
             left_out?: string | null;
             /**
@@ -22095,7 +22094,7 @@ export interface components {
             latest: string | null;
             /**
              * Left Out
-             * @description What Beta or Dev has that is newer but did not pass its tests, or not yet, or that nobody could say; or what the tests said of the version asked for by its number. The message says it too.
+             * @description What the channel has that is newer but did not pass its tests, or not yet, or that nobody could say; or what the tests said of the version asked for by its number. The message says it too.
              */
             left_out?: string | null;
             /**
@@ -33233,7 +33232,7 @@ export interface operations {
                 version?: string | null;
                 /** @description Install from here instead, e.g. git+https://github.com/org/heinzel@v1.2.0 or a wheel. */
                 source?: string | null;
-                /** @description Follow `stable` (the default, setting `update_channel`; `release` is its earlier name): the newest published stable release, also from the other channels once it is as new; `beta`: the newest accepted candidate, or stable once it is newer; `dev`: the newest build or candidate that passed its tests, or stable once it is newer; or `main`: its newest commit. */
+                /** @description Follow `stable` (the default, setting `update_channel`; `release` is its earlier name): the newest final release that passed its tests, also from the other channels once it is as new; `beta`: the newest accepted candidate, or stable once it is newer; `dev`: the newest build or candidate that passed its tests, or stable once it is newer; or `main`: its newest commit. */
                 channel?: ("stable" | "beta" | "dev" | "main" | "release") | null;
                 /** @description Agrees to install the named version though it did not pass its tests, or not yet. Without one accepted and ignored: that update never asks, so there is nothing to agree to. */
                 yes?: boolean;

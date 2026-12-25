@@ -176,8 +176,8 @@ class UpdatePlan(BaseModel):
     core: str = Field(description="What happens to Heinzelmännchen itself, in one line.")
     left_out: str | None = Field(
         default=None,
-        description="On Beta and Dev: what is newer but not offered, and why, such as a release that did not pass its "
-        "tests; also when the installed version did not. None when nothing was left out.",
+        description="What is newer but not offered, and why, such as a release that did not pass its tests; also when "
+        "the installed version did not. None when nothing was left out.",
     )
     plugins: list[PluginPlan] = Field(default_factory=list[PluginPlan], description="Each installed plugin.")
     desktop: bool = Field(
@@ -232,8 +232,8 @@ class ChannelReport(BaseModel):
     )
     left_out: str | None = Field(
         default=None,
-        description="On Beta and Dev: what is newer than the followed channel's release but not offered, and why, such "
-        "as a release that did not pass its tests; also when the installed version did not.",
+        description="What is newer than the followed channel's release but not offered, and why, such as a release "
+        "that did not pass its tests; also when the installed version did not.",
     )
     installed: str = Field(default="", description="The hz version running here.")
     installed_ahead: bool = Field(
@@ -287,7 +287,7 @@ class UpdateResult(BaseModel):
     next: list[str] = Field(description="Commands that would move the installation, when it was left pinned.")
     left_out: str | None = Field(
         default=None,
-        description="What Beta or Dev has that is newer but did not pass its tests, or not yet, or that nobody could "
+        description="What the channel has that is newer but did not pass its tests, or not yet, or that nobody could "
         "say; or what the tests said of the version asked for by its number. The message says it too.",
     )
     plugins: list[PluginUpdate] = Field(

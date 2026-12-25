@@ -270,8 +270,8 @@ def update(  # noqa: PLR0913 - the service, where to install from, and each answ
         Literal["stable", "beta", "dev", "main", "release"] | None,
         Field(
             description="Follow `stable` (the default, setting `update_channel`; `release` is its earlier name): the "
-            "newest published stable release, also from the other channels once it is as new; `beta`: the newest "
-            "accepted candidate, or stable once it is newer; `dev`: the newest "
+            "newest final release that passed its tests, also from the other channels once it is as new; `beta`: the "
+            "newest accepted candidate, or stable once it is newer; `dev`: the newest "
             "build or candidate that passed its tests, or stable once it is newer; or `main`: its newest commit."
         ),
     ] = None,
@@ -346,14 +346,13 @@ def update(  # noqa: PLR0913 - the service, where to install from, and each answ
     The terminal, `--json`, the REST API and MCP all run these defaults and never ask; `--yes` is accepted and does
     nothing.
 
-    On Beta and Dev it installs the newest release that passed its tests and says in one line what is newer and left
-    out: one that did not pass, or one still being tested. If hz can't ask, it says so and installs nothing newer. On
-    Dev, `hz system update 0.9.99rc76` installs exactly that version all the same: the only update that asks, and only
-    when that version did not pass (without a terminal it needs `--yes`).
+    On every channel but `main` it installs the newest release that passed its tests and says in one line what is newer
+    and left out: one that did not pass, or one still being tested. If hz can't ask, it says so and installs nothing
+    newer. On Dev, `hz system update 0.9.99rc76` installs exactly that version all the same: the only update that asks,
+    and only when that version did not pass (without a terminal it needs `--yes`).
 
-    Installed from a release tag (`@vX.Y.Z`), it moves to the tag of the highest release in SemVer order (pre-releases
-    only if a pre-release is installed): one unauthenticated GET to the GitHub releases API, as `hz system release`
-    makes. With `--channel main` (or the setting
+    On Stable that is GitHub's latest release, exactly, wherever hz was installed from: a release tag (`@vX.Y.Z`), the
+    package index, or a wheel of Beta or Dev. With `--channel main` (or the setting
     `update_channel`) it updates to the newest commit of `main`. Pinned to another branch, a commit or a local source,
     it changes nothing and says which `--source` moves it. It never moves or suggests a release older than the
     installed version.
@@ -688,7 +687,7 @@ def channel(
     few tests).
     Switching installs nothing until `hz system update`, and survives updates. Going back never downgrades: what is
     installed stays until the chosen channel is as new. The report also names what Beta and Dev take today, the newest
-    release there that passed its tests, and what is newer but left out, and why.
+    release there that passed its tests, and what is newer than the followed channel's release but left out, and why.
     """
     selected = kernel.settings.update_channel
     dev, candidate = service.dev_today()
@@ -704,7 +703,7 @@ def channel(
             beta=beta,
             beta_is_stable=service.nothing_on_beta(),
             installed_ahead=service.waits(channel),
-            left_out=service.left_out(channel) if known.get(channel) else None,
+            left_out=service.left_out(channel) if channel == "stable" or known.get(channel) else None,
             dev_candidate=candidate,
             installed=__version__,
             installed_candidate=service.is_candidate(__version__),

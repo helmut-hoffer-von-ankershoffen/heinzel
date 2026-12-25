@@ -535,8 +535,8 @@ class UpdateService(UpdateChannels):
         false none of them is restarted: the result says which one still runs older code.
 
         `channel` is what the installation follows: `beta` or `dev` (the wheel of the newest release that passed its
-        tests, verified by digest, or of `named`, asked for by its number), stable, also `release` (a pin to the newest
-        release tag; from `main` once a release is as new, never as a downgrade), or `main` (its newest commit).
+        tests, verified by digest, or of `named`, asked for by its number), stable, also `release` (GitHub's Latest,
+        exactly; from `main` once it is as new, never as a downgrade), or `main` (its newest commit).
 
         A plugin from git in `skip`, or kept by choice (`keep`), goes in from its installed files; its repository is not
         read. Any other one whose repository can't be read stops the update before any change, with how to skip it.
@@ -546,9 +546,9 @@ class UpdateService(UpdateChannels):
         GitHub repository that tags its releases goes to the commit of its newest release tag, as automatic updates
         install it (ADR 0137). Nothing is asked again for them, and never with `source`, which installs exactly
         what it names. The agreement belongs to this call alone. `shown` is the plan the progress rows are announced
-        from. With `desktop` an installed desktop app is brought along by the new hz's own `hz app install`; a
-        failure there never undoes the update. With `restart` an open app is quit and reopened by it, unless `from_app`
-        says the app itself runs this update: then it installs when the app is quit.
+        from; without `agreed` it still holds hz itself. With `desktop` the new hz's own `hz app install` brings an
+        installed desktop app along; a failure there never undoes the update. With `restart` an open app is quit and
+        reopened by it, unless `from_app` says the app itself runs this update: then it installs when the app is quit.
 
         Raises:
             HeinzelError: If Heinzelmännchen wasn't installed with `uv tool install`, another update runs in this
@@ -558,7 +558,7 @@ class UpdateService(UpdateChannels):
         if not self._updating.acquire(blocking=False):
             msg = "An update is already running here; wait for it to finish, then look at the result."
             raise HeinzelError(msg)
-        moves = replace(Agreed.of(agreed if source is None else None), named=named)
+        moves = replace(Agreed.of(agreed, shown) if source is None else Agreed(), named=named)
         held = AGREED.set(moves)
         self._restart_daemon = daemon
         chosen = SKIP.set(frozenset(str(canonicalize_name(name)) for name in skip))

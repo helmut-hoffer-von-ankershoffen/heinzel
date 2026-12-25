@@ -208,6 +208,10 @@ class ReleaseSource(Protocol):
         """The version of the latest release."""
         ...
 
+    def stable_version(self, timeout: float) -> str:
+        """The version Stable takes now, whatever channel is followed: GitHub's Latest, which passed its tests."""
+        ...
+
     def highest_version(self, timeout: float, *, prereleases: bool = False) -> str:
         """The highest published version among the newest releases, in version order rather than by date."""
         ...

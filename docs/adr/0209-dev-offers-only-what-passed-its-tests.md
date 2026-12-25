@@ -48,6 +48,11 @@ question and hides nothing.
 - One function gives the newest release that passed, with the newer ones it left out and why
   (`services/install/_passed.py`). The plan and its token, the update, `hz system channel` and the release cache use
   it, and through the cache Settings, Doctor, the notice and the hint on the command line.
+- **Stable** takes GitHub's Latest and nothing else, also by hand. The package index has a final release before its
+  tests ran, so hz gives uv exactly that version, on the way back from Beta or Dev and with the pins kept as well; hz
+  stays where the person asked the index for a range without it. A newer final release that is still being tested or
+  failed is named in the same words. When nobody can say which release is Latest, hz installs nothing newer and says
+  when it asks again.
 - Automatic updates keep their own path and their own reasons (ADR 0114). They ask for the same marker.
 - The screen and the command say it in one line: "0.9.99rc75 did not pass its tests, so it is left out." or
   "0.9.99rc76 is still being tested, it can come in about half an hour."
@@ -73,7 +78,7 @@ question and hides nothing.
 
 Unit tests ask a made-up release server on 127.0.0.1 once for each statement above, for the plan, the update, the
 channel report and the release cache. The tables of deciding functions hold the function to refusing every missing, odd
-or unreadable marker.
+or unreadable marker. For Stable real uv updates from a local package index that already has a newer final release.
 
 ## More Information
 

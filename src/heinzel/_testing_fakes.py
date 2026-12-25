@@ -271,10 +271,24 @@ class FakeReleaseSource:
         del timeout
         return self._latest
 
+    def stable_version(self, timeout: float) -> str:
+        """The newest release that passed its tests.
+
+        Raises:
+            OSError: If none did.
+        """
+        del timeout
+        from packaging.version import Version  # noqa: PLC0415 - only these methods order versions
+
+        if not self._accepted:
+            msg = "no release passed its tests"
+            raise OSError(msg)
+        return str(max(Version(v) for v in self._accepted))
+
     def highest_version(self, timeout: float, *, prereleases: bool = False) -> str:
         """The highest published version, in version order."""
         del timeout, prereleases
-        from packaging.version import Version  # noqa: PLC0415 - only this one method orders versions
+        from packaging.version import Version  # noqa: PLC0415 - only these methods order versions
 
         return str(max(Version(v) for v in self._facts))
 

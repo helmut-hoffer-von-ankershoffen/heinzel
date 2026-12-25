@@ -1176,7 +1176,8 @@ def test_the_channel_is_shown_described_and_switched_only_with_yes():
     assert system.render_channel(switched).plain == "From stable to dev.\nSwitched to Dev."
     assert system.render_channel(described).plain == "From stable to dev."
     assert (shown.beta, shown.installed_ahead) == ("0.9.97", False)
-    assert (shown.left_out, switched.left_out) == (None, "0.9.98rc2 is left out on dev.")  # of the channel followed
+    left = [f"0.9.98rc2 is left out on {followed}." for followed in ("stable", "dev")]
+    assert [shown.left_out, switched.left_out] == left  # of the channel followed
     dev = system.channel(channels, channels, KERNEL, "dev", yes=True)  # type: ignore[arg-type]
     assert (dev.channel, channels.saved[-1]) == ("dev", ("hz.update_channel", "dev"))  # the word old versions know
     beta = system.channel(channels, channels, KERNEL, "beta", yes=True)  # type: ignore[arg-type]

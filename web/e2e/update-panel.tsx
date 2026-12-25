@@ -118,6 +118,7 @@ const update = (distribution: string, installed: string, target: string) => ({
 });
 const waits = { ...idle, phase: "waiting", core: "0.9.94" };
 const LEFT_OUT = "0.9.95 did not pass its tests, so it is left out.";
+const STILL_TESTED = "0.9.95 is still being tested, it can come in about half an hour.";
 // Many plugin updates with long names: the action row must stay in view.
 const many = Array.from({ length: 15 }, (_, index) => `heinzel-a-rather-long-plugin-name-${index + 1}`);
 const STATES: Record<string, Facts> = {
@@ -274,6 +275,18 @@ const STATES: Record<string, Facts> = {
       plugins: plan.plugins.map((p) => current(p.distribution, p.installed)),
     },
     channel: "dev",
+  },
+  // Stable has a newer final release whose tests still run: nothing to install, and why.
+  "stable-left-out": {
+    status: upToDate,
+    auto: idle,
+    plan: {
+      ...nothingNewer,
+      core: "hz 0.9.92 stays: it is the newest release on stable that passed its tests.",
+      left_out: STILL_TESTED,
+      plugins: plan.plugins.map((p) => current(p.distribution, p.installed)),
+    },
+    channel: "stable",
   },
   // Main is a build of the source, never by itself: a person does.
   main: {

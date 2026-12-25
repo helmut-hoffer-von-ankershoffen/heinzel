@@ -21,6 +21,7 @@ from heinzel import HeinzelError, __version__
 from heinzel.kernel import (
     CorePin,
     ReleaseCache,
+    WheelRelease,
 )
 from heinzel.kernel._logging import get_logger, log_event
 from heinzel.modules.system import _channel_file
@@ -32,6 +33,7 @@ from heinzel.modules.system.updater import _github_kept
 from heinzel.modules.system.updater._update_install import UpdateInstall
 from heinzel.modules.system.updater._update_rules import (
     AGREED,
+    ASKS_AGAIN,
     DEFAULT_BRANCH,
     PLACEHOLDER_TAG,
     UpdateChannel,
@@ -51,7 +53,7 @@ from heinzel.services.install._channels import (
     label,
     shown_version,
 )
-from heinzel.services.install._passed import Choice, Named, NoVerdictError, newest_passed, verdict
+from heinzel.services.install._passed import Choice, Named, NoVerdictError, beside, newest_passed, verdict
 
 log = get_logger("update")
 CHOICE, LOST, SIGNED = "Your choice", "Earlier choice", "Signed list"
@@ -60,6 +62,8 @@ TODAY_SECONDS = 300
 """How long the answer of `channel_today` is kept for one repository: a Settings page and an open Updates pane ask it
 again and again, and each ask is an unauthenticated GitHub request shared with the updater's own budget."""
 _today: dict[str, tuple[float, Choice]] = {}
+_STABLE = ("stable", "release")
+"""Stable by its name and its earlier one (ADR 0114)."""
 
 
 class UpdateChannels(UpdateInstall):
@@ -137,7 +141,21 @@ class UpdateChannels(UpdateInstall):
         """The newest release for a plan a person asks for, anew: it sees what the update will, and changes no note."""
         _github_kept.ask_again()
         with _channel_file.by_hand("look"):
-            return self._asked_latest(current, channel)
+            latest = self._asked_latest(current, channel)
+            if latest is not None and channel in _STABLE:
+                self._look_beside(latest)
+        return latest
+
+    def _look_beside(self, latest: str) -> None:
+        """Keep for `left_out` which final releases newer than Stable's `latest` it leaves out, and why (ADR 0209)."""
+        if (key := self._today_key("stable")) is None:
+            return
+        try:
+            choice = beside(self._releases, WheelRelease(latest, "", ""), RELEASE_TIMEOUT)
+        # Isolation boundary: naming what is left out must not stop an update to what passed.
+        except Exception:  # noqa: BLE001
+            choice = Choice(WheelRelease(latest, "", ""))
+        _today[key] = (self._clock(), choice)
 
     def _by_hand(self, steps: Steps, source: str | None, current: str, channel: UpdateChannel) -> UpdateResult:
         """The update a person started: it says what it replaces or starts again, then does.
@@ -187,9 +205,10 @@ class UpdateChannels(UpdateInstall):
     def left_out(self, channel: str, current: str = __version__) -> str | None:
         """What `channel` left out for the release it named last, and why, as someone with hz `current` reads it.
 
-        Asks nothing: call it once `channel_today` or a plan named that release. None when nothing was left out.
+        Asks nothing: call it once `channel_today`, `channel_summary` or a plan named that release. None when nothing
+        was left out.
         """
-        kept = _today.get(self._today_key(channel) or "") if channel in CANDIDATE_CHANNELS else None
+        kept = _today.get(self._today_key("stable" if channel in _STABLE else channel) or "")
         return None if kept is None else kept[1].said(current)
 
     def named(self, version: str, current: str = __version__) -> Named:
@@ -270,16 +289,16 @@ class UpdateChannels(UpdateInstall):
         return self._to_stable(pin, plugins, current, generation)
 
     def _to_stable(self, pin: CorePin, plugins: list[CorePin], current: str, generation: str | None) -> UpdateResult:
-        """Follow stable from wherever the installation is pinned."""
+        """Follow stable from wherever the installation is pinned; the result names what was left out, and why."""
         if pin.is_release_wheel:
-            return self._from_wheel(pin, plugins, current, generation)
-        if pin.kind == "release":
-            return self._to_latest_release(pin, plugins, current, generation)
-        if pin.kind == "ref" and pin.ref == DEFAULT_BRANCH:
-            return self._switch_to_releases(pin, plugins, current, generation)
-        if pin.kind in ("default", "index"):
+            result = self._from_wheel(pin, plugins, current, generation)
+        elif pin.kind == "release":
+            result = self._to_latest_release(pin, plugins, current, generation)
+        elif pin.kind == "ref" and pin.ref == DEFAULT_BRANCH:
+            result = self._switch_to_releases(pin, plugins, current, generation)
+        elif pin.kind in ("default", "index"):
             latest = self._asked_latest(current) if pin.git is None else None
-            return self._install(
+            result = self._install(
                 pin.requirement,
                 pin,
                 plugins,
@@ -289,19 +308,35 @@ class UpdateChannels(UpdateInstall):
                 generation=generation,
                 exact_core=self._exact_core(pin, current, latest),
             )
-        return self._with_plugins(self._pinned(pin, current), pin, plugins, generation)
+        else:
+            return self._with_plugins(self._pinned(pin, current), pin, plugins, generation)
+        return self._saying(result, None if result.latest is None else self.left_out("stable", result.after))
+
+    @staticmethod
+    def _saying(result: UpdateResult, left_out: str | None) -> UpdateResult:
+        """`result` with what its channel left out, also as the last lines of its message."""
+        if left_out is None:
+            return result
+        return result.model_copy(update={"message": f"{result.message}\n{left_out}", "left_out": left_out})
+
+    def _stable_agreed(self, current: str) -> str:
+        """Stable's release: the one the agreed plan named, else asked now; what the source raises passes through."""
+        agreed = AGREED.get()
+        return agreed.core if agreed.planned and agreed.core is not None else self._latest(current)
 
     @staticmethod
     def _exact_core(pin: CorePin, current: str, latest: str | None) -> str | None:
-        """The hz an agreed update of an index installation ends at: the plan's newest release, or the one it has.
+        """The hz an update of an index installation ends at: Stable's `latest`, or the one it has.
 
-        None when its requirement already names one version, comes from git, or doesn't allow that release.
+        That one too when nobody could say which is `latest`, or when a range the person asked for doesn't allow it: uv
+        would take another one there, which may not have passed. None when the requirement names one version or git.
         """
         requirement = Requirement(pin.requirement)
-        if pin.git is not None or requirement.url is not None or any(s.operator == "==" for s in requirement.specifier):
+        one = any(s.operator in ("==", "===") and not s.version.endswith(".*") for s in requirement.specifier)
+        if pin.git is not None or requirement.url is not None or one:
             return None
-        version = latest if latest is not None and Version(latest) > parse_version(current) else current
-        return version if requirement.specifier.contains(version, prereleases=True) else None
+        newer = latest is not None and Version(latest) > parse_version(current)
+        return latest if newer and requirement.specifier.contains(str(latest), prereleases=True) else current
 
     @staticmethod
     def _at(pin: CorePin, ref: str) -> str:
@@ -372,9 +407,7 @@ class UpdateChannels(UpdateInstall):
         said = choice.said(newest.version)
         if named is not None and named.doubt is not None:
             said = f"{named.doubt} You asked for it by its number; the next one that passes its tests replaces it."
-        if said is None:
-            return result
-        return result.model_copy(update={"message": f"{result.message}\n{said}", "left_out": said})
+        return self._saying(result, said)
 
     @staticmethod
     def _unasked(pin: CorePin, current: str, why: str) -> UpdateResult:
@@ -394,13 +427,16 @@ class UpdateChannels(UpdateInstall):
         """Move from Beta or Dev to stable once it is as new; until then hz stays, because nothing ever downgrades.
 
         Raises:
-            HeinzelError: If the highest stable release can't be asked for.
+            HeinzelError: If Stable's release can't be asked for.
         """
         try:
-            stable = self._releases.highest_version(RELEASE_TIMEOUT, prereleases=False)
+            stable = self._stable_agreed(current)
         # Isolation boundary: whatever the package source raises, the user gets one error with what to do.
         except Exception as exc:
-            msg = f"Could not ask for the newest stable release ({exc}); hz {shown_version(current)} stays as it is."
+            msg = (
+                f"Could not ask for the newest stable release ({exc}); hz {shown_version(current)} stays as it is.\n"
+                f"{_unanswered(exc)}"
+            )
             raise HeinzelError(msg) from exc
         if Version(stable) < parse_version(current):
             message = (
@@ -420,6 +456,7 @@ class UpdateChannels(UpdateInstall):
             target=f"stable {stable}",
             channel="stable",
             generation=generation,
+            exact_core=stable,  # the index may have a newer one that is not Stable yet
         )
 
     def channel_summary(self, selected: UpdateChannel, current: str = __version__) -> str:
@@ -506,12 +543,16 @@ class UpdateChannels(UpdateInstall):
             if chosen == "main":
                 return f"That update moves hz {shown_version(current)} to the newest commit of main."
             stable = self._newest("stable", current)
+            self._look_beside(stable)
         # Isolation boundary: not knowing the versions must not stop the choice; the statement says so.
         except Exception as exc:  # noqa: BLE001
             return f"The newest {label(chosen)} version could not be asked for now ({exc})."
+        said = self.left_out("stable", current)
+        beside_it = "" if said is None else f"\n{said}"
         if not is_newer(stable, current):
-            return stays_line(current, stable, "stable")
-        return f"That update moves hz {shown_version(current)} to stable {stable}, which has passed acceptance."
+            return f"{stays_line(current, stable, 'stable', chosen=said is not None)}{beside_it}"
+        moves = f"That update moves hz {shown_version(current)} to stable {stable}, which has passed acceptance."
+        return f"{moves}{beside_it}"
 
     def _switch_to_releases(
         self, pin: CorePin, plugins: list[CorePin], current: str, generation: str | None
@@ -522,10 +563,10 @@ class UpdateChannels(UpdateInstall):
             HeinzelError: If the latest release can't be asked for.
         """
         try:
-            latest = self._latest(current)
+            latest = self._stable_agreed(current)
         # Isolation boundary: whatever the package source raises, the user gets one error with what to do.
         except Exception as exc:
-            msg = f"Could not ask for the latest release ({exc}); hz {current} stays at {pin.ref}."
+            msg = f"Could not ask for the latest release ({exc}); hz {current} stays at {pin.ref}.\n{_unanswered(exc)}"
             raise HeinzelError(msg) from exc
         if Version(latest) < parse_version(current):
             message = (
@@ -551,14 +592,13 @@ class UpdateChannels(UpdateInstall):
         self, pin: CorePin, plugins: list[CorePin], current: str, generation: str | None
     ) -> UpdateResult:
         try:
-            agreed = AGREED.get()
-            latest = agreed.core if agreed.planned and agreed.core is not None else self._latest(current)
+            latest = self._stable_agreed(current)
         # Isolation boundary: whatever the package source raises, the user gets one error with what to do.
         except Exception as exc:
             source = shlex.quote(pin.source_at(PLACEHOLDER_TAG))
             msg = (
                 f"Could not ask for the latest release ({exc}); hz {current} stays at {pin.ref}.\n"
-                f"Try again later, or move to a release you choose: hz system update --source {source}"
+                f"{_unanswered(exc)}\nOr move to a release you choose: hz system update --source {source}"
             )
             raise HeinzelError(msg) from exc
         if Version(latest) <= parse_version(current):
@@ -634,3 +674,8 @@ class UpdateChannels(UpdateInstall):
             message=message,
             next=commands,
         )
+
+
+def _unanswered(exc: Exception) -> str:
+    """When hz asks again after `exc` kept it from learning which release is Stable's."""
+    return rate_limited_lookup(exc.reset) if isinstance(exc, RateLimitedError) else ASKS_AGAIN

@@ -202,8 +202,17 @@ class ReleaseSource:
         del version, flavor, timeout
         return None
 
+    def stable_version(self, timeout: float) -> str:
+        """The version `hz system update` takes on Stable, whatever channel is followed (ADR 0209).
+
+        GitHub's Latest, where the source knows it: a final release is published before its tests ran and becomes
+        Latest once it passed. This base class doesn't, so its highest version counts. May raise anything when the
+        source can't tell; then nothing is updated.
+        """
+        return self.highest_version(timeout, prereleases=False)
+
     def highest_version(self, timeout: float, *, prereleases: bool = False) -> str:
-        """The highest version among the published releases in SemVer order, for `hz system update`.
+        """The highest version among the published releases in SemVer order, whatever its tests said.
 
         Drafts never count; pre-releases only with `prereleases`. Waits at most `timeout` seconds per network
         operation.

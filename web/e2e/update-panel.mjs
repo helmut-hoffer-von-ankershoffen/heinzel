@@ -44,6 +44,7 @@ const SKIP = "To skip the wait: installs Heinzelmännchen 0.9.94 and heinzel-sm 
 const INSTALLS = "Installs Heinzelmännchen 0.9.94 and heinzel-sm 0.4.5, then restarts.";
 const UNREAD = "Couldn't find out what would be installed: GitHub could not be reached. Check for updates tries again.";
 const LEFT_OUT = "0.9.95 did not pass its tests, so it is left out.";
+const STILL_TESTED = "0.9.95 is still being tested, it can come in about half an hour.";
 // Never said: the release a newer one replaced, two states at once, or a claim nobody checked.
 const NEVER = ["0.9.93", "up to date", "Updates available", "by hand", "on its way"];
 
@@ -181,6 +182,15 @@ const STATES = [
     false,
     ["Channel: Dev", "hz 0.9.92 stays: hz couldn't ask whether 0.9.95 passed its tests."],
     ["newest release unknown", "Install 0.9.95"],
+  ],
+  [
+    "stable-left-out",
+    "state=stable-left-out&details=1",
+    "Everything is up to date · 0.9.92",
+    null,
+    false,
+    ["Channel: Stable", STILL_TESTED, "hz 0.9.92 stays: it is the newest release on stable that passed its tests."],
+    ["to 0.9.95", "Install 0.9.95", "Nothing to install"],
   ],
   [
     "main",

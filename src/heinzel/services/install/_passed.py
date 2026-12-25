@@ -1,4 +1,4 @@
-"""What Beta and Dev offer: the newest release that passed its tests, and what was left out for it (ADR 0209).
+"""What a channel offers: the newest release that passed its tests, and what was left out for it (ADR 0209).
 
 One function, `newest_passed`, for the plan and its token, the update, `hz system channel` and the release cache, so
 none of them names a version another one refuses. A release's tests have three answers:
@@ -8,12 +8,14 @@ none of them names a version another one refuses. A release's tests have three a
 - failed: the marker says so, or names another wheel; so does no marker long after publication: nobody could test it.
 - still being tested: no marker yet, and the release is younger than `TESTING`.
 
-No answer about a marker is none of these: then nothing is offered. Automatic updates keep their own path
+No answer about a marker is none of these: then nothing is offered. Stable offers Latest and nothing else; `beside`
+only names the newer final ones it leaves out. Automatic updates keep their own path
 (`updater._schedule_early`), which holds a release for the same marker and says why in its own words.
 
 Nothing here moves an installation: whoever asks compares with the version it has, and never goes back.
 """
 
+import contextlib
 import itertools
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -226,6 +228,25 @@ def newest_passed(
     raise NothingOfferedError(msg)
 
 
+def beside(source: Source, latest: Release, timeout: float, now: datetime | None = None) -> Choice:
+    """Stable's release, GitHub's `latest`, with the newer final ones whose tests still run or failed, and why.
+
+    Those are asked for only to be named: Stable offers `latest` whatever comes out. So one that can't be asked is not
+    named, nor is one that passed, which becomes Latest in a moment.
+    """
+    left: list[LeftOut] = []
+    with contextlib.suppress(OSError, ValueError, TypeError):
+        for candidate in itertools.islice(source.published("stable", timeout), MOST_ASKED):
+            version = candidate.release.version
+            if candidate.passed or not _newer(version, latest.version):
+                break
+            if Version(version).is_prerelease:
+                continue
+            if (out := verdict(candidate, source.marker(version, timeout), now)) is not None:
+                left.append(out)
+    return Choice(latest, tuple(left))
+
+
 def walked(source: _Walked, channel: str, timeout: float) -> Iterator[Candidate]:
     """What is published, for a source that only answers the newest release and the one below another.
 
@@ -258,6 +279,7 @@ __all__ = [
     "Marker",
     "Named",
     "NoVerdictError",
+    "beside",
     "newest_passed",
     "verdict",
     "walked",

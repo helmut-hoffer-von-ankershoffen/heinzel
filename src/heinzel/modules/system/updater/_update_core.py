@@ -611,12 +611,9 @@ class UpdateCore:
         return True
 
     def _latest(self, current: str) -> str:
-        """The highest stable release: never a pre-release, even when one is installed (ADR 0116 amends ADR 0006).
-
-        Dev builds are GitHub pre-releases (ADR 0114); the stable channel must never move onto one by itself.
-        """
+        """Stable's release, GitHub's Latest: never a pre-release, nor a final one before it passed (ADR 0114, 0209)."""
         del current
-        return self._releases.highest_version(RELEASE_TIMEOUT, prereleases=False)
+        return self._releases.stable_version(RELEASE_TIMEOUT)
 
     def _version(self) -> str:
         """The version a fresh `hz` reports: the installation as it is now, not as this process loaded it.

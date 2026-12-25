@@ -149,6 +149,7 @@ class GitHubReleases(SignedSource):
             return newest_passed(self, self.channel, timeout).release.version, None
         return self._signed.stable(timeout, partial(self._latest_listed, timeout))
 
+    @override
     def _latest_listed(self, timeout: float) -> tuple[str, str | None]:
         try:  # first from github.com's redirect, which costs none of the anonymous REST API's hourly quota
             url = _github.latest_release_url(self.repository, timeout)
@@ -274,11 +275,10 @@ class GitHubReleases(SignedSource):
 
     @override
     def highest_version(self, timeout: float, *, prereleases: bool = False) -> str:
-        """The highest version among the newest releases, down to the newest Stable, in SemVer order and not by date.
+        """The highest version among the newest releases, down to the newest final one, in SemVer order, not by date.
 
-        GitHub's latest release is the one published last, so a fix for an older line published after a newer release
-        would be "latest"; `hz system update` must never move back to it. Without PyPI one unauthenticated GET, and more
-        only when an answer is too large or a page holds nothing but builds. Asked anew each time, for a person.
+        It says nothing about tests: Stable takes `stable_version`. Without PyPI one unauthenticated GET, and more
+        only when an answer is too large or a page holds nothing but builds. Asked anew each time.
 
         Raises:
             OSError: If GitHub can't be reached or answers with an error, e.g. when rate-limited.
@@ -355,7 +355,7 @@ class GitHubReleases(SignedSource):
 
         From the signed channel file it is the one release that names, which passed. Else PyPI and GitHub's kept list
         together, each asked only as far as the caller goes: while one is away the other answers, but on Beta never
-        PyPI alone, which would pass Stable's release off as Beta's newest.
+        PyPI alone, which would pass Stable's release off as Beta's newest. For Stable PyPI alone: it has every final.
 
         Yields:
             Each release once.
@@ -371,7 +371,8 @@ class GitHubReleases(SignedSource):
             return
         listed, problem = list[Candidate](), None
         try:
-            listed = candidates(self._listing.read(NEWEST, timeout), channel)
+            if channel != "stable" or not self._indexed():
+                listed = candidates(self._listing.read(NEWEST, timeout), channel)
         except (OSError, ValueError, TypeError) as exc:
             if channel != "dev":
                 raise

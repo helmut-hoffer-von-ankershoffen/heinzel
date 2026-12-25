@@ -168,12 +168,14 @@ class Agreed:
     """Whether a person agreed to a plan at all: only then is anything held to exact versions."""
     named: Named | None = None
     """The release a person on Dev asked for by its number; the update installs it instead of the newest that passed."""
+    pins_kept: bool = False
+    """Whether only hz itself is held (`--keep-pins`); then a plugin that forbids its release keeps hz as it is."""
 
     @classmethod
-    def of(cls, plan: UpdatePlan | None) -> "Agreed":
-        """The moves of `plan`; nothing without one."""
+    def of(cls, plan: UpdatePlan | None, shown: UpdatePlan | None = None) -> "Agreed":
+        """The moves of `plan`; of a plan only `shown` hz's own, and nothing without either."""
         if plan is None:
-            return cls()
+            return cls() if shown is None else cls(core=shown.latest, planned=True, pins_kept=True)
         targets = {p.distribution: p.target for p in plan.plugins if p.action == "update" and p.target}
         targets.update({p.distribution: p.installed for p in plan.plugins if p.action == "current" and p.installed})
         return cls(
@@ -194,6 +196,9 @@ class Agreed:
             return {}
         return {**({"heinzel": core} if core is not None else {}), **self.targets}
 
+
+ASKS_AGAIN = "hz asks again with the next `hz system update`, and by itself while automatic updates are on."
+"""When hz looks again after nobody could say which release is Stable's; until then nothing newer comes."""
 
 DISAGREED = "A newer release appeared; look at the plan again."
 """Why an agreed update that didn't install the plan's versions was put back."""
@@ -238,7 +243,7 @@ def install_message(  # noqa: PLR0913 - report the resolved version and how the 
         if target is not None:
             return f"Reinstalled hz {current} from {target}"
         if index_lookup_failed:
-            why = f": {lookup_failure}" if lookup_failure else "."
+            why = f": {lookup_failure}" if lookup_failure else f".\n{ASKS_AGAIN}"
             return f"hz {current} stays installed. The newest stable release could not be checked{why}"
         if latest is not None and parse_version(latest) != parse_version(current):
             kept = (
