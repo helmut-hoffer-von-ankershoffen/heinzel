@@ -1,8 +1,9 @@
 """A Heinzel's turn streams its reply as the model writes it, and the journal keeps only the final message.
 
-The model streams hz's typed outcome through Pydantic AI's output tool; `ReplyStream` relays the reply field's new
-text as `text` events through the operation's `Progress` (ADR 0045, ADR 0159). A model that can't stream answers
-whole, a failing relay never fails the turn, and no partial text reaches the journal (ADR 0122).
+The model streams hz's typed outcome through Pydantic AI's output tool, or as JSON text when it takes no forced tool
+choice; `ReplyStream` relays the reply field's new text as `text` events through the operation's `Progress` (ADR 0045,
+ADR 0159). A model that can't stream answers whole, a failing relay never fails the turn, and no partial text reaches
+the journal (ADR 0122).
 """
 
 import asyncio
@@ -16,11 +17,14 @@ from pydantic_ai.messages import (
     PartDeltaEvent,
     PartStartEvent,
     TextPart,
+    TextPartDelta,
+    ThinkingPart,
     ToolCallPart,
     ToolCallPartDelta,
 )
 from pydantic_ai.models import Model
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, DeltaToolCalls, FunctionModel
+from pydantic_ai.profiles import ModelProfile
 
 from heinzel import CurrentUser, UsageEntry
 from heinzel.modules.heinzel._reply_stream import ReplyStream, reply_streams, reply_text, streams
@@ -42,6 +46,19 @@ async def chunks(messages: list[ModelMessage], info: AgentInfo) -> AsyncIterator
 
 def streaming(model_id: str) -> Model:
     return FunctionModel(answer, stream_function=chunks, model_name=model_id)
+
+
+async def written(messages: list[ModelMessage], info: AgentInfo) -> AsyncIterator[str]:
+    """The outcome as JSON text in pieces of five characters, as Claude writes it when it thinks for itself."""
+    assert info.model_request_parameters.output_mode == "native"
+    raw = json.dumps({"report": "Answered", "summary": STREAMED})
+    for index in range(0, len(raw), 5):
+        yield raw[index : index + 5]
+
+
+def native(model_id: str) -> Model:
+    profile = ModelProfile(supports_json_schema_output=True, default_structured_output_mode="native")
+    return FunctionModel(answer, stream_function=written, model_name=model_id, profile=profile)
 
 
 class Events(list[tuple[str, dict[str, object]]]):
@@ -71,9 +88,10 @@ def turn(tmp_path, plugin: Plugin, emit):
     return replied, kinds, messages, usage
 
 
-def test_a_plugin_turn_streams_its_reply_piece_by_piece_and_keeps_only_the_final_message(tmp_path):
+@pytest.mark.parametrize("factory", [streaming, native])
+def test_a_plugin_turn_streams_its_reply_piece_by_piece_and_keeps_only_the_final_message(tmp_path, factory):
     events = Events()
-    replied, kinds, messages, usage = turn(tmp_path, Plugin(model_factory=streaming), events)
+    replied, kinds, messages, usage = turn(tmp_path, Plugin(model_factory=factory), events)
     assert replied.message.text == STREAMED
     assert len(events) > 3  # word by word, not one piece
     assert events.text() == replied.message.text  # what streamed is the final message
@@ -200,12 +218,31 @@ def test_only_the_output_call_is_relayed_and_a_retried_reply_starts_over():
     assert events.text() == "Second try"
 
 
-def test_a_text_result_or_an_unknown_call_id_relays_nothing_wrong():
+def test_a_reply_written_as_json_text_is_relayed_and_words_before_a_tool_call_are_not():
+    events = Events()
+    relay = ReplyStream(events)
+    text = FinalResultEvent(tool_name=None, tool_call_id=None)
+    run(
+        relay,
+        PartStartEvent(index=0, part=TextPart("I look at your ")),
+        text,
+        PartDeltaEvent(index=0, delta=TextPartDelta("calendar first.")),
+        PartStartEvent(index=1, part=ToolCallPart("use_tool", '{"summary": "not the reply"}', tool_call_id="tool")),
+        # The next response: thinking, then the outcome.
+        PartStartEvent(index=0, part=ThinkingPart("hm")),
+        PartStartEvent(index=1, part=TextPart('{"report": "x", "summary": "Two ')),
+        text,
+        PartDeltaEvent(index=1, delta=TextPartDelta('things"}')),
+    )
+    assert events == [("text", {"text": "Two "}), ("text", {"text": "things"})]
+
+
+def test_an_unknown_call_id_relays_nothing_wrong():
     events = Events()
     relay = ReplyStream(events)
     run(
         relay,
-        FinalResultEvent(tool_name=None, tool_call_id=None),  # a text result: hz's outcome is never text
+        FinalResultEvent(tool_name=None, tool_call_id=None),  # nothing was written yet
         PartStartEvent(index=0, part=ToolCallPart("final_result", {"summary": "Whole"}, tool_call_id="x")),
         FinalResultEvent(tool_name="final_result", tool_call_id="other"),  # falls back to the newest call
     )
