@@ -7025,6 +7025,12 @@ export interface components {
              */
             fix?: string | null;
             /**
+             * Has Working Locations
+             * @description False when the adapter knows that this account can't have working locations.
+             * @default true
+             */
+            has_working_locations: boolean;
+            /**
              * Problem
              * @description Why the calendar could not be read, if unavailable.
              */
@@ -7060,7 +7066,7 @@ export interface components {
             web?: components["schemas"]["CalendarWeb"] | null;
             /**
              * Working Location Editable
-             * @description Whether the working location of a day can be set here: the bound adapter defines `set_working_location` and may write the calendar. Says nothing about the granted sign-in scope.
+             * @description Whether the working location of a day can be set here: the bound adapter defines `set_working_location` and may write the calendar, and the account can have one. Says nothing about the granted sign-in scope.
              * @default false
              */
             working_location_editable: boolean;
