@@ -189,7 +189,8 @@ struct BrowserClearProbe {
         precondition(guest.configuration.preferences.isElementFullscreenEnabled)
 
         // The app never restarts itself for an update over text a person left in a page (bead bc8p1).
-        func inUse() async -> Bool? { await IntegratedBrowser.inUse(for: endpoint, typing: 0) }
+        // A page that is slow to answer counts as in use, so a busy Mac gets time: the test is about what the page says.
+        func inUse() async -> Bool? { await IntegratedBrowser.inUse(for: endpoint, typing: 0, limit: .seconds(30)) }
         for _ in 0..<200 where guest.isLoading { try await Task.sleep(for: .milliseconds(25)) }
         let untouched = await inUse()
         precondition(untouched == false, "an open page nobody uses held the app's own restart")

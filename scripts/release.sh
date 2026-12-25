@@ -50,7 +50,9 @@ read_remote() {
       LC_ALL=C git "$@" 2>"$work/said" || status=$?
     else
       set -m
-      LC_ALL=C git "$@" 2>"$work/said" &
+      # Now and then bash says "child setpgid: Operation not permitted" when it and the new process both make the group.
+      # The group is there; only that line goes nowhere, for git's own words go into the file.
+      { LC_ALL=C git "$@" 2>"$work/said" & } 2>/dev/null
       reading=$!
       set +m
       end=$((SECONDS + limit))

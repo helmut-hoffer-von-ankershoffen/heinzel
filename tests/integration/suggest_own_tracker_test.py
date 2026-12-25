@@ -19,9 +19,10 @@ from heinzel.modules.system.capability._service import CapabilityService
 from heinzel.modules.system.doctor import doctor
 from heinzel.spec._feature_flags import FEATURES
 from heinzel.testing.heads import operate
-from tests.integration.suggest_test import (  # noqa: F401 - `booted` is a fixture
+from tests.integration.suggest_test import (  # noqa: F401 - `booted` and `_empty_trackers` are fixtures
     AUTH,
     WISH,
+    _empty_trackers,
     booted,
     client,
     findings,
