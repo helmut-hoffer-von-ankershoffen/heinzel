@@ -972,9 +972,7 @@ def _install_release(  # noqa: PLR0913, PLR0917 - the transaction needs each of 
             record = write_record(staging, files, version, executable, native=True)
         if existing and (taken or existing.flavor == "electron" or previous.came_back(existing, config)):
             previous.set_aside(existing, staging, config)
-        if (
-            existing and closing is not None and not closing(bundle)
-        ):  # as late as possible: all that can fail before did
+        if existing and closing is not None and not closing(bundle):  # as late as it can be: what may fail before did
             return "deferred"
         if theirs is not None:
             theirs.clear()

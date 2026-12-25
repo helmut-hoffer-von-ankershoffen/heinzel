@@ -277,10 +277,10 @@ def did_not_start() -> Problem:
 
 def not_put_back(kept: Path | None, trashed: Path | None = None) -> Problem:
     """As `did_not_start`, but the app before could not be put back: it is `kept` where it was, or `trashed` now."""
-    where = f" It is still in {kept}." if kept else f" It is in the Trash, as {trashed.name}." if trashed else ""
+    where = f"It is still in {kept}. " if kept else f"It is in the Trash, as {trashed.name}. " if trashed else ""
     return Problem(
-        f"The new Heinzelmännchen app did not start on this Mac, and the app you had could not be put back.{where}",
-        "To try again, run hz app open. Until then, run hz ui open to use Heinzel in your browser.",
+        "The new Heinzelmännchen app did not start on this Mac, and the app you had could not be put back.",
+        f"{where}To try the new one again, run hz app open. Until then, run hz ui open for the browser.",
     )
 
 
