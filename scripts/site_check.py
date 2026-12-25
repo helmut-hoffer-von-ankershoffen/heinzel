@@ -274,8 +274,8 @@ TRACK_RESTS = """() => new Promise(resolve => {
 })"""
 
 
-def persons_scroll_stays(page: "Page", count: int) -> None:
-    """On a page of its own, a scroll that is the person's very first action stays where they left it.
+def fresh_gallery(page: "Page", count: int) -> None:
+    """On a page just opened, a move nobody made is taken back; the person's very first scroll stays where it ended.
 
     Raises:
         SiteError: If the gallery cannot be scrolled or takes the person's scroll back.
@@ -283,6 +283,8 @@ def persons_scroll_stays(page: "Page", count: int) -> None:
     fresh = page.context.new_page()
     try:
         fresh.goto(page.url)
+        shows_picture(fresh, 1, count)
+        fresh.evaluate(MOVE_TRACK)  # as a browser's own snapping does
         shows_picture(fresh, 1, count)
         track = fresh.locator("[data-gallery-track]")
         track.scroll_into_view_if_needed()
@@ -316,10 +318,7 @@ def gallery_flow(page: "Page", count: int) -> None:
     following = page.get_by_role("button", name="Next screenshot", exact=True)
     shows_picture(page, 1, count)
     expect(previous).to_be_disabled()
-    # Nobody has acted yet: a move the person did not make, as a browser's own snapping, is taken back.
-    page.evaluate(MOVE_TRACK)
-    shows_picture(page, 1, count)
-    persons_scroll_stays(page, count)
+    fresh_gallery(page, count)
     following.click()
     shows_picture(page, 2, count)
     track.focus()

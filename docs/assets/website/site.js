@@ -274,10 +274,12 @@
       gallery.querySelector('[data-gallery-controls]').hidden = slides.length < 2;
       const position = slide => slide.offsetLeft - slides[0].offsetLeft;
       let current = 0;
-      // A browser may move the track by itself (snapping again after a layout change, say). Until the person acts on
-      // the gallery, it stays on the first picture. A page restored by back/forward keeps this and the person's place.
+      // A browser may move the track by itself while the page settles (snapping again after a layout change, say). For
+      // the first ten seconds, or until the person acts on the gallery, it stays on the first picture. Not longer: a
+      // screen reader scrolls to a slide without any event. A page restored by back/forward keeps the person's place.
       let theirs = false;
       const release = () => { theirs = true; };
+      addEventListener('load', () => setTimeout(release, 10_000), { once: true });
       ['pointerdown', 'pointermove', 'touchstart', 'wheel', 'focusin'].forEach(name =>
         gallery.addEventListener(name, release, { passive: true }));
       // Any key: find-in-page scrolls to a match inside the track without an event of its own there.
