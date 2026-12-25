@@ -22,6 +22,9 @@ One story in one private home, with the harness and the helpers of `scenario.py`
 `stable` is the newest release, `dev` the newest accepted candidate, `previous` the accepted candidate before `--to`.
 A `stable` from before `ABLE` proves nothing and fails nothing: the verdict says START_TOO_OLD. Named by its number it
 runs, to show the fault.
+
+A candidate may be accepted while the proof waits for the one before it. The servers then rightly take the newer one, so
+with `--to dev` the story starts over with that one; asked for by its number, the older one can no longer be proven.
 """
 
 import argparse
@@ -46,18 +49,24 @@ HARNESS = SCENARIO.HARNESS
 STEPS = ("P0", "B1", "B2", "S1", "C1", "B3", "B4", "T1", "B5", "D1", "C2", "T16")
 CASE = "C"
 HARNESS.CASES[CASE] = "change_of_channel"  # this process's copy only
-RENAMED = "0.9.99rc40"
-"""The first version that calls the channel `dev`; before it was `edge`."""
-ABLE = "0.9.99rc9"
-"""The first version whose updater can take this path. An earlier Stable refuses every Dev version it has just
-installed, and no later release can change that; its people get the repaired updater with the next Stable."""
+ABLE = "0.9.99rc40"
+"""The first version that can take this path by the channel's name of today. An earlier Stable refuses every Dev version
+it has just installed, and no later release can change that: its people get the repaired updater with the next one."""
 RELEASES = "repos/helmut-hoffer-von-ankershoffen/heinzel/releases"
 NAMES = ("stable", "previous", "dev")
 UNFINISHED = ("daemon/mutation-pending.json", "daemon/standard-install-pending.json")
 
 
+TRIES = 2
+"""How often the story may start: once more when a newer candidate was accepted meanwhile."""
+
+
 class StartTooOld(Exception):
     """Today's Stable is from before `ABLE`: a known fault of that version, no news about the candidate."""
+
+
+class Overtaken(HARNESS.StepFailed):
+    """A newer candidate was accepted during the proof, and the servers took that one."""
 
 
 def is_version(version):
@@ -129,17 +138,10 @@ def first_command(old):
     return ["uvx", "--from", str(old["accepted"] / core["filename"]), "heinzel"]
 
 
-def channel_word(version, channel):
-    """What `version` calls the channel."""
-    earlier = HARNESS.release_key(version) < HARNESS.release_key(RENAMED)
-    return "edge" if earlier and channel == "dev" else channel
-
-
 def choose(case, version, channel):
     """The person's choice, as Settings and the command line make it."""
-    word = channel_word(version, channel)
-    answer = HARNESS.hz(case, "system", "channel", "--to", word, "--yes", label=f"choose-{channel}")
-    HARNESS.check(answer["channel"] == word, f"hz {version} did not choose {channel}: {answer.get('statement')}")
+    answer = HARNESS.hz(case, "system", "channel", "--to", channel, "--yes", label=f"choose-{channel}")
+    HARNESS.check(answer["channel"] == channel, f"hz {version} did not choose {channel}: {answer.get('statement')}")
     return {"channel": answer["channel"], "statement": answer.get("statement")}
 
 
@@ -163,6 +165,18 @@ def choose_dev(case, old):
     evidence = choose(case, old["version"], "dev")
     case.notes["config_before"] = HARNESS.snapshot_files(case.root / "config_home")
     return evidence
+
+
+def not_overtaken(target):
+    """Ends the wait for `target` at once when a server already runs a newer version: `target` will not come any more."""
+
+    def look(status):
+        version = status.get("version") or ""
+        if is_version(version) and HARNESS.release_key(version) > HARNESS.release_key(target):
+            message = f"{version} was accepted while the proof waited for {target}, and hz took it"
+            raise Overtaken(message)
+
+    return look
 
 
 def nothing_unfinished(case):
@@ -208,7 +222,7 @@ def story(case, result, releases, servers, at, deadline):
     step(
         "B4",
         "the automatic update to Dev, no button",
-        lambda: SCENARIO.await_update(case, servers, new["version"], deadline),
+        lambda: SCENARIO.await_update(case, servers, new["version"], deadline, look=not_overtaken(new["version"])),
     )
     if not HARNESS.is_final_version(new["version"]):
         HARNESS.PRERELEASE = new["version"]
@@ -262,6 +276,7 @@ def run(args, parent, result, ctx_base):
         story(case, result, (old, new), servers, at, args.deadline)
         at(None)
     except (HARNESS.StepFailed, HARNESS.Refused, HARNESS.Unprovable) as error:
+        result["overtaken"] = isinstance(error, Overtaken)
         status = {HARNESS.Refused: "REFUSED", HARNESS.Unprovable: "UNPROVABLE"}.get(type(error), "FAIL")
         limit = HARNESS.limit_met(case)
         why = HARNESS.redact(str(error))[:700] + (f" ({limit})" if limit else "")
@@ -284,6 +299,20 @@ def run(args, parent, result, ctx_base):
         "seconds": round(time.monotonic() - case.started, 1),
     }
     return case
+
+
+def run_newest(args, parent, result, ctx_base):
+    """The story with the newest Dev version, from the start again when a newer one came; every case it opened."""
+    cases = []
+    for attempt in range(1, TRIES + 1):
+        folder = parent / f"try-{attempt}"
+        folder.mkdir(mode=0o700)
+        result.update(steps={}, overtaken=False)
+        cases.append(run(args, folder, result, ctx_base))
+        if not result["overtaken"] or args.target != "dev":
+            break
+        result.setdefault("started_over", []).append(result["steps"]["B4"]["why"])
+    return cases
 
 
 def parse_args(argv=None):
@@ -340,7 +369,7 @@ def main(argv=None):
         "steps": {},
     }
     live = HARNESS.live_snapshot()
-    case, secrets = None, set()
+    cases, secrets = [], set()
     try:
         ctx = {
             "Guarded": guardian["Guarded"],
@@ -348,15 +377,15 @@ def main(argv=None):
             "github": github,
             "read": reader(github),
         }
-        case = run(args, parent, result, ctx)
-        secrets |= case.secrets
+        cases = run_newest(args, parent, result, ctx)
+        secrets = set().union(*(case.secrets for case in cases))
     except StartTooOld as error:
         result["verdict"], result["why"] = "START_TOO_OLD", str(error)
     except (HARNESS.StepFailed, OSError, ValueError, KeyError) as error:
         why = HARNESS.redact(f"{type(error).__name__}: {error}")[:500]
         SCENARIO.record(result, "P0", "FAIL", why=why)
-    leaked = HARNESS.secrets_in_logs(case.root, secrets) if case else 0
-    token_files = github.reached(case.root) if github and case else []
+    leaked = sum(HARNESS.secrets_in_logs(case.root, secrets) for case in cases)
+    token_files = [found for case in cases for found in github.reached(case.root)] if github else []
     untouched = live == HARNESS.live_snapshot()
     result["isolation"] = {"live_untouched": untouched, "logs_with_session_tokens": leaked, "token_files": token_files}
     states = [result["steps"].get(ident, {}).get("status") for ident in STEPS]
@@ -365,8 +394,8 @@ def main(argv=None):
     if not too_old:
         result["verdict"] = "CHANNELS_PROVEN" if proven else "CHANNELS_NOT_PROVEN"
     result["finished"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
-    if case is not None and args.diagnostics:
-        result["diagnostics"] = SCENARIO.save_diagnostics(case, args.diagnostics, secrets)
+    if cases and args.diagnostics:
+        result["diagnostics"] = SCENARIO.save_diagnostics(cases[-1], args.diagnostics, secrets)
     path = parent / "channels.json"
     HARNESS.write_result(path, result, secrets)
     args.output.parent.mkdir(parents=True, exist_ok=True)
@@ -386,6 +415,7 @@ def summary(path):
     lines = [f"## {way}: {result.get('verdict')}", ""]
     if result.get("verdict") == "START_TOO_OLD":
         return "\n".join([*lines, f"{result.get('why')}. Nothing was run."]) + "\n"
+    lines += [f"Started over: {why}.\n" for why in result.get("started_over", [])]
     lines += ["| Step | Status | Why |", "|---|---|---|"]
     for ident in STEPS:
         step = result.get("steps", {}).get(ident, {})

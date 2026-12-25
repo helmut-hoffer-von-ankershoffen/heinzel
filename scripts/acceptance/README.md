@@ -199,9 +199,10 @@ on Stable is not offered the Dev version; after the choice the real automatic up
 on one state folder, no button and no update command; the installed files are the release's, settings and plugins are
 kept, no unfinished installation is left; and back on Stable nothing is downgraded. It uses the private homes and byte
 checks of `scenario.py`. It runs after every release tail against the candidate just accepted, once from the candidate
-before it and once from today's Stable, and its red run is a real one. A Stable from before 0.9.99rc9 has a fault that
-no later version can repair; then the result is `START_TOO_OLD` and nothing is run. Named by its number, such a version
-runs and shows the fault.
+before it and once from today's Stable, and its red run is a real one. When a newer candidate is accepted during the
+wait, hz rightly takes that one, and the proof starts over with it once. A Stable from before 0.9.99rc40 has a fault
+that no later version can repair; then the result is `START_TOO_OLD` and nothing is run. Named by its number, such a
+version runs and shows the fault.
 
 ## Sharded release acceptance
 

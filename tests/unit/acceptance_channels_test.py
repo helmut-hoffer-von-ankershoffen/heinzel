@@ -73,11 +73,35 @@ def test_a_pair_that_proves_nothing_is_refused(start, target, releases, words):
         channels.resolve(start, target, releases)
 
 
-def test_an_old_version_is_asked_in_its_own_word():
-    assert channels.channel_word("0.9.98", "dev") == "edge"
-    assert channels.channel_word("0.9.99rc39", "dev") == "edge"
-    assert channels.channel_word("0.9.99rc40", "dev") == "dev"
-    assert channels.channel_word("0.9.98", "stable") == "stable"
+def test_a_newer_version_ends_the_wait_and_an_older_one_does_not():
+    look = channels.not_overtaken("0.9.99rc71")
+    for version in ("0.9.99rc70", "0.9.99rc71", "", None, "0.9.99.dev1"):
+        look({"version": version, "phase": "applying"})
+    with pytest.raises(channels.Overtaken, match=r"0\.9\.99rc72 was accepted while the proof waited for 0\.9\.99rc71"):
+        look({"version": "0.9.99rc72", "phase": "idle"})
+
+
+@pytest.mark.parametrize(
+    ("asked_for", "overtaken", "runs"),
+    [("dev", [False], 1), ("dev", [True, False], 2), ("dev", [True, True], 2), ("0.9.99rc71", [True], 1)],
+)
+def test_a_newer_candidate_starts_the_story_over_once(monkeypatch, tmp_path, asked_for, overtaken, runs):
+    """The older one can never be installed any more: waiting for it made a good release's proof red."""
+    folders = []
+
+    def story(_args, folder, result, _ctx):
+        assert result["steps"] == {}  # nothing of the first try counts for the second
+        folders.append(folder.name)
+        result["overtaken"] = overtaken[len(folders) - 1]
+        result["steps"]["B4"] = {"status": "FAIL" if result["overtaken"] else "PASS", "why": "0.9.99rc72 came"}
+        return folder
+
+    monkeypatch.setattr(channels, "run", story)
+    result = {"steps": {}}
+    assert len(channels.run_newest(SimpleNamespace(target=asked_for), tmp_path, result, {})) == runs
+    assert folders == [f"try-{number}" for number in range(1, runs + 1)]
+    assert result["steps"]["B4"]["status"] == ("FAIL" if overtaken[-1] else "PASS")
+    assert ("started_over" in result) == (asked_for == "dev" and overtaken[0])
 
 
 def start(monkeypatch, tmp_path, argument):
