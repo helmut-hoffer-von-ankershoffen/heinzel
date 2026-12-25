@@ -1,7 +1,9 @@
 // Settings > Browser > Sign-ins from Chrome (ADR 0173): the person's own import, one ticked site at a time, and the
 // undo per site. The API refuses everyone but the signed-in person; values never reach this page, only sites and counts.
+// A look at Chrome's data makes macOS ask the person, or tell them that it kept Heinzel out (ADR 0189). So opening this
+// page looks at nothing (`status`); only the import dialog, which the person opens, asks for profiles and sites, once.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Download, Trash2, X } from "lucide-react";
+import { Download, RefreshCw, Trash2, X } from "lucide-react";
 import { useId, useMemo, useRef, useState } from "react";
 import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
@@ -21,30 +23,32 @@ const BADGE: Record<NonNullable<Site["category"]>, MessageKey> = {
 
 const cookies = (count: number) => (count === 1 ? t("cookies.countOne") : t("cookies.count", { count }));
 const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
+/** For a read that looks at Chrome's data: never repeated by a refresh, a reconnect or a failure, and never kept. */
+const ONCE = { staleTime: "static", gcTime: 0, retry: false } as const;
 
 export function ChromeCookies() {
   const client = useQueryClient();
   const [open, setOpen] = useState(false);
   const [status, setStatus] = useState<{ text: string; failed: boolean } | null>(null);
-  const profiles = useQuery({
-    queryKey: keys.ui.browserCookies.profiles,
-    queryFn: () => unwrap(api.GET("/ui/browser/cookie/profiles")),
+  const chrome = useQuery({
+    queryKey: keys.ui.browserCookies.status,
+    queryFn: () => unwrap(api.GET("/ui/browser/cookie/status")),
   });
   const imported = useQuery({
     queryKey: keys.ui.browserCookies.imported,
     queryFn: () => unwrap(api.GET("/ui/browser/cookie/imported")),
   });
-  // A failed read of Chrome's profiles is told, never a section that is simply missing.
-  if (profiles.isError)
+  // A failed read is told, never a section that is simply missing.
+  if (chrome.isError)
     return (
       <section aria-label={t("cookies.title")} className="flex flex-col items-start gap-2 text-sm">
         <h3 className="font-medium">{t("cookies.title")}</h3>
-        <p role="alert">{t("cookies.readFailed", { reason: reason(profiles.error) })}</p>
+        <p role="alert">{t("cookies.readFailed", { reason: reason(chrome.error) })}</p>
       </section>
     );
-  if (!profiles.data) return null;
+  if (!chrome.data) return null;
   // Only the Mac app imports: without it nothing can take the cookies, so say so before any pick.
-  const desktop = profiles.data.desktop !== false;
+  const desktop = chrome.data.desktop !== false;
   const sites = imported.data?.sites ?? [];
   const remove = async (site: string) => {
     setStatus(null);
@@ -56,10 +60,16 @@ export function ChromeCookies() {
     }
     await client.invalidateQueries({ queryKey: keys.ui.browserCookies.imported });
   };
+  const start = () => {
+    // Each opening looks anew: the person may have changed macOS's setting since the last one.
+    for (const queryKey of [keys.ui.browserCookies.profiles, keys.ui.browserCookies.previews])
+      client.removeQueries({ queryKey });
+    setOpen(true);
+  };
   return (
     <section aria-label={t("cookies.title")} className="flex flex-col items-start gap-2 text-sm">
       <h3 className="font-medium">{t("cookies.title")}</h3>
-      {profiles.data.supported ? (
+      {chrome.data.supported ? (
         <>
           <p className="text-muted-foreground">
             {sites.length === 1
@@ -68,16 +78,17 @@ export function ChromeCookies() {
                 ? t("cookies.some", { count: sites.length })
                 : t("cookies.none")}
           </p>
-          <Button type="button" variant="outline" disabled={!desktop} onClick={() => setOpen(true)}>
+          <Button type="button" variant="outline" disabled={!desktop} onClick={start}>
             {t("cookies.import")}
           </Button>
           {!desktop && <p className="text-muted-foreground">{t("cookies.needsDesktop")}</p>}
           {sites.length > 0 && <p className="text-muted-foreground">{t("cookies.python")}</p>}
         </>
       ) : (
-        <p className="text-muted-foreground" title={profiles.data.reason ?? undefined}>
-          {t("cookies.unavailable")}
-        </p>
+        <>
+          <p>{t("cookies.unavailable")}</p>
+          {chrome.data.reason && <p className="text-muted-foreground">{chrome.data.reason}</p>}
+        </>
       )}
       {sites.length > 0 && (
         <ul aria-label={t("cookies.title")} className="flex w-full flex-col gap-1">
@@ -97,7 +108,6 @@ export function ChromeCookies() {
       {status && (status.failed ? <p role="alert">{status.text}</p> : <output>{status.text}</output>)}
       {open && (
         <ImportDialog
-          profiles={profiles.data.profiles ?? []}
           onClose={(text) => {
             setOpen(false);
             if (text) setStatus({ text, failed: false });
@@ -109,25 +119,41 @@ export function ChromeCookies() {
   );
 }
 
-function ImportDialog({
-  profiles,
-  onClose,
-}: {
-  profiles: components["schemas"]["ChromeProfileInfo"][];
-  onClose: (done?: string) => void;
-}) {
+function ImportDialog({ onClose }: { onClose: (done?: string) => void }) {
   const titleId = useId();
   const profileId = useId();
   const filterId = useId();
-  const [profile, setProfile] = useState(profiles[0]?.id ?? "Default");
+  const [picked, setPicked] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
   const [running, setRunning] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  const listed = useQuery({
+    ...ONCE,
+    queryKey: keys.ui.browserCookies.profiles,
+    queryFn: () => unwrap(api.GET("/ui/browser/cookie/profiles")),
+  });
+  const profiles = listed.data?.profiles ?? [];
+  const profile = picked ?? profiles[0]?.id ?? "";
   const preview = useQuery({
+    ...ONCE,
     queryKey: keys.ui.browserCookies.preview(profile),
     queryFn: () => unwrap(api.GET("/ui/browser/cookie/preview", { params: { query: { profile } } })),
+    enabled: profile !== "",
   });
+  const reading = listed.isFetching || preview.isFetching;
+  // Why there is no list, in hz's words: they name the setting or what to open.
+  const missing = reading
+    ? null
+    : listed.isError
+      ? reason(listed.error)
+      : (listed.data?.reason ?? (preview.isError ? reason(preview.error) : null));
+  const [again, setAgain] = useState(false);
+  const retry = () => {
+    if (reading) return;
+    setAgain(true);
+    void (profile ? preview : listed).refetch();
+  };
   const all = preview.data?.sites ?? [];
   const shown = useMemo(() => all.filter((item) => item.site.includes(filter.trim().toLowerCase())), [all, filter]);
   const toggle = (site: string, on: boolean) =>
@@ -188,7 +214,7 @@ function ImportDialog({
                 value={profile}
                 disabled={running}
                 onChange={(event) => {
-                  setProfile(event.target.value);
+                  setPicked(event.target.value);
                   setChosen(new Set());
                 }}
                 className="rounded-md border border-border bg-background px-2 py-1"
@@ -201,11 +227,21 @@ function ImportDialog({
               </select>
             </label>
           )}
-          <p className="text-muted-foreground">{t("cookies.note")}</p>
-          <p className="text-muted-foreground">{t("cookies.python")}</p>
-          {preview.isPending && <p>{t("cookies.loading")}</p>}
-          {preview.isError && <p role="alert">{t("cookies.failed", { reason: reason(preview.error) })}</p>}
-          {preview.data && all.length === 0 && <p>{t("cookies.empty")}</p>}
+          {missing === null && (
+            <>
+              <p className="text-muted-foreground">{t("cookies.note")}</p>
+              <p className="text-muted-foreground">{t("cookies.python")}</p>
+            </>
+          )}
+          {reading && <output>{t("cookies.loading")}</output>}
+          {missing !== null && (
+            <div role="alert">
+              {listed.data?.supported === false && <p>{t("cookies.unavailable")}</p>}
+              <p>{missing}</p>
+            </div>
+          )}
+          {!reading && missing === null && listed.data && !profile && <p>{t("cookies.noProfiles")}</p>}
+          {!reading && preview.data && all.length === 0 && <p>{t("cookies.empty")}</p>}
           {all.length > 0 && (
             <>
               <div className="flex items-center gap-2">
@@ -259,9 +295,15 @@ function ImportDialog({
         </div>
         <div className="px-5 pb-4">
           <PaneActions words="all">
-            <PaneAction primary icon={Download} onClick={() => void run()} disabled={!chosen.size || running}>
-              {t("cookies.run")}
-            </PaneAction>
+            {missing !== null || (again && reading) ? (
+              <PaneAction primary icon={RefreshCw} spinning={reading} onClick={retry}>
+                {t("cookies.again")}
+              </PaneAction>
+            ) : (
+              <PaneAction primary icon={Download} onClick={() => void run()} disabled={!chosen.size || running}>
+                {t("cookies.run")}
+              </PaneAction>
+            )}
             <PaneAction icon={X} onClick={() => onClose()} disabled={running}>
               {t("cookies.cancel")}
             </PaneAction>

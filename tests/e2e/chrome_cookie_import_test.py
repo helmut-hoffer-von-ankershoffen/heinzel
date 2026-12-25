@@ -1,8 +1,8 @@
 """Mounted Settings > Browser > Sign-ins from Chrome (ADR 0173): the person's import as they use it, in Chromium.
 
-The web head serves a test kernel on its own free port. Chrome is a synthetic folder, and the Mac app, which alone
-imports, a stand-in on the real bridge that answers names (web/e2e/chrome-cookies.mjs). Afterwards no cookie value is in
-the page, an API answer, a frame of the bridge, a log or the ledger.
+The web head serves a test kernel on its own free port. The Mac app, which alone lists and imports, is a stand-in on
+the real bridge that answers a made-up profile's sites and names (web/e2e/chrome-cookies.mjs). Afterwards no cookie
+value is in the page, an API answer, a frame of the bridge, a log or the ledger.
 """
 
 import functools
@@ -16,8 +16,10 @@ import pytest
 
 from heinzel import Config
 from heinzel.heads import web
+from heinzel.kernel._browser import BrowserCommand
+from heinzel.modules.ui.browser.cookie._app_list import WHY_NOT
 from heinzel.modules.ui.browser.cookie._service import CookieImport
-from tests._fake_chrome import SECRETS, make_chrome
+from tests._fake_chrome import SECRETS
 from tests.e2e._browser_result import check_browser, require_browser, wait_browser
 from tests.e2e._mounted import MountedServer
 from tests.e2e.connector_bindings_test import isolated
@@ -33,9 +35,11 @@ SITES = ["example.org", "example.co.uk"]
 def test_the_person_imports_ticked_chrome_sites_and_removes_one_in_settings(make_kernel, tmp_path, monkeypatch):
     settings = isolated(tmp_path, monkeypatch)
     kernel = make_kernel(builtins=True, settings_=settings, config=Config.load(tmp_path / "home"))
-    chrome = make_chrome(tmp_path)
-    kernel.bind(CookieImport, CookieImport(kernel, chrome=chrome, system="darwin"))
+    # hz has no Chrome folder here at all: whatever the page shows, the app listed.
+    kernel.bind(CookieImport, CookieImport(kernel, chrome=tmp_path / "Chrome", system="darwin"))
     ledger = App().imports(SITES)["ledger"]
+    sites = BrowserCommand(actor="cookie-import", kind="person", action="cookies_sites", arguments={})
+    listed = json.dumps(App().listed(sites))
     named = {site: [entry for entry in ledger if entry["domain"].endswith(site)] for site in SITES}
     token = secrets.token_urlsafe(32)
     slots = []
@@ -61,7 +65,8 @@ def test_the_person_imports_ticked_chrome_sites_and_removes_one_in_settings(make
         guarded = GuardedCommand(
             command,
             cwd=ROOT,
-            env=os.environ | {"BRIDGE_TOKEN": token, "SECRETS": ",".join(SECRETS), "LEDGER": json.dumps(named)},
+            env=os.environ
+            | {"BRIDGE_TOKEN": token, "SECRETS": ",".join(SECRETS), "LEDGER": json.dumps(named), "LISTED": listed},
         )
         try:
             returncode = require_browser(wait_browser(guarded, 420))
@@ -72,6 +77,8 @@ def test_the_person_imports_ticked_chrome_sites_and_removes_one_in_settings(make
             returncode, (stderr + "\n" + stdout).replace(server.token, "<session>").replace(token, "<bridge>")
         )
     result = json.loads(stdout.strip().splitlines()[-1])
+    assert result["onLoad"] == ["cookies_probe"]  # a page that opens looks at nothing of Chrome's
+    assert result["blocked"] == WHY_NOT["blocked"]
     assert result["tickedAtStart"] == 0
     assert len(result["sites"]) == 4
     assert result["leaked"] == []

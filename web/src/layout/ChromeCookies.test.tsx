@@ -1,12 +1,14 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { queryClient } from "@/app/providers";
 import { expectAccessible, mockApi } from "@/test/render";
 import { ChromeCookies } from "./ChromeCookies";
 
+const STATUS = { supported: true, desktop: true };
 const PROFILES = {
   supported: true,
+  desktop: true,
   profiles: [
     { id: "Default", name: "Person" },
     { id: "Profile 1", name: "Work" },
@@ -26,16 +28,19 @@ afterEach(() => vi.unstubAllGlobals());
 
 function mount() {
   sessionStorage.setItem("hz.token", "test-token");
-  return render(
-    <QueryClientProvider client={queryClient()}>
+  const client = queryClient();
+  const view = render(
+    <QueryClientProvider client={client}>
       <ChromeCookies />
     </QueryClientProvider>,
   );
+  return { ...view, client };
 }
 
 it("lists the sites, ticks none, keeps sensitive ones out of Select all and imports only the ticked", async () => {
   let imported = { sites: [] as object[] };
   const api = mockApi({
+    "/api/ui/browser/cookie/status": STATUS,
     "/api/ui/browser/cookie/profiles": PROFILES,
     "/api/ui/browser/cookie/imported": () => imported,
     "/api/ui/browser/cookie/preview": SITES,
@@ -82,6 +87,7 @@ it("removes one imported site on its own", async () => {
     { site: "example.co.uk", cookies: 1, profile: "Default", at: "2026-11-28T10:00:00Z" },
   ];
   const api = mockApi({
+    "/api/ui/browser/cookie/status": STATUS,
     "/api/ui/browser/cookie/profiles": PROFILES,
     "/api/ui/browser/cookie/imported": () => ({ sites }),
     "/api/ui/browser/cookie/remove": () => {
@@ -102,6 +108,7 @@ it("removes one imported site on its own", async () => {
 
 it("says why an import failed and keeps the dialog open", async () => {
   mockApi({
+    "/api/ui/browser/cookie/status": STATUS,
     "/api/ui/browser/cookie/profiles": PROFILES,
     "/api/ui/browser/cookie/imported": { sites: [] },
     "/api/ui/browser/cookie/preview": SITES,
@@ -118,19 +125,20 @@ it("says why an import failed and keeps the dialog open", async () => {
   expect(await within(dialog).findByRole("alert")).toHaveTextContent(/macOS did not allow/);
 });
 
-it("says it is not available where the computer cannot import", async () => {
+it("says it is not available where the computer cannot import, and why, in words", async () => {
   mockApi({
-    "/api/ui/browser/cookie/profiles": { supported: false, reason: "Importing from Chrome works on macOS only." },
+    "/api/ui/browser/cookie/status": { supported: false, reason: "Importing from Chrome works on macOS only." },
     "/api/ui/browser/cookie/imported": { sites: [] },
   });
   mount();
   expect(await screen.findByText("Not available on this computer")).toBeVisible();
+  expect(screen.getByText("Importing from Chrome works on macOS only.")).toBeVisible();
   expect(screen.queryByRole("button", { name: "Import from Chrome…" })).toBeNull();
 });
 
 it("disables Import and says why while the Mac app, which alone imports, is not connected", async () => {
   mockApi({
-    "/api/ui/browser/cookie/profiles": { ...PROFILES, desktop: false },
+    "/api/ui/browser/cookie/status": { ...STATUS, desktop: false },
     "/api/ui/browser/cookie/imported": { sites: [] },
   });
   mount();
@@ -141,7 +149,7 @@ it("disables Import and says why while the Mac app, which alone imports, is not 
 
 it("keeps Import on when the desktop app is connected", async () => {
   mockApi({
-    "/api/ui/browser/cookie/profiles": { ...PROFILES, desktop: true },
+    "/api/ui/browser/cookie/status": STATUS,
     "/api/ui/browser/cookie/imported": { sites: [] },
   });
   mount();
@@ -149,11 +157,103 @@ it("keeps Import on when the desktop app is connected", async () => {
   expect(screen.queryByText(/needs the Heinzel desktop app/)).toBeNull();
 });
 
-it("tells the person when Chrome's profiles cannot be read instead of hiding the section", async () => {
+it("tells the person when hz does not answer instead of hiding the section", async () => {
   mockApi({
-    "/api/ui/browser/cookie/profiles": { status: 403, body: { error: "Only you can start importing" } },
+    "/api/ui/browser/cookie/status": { status: 403, body: { error: "Only you can start importing" } },
     "/api/ui/browser/cookie/imported": { sites: [] },
   });
   mount();
   expect(await screen.findByRole("alert")).toHaveTextContent("Chrome's sign-ins could not be read");
+});
+
+/** The paths asked so far, of those that make hz look at Chrome's data. */
+const looks = (api: ReturnType<typeof mockApi>) =>
+  api.calls.map((request) => new URL(request.url).pathname).filter((path) => /cookie\/(profiles|preview)$/.test(path));
+
+it("looks at Chrome's data only once the person opens the import, and never because something refreshes", async () => {
+  const api = mockApi({
+    "/api/ui/browser/cookie/status": STATUS,
+    "/api/ui/browser/cookie/profiles": PROFILES,
+    "/api/ui/browser/cookie/imported": { sites: [] },
+    "/api/ui/browser/cookie/preview": SITES,
+  });
+  const { client } = mount();
+  const open = await screen.findByRole("button", { name: "Import from Chrome…" });
+  await act(() => client.invalidateQueries());
+  expect(looks(api)).toEqual([]);
+  fireEvent.click(open);
+  await within(await screen.findByRole("dialog")).findByText("example.org");
+  const once = ["/api/ui/browser/cookie/profiles", "/api/ui/browser/cookie/preview"];
+  expect(looks(api)).toEqual(once);
+  await act(() => client.invalidateQueries());
+  await act(() => client.refetchQueries());
+  expect(looks(api)).toEqual(once);
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" }));
+  // Opened again, even at once, it is a new look: the person may have changed the setting meanwhile.
+  fireEvent.click(open);
+  await within(await screen.findByRole("dialog")).findByText("example.org");
+  expect(looks(api)).toEqual([...once, ...once]);
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" }));
+  await act(() => client.invalidateQueries());
+  expect(looks(api)).toEqual([...once, ...once]);
+});
+
+const BLOCKED =
+  "macOS keeps Heinzel out of Chrome's data: allow it in System Settings, Privacy & Security, Files & Folders, then try again.";
+
+it("says in words that macOS keeps Heinzel out and where to allow it, and reads again on Try again only", async () => {
+  let allowed = false;
+  const api = mockApi({
+    "/api/ui/browser/cookie/status": STATUS,
+    "/api/ui/browser/cookie/profiles": () =>
+      allowed ? PROFILES : { supported: true, desktop: true, reason: BLOCKED, profiles: [] },
+    "/api/ui/browser/cookie/imported": { sites: [] },
+    "/api/ui/browser/cookie/preview": SITES,
+  });
+  const view = mount();
+  fireEvent.click(await screen.findByRole("button", { name: "Import from Chrome…" }));
+  const dialog = await screen.findByRole("dialog");
+  expect(await within(dialog).findByRole("alert")).toHaveTextContent(BLOCKED);
+  expect(screen.queryByText("Not available on this computer")).toBeNull();
+  expect(within(dialog).queryByRole("button", { name: "Import" })).toBeNull();
+  await expectAccessible(view.container);
+  expect(looks(api)).toEqual(["/api/ui/browser/cookie/profiles"]);
+  allowed = true;
+  fireEvent.click(within(dialog).getByRole("button", { name: "Try again" }));
+  expect(await within(dialog).findByText("example.org")).toBeVisible();
+  expect(within(dialog).queryByRole("alert")).toBeNull();
+  expect(within(dialog).getByRole("button", { name: "Import" })).toBeDisabled();
+});
+
+it("says why the sites cannot be listed without a second read of its own", async () => {
+  const api = mockApi({
+    "/api/ui/browser/cookie/status": STATUS,
+    "/api/ui/browser/cookie/profiles": PROFILES,
+    "/api/ui/browser/cookie/imported": { sites: [] },
+    "/api/ui/browser/cookie/preview": { status: 500, body: { error: BLOCKED } },
+  });
+  mount();
+  fireEvent.click(await screen.findByRole("button", { name: "Import from Chrome…" }));
+  const dialog = await screen.findByRole("dialog");
+  expect(await within(dialog).findByRole("alert")).toHaveTextContent(BLOCKED);
+  expect(looks(api)).toEqual(["/api/ui/browser/cookie/profiles", "/api/ui/browser/cookie/preview"]);
+  fireEvent.click(within(dialog).getByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(looks(api)).toHaveLength(3));
+});
+
+it("says that a Mac without Chrome has nothing to import from", async () => {
+  mockApi({
+    "/api/ui/browser/cookie/status": STATUS,
+    "/api/ui/browser/cookie/profiles": {
+      supported: false,
+      desktop: true,
+      reason: "Google Chrome is not set up for you",
+    },
+    "/api/ui/browser/cookie/imported": { sites: [] },
+  });
+  mount();
+  fireEvent.click(await screen.findByRole("button", { name: "Import from Chrome…" }));
+  const alert = await within(await screen.findByRole("dialog")).findByRole("alert");
+  expect(alert).toHaveTextContent("Not available on this computer");
+  expect(alert).toHaveTextContent("Google Chrome is not set up for you");
 });

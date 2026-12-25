@@ -1,7 +1,8 @@
 // The Chrome sign-in import end to end against a real `hz ui` (ADR 0173): Settings > Browser, the dry run's sites,
 // per-site ticks, Import, and Remove. The Mac app, which alone imports (ADR 0189), is a stand-in on the real bridge: it
-// says yes to its dialog, answers the names of a made-up profile and keeps them in memory; no Chrome, no Keychain.
-// Usage: BRIDGE_TOKEN=... LEDGER='{"site": [...]}' node e2e/chrome-cookies.mjs URL SCREENSHOT_DIR
+// lists the sites of a made-up profile, says yes to its dialog, answers names and keeps them in memory; no Chrome, no
+// Keychain. The first list is one that macOS blocked, as on a Mac where nobody has allowed Heinzel yet.
+// Usage: BRIDGE_TOKEN=... LEDGER='{"site": [...]}' LISTED='{"sites": [...]}' node e2e/chrome-cookies.mjs URL SCREENSHOT_DIR
 import assert from "node:assert/strict";
 import { createHmac, randomBytes } from "node:crypto";
 import { mkdirSync } from "node:fs";
@@ -13,6 +14,7 @@ const byCodeUnit = (a, b) => (a < b ? -1 : a > b ? 1 : 0); // a bare sort, spell
 const [url, shots] = process.argv.slice(2);
 const token = process.env.BRIDGE_TOKEN;
 const ledger = JSON.parse(process.env.LEDGER ?? "{}");
+const listed = JSON.parse(process.env.LISTED ?? "{}");
 const secrets = (process.env.SECRETS ?? "").split(",").filter(Boolean);
 if (!url || !shots || !token) throw new Error("Usage: BRIDGE_TOKEN=... node e2e/chrome-cookies.mjs URL SCREENSHOT_DIR");
 mkdirSync(shots, { recursive: true });
@@ -22,8 +24,12 @@ const kept = new Set();
 const asked = [];
 const frames = [];
 const grant = "g".repeat(43);
+let allowed = false;
 const answers = {
-  cookies_probe: () => ({ imports: true }),
+  cookies_probe: () => ({ imports: true, lists: true }),
+  cookies_profiles: () =>
+    allowed ? { state: "listed", profiles: [{ id: "Default", name: "Person" }] } : { state: "blocked" },
+  cookies_sites: () => listed,
   cookies_consent: (args) => {
     asked.push(args);
     return { allowed: true, grant };
@@ -84,8 +90,16 @@ try {
   await page.goto(`${address.origin}/?settings=browser${address.hash}`);
   const section = page.getByRole("region", { name: "Sign-ins from Chrome" });
   await section.getByText("No Chrome sign-ins imported").waitFor({ timeout: 20_000 });
+  await page.reload();
+  await section.getByRole("button", { name: "Import from Chrome…" }).waitFor({ timeout: 20_000 });
+  // Opening the page, twice, has only asked whether the app is there: nothing has looked at Chrome.
+  result.onLoad = [...new Set(frames.map((frame) => JSON.parse(frame).command))];
   await section.getByRole("button", { name: "Import from Chrome…" }).click();
   const dialog = page.getByRole("dialog", { name: "Import sign-ins from Chrome" });
+  result.blocked = await dialog.getByRole("alert").textContent();
+  await page.screenshot({ path: join(shots, "chrome-import-blocked.png") });
+  allowed = true;
+  await dialog.getByRole("button", { name: "Try again" }).click();
   await dialog.getByText("example.org", { exact: true }).waitFor();
   const boxes = dialog.getByRole("checkbox");
   result.sites = await dialog.getByRole("listitem").allTextContents();

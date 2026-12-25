@@ -161,7 +161,8 @@ export const settings = {
   "aiAccess.models.intro":
     "{title} brings its own models. Heinzel runs chat, drafts and schedules on the one you pick.",
   "aiAccess.models.unavailable": "unavailable",
-  "aiAccess.models.unavailableNote": "It didn't answer when {title} or a test last checked; you can still pick it.",
+  "aiAccess.models.unavailableNote":
+    "Unavailable: it didn't answer when {title} or a test last checked. You can still pick it.",
   "aiAccess.models.none": "{title} offers no models right now.",
   "aiAccess.models.saved": "Saved. Test it to see it answer.",
   "aiAccess.models.testAll": "Check every model",
@@ -286,7 +287,9 @@ export const settings = {
   "cookies.filter": "Filter sites",
   "cookies.selectAll": "Select all without a badge",
   "cookies.selected": "{selected} of {total} selected",
-  "cookies.loading": "Reading Chrome's sites…",
+  "cookies.loading": "Reading Chrome's sites… If macOS asks about Chrome's data, allow Heinzel.",
+  "cookies.noProfiles": "Chrome lists no profile to import from.",
+  "cookies.again": "Try again",
   "cookies.empty": "This Chrome profile has no sites to import.",
   "cookies.countOne": "1 cookie",
   "cookies.count": "{count} cookies",
