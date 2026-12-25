@@ -253,6 +253,58 @@ def shows_picture(page: "Page", picture: int, count: int) -> None:
         raise SiteError(msg) from error
 
 
+MOVE_TRACK = """() => new Promise(resolve => {
+    const track = document.querySelector('[data-gallery-track]');
+    // Two frames after the scroll event, the gallery has answered it.
+    track.addEventListener('scroll', () => requestAnimationFrame(() => requestAnimationFrame(resolve)), {once: true});
+    track.scrollTo({left: track.scrollWidth, behavior: 'instant'});
+})"""
+TRACK_RESTS = """() => new Promise(resolve => {
+    const track = document.querySelector('[data-gallery-track]');
+    let last = track.scrollLeft;
+    let stable = 0;
+    function settled() {
+        const position = track.scrollLeft;
+        stable = Math.abs(position - last) < .5 ? stable + 1 : 0;
+        last = position;
+        if (stable >= 4) resolve();
+        else requestAnimationFrame(settled);
+    }
+    requestAnimationFrame(settled);
+})"""
+
+
+def fresh_gallery(page: "Page", count: int) -> None:
+    """On a page just opened, a move nobody made is taken back; the person's very first scroll stays where it ended.
+
+    Raises:
+        SiteError: If the gallery cannot be scrolled or takes the person's scroll back.
+    """
+    fresh = page.context.new_page()
+    try:
+        fresh.goto(page.url)
+        shows_picture(fresh, 1, count)
+        fresh.evaluate(MOVE_TRACK)  # as a browser's own snapping does
+        shows_picture(fresh, 1, count)
+        track = fresh.locator("[data-gallery-track]")
+        track.scroll_into_view_if_needed()
+        box = track.bounding_box()
+        if box is None:
+            msg = "Screenshot gallery must be visible for horizontal scrolling"
+            raise SiteError(msg)
+        fresh.mouse.move(box["x"] + box["width"] / 2, box["y"] + min(80, box["height"] / 2))
+        fresh.mouse.wheel(1500, 0)
+        fresh.wait_for_function("document.querySelector('[data-gallery-track]').scrollLeft > 100")
+        fresh.evaluate(TRACK_RESTS)
+        require(
+            fresh.evaluate("document.querySelector('[data-gallery-track]').scrollLeft > 100"),
+            "A person's scroll must stay where they left it",
+        )
+        expect(fresh.get_by_role("button", name="Previous screenshot", exact=True)).to_be_enabled()
+    finally:
+        fresh.close()
+
+
 def gallery_flow(page: "Page", count: int) -> None:
     """Navigate a real gallery with buttons, keyboard and native horizontal scrolling.
 
@@ -266,6 +318,7 @@ def gallery_flow(page: "Page", count: int) -> None:
     following = page.get_by_role("button", name="Next screenshot", exact=True)
     shows_picture(page, 1, count)
     expect(previous).to_be_disabled()
+    fresh_gallery(page, count)
     following.click()
     shows_picture(page, 2, count)
     track.focus()
@@ -274,27 +327,6 @@ def gallery_flow(page: "Page", count: int) -> None:
     expect(following).to_be_disabled()
     track.press("Home")
     shows_picture(page, 1, count)
-    track.scroll_into_view_if_needed()
-    box = track.bounding_box()
-    if box is None:
-        msg = "Screenshot gallery must be visible for horizontal scrolling"
-        raise SiteError(msg)
-    page.mouse.move(box["x"] + box["width"] / 2, box["y"] + min(80, box["height"] / 2))
-    page.mouse.wheel(1500, 0)
-    page.wait_for_function("document.querySelector('[data-gallery-track]').scrollLeft > 0")
-    page.evaluate("""() => new Promise(resolve => {
-        const track = document.querySelector('[data-gallery-track]');
-        let last = track.scrollLeft;
-        let stable = 0;
-        function settled() {
-            const position = track.scrollLeft;
-            stable = Math.abs(position - last) < .5 ? stable + 1 : 0;
-            last = position;
-            if (stable >= 4) resolve();
-            else requestAnimationFrame(settled);
-        }
-        requestAnimationFrame(settled);
-    })""")
     require(
         page.evaluate(FITS_VIEWPORT),
         "The gallery scrolls internally, never the whole page",
@@ -688,26 +720,35 @@ def helper_specials(browser: "Browser", base: str, snapshot: dict[str, Any], _ax
 
 SCROLL_SETTLED = """() => new Promise(resolve => {
     const seen = window.__hzRest = {
-        first: scrollY, last: scrollY, smallest: scrollY, largest: scrollY, frames: 0, at: performance.now(),
+        first: scrollY, last: scrollY, smallest: scrollY, largest: scrollY, samples: 0, frames: 0,
+        at: performance.now(),
     };
-    let last = NaN, since = seen.at;
-    const tick = now => {
-        seen.frames += 1;
+    let since = seen.at, done = false;
+    const moved = () => { since = performance.now(); };
+    addEventListener('scroll', moved, {passive: true});
+    const frame = () => { seen.frames += 1; if (!done) requestAnimationFrame(frame); };
+    requestAnimationFrame(frame);
+    const tick = () => {
+        const now = performance.now();
+        if (scrollY !== seen.last) since = now;
+        seen.samples += 1;
         seen.at = now;
         seen.last = scrollY;
         seen.smallest = Math.min(seen.smallest, scrollY);
         seen.largest = Math.max(seen.largest, scrollY);
-        if (scrollY !== last) [last, since] = [scrollY, now];
-        now - since >= 500 ? resolve(true) : requestAnimationFrame(tick);
+        if (now - since < 500) return setTimeout(tick, 100);
+        done = true;
+        removeEventListener('scroll', moved);
+        resolve(true);
     };
-    requestAnimationFrame(tick);
+    setTimeout(tick, 100);
 })"""
-"""Resolves once scrollY held still for half a second of animation frames, so a page without frames never does."""
+"""Resolves once scrollY held still for half a second. It samples on timers: a starved runner may draw no frame."""
 SCROLL_SEEN = """() => {
     const {at, ...seen} = window.__hzRest;
     return {
         ...seen,
-        msSinceFrame: Math.round(performance.now() - at),
+        msSinceSample: Math.round(performance.now() - at),
         visibility: document.visibilityState,
         drawerOpen: document.querySelector('#__drawer').checked,
     };
@@ -715,7 +756,7 @@ SCROLL_SEEN = """() => {
 
 
 def wait_for_rest(page: "Page", identity: str) -> None:
-    """Wait until the page stops scrolling; if it does not, say whether it kept moving or got no frames.
+    """Wait until the page stops scrolling; if it does not, say whether it kept moving or ran no timers.
 
     Raises:
         SiteError: If the page did not come to rest in time.
@@ -724,12 +765,8 @@ def wait_for_rest(page: "Page", identity: str) -> None:
         page.wait_for_function(SCROLL_SETTLED, timeout=5_000)
     except PageTimeout as error:
         seen = page.evaluate(SCROLL_SEEN)
-        if not seen["frames"]:
-            why = "the page got no animation frames"
-        elif seen["msSinceFrame"] > 500:  # noqa: PLR2004 - the rest the wait asks for
-            why = "the animation frames stopped"
-        else:
-            why = "the page kept scrolling"
+        # A sample is due every 100 ms; none for a second means the page ran no script of ours.
+        why = "the page's timers stopped" if seen["msSinceSample"] > 1000 else "the page kept scrolling"  # noqa: PLR2004
         msg = f"The page did not come to rest: {identity}: {why}: {json.dumps(seen)}"
         raise SiteError(msg) from error
 

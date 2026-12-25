@@ -34,18 +34,11 @@ def check(monkeypatch):
     return module
 
 
-@pytest.mark.parametrize(
-    ("frames", "idle", "why"),
-    [
-        (0, 5000, "the page got no animation frames"),
-        (3, 4900, "the animation frames stopped"),
-        (300, 8, "the page kept scrolling"),
-    ],
-)
-def test_a_page_that_never_rests_says_why(check, frames, idle, why):
+@pytest.mark.parametrize(("idle", "why"), [(4900, "the page's timers stopped"), (80, "the page kept scrolling")])
+def test_a_page_that_never_rests_says_why(check, idle, why):
     page = MagicMock()
     page.wait_for_function.side_effect = PageTimeoutError
-    page.evaluate.return_value = {"frames": frames, "msSinceFrame": idle, "drawerOpen": True}
+    page.evaluate.return_value = {"msSinceSample": idle, "drawerOpen": True}
     with pytest.raises(check.SiteError, match=f'webkit-390: {why}: .*"drawerOpen": true'):
         check.wait_for_rest(page, "webkit-390")
 
