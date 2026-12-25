@@ -191,7 +191,7 @@ def visit(t: Targets, host: str, name: str, port: int = 443) -> None:
             ssl.create_default_context().wrap_bio(heard, said, server_hostname=name).do_handshake()
         except ssl.SSLWantReadError:
             one.sendall(said.read())
-        expect(one.recv(16) == b"heard")
+        expect(one.recv(16)[5:] == b"heard")
 
 
 # Other programs, and the system's services

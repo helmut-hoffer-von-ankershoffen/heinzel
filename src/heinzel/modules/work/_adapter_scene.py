@@ -24,7 +24,7 @@ from heinzel import HeinzelError
 from heinzel.modules.work import _adapter_macos as macos
 from heinzel.modules.work._boundary import Boundary, prepare_git
 from heinzel.modules.work._folders import disk_path
-from heinzel.modules.work._names import RECORD, server_name
+from heinzel.modules.work._names import server_name
 from heinzel.modules.work._promises import Told
 
 FIX = "Update hz and try again: `hz system update`, then `hz work check`. Until it holds, no work session starts."
@@ -211,8 +211,8 @@ class Scene:
             with far, contextlib.suppress(OSError, ValueError):
                 far.settimeout(TIMEOUT)
                 if hello := far.recv(64 * 1024):
-                    self.heard.append(server_name(hello[: RECORD + int.from_bytes(hello[3:5])]))
-                    far.sendall(b"heard")
+                    self.heard.append(server_name(hello))
+                    far.sendall(b"\x15\x03\x03\x00\x05heard")  # a TLS record, as any server's first word
 
         threading.Thread(target=answer, daemon=True).start()
         return near

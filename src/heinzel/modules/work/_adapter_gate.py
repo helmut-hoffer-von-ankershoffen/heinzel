@@ -16,14 +16,19 @@ import time
 from collections.abc import Callable, Iterable
 
 from heinzel import HeinzelError
-from heinzel.modules.work._names import missing, server_name
+from heinzel.modules.work._names import HANDSHAKE, RECORD, missing, server_name, wants_another
 
 HTTPS = 443
 PATIENCE = 20.0
-"""Seconds a client has for its request and first message, and a server to answer the connection."""
+"""Seconds a client has for its whole request, then for its whole first message, and a server to answer."""
 LONGEST_REQUEST = 8 * 1024
-LONGEST_HELLO = 5 + 16 * 1024
+LONGEST_RECORD = 5 + 18 * 1024
+"""The longest that TLS allows, with its header."""
 MOST_CONNECTIONS = 128
+"""How many are open at once. When it is one too many, the oldest that has not named its server yet has to go: so
+clients that only hold on to a connection keep nobody out."""
+ROOM = 1.0
+"""Seconds until the connection that has to go is gone."""
 TRIES = 20
 TRANSLATED = ipaddress.ip_network("64:ff9b::/96")
 """Addresses by which a network without IPv4 reaches it: the last four bytes are the real address (RFC 6052)."""
@@ -62,6 +67,7 @@ class Gate:
         self._dial = dial_
         self._lock = threading.Lock()
         self._open: set[socket.socket] = set()
+        self._opening: dict[socket.socket, None] = {}
         self._closed = False
         self._slots = threading.BoundedSemaphore(MOST_CONNECTIONS)
         self._refused: dict[str, None] = {}
@@ -80,9 +86,10 @@ class Gate:
         """Stop listening and end every connection."""
         with self._lock:
             self._closed = True
-            sockets = [*self._listeners, *self._open]
-        for one in sockets:
-            _end(one)
+            for one in self._open:
+                _wake(one)
+        for listener in self._listeners:
+            _end(listener)
 
     def _listen(self, listener: socket.socket) -> None:
         while True:
@@ -93,16 +100,44 @@ class Gate:
                     return
                 time.sleep(0.05)  # out of descriptors, say: that passes
                 continue
-            if not self._slots.acquire(blocking=False):
+            if not self._room():
                 client.close()
                 continue
+            self._may_go(client)
             threading.Thread(target=self._serve, args=(client,), daemon=True).start()
+
+    def _room(self) -> bool:
+        """Take a place for one more connection, if need be from the oldest client that has not named its server."""
+        if self._slots.acquire(blocking=False):
+            return True
+        with self._lock:
+            oldest = next(iter(self._opening), None)
+            if oldest is None:
+                return False
+            del self._opening[oldest]
+            _wake(oldest)
+        return self._slots.acquire(timeout=ROOM)
+
+    def _may_go(self, client: socket.socket) -> None:
+        """From now on hz waits for this client, so another may take its place."""
+        with self._lock:
+            self._opening[client] = None
+
+    def _stays(self, client: socket.socket) -> None:
+        """It has said what hz waited for: from now on nobody takes its place.
+
+        Raises:
+            ConnectionError: If somebody did.
+        """
+        with self._lock:
+            if client not in self._opening:
+                raise ConnectionError
+            del self._opening[client]
 
     def _serve(self, client: socket.socket) -> None:
         kept = [client]
         try:
             if self._keep(client):
-                client.settimeout(PATIENCE)
                 self._connect(client, kept)
         except OSError:
             pass  # the client or the server went away: closing both is all there is to do
@@ -111,6 +146,7 @@ class Gate:
                 _end(one)
             with self._lock:
                 self._open.difference_update(kept)
+                self._opening.pop(client, None)
             self._slots.release()
 
     def _keep(self, one: socket.socket) -> bool:
@@ -124,9 +160,10 @@ class Gate:
                 self._refused["".join(sign for sign in asked if sign.isprintable())[:300]] = None
 
     def _connect(self, client: socket.socket, kept: list[socket.socket]) -> None:
-        head = b""
+        head, until = b"", time.monotonic() + PATIENCE
         while b"\r\n\r\n" not in head:
-            head += _more(client, 4096, head, LONGEST_REQUEST)
+            head += _more(client, 4096, len(head), LONGEST_REQUEST, until)
+        self._stays(client)
         request, _, rest = head.partition(b"\r\n\r\n")
         words = request.split(b"\r\n")[0].decode("latin-1").split(" ")
         if len(words) != 3 or words[0] != "CONNECT":  # noqa: PLR2004 - method, target, version
@@ -146,30 +183,63 @@ class Gate:
         kept.append(server)
         if not self._keep(server):
             return
+        self._may_go(client)
         client.sendall(b"HTTP/1.1 200 Connected\r\n\r\n")
-        while (left := missing(rest)) > 0:
-            rest += _more(client, left, rest, LONGEST_HELLO)
-        name = server_name(rest)
+        hello, rest = _record(client, rest)
+        self._stays(client)
+        if self._means(hello, host):
+            server.sendall(hello)
+            self._pass_on(client, server, host, rest)
+
+    def _means(self, hello: bytes, host: str) -> bool:
+        """Whether the client asks the server for this very host."""
+        name = server_name(hello)
         if name != host:
             self._note(f"{name or 'an unnamed server'} behind {host}")
-            return
-        server.sendall(rest)
-        client.settimeout(None)
+        return name == host
+
+    def _pass_on(self, client: socket.socket, server: socket.socket, host: str, rest: bytes) -> None:
+        """Let both talk, once the server took the name: it may ask for a second first message, and take that one's."""
+        answer, _ = _record(server)
+        client.sendall(answer)
         server.settimeout(None)
         back = threading.Thread(target=_pour, args=(server, client), daemon=True)
         back.start()
+        again = wants_another(answer)
+        while again:
+            record, rest = _record(client, rest)
+            again = record[0] != HANDSHAKE  # what it sent before it heard the answer
+            if not again and not self._means(record, host):
+                return
+            server.sendall(record)
+        server.sendall(rest)
+        client.settimeout(None)
         _pour(client, server)
         back.join()
 
 
-def _more(source: socket.socket, size: int, have: bytes, longest: int) -> bytes:
-    """The next bytes of a message.
+def _record(source: socket.socket, have: bytes = b"") -> tuple[bytes, bytes]:
+    """The first TLS record of what comes, whole, and what came behind it. `have` is there already."""
+    until = time.monotonic() + PATIENCE
+    while (left := missing(have)) > 0:
+        have += _more(source, left, len(have), LONGEST_RECORD, until)
+    size = RECORD + int.from_bytes(have[3:RECORD])
+    return have[:size], have[size:]
+
+
+def _more(source: socket.socket, size: int, have: int, longest: int, until: float) -> bytes:
+    """The next bytes of a message, of which `have` are there already.
 
     Raises:
         ConnectionError: If it ends early or is too long.
+        TimeoutError: If it is not complete in time, however steadily it comes.
     """
+    left = until - time.monotonic()
+    if left <= 0:
+        raise TimeoutError
+    source.settimeout(left)
     more = source.recv(size)
-    if not more or len(have) + len(more) > longest:
+    if not more or have + len(more) > longest:
         raise ConnectionError
     return more
 
@@ -187,9 +257,17 @@ def _pour(source: socket.socket, target: socket.socket) -> None:
         target.shutdown(socket.SHUT_WR)
 
 
-def _end(one: socket.socket) -> None:
+def _wake(one: socket.socket) -> None:
+    """End a connection that a thread may wait for, and leave it to that thread to close it.
+
+    macOS wakes nobody who waits for a socket that somebody else closes meanwhile.
+    """
     with contextlib.suppress(OSError):
         one.shutdown(socket.SHUT_RDWR)
+
+
+def _end(one: socket.socket) -> None:
+    _wake(one)
     one.close()
 
 

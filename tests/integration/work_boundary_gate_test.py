@@ -1,21 +1,30 @@
 """The gate, a session's only way out: listed hosts, port 443, and a TLS client that asks for that very host."""
 
 import contextlib
+import datetime as dt
 import socket
+import ssl
 import threading
-from collections.abc import Iterator
+import time
+from collections.abc import Callable, Iterator
+from pathlib import Path
 
 import pytest
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
 
 from heinzel import HeinzelError
 from heinzel.modules.work import _adapter_gate as gating
 from heinzel.modules.work._adapter_gate import Gate, dial
-from heinzel.testing import process_hang
-from tests.unit.modules.work.names_test import hello, message, named
+from heinzel.testing import process_hang, scaled
+from tests.unit.modules.work.names_test import hello, message, named, records, two_faced
 
 pytestmark = pytest.mark.integration
 
 LISTED = "api.example.com"
+OTHER = "api.example.org"  # as long as the listed name, so that one can stand in the place of the other
+BACK = b"\x15\x03\x03\x00\x04back"  # a TLS record
 
 
 class Servers:
@@ -66,8 +75,9 @@ def test_a_listed_host_is_reached_and_both_sides_hear_each_other(gate, servers):
         client.sendall(first[:7])
         client.sendall(first[7:])
         assert servers.far[0].recv(len(first), socket.MSG_WAITALL) == first
-        servers.far[0].sendall(b"back")
-        assert client.recv(4) == b"back"
+        servers.far[0].sendall(BACK[:7])
+        servers.far[0].sendall(BACK[7:] + b"and on")
+        assert client.recv(len(BACK) + 6, socket.MSG_WAITALL) == BACK + b"and on"
         client.sendall(b"more")
         assert servers.far[0].recv(4) == b"more"
         client.shutdown(socket.SHUT_WR)
@@ -101,6 +111,7 @@ def test_whatever_else_is_asked_is_refused_and_noted(gate, servers, request_, st
     assert gate.refused[0].isprintable()
 
 
+@pytest.mark.parametrize("together", [False, True])  # with the request, before the gate said yes
 @pytest.mark.parametrize(
     ("first", "noted"),
     [
@@ -108,17 +119,205 @@ def test_whatever_else_is_asked_is_refused_and_noted(gate, servers, request_, st
         (hello(None), "an unnamed server"),
         (message(named(LISTED.encode()), (0xFE0D, b"")), "an unnamed server"),
         (b"\x17\x03\x03\x00\x01x", "an unnamed server"),
+        (records(message(named(LISTED.encode()))[5:], 60), "an unnamed server"),  # the name in the second record
+        (message() + message(named(LISTED.encode())), "an unnamed server"),
+        (two_faced(LISTED, OTHER), "an unnamed server"),
     ],
 )
-def test_a_client_that_asks_the_server_for_another_name_gets_nothing_through(gate, servers, first, noted):
-    with asked(gate, f"CONNECT {LISTED}:443 HTTP/1.1") as (client, _):
+def test_a_client_that_asks_the_server_for_another_name_gets_nothing_through(gate, servers, first, noted, together):
+    request = f"CONNECT {LISTED}:443 HTTP/1.1\r\n\r\n".encode()
+    with socket.create_connection(("127.0.0.1", gate.port), process_hang()) as client:
         with contextlib.suppress(OSError):  # it may hang up before all of it is sent
-            client.sendall(first)
+            client.sendall(request + (first if together else b""))
+            if not together:
+                assert client.recv(4096).startswith(b"HTTP/1.1 200 ")
+                client.sendall(first)
             client.shutdown(socket.SHUT_WR)
         with contextlib.suppress(ConnectionResetError):
+            assert client.recv(4096) in (b"", b"HTTP/1.1 200 Connected\r\n\r\n")
             assert client.recv(1) == b""
     assert servers.far[0].recv(1) == b"", "the server heard nothing"
     assert gate.refused == (f"{noted} behind {LISTED}",)
+
+
+# Real servers: whose name does one take?
+
+
+@pytest.fixture(scope="module")
+def certificate(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """A key and a certificate that are worth nothing, made for this run."""
+    key = ec.generate_private_key(ec.SECP256R1())
+    name, now = x509.Name([]), dt.datetime.now(dt.UTC)
+    made = x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key())
+    made = made.serial_number(1).not_valid_before(now).not_valid_after(now + dt.timedelta(days=1))
+    file = tmp_path_factory.mktemp("server") / "server.pem"
+    pem, plain = serialization.Encoding.PEM, serialization.NoEncryption()
+    file.write_bytes(
+        key.private_bytes(pem, serialization.PrivateFormat.PKCS8, plain)
+        + made.sign(key, hashes.SHA256()).public_bytes(pem)
+    )
+    return file
+
+
+class Server:
+    """A real TLS server at the far end of a connection. It wants a curve no client offers first, so it asks for a
+    second first message, and it notes each name it is asked for."""
+
+    def __init__(self, far: socket.socket, certificate: Path) -> None:
+        self.names: list[str] = []
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(certificate)
+        context.set_ecdh_curve("secp384r1")
+        context.sni_callback = lambda _, name, __: self.names.append(name)
+        self.context, self.far = context, far
+        self.thread = threading.Thread(target=self._serve, daemon=True)
+        self.thread.start()
+
+    def _serve(self) -> None:
+        with contextlib.suppress(OSError), self.context.wrap_socket(self.far, server_side=True) as secured:
+            secured.sendall(secured.recv(100).upper())
+
+    def heard(self) -> list[str]:
+        """Every name, once it is done."""
+        self.thread.join(process_hang())
+        return self.names
+
+
+def test_a_real_server_takes_the_name_that_only_a_strict_reader_misses(certificate):
+    near, far = socket.socketpair()
+    server = Server(far, certificate)
+    with near:
+        near.sendall(two_faced(LISTED, OTHER))
+        near.shutdown(socket.SHUT_WR)
+        assert server.heard() == [OTHER]
+
+
+class Client:
+    """A real TLS client behind the gate. What it says passes through the hands of the test."""
+
+    def __init__(self, wire: socket.socket) -> None:
+        self.wire = wire
+        self.came, self.said = ssl.MemoryBIO(), ssl.MemoryBIO()
+        context = ssl.create_default_context()
+        context.check_hostname, context.verify_mode = False, ssl.CERT_NONE
+        self.tls = context.wrap_bio(self.came, self.said, server_hostname=LISTED)
+
+    def does(self, act: Callable[[], object]) -> object:
+        """Do something as far as it goes without another word of the server; `None` if it needs one."""
+        try:
+            return act()
+        except ssl.SSLWantReadError:
+            return None
+
+    def hears(self) -> bytes:
+        heard = self.wire.recv(64 * 1024)
+        self.came.write(heard)
+        return heard
+
+
+def test_a_server_that_asks_for_another_first_message_gets_it(gate, servers, certificate):
+    with asked(gate, f"CONNECT {LISTED}:443 HTTP/1.1") as (wire, _):
+        server, client = Server(servers.far[0], certificate), Client(wire)
+        while not client.does(lambda: client.tls.do_handshake() or "done"):
+            wire.sendall(client.said.read())
+            assert client.hears()
+        client.tls.write(b"hello")
+        wire.sendall(client.said.read())
+        while not (answer := client.does(lambda: client.tls.read(100))):
+            assert client.hears()
+    assert answer == b"HELLO"
+    assert server.heard() == [LISTED, LISTED]
+    assert gate.refused == ()
+
+
+@pytest.mark.parametrize("early", [False, True])
+def test_the_second_first_message_may_not_name_another_server(gate, servers, certificate, early):
+    with asked(gate, f"CONNECT {LISTED}:443 HTTP/1.1") as (wire, _):
+        server, client = Server(servers.far[0], certificate), Client(wire)
+        client.does(client.tls.do_handshake)
+        first = client.said.read()
+        if early:  # before the server asked: it would read on where the first message ends
+            wire.sendall(first + hello(OTHER))
+        else:
+            wire.sendall(first)
+            client.hears()
+            client.does(client.tls.do_handshake)
+            second = client.said.read()
+            assert second.count(LISTED.encode()) == 1
+            wire.sendall(second.replace(LISTED.encode(), OTHER.encode()))
+        with contextlib.suppress(ConnectionResetError):
+            while client.hears():
+                pass
+        assert server.heard() == [LISTED]
+    assert gate.refused == (f"{OTHER} behind {LISTED}",)
+
+
+# Slow clients
+
+
+def _is_cut(client: socket.socket, sent: bytes) -> bool:
+    """Whether the gate hangs up on a client that sends one byte after the other and never stops for long."""
+    client.settimeout(0.02)
+    until, number = time.monotonic() + scaled(5), 0
+    while time.monotonic() < until:
+        try:
+            client.sendall(sent[number : number + 1] or b"x")
+            return client.recv(1) == b""
+        except TimeoutError:
+            number += 1
+        except ConnectionError:
+            return True
+    return False
+
+
+def test_a_client_that_never_ends_its_request_has_one_limit_for_all_of_it(gate, monkeypatch):
+    monkeypatch.setattr(gating, "PATIENCE", 0.3)
+    with socket.create_connection(("127.0.0.1", gate.port), process_hang()) as client:
+        assert _is_cut(client, b"CONNECT ")
+
+
+def test_a_client_that_never_ends_its_first_message_has_one_limit_for_all_of_it(gate, servers, monkeypatch):
+    monkeypatch.setattr(gating, "PATIENCE", 0.3)
+    with asked(gate, f"CONNECT {LISTED}:443 HTTP/1.1") as (client, answer):
+        assert answer == "HTTP/1.1 200 Connected"
+        assert _is_cut(client, b"\x16\x03\x01\x40\x00")
+    assert servers.far[0].recv(1) == b"", "the server heard nothing"
+
+
+HALF = f"CONNECT {LISTED}:443 HTTP/1.1\r\n\r\n\x16"
+
+
+@pytest.mark.parametrize("said", ["", "CONNECT ", HALF])
+def test_clients_that_only_hold_on_keep_nobody_out(servers, monkeypatch, said):
+    monkeypatch.setattr(gating, "MOST_CONNECTIONS", 3)
+    gate = Gate([LISTED], servers)
+    with contextlib.ExitStack() as held:
+        held.callback(gate.close)
+        for _ in range(7):
+            held.enter_context(socket.create_connection(("127.0.0.1", gate.port), 5)).sendall(said.encode())
+        for _ in range(2):  # the second one finds the first, which nobody sent away
+            client, answer = held.enter_context(asked(gate, f"CONNECT {LISTED}:443 HTTP/1.1"))
+            assert answer == "HTTP/1.1 200 Connected"
+            client.sendall(hello(LISTED))
+            assert servers.far[-1].recv(1) == b"\x16"
+            servers.far[-1].sendall(BACK)
+            assert client.recv(len(BACK)) == BACK
+        assert len(gate._opening) <= 1
+
+
+def test_nobody_takes_the_place_of_a_client_that_named_its_server(servers, monkeypatch):
+    monkeypatch.setattr(gating, "MOST_CONNECTIONS", 2)
+    gate = Gate([LISTED], servers)
+    with contextlib.ExitStack() as held:
+        held.callback(gate.close)
+        for _ in range(2):
+            client, _ = held.enter_context(asked(gate, f"CONNECT {LISTED}:443 HTTP/1.1"))
+            client.sendall(hello(LISTED))
+            assert servers.far[-1].recv(1) == b"\x16"
+        with contextlib.suppress(ConnectionResetError), socket.create_connection(("127.0.0.1", gate.port), 5) as late:
+            assert late.recv(1) == b""
+        servers.far[-1].sendall(BACK)
+        assert client.recv(len(BACK)) == BACK
 
 
 def test_a_request_without_end_is_cut(gate, servers):
