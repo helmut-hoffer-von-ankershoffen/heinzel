@@ -1,5 +1,7 @@
 """The locks an automatic update needs, waited for a moment when another change of the installation has one."""
 
+__lazy_modules__ = ["heinzel.modules.system.updater._busy"]
+
 import time
 from collections.abc import Generator
 from contextlib import ExitStack, contextmanager
