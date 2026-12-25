@@ -462,14 +462,15 @@ test-browser-deps: ## Install Chromium and WebKit; include Linux host libraries 
 	fi
 
 # Core E2E lanes keep installed offline lifecycle and supervised cold starts apart from unrelated Git/frontend
-# builds. Every lane keeps the same per-OS workers and deadlines; the default still runs every case.
+# builds. Every lane keeps the same workers and deadlines; the default still runs every case. 3 tests side by side, but 2
+# on a Mac with fewer than 6 cores: with 2, a session took as long on a VM with 6 cores as on one with 3.
 # Browser files use shared helpers. The daemon's own install page runs with the supervised ones: that session has room
 # on macOS (macos_sessions.toml), the four web sessions have hardly any left.
 E2E_SUPERVISED := tests/e2e/ui_service_test.py tests/e2e/ui_service_browser_test.py tests/e2e/offline_uninstall_test.py tests/e2e/daemon_install_ui_test.py
 E2E_WEB_CANDIDATES := $(sort $(shell grep -lE 'playwright|_browser_ready|_browser_result|_mounted|connector_bindings_test import|web_build' tests/e2e/*_test.py 2>/dev/null))
 E2E_WEB := $(filter-out $(E2E_SUPERVISED),$(E2E_WEB_CANDIDATES))
-E2E_WORKERS := $(if $(filter Darwin,$(shell uname -s)),2,3)
 E2E_HOST_OS := $(shell uname -s)
+E2E_WORKERS := $(if $(filter Darwin,$(E2E_HOST_OS)),$(shell [ $(CPU_COUNT) -ge 6 ] && echo 3 || echo 2),3)
 # Hosted macOS needs 750 s: 1.25 x its measured p95 (tests/fixtures/ci/macos_sessions.toml); Linux keeps 600 s.
 E2E_SESSION_TIMEOUT := $(if $(filter Darwin,$(E2E_HOST_OS)),750,600)
 E2E_PYTEST := uv run pytest -m e2e -n $(E2E_WORKERS) -q --session-timeout=$(E2E_SESSION_TIMEOUT) --maxfail=25
@@ -505,7 +506,7 @@ test-upgrade: ## Lane B: the published release updates itself in place to dist's
 		exit $$status
 
 test-e2e: export STEP_TIMEOUT := $(E2E_STEP_TIMEOUT)
-test-e2e: e2e-prepare ## Run end-to-end tests (needs network), on 3 workers (2 on macOS); SUITE=cli, supervised, web-1, web-2, web-3 or web-4 runs one part
+test-e2e: e2e-prepare ## Run end-to-end tests (needs network), on 3 workers (2 on a small Mac); SUITE=cli, supervised, web-1, web-2, web-3 or web-4 runs one part
 	@echo "Runner: $$(getconf _NPROCESSORS_ONLN) CPUs"
 	$(STEPS) $(if $(filter supervised web-1 web-2 web-3 web-4,$(SUITE)),,"e2e-readme=$(E2E_PYTEST) tests/e2e/docs_test.py::test_readme_instructions") "e2e=$(E2E_PYTEST)$(E2E_SELECT) --deselect=tests/e2e/docs_test.py::test_readme_instructions"
 
