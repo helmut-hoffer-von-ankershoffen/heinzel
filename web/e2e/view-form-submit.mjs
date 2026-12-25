@@ -16,7 +16,8 @@ const TEXT = "Hello from the form, it's me";
 const COMMAND = `hz formdemo submit --text 'Hello from the form, it'"'"'s me'`;
 
 async function send() {
-  await page.getByRole("button", { name: "Send", exact: true }).click();
+  // The chat beside the page has a Send of its own.
+  await page.getByRole("main").getByRole("button", { name: "Send", exact: true }).click();
   const dialog = page.getByRole("dialog").filter({ hasText: COMMAND });
   await dialog.waitFor({ timeout: 15000 });
   assert.equal(await dialog.locator("code").first().textContent(), COMMAND);
