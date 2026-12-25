@@ -231,9 +231,7 @@ describe("Home", () => {
     // The chat now links the default Heinzel (`?chat=`), so its composer is shown afresh: read it again.
     const asked = () => chat.getByLabelText("Message Helmi") as HTMLTextAreaElement;
     await waitFor(() =>
-      expect(asked().value).toMatch(/^Earlier words
-
-On my Today page .*Your profile isn't complete: Finish it/),
+      expect(asked().value).toMatch(/^Earlier words\n\nOn my Today page .*Your profile isn't complete: Finish it/),
     );
     await waitFor(() => expect(asked()).toHaveFocus());
     const saved = JSON.parse(localStorage.getItem(`hz.durable.composer.${helmi}`) ?? "{}");
