@@ -37,7 +37,6 @@ export const jobs = {
   "jobs.new.tell.needs-you": "A notification only when something needs you{place}",
   "jobs.new.tell.never": "No notifications, its reports are in its chat",
   "jobs.new.today": "Shows its report on your Today page",
-  "jobs.new.told": "The whole task",
   "jobs.new.noAccess": "Needs no access to anything of yours",
   "jobs.new.onlyReads": "Only reads: nothing is sent, changed or deleted",
   "jobs.new.end": "Pause or retire {name} at any time",

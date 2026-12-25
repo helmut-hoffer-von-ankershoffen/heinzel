@@ -121,11 +121,10 @@ it("says that it can't work yet instead of what it would use", async () => {
   expect(screen.getByRole("button", { name: "Create Kuno" })).toBeEnabled();
 });
 
-it("keeps the whole task closed until somebody opens it, then shows every character of it", async () => {
-  const hidden = job({ ...kuno.jobs[0], task: "Say the time.\nThen\u200b stop." });
+it("shows the title and every character of the task without a press, also for a job every hour", () => {
+  const hidden = job({ ...kuno.jobs[0], title: "The \u200btime", task: "Say the time.\nThen\u200b stop." });
   show({ ...kuno, jobs: [hidden] });
-  expect(screen.getByText(/Say the time\./)).not.toBeVisible();
-  await userEvent.click(screen.getByText("The whole task"));
+  expect(screen.getByText("The \\u{200b}time")).toBeVisible();
   expect(screen.getByText(/Say the time\./)).toBeVisible();
   expect(screen.getByText(/Say the time\./).textContent).toBe("Say the time.\nThen\\u{200b} stop.");
 });

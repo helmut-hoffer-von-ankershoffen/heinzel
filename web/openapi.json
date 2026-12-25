@@ -12317,6 +12317,19 @@
             "title": "Timeout Seconds",
             "type": "number"
           },
+          "tried": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the background service last started it, or saw it end, even if that run left no receipt.",
+            "title": "Tried"
+          },
           "trigger": {
             "default": "cron",
             "description": "What starts it: cron, every (an interval) or resident.",
