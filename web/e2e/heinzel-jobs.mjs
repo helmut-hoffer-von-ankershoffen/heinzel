@@ -90,7 +90,7 @@ const run = (id, rest = {}) => ({
 });
 
 /** What a Heinzel or one of its jobs used this month, all of it covered by the plan. */
-const spent = (key, name, cost_usd, runs) => ({ key, name, cost_usd, covered_usd: cost_usd, runs });
+const spent = (key, name, cost_usd, runs) => ({ key, name, cost_usd, covered_usd: cost_usd, runs, unpriced: 0 });
 
 const NOT_YET = "hz can't do this yet; you can say no, or leave the question open";
 
@@ -262,7 +262,10 @@ function workspace({
       }
       assert.equal(press.digest, ask.digest, "the press names the text that was shown");
       now.asks = now.asks.filter((open) => open !== ask);
-      if (press.yes && ask.day) now.limit = { ...now.limit, usd: ask.day.usd, until: null };
+      if (press.yes && ask.day) {
+        now.limit = { ...now.limit, usd: ask.day.usd, until: null };
+        return state();
+      }
       if (press.yes && ask.heinzel) {
         const [job] = ask.heinzel.jobs;
         const first = { ...run("run-first"), job_id: job.job_id, outcome: "running", seconds: null, report: "" };
@@ -553,6 +556,8 @@ async function held(options) {
   await page.getByText(why).waitFor({ state: "detached" });
   assert.equal(hz.now.limit.went_on, 1);
   const costs = page.getByRole("region", { name: "What it costs" });
+  await says(costs, ["Worth about $0.90 · your plan covers it", "about $0.86 for 20 runs", "A run that has begun is"]);
+  assert.doesNotMatch(await costs.textContent(), /price hz doesn't know|Price not known/);
   await costs.getByRole("combobox", { name: "What its jobs may use in a day" }).selectOption("Up to $5.00");
   await page.waitForFunction(() => document.querySelector('select[id] option[value="5"]:checked'));
   assert.equal(hz.now.limit.usd, 5);

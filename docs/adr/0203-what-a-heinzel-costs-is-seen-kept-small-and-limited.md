@@ -74,9 +74,10 @@ miss.
 **Limited**
 
 7. **A Heinzel's jobs may use one dollar a day** at list prices, on a plan too, until its person says another amount or
-   none. Each request of a run is written into the Heinzel's journal as soon as it is over, so a run that failed, was cut
-   off or ended with hz counts too. Where hz knows no price for the AI, the page, the terminal and the Heinzel say that
-   the limit can't hold its jobs, and never that they cost little.
+   none. It is the only limit for the day of a Heinzel's jobs, whoever pays. Each request of a run is written into the
+   Heinzel's journal as soon as it is over, so a run that failed, was cut off or ended with hz counts too. Where hz
+   knows no price for the AI, the page, the terminal and the Heinzel say that the limit can't hold its jobs, and never
+   that they cost little.
 8. **At the limit the jobs pause until midnight** of the workspace's clock, with a notice each time they do. A run that
    comes at its time is looked at twice: when it is due, and again under the lock that lets one turn of a Heinzel run at
    a time. So of several jobs due together none begins after the limit is reached. A run that has begun is never cut

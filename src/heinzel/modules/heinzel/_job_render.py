@@ -172,7 +172,8 @@ def _limit_line(limit: DayLimit, session: str) -> str:
     most = f"{dollars(limit.usd)} at most" if limit.usd is not None else "no limit"
     if limit.unpriced:
         return f"A day: {most}, but hz knows no price for the AI of its latest run, so the limit can't hold its jobs"
-    return f"A day: {most}, {used}{'; you let them go on' if limit.went_on else ''}"
+    finished = "; a run that has begun is finished" if limit.usd is not None else ""
+    return f"A day: {most}, {used}{'; you let them go on' if limit.went_on else ''}{finished}"
 
 
 def render_jobs(result: HeinzelJobs) -> RenderableType:

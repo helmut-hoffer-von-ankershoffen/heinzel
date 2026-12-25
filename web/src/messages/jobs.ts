@@ -199,7 +199,8 @@ export const jobs = {
   "jobs.limit": "What its jobs may use in a day",
   "jobs.limit.upTo": "Up to {usd}",
   "jobs.limit.none": "No limit",
-  "jobs.limit.means": "Then they pause until tomorrow, and you hear of it. Talking with you always works.",
+  "jobs.limit.means":
+    "Then they pause until tomorrow, and you hear of it. A run that has begun is finished, so it can be a little more. Talking with you always works.",
   "jobs.limit.unpriced":
     "The price of its AI is not known here, so this limit can't hold its jobs. Pause them to stop the cost.",
   "jobs.limit.wentOn": "You let them go on today: about {used} used so far.",
