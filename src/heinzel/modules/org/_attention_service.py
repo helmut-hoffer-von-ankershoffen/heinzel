@@ -28,57 +28,16 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from http import HTTPStatus
 from pathlib import Path
-from typing import Literal, Self
+from typing import TYPE_CHECKING, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError, model_validator
+from pydantic import JsonValue, ValidationError
 
 from heinzel import Calendar, Config, Event, HeinzelError, Notifications, Settings, Window
 from heinzel.kernel import KERNEL_SECTION, CapabilityView, feature_enabled
 from heinzel.modules.org._agenda import CALENDAR, Chosen, effective_selection
-from heinzel.modules.org._attention_answers import Answer, believe, claim, says, settle
-from heinzel.modules.org._attention_choosing import (
-    back_to,
-    day_of,
-    go_to,
-    go_to_if_asked,
-    inherited,
-    late_by,
-    named,
-    on_its_own,
-    said_which,
-    settled,
-)
-from heinzel.modules.org._attention_consent import (
-    OUTCOME,
-    approvable,
-    as_shown,
-    asked_again,
-    at_once,
-    drafted,
-    left_by,
-    no_calendar,
-    unanswerable,
-)
-from heinzel.modules.org._attention_done import history, within_moments
-from heinzel.modules.org._attention_drafts import (
-    Draft,
-    Writes,
-    able,
-    addressed,
-    answering,
-    needs_draft,
-)
-from heinzel.modules.org._attention_effects import acted, approved
-from heinzel.modules.org._attention_notice import naming, notice_of
-from heinzel.modules.org._attention_old import asked_about, dated, from_old, plain, served
-from heinzel.modules.org._attention_store import Record, Store, opened
-from heinzel.modules.org._attention_week import acted as week_acted
-from heinzel.modules.org._attention_week import note
+from heinzel.modules.org._attention_drafts import Draft, Writes, needs_draft
 from heinzel.modules.org._extend_followup import Extension, Way
-from heinzel.modules.org._extend_preview import Longer, longer_by
-from heinzel.modules.org._extend_settings import meeting_settings
-from heinzel.modules.org._outside_errors import NOT_KEPT, Outcome, Service, UnsureError, tried
-from heinzel.modules.org._steady import LastGood, read_steady
+from heinzel.services.core import _attention as planner
 from heinzel.services.core._attention import (
     AttentionAnswer,
     AttentionRead,
@@ -87,26 +46,74 @@ from heinzel.services.core._attention import (
     Speaker,
     State,
     anchor,
-    anchor_name,
-    anchor_of,
-    asked,
-    beside,
     coming,
-    counted,
     ending,
-    going,
-    plan_day,
-    resolved,
-    row_for,
     running,
-    start_key,
-    towards,
     upcoming,
-    way_of,
 )
-from heinzel.services.core._attention_alerts import alerts
-from heinzel.services.core._attention_choices import Act, permitted
-from heinzel.services.core._attention_overlap import long_run
+from heinzel.services.core._restart_first import RESTART_FIRST
+
+# An hz up to 0.9.98 that has replaced its files still holds its own planner, and today's countdown can't count with it.
+# Until that hz restarts the countdown rests and says so; the meeting cards and the reminders go on without it.
+if TYPE_CHECKING or hasattr(planner, "plan_day"):
+    from heinzel.modules.org._attention_answers import Answer, believe, claim, says, settle
+    from heinzel.modules.org._attention_choosing import (
+        back_to,
+        day_of,
+        go_to,
+        go_to_if_asked,
+        inherited,
+        late_by,
+        named,
+        on_its_own,
+        said_which,
+        settled,
+    )
+    from heinzel.modules.org._attention_consent import (
+        OUTCOME,
+        approvable,
+        as_shown,
+        asked_again,
+        at_once,
+        drafted,
+        left_by,
+        no_calendar,
+        unanswerable,
+    )
+    from heinzel.modules.org._attention_done import history, within_moments
+    from heinzel.modules.org._attention_drafts import (
+        able,
+        addressed,
+        answering,
+    )
+    from heinzel.modules.org._attention_effects import acted, approved
+    from heinzel.modules.org._attention_notice import naming, notice_of
+    from heinzel.modules.org._attention_old import asked_about, dated, from_old, plain, served
+    from heinzel.modules.org._attention_request import Request as _Request
+    from heinzel.modules.org._attention_store import Record, Store, opened
+    from heinzel.modules.org._attention_week import acted as week_acted
+    from heinzel.modules.org._attention_week import note
+    from heinzel.modules.org._extend_preview import Longer, longer_by
+    from heinzel.modules.org._extend_settings import meeting_settings
+    from heinzel.modules.org._outside_errors import NOT_KEPT, Outcome, Service, UnsureError, tried
+    from heinzel.modules.org._steady import LastGood, read_steady
+    from heinzel.services.core._attention import (
+        anchor_name,
+        anchor_of,
+        asked,
+        beside,
+        counted,
+        going,
+        plan_day,
+        resolved,
+        row_for,
+        start_key,
+        towards,
+        way_of,
+    )
+    from heinzel.services.core._attention_alerts import alerts
+    from heinzel.services.core._attention_choices import permitted
+    from heinzel.services.core._attention_overlap import long_run
 
 FEATURE = "attention_countdown"
 AROUND = timedelta(hours=1)
@@ -121,8 +128,15 @@ PUSH_LATE = timedelta(minutes=1)
 """A step this long past is not pushed any more: its line would be wrong."""
 
 
+def _rests() -> bool:
+    """Whether this process has to restart before it can count down."""
+    return not hasattr(planner, "plan_day")
+
+
 def countdown_enabled() -> bool:
     """Whether the person's own files switch the countdown on; a project's hz.toml can't. Off when unreadable."""
+    if _rests():
+        return False
     try:
         settings = Config.load(Path.home()).settings(Settings, KERNEL_SECTION)
     except (HeinzelError, OSError, ValueError):
@@ -130,10 +144,15 @@ def countdown_enabled() -> bool:
     return feature_enabled(settings, FEATURE)
 
 
+def _off() -> AttentionAnswer:
+    """Why no action can be taken: the countdown is switched off, or it rests."""
+    if _rests():
+        return AttentionAnswer(status=HTTPStatus.SERVICE_UNAVAILABLE, body={"v": 1, "error": RESTART_FIRST})
+    return AttentionAnswer(status=HTTPStatus.NOT_FOUND, body={"error": "Not found"})
+
+
 USUAL = (1, 2, 5, 10)
 """The minutes of being late; to a meeting set aside also what is left after the chosen one."""
-MINUTES: dict[str, tuple[int, ...]] = {"extend": (1, 2, 5, 10, 15), "late": (), "travel": ()}
-"""The minutes each act takes; 1 and 2 more minutes are for apps from before the price of an extension."""
 Source = Callable[[], CalendarEvents]
 Via = Literal["device", "web"]
 """Who asked for an action: a paired device with its signature, or a signed-in web session (ADR 0181)."""
@@ -181,52 +200,6 @@ def read_events(  # noqa: PLR0913, PLR0917 - what is read, from where, and how f
     return read.found(provider=adapter, home=home, at=now, until=window.until)
 
 
-class _Request(BaseModel):
-    """One signed action, exactly as the clients send it."""
-
-    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
-    id: str = Field(pattern=r"^[0-9a-f]{16}$")
-    rev: int = Field(ge=0)
-    act: Act | Literal["approve"]
-    on: bool | None = None
-    minutes: int | None = Field(default=None, ge=1, le=600)
-    draft: str | None = Field(default=None, pattern=r"^d-[0-9a-f]{12}$")
-    accept: Literal[True] | None = None
-    """Join or go and accept the invitation too, as the choice said."""
-    other: Literal[True] | None = None
-    """Join the other meeting at the same time, the object's `also`."""
-    about: int | None = Field(default=None, ge=0)
-    """With choose: the start the person was asked about (`overlap.start`), so that no other one is set aside."""
-    until: int | None = Field(default=None, ge=0)
-    key: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}(:[0-9a-f]{8})*$", max_length=1024)
-    """With extend: what its price announced (`prices`), so that nothing else is done without a preview."""
-
-    @model_validator(mode="after")
-    def _fields_fit_the_act(self) -> Self:
-        if (self.on is not None) != (self.act in {"mute", "skip"}):
-            msg = "`on` belongs to mute and skip"
-            raise ValueError(msg)
-        if (self.minutes is not None) != (self.act in MINUTES):
-            msg = "`minutes` belongs to extend, late and travel"
-            raise ValueError(msg)
-        if self.minutes is not None and self.act == "extend" and self.minutes not in MINUTES[self.act]:
-            msg = f"`minutes` of {self.act} is one of {', '.join(map(str, MINUTES[self.act]))}"
-            raise ValueError(msg)
-        if self.about is not None and self.act != "choose":
-            msg = "`about` belongs to choose"
-            raise ValueError(msg)
-        if (self.until is None) != (self.key is None) or (self.key is not None and self.act != "extend"):
-            msg = "`until` and `key` go together and belong to extend"
-            raise ValueError(msg)
-        if (self.draft is not None) != (self.act == "approve"):
-            msg = "`draft` belongs to approve"
-            raise ValueError(msg)
-        if (self.accept and self.act not in {"join", "onmyway"}) or (self.other and self.act != "join"):
-            msg = "`accept` belongs to join and onmyway, `other` to join"
-            raise ValueError(msg)
-        return self
-
-
 def _offered(plans: Longer, item: Object, event: Event | None, now: datetime) -> Object:
     """The object with the row that can be carried out: no act that needs a write that isn't served."""
     if item.done is not None:
@@ -262,8 +235,10 @@ def serve_read(
     With `keep` False nothing is remembered of it: for events that were read a while ago (the meeting cards).
 
     Raises:
-        HeinzelError: If the connected calendar or the stored state can't be read.
+        HeinzelError: If the connected calendar or the stored state can't be read, or hz has to restart first.
     """
+    if _rests():
+        raise HeinzelError(RESTART_FIRST)
     if not countdown_enabled():
         return AttentionRead()
     now = clock()
@@ -339,7 +314,7 @@ def serve_act(  # noqa: PLR0913, PLR0917 - the request's parts, who speaks and w
         HeinzelError: If the calendar or the stored state can't be read or written.
     """
     if not countdown_enabled():
-        return AttentionAnswer(status=HTTPStatus.NOT_FOUND, body={"error": "Not found"})
+        return _off()
     try:
         request = _Request.model_validate_json(body)
     except ValidationError:
