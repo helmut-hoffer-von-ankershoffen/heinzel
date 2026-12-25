@@ -279,7 +279,7 @@ def test_another_update_holding_only_the_lifecycle_lock_is_named_as_a_change(ser
 
 @pytest.mark.parametrize(("seconds", "label"), [(15.0, "15 s"), (89.0, "89 s"), (90.0, "2 min"), (180.0, "3 min")])
 def test_the_wait_budget_reads_in_seconds_below_ninety_and_minutes_above(seconds, label):
-    from heinzel.modules.system.daemon._service import _budget
+    from heinzel.modules.system.daemon._adapter_lifecycle_wait import _budget
 
     assert _budget(seconds) == label
 
