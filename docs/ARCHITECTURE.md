@@ -55,12 +55,14 @@ the kinds it understands.
 | `PlaybookLet` | `module.playbook(summary, assets=..., templates=..., defaults=...)`: asset types with discovery hints, template contracts, recommended settings | `heinzel`: `hz heinzel playbooks`, `discover`, `new --template`; the setup step it declares ([ADR 0037](adr/0037-plugins-bring-playbooks.md)) |
 | `LayerLet` | `module.layer(parent=..., site=..., roles=...)`: the plugin sits in a company's tree, under its parent layer and at a site layer | the kernel: `Kernel.layers()` checks the tree, `Kernel.layer_stack()` stacks your layers general to specific, afresh on every call; `system.layer`: `hz system layer list`, `show`, doctor ([ADR 0040](adr/0040-layers-and-playbooks-are-plugins.md)) |
 | `SkillLet` | `module.skill(path)`: a `SKILL.md` directory or a directory of them, checked at import (frontmatter, sizes, text only, no links, no secrets) | `system.skill`: `hz system skill list`, `show`, `export`; the read-only `Skills` service for Pydantic AI turns (`skill_tools`) and the MCP head's prompts and resources ([ADR 0061](adr/0061-plugins-ship-skills-every-ai-path-can-use.md)) |
-| `JobLet` | `@module.job(schedule="0 9 * * MON")` | `hz system daemon tick`, run by launchd or systemd ([ADR 0020](adr/0020-daemon-head.md)) |
+| `JobLet` | `@module.job(schedule="0 9 * * MON")` | the daemon: one resident background process started by launchd or systemd ([ADR 0169](adr/0169-the-background-service-is-a-resident-scheduler.md)), or `hz system daemon tick` on a timer ([ADR 0020](adr/0020-daemon-head.md)) |
 | `ProviderLet` | `@module.provides("tracker", modes={"read"}, hosts=[...])` on an adapter class; `hosts=` takes a function of the module's settings when they decide the hosts, and `automatic=False` waits until a person chooses the adapter | the kernel's capability bindings and `hz system capability` ([ADR 0028](adr/0028-integrations-are-capability-adapters.md)) |
 | `RequirementLet` | `Module(..., requires=["tracker:read"])` (read only); operations and jobs take `requires=[...]`, and a read-only operation that degrades without its own takes `optional=True` | the kernel's capability handles and the doctor check of `hz system capability` ([ADR 0028](adr/0028-integrations-are-capability-adapters.md)) |
+| `StatusLet`, `ActionLet`, `WidgetLet`, `NavLet` | `@module.status`, `module.action`, `@module.widget`, `module.nav` | the web app: footer, header, Today and sidebar ([extension guide](PLUGINS.md)) |
+| `ThemeLet`, `SoundscapeLet`, `SignalLet` | `module.theme`, `module.soundscape`, `@module.signals` | the look and sound of the app ([Themes](THEMES.md)) |
+| `SignInLet` | `@module.sign_in` | the Connect button of a connector ([author guide](PLUGIN_AUTHORING.md#connectors)) |
 
-New kinds of lets (watchers) extend Heinzelmännchen without changing existing heads; see
-[ADR 0010](adr/0010-towards-a-reactive-workflow-engine.md). Contracts are data, not lets: the `heinzel`
+A new kind of let extends Heinzelmännchen without changing existing heads. Contracts are data, not lets: the `heinzel`
 module reads them and provides `CompiledJobs`, which the kernel compiles afresh whenever the daemon lists its jobs and
 runs beside the declared `JobLet`s; each compiled job reads through `Kernel.handle_for` as the requester its contract
 declares ([ADR 0021](adr/0021-workflow-contracts.md)).
@@ -81,7 +83,7 @@ drafting call `draft_reporting_lines`. Agent sessions are the
 capability `agent-runner`; core ships its Claude Code and generic command adapters in `system.runner`
 ([ADR 0029](adr/0029-agent-runners-are-capability-adapters.md)). The team graph is the capability `team-graph`,
 served by the core's `hz-graph` adapter (`graph`), so a contract (the graph keeper) can read it; `graph` builds it
-from the kernel's `TeamPromises` (provided by `workflow`) and `TelemetryLog` (provided by `telemetry`, command
+from the kernel's `TeamPromises` (provided by `heinzel`) and `TelemetryLog` (provided by `telemetry`, command
 `hz report`), whose entries are `TelemetryEntry` ([ADR 0054](adr/0054-observability-is-whether-each-team-promise-is-kept.md)).
 Every authenticated human-facing head notes that hz was used today through the kernel's `Presence` (provided by
 `system.state`) before it runs an operation; `system.state` keeps that and the hz version as local append-only
@@ -108,9 +110,9 @@ React app (`web/`, built into the package) at `/` and the API head's endpoints f
 localhost only, behind a token made per process and sent as `Authorization: Bearer`; every response carries a strict
 CSP (only this origin; media too, `media-src 'self'`, for a plugin view's mp4 films, `docs/PLUGINS.md`). Operations hidden from the unauthenticated REST head because they read your profile or your systems list `web`
 in `heads=`; nothing that spends money is exposed but `hz system runner ask` and the chat (`hz chat send`), which have
-their own caps (ADR 0039, "a web head: a React app served by the API head", proposed). The web head also streams any of
+their own caps ([ADR 0039](adr/0039-a-web-head-a-react-app-served-by-the-api-head.md)). The web head also streams any of
 its operations as server-sent events at `/api/stream/<path>` (`heinzel.heads._stream`): what the operation emits
-through `Progress.emitter()`, then its result. The chat (`system.runner.chat`, ADR 0045, proposed) runs the agent
+through `Progress.emitter()`, then its result. The chat (`system.runner.chat`, [ADR 0045](adr/0045-a-chat-that-acts-through-hz-with-confirmation-in-code.md)) runs the agent
 runner with hz's operations as tools from the MCP head in chat mode (`hz system serve mcp --chat <session>`, stdio
 only): read operations run, every other one goes to the kernel's `ActionGate` as a proposal that only the person's
 `hz chat confirm`, on the CLI and web heads only, runs. A Heinzel's own turn (`hz heinzel answer-chat`, a scheduled
@@ -119,9 +121,9 @@ turn) runs its model inside hz and calls the same tools in-process, the browser'
 the context kind `heinzel` bound to the owner, and shows as a card in the Heinzel's chat. Only there is a private
 operation that names its kind of data (`data=`) a tool too: its first read asks the person on a card, and a write waits
 for their yes ([ADR 0193](adr/0193-a-heinzel-reads-a-kind-of-your-data-once-you-pressed-yes.md)). The typed client in `web/src/api/` is
-generated from the OpenAPI document by `make fix` and checked by `make check`. The **daemon head** (`hz system serve daemon`) calls the `hz system daemon tick` operation in
-a foreground loop; installed, launchd or systemd start that tick every few minutes instead
-([ADR 0020](adr/0020-daemon-head.md)). The CLI head turns a module into a command group and
+generated from the OpenAPI document by `make fix` and checked by `make check`. The **daemon head** (`hz system serve daemon`) runs due jobs in the
+foreground; installed, launchd or systemd keep it running in the background
+([ADR 0169](adr/0169-the-background-service-is-a-resident-scheduler.md)). The CLI head turns a module into a command group and
 an operation into a command; parameters without defaults become arguments, others options, and
 `Field(description=...)` becomes help text. Every operation's command gets `--json`. A module whose only operation
 shares its name and has no submodules collapses into a single command (`hz system changelog`); beside other
@@ -206,7 +208,7 @@ settings and its health checks.
 ## Plugins
 
 A plugin is a Python distribution with `[project.entry-points."heinzel.modules"]` pointing at its root package. It
-depends on `hz` and imports only its public API (`from heinzel import Module, HeinzelError, ...`). `hz system plugin add <spec>`
+depends on the distribution `heinzel` and imports only its public API (`from heinzel import Module, HeinzelError, ...`). `hz system plugin add <spec>`
 shows what it would install, pinned to a release or commit, and with `--confirm` reinstalls the `uv tool` environment
 with `--with <requirement>`, so plugins survive `uv tool upgrade heinzel`
 ([ADR 0006](adr/0006-plugins-installed-through-the-uv-tool-receipt.md),
@@ -228,11 +230,19 @@ See [ADR 0094](adr/0094-plugins-own-features-and-independent-delivery.md) and
 
 ## Layering
 
-Enforced by [import-linter](https://import-linter.readthedocs.io) (`make lint`):
+| Package in `src/heinzel/` | What lives there |
+| --- | --- |
+| `heads/` | the CLI, MCP, REST, web and daemon heads, and the installer |
+| `modules/` | the built-in modules |
+| `kernel/` | the published import paths, discovery, injection and `boot()`; about half its files only re-export `services/` |
+| `services/` | what the kernel composes: configuration, capabilities, installation, themes, sessions |
+| `spec/` | the declarations: lets, models and protocols, without behaviour |
+| `ports.py` | the interfaces to the operating system |
 
-- `heinzel.kernel` must not import `heinzel.heads` or `heinzel.modules`.
-- `heinzel.modules` must not import `heinzel.heads`.
-- `heinzel.heads` must not import `heinzel.modules` — heads only know what the kernel discovered.
+Each row may import the rows below it, with one exception: heads and modules never import each other. Heads only know
+what the kernel discovered. [import-linter](https://import-linter.readthedocs.io) enforces it in `make lint`; the
+contracts are in `pyproject.toml`. What may still live in the kernel:
+[Service composition](dev/SERVICE_COMPOSITION.md).
 
 ## Plugin-owned views
 
@@ -245,30 +255,11 @@ The [extension guide](PLUGINS.md) documents ABI 1, owned page routes, local bund
 contracts. A required interface derives from `ServiceContract`; missing implementations disable dependent operations
 without exposing the interface as a user input or making unrelated heads unusable.
 
-### Phone overlays
+### On a phone
 
-The web head sizes dialogs and positions footer popovers against the visual viewport, including keyboard and zoom
-changes. Floating controls respect device safe areas; touch form fields use at least 16px text to avoid focus zoom.
-`web/e2e/mobile-responsive.mjs` checks phone portrait/landscape layouts, dialog and footer bounds, navigation,
-keyboard-sized heights and zoom. The collapsed sidebar keeps direct play/pause, and the sound picker stays open while a soundscape is picked, which plays at once (ADR 0058); see [ADR 0088](adr/0088-collapsed-sidebar-keeps-sound-controls.md).
+The web app fits its panels, dialogs and keyboard to the visual viewport; every panel is a tab of one workspace, on the
+desktop and the phone alike ([ADR 0089](adr/0089-one-selected-workspace-panel.md)). `web/e2e/mobile-responsive.mjs`
+checks the layouts. The rules for screens are in the [design guide](../design/README.md).
 
-The workspace uses descriptor-driven tabs for Chat, Terminal and World Clock on desktop and phone. Hidden contents
-stay mounted. On phones, the World Clock, Chat and Terminal header actions scroll to their panels, and Page scrolls
-back to the main screen. Reduced motion uses an immediate transition. The header and footer stay visible while scrolling, except in the full-screen
-terminal. New panels use the same renderer rather than adding another stack or viewport rule; [ADR 0089](adr/0089-one-selected-workspace-panel.md) records the boundary.
-
-A stream soundscape may also carry ordered tracks
-([ADR 0166](adr/0166-soundscapes-may-play-native-tracks-from-an-allowlisted-media-host.md)).
-They play in one plain audio element from an origin of the kernel's `MEDIA_ORIGINS`, admitted by `media-src` only while
-they are in effect; Media Session gives the system's play, pause, previous and next. They follow the stream's volume
-rules below.
-
-On iPhone and iPad, embedded YouTube volume belongs to the device's volume buttons. The sound picker explains this
-instead of offering a slider or typing ducking; layered Web Audio soundscapes keep both. Stream pause, meeting mute
-and mute during voice input use the player's pause/mute commands rather than volume fades.
-
-Notification tests report the browser running the app. Only loopback desktop pages also test and offer repairs for
-the server's native notifier. Remote pages never open the server's notification settings or claim its pop-up reached
-the phone. The test shows a browser notification and checks that delivery before claiming success. iPhone/iPad tabs
-explain Share → Add to Home Screen; the installed app can request permission. The app must remain running to receive
-notices: it has no background Web Push service (ADR 0046).
+A browser tab or installed web app shows notices only while it runs. The iPhone, iPad and Mac apps can also receive them
+as pushes, a preview ([ADR 0176](adr/0176-push-notices-through-a-heinzel-relay-end-to-end-encrypted.md)).
