@@ -292,7 +292,7 @@ def test_next_update_check_is_read_only_from_the_verified_owned_server(service):
     assert service.update_schedule() == UpdateSchedule(hold=SCHEDULE_UNAVAILABLE)  # nothing installed
     service.install(port)
     record = json.loads(private_read(service.marker))
-    line = "heinzel-acme 1.1.0 is not accepted yet: automatic updates install it from 2026-11-12 08:00 UTC."
+    line = "heinzel-acme 1.1.0 waits: it is under 24 hours old; it installs itself from 2026-11-12 08:00 UTC."
     control = SupervisedWeb(
         service.directory,
         generation=record["generation"],

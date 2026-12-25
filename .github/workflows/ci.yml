@@ -799,6 +799,7 @@ jobs:
           cache-dependency-glob: uv.lock
           save-cache: false
           python-version: "3.15"
+      - run: make docs-vendor # the plugins' pictures in one request, asked again when GitHub is busy
       - run: make docs-site # strict build of the exact checked-out homepage
       - run: make test-site # the tests that read documents and the site
 

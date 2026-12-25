@@ -22,7 +22,7 @@ __lazy_modules__ = [
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
 from pydantic import JsonValue
@@ -55,7 +55,7 @@ class Hold:
 
 
 def _at(moment: datetime) -> str:
-    return f"{moment.astimezone(UTC):%Y-%m-%d %H:%M} UTC"
+    return f"{moment.astimezone():%Y-%m-%d %H:%M %Z}"  # the time on this machine's own clock
 
 
 def settle_calm(plan: Plan, now: datetime, *, stable: bool, withdrawn: bool, core_due: datetime | None) -> None:

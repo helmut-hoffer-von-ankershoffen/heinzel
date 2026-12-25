@@ -8,6 +8,7 @@ __lazy_modules__ = [
 import os
 import shlex
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 from socket import gethostname
 from typing import Annotated
@@ -37,7 +38,7 @@ from heinzel.modules.system import _channel_file
 from heinzel.modules.system.doctor import _activity, _compute
 from heinzel.modules.system.doctor import _repair_walk as fixing
 from heinzel.modules.system.doctor._saved_state import saved_state_checks
-from heinzel.modules.system.doctor._self_heal import Healer, HealReport
+from heinzel.modules.system.doctor._self_heal import Healer, HealReport, next_look
 from heinzel.services.core import _github_limit
 from heinzel.services.core._config_problem import in_words, of_setting, tables_of
 from heinzel.services.core._headline import Headline, headline
@@ -135,6 +136,9 @@ class FixReport(BaseModel):
     support: str | None = Field(
         default=None, description="When something is not fixed: a short summary to paste to support."
     )
+    next_look: datetime | None = Field(
+        default=None, description="When Heinzel looks again by itself; none when neither its server nor its app runs."
+    )
     health: HealthReport = Field(description="The doctor's report after the repair.")
 
 
@@ -144,6 +148,7 @@ def _render_fix(report: FixReport) -> RenderableType:
         "fixed": "[green]✔ fixed[/green]",
         "planned": "[cyan]→ planned[/cyan]",
         "declined": "[yellow]▲ declined[/yellow]",
+        "waiting": "[cyan]→ waiting[/cyan]",
         "needs-you": "[yellow]▲ needs you[/yellow]",
         "failed": "[red]✖ failed[/red]",
         "blocked-by": "[yellow]▲ blocked[/yellow]",
@@ -156,6 +161,8 @@ def _render_fix(report: FixReport) -> RenderableType:
     parts: list[RenderableType] = [table]
     if report.support:
         parts.append(Text(f"Not everything is fixed. Paste this to support:\n{report.support}"))
+    if report.next_look is not None and any(step.outcome not in fixing.DONE for step in report.steps):
+        parts.append(Text(f"Heinzel looks again by itself at about {report.next_look.astimezone():%H:%M}."))
     parts.append(_render(report.health))
     return Group(*parts)
 
@@ -201,7 +208,12 @@ def fix(
         else []
     )
     return FixReport(
-        dry_run=dry_run, guided=guided, steps=steps, support=fixing.support_summary(steps), health=doctor(kernel)
+        dry_run=dry_run,
+        guided=guided,
+        steps=steps,
+        support=fixing.support_summary(steps),
+        next_look=next_look(kernel.settings.state_dir / "daemon", datetime.now(UTC)),
+        health=doctor(kernel),
     )
 
 
