@@ -1,6 +1,7 @@
 """The app's own update on 22 December, 10:10 (bead bc8p1): quit, not replaced, and the old app opened again.
 
-The installer runs for real on a throwaway home; only the download, the quit, the process list and `open` are fakes.
+The installer runs for real on a throwaway home; only the download, the quit, the process list, `open` and its two calls
+into macOS's library are fakes.
 """
 
 import json
@@ -20,6 +21,7 @@ from heinzel.heads import _desktop_widget as widget
 from heinzel.heads.cli import _app, _app_closing
 from heinzel.kernel._desktop_app import read_bundle
 from heinzel.modules.system.lifecycle._runtime import desktop_app_checks
+from tests._desktop_app import no_mac_library
 from tests.unit.heads.desktop_installation_test import local_installation
 
 pytestmark = pytest.mark.unit
@@ -56,6 +58,7 @@ class Mac:
 def mac(local_installation, monkeypatch, tmp_path):
     executable, bundle, _config = local_installation
     monkeypatch.setenv("HOME", str(tmp_path))
+    no_mac_library(monkeypatch)  # on a Mac too: many of these tests name the platform "Darwin" on Linux
     desktop.install_desktop("0.0.1", executable, home=tmp_path)
     found, fetch = Mac(), desktop.fetch_archive
 

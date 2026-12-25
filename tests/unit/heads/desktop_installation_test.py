@@ -19,7 +19,7 @@ from rich.console import Console
 from heinzel.heads import _desktop_installation as desktop
 from heinzel.heads.cli import _app
 from heinzel.testing import scaled
-from tests._desktop_app import no_native_processes
+from tests._desktop_app import no_mac_library, no_native_processes
 
 # Never on a local Mac: these cases build, quarantine and run from `.app` bundles, and macOS can answer
 # with a "damaged" dialog on the screen. Hosted CI sets GITHUB_ACTIONS and runs every case; Linux runs them anywhere.
@@ -70,22 +70,11 @@ def local_installation(monkeypatch, tmp_path):
     def prepare(bundle, *, keep_quarantine):
         (bundle / ("quarantined" if keep_quarantine else "sealed")).touch()
 
-    def rename(source, target, *, swap=False):
-        if not swap:
-            if os.path.lexists(target):
-                raise FileExistsError(target)
-            source.rename(target)
-            return
-        holding = source.with_name("swap")
-        source.rename(holding)
-        target.rename(source)
-        holding.rename(target)
-
     monkeypatch.setattr(desktop, "_check_platform", lambda: None)
     # Never the real /Applications: these cases cover the per-user fallback; desktop_location_test the system one.
     monkeypatch.setattr(desktop, "SYSTEM_APPLICATIONS", tmp_path / "no-system-Applications")
     if sys.platform != "darwin":
-        monkeypatch.setattr(desktop, "_rename", rename)
+        no_mac_library(monkeypatch)
     monkeypatch.setattr(desktop, "fetch_archive", fetch)
     monkeypatch.setattr(desktop, "extract_bundle", extract)
     monkeypatch.setattr(desktop, "_prepare_for_gatekeeper", prepare)
