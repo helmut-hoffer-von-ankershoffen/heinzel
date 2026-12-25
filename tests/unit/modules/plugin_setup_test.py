@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from heinzel import Check, ConfigEditor, HeinzelError, Login, Module, Progress, Status
+from heinzel import Check, ConfigEditor, CurrentUser, HeinzelError, Login, Module, Progress, Status
 from heinzel.kernel import CAPABILITIES, CapabilityView, Config, Kernel, ModuleRecord, Origin
 from heinzel.modules.system.plugin._setup import STATE_FILE, SetupService
 from heinzel.services.core import _health_runs
@@ -319,6 +319,29 @@ class Held:
         self.began.release()
         assert self.go.wait(scaled(20))
         return [Check(name="cli", status=Status.UP, detail="fine")]
+
+
+def test_only_askers_with_the_same_rights_share_a_checklist(make_kernel):
+    held, pause = Held(make_kernel), threading.Event()
+    user = held.service._kernel.resolve(CurrentUser)
+
+    def ask(sign_in):
+        with sign_in("cli"):
+            return held.service.checklist("acme")
+
+    with ThreadPoolExecutor(3) as pool:
+        asked = [pool.submit(ask, user.local)]
+        assert held.began.acquire(timeout=scaled(10))
+        asked += [pool.submit(ask, sign_in) for sign_in in (user.local, user.local_read)]
+        try:
+            for _ in range(200):
+                if len(held.service._looks._next) == 2 or pause.wait(scaled(0.01)):
+                    break
+            assert len(held.service._looks._next) == 2
+        finally:
+            held.go.set()
+        assert all(asker.result(scaled(10)).done for asker in asked)
+    assert held.started == 3
 
 
 def test_the_checklist_looks_twice_at_most_for_everyone_who_asks_at_once(make_kernel, monkeypatch):

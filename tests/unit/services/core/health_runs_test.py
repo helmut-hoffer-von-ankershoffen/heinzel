@@ -1,6 +1,8 @@
 """A health check that never comes back costs one thread and one wait, however often anybody looks."""
 
+import io
 import logging
+import sys
 import threading
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
@@ -610,3 +612,24 @@ def test_a_command_ends_in_time_with_its_own_code_only_while_a_check_is_at_work(
     assert deadline.interval == _health_runs.END
     deadline.function()
     assert codes == [ended]
+
+
+def test_what_a_command_said_is_out_before_it_ends_also_when_one_output_is_closed(
+    make_kernel, stuck, late, monkeypatch
+):
+    late.add("hangs")
+    file, closed, made, seen = io.BytesIO(), io.StringIO(), [], []
+    closed.close()
+
+    def timer(seconds: float, call: Callable[[], None]) -> threading.Timer:
+        made.append(Timer(seconds, call))
+        return made[-1]
+
+    kernel = make_kernel(hangs=module("hangs", stuck))
+    doctor(kernel)
+    end_in_time(0, timer=timer, end=lambda _code: seen.append(file.getvalue()))
+    monkeypatch.setattr(sys, "stdout", closed)
+    monkeypatch.setattr(sys, "stderr", io.TextIOWrapper(io.BufferedWriter(file), encoding="utf-8"))
+    sys.stderr.write("the last line")
+    made[0].function()
+    assert seen == [b"the last line"]
