@@ -4,6 +4,7 @@
 import type { components } from "@/api/schema";
 import { HeinzelAvatar } from "@/components/HeinzelAvatar";
 import { Prose } from "@/components/Prose";
+import { Button } from "@/components/ui/button";
 import { momentWords } from "@/heinzel/jobs/when";
 import { appearanceLook } from "@/heinzel/look";
 import { t } from "@/i18n";
@@ -40,11 +41,13 @@ export function TextCard({ widget, onOpen }: { widget: WholeText; onOpen: () => 
       <div data-widget-head="">
         <div className="relative -m-1 flex max-w-full items-center gap-3 p-1 sm:w-fit">
           {chat && (
-            <button
+            <Button
               type="button"
+              variant="ghost"
               aria-label={chat.label}
+              title={chat.label}
               onClick={onOpen}
-              className="absolute inset-0 rounded-lg hover:bg-accent/60"
+              className="absolute inset-0 h-auto"
             />
           )}
           {widget.heinzel && (

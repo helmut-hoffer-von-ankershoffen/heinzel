@@ -125,7 +125,7 @@ test the refusal paths as well as the successful call. Never put a private opera
 | Footer left and right placement | Proposed | Current ordering is not a stable left/right extension API |
 | Right sidebar panels | Available | `module.view(..., slot="panel")`; open `/?panel=<module>:<view>` |
 | Full pages | Available | `slot="page"` with the owned `/plugins/<module>/<view>` route |
-| Today | Available | Card, list, metric, progress and graphic widget shapes; ids identify contributions and avoid duplicates |
+| Today | Available | Card, whole text, list, metric, progress and graphic widget shapes; ids identify contributions and avoid duplicates |
 | Settings fields | Available | JSON Schema chooses the control; slot switches belong with the contributing module |
 | Settings and sidebar metadata | Available | `module.nav`, `NavSettings`, checked `Icon` and existing effects; only active owned Settings sections |
 | Custom Settings panes | Available | `slot="settings"`, claiming only the owning module section |
@@ -167,6 +167,16 @@ wraps a long name onto a second line and keeps it whole in the tooltip. A Heinze
 characters. The app colours the parts in order from five series colours
 and draws a part named `N others` and any sixth part in neutral grey, so keep the part that folds the rest last. An
 older Heinzel refuses the unknown field, so pass it only when `"shares" in GraphicWidget.model_fields`.
+
+A `CardWidget` holds up to 280 characters. For a text that must be read whole, such as a report or a post that waits for
+a yes, return `TextWidget(title=..., text=...)`: up to 4,000 characters of small Markdown (paragraphs, bold, lists,
+links; pictures and HTML are left out, and a code block gets no buttons). Today draws it as high as it is, with nothing
+to scroll or unfold. `made_at=LiveTime(at=...)` says when it was made ("today at 07:00"), and
+`heinzel=WidgetHeinzel(session_id=..., name=..., look=HeinzelLook(...))` puts the Heinzel that wrote it on the card; a
+press on it opens its chat. It takes up to three `actions`, as a card does; give each an `icon`, since only the first
+shows its words. The server sends it as a card with the title and the first 280 characters that carries the text in
+`whole`, so an app that doesn't know the kind still shows its start; only the server sets `whole`. An older Heinzel has
+no `TextWidget`: a plugin that also runs there uses `getattr(heinzel, "TextWidget", None)` and falls back to a card.
 
 A card may offer several views the person flips between (swipe, dots, arrow keys). Return `WidgetViews` instead of a
 single widget: up to six `WidgetView(id=..., label=..., widget=...)`, each any widget shape, each `id` once. Older

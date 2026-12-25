@@ -106,9 +106,9 @@ const asked = (job, letter, rest = {}) => ({
 const PARTS = /^(Jobs|Waiting for|Pip (wants|asks))/;
 const at = (hours) => new Date(Date.now() + hours * 3_600_000).toISOString();
 /** The next full hour of `every` hours, counted from 06:00 UTC, which is 07:00 in Berlin in winter. */
-const nextFull = (every) => {
-  const [step, shift] = [every * 3_600_000, 6 * 3_600_000];
-  return new Date((Math.floor((Date.now() - shift) / step) + 1) * step + shift).toISOString();
+const nextFull = (every, more = 0, from = 6) => {
+  const [step, shift] = [every * 3_600_000, from * 3_600_000];
+  return new Date((Math.floor((Date.now() - shift) / step) + 1) * step + shift + more * 3_600_000).toISOString();
 };
 const seen = [
   {
@@ -172,6 +172,7 @@ function workspace({
   watch = false,
   files = [],
   ai = "claude-code",
+  widgets = [],
 } = {}) {
   const none = () => ({ session_id: pip, items: [], next_cursor: null });
   const now = { watch, jobs, asks, role, service, runs: jobs.length ? [run("run-1")] : [] };
@@ -268,6 +269,7 @@ function workspace({
     "/api/heinzel/latest-schedule-suggestion-view": () => null,
     "/api/heinzel/release-draft-activity": () => [],
     "/api/system/daemon/status": () => ({ installed: false, supported: true, paused: false }),
+    "/api/system/ui/widgets": (_, query) => widgets.filter(({ id }) => id === (query.get("item") ?? id)),
     "/api/heinzel/jobs": (_, query) => (query.get("session_id") === born ? now.born : state()),
     "/api/heinzel/set-role": ({ role: said }) => {
       now.role = said;
@@ -763,6 +765,106 @@ async function created(options) {
   }
 }
 
+const BRIEF = `Good morning. **Two meetings, and an hour for yourself** before noon.
+
+## On today
+
+- 09:30 The team, 30 minutes. The agenda is empty; last week you wanted to talk about the holidays.
+- 14:00 The dentist, Lindenweg 4. Leave at 13:35, and take the insurance card.
+- 18:30 Mia plays the flute at school. It stands in the family calendar only.
+
+## Mails that need an answer
+
+- Jonas asks whether Saturday at ten is still fine.
+- The landlord wants to read the meters on [one of three days](https://example.org/meters), and an answer by Friday.
+
+## What to watch out for
+
+The dentist and the call with the bank overlap by a quarter of an hour. I could not read the mailbox *post@example.org*, so something may be missing from it.`;
+const POST = `We baked bread for the street again, forty loaves in one afternoon.
+
+What we learned: start the dough the evening before, and ask three neighbours for their ovens. **Nobody needs a big kitchen for this.**
+
+The next one is on 7 March, from noon.`;
+const widget = (name, order, shown) => ({
+  id: `heinzel:${name}`,
+  module: "heinzel",
+  plugin: null,
+  order,
+  refresh: 60,
+  slots: { today: true },
+  problem: null,
+  views: null,
+  selected: null,
+  menu_bar: null,
+  title: shown.title ?? shown.label,
+  detail: null,
+  widget: shown,
+});
+/** As the server sends a whole text: a card with its start for an older app, and the text it stands for. */
+const whole = (text) => ({
+  kind: "card",
+  title: text.title,
+  body: text.text.slice(0, 280),
+  tone: "neutral",
+  icon: null,
+  actions: text.actions ?? [],
+  size: null,
+  whole: { kind: "text", actions: [], size: null, ...text },
+});
+
+/** On Today a report stands whole, with who wrote it and when; a press opens that chat. */
+async function report(options) {
+  const by = ({ name, appearance }) => ({ session_id: pip, name, look: appearance });
+  const early = { kind: "time", at: nextFull(24, -24, 12) };
+  const button = (label, icon) => ({ label, icon, effect: { kind: "navigate", path: "/plugins" } });
+  const hz = workspace({
+    widgets: [
+      widget("brief", 1, whole({ title: "Morning brief", text: BRIEF, made_at: early, heinzel: by(helga) })),
+      widget(
+        "post",
+        2,
+        whole({
+          title: "A post that waits for you",
+          text: POST,
+          made_at: early,
+          heinzel: by(kuno),
+          actions: [
+            button("Publish", "rocket"),
+            button("Say what to change", "message-square"),
+            button("Not now", "clock"),
+          ],
+        }),
+      ),
+      widget("rain", 3, { kind: "metric", label: "Rain today", value: "20%", delta: "Dry until six", tone: "neutral" }),
+    ],
+  });
+  const { page, context, press, sound, errors } = await opened(options.browser, {
+    ...options,
+    view: "today",
+    name: "report",
+    hz,
+  });
+  const card = page.locator('[data-widget="heinzel:brief"]');
+  await card.getByText("The dentist and the call with the bank overlap", { exact: false }).waitFor();
+  await card.getByText(/^Helga, (today|yesterday) at \d\d:\d\d$/).waitFor();
+  const cut = await card.evaluate(
+    (node) =>
+      [node, ...node.querySelectorAll("*")]
+        .filter((one) => getComputedStyle(one).overflowY !== "visible" && one.scrollHeight > one.clientHeight + 1)
+        .filter((one) => !one.closest("svg, [data-heinzel]")).length,
+  );
+  assert.equal(cut, 0, "the text stands whole, with nothing to scroll in the card");
+  const post = page.locator('[data-widget="heinzel:post"]');
+  for (const label of ["Publish", "Say what to change", "Not now"])
+    await post.getByRole("button", { name: label }).waitFor();
+  await sound("whole");
+  await press(card.getByRole("button", { name: "Open the chat with Helga" }).last());
+  await page.getByRole("region", { name: "Chat" }).getByText("Say hello to Pip.").waitFor();
+  assert.deepEqual(errors, []);
+  await context.close();
+}
+
 /** Heinzels can't work through every AI yet: the chat says so before anybody types, and shows where to change it. */
 async function otherAi(options) {
   const hz = workspace({ ai: "codex" });
@@ -864,7 +966,7 @@ try {
         for (const mode of modes(engine, width)) {
           const options = { browser, engine, width, mode };
           try {
-            for (const walk of [created, otherAi, day, watch, answer, today, chat, meet])
+            for (const walk of [created, otherAi, report, day, watch, answer, today, chat, meet])
               if (!walked || walk.name === walked) await walk(options);
           } catch (error) {
             // What stood on the screen says more than the line that waited.

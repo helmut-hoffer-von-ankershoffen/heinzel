@@ -6,6 +6,7 @@ import { MemoryRouter, Route, Routes } from "react-router";
 import { Providers, queryClient } from "../src/app/providers";
 import { DurableSession } from "../src/chat/DurableSession";
 import { MeetHeinzel } from "../src/chat/MeetHeinzel";
+import { TodayWidgets } from "../src/components/Contributions";
 import { HeinzelPage } from "../src/heinzel/HeinzelPage";
 import { useWaitingAsks, WaitingAsks } from "../src/heinzel/jobs/WaitingAsks";
 import { ThemeTokens } from "../src/layout/ThemeTokens";
@@ -20,9 +21,12 @@ document.documentElement.style.colorScheme = dark ? "dark" : "light";
 function Today() {
   const { shown } = useWaitingAsks();
   return (
-    <section aria-label="Today" className="p-4">
+    <section aria-label="Today" className="@container mx-auto max-w-6xl px-4 pt-3 pb-4 sm:px-6">
       <h1 className="sr-only">Today</h1>
       <WaitingAsks shown={shown} />
+      <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(15rem,100%),1fr))] gap-3 empty:hidden">
+        <TodayWidgets />
+      </ul>
     </section>
   );
 }

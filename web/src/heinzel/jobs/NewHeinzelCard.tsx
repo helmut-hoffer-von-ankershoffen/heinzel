@@ -16,8 +16,8 @@ import {
   Sun,
 } from "lucide-react";
 import { useId } from "react";
-import { Link } from "react-router";
 import { HeinzelAvatar } from "@/components/HeinzelAvatar";
+import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { Button } from "@/components/ui/button";
 import { appearanceLook } from "@/heinzel/look";
 import { t } from "@/i18n";
@@ -75,7 +75,8 @@ export function NewHeinzelCard({
           <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{role}</p>
         </div>
       </div>
-      <ul className="flex flex-col gap-2 border-t border-border pt-3">
+      <hr className="border-border" />
+      <ul className="flex flex-col gap-2">
         {jobs.map((job) => (
           <Fact key={job.job_id} icon={Clock}>
             {timeWords(job, jobs.length === 1)}
@@ -145,12 +146,11 @@ export function CreatedHeinzel({ sessionId, heinzel }: { sessionId: string; hein
           </p>
         </div>
       </div>
-      <Button asChild data-pane-action className="self-start">
-        <Link to={`/heinzel/${sessionId}`}>
+      <PaneActions className="mt-0">
+        <PaneAction icon={ArrowRight} to={`/heinzel/${sessionId}`}>
           {t("jobs.new.page", { name: heinzel.name })}
-          <ArrowRight aria-hidden />
-        </Link>
-      </Button>
+        </PaneAction>
+      </PaneActions>
     </div>
   );
 }
