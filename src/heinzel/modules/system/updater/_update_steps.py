@@ -14,7 +14,9 @@ from heinzel.kernel import (
 )
 from heinzel.modules.system._models import UpdatePlan, UpdateResult
 from heinzel.modules.system.updater._update_rules import SETTLED, is_newer, plugin_step
-from heinzel.services.install._channels import APP_STAYS
+
+APP_STAYS = "The Mac app stays "
+"""How `app_stays` begins. Here, not beside it: an hz updated in place loads this file and holds the older module."""
 
 
 def own_rows(names: Sequence[str], plan: UpdatePlan | None) -> list[str]:

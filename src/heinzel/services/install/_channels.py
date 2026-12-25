@@ -44,14 +44,10 @@ def without_app(version: str) -> bool:
     return _BUILT.fullmatch(version) is not None
 
 
-APP_STAYS = "The Mac app stays "
-"""How every line begins that says so."""
-
-
 def app_stays(app: str | None, why: str = "; Dev builds have none.") -> str:
     """What happens to the Mac app at version `app` when hz runs a build, or `why` else it stays: no fault."""
     at = "as it is" if app is None else f"at {shown_version(app)}"
-    return f"{APP_STAYS}{at}{why}"
+    return f"The Mac app stays {at}{why}"
 
 
 def takes(channel: str, version: Version, *, flagged: bool) -> bool:

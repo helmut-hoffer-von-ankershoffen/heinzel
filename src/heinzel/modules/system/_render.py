@@ -3,6 +3,7 @@
 __lazy_modules__ = [
     "heinzel.modules.system._models",
     "heinzel.modules.system.updater._plugin_standing",
+    "heinzel.modules.system.updater._update_steps",
 ]
 
 import json
@@ -26,6 +27,7 @@ from heinzel.modules.system._models import (
     UpdateResult,
 )
 from heinzel.modules.system.updater._plugin_standing import standing
+from heinzel.modules.system.updater._update_steps import APP_STAYS
 from heinzel.services.install import _channels
 
 if TYPE_CHECKING:  # read only through attributes: an hz updated in place renders with the old models (see below)
@@ -216,7 +218,7 @@ def _app_row(head: "HeadRefresh", after: str) -> tuple[str, str, str]:
     name = label(head.variant)
     if head.status == "failed":
         return CROSS, name, detail
-    if head.status == "verified" and detail.startswith(_channels.APP_STAYS):
+    if head.status == "verified" and detail.startswith(APP_STAYS):
         return CHECK, name, detail  # hz is a build, which has no app, or its app needs a newer macOS
     if head.status != "verified":
         return WARN, name + (f" {before}" if before else ""), detail
