@@ -103,6 +103,12 @@ def _is_unread(message: MailMessage) -> bool:
     return "unread" in {label.casefold() for label in message.labels}
 
 
+def _unread_mailboxes(found: list[MailMessage]) -> list[str]:
+    """A sentence for each of several mailboxes that could not be read, while others were (`Gathered.failures`)."""
+    failures = getattr(found, "failures", [])
+    return [f"{_one_line(each.source)} could not be read: {_one_line(each.reason)}" for each in failures]
+
+
 def _found(mail: Mail, hours: int, now: datetime) -> tuple[list[MailMessage], datetime, list[str]]:
     """The mails, since when, and what is missing.
 
@@ -111,14 +117,16 @@ def _found(mail: Mail, hours: int, now: datetime) -> tuple[list[MailMessage], da
     """
     since = now - timedelta(hours=hours)
     try:
-        return mail.messages(INBOX, Window(since=since, until=now + AHEAD)), since, []
+        found = mail.messages(INBOX, Window(since=since, until=now + AHEAD))
+        return found, since, _unread_mailboxes(found)
     except HeinzelError as exc:
         newest = now - timedelta(hours=hours) / SHORTER
         try:
             found = mail.messages(INBOX, Window(since=newest, until=now + AHEAD))
         except HeinzelError:
             raise exc from None
-        return found, newest, [f"Only the newest part of the {hours} hours was read: {_one_line(str(exc), BEGINNING)}"]
+        part = f"Only the newest part of the {hours} hours was read: {_one_line(str(exc), BEGINNING)}"
+        return found, newest, [part, *_unread_mailboxes(found)]
 
 
 def _opened(mail: Mail, shown: list[MailMessage]) -> tuple[dict[str, MailContent], int]:
@@ -175,6 +183,7 @@ def read_new(mail: Mail, hours: int, now: datetime) -> NewMail:
             mailing_list=(content := opened.get(message.id)) is not None and "list-id" in content.headers,
             beginning=_beginning(content) if content is not None else None,
             url=message.url if message.url is None or len(message.url) <= _ADDRESS else None,
+            account=getattr(message, "account", None),  # none of an hz that updates itself and still has the old one
         )
         for message in shown
     ]

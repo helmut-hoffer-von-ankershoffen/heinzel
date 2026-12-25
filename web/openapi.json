@@ -8934,6 +8934,45 @@
         "title": "Connector",
         "type": "object"
       },
+      "ConnectorAccount": {
+        "description": "One of the accounts a connector reads at once, such as Private and Family.",
+        "properties": {
+          "account": {
+            "default": "",
+            "description": "Who it is, as the vendor names them; empty if unsaid.",
+            "title": "Account",
+            "type": "string"
+          },
+          "first": {
+            "default": false,
+            "description": "Whether it is the connector's own, which can't be removed.",
+            "title": "First",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "What you call it.",
+            "title": "Name",
+            "type": "string"
+          },
+          "signed_in": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether there is a sign-in; none if nothing says.",
+            "title": "Signed In"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "ConnectorAccount",
+        "type": "object"
+      },
       "ConnectorCapability": {
         "description": "A capability one of the connector's adapters provides, and whether that adapter serves it.",
         "properties": {
@@ -9004,6 +9043,63 @@
           "how"
         ],
         "title": "ConnectorCapability",
+        "type": "object"
+      },
+      "ConnectorField": {
+        "description": "One thing you give to sign a connector in that its vendor's page does not ask for.",
+        "properties": {
+          "file": {
+            "default": false,
+            "description": "Whether it is a small text file to choose, given as what it says.",
+            "title": "File",
+            "type": "boolean"
+          },
+          "hint": {
+            "default": "",
+            "description": "What to type, or where to get it; empty if plain.",
+            "title": "Hint",
+            "type": "string"
+          },
+          "id": {
+            "description": "What `enter` takes it as.",
+            "title": "Id",
+            "type": "string"
+          },
+          "optional": {
+            "default": false,
+            "description": "Whether it may stay empty.",
+            "title": "Optional",
+            "type": "boolean"
+          },
+          "secret": {
+            "default": false,
+            "description": "Whether it is hidden and never shown again.",
+            "title": "Secret",
+            "type": "boolean"
+          },
+          "title": {
+            "description": "What it is, e.g. `App password`.",
+            "title": "Title",
+            "type": "string"
+          },
+          "url": {
+            "default": "",
+            "description": "The vendor's page where it is made; empty if there is none.",
+            "title": "Url",
+            "type": "string"
+          },
+          "value": {
+            "default": "",
+            "description": "What is kept now; always empty for a secret.",
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title"
+        ],
+        "title": "ConnectorField",
         "type": "object"
       },
       "ConnectorReport": {
@@ -20649,6 +20745,18 @@
       "MailLine": {
         "description": "One mail.",
         "properties": {
+          "account": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Which of your mailboxes it came to, by the name you gave it; none with only one.",
+            "title": "Account"
+          },
           "beginning": {
             "anyOf": [
               {
@@ -33083,6 +33191,12 @@
             "title": "Account",
             "type": "string"
           },
+          "account_name": {
+            "default": "",
+            "description": "Which of its accounts, by the name you gave it; empty for the connector's own.",
+            "title": "Account Name",
+            "type": "string"
+          },
           "connector": {
             "description": "Qualified name of the connector signing in.",
             "title": "Connector",
@@ -42853,6 +42967,14 @@
       "heinzel__modules__system__connector___models__Access": {
         "description": "A connector's sign-in as its own provider sees it: account, grants, and what can be done (ADR 0136).",
         "properties": {
+          "accounts": {
+            "description": "The accounts it reads at once, its own first; empty when it can have only one.",
+            "items": {
+              "$ref": "#/components/schemas/ConnectorAccount"
+            },
+            "title": "Accounts",
+            "type": "array"
+          },
           "asks": {
             "description": "The grants a sign-in asks for when nothing else is chosen: what holds or is needed, and what the person allowed last time.",
             "items": {
@@ -42866,6 +42988,14 @@
             "description": "What the computer hz runs on is called: the sign-in finishes there; empty if unknown.",
             "title": "Computer",
             "type": "string"
+          },
+          "fields": {
+            "description": "What you give to sign it in; when all of it is optional, the vendor's own page follows.",
+            "items": {
+              "$ref": "#/components/schemas/ConnectorField"
+            },
+            "title": "Fields",
+            "type": "array"
           },
           "flow": {
             "anyOf": [
@@ -47620,6 +47750,19 @@
       "system_connector_connect_Input": {
         "additionalProperties": false,
         "properties": {
+          "account": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For another account beside its own: what you call it, such as Family; a new name adds one.",
+            "title": "Account"
+          },
           "allow": {
             "anyOf": [
               {
@@ -47662,6 +47805,19 @@
       "system_connector_disconnect_Input": {
         "additionalProperties": false,
         "properties": {
+          "account": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "One of its accounts, by the name you gave it, when it reads several; its own without.",
+            "title": "Account"
+          },
           "name": {
             "description": "The connector, as `hz system connector list` names it, e.g. `github`.",
             "title": "Name",
@@ -47672,6 +47828,47 @@
           "name"
         ],
         "title": "system_connector_disconnect_Input",
+        "type": "object"
+      },
+      "system_connector_enter_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "One of its accounts, by the name you gave it, when it reads several; its own without.",
+            "title": "Account"
+          },
+          "name": {
+            "description": "The connector, as `hz system connector list` names it, e.g. `github`.",
+            "title": "Name",
+            "type": "string"
+          },
+          "values": {
+            "additionalProperties": {
+              "format": "password",
+              "maxLength": 16384,
+              "type": "string",
+              "writeOnly": true
+            },
+            "description": "What you typed or chose, by the field's id.",
+            "maxProperties": 10,
+            "title": "Values",
+            "type": "object"
+          }
+        },
+        "required": [
+          "name",
+          "values"
+        ],
+        "title": "system_connector_enter_Input",
         "type": "object"
       },
       "system_connector_open_Input": {
@@ -47687,6 +47884,35 @@
           "flow"
         ],
         "title": "system_connector_open_Input",
+        "type": "object"
+      },
+      "system_connector_rename_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "description": "One of its accounts, by the name you gave it.",
+            "maxLength": 100,
+            "title": "Account",
+            "type": "string"
+          },
+          "name": {
+            "description": "The connector, as `hz system connector list` names it, e.g. `github`.",
+            "title": "Name",
+            "type": "string"
+          },
+          "to": {
+            "description": "What to call it from now on.",
+            "maxLength": 100,
+            "title": "To",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "account",
+          "to"
+        ],
+        "title": "system_connector_rename_Input",
         "type": "object"
       },
       "system_notify_push_register_Input": {
@@ -61627,6 +61853,24 @@
               "title": "Live",
               "type": "boolean"
             }
+          },
+          {
+            "description": "One of its accounts, by the name you gave it, when it reads several; its own without.",
+            "in": "query",
+            "name": "account",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "One of its accounts, by the name you gave it, when it reads several; its own without.",
+              "title": "Account"
+            }
           }
         ],
         "responses": {
@@ -61743,7 +61987,7 @@
     },
     "/system/connector/disconnect": {
       "post": {
-        "description": "Sign a connector's tool out through its own command; reading and writing through it stop.",
+        "description": "Sign a connector's tool out, or remove one of its accounts; reading and writing through it stop.",
         "operationId": "system_connector_disconnect",
         "requestBody": {
           "content": {
@@ -61777,7 +62021,49 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Sign a connector's tool out through its own command; reading and writing through it stop.",
+        "summary": "Sign a connector's tool out, or remove one of its accounts; reading and writing through it stop.",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/system/connector/enter": {
+      "post": {
+        "description": "Sign a connector in with what you typed or chose, such as an app password; it is never shown again.",
+        "operationId": "system_connector_enter",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/system_connector_enter_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/heinzel__modules__system__connector___models__Access"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Sign a connector in with what you typed or chose, such as an app password; it is never shown again.",
         "tags": [
           "system"
         ]
@@ -61887,6 +62173,48 @@
           }
         },
         "summary": "Open a sign-in's consent page in the browser of the machine hz runs on, where the vendor returns to.",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/system/connector/rename": {
+      "post": {
+        "description": "Give one of a connector's accounts another name, such as Family.",
+        "operationId": "system_connector_rename",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/system_connector_rename_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/heinzel__modules__system__connector___models__Access"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Give one of a connector's accounts another name, such as Family.",
         "tags": [
           "system"
         ]

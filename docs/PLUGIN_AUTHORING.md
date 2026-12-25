@@ -633,6 +633,13 @@ It builds each adapter your module provides as Heinzel does, and checks it again
   is offered in the connector's settings with one button that signs in again asking for it. What no sign-in can
   change (an app's redirect address, a token only the vendor's page issues) goes in `configure`, with the page in
   `configure_url`.
+  - **Something the page doesn't ask for**, such as an address and an app password, or a key file: `SignInForm`.
+    `fields()` lists it and `sign_in_with(values)` tries it, and keeps it only when the vendor accepts it. When every
+    field is optional, the vendor's page follows. Heinzel passes the values on once, from its own page only.
+  - **Several accounts at once**, such as Private and Family: `SeveralAccounts`. `accounts()` lists them,
+    `for_account(name)` gives the sign-in of one (a new name adds one, its `sign_out` removes it), and
+    `rename_account` renames it. Your adapter reads them all: say whose a mail is in `MailMessage.account`, keep ids
+    unique across accounts, and return `Gathered(items, failures)` when one of them can't be read.
 - **A finding in plain words.** The card on Today and the doctor's notice show one finding to a person who may be no
   programmer. Give a `Check` that can fail a `cause` ("The weather key is missing") and a `remedy` ("Store it under
   Settings, Credentials"), both without a command, path, full stop or anybody's name: they go to phones and chats too.

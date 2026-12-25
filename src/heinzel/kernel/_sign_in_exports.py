@@ -1,4 +1,4 @@
-"""Explicit public re-exports for the sign-in API."""
+"""Explicit public re-exports for the sign-in API (ADR 0136, ADR 0200)."""
 
 from heinzel.kernel._sign_in import (
     FLOW_ENDED,
@@ -7,6 +7,10 @@ from heinzel.kernel._sign_in import (
     Grant,
     GrantState,
     GrantStatus,
+    SeveralAccounts,
+    SignInAccount,
+    SignInField,
+    SignInForm,
     SignInLet,
     SignInOutcome,
     SignInProgress,
@@ -21,6 +25,10 @@ __all__ = [
     "Grant",
     "GrantState",
     "GrantStatus",
+    "SeveralAccounts",
+    "SignInAccount",
+    "SignInField",
+    "SignInForm",
     "SignInLet",
     "SignInOutcome",
     "SignInProgress",

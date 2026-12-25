@@ -5478,10 +5478,11 @@ $ hz system connector [OPTIONS] COMMAND [ARGS]...
 * `access`: (expert) Show who a connector is signed in...
 * `cancel`: (expert) Stop a sign-in that is waiting...
 * `connect`: (expert) Sign a connector in through its...
-* `disconnect`: (expert) Sign a connector&#x27;s tool out...
+* `disconnect`: (expert) Sign a connector&#x27;s tool out, or...
 * `flow`: (expert) Show where a sign-in started here...
 * `list`: (expert) List connectors with their...
 * `open`: (expert) Open a sign-in&#x27;s consent page in...
+* `rename`: (expert) Give one of a connector&#x27;s...
 * `test`: (expert) Test a connector live: one cheap...
 
 #### `hz system connector access`
@@ -5501,6 +5502,7 @@ $ hz system connector access [OPTIONS] {name}
 **Options**:
 
 * `--live / --no-live`: Ask the vendor too: confirms the account and which grants hold.  [default: no-live]
+* `--account <str>`: One of its accounts, by the name you gave it, when it reads several; its own without.
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
@@ -5544,13 +5546,14 @@ $ hz system connector connect [OPTIONS] {name}
 * `--allow <list[str]>`: A grant to add, such as `calendar-write`, as `access` lists them; repeat for each. Without any, what you allowed last time.
 * `--wait / --no-wait`: Wait here until it ends, opening the consent page in this machine&#x27;s browser; only where a person is told (the terminal). Elsewhere it returns at once: poll `flow`, open the page with `open`.  [default: wait]
 * `--show / --no-show`: Open the consent page in the browser of the computer hz runs on as soon as it is there, without waiting for the end: what the web app&#x27;s one button asks for.  [default: no-show]
+* `--account <str>`: For another account beside its own: what you call it, such as Family; a new name adds one.
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
 
 #### `hz system connector disconnect`
 
-(expert) Sign a connector&#x27;s tool out through its own command; reading and writing through it stop.
+(expert) Sign a connector&#x27;s tool out, or remove one of its accounts; reading and writing through it stop.
 
 **Usage**:
 
@@ -5564,6 +5567,7 @@ $ hz system connector disconnect [OPTIONS] {name}
 
 **Options**:
 
+* `--account <str>`: One of its accounts, by the name you gave it, when it reads several; its own without.
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
@@ -5617,6 +5621,28 @@ $ hz system connector open [OPTIONS] {flow}
 **Arguments**:
 
 * `flow <str>`: The sign-in, by the id `connect` returned.  [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+#### `hz system connector rename`
+
+(expert) Give one of a connector&#x27;s accounts another name, such as Family.
+
+**Usage**:
+
+```console
+$ hz system connector rename [OPTIONS] {name} {account} {to}
+```
+
+**Arguments**:
+
+* `name <str>`: The connector, as `hz system connector list` names it, e.g. `github`.  [required]
+* `account <str>`: One of its accounts, by the name you gave it.  [required]
+* `to <str>`: What to call it from now on.  [required]
 
 **Options**:
 

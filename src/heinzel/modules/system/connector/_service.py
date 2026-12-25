@@ -250,13 +250,13 @@ class ConnectorService:
         record = next((r for r in self._kernel.modules if r.qualname == name), None)
         return title_of(name, record.module.summary) if record is not None else self._sign_ins.title(name) or name
 
-    def access(self, name: str, *, live: bool) -> Access:
-        """`name`'s sign-in, account and grants, offline unless `live`, and its latest sign-in run here.
+    def access(self, name: str, *, live: bool, account: str = "") -> Access:
+        """The sign-in of `name` or of one of its accounts, offline unless `live`, and its latest sign-in run here.
 
         Raises:
             HeinzelError: If the connector has no sign-in hz can run.
         """
-        return self._sign_ins.access(name, self.title(name), live=live)
+        return self._sign_ins.access(name, self.title(name), live=live, account=account)
 
 
 def _key(capability: str) -> str:

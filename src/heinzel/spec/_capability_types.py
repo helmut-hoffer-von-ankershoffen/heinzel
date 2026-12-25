@@ -99,7 +99,16 @@ class Capability:
     """Whether several adapters may serve it at once, bound as a list (ADR 0161): the first is the default."""
     routes: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({}))
     """With several adapters: each method that acts on one item, with the parameter naming it. A call goes to the
-    adapter whose links match the item's URL, that returned the item before, or that the `adapter:id` form names."""
+    adapter whose links match the item's URL, that returned the item before, or that the `adapter:id` form names. A
+    field of a parameter is written `draft.reply_to`; without a value the first adapter that serves the mode does it."""
+    batches: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({}))
+    """With several adapters: each read of several items at once, with the parameter that lists them (ADR 0200): every
+    adapter is asked for its own, and the results stand in the order asked."""
+    ids: frozenset[str] = frozenset()
+    """With several adapters: the fields that hold ids no link leads to, in results and what they contain (ADR 0200).
+    They leave as `adapter:id`, so a call that names one finds its adapter in any process."""
+    ordered_by: str = ""
+    """With several adapters: the field their merged lists are sorted by; without one they are taken in turns."""
     fan_out: frozenset[str] = frozenset()
     """With several adapters: read methods that return a list, asked of every adapter at once and merged."""
     grown: Mapping[str, frozenset[str]] = field(default_factory=lambda: MappingProxyType({}))
@@ -341,7 +350,8 @@ def _capabilities(held: Mapping[str, Any]) -> Mapping[str, Capability]:
                     purpose="the mailbox messages and meeting summaries come from",
                     protocol=held["Mail"],
                     summary="A mailbox the user reads: messages in a window by sender, subject or label, their text "
-                    "and conversations; drafts, sending a draft and filing through publish operations.",
+                    "and conversations; drafts, sending a draft and filing through publish operations. Several "
+                    "connectors may serve it at once.",
                     methods=MappingProxyType(
                         {
                             "messages": "read",
@@ -360,6 +370,21 @@ def _capabilities(held: Mapping[str, Any]) -> Mapping[str, Capability]:
                             "attachment": MailFiles.attachment,
                         }
                     ),
+                    multiple=True,
+                    routes=MappingProxyType(
+                        {
+                            "read": "message",
+                            "thread": "thread",
+                            "draft": "draft",
+                            "create_draft": "draft.reply_to",
+                            "send_draft": "draft",
+                            "relabel": "thread",
+                        }
+                    ),
+                    batches=MappingProxyType({"read_several": "messages"}),
+                    fan_out=frozenset({"messages"}),
+                    ids=frozenset({"id", "thread"}),
+                    ordered_by="received_at",
                     checks=MappingProxyType({("messages", "query"): held["MailQuery"].parse}),
                 ),
                 Capability(

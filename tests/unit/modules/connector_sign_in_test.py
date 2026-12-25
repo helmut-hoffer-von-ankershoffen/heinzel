@@ -5,10 +5,33 @@ from datetime import UTC, datetime
 from typing import ClassVar
 
 import pytest
+from pydantic import SecretStr, ValidationError
 
-from heinzel import Document, Grant, GrantStatus, HeinzelError, Module, SignInOutcome, SignInProgress, SignInStatus
+from heinzel import (
+    Document,
+    Grant,
+    GrantStatus,
+    HeinzelError,
+    Module,
+    SeveralAccounts,
+    SignInAccount,
+    SignInField,
+    SignInForm,
+    SignInOutcome,
+    SignInProgress,
+    SignInStatus,
+)
 from heinzel.kernel import CapabilityView, Config, Prompter, ScriptedPrompter
-from heinzel.modules.system.connector import ConnectorService, SignInFlow, SignIns, connect
+from heinzel.modules.system.connector import (
+    ConnectorService,
+    SignInFlow,
+    SignIns,
+    access,
+    connect,
+    disconnect,
+    enter,
+    rename,
+)
 from heinzel.modules.system.connector._sign_in import wanted
 from heinzel.services.core._computer import computer_name
 from heinzel.testing import scaled
@@ -495,3 +518,195 @@ def test_ctrl_c_while_waiting_stops_the_vendors_tool(sign_ins, monkeypatch):
         sign_ins.connect("notes", frozenset(), wait=True, prompter=ScriptedPrompter())
     [flow] = [r.flow for r in sign_ins._flows.values()]
     assert flow.state == "cancelled"
+
+
+class Family(Fake):
+    """The sign-in of one account beside the connector's own; what it holds is its own too."""
+
+    def __init__(self, name: str) -> None:
+        self.name = name
+
+    def status(self, *, live: bool) -> SignInStatus:
+        return SignInStatus(signed_in=False, grants=[status(READ, "missing", needed=True)], live=live)
+
+    def sign_out(self) -> str:
+        del Notebooks.names[self.name]
+        return f"{self.name} is removed."
+
+
+class Notebooks(Fake):
+    """A provider that reads several accounts."""
+
+    names: ClassVar[dict[str, str]] = {}
+
+    def accounts(self) -> list[SignInAccount]:
+        others = [SignInAccount(name=name, account=who, signed_in=True) for name, who in self.names.items()]
+        return [SignInAccount(name="Notes", signed_in=True, first=True), *others]
+
+    def for_account(self, name: str) -> Family:
+        return Family(name)
+
+    def rename_account(self, name: str, to: str) -> None:
+        if name not in self.names:
+            msg = f"There is no account called {name}."
+            raise HeinzelError(msg)
+        self.names[to] = self.names.pop(name)
+
+
+@pytest.fixture
+def several(sign_ins, make_kernel, monkeypatch):
+    monkeypatch.setattr(Notebooks, "names", {"Family": "family@notes.invalid"})
+    module = Module("notes", "Reads Notes for tests.")
+    module.provides("documents", modes={"read"}, hosts=["notes.invalid"])(Notes)
+    module.sign_in(grants=[READ, WRITE, SHARE])(Notebooks)
+    kernel = make_kernel(notes=module)
+    found = SignIns(kernel)
+    service = ConnectorService(kernel, kernel.resolve(CapabilityView), found)
+    return found, service
+
+
+def test_a_connector_of_several_accounts_lists_them_and_one_of_one_account_none(sign_ins, several):
+    _, service = several
+    assert isinstance(Notebooks(), SeveralAccounts)
+    assert [(each.name, each.account, each.first) for each in access(service, "notes").accounts] == [
+        ("Notes", "", True),
+        ("Family", "family@notes.invalid", False),
+    ]
+    assert sign_ins.access("notes", "Notes").accounts == []
+
+
+def test_an_account_has_a_status_and_a_sign_in_of_its_own(several):
+    sign_ins, service = several
+    seen = access(service, "notes", account="Family")
+    assert [(each.grant.id, each.state) for each in seen.status.grants] == [("notes-read", "missing")]  # no other added
+    started = connect(sign_ins, Prompter(), "notes", account="Work")
+    assert (started.account_name, started.grants) == ("Work", ["notes-read"])
+    wait_for(sign_ins, started.id, "waiting")
+    assert access(service, "notes").flow is None  # the connector's own shows no other's
+    assert access(service, "notes", account="Work").flow.id == started.id
+    sign_ins.cancel(started.id)
+
+
+def test_an_account_is_renamed_and_removed(several):
+    sign_ins, service = several
+    renamed = rename(service, sign_ins, "notes", "Family", "Home")
+    assert [each.name for each in renamed.accounts] == ["Notes", "Home"]
+    with pytest.raises(HeinzelError, match="no account called Family"):
+        rename(service, sign_ins, "notes", "Family", "Home")
+    removed = disconnect(service, sign_ins, "notes", account="Home")
+    assert (removed.message, [each.name for each in removed.accounts]) == ("Home is removed.", ["Notes"])
+    assert ("sign_out", None) not in Fake.calls
+
+
+def test_a_connector_of_one_account_refuses_a_second(sign_ins):
+    for act in (
+        lambda: sign_ins.connect("notes", frozenset(), wait=False, prompter=ScriptedPrompter(), account="Family"),
+        lambda: sign_ins.disconnect("notes", "Notes", "Family"),
+        lambda: sign_ins.rename("notes", "Notes", "Family", "Home"),
+    ):
+        with pytest.raises(HeinzelError, match="notes reads one account only"):
+            act()
+    assert "one account only" in sign_ins.access("notes", "Notes", account="Family").status.problem
+    assert Fake.calls == []
+
+
+def test_a_provider_that_can_not_list_its_accounts_still_shows_its_sign_in(several, monkeypatch):
+    _, service = several
+
+    def broken(self: Notebooks) -> list[SignInAccount]:
+        raise RuntimeError
+
+    monkeypatch.setattr(Notebooks, "accounts", broken)
+    seen = access(service, "notes")
+    assert (seen.accounts, seen.status.signed_in) == ([], True)
+
+
+class Typed(Fake):
+    """A provider whose vendor has no consent page: the person types an address and an app password."""
+
+    tried: ClassVar[list[dict[str, str]]] = []
+    answer: ClassVar[SignInOutcome | Exception] = SignInOutcome(state="succeeded", message="Signed in.")
+
+    def fields(self) -> list[SignInField]:
+        return [
+            SignInField(id="address", title="Address", value="ada@notes.invalid"),
+            SignInField(id="app-password", title="App password", hint="Not your usual one.", secret=True),
+            SignInField(id="server", title="Server", optional=True),
+        ]
+
+    def sign_in_with(self, values) -> SignInOutcome:
+        self.tried.append({key: value.get_secret_value() for key, value in values.items()})
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return self.answer
+
+
+@pytest.fixture
+def typed(sign_ins, make_kernel, monkeypatch):
+    monkeypatch.setattr(Typed, "tried", [])
+    module = Module("notes", "Reads Notes for tests.")
+    module.provides("documents", modes={"read"}, hosts=["notes.invalid"])(Notes)
+    module.sign_in(grants=[READ])(Typed)
+    kernel = make_kernel(notes=module)
+    found = SignIns(kernel)
+    service = ConnectorService(kernel, kernel.resolve(CapabilityView), found)
+
+    def press(**values: str):
+        return enter(service, found, "notes", {k.replace("_", "-"): SecretStr(v) for k, v in values.items()})
+
+    return service, press
+
+
+def test_what_a_connector_wants_typed_is_shown_and_reaches_only_its_provider(typed, sign_ins):
+    service, press = typed
+    assert isinstance(Typed(), SignInForm)
+    seen = access(service, "notes")
+    assert [(each.id, each.secret, each.optional, each.value) for each in seen.fields] == [
+        ("address", False, False, "ada@notes.invalid"),
+        ("app-password", True, False, ""),
+        ("server", False, True, ""),
+    ]
+    done = press(address="ada@notes.invalid", app_password="abcd efgh", server=" ")
+    assert done.message == "Signed in."
+    assert Typed.tried == [{"address": "ada@notes.invalid", "app-password": "abcd efgh"}]
+    assert "abcd" not in done.model_dump_json()
+    assert sign_ins.access("notes", "Notes").fields == []
+
+
+@pytest.mark.parametrize(
+    ("answer", "message"),
+    [
+        (SignInOutcome(state="failed", message="The server refused it."), "The server refused it."),
+        (HeinzelError("No such server."), "No such server."),
+        (ValueError("abcd efgh"), r"The sign-in failed \(ValueError\)\."),
+    ],
+)
+def test_a_refusal_says_what_the_connector_says_and_never_what_was_typed(typed, monkeypatch, answer, message):
+    _, press = typed
+    monkeypatch.setattr(Typed, "answer", answer)
+    with pytest.raises(HeinzelError, match=f"^{message}$") as raised:
+        press(address="ada@notes.invalid", app_password="abcd efgh")
+    assert raised.value.__cause__ is None
+
+
+def test_what_is_missing_or_unknown_is_not_tried(typed, sign_ins):
+    _, press = typed
+    with pytest.raises(HeinzelError, match=r"^Still missing: App password\.$"):
+        press(address="ada@notes.invalid", app_password=" ")
+    with pytest.raises(HeinzelError, match="has no field pin"):
+        press(address="ada@notes.invalid", app_password="x", pin="1234")
+    assert Typed.tried == []
+    with pytest.raises(HeinzelError, match="Notes signs in on its own page"):
+        sign_ins.enter("notes", "Notes", {})
+
+
+def test_a_secret_field_never_carries_a_value():
+    with pytest.raises(ValidationError, match="never what is kept"):
+        SignInField(id="app-password", title="App password", secret=True, value="abcd")
+
+
+def test_a_field_can_be_a_file_and_name_the_page_that_makes_it():
+    field = SignInField(id="key", title="Key", url=" https://keys.invalid/new?own=1 ", file=True, secret=True)
+    assert (field.url, field.file) == ("https://keys.invalid/new?own=1", True)
+    with pytest.raises(ValidationError):
+        SignInField(id="key", title="Key", url="http://keys.invalid")
