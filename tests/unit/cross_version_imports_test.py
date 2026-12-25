@@ -527,6 +527,14 @@ def test_a_held_module_that_serves_names_on_first_use_is_no_excuse() -> None:
     assert swap_problems(old, tree) == {"heinzel.fresh": ["heinzel.fresh needs heinzel.held.gone"]}
 
 
+@pytest.mark.parametrize(("when", "runs"), [("TYPE_CHECKING", False), ("not TYPE_CHECKING", True)])
+def test_only_what_is_for_type_checkers_alone_is_left_out(when: str, runs: bool) -> None:
+    tree = Tree(SOURCE)
+    tree.modules["heinzel.fresh"] = (ast.parse(f"if {when}:\n    from heinzel.held import gone\n"), False)
+    old = Published(resident={"heinzel": set(), "heinzel.held": set()}, lazy=[("x", "heinzel.fresh", [])])
+    assert bool(swap_problems(old, tree)) is runs
+
+
 def test_recent_evidence_loads_without_any_resident_kernel_exports() -> None:
     """A synthetic resident package needs no exports to load the fresh child and its services home.
 
