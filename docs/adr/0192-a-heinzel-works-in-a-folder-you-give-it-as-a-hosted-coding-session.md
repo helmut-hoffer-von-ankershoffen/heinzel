@@ -69,11 +69,18 @@ and keeps identity, approval and history in hz (ADR 0067).
    - A Mac's disk has many spellings for one folder: other letters (`.SSH`), one letter for two (`.conﬁg`), and all of
      it again below `/System/Volumes/Data`. So hz compares a session's folders with the private ones by device and
      number, up through every folder above, in both directions; a private folder that isn't there yet by the folder
-     above it and its name as a disk compares it. The sandbox gets each path as the disk itself writes it.
+     above it and its name as a disk compares it. The sandbox gets each path as the disk itself writes it. A disk that
+     isn't APFS may take still more spellings for `.git`, so hz refuses a session's folders there.
+   - Private are the folders of known sign-ins, all of `Library` and hz's own data, below the account's home folder and
+     below the one hz was told. Only a session's own folders may lie in hz's data.
    - The Keychain is closed as a whole. The sandbox can open its service or not; which item a program then gets is
      decided by each item's own list, so no rule can say "only its own".
    - In its git data a session makes plain files and nothing else: a link there would lead a later git, outside, to
-     write its index into any file. hz makes the folders before.
+     write its index into any file. hz makes the folders before. The sandbox doesn't look at what a swap of two files
+     brings in, so that system call is taken away, and hz refuses git data with a link in it.
+   - A line in `packed-refs` can say that one object stands for another, and git would show the other one. So the git
+     data's config, which a session can't write, says that git shall not (`core.useReplaceRefs`), and hz tells its own
+     git the same.
    - launchd obeys some requests whatever the profile says (`launchctl disable`). So hz drops both lines to it before
      the sandbox starts, and with them every service of the system that is found through it.
 5. **No proof, no session.** Before the first session, after an update of the program, of hz or of the system, hz runs a
@@ -90,14 +97,18 @@ and keeps identity, approval and history in hz (ADR 0067).
    a file, on a page or from another agent is never an answer. No answer means no.
 8. **Pushing is hz's act.** When the work is done the card shows the diff and the checks that ran; on the person's yes
    hz pushes that commit and opens the pull request with the person's own `gh`. The session has no credential for it.
-9. **Limits.** One session at a time on a Mac, at most three, none while the Mac is short of memory. Stop ends the whole
-   process group within two seconds and keeps the worktree. A child that left the group is found by its sandbox,
-   which no process can leave: each session's profile names a random mark that only its processes may ask for.
-   Beyond the group hz ends only what has proved that it belongs to the session. The system has to say of one and the
-   same life of a process, and twice, first that it may not look up a new random name, then that it may look up the
-   mark. A program that enters a sandbox of its own meanwhile can first do everything and then less, never the other
-   way round. The signal goes to that life only, not to whoever has its number later. Any other answer is no proof:
-   hz leaves the process alone.
+   Both the diff and the push come from a copy that got the commits by `git fetch`, never from the session's own git
+   data: git checks that an object has the content its name stands for when it receives one, not when it shows one.
+9. **Limits.** One session at a time on a Mac, at most three, none while the Mac is short of memory. Stop ends all
+   processes of the session within two seconds and keeps the worktree. The first one is hz's own child. The others are
+   found by their sandbox, which no process can leave: each session's profile names a random mark that only its
+   processes may ask for. hz ends only what has proved that it belongs to the session. The system has to say of one
+   and the same life of a process, and twice, first that it may not look up a new random name, then that it may look up
+   the mark. A program that enters a sandbox of its own meanwhile can first do everything and then less, never the
+   other way round. The signal goes to that life only, not to whoever has its number later, and none goes to a group.
+   Any other answer is no proof: hz leaves the process alone.
+   hz says that all have ended only when it looked five times in a row and found nobody. If the system doesn't say
+   which processes run, the stop says that it can't tell. The gate closes in every case.
    After ten quiet minutes the process ends and is resumed by the next message. When the subscription's limit is
    reached it rests until the time the program reports. Its cost counts as unknown; a hard limit in dollars needs an
    API key.
@@ -117,16 +128,20 @@ folder the person gave.
   and no session starts, never one without a boundary. Then the virtual machine of the options above is the way on.
 - Bad: a stop can miss a process rather than hit a stranger. One of the session's that the system will not let hz end
   stays alive and is named in the result. One that the system gives no clear answer about stays alive as well, and hz
-  can't name it, for nothing shows whose it is. It still has nothing but its sandbox, without a network.
+  can't name it, for nothing shows whose it is. It still has nothing but its sandbox, and no gate any more.
 - Bad: tools that need the whole home folder or their own daemon (Docker, a simulator) do not work at first, nor does
   a local server, `git init`, a submodule, a new branch with a slash in its name or `git gc` inside a session.
 - Bad: this stays open, and a review has to weigh it. A session can send what it reads to a listed host, also to
   somebody else's account there. It reads every object of the repository, so all branches. It can find out whether a
   path exists, and reads the Mac's name and hardware. What it leaves in the worktree is run by whoever builds there
-  later; a folder that looks like a bare repository is not refused. Nothing limits its memory, processes or disk. When
-  hz dies the program runs on, without a network, until hz ends it by the stored mark. While a session runs, any
+  later. A folder that looks like a bare repository is not refused, and git started in there runs what its config says;
+  hz's own git doesn't (`safe.bareRepository`). Nothing limits its memory, processes or disk. When hz dies the program
+  runs on until hz ends it by the stored mark, without its gate. But the sandbox knows only the gate's port on this
+  Mac: a program that listens there later can be reached. The sandbox also goes by paths: another folder put where the
+  worktree was is open to a session that still runs, so each session gets a new path. While a session runs, any
   program on this Mac can use its gate, to the listed hosts only. The gate sees the name a connection is made for, not
   what is asked for in it: a listed host that itself passes requests on by what they say inside leads on to others.
+  And a session that opens 128 connections to a listed host that answers slowly keeps itself from opening more.
 - Bad: the program's flags and stream are the provider's; an adapter test pins the version it was proven with.
 
 ### Confirmation
@@ -137,7 +152,8 @@ session. Adapter tests pin the exact arguments and the translation of recorded s
 `hz work check` runs it. Each act has a test, and so has each rule and each system call taken away: without it, the
 proof must refuse. Two ways are tried in the real boundary by tests only, not by the proof on each Mac: taking over a
 program as a debugger, for which the test signs a program that allows it, and hundreds of slow clients at the gate,
-which takes seconds. Tried so far, and what stopped it:
+which takes seconds. The debugger is tried only on a Mac in developer mode: elsewhere macOS may ask the person on
+screen. Tried so far, and what stopped it:
 
 | Way out | Stopped by |
 | --- | --- |
@@ -148,6 +164,9 @@ which takes seconds. Tried so far, and what stopped it:
 | Write through a hard link that was there before | hz refuses the folder |
 | Change git's config, hooks, `commondir`, alternates, attributes, a rebase's todo list | git data is open by a list of names |
 | A link or a folder with links in git data, for a later git to write through | only plain files are made there |
+| The same link, swapped with a file of git's (`renamex_np`) | a system call taken away |
+| A line in `packed-refs` that shows another content than the one that is pushed | git's config, closed to a session |
+| The name `.git` with a letter nobody sees, on a disk that skips it | hz refuses folders on other disks than APFS |
 | A `.git` below the worktree, in any case, or moved in from the temporary folder | the name is closed everywhere |
 | Git's config or hooks under another spelling the disk takes for the name (`conﬁg`) | git data is open by a list of names |
 | Swap the worktree or git's `objects` for another folder | the folders themselves can't be moved |
