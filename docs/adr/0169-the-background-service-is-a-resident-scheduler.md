@@ -130,6 +130,11 @@ isolates each run.
     run or no answer, and the next slot runs as before. A slot less than a minute before the time runs too. Every job
     is asked again after an hour, a change of the settings or of what is installed, a pause, `resume-job`, a wake from
     sleep, and by every new supervisor. A job that makes up for every missed slot (`catch_up` all) gets every slot.
+11. **Asked for (added 25 December 2026).** Whoever wrote what a job waits for can ask for it (`_start_now.ask`): an
+    empty file with the job's name in `daemon/start-now/`, and SIGCHLD to the supervisor, which wakes it. The
+    supervisor takes the file away and starts the job at once: before the queue, beyond the cap on children, and
+    although the job said nothing is due. Asked for during its run, it runs once more after it. A backoff, a
+    quarantine and a pause hold it back as they hold a slot back. A supervisor that starts later finds the file.
 
 ### Consequences
 

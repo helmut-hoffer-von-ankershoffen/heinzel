@@ -411,8 +411,9 @@ web-pnpm: ## Fetch the pinned pnpm alone; with GH_TOKEN, gh covers a refused ano
 # BROWSER_FIRST_ATTEMPT seconds: APT has no minimum rate, so a mirror that trickles (main run 49886498431: 115 MB at
 # about 150 kB/s from archive.ubuntu.com) would otherwise spend the whole step. A failed or stopped first attempt tries
 # once more with the runner's Azure mirror first; anywhere else, and when the second attempt fails, the failure stands.
-# 180 s: a healthy cold install takes 1 to 3 minutes; with a stop of at most 50 s (bounded_attempt.py) the 6-minute warm
-# and 11-minute cold step limits leave the second attempt its time. Exit 125 (a lock still held) ends the step at once.
+# 180 s: a healthy cold install takes 1 to 3 minutes. A stop takes at most 50 s while the host answers, longer on one that
+# stalls (bounded_attempt.py), so the 6-minute warm and 11-minute cold step limits leave the second attempt its time.
+# Exit 125 (a lock still held) ends the step at once.
 BROWSER_MIRRORS ?= /etc/apt/heinzel-browser-mirrors.txt
 BROWSER_FIRST_ATTEMPT ?= 180
 # The job container of the Linux browser lanes (bead 08jv0, .github/browser-image/): built and pushed by

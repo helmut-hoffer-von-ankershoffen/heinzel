@@ -87,7 +87,7 @@ def daemon_channel(state: DaemonState | None) -> Channel:
         return Channel(
             name="daemon", state="off", detail="it is paused", fix="turn-on", command="hz system daemon resume"
         )
-    return Channel(name="daemon", state="ready", detail="it ticks every few minutes")
+    return Channel(name="daemon", state="ready", detail="it shows them while no app is open")
 
 
 def pops_up(channels: list[Channel]) -> bool:
