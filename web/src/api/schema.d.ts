@@ -2302,8 +2302,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Show what came into your inbox lately, and since when: who wrote, about what, if you read it, how it begins.
-         * @description Show what came into your inbox lately, and since when: who wrote, about what, if you read it, how it begins.
+         * Show new mail in your inbox, and since when: who wrote, about what, if you read it, how it begins.
+         * @description Show new mail in your inbox, and since when: who wrote, about what, if you read it, how it begins.
          */
         get: operations["mail_new"];
         put?: never;
@@ -2534,8 +2534,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Show all of today and the next days in your calendars; never call a time empty that this did not read.
-         * @description Show all of today and the next days in your calendars; never call a time empty that this did not read.
+         * Show all of today and the next days in your calendars; never call a time empty that was not read.
+         * @description Show all of today and the next days in your calendars; never call a time empty that was not read.
          */
         get: operations["org_coming"];
         put?: never;

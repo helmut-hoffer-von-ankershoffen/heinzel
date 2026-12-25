@@ -297,7 +297,7 @@ def register(module: Module) -> None:
     def coming(
         calendar: Calendar, view: CapabilityView, settings: OrgSettings, choice: CalendarChoice, days: Days = 2
     ) -> Coming:
-        """Show all of today and the next days in your calendars; never call a time empty that this did not read."""
+        """Show all of today and the next days in your calendars; never call a time empty that was not read."""
         return read_coming(calendar, view, local_now(settings.timezone), days, choice)
 
     # A yes to "reads your calendar" is a yes to these: the card names them before the press (ADR 0194).

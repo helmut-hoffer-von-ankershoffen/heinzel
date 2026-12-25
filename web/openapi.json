@@ -38492,7 +38492,7 @@
     },
     "/mail/new": {
       "get": {
-        "description": "Show what came into your inbox lately, and since when: who wrote, about what, if you read it, how it begins.",
+        "description": "Show new mail in your inbox, and since when: who wrote, about what, if you read it, how it begins.",
         "operationId": "mail_new",
         "parameters": [
           {
@@ -38530,7 +38530,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Show what came into your inbox lately, and since when: who wrote, about what, if you read it, how it begins.",
+        "summary": "Show new mail in your inbox, and since when: who wrote, about what, if you read it, how it begins.",
         "tags": [
           "mail"
         ]
@@ -38919,7 +38919,7 @@
     },
     "/org/coming": {
       "get": {
-        "description": "Show all of today and the next days in your calendars; never call a time empty that this did not read.",
+        "description": "Show all of today and the next days in your calendars; never call a time empty that was not read.",
         "operationId": "org_coming",
         "parameters": [
           {
@@ -38957,7 +38957,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Show all of today and the next days in your calendars; never call a time empty that this did not read.",
+        "summary": "Show all of today and the next days in your calendars; never call a time empty that was not read.",
         "tags": [
           "org"
         ]
