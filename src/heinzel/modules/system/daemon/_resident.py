@@ -41,6 +41,7 @@ from heinzel import HeinzelError, JobInactive, JobLet, NothingDue, __version__
 from heinzel.kernel._logging import log_event
 from heinzel.modules.system.daemon import _nothing_due, _run_receipts
 from heinzel.modules.system.daemon._children import ProcessSpawner
+from heinzel.modules.system.daemon._job_list import JobList
 from heinzel.modules.system.daemon._jobs import Due, Job
 from heinzel.modules.system.daemon._ledger import Ledger
 from heinzel.modules.system.daemon._models import (
@@ -116,6 +117,7 @@ class ResidentService:
     """Whether the jobs wait for a change that ended half way (`_owed`)."""
     _mark: ServiceMark | None = None
     """What this service hands its children, so that they know who started them."""
+    _list: JobList | None = None
     _outdated = False
     """Whether such a change ended with another hz than this process started from."""
 
@@ -127,6 +129,7 @@ class ResidentService:
         state_dir: Path
         receipts_dir: Path
         log_path: Path
+        compile_error: str | None
 
         @property
         def paused(self) -> bool: ...
@@ -382,6 +385,7 @@ class ResidentService:
             while held:
                 release(held.pop())
 
+        self._list = JobList(self.state_dir, self._clock())
         scheduler = self._new_scheduler(spawner or self._spawner(), monotonic, held, free)
 
         def drain() -> None:
@@ -512,6 +516,7 @@ class ResidentService:
         """
         scheduler.paused = self.paused
         parts = (
+            partial(self._take_up_jobs, scheduler),
             partial(self._consume_resume_requests, scheduler),
             partial(self._step, scheduler),
             partial(self._write_heartbeat, scheduler, started, manager_bound=manager_bound),
@@ -533,6 +538,16 @@ class ResidentService:
             raise lacking
         again = _start_check.SOON if start is None else _start_check.LATER
         return min([*waits, again.total_seconds()])
+
+    def _take_up_jobs(self, scheduler: Scheduler) -> None:
+        """Take up the jobs that were approved, changed or taken away meanwhile."""
+
+        def read() -> list[Task] | None:
+            tasks = self.tasks()
+            return tasks if self.compile_error is None else None
+
+        if self._list is not None:
+            self._list.look(scheduler, read, self._clock())
 
     def _beside(self, scheduler: Scheduler) -> float | None:
         """Look at what an update left and at the proof of this version's start; the seconds until the next look.
