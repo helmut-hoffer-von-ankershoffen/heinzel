@@ -69,6 +69,9 @@ from heinzel.spec._model import BaseModel
 
 _VISIBLE_KINDS = {"message.accepted", "message.replied", "agent.schedule-failed", "draft.workflow-message"}
 _LIFECYCLE_KINDS = {"heinzel.retired", "heinzel.restored"}
+# The person's no to a proposed check-in. Not a `schedule.` kind: a Heinzelmännchen from before it reads each of those
+# as a schedule, and would refuse the whole journal instead of showing the proposal once more.
+_CHECK_IN_DECLINED = "check-in.declined"
 _ORIGIN = TypeAdapter(MessageOrigin)
 _REQUEST = TypeAdapter(RequestId)
 _SESSION_ID = TypeAdapter(SessionId)
@@ -632,6 +635,8 @@ class SessionCrud(ApprovalIssuer):
     def _contracts(self, session_id: str, events: list[SessionEvent]) -> list[ContractVersion]:
         versions: list[ContractVersion] = []
         for event in events:
+            if event.kind == _CHECK_IN_DECLINED:
+                versions[-1:] = [item.model_copy(update={"status": "rejected"}) for item in versions[-1:]]
             if event.kind not in {"contract.proposed", "schedule.activated"}:
                 continue
             try:
@@ -650,11 +655,11 @@ class SessionCrud(ApprovalIssuer):
             (
                 item
                 for item in reversed(events)
-                if item.kind == "contract.proposed" or item.kind.startswith("schedule.")
+                if item.kind in {"contract.proposed", _CHECK_IN_DECLINED} or item.kind.startswith("schedule.")
             ),
             None,
         )
-        if event is None:
+        if event is None or event.kind == _CHECK_IN_DECLINED:
             return None
         try:
             if event.kind in {"contract.proposed", "schedule.activated"}:
@@ -1142,6 +1147,8 @@ class SessionCrud(ApprovalIssuer):
     def propose_check_in(self, session_id: str, request_id: str, timezone: str = "UTC") -> "SessionSnapshot":
         """Store a proposal for one local five-minute check-in; it remains inert until activated by the person.
 
+        A declined proposal is out of the way: a new request proposes the next version of the contract.
+
         Raises:
             HeinzelError: The time zone is invalid or this session already has a check-in contract.
         """
@@ -1171,12 +1178,13 @@ class SessionCrud(ApprovalIssuer):
                     msg = "This request already identifies a different contract proposal"
                     raise HeinzelError(msg)
             else:
-                if any(event.kind == "contract.proposed" for event in events):
+                if self._schedule_state(session_id, events) is not None:
                     msg = "This first slice supports one immutable check-in contract per Heinzel"
                     raise HeinzelError(msg)
+                version = 1 + sum(event.kind == "contract.proposed" for event in events)
                 contract = ContractVersion(
-                    id="check-in-v1",
-                    version=1,
+                    id=f"check-in-v{version}",
+                    version=version,
                     sha256=request_hash,
                     status="proposed",
                     title=CHECK_IN_TITLE,
@@ -1184,7 +1192,7 @@ class SessionCrud(ApprovalIssuer):
                     created_at=self.clock(),
                 )
                 state = _ScheduleState(
-                    contract_version=1,
+                    contract_version=version,
                     cron=CHECK_IN_CRON,
                     timezone=timezone,
                     status="proposed",
@@ -1522,6 +1530,37 @@ class SessionCrud(ApprovalIssuer):
                 raise HeinzelError(msg)
             writer.append("approval.issued", key=digest, data=record.model_dump(mode="json"))
         return proof
+
+    def decline(self, module: str, operation: str, arguments: dict[str, JsonValue]) -> None:
+        """Take a proposed check-in back when the person says no to activating it, so that it no longer waits for them.
+
+        A no to anything else, and to a proposal that changed or went since, leaves the schedule as it is: a declined
+        pause or resume asks nothing more.
+        """
+        if module != "heinzel" or operation != "schedule-control" or arguments.get("action") != "activate":
+            return
+        try:
+            session_id = _SESSION_ID.validate_python(arguments["session_id"])
+            request_id = _REQUEST.validate_python(arguments["request_id"])
+        except (KeyError, ValidationError):
+            return  # It names no Heinzel's check-in, so none waits for this no.
+        with self.repository.control_writer(session_id) as writer:
+            events = self.repository.control_read(session_id).events
+            state = self._schedule_state(session_id, events)
+            if (
+                state is None
+                or state.status != "proposed"
+                or self._schedule_revision(events) != arguments.get("expected_revision")
+                or state.contract_version != arguments.get("expected_contract_version")
+                or state.preview_hash != arguments.get("expected_preview_hash")
+            ):
+                return
+            # The key of the approval this no answers: the same request can't activate it any more.
+            writer.append(
+                _CHECK_IN_DECLINED,
+                key=f"schedule-control-{request_id}",
+                data={"contract_version": state.contract_version, "preview_hash": state.preview_hash},
+            )
 
     def applied(self, module: str, operation: str, arguments: dict[str, JsonValue]) -> bool:
         """Check whether an interrupted approval's exact schedule effect was durably recorded.

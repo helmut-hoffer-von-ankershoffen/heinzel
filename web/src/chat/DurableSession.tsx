@@ -1082,6 +1082,7 @@ function DurableSessionView({
       rememberChat(updated, approvalChat.id);
       const decided = updated.actions?.find((item) => item.id === action)?.status;
       if (decided === "done" || decided === "failed" || decided === "declined") forgetApprovalChat();
+      if (decided === "declined") setCheckInOpen(false);
     } catch (reason) {
       setScheduleError(true);
       setScheduleErrorMessage(visibleScheduleError(reason));

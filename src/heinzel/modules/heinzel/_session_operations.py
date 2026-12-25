@@ -381,6 +381,9 @@ class _SessionApprovalIssuer(ApprovalIssuer):
             return DraftWorkflowShare(draft_host).applied(session, request, arguments.get("review"))
         return self._applied_existing(module, operation, arguments)
 
+    def decline(self, module: str, operation: str, arguments: dict[str, JsonValue]) -> None:
+        self.service.decline(module, operation, arguments)
+
     def _applied_existing(self, module: str, operation: str, arguments: dict[str, JsonValue]) -> bool:
         if module == "heinzel" and operation == "queue-agent-notification":
             return self._applied_notification(arguments)

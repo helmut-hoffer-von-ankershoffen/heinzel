@@ -1126,13 +1126,16 @@ class ChatService:
             return chat
 
     def decline(self, session: str, action: str) -> ChatSession:
-        """Record that the person declined a pending action; it never runs.
+        """Record that the person declined a pending action; it never runs, and what it asked is not asked again.
 
         Raises:
-            HeinzelError: If there is no such pending action.
+            HeinzelError: If there is no such pending action, or its no can't be recorded; it then stays pending.
         """
         with self._store.locked(session) as chat:
             found = self._pending(chat, action)
+            # First where the question is kept: said only here, a no would leave it standing there.
+            if self._kernel.provides(ApprovalIssuer):
+                self._kernel.resolve(ApprovalIssuer).decline(found.module, found.operation, found.arguments)
             self._store.remove_mcp_approval(session, action)
             found.status, found.decided = "declined", now()
             found.mcp_authorized = False
