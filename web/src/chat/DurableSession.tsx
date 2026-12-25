@@ -1,7 +1,16 @@
 // A durable personal session has a different id and service from the legacy runner chat.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Settings, Square, X } from "lucide-react";
-import { Fragment, useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { flushSync } from "react-dom";
 import { useLocation, useNavigate, useSearchParams } from "react-router";
 import { chatKey, sendChat } from "@/api/chat";
@@ -38,6 +47,8 @@ import { FailureLine } from "@/chat/FailureLine";
 import { aboutAccess, type Ended, leaveTurn, reasonOf } from "@/chat/failedTurn";
 import { HeinzelActions } from "@/chat/HeinzelActions";
 import { HeinzelHeader } from "@/chat/HeinzelHeader";
+import { LeftMessage } from "@/chat/LeftMessage";
+import { keepLeftReason } from "@/chat/leftTurns";
 import { MessageState } from "@/chat/MessageState";
 import { DayHeading, MessageTime } from "@/chat/MessageTime";
 import { ModelPolicyReviewCard, supportedPolicy } from "@/chat/ModelPolicyReviewCard";
@@ -48,18 +59,25 @@ import { ToolEvents } from "@/chat/ToolEvents";
 import { inputComparison, TOOL_LOG_ALL, ToolLog } from "@/chat/ToolLog";
 import { StopSaid, TurnEnding } from "@/chat/TurnEnding";
 import { UncertainTurnRecovery, useTurnAction, useTurnState } from "@/chat/UncertainTurnRecovery";
+import { useCardInView } from "@/chat/useCardInView";
 import { StepsTaken, type Work, WorkingLine, workAfter, workOf } from "@/chat/WorkingLine";
+import { WrongAiLine } from "@/chat/WrongAiLine";
 import { NotFresh } from "@/components/common";
 import { HeinzelAvatar } from "@/components/HeinzelAvatar";
 import { PaneAction } from "@/components/PaneActions";
 import { Prose } from "@/components/Prose";
 import { StableTextarea } from "@/components/StableInput";
 import { Button } from "@/components/ui/button";
+import { JobAsks } from "@/heinzel/jobs/JobAsks";
+import { useChatFollowsRuns } from "@/heinzel/jobs/queries";
+import { RunLine } from "@/heinzel/jobs/RunLine";
 import { appearanceLook } from "@/heinzel/look";
+import { useWrongAi } from "@/heinzel/wrongAi";
 import { t } from "@/i18n";
 import { useCalendarZone } from "@/layout/agenda";
 import { isDurableSession, useComposerFocus } from "@/lib/chatIntent";
 import { dayStarts } from "@/lib/dayTime";
+import { cursorToEnd } from "@/lib/growingField";
 import { ownZone } from "@/lib/ownZone";
 import { stayAtEnd } from "@/lib/stayAtEnd";
 import { cn } from "@/lib/utils";
@@ -266,6 +284,7 @@ function DurableSessionView({
     recoveryBlocked,
     resolveRecovery,
     setLocked: lockDraft,
+    added,
   } = useDurableDraft(sessionId);
   const { text, pending, agentPending, checkInRequest } = composer;
   const [error, setError] = useState(false);
@@ -386,6 +405,7 @@ function DurableSessionView({
     refetchInterval: (current) => answeringElsewhere(current.state.data?.queue_head, pending?.request_id),
   });
   const reading = standing(query);
+  useChatFollowsRuns(sessionId);
   useEffect(() => {
     if (
       searchJump &&
@@ -419,6 +439,7 @@ function DurableSessionView({
       listEnd.current?.shown();
     }
   }, [newestKey, sending, searchJump, historyCursors.length, query.isPlaceholderData]);
+  const cards = useCardInView(sessionId, list, newest, newestKey);
   const activity = useQuery({
     queryKey: ["heinzel", "tool-activity", sessionId, activityLimit],
     queryFn: async () => {
@@ -641,6 +662,7 @@ function DurableSessionView({
       "latest-schedule-suggestion",
       "latest-source-suggestion",
       "connected-read-set",
+      "records",
     ])
       await client.invalidateQueries({ queryKey: ["heinzel", kind, sessionId] });
     await client.invalidateQueries({ queryKey: keys.heinzel.sessions }); // the word under the name
@@ -916,6 +938,7 @@ function DurableSessionView({
     if (!pending) return;
     void settle(pending.request_id, pending.accepted === true, beginOwn, (ended) => {
       setError(false);
+      if (ended === "left") keepLeftReason(sessionId, pending.request_id, pending.reason);
       // Words that hz never got are not lost: they are in the composer again.
       if (ended === "unsent") updateComposer((now) => ({ pending: null, text: withWords(now.text, pending.message) }));
       else dropPending(pending.message);
@@ -1082,6 +1105,7 @@ function DurableSessionView({
       rememberChat(updated, approvalChat.id);
       const decided = updated.actions?.find((item) => item.id === action)?.status;
       if (decided === "done" || decided === "failed" || decided === "declined") forgetApprovalChat();
+      if (decided === "declined") setCheckInOpen(false);
     } catch (reason) {
       setScheduleError(true);
       setScheduleErrorMessage(visibleScheduleError(reason));
@@ -1178,6 +1202,7 @@ function DurableSessionView({
   const sendBlocked =
     busy || settling || storageError || recoveryBlocked || agentChatUnavailable || !query.data || foreignHead !== null;
   const aiSettings = `?${new URLSearchParams([...[...params.entries()].filter(([key]) => key !== "settings"), ["settings", "ai"]])}`;
+  const wrongAi = useWrongAi(sessionId);
   /** The line under a message that waits: this tab's own one, or the earliest one sent elsewhere. */
   const waitingLine = (which: "own" | "head", own = true) => {
     const waits = which === "own" ? ownWaits : headWaits;
@@ -1199,7 +1224,9 @@ function DurableSessionView({
         acted={(turn.data?.tools ?? 0) > 0}
         announce={(which === "own" && error) || notice?.id === id}
         disabled={busy || settling || recoveryBlocked || turn.isLoading || (which === "own" && sendBlocked)}
-        settings={aboutAccess(reason) && pending?.outcome !== "subscription_usage_limit" ? aiSettings : undefined}
+        settings={
+          aboutAccess(reason) && !wrongAi && pending?.outcome !== "subscription_usage_limit" ? aiSettings : undefined
+        }
         own={own}
         onRetry={service || wordless ? undefined : which === "own" ? retryOwn : retryHead}
         onLeave={which === "own" ? leaveOwn : leaveHead}
@@ -1220,6 +1247,10 @@ function DurableSessionView({
   const composerDisabled =
     busy || pending !== null || agentPending !== null || !query.data || recoveryBlocked || !!query.data.queue_head;
   useComposerFocus(composerInput, !composerDisabled);
+  // "Ask <Name>" or a Shortcut put words into the box that is shown: one writes on after them.
+  useLayoutEffect(() => {
+    if (added > 0 && composerInput.current) cursorToEnd(composerInput.current);
+  }, [added]);
   // A Shortcut or chat link asked to send this text at once (ADR 0170): sent once the composer shows it and can send.
   useEffect(() => {
     if (composerDisabled) return;
@@ -1363,6 +1394,24 @@ function DurableSessionView({
           // Tried again: the same words follow, so the attempt that was set aside is not shown as a second message.
           const follows = query.data?.messages?.slice(index + 1).find((next) => next.role === "user");
           if (isLeft && own && !found && follows?.text === message.text) return null;
+          // A run of a job is one quiet line; its report is the answer below it.
+          const run = message.role === "user" ? message.job_run : null;
+          if (run)
+            return (
+              <Fragment key={`${message.seq}-${message.id}`}>
+                {message.at && dayStartAt.has(index) && <DayHeading at={message.at} zone={zone} />}
+                <RunLine
+                  sessionId={sessionId}
+                  run={run}
+                  at={message.at}
+                  seq={message.seq}
+                  target={found ? searchTarget : undefined}
+                  answered={query.data?.messages?.[index + 1]?.role === "assistant"}
+                >
+                  {isHead ? waitingLine("head", false) : null}
+                </RunLine>
+              </Fragment>
+            );
           const bubble = (
             <div
               className={cn(
@@ -1430,7 +1479,17 @@ function DurableSessionView({
                 ) : isHead ? (
                   waitingLine("head", own)
                 ) : isLeft ? (
-                  <MessageState kind="left" />
+                  <LeftMessage
+                    sessionId={sessionId}
+                    message={message}
+                    own={own}
+                    settings={aiSettings}
+                    disabled={sendBlocked}
+                    sent={(query.data?.messages ?? [])
+                      .slice(index + 1)
+                      .some((next) => next.role === "user" && next.text === message.text)}
+                    onRetry={() => void send(anew(message.text))}
+                  />
                 ) : own &&
                   message.seq > lastReply &&
                   message.status === "pending" &&
@@ -1608,6 +1667,9 @@ function DurableSessionView({
           busy={busy || pending !== null}
           onGoOn={(request) => void send({ ...request, accepted: true })}
         />
+        <div ref={cards} className="empty:hidden">
+          <JobAsks sessionId={sessionId} name={heinzelName} look={look} refresh={newestKey} />
+        </div>
         <HeinzelActions sessionId={sessionId} name={query.data?.name} refresh={newestKey} />
         {pendingAgentActions.length > 0 && (
           <ol className="space-y-2">
@@ -1898,6 +1960,7 @@ function DurableSessionView({
               void send();
             }}
           >
+            {wrongAi && <WrongAiLine wrong={wrongAi} settings={aiSettings} page={`/heinzel/${sessionId}`} />}
             {recoveryBlocked ? (
               <div className="space-y-2 text-sm" role="alert">
                 <p>{t("durable.draftUnreadable")}</p>
@@ -1930,6 +1993,7 @@ function DurableSessionView({
                 id={composerId}
                 ref={composerInput}
                 rows={2}
+                grows
                 className="min-h-9 min-w-0 flex-1 resize-none rounded-lg border border-border bg-input px-2 py-1 text-sm"
                 // A message on its way is shown in the conversation, not twice; it returns here if the turn fails.
                 // A message that did not go through waits in its bubble, not here as well.

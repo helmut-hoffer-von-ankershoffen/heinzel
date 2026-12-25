@@ -4,15 +4,24 @@ import { createRoot } from "react-dom/client";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { routes } from "../src/App";
 import { Providers, queryClient } from "../src/app/providers";
+import { ALBUMS } from "../src/sound/albums";
 import { shell } from "../src/test/fixtures";
 import "../src/index.css";
 
 type Snapshot = Record<string, unknown> & { media: Record<string, unknown> & { selectedTrackID: string | null } };
-const tracks = [
-  { id: "berlin-morning", title: "Berlin Morning" },
-  { id: "paris-afternoon-to-evening", title: "Paris Interlude: Afternoon to Evening Along the Seine" },
-  { id: "paris-evening-to-night", title: "Paris Interlude: Evening to Night" },
-];
+const first = "dreaming-of-electric-snow";
+const lists: Record<string, { id: string; title: string }[]> = {
+  [first]: [
+    { id: "berlin-morning", title: "Berlin Morning" },
+    { id: "paris-afternoon-to-evening", title: "Paris Interlude: Afternoon to Evening Along the Seine" },
+    { id: "paris-evening-to-night", title: "Paris Interlude: Evening to Night" },
+  ],
+  "stay-close-until-we-see-the-light": [
+    { id: "kiritimati-were-not-alone", title: "We're Not Alone" },
+    { id: "melbourne-can-i-pay-for-your-drink", title: "Can I Pay for Your Drink?" },
+    { id: "berlin-breakfast-at-bar-25", title: "Breakfast at Bar 25" },
+  ],
+};
 const state: Snapshot = {
   phase: "ready",
   verified: 3,
@@ -30,7 +39,7 @@ const state: Snapshot = {
   repeatMode: "Album",
   positionSeconds: 42,
   durationSeconds: 180,
-  media: { albumID: "electric", selectedTrackID: "berlin-morning", tracks, extendedVideo: null },
+  media: { albumID: first, selectedTrackID: "berlin-morning", tracks: lists[first], extendedVideo: null },
 };
 const host = window as unknown as {
   albumCalls: unknown[];
@@ -51,8 +60,20 @@ host.heinzelDesktop = {
     (window as unknown as { shared: unknown[] }).shared.push(request);
     return true;
   },
-  album: async (action: string, options?: { trackID?: string; seconds?: number; gain?: number }) => {
+  albums: ALBUMS.map(({ id }) => id),
+  album: async (action: string, options?: { albumID?: string; trackID?: string; seconds?: number; gain?: number }) => {
     host.albumCalls.push([action, options ?? null]);
+    if (action === "play" && options?.albumID && options.albumID !== state.media.albumID) {
+      const picked = lists[options.albumID] ?? [];
+      Object.assign(state, { title: picked[0]?.title ?? "", positionSeconds: 0 });
+      state.media = {
+        ...state.media,
+        albumID: options.albumID,
+        selectedTrackID: picked[0]?.id ?? null,
+        tracks: picked,
+      };
+    }
+    const tracks = lists[String(state.media.albumID)] ?? [];
     if (action === "select" && options?.trackID) {
       const track = tracks.find((each) => each.id === options.trackID);
       Object.assign(state, { title: track?.title ?? "", positionSeconds: 0, playing: true, active: true });

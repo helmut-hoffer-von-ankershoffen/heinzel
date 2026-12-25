@@ -138,7 +138,9 @@ def _widget_line(widget: object) -> str:
     if isinstance(widget, ChartWidget):
         return f"chart: {widget.title}"
     if isinstance(widget, CardWidget | ListWidget):
-        return f"{widget.kind}: {widget.title}"
+        whole = widget.whole if isinstance(widget, CardWidget) else None
+        by = f" ({whole.heinzel.name})" if whole and whole.heinzel else ""
+        return f"{whole.kind if whole else widget.kind}: {widget.title}{by}"
     return "(nothing now)"
 
 
@@ -367,6 +369,7 @@ def contributions(service: UiService) -> list[Check]:
             status=Status.DEGRADED,
             detail=problem,
             fix="Fix the declaration in its module, or turn the module off: `hz system plugin disable <plugin>`.",
+            cause="A plugin adds something to this app that can't work",
         )
         for key, problem in problems
     ]

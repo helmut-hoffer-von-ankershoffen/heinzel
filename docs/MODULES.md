@@ -49,6 +49,7 @@ mode (`hz system expert on`); every one runs either way, and MCP and REST list t
 | [`ui`](#ui) | Open the web workspace or manage its optional persistent service. |
 | [`ui.browser`](#uibrowser) | Let a Heinzel or an outside agent use its own tabs in the desktop app's browser. |
 | [`ui.browser.cookie`](#uibrowsercookie) | Bring your Chrome sign-ins into the built-in browser, one site at a time. |
+| [`work`](#work) | Let a Heinzel work in a folder you give it, inside a boundary (preview). |
 
 ## `ai`
 
@@ -144,6 +145,18 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Durably queue a message for this Heinzel; acceptance is distinct from a completed model answer. | `hz heinzel chat` | `heinzel_chat` | — | `POST /api/heinzel/chat` | yes |  |
 | Show what this Heinzel may read of your data, and what it asks you now. | `hz heinzel data-rights` | — | — | `GET /api/heinzel/data-rights` |  |  |
 | Take back that this Heinzel may always read a kind of your data; it ends for a running answer too. | `hz heinzel take-back-data` | — | — | `POST /api/heinzel/take-back-data` | yes |  |
+| Show a Heinzel's jobs with their times, what it may use, and what it asks you now. | `hz heinzel jobs` | — | — | `GET /api/heinzel/jobs` |  |  |
+| Say what a Heinzel is there for; it hears that in every run. | `hz heinzel set-role` | — | — | `POST /api/heinzel/set-role` | yes |  |
+| Give a Heinzel a job, or write one anew; it counts at once. | `hz heinzel save-job` | — | — | `POST /api/heinzel/save-job` | yes |  |
+| Pause a job; it runs at none of its times until you let it go on. | `hz heinzel pause-job` | — | — | `POST /api/heinzel/pause-job` | yes |  |
+| Let a paused job run again at its times. | `hz heinzel resume-job` | — | — | `POST /api/heinzel/resume-job` | yes |  |
+| Remove a job; its reports stay in the chat. | `hz heinzel remove-job` | — | — | `POST /api/heinzel/remove-job` | yes |  |
+| Ask for what a Heinzel may use in its jobs; it counts after your press in the app. | `hz heinzel ask-access` | — | — | `POST /api/heinzel/ask-access` | yes |  |
+| Take back all a Heinzel may use; its jobs go on without it. | `hz heinzel take-access` | — | — | `POST /api/heinzel/take-access` | yes |  |
+| Answer a Heinzel's question with a press in the app; a new Heinzel starts at once. | `hz heinzel answer-ask` | — | — | `POST /api/heinzel/answer-ask` | yes |  |
+| Run a job now; the app then asks `job-run` how it goes, a terminal waits for the end. | `hz heinzel run-job-now` | — | — | `POST /api/heinzel/run-job-now` | yes |  |
+| List the latest runs of a job with their reports. | `hz heinzel job-runs` | — | — | `GET /api/heinzel/job-runs` |  |  |
+| Show one run with its report. | `hz heinzel job-run` | — | — | `GET /api/heinzel/job-run` |  |  |
 | Choose which personal Heinzel speaks for your calendar: countdown, push and menu bar head. | `hz heinzel calendar-heinzel-choose` | — | — | `POST /api/heinzel/calendar-heinzel-choose` | yes | expert |
 | List your Heinzelmännchen, one per contract: owner, schedule, state, last and next run. | `hz heinzel list` | `heinzel_list` | — | `GET /api/heinzel/list` |  |  |
 | Write a starter contract into your contracts folder, or the template of a playbook. | `hz heinzel new` | `heinzel_new` | — | — | yes |  |
@@ -727,8 +740,17 @@ Bring your Chrome sign-ins into the built-in browser, one site at a time.
 
 | Operation | CLI | MCP tool | REST | Web | Changes state | Expert |
 | --- | --- | --- | --- | --- | --- | --- |
-| List the Chrome profiles on this Mac you can import sign-ins from. | `hz ui browser cookie profiles` | — | — | `GET /api/ui/browser/cookie/profiles` |  | expert |
-| Show which sites a Chrome profile has cookies for, without reading any of them; nothing is imported. | `hz ui browser cookie preview` | — | — | `GET /api/ui/browser/cookie/preview` |  | expert |
+| Say whether sign-ins from Chrome can be imported here, without looking at Chrome. | `hz ui browser cookie status` | — | — | `GET /api/ui/browser/cookie/status` |  | expert |
+| List the Chrome profiles on this Mac you can import sign-ins from. | `hz ui browser cookie profiles` | — | — | `POST /api/ui/browser/cookie/profiles` | yes | expert |
+| Show which sites a Chrome profile has cookies for, never a cookie; nothing is imported. | `hz ui browser cookie preview` | — | — | `POST /api/ui/browser/cookie/preview` | yes | expert |
 | Import the chosen sites' Chrome cookies into the Mac app's browser; it asks you first. | `hz ui browser cookie import` | — | — | `POST /api/ui/browser/cookie/import` | yes | expert |
 | List the sites whose Chrome cookies are in the built-in browser. | `hz ui browser cookie imported` | — | — | `GET /api/ui/browser/cookie/imported` |  | expert |
 | Take a site's imported cookies out of the built-in browser again; its app asks you first. | `hz ui browser cookie remove` | — | — | `POST /api/ui/browser/cookie/remove` | yes | expert |
+
+## `work`
+
+Let a Heinzel work in a folder you give it, inside a boundary (preview).
+
+| Operation | CLI | MCP tool | REST | Web | Changes state | Expert |
+| --- | --- | --- | --- | --- | --- | --- |
+| Try on this Mac whether a program inside hz's boundary could get out; exits with 1 if it could. | `hz work check` | — | — | — |  | expert |

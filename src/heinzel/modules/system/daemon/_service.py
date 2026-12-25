@@ -12,6 +12,7 @@ __lazy_modules__ = [
     "heinzel.modules.system.daemon._abandoned_mutation",
     "heinzel.modules.system.daemon._alarming",
     "heinzel.modules.system.daemon._handover_files",
+    "heinzel.modules.system.daemon._heal_note",
     "heinzel.modules.system.daemon._idle",
     "heinzel.modules.system.daemon._jobs",
     "heinzel.modules.system.daemon._ledger",
@@ -30,7 +31,6 @@ import secrets
 import shutil
 import stat
 import sys
-import time
 import tomllib
 from collections.abc import Callable, Generator, Mapping
 from contextlib import ExitStack, contextmanager, suppress
@@ -53,7 +53,6 @@ from heinzel import (
     Notifications,
     Progress,
     Settings,
-    Status,
     __version__,
 )
 from heinzel._phases import Phases
@@ -61,7 +60,6 @@ from heinzel.kernel import (
     KERNEL_SECTION,
     DaemonHandoverObservation,
     DaemonHandoverPlan,
-    DaemonLifecycleWait,
     DaemonMutationScope,
     Installation,
     ProcessOutcome,
@@ -76,6 +74,7 @@ from heinzel.kernel._logging import broke, log_event
 from heinzel.modules.system.daemon import _process_birth
 from heinzel.modules.system.daemon import _schedule as schedule
 from heinzel.modules.system.daemon._abandoned_mutation import host_boot, own_record
+from heinzel.modules.system.daemon._adapter_lifecycle_wait import LifecycleWaits as _Waits
 from heinzel.modules.system.daemon._alarming import alarming_jobs, job_checks
 from heinzel.modules.system.daemon._handover_files import handover_absolute_path as _handover_absolute_path
 from heinzel.modules.system.daemon._handover_files import handover_pending as _files_pending
@@ -87,11 +86,11 @@ from heinzel.modules.system.daemon._handover_request import (
     MAX_HANDOVER_CONTRIBUTIONS,
     MAX_HANDOVER_FILE_BYTES,
     MAX_OBSERVATION_BYTES,
-    STALE_TICKS,
 )
 from heinzel.modules.system.daemon._handover_request import HandoverRequests as _HandoverRequest
 from heinzel.modules.system.daemon._handover_request import heartbeat_covers as _heartbeat_covers
-from heinzel.modules.system.daemon._idle import WAITS, idle, liveness_checks
+from heinzel.modules.system.daemon._heal_note import background_repair
+from heinzel.modules.system.daemon._idle import compile_check, idle, service_health, silent, stale_after
 from heinzel.modules.system.daemon._jobs import Due, Job
 from heinzel.modules.system.daemon._ledger import Ledger
 from heinzel.modules.system.daemon._lifecycle_repair import LifecycleRepair as _LifecycleRepair
@@ -117,7 +116,7 @@ from heinzel.modules.system.daemon._ownership import ManagerState, profile_diges
 from heinzel.modules.system.daemon._pause import Pausing as _Pausing
 from heinzel.modules.system.daemon._quiescence import QuiescenceChecks as _Quiescence
 from heinzel.modules.system.daemon._removal import OfflineRemoval as _Removal
-from heinzel.modules.system.daemon._resident import RESIDENT_INTERVAL_MINUTES, ResidentView, resident_view
+from heinzel.modules.system.daemon._resident import PACKING, RESIDENT_INTERVAL_MINUTES, ResidentView, resident_view
 from heinzel.modules.system.daemon._resident import ResidentService as _Resident
 from heinzel.modules.system.daemon._runtime import (
     Outcome,
@@ -156,7 +155,6 @@ SESSION_STEP = "Checking this is your Mac's desktop session"
 NOTIFIER_STEP = "Setting up desktop notifications"
 LOAD_FIX = "run `hz system daemon status` in a terminal for what the service manager says."
 MODULE_SECTION = "system.daemon"
-LIFECYCLE_POLL_SECONDS = 2.0
 UUID_TEXT_LENGTH = 36
 LINUX_BOOT_ID = Path("/proc/sys/kernel/random/boot_id")
 MACOS_BOOT_ID_COMMAND = "/usr/sbin/sysctl"
@@ -192,19 +190,7 @@ def _platform_boot_identity(platform: str, runner: Runner, linux_path: Path = LI
         return None
 
 
-_HOLDERS = {"tick": "the background service's current run of its jobs", "other": "an update or another Heinzel change"}
-"""Plain words for who holds the lifecycle lock, by the stable token the log records."""
-
-
-_SECONDS_SHOWN_BELOW = 90
-
-
-def _budget(seconds: float) -> str:
-    """A wait budget in plain words: seconds below 90, else whole minutes."""
-    return f"{seconds:g} s" if seconds < _SECONDS_SHOWN_BELOW else f"{round(seconds / 60)} min"
-
-
-class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Pausing, _Resident, _UnitPlan, _LifecycleRepair):
+class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Pausing, _Resident, _UnitPlan, _LifecycleRepair, _Waits):
     """Installs, inspects and pauses the daemon, and runs ticks."""
 
     def __init__(  # noqa: PLR0913, PLR0917 - the seams tests replace, all defaulted
@@ -286,7 +272,6 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Pausing, _Resident
         self.lifecycle_wait_seconds: float | None = 0.0
         """How long a lifecycle writer waits for another holder of the lifecycle lock; None reads the head's bound
         `DaemonLifecycleWait` at each wait (`for_user`), so no cached service keeps another head's budget."""
-        self.lifecycle_poll_seconds = LIFECYCLE_POLL_SECONDS
         self.compile_error: str | None = None
         """Why compiling jobs failed the last time they were listed; None when it worked."""
         self._profile = profile_environment(settings, daemon, profile_config or Config.empty())
@@ -323,62 +308,6 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Pausing, _Resident
                 msg = "The daemon lifecycle is changing or its writer cannot be verified; inspect it before retrying."
                 raise HeinzelError(msg) from exc
             yield
-
-    def _lifecycle_holder(self) -> str:
-        """`tick` while a tick runs its jobs, else `other` (an update or another change); from read-only probes."""
-        return "tick" if held(self.state_dir / "tick.lock") else "other"
-
-    def _wait_budget(self) -> float:
-        """Seconds a lifecycle writer waits now: the fixed budget, or the head's bound one, or none."""
-        if self.lifecycle_wait_seconds is not None:
-            return self.lifecycle_wait_seconds
-        if self._kernel.provides(DaemonLifecycleWait):
-            return self._kernel.resolve(DaemonLifecycleWait).seconds
-        return 0.0
-
-    def await_lifecycle(self) -> bool:
-        """Wait, up to `lifecycle_wait_seconds`, until no other process holds the lifecycle lock; never takes it.
-
-        A tick holds the lock while its jobs run (after a laptop wakes these can take minutes), and an update holds it
-        while it installs. Only a held lock is waited for: a pending marker with a free lock is left for recovery.
-        Returns whether the lock is free now; the caller still acquires it without waiting, as before.
-        """
-        if not self.lifecycle_busy():
-            return True
-        budget = self._wait_budget()
-        if budget <= 0:
-            return False
-        holder = self._lifecycle_holder()
-        log_event(logger, "daemon.lifecycle.wait", phase="start", holder=holder, budget_seconds=budget)
-        started = time.monotonic()
-        deadline = started + budget
-        with self._kernel.resolve(Progress).task(f"Waiting for {_HOLDERS[holder]} to finish (up to {_budget(budget)})"):
-            while self.lifecycle_busy() and time.monotonic() < deadline:
-                time.sleep(min(self.lifecycle_poll_seconds, max(0.0, deadline - time.monotonic())))
-        free = not self.lifecycle_busy()
-        log_event(
-            logger,
-            "daemon.lifecycle.wait",
-            phase="outcome",
-            holder=holder,
-            outcome="free" if free else "busy",
-            waited_seconds=round(time.monotonic() - started, 1),
-        )
-        return free
-
-    def _lifecycle_refusal(self, *, busy: bool) -> str:
-        """Why a lifecycle writer can't start, in plain words, with what to do; `busy` when the lock was held."""
-        if busy:
-            budget = self._wait_budget()
-            waited = f" after waiting {_budget(budget)}" if budget > 0 else ""
-            return (
-                f"The daemon lifecycle is changing: {_HOLDERS[self._lifecycle_holder()]} is still running{waited}. "
-                "Nothing was changed; try again in a minute or two."
-            )
-        return (
-            "The daemon lifecycle requires recovery: an earlier update or service change did not finish. "
-            "Nothing was changed; `hz system doctor fix` repairs it or names the fix."
-        )
 
     def install(
         self, interval: timedelta, *, dry_run: bool = False, notifier: bool = True, mode: str | None = None
@@ -763,6 +692,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Pausing, _Resident
         with lock(self.state_dir / "lifecycle.lock") as acquired:
             if not acquired or not self._clear_after_recovery_locked():
                 raise HeinzelError(self._lifecycle_refusal(busy=not acquired))
+            self._await_jobs()
             fingerprint = self._continuity_fingerprint
             before = fingerprint() if fingerprint is not None else None
             had_checkpoint = checkpoint()
@@ -920,7 +850,10 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Pausing, _Resident
         alive, pending = resident.supervisor is not None or self._mode() != "resident", self._handover_pending()
         beat, on = self._state_timestamp(heartbeat, "last_tick"), loaded and not self.paused
         still = idle(jobs, self._clock(), self._zone, pending=pending, alive=alive, beat=beat) if on else None
+        installed_at = self._state_timestamp(recorded, "installed_at") if installed else None
+        interval = int(recorded["interval_minutes"]) if "interval_minutes" in recorded else None
         return DaemonStatus(
+            stalled=on and silent(beat or installed_at, self._clock(), stale_after(interval)),
             idle=still.line if still else None,
             idle_fix=still.fix if still else None,
             mode=self._mode() if installed else None,
@@ -933,7 +866,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Pausing, _Resident
             installed=installed,
             loaded=loaded,
             paused=self.paused,
-            interval_minutes=int(recorded["interval_minutes"]) if "interval_minutes" in recorded else None,
+            interval_minutes=interval,
             executable=Path(str(recorded["executable"])) if "executable" in recorded else None,
             last_tick=beat,
             last_tick_interval_minutes=tick_interval,
@@ -944,7 +877,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Pausing, _Resident
             alarming=alarming_jobs(jobs, Ledger(self.receipts_dir), self._clock(), self._zone),
             version=version,
             installed_version=installed_version,
-            installed_at=self._state_timestamp(recorded, "installed_at") if installed else None,
+            installed_at=installed_at,
             version_mismatch=version_mismatch,
         )
 
@@ -1027,49 +960,14 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Pausing, _Resident
 
     def health(self) -> list[Check]:
         """The daemon's checks for `hz system doctor`; not installing it is a choice, not a problem."""
-        status = self.status()
-        if not status.installed:
-            checks = [
-                Check(name="daemon", status=Status.UP, detail="not installed; `hz system daemon install` runs jobs")
-            ]
-        elif not status.owned:
-            checks = [
-                Check(
-                    name="daemon",
-                    status=Status.DEGRADED,
-                    detail="the service files or manager identity are not verified for this selected profile",
-                    fix="Run `hz system doctor fix`; `--dry-run` shows its plan first",
-                )
-            ]
-        elif not status.loaded:
-            checks = [
-                Check(
-                    name="daemon",
-                    status=Status.DEGRADED,
-                    detail="installed but not loaded, so no ticks run",
-                    fix=self.load_advice(paused=status.paused),
-                )
-            ]
-        else:
-            checks = [Check(name="daemon", status=Status.UP, detail=f"loaded, every {status.interval_minutes} minutes")]
-            since = status.last_tick or self._timestamp("install.json", "installed_at")
-            stale = STALE_TICKS * timedelta(minutes=status.interval_minutes or DEFAULT_INTERVAL)
-            checks += liveness_checks(status, since, self._clock(), stale)
-        if status.paused:
-            checks.append(
-                Check(name="paused", status=Status.DEGRADED, detail=f"paused: {WAITS}", fix="hz system daemon resume")
-            )
+        status, now = self.status(), self._clock()
+        repair = background_repair(self.state_dir, now)
+        checks = service_health(status, self.load_advice(paused=status.paused), repair, now)
         self._jobs()
         if self.compile_error is not None:
-            checks.append(
-                Check(
-                    name="compiled jobs",
-                    status=Status.DEGRADED,
-                    detail=f"compiling jobs failed, so only declared jobs run: {self.compile_error}",
-                    fix="See `hz system daemon logs`; `hz heinzel check` lists problems in contracts",
-                )
-            )
-        checks.extend(job_checks(self.jobs(), self._checked_ledger(), self._clock(), self._zone, self.alone))
+            checks.append(compile_check(self.compile_error))
+        on, jobs = status.loaded and not status.paused, self.jobs()
+        checks += job_checks(jobs, self._checked_ledger(), self._clock(), self._zone, self.alone, working=on)
         return checks
 
     def jobs(self, heartbeat: Mapping[str, object] | None = None) -> list[JobInfo]:
@@ -1575,7 +1473,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Pausing, _Resident
         return [
             Job(id=f"{module}:{let.name}", let=let)
             for module, let in (*declared, *compiled)
-            if self._kernel.available(let.func)
+            if self._kernel.available(let.func) and (f"{module}:{let.name}" != PACKING or self.packs_receipts)
         ]
 
     def _last_tick(self) -> datetime | None:

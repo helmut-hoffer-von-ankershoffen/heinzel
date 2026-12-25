@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { chromium, webkit } from "playwright-core";
-import { openAppWithSetupClosed, openDetails } from "./chat-ready.mjs";
+import { openAppWithSetupClosed, openDetails, openRecords } from "./chat-ready.mjs";
 
 const require = createRequire(import.meta.url);
 const axe = readFileSync(require.resolve("axe-core/axe.min.js"), "utf8");
@@ -28,6 +28,7 @@ try {
   if (!(await page.getByLabel(/^Message /).isVisible()))
     await page.getByRole("tab", { name: "Chat", exact: true }).click();
   await openDetails(page);
+  await openRecords(page);
   const panel = page.getByRole("region", { name: "Sources for this chat" });
   await panel.getByRole("button", { name: "Ask about sources" }).click();
   await page.getByLabel(/^Message /).fill("Suggest two bounded reads.");

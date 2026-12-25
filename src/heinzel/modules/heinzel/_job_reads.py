@@ -1,0 +1,82 @@
+"""What a run of a job can read, and nothing beside it: what the person approved is the list of its tools (ADR 0194).
+
+Nobody watches a run, so it gets no tool of the chat but the operations that read a kind it may read, and of these
+only the ones that carry no word out of hz: a list hz fetches as a whole is one, a search in a service is not.
+Whatever hz learns later is not among them until somebody can approve it.
+
+A file of its own, which no published hz has loaded (ADR 0180).
+"""
+
+__lazy_modules__ = ["heinzel.modules.heinzel._data_journal"]
+
+from collections.abc import Collection
+from typing import TYPE_CHECKING
+
+from heinzel import HeinzelError, Kernel
+from heinzel.modules.heinzel._data_journal import WORDS
+from heinzel.modules.heinzel._job_models import Access, MayFolder
+from heinzel.services.session._data_guard import kinds_behind
+from heinzel.spec._lets import OperationLet
+from heinzel.spec._private_data import DataKind, DataRights, contained
+
+if TYPE_CHECKING:
+    from heinzel import ModuleRecord
+    from heinzel.modules.heinzel._direct_tools import TurnToolbox
+
+
+def _kinds(record: "ModuleRecord", operation: OperationLet) -> frozenset[DataKind]:
+    """The kinds of data `operation` reads; empty for one that changes something or may carry a word out."""
+    if operation.read_only is not True or not contained(operation):
+        return frozenset()
+    return frozenset(kinds_behind(operation, record.module.lets)[0])
+
+
+def readable(kernel: Kernel) -> frozenset[DataKind]:
+    """The kinds of data for which hz, or a plugin that is installed, has such an operation."""
+    return frozenset(kind for record, operation in kernel.lets(OperationLet) for kind in _kinds(record, operation))
+
+
+def reading_tools(
+    kernel: Kernel, session: str, owner: str, rights: DataRights, kinds: Collection[DataKind]
+) -> "TurnToolbox | None":
+    """The tools of a run that may read these kinds, picked one by one; None when there is none.
+
+    No server hz found, no browser, no other reading and nothing that changes something, not even as a proposal.
+
+    Raises:
+        HeinzelError: If the Heinzel's actions chat can't be read.
+    """
+    if not kinds:
+        return None
+    from heinzel.modules.heinzel._direct_tools import TurnToolbox, turn_toolbox  # noqa: PLC0415 - only a run that reads
+
+    box = turn_toolbox(kernel, session, owner, attended=False, rights=rights)
+    if box is None:
+        return None
+    allowed = {
+        (record.qualname, operation.name)
+        for record, operation in kernel.lets(OperationLet)
+        if (found := _kinds(record, operation)) and found <= set(kinds)
+    }
+    tools = [
+        tool
+        for tool in box.tools
+        if (item := getattr(tool, "item", None)) is not None and (item.record.qualname, item.operation.name) in allowed
+    ]
+    return TurnToolbox(box.actions, tools, box.sessions) if tools else None
+
+
+def refuse_unable(kernel: Kernel, access: Access) -> None:
+    """Hold a question about access to what a run can use here now.
+
+    Raises:
+        HeinzelError: If there is no operation that reads a kind it names, or it names a folder.
+    """
+    can = readable(kernel)
+    for may in access.may:
+        if isinstance(may, MayFolder):
+            msg = "A Heinzel can't work in a folder by itself yet"
+            raise HeinzelError(msg)
+        if may.data not in can:
+            msg = f"A Heinzel can't read your {WORDS[may.data]} by itself yet; leave it out, or ask for it in the chat"
+            raise HeinzelError(msg)

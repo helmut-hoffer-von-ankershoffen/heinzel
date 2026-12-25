@@ -515,7 +515,7 @@ jobs:
     if: needs.changes.outputs.full_ci == 'true' && (needs.changes.outputs.core == 'true') && needs.changes.outputs.release_only != 'true' && needs.changes.outputs.lane != 'macos' # Core candidate-only
     # What a contributor runs on Linux architectures and Apple-silicon macOS: `make setup` installs
     # everything the build needs, relying only on git, make and uv, and `make doctor` confirms it.
-    runs-on: ${{ matrix.os == 'macos-latest' && vars.SELF_HOSTED_MAC != 'off' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_run' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && fromJSON('["self-hosted","heinzel-mac-ci"]') || matrix.os }} # heinzel-mac: trusted events only, fork PRs stay hosted
+    runs-on: ${{ matrix.os == 'macos-latest' && vars.SELF_HOSTED_MAC != 'off' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_run' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && fromJSON(format('["self-hosted","heinzel-mac-ci"{0}]', vars.MAC_ORDER_LABELS == 'on' && (github.event_name == 'schedule' && ',"heinzel-mac-later"' || startsWith(github.head_ref, 'batch/') && ',"heinzel-mac-batch"' || (github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release/') || github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main') && ',"heinzel-mac-pr"') || '')) || matrix.os }} # heinzel-mac: trusted events only, fork PRs stay hosted
     timeout-minutes: 10
     strategy:
       fail-fast: false # every red cell shows in one run, so one fix covers them all
@@ -566,7 +566,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.full_ci == 'true' && (needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true') && needs.changes.outputs.lane != 'macos' # Core candidate-only
     name: Test (${{ matrix.os }}, Python ${{ matrix.python }}${{ matrix.levels && format(', {0}', matrix.levels) || '' }})
-    runs-on: ${{ matrix.os == 'macos-latest' && vars.SELF_HOSTED_MAC != 'off' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_run' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && fromJSON('["self-hosted","heinzel-mac-ci"]') || matrix.os }} # heinzel-mac: trusted events only, fork PRs stay hosted
+    runs-on: ${{ matrix.os == 'macos-latest' && vars.SELF_HOSTED_MAC != 'off' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_run' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && fromJSON(format('["self-hosted","heinzel-mac-ci"{0}]', vars.MAC_ORDER_LABELS == 'on' && (github.event_name == 'schedule' && ',"heinzel-mac-later"' || startsWith(github.head_ref, 'batch/') && ',"heinzel-mac-batch"' || (github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release/') || github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main') && ',"heinzel-mac-pr"') || '')) || matrix.os }} # heinzel-mac: trusted events only, fork PRs stay hosted
     timeout-minutes: 10 # setup (1 min), then one session of at most 420 s: one unit half or one integration lane
     strategy:
       fail-fast: false # every red cell shows in one run, so one fix covers them all
@@ -799,6 +799,7 @@ jobs:
           cache-dependency-glob: uv.lock
           save-cache: false
           python-version: "3.15"
+      - run: make docs-vendor # the plugins' pictures in one request, asked again when GitHub is busy
       - run: make docs-site # strict build of the exact checked-out homepage
       - run: make test-site # the tests that read documents and the site
 
@@ -837,7 +838,7 @@ jobs:
     name: End-to-end ${{ matrix.suite }} (${{ matrix.os }})
     needs: [changes, browser-image]
     if: needs.changes.outputs.full_ci == 'true' && (needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true') && needs.changes.outputs.release_only != 'true' && needs.changes.outputs.lane != 'macos' # Core candidate-only
-    runs-on: ${{ matrix.os == 'macos-latest' && vars.SELF_HOSTED_MAC != 'off' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_run' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && fromJSON('["self-hosted","heinzel-mac-ci"]') || matrix.os }} # heinzel-mac: trusted events only, fork PRs stay hosted
+    runs-on: ${{ matrix.os == 'macos-latest' && vars.SELF_HOSTED_MAC != 'off' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_run' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && fromJSON(format('["self-hosted","heinzel-mac-ci"{0}]', vars.MAC_ORDER_LABELS == 'on' && (github.event_name == 'schedule' && ',"heinzel-mac-later"' || startsWith(github.head_ref, 'batch/') && ',"heinzel-mac-batch"' || (github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release/') || github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main') && ',"heinzel-mac-pr"') || '')) || matrix.os }} # heinzel-mac: trusted events only, fork PRs stay hosted
     # The browser lanes run in the pinned job container with browsers and host libraries baked in (bead 08jv0); an
     # empty value (no usable image, or the cli lane) runs the job on the runner itself, as before.
     container: ${{ matrix.os == 'ubuntu-24.04' && (matrix.suite == 'supervised' || startsWith(matrix.suite, 'web')) && needs.browser-image.outputs.image || '' }} # zizmor: ignore[unpinned-images] browser_image.py emits only ghcr.io/...@sha256 or ''
@@ -975,6 +976,7 @@ jobs:
 
   macos-tests:
     permissions:
+      actions: read # whether a Linux test of this run already failed
       contents: read
     # Beside macos-units, which takes the unit tests and the other two integration sessions: in one job they were the tail
     # of every merge and every release candidate (23 minutes). CI OK and the release chain require each session in the
@@ -982,7 +984,7 @@ jobs:
     name: macOS tests
     needs: changes
     if: needs.changes.outputs.full_ci == 'true' && (needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.upgrade == 'true') || (github.event_name != 'pull_request' || needs.changes.outputs.full_matrix == 'true' || needs.changes.outputs.macos_full == 'true' || needs.changes.outputs.surface_only == 'true') && (needs.changes.outputs.core == 'true' || needs.changes.outputs.surface_only == 'true') && needs.changes.outputs.site_only != 'true') && needs.changes.outputs.release_only != 'true' && needs.changes.outputs.lane != 'linux' # Core candidate-only
-    runs-on: ${{ vars.SELF_HOSTED_MAC != 'off' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_run' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && fromJSON('["self-hosted","heinzel-mac-ci"]') || 'macos-latest' }} # heinzel-mac: trusted events only, fork PRs stay hosted
+    runs-on: ${{ vars.SELF_HOSTED_MAC != 'off' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_run' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && fromJSON(format('["self-hosted","heinzel-mac-ci"{0}]', vars.MAC_ORDER_LABELS == 'on' && (github.event_name == 'schedule' && ',"heinzel-mac-later"' || startsWith(github.head_ref, 'batch/') && ',"heinzel-mac-batch"' || (github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release/') || github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main') && ',"heinzel-mac-pr"') || '')) || 'macos-latest' }} # heinzel-mac: trusted events only, fork PRs stay hosted
     timeout-minutes: 30 # setup, then two integration sessions and the macOS-only tests (tests/fixtures/ci/macos_sessions.toml)
     env:
       HZ_TEST_TIMEOUT_SCALE: "3"
@@ -992,6 +994,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Stop when Linux already refused this run
+        if: github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release/') && !startsWith(github.head_ref, 'integrate/') && !startsWith(github.head_ref, 'batch/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I scripts/linux_refused.py || [ "$?" -ne 3 ]
       - uses: ./.github/actions/setup-uv
         id: uv
         with:
@@ -1012,6 +1019,8 @@ jobs:
         env:
           UV_NO_SYNC: "1"
           APPLE_DEBUG_BUILD: ${{ runner.temp }}/heinzel-apple-debug
+          # Built only when one of these sessions uses it. Without the whole suite, every macOS-only test runs here.
+          INTEGRATION_SESSIONS: ${{ env.MAC_PYTHON == 'true' && needs.changes.outputs.mac_affected != 'true' && '1 3' || '1 2 3 4' }}
         run: make apple-integration-prepare APPLE_DEBUG_BUILD="$APPLE_DEBUG_BUILD"
       - name: Integration tests, sessions 1 and 3 (4 workers, stop at the first failure)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' && env.MAC_PYTHON == 'true' && needs.changes.outputs.mac_affected != 'true' }}
@@ -1041,7 +1050,7 @@ jobs:
       - name: Build Heinzel Notifier for the real-launch tests
         if: ${{ !cancelled() && steps.deps.outcome == 'success' && env.MAC_SPECIFIC == 'true' }}
         run: make notifier
-      # Serial on purpose (no -n): the notifier tests share one machine-wide bundle id, and contention must not hit them.
+      # The launches of the built Notifier are serial on purpose (no -n): they share one machine-wide bundle id.
       - name: Tests that only exercise macOS behaviour (marker macos_specific)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' && env.MAC_SPECIFIC == 'true' }}
         env:
@@ -1049,16 +1058,19 @@ jobs:
           HZ_TEST_APPLE_DEBUG_BUILD: ${{ runner.temp }}/heinzel-apple-debug
           UV_NO_SYNC: "1"
           VERBOSE: "1"
+          # The unit and integration sessions of a whole Mac suite ran the others; only the Notifier's launches are left.
+          MACOS_ONLY: ${{ env.MAC_PYTHON == 'true' && needs.changes.outputs.mac_affected != 'true' && 'e2e' || '' }}
         run: make test-macos-specific
 
   macos-units:
     permissions:
+      actions: read # whether a Linux test of this run already failed
       contents: read
     name: macOS unit and integration tests
     needs: changes
     # A focused pull request run is macos-tests alone: its selected tests run once, and this job takes no Mac.
     if: needs.changes.outputs.full_ci == 'true' && (needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.upgrade == 'true') && needs.changes.outputs.mac_affected != 'true') && needs.changes.outputs.release_only != 'true' && needs.changes.outputs.lane != 'linux' # Core candidate-only
-    runs-on: ${{ vars.SELF_HOSTED_MAC != 'off' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_run' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && fromJSON('["self-hosted","heinzel-mac-ci"]') || 'macos-latest' }} # heinzel-mac: trusted events only, fork PRs stay hosted
+    runs-on: ${{ vars.SELF_HOSTED_MAC != 'off' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_run' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && fromJSON(format('["self-hosted","heinzel-mac-ci"{0}]', vars.MAC_ORDER_LABELS == 'on' && (github.event_name == 'schedule' && ',"heinzel-mac-later"' || startsWith(github.head_ref, 'batch/') && ',"heinzel-mac-batch"' || (github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release/') || github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main') && ',"heinzel-mac-pr"') || '')) || 'macos-latest' }} # heinzel-mac: trusted events only, fork PRs stay hosted
     timeout-minutes: 30 # setup, then the unit tests and two integration sessions (tests/fixtures/ci/macos_sessions.toml)
     env:
       HZ_TEST_TIMEOUT_SCALE: "3"
@@ -1066,6 +1078,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Stop when Linux already refused this run
+        if: github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release/') && !startsWith(github.head_ref, 'integrate/') && !startsWith(github.head_ref, 'batch/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I scripts/linux_refused.py || [ "$?" -ne 3 ]
       - uses: ./.github/actions/setup-uv
         with:
           enable-cache: true
@@ -1085,6 +1102,7 @@ jobs:
         env:
           UV_NO_SYNC: "1"
           APPLE_DEBUG_BUILD: ${{ runner.temp }}/heinzel-apple-debug
+          INTEGRATION_SESSIONS: "2 4" # built only when one of them uses it
         run: make apple-integration-prepare APPLE_DEBUG_BUILD="$APPLE_DEBUG_BUILD"
       - name: Unit tests (4 workers, stop at the first failure)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
@@ -1093,8 +1111,14 @@ jobs:
           TEST_LEVELS: unit
           VERBOSE: "1" # a worker's INTERNALERROR trace comes first, above what the step wrapper's tail keeps
         run: make test-parallel
+      - name: Stop when Linux refused this run meanwhile
+        id: meanwhile
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release/') && !startsWith(github.head_ref, 'integrate/') && !startsWith(github.head_ref, 'batch/') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I scripts/linux_refused.py || [ "$?" -ne 3 ]
       - name: Integration tests, sessions 2 and 4 (4 workers, stop at the first failure)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' && steps.meanwhile.outcome != 'failure' }}
         env:
           # The fixture reuses the prepared Debug app only after verifying it.
           HZ_TEST_APPLE_DEBUG_BUILD: ${{ runner.temp }}/heinzel-apple-debug
@@ -1107,11 +1131,12 @@ jobs:
 
   macos-web:
     permissions:
+      actions: read # whether a Linux test of this run already failed
       contents: read
     name: macOS web end-to-end
     needs: changes
     if: needs.changes.outputs.full_ci == 'true' && (needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.full_matrix == 'true')) && needs.changes.outputs.release_only != 'true' && needs.changes.outputs.lane != 'linux' # Core candidate-only
-    runs-on: ${{ vars.SELF_HOSTED_MAC != 'off' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_run' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && (vars.MAC_FAST_LABEL == 'on' && fromJSON('["self-hosted","heinzel-mac-ci","heinzel-mac-fast"]') || fromJSON('["self-hosted","heinzel-mac-ci"]')) || 'macos-latest' }} # heinzel-mac: trusted events only, fork PRs stay hosted
+    runs-on: ${{ vars.SELF_HOSTED_MAC != 'off' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_run' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && (vars.MAC_FAST_LABEL == 'on' && fromJSON(format('["self-hosted","heinzel-mac-ci","heinzel-mac-fast"{0}]', vars.MAC_ORDER_LABELS == 'on' && (github.event_name == 'schedule' && ',"heinzel-mac-later"' || startsWith(github.head_ref, 'batch/') && ',"heinzel-mac-batch"' || (github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release/') || github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main') && ',"heinzel-mac-pr"') || '')) || fromJSON(format('["self-hosted","heinzel-mac-ci"{0}]', vars.MAC_ORDER_LABELS == 'on' && (github.event_name == 'schedule' && ',"heinzel-mac-later"' || startsWith(github.head_ref, 'batch/') && ',"heinzel-mac-batch"' || (github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release/') || github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main') && ',"heinzel-mac-pr"') || ''))) || 'macos-latest' }} # heinzel-mac: trusted events only, fork PRs stay hosted
     timeout-minutes: 50 # setup, browsers and two web sessions (web-1, web-3), each with its own prepare, one after another
     env:
       HZ_TEST_TIMEOUT_SCALE: "3"
@@ -1121,6 +1146,11 @@ jobs:
         with:
           fetch-depth: 0 # the install-from-git tests clone this repository
           persist-credentials: false
+      - name: Stop when Linux already refused this run
+        if: github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release/') && !startsWith(github.head_ref, 'integrate/') && !startsWith(github.head_ref, 'batch/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I scripts/linux_refused.py || [ "$?" -ne 3 ]
       - uses: ./.github/actions/setup-uv
         id: uv
         with:
@@ -1168,11 +1198,12 @@ jobs:
   # the tail of every release candidate. CI OK and the release chain require each session in the job that runs it.
   macos-supervised:
     permissions:
+      actions: read # whether a Linux test of this run already failed
       contents: read
     name: macOS supervised and web end-to-end
     needs: changes
     if: needs.changes.outputs.full_ci == 'true' && (needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.full_matrix == 'true')) && needs.changes.outputs.release_only != 'true' && needs.changes.outputs.lane != 'linux' # Core candidate-only
-    runs-on: ${{ vars.SELF_HOSTED_MAC != 'off' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_run' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && (vars.MAC_FAST_LABEL == 'on' && fromJSON('["self-hosted","heinzel-mac-ci","heinzel-mac-fast"]') || fromJSON('["self-hosted","heinzel-mac-ci"]')) || 'macos-latest' }} # heinzel-mac: trusted events only, fork PRs stay hosted
+    runs-on: ${{ vars.SELF_HOSTED_MAC != 'off' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_run' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && (vars.MAC_FAST_LABEL == 'on' && fromJSON(format('["self-hosted","heinzel-mac-ci","heinzel-mac-fast"{0}]', vars.MAC_ORDER_LABELS == 'on' && (github.event_name == 'schedule' && ',"heinzel-mac-later"' || startsWith(github.head_ref, 'batch/') && ',"heinzel-mac-batch"' || (github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release/') || github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main') && ',"heinzel-mac-pr"') || '')) || fromJSON(format('["self-hosted","heinzel-mac-ci"{0}]', vars.MAC_ORDER_LABELS == 'on' && (github.event_name == 'schedule' && ',"heinzel-mac-later"' || startsWith(github.head_ref, 'batch/') && ',"heinzel-mac-batch"' || (github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release/') || github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main') && ',"heinzel-mac-pr"') || ''))) || 'macos-latest' }} # heinzel-mac: trusted events only, fork PRs stay hosted
     timeout-minutes: 40 # setup, browsers, the supervised session and two web sessions, each with its own prepare, one after another
     env:
       HZ_TEST_TIMEOUT_SCALE: "3"
@@ -1182,6 +1213,11 @@ jobs:
         with:
           fetch-depth: 0 # the install-from-git tests clone this repository
           persist-credentials: false
+      - name: Stop when Linux already refused this run
+        if: github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release/') && !startsWith(github.head_ref, 'integrate/') && !startsWith(github.head_ref, 'batch/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I scripts/linux_refused.py || [ "$?" -ne 3 ]
       - uses: ./.github/actions/setup-uv
         id: uv
         with:
@@ -1233,11 +1269,12 @@ jobs:
 
   macos-apps:
     permissions:
+      actions: read # whether a Linux test of this run already failed
       contents: read
     name: macOS apps and CLI end-to-end
     needs: changes
     if: needs.changes.outputs.full_ci == 'true' && (needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.full_matrix == 'true') || (github.event_name != 'pull_request' || needs.changes.outputs.full_matrix == 'true' || needs.changes.outputs.apple_build == 'true' || needs.changes.outputs.surface_only == 'true') && (needs.changes.outputs.core == 'true' || needs.changes.outputs.surface_only == 'true') && needs.changes.outputs.site_only != 'true' || needs.changes.outputs.notifier == 'true') && needs.changes.outputs.lane != 'linux' # Core candidate-only
-    runs-on: ${{ vars.SELF_HOSTED_MAC != 'off' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_run' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && fromJSON('["self-hosted","heinzel-mac-ci"]') || 'macos-latest' }} # heinzel-mac: trusted events only, fork PRs stay hosted
+    runs-on: ${{ vars.SELF_HOSTED_MAC != 'off' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_run' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && fromJSON(format('["self-hosted","heinzel-mac-ci"{0}]', vars.MAC_ORDER_LABELS == 'on' && (github.event_name == 'schedule' && ',"heinzel-mac-later"' || startsWith(github.head_ref, 'batch/') && ',"heinzel-mac-batch"' || (github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release/') || github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main') && ',"heinzel-mac-pr"') || '')) || 'macos-latest' }} # heinzel-mac: trusted events only, fork PRs stay hosted
     timeout-minutes: 40 # cli end-to-end first, in the untouched environment, then the Notifier and Apple builds
     outputs:
       notifier: ${{ steps.notifier-upload.outcome }}
@@ -1251,6 +1288,11 @@ jobs:
         with:
           fetch-depth: 0 # the install-from-git tests clone this repository
           persist-credentials: false
+      - name: Stop when Linux already refused this run
+        if: github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release/') && !startsWith(github.head_ref, 'integrate/') && !startsWith(github.head_ref, 'batch/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I scripts/linux_refused.py || [ "$?" -ne 3 ]
       - uses: ./.github/actions/setup-uv
         id: uv
         env:
@@ -1343,7 +1385,7 @@ jobs:
     # Build the notifier so the real-launch tests cannot silently skip.
     needs: changes
     if: needs.changes.outputs.full_ci == 'true' && (github.event_name == 'pull_request' && needs.changes.outputs.full_ci != 'true' && needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true') # Core candidate-only
-    runs-on: ${{ vars.SELF_HOSTED_MAC != 'off' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_run' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && fromJSON('["self-hosted","heinzel-mac-ci"]') || 'macos-latest' }} # heinzel-mac: trusted events only, fork PRs stay hosted
+    runs-on: ${{ vars.SELF_HOSTED_MAC != 'off' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_run' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && fromJSON(format('["self-hosted","heinzel-mac-ci"{0}]', vars.MAC_ORDER_LABELS == 'on' && (github.event_name == 'schedule' && ',"heinzel-mac-later"' || startsWith(github.head_ref, 'batch/') && ',"heinzel-mac-batch"' || (github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release/') || github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main') && ',"heinzel-mac-pr"') || '')) || 'macos-latest' }} # heinzel-mac: trusted events only, fork PRs stay hosted
     timeout-minutes: 10
     env:
       UV_NO_SYNC: "1"
@@ -1645,7 +1687,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: helmut-hoffer-von-ankershoffen/heinzel-plugins
-          ref: c7d43faf13b9c74e81b5c9f680be0b320a678bfc # heinzel-plugins main: a shared link carries a key of its own (#226)
+          ref: 10be894c3f0d43901c2d8017afdc7dd363f1c20c # heinzel-plugins main: say who has a report (#237)
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -1682,7 +1724,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: helmut-hoffer-von-ankershoffen/heinzel-plugins
-          ref: c7d43faf13b9c74e81b5c9f680be0b320a678bfc # heinzel-plugins main: a shared link carries a key of its own (#226)
+          ref: 10be894c3f0d43901c2d8017afdc7dd363f1c20c # heinzel-plugins main: say who has a report (#237)
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -1718,7 +1760,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: helmut-hoffer-von-ankershoffen/heinzel-plugins
-          ref: c7d43faf13b9c74e81b5c9f680be0b320a678bfc # heinzel-plugins main: a shared link carries a key of its own (#226)
+          ref: 10be894c3f0d43901c2d8017afdc7dd363f1c20c # heinzel-plugins main: say who has a report (#237)
           path: .plugins
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -1903,7 +1945,7 @@ jobs:
     needs: [changes, quarantine-plan]
     # Non-blocking by design: not in `CI OK`, and `make test-quarantine` exits 0 whatever the tests do.
     if: needs.changes.outputs.full_ci == 'true' && ((github.event_name != 'pull_request' || needs.changes.outputs.full_ci == 'true') && needs.quarantine-plan.outputs.selected == 'true') # Core candidate-only
-    runs-on: ${{ matrix.os == 'macos-latest' && vars.SELF_HOSTED_MAC != 'off' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_run' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && fromJSON('["self-hosted","heinzel-mac-ci"]') || matrix.os }} # heinzel-mac: trusted events only, fork PRs stay hosted
+    runs-on: ${{ matrix.os == 'macos-latest' && vars.SELF_HOSTED_MAC != 'off' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_run' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && fromJSON(format('["self-hosted","heinzel-mac-ci"{0}]', vars.MAC_ORDER_LABELS == 'on' && (github.event_name == 'schedule' && ',"heinzel-mac-later"' || startsWith(github.head_ref, 'batch/') && ',"heinzel-mac-batch"' || (github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release/') || github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main') && ',"heinzel-mac-pr"') || '')) || matrix.os }} # heinzel-mac: trusted events only, fork PRs stay hosted
     timeout-minutes: 20
     strategy:
       fail-fast: false
@@ -1947,7 +1989,7 @@ jobs:
     name: Focused tests (${{ matrix.lane }})
     needs: changes
     if: needs.changes.outputs.focused_mode != ''
-    runs-on: ${{ matrix.os == 'macos-latest' && vars.SELF_HOSTED_MAC != 'off' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_run' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && fromJSON('["self-hosted","heinzel-mac-ci"]') || matrix.os }} # heinzel-mac: trusted events only, fork PRs stay hosted
+    runs-on: ${{ matrix.os == 'macos-latest' && vars.SELF_HOSTED_MAC != 'off' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_run' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && fromJSON(format('["self-hosted","heinzel-mac-ci"{0}]', vars.MAC_ORDER_LABELS == 'on' && (github.event_name == 'schedule' && ',"heinzel-mac-later"' || startsWith(github.head_ref, 'batch/') && ',"heinzel-mac-batch"' || (github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release/') || github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main') && ',"heinzel-mac-pr"') || '')) || matrix.os }} # heinzel-mac: trusted events only, fork PRs stay hosted
     timeout-minutes: 30
     permissions:
       contents: read

@@ -1,7 +1,8 @@
-"""Internal autonomous schedule foundation; not registered with any daemon or user-facing head.
+"""The approved schedules of ADR 0049: the background service runs each as a job of its own (`_session_jobs.py`).
 
-An occurrence reservation alone is never authority to start a process. A future dispatcher must hold and
-recheck the owner, schedule and access fences through launch; existing fixed-notice schedules are unrelated.
+An occurrence reservation alone is never authority to start a process: the owner, the schedule and the access are
+checked again up to the launch. New recurring work is made as a job (`_job_runs.py`, ADR 0194); fixed-notice schedules
+are unrelated.
 """
 
 __lazy_modules__ = [

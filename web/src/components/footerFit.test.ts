@@ -45,12 +45,12 @@ describe("footer fit from measured content", () => {
     }
   });
   it("takes a word away before hiding a status control and expands it again when room returns", () => {
-    const worded = { id: "worded", expanded: 180, compact: 20 };
+    const worded = [{ id: "worded", expanded: 180, compact: 20, rank: 0 }];
     const narrow = footerWidths(375, items, 8, worded);
-    expect(narrow.wordless).toBe(true);
+    expect(narrow.worded).toEqual([]);
     expect(fitFooter(375, narrow.items, 8, 24).hidden).toEqual([]);
     const wide = footerWidths(500, narrow.items, 8, worded);
-    expect(wide.wordless).toBe(false);
+    expect(wide.worded).toEqual(["worded"]);
     expect(wide.items.find((item) => item.id === "worded")?.width).toBe(180);
   });
   it("ignores not-yet-rendered controls, rather than reserving phantom gaps", () => {
@@ -62,8 +62,24 @@ describe("footer fit from measured content", () => {
       { id: "pending", width: 0, priority: 0 },
       { id: "worded", width: 72, priority: 0 },
     ];
-    const result = footerWidths(120, measured, 8, { id: "worded", expanded: 72, compact: 0 });
-    expect(result.wordless).toBe(false);
+    const result = footerWidths(120, measured, 8, [{ id: "worded", expanded: 72, compact: 0, rank: 0 }]);
+    expect(result.worded).toEqual(["worded"]);
     expect(fitFooter(120, result.items, 8, 24)).toEqual({ visible: ["version", "worded"], hidden: [] });
+  });
+  it("gives the words out by rank, each only while every control keeps its place", () => {
+    const icons = ["health", "updates", "waiting"].map((id) => ({ id, width: 32, priority: 0 }));
+    const words = [
+      { id: "updates", expanded: 90, compact: 32, rank: 100 },
+      { id: "health", expanded: 110, compact: 32, rank: 190 },
+      { id: "waiting", expanded: 100, compact: 32, rank: 140 },
+    ];
+    const at = (width: number) => footerWidths(width, icons, 4, words).worded;
+    expect(at(308)).toEqual(["health", "updates", "waiting"]);
+    expect(at(307)).toEqual(["health", "waiting"]);
+    expect(at(182)).toEqual(["health"]);
+    // Room for a shorter word of a lower rank is still room.
+    expect(at(181)).toEqual(["waiting"]);
+    expect(at(104)).toEqual([]);
+    expect(at(90)).toEqual([]);
   });
 });

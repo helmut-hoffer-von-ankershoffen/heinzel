@@ -41,6 +41,7 @@ from heinzel import HeinzelError, JobInactive, JobLet, NothingDue, __version__
 from heinzel.kernel._logging import log_event
 from heinzel.modules.system.daemon import _nothing_due, _run_receipts
 from heinzel.modules.system.daemon._children import ProcessSpawner
+from heinzel.modules.system.daemon._job_list import JobList
 from heinzel.modules.system.daemon._jobs import Due, Job
 from heinzel.modules.system.daemon._ledger import Ledger
 from heinzel.modules.system.daemon._models import (
@@ -72,10 +73,14 @@ from heinzel.services.core._config import config_file_stamp
 from heinzel.services.core._durable_state import StateUnreadableError, load, refused_once
 from heinzel.services.core._error_kind import broke
 from heinzel.services.core._job_start import JobStart, job_starts, loaded_lets
+from heinzel.services.core._service_mark import ServiceMark
+from heinzel.services.core._user_features import users_feature_enabled
 from heinzel.services.install import _replaced_files, _start_check
 
 if TYPE_CHECKING:
     from datetime import tzinfo
+
+    from pydantic import JsonValue
 
     from heinzel import Kernel
     from heinzel.modules.system.daemon._models import DaemonSettings, JobInfo
@@ -87,6 +92,8 @@ SUPERVISOR_LOCK = "supervisor.lock"
 RESUME_REQUESTS = "resume-requests.json"
 KEEPING_LABELS = {"org:calendar-reminders": "Calendar reminders"}
 """Plain words for why the service keeps running, by resident task (e9g0); others show their id."""
+PACKING = "system.daemon:pack-receipts"
+"""The job that packs old receipts; nobody sees it while the flag `pack_receipts` is off (ADR 0115)."""
 PROOF_LOOK = 1.0
 """Seconds between two looks whether the proof of a new version's start is done (`StartProof`)."""
 
@@ -113,6 +120,9 @@ class ResidentService:
     _owed: OwedProof | None = None
     _finishing: bool = False
     """Whether the jobs wait for a change that ended half way (`_owed`)."""
+    _mark: ServiceMark | None = None
+    """What this service hands its children, so that they know who started them."""
+    _list: JobList | None = None
     _outdated = False
     """Whether such a change ended with another hz than this process started from."""
 
@@ -124,6 +134,7 @@ class ResidentService:
         state_dir: Path
         receipts_dir: Path
         log_path: Path
+        compile_error: str | None
 
         @property
         def paused(self) -> bool: ...
@@ -171,6 +182,30 @@ class ResidentService:
         ledger = Ledger(self.receipts_dir)
         _run_receipts.RunReceipts(self.receipts_dir, self.state_dir / _run_receipts.FILE).found_broken(ledger.broken())
         return ledger
+
+    @property
+    def packs_receipts(self) -> bool:
+        """Whether old receipts are packed, by the person's own settings."""
+        return users_feature_enabled("pack_receipts")
+
+    def pack_receipts(self) -> "JsonValue | JobInactive":
+        """Pack some of the old receipts (`_packing`): never while the background service starts.
+
+        Raises:
+            HeinzelError: If the disk refuses; every receipt is still there.
+        """
+        from heinzel.modules.system.daemon import _packing  # noqa: PLC0415 - one job among many needs it
+
+        if not self.packs_receipts:
+            return JobInactive(reason="Packing receipts is a preview; the feature pack_receipts switches it on.")
+        now = self._clock()
+        service = resident_view(self._read_state("heartbeat.json"), now).supervisor
+        if service is not None and timedelta(0) <= now - service.since < _packing.AFTER_START:
+            return JobInactive(reason="The background service has just started.")
+        receipts = _run_receipts.RunReceipts(self.receipts_dir, self.state_dir / _run_receipts.FILE)
+        if packed := _packing.pack_some(receipts, now):
+            return {"packed": packed}
+        return JobInactive(reason="Few receipts are old enough to be packed.")
 
     def _run_job(
         self,
@@ -266,6 +301,12 @@ class ResidentService:
         view = resident_view(self._read_state("heartbeat.json"), self._clock())
         return view.supervisor is not None and any(item.id == task and item.running for item in view.tasks)
 
+    def serving(self) -> bool:
+        """Whether a live supervisor starts jobs now, from its heartbeat: installed at login, or run in a terminal."""
+        return (
+            not self.paused and resident_view(self._read_state("heartbeat.json"), self._clock()).supervisor is not None
+        )
+
     def quarantined(self, heartbeat: Mapping[str, object] | None = None) -> dict[str, Quarantine]:
         """The jobs the resident service no longer runs after repeated failures, from its heartbeat.
 
@@ -284,15 +325,23 @@ class ResidentService:
                 f", or now with `hz system daemon resume-job {task.id}`",
                 trying=task.trial,
                 next_trial=task.next.astimezone(self._zone) if task.next else None,
+                failed_again=bool(task.last and task.quarantined_since and task.last > task.quarantined_since),
             )
             for task in stopped
         }
 
     def with_passed(self, jobs: "list[JobInfo]", heartbeat: Mapping[str, object] | None = None) -> "list[JobInfo]":
-        """`jobs` with the newest slot of each that went by because nothing was due, from the service's heartbeat."""
+        """`jobs` with what only the service's heartbeat knows of each.
+
+        That is the newest slot that went by because nothing was due, and when the service last started it at all.
+        """
         view = resident_view(self._read_state("heartbeat.json") if heartbeat is None else heartbeat, self._clock())
-        passed = {task.id: task.passed.astimezone(self._zone) for task in view.tasks if task.passed is not None}
-        return [job.model_copy(update={"passed": passed[job.job]}) if job.job in passed else job for job in jobs]
+        known: dict[str, dict[str, datetime]] = {}
+        for task in view.tasks:
+            tried = max((at for at in (task.last, task.since) if at is not None), default=None)
+            seen = {"passed": task.passed, "tried": tried}
+            known[task.id] = {name: at.astimezone(self._zone) for name, at in seen.items() if at is not None}
+        return [job.model_copy(update=known[job.job]) if known.get(job.job) else job for job in jobs]
 
     # The supervisor ---------------------------------------------------------------------------------------------------
 
@@ -353,10 +402,13 @@ class ResidentService:
                     "To run the background service in this terminal, add --foreground."
                 )
                 raise HeinzelError(msg)
+            self._mark = ServiceMark(self.state_dir)
             # The supervisor is long-lived: it shows where its CPU time goes, unless that is switched off (ADR 0184).
             with sampling("daemon", self.state_dir.parent, enabled=self._kernel.settings.activity_sampling):
                 return self._supervise(started, manager_bound, spawner, monotonic, sleep, loops, drain_seconds)
         finally:
+            if self._mark is not None:
+                self._mark.close()
             release(mine)
 
     def _supervise(  # noqa: PLR0913, PLR0917 - serve's resolved arguments
@@ -376,6 +428,7 @@ class ResidentService:
             while held:
                 release(held.pop())
 
+        self._list = JobList(self.state_dir, self._clock())
         scheduler = self._new_scheduler(spawner or self._spawner(), monotonic, held, free)
 
         def drain() -> None:
@@ -506,6 +559,7 @@ class ResidentService:
         """
         scheduler.paused = self.paused
         parts = (
+            partial(self._take_up_jobs, scheduler),
             partial(self._consume_resume_requests, scheduler),
             partial(self._step, scheduler),
             partial(self._write_heartbeat, scheduler, started, manager_bound=manager_bound),
@@ -527,6 +581,16 @@ class ResidentService:
             raise lacking
         again = _start_check.SOON if start is None else _start_check.LATER
         return min([*waits, again.total_seconds()])
+
+    def _take_up_jobs(self, scheduler: Scheduler) -> None:
+        """Take up the jobs that were approved, changed or taken away meanwhile."""
+
+        def read() -> list[Task] | None:
+            tasks = self.tasks()
+            return tasks if self.compile_error is None else None
+
+        if self._list is not None:
+            self._list.look(scheduler, read, self._clock())
 
     def _beside(self, scheduler: Scheduler) -> float | None:
         """Look at what an update left and at the proof of this version's start; the seconds until the next look.
@@ -575,6 +639,7 @@ class ResidentService:
             stderr=self.log_path.parent / "children.err.log",
             starts=starts,
             service_start=secrets.token_hex(8),
+            mark=self._mark,
         )
 
     def observe_start(self) -> tuple[str, str, dict[str, int]] | None:

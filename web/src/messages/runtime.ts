@@ -269,6 +269,7 @@ export const runtime = {
   "channel.devWhat": "Dev: every new build at once, with fewer tests. You can switch back any time.",
   "channel.today": "{channel} today: {version}.",
   "channel.todayUnknown": "{channel} today: couldn't check right now.",
+  "channel.noBeta": "Beta today: nothing yet. It gets Stable's {version} until there is one.",
   "channel.confirmTitle": "Switch to {channel}?",
   "channel.confirmWhat": "Nothing installs now.",
   "channel.betaUpdates": "On Beta, Heinzelmännchen installs each accepted candidate by itself, about one a day.",

@@ -12,6 +12,7 @@ import { HeinzelPage } from "@/heinzel/HeinzelPage";
 import { frame } from "@/test/chat";
 import { dataRights } from "@/test/dataRights";
 import { config, shell } from "@/test/fixtures";
+import { openRecords } from "@/test/heinzelPage";
 import { ownComputer } from "@/test/ownComputer";
 import { expectAccessible, mockApi } from "@/test/render";
 import { renderAt } from "@/test/renderApp";
@@ -330,7 +331,19 @@ describe("personal conversation links", () => {
     const client = queryClient();
     mockApi({
       "/api/heinzel/session": snapshot,
-      "/api/heinzel/personal-artifacts": { session_id: sessionId, artifacts: [] },
+      "/api/heinzel/personal-artifacts": {
+        session_id: sessionId,
+        artifacts: [
+          {
+            session_id: sessionId,
+            request_id: "file-1",
+            provider: "google",
+            kind: "document",
+            ref: "https://docs.google.com/document/d/abcdefghijk/edit",
+            provenance: "principal-submitted",
+          },
+        ],
+      },
     });
     const router = createMemoryRouter([{ path: "/heinzel/:id", element: <HeinzelPage /> }], {
       initialEntries: [`/heinzel/${sessionId}`],
@@ -340,7 +353,8 @@ describe("personal conversation links", () => {
         <RouterProvider router={router} />
       </Providers>,
     );
-    await screen.findByRole("heading", { name: "Personal helper, your Heinzel" });
+    await openRecords();
+    expect(await screen.findByRole("heading", { name: "Associated files" })).toBeInTheDocument();
     for (let refresh = 0; refresh < 3; refresh++) {
       await act(async () => {
         await client.invalidateQueries({ queryKey: ["heinzel", "session", sessionId] });
@@ -608,7 +622,8 @@ describe("personal conversation links", () => {
     fireEvent.click(panel.getByRole("button", { name: "Send" }));
     expect(await panel.findByText("Here are the proposed terms.")).toBeInTheDocument();
     expect(panel.getByText("Subscription usage · cost unknown")).toBeInTheDocument();
-    expect(screen.getByText(/Contract v1: proposed/)).toBeInTheDocument();
+    await openRecords();
+    expect(await screen.findByText(/Contract v1: proposed/)).toBeInTheDocument();
     expect(screen.getByText("Keep notes current.")).toBeInTheDocument();
     const proposed = within(await screen.findByRole("region", { name: "Proposed Heinzel terms" }));
     expect(proposed.getByText("Revision 1 · proposed terms")).toBeInTheDocument();
@@ -655,6 +670,7 @@ describe("personal conversation links", () => {
       },
     });
     renderAt(`/heinzel/${sessionId}?chat=${sessionId}`);
+    await openRecords();
     const reviewButton = await screen.findByRole("button", { name: "Review these terms" });
     await waitFor(() => expect(reviewButton).toBeEnabled());
     fireEvent.click(reviewButton);
@@ -1014,6 +1030,7 @@ describe("personal conversation links", () => {
       "/api/heinzel/agent-schedules": { session_id: "hz-01ARZ3NDEKTSV4RRFFQ69G5FAW", items: [], next_cursor: null },
     });
     renderAt(`/heinzel/${sessionId}?chat=${sessionId}`);
+    await openRecords();
     fireEvent.click(await screen.findByText("Recurring Heinzel turns"));
     expect(await screen.findByText("Saved schedules are unavailable.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Pause future turns" })).not.toBeInTheDocument();
@@ -1057,6 +1074,7 @@ describe("personal conversation links", () => {
     };
     const { calls } = mockApi(answers);
     const first = renderAt(`/heinzel/${sessionId}?chat=${sessionId}`);
+    await openRecords();
     fireEvent.click(await screen.findByText("Recurring Heinzel turns"));
     const button = screen.getByRole("button", { name: "Propose recurring turns" });
     await waitFor(() => expect(button).toBeEnabled());
@@ -1065,6 +1083,7 @@ describe("personal conversation links", () => {
     first.unmount();
     mockApi(answers);
     renderAt(`/heinzel/${sessionId}?chat=${sessionId}`);
+    await openRecords();
     fireEvent.click(await screen.findByText("Recurring Heinzel turns"));
     fireEvent.click(screen.getByRole("button", { name: "Retry same proposal" }));
     await waitFor(() => expect(attempts).toHaveLength(2));
@@ -1522,6 +1541,7 @@ describe("personal conversation links", () => {
       return { router, unmount: view.unmount };
     }
     const first = renderDraftPath(`/heinzel/${sessionId}?chat=${sessionId}`);
+    await openRecords();
     fireEvent.click(await screen.findByText("Release draft activity"));
     fireEvent.click(await screen.findByRole("button", { name: "Review draft share" }));
     const heading = await screen.findByRole("heading", { name: "Review release draft share" });
@@ -2289,6 +2309,7 @@ it("shows only owner-session associations and recorded review states in the agen
     },
   });
   renderAt(`/heinzel/${sessionId}?chat=${sessionId}`);
+  await openRecords();
   const link = await screen.findByRole("link", { name: /Google Doc/ });
   expect(link).toHaveAttribute("href", ref);
   expect(screen.getAllByText(/hz has not checked your access/).length).toBeGreaterThan(0);
@@ -2386,6 +2407,7 @@ it("holds source review while the reply is unsettled", async () => {
       <RouterProvider router={router} />
     </Providers>,
   );
+  await openRecords();
   fireEvent.change(await screen.findByLabelText("Read operation"), { target: { value: "calendar.events" } });
   expect(screen.getByRole("button", { name: "Prepare review" })).toBeEnabled();
   fireEvent.change(screen.getByLabelText(/^Message /), { target: { value: "Suggest an interval" } });

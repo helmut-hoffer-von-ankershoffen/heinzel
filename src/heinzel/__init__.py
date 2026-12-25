@@ -289,7 +289,17 @@ from heinzel.kernel._protocols import (
     WorkingLocationType,
     is_https_url,
 )
-from heinzel.kernel.look._contributions import ChartStrip, ShareBar, ShareSegment, Sparkline, WidgetView, WidgetViews
+from heinzel.kernel.look._contributions import (
+    ChartStrip,
+    HeinzelLook,
+    ShareBar,
+    ShareSegment,
+    Sparkline,
+    TextWidget,
+    WidgetHeinzel,
+    WidgetView,
+    WidgetViews,
+)
 
 __all__ = [
     "AI_MODELS_INTERFACE",
@@ -398,6 +408,7 @@ __all__ = [
     "GraphicWidget",
     "HealthLet",
     "HeinzelError",
+    "HeinzelLook",
     "Homebrew",
     "HttpsUrl",
     "HzTools",
@@ -530,6 +541,7 @@ __all__ = [
     "TelemetryEntry",
     "TelemetryLog",
     "TelemetryRead",
+    "TextWidget",
     "Theme",
     "ThemeBackdrop",
     "ThemeChoice",
@@ -557,6 +569,7 @@ __all__ = [
     "ViewLet",
     "Widget",
     "WidgetAction",
+    "WidgetHeinzel",
     "WidgetLet",
     "WidgetView",
     "WidgetViews",

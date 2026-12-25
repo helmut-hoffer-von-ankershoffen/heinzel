@@ -503,7 +503,8 @@ def test_once_an_hour_the_tick_reports_what_doctor_finds(make_kernel, monkeypatc
     assert len(service.recent()) == 1
     notice = service.recent()[0]
     assert notice.kind is NoticeKind.DOCTOR
-    assert "sick: thing" in notice.body
+    assert notice.resolve_when is not None
+    assert "sick: thing" in notice.resolve_when.checks_up  # its words name the most important finding of this machine
     assert (notice.route, notice.command) == ("/doctor", "hz system doctor")
 
 

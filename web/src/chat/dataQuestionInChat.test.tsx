@@ -55,7 +55,8 @@ it("asks nothing while a message of the person's own is not settled", async () =
   renderAt(`/heinzel?chat=${sessionId}`);
   await screen.findByRole("region", { name: "Pip wants to read your work items." });
   fireEvent.change(await screen.findByLabelText(/^Message /), { target: { value: "Never mind" } });
-  fireEvent.click(screen.getByRole("button", { name: "Send" }));
+  const chat = within(screen.getByRole("complementary", { name: "Chat" }));
+  fireEvent.click(chat.getByRole("button", { name: "Send" }));
   await screen.findByRole("button", { name: "Try again" });
   expect(screen.queryByRole("region", { name: "Pip wants to read your work items." })).not.toBeInTheDocument();
 });

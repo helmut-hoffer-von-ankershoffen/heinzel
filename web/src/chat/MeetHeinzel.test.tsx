@@ -1,7 +1,7 @@
 // Meet your first Heinzelmännchen: the look editor by part and by list, Surprise me and Undo, the mission, a11y.
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { expectAccessible, mockApi } from "@/test/render";
@@ -109,13 +109,48 @@ describe("Meet your first Heinzelmännchen", () => {
     expect(within(list).getByRole("radio", { name: /^Accessories/ })).toHaveAttribute("aria-checked", "true");
   });
 
-  it("offers the missions with one-line first-person jobs, Your day recommended", async () => {
+  const made = { session_id: helmi, heinzel_id: helmi, name: "Helmi", messages: [] };
+
+  it("saves what it is there for, in your own words or a suggestion you change", async () => {
+    const { calls } = mockApi({
+      "/api/heinzel/new-chat": made,
+      "/api/heinzel/set-role": { session_id: helmi },
+      "/api/heinzel/sessions": { sessions: [] },
+    });
     const user = userEvent.setup();
-    show();
-    expect(screen.getByRole("radio", { name: /Your day \(Recommended\)/ })).toBeChecked();
-    expect(screen.getAllByText("I am your day's assistant. I keep your day in order.")).not.toHaveLength(0);
-    await user.click(screen.getByRole("radio", { name: /Your reading/ }));
-    expect(screen.getByText(/I keep your reading close/)).toBeInTheDocument();
+    const created: string[] = [];
+    show((id) => created.push(id));
+    const why = screen.getByRole("textbox", { name: "What is it there for?" });
+    expect(why).toHaveValue("");
+    await user.click(screen.getByRole("button", { name: "Keep my day in order." }));
+    await user.type(why, " Mornings first.");
+    await user.click(screen.getByRole("button", { name: "Start" }));
+    await waitFor(() => expect(created).toEqual([helmi]));
+    const role = calls.find((call) => call.url.endsWith("/heinzel/set-role"));
+    expect(await role?.json()).toEqual({ session_id: helmi, role: "Keep my day in order. Mornings first." });
+  });
+
+  it("makes no second Heinzel when only what it is there for was not saved", async () => {
+    let works = false;
+    const { calls } = mockApi({
+      "/api/heinzel/new-chat": made,
+      "/api/heinzel/set-role": () => (works ? { session_id: helmi } : { status: 503, body: { error: "away" } }),
+      "/api/heinzel/sessions": { sessions: [] },
+    });
+    const user = userEvent.setup();
+    const created: string[] = [];
+    show((id) => created.push(id));
+    await user.click(screen.getByRole("button", { name: "Keep my day in order." }));
+    await user.click(screen.getByRole("button", { name: "Start" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Helmi is there, but what it is there for was not saved.",
+    );
+    expect(created).toEqual([]);
+    expect(screen.getByRole("textbox", { name: "What is it there for?" })).toHaveValue("Keep my day in order.");
+    works = true;
+    await user.click(screen.getByRole("button", { name: "Save it again" }));
+    await waitFor(() => expect(created).toEqual([helmi]));
+    expect(calls.filter((call) => call.url.endsWith("/heinzel/new-chat"))).toHaveLength(1);
   });
 
   it("starts with the look and the name it shows", async () => {

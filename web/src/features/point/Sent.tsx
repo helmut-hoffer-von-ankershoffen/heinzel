@@ -4,7 +4,8 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { t } from "@/i18n";
-import { shownOnTop, useTopLayer } from "./layer";
+import { useTopLayer } from "./layer";
+import { shownOnTop } from "./onTop";
 import { type Sent as SentIssue, setPoint } from "./store";
 import { wayTo } from "./way";
 

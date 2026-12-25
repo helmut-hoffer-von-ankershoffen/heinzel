@@ -51,8 +51,10 @@ final class ChromeCookieBridge {
 
     // MARK: an import Core has not acknowledged
 
-    /// At launch, before any attach: take out what an import wrote that nobody acknowledged before the app ended.
+    /// At launch, before any attach: take out what an import wrote that nobody acknowledged before the app ended, and
+    /// remove the copies of Chrome's database an older app may have left in the temporary folder.
     func recoverAtLaunch() {
+        Task.detached(priority: .utility) { ChromeCookieDatabase.removeOldCopies() }
         guard !ChromeCookiePending.load().isEmpty else { return }  // the usual start makes no taker and reads one missing file
         let taker = taker()
         Task.detached { await taker.recover() }

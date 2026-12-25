@@ -199,7 +199,7 @@ describe("pause and retire", () => {
     expect(screen.queryByRole("button", { name: "Retire…" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Restore…" }));
     const dialog = within(await screen.findByRole("alertdialog", { name: "Restore Helmi?" }));
-    expect(dialog.getByText("Its schedules stay paused until you resume them.")).toBeInTheDocument();
+    expect(dialog.getByText("Its jobs and schedules stay paused until you resume them.")).toBeInTheDocument();
     fireEvent.click(dialog.getByRole("button", { name: "Restore Helmi" }));
     await waitFor(() => expect(posted(calls, "/heinzel/restore")).toHaveLength(1));
   });
@@ -214,7 +214,7 @@ describe("pause and retire", () => {
 
   it("has nothing to pause without a schedule", () => {
     renderPage(<LifecycleSection snapshot={{ ...snapshot, schedule: null }} />);
-    expect(screen.getByText("Nothing to pause · no schedule")).toBeInTheDocument();
+    expect(screen.getByText("At work · pause a job in its own row above")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Pause" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Retire…" })).toBeInTheDocument();
   });

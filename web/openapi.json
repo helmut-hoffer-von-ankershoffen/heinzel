@@ -1,46 +1,34 @@
 {
   "components": {
     "schemas": {
-      "Access": {
-        "description": "A connector's sign-in as its own provider sees it: account, grants, and what can be done (ADR 0136).",
+      "Access-Input": {
+        "additionalProperties": false,
+        "description": "All a Heinzel may use, in every one of its jobs: what the person's yes is bound to.",
         "properties": {
-          "flow": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/SignInFlow"
+          "may": {
+            "description": "Each thing it may use.",
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "folder": "#/components/schemas/MayFolder",
+                  "read": "#/components/schemas/MayRead"
+                },
+                "propertyName": "kind"
               },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Its sign-in running now or ended last; none."
-          },
-          "message": {
-            "default": "",
-            "description": "What the request did, such as signing out; empty if nothing.",
-            "title": "Message",
-            "type": "string"
-          },
-          "name": {
-            "description": "Qualified name of the module, as `hz system connector list` names it.",
-            "title": "Name",
-            "type": "string"
-          },
-          "status": {
-            "$ref": "#/components/schemas/SignInStatus",
-            "description": "Who is signed in, which grants hold, and whether the tool can run."
-          },
-          "title": {
-            "description": "Its name for people, e.g. `Google`.",
-            "title": "Title",
-            "type": "string"
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/MayFolder"
+                },
+                {
+                  "$ref": "#/components/schemas/MayRead"
+                }
+              ]
+            },
+            "maxItems": 8,
+            "title": "May",
+            "type": "array"
           }
         },
-        "required": [
-          "name",
-          "title",
-          "status"
-        ],
         "title": "Access",
         "type": "object"
       },
@@ -1700,6 +1688,107 @@
         "title": "AgentWrites",
         "type": "object"
       },
+      "Answered": {
+        "description": "How the Heinzel stands after an answer, and which one was made by it.",
+        "properties": {
+          "access": {
+            "$ref": "#/components/schemas/heinzel__modules__heinzel___job_models__Access",
+            "description": "What it may use, as the person approved it."
+          },
+          "asks": {
+            "description": "Its open questions, oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/HeinzelAsk"
+            },
+            "title": "Asks",
+            "type": "array"
+          },
+          "created": {
+            "anyOf": [
+              {
+                "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The Heinzel a yes has made; null otherwise.",
+            "title": "Created"
+          },
+          "home": {
+            "description": "Your home folder in this workspace; a folder may start with `~/` for it.",
+            "title": "Home",
+            "type": "string"
+          },
+          "jobs": {
+            "description": "Its jobs, oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/JobView"
+            },
+            "title": "Jobs",
+            "type": "array"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why this Heinzel can't work now, such as the chosen AI; its jobs wait until then.",
+            "title": "Problem"
+          },
+          "readable": {
+            "description": "The kinds of data a Heinzel can read here now; asking for another one is refused.",
+            "items": {
+              "enum": [
+                "work-items",
+                "mail",
+                "calendar",
+                "documents"
+              ],
+              "type": "string"
+            },
+            "title": "Readable",
+            "type": "array"
+          },
+          "role": {
+            "default": "",
+            "description": "What it is there for, in plain words.",
+            "title": "Role",
+            "type": "string"
+          },
+          "service": {
+            "description": "Whether the background service runs; without it no job starts by itself.",
+            "title": "Service",
+            "type": "boolean"
+          },
+          "session_id": {
+            "description": "The Heinzel.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "zone": {
+            "description": "The time zone of the workspace, whose clock the times mean, e.g. Europe/Berlin.",
+            "title": "Zone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "access",
+          "zone",
+          "home",
+          "service",
+          "readable"
+        ],
+        "title": "Answered",
+        "type": "object"
+      },
       "AssetTypeDoc": {
         "description": "An asset type of a playbook (ADR 0037).",
         "properties": {
@@ -2625,6 +2714,12 @@
             "description": "A command to connect a calendar, if available.",
             "title": "Fix"
           },
+          "has_working_locations": {
+            "default": true,
+            "description": "False when the adapter knows that this account can't have working locations.",
+            "title": "Has Working Locations",
+            "type": "boolean"
+          },
           "problem": {
             "anyOf": [
               {
@@ -2694,7 +2789,7 @@
           },
           "working_location_editable": {
             "default": false,
-            "description": "Whether the working location of a day can be set here: the bound adapter defines `set_working_location` and may write the calendar. Says nothing about the granted sign-in scope.",
+            "description": "Whether the working location of a day can be set here: the bound adapter defines `set_working_location` and may write the calendar, and the account can have one. Says nothing about the granted sign-in scope.",
             "title": "Working Location Editable",
             "type": "boolean"
           }
@@ -3610,6 +3705,17 @@
             ],
             "title": "Tone",
             "type": "string"
+          },
+          "whole": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TextWidget"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set by the host only: the `TextWidget` this card stands for, drawn instead of it. An app that doesn't know the kind shows the card, with the start of the text."
           }
         },
         "required": [
@@ -3791,6 +3897,12 @@
             ],
             "description": "The release Beta takes today; none when it can't be asked now.",
             "title": "Beta"
+          },
+          "beta_is_stable": {
+            "default": false,
+            "description": "Whether nothing is on Beta now, so that it takes Stable's release.",
+            "title": "Beta Is Stable",
+            "type": "boolean"
           },
           "changed": {
             "description": "Whether this call switched the channel.",
@@ -4804,6 +4916,18 @@
             ],
             "description": "The one action that fixes it, as data; left out if none."
           },
+          "by_itself": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What Heinzel does about it by itself, as one plain sentence, so nobody has to act; only what the code really does, left out otherwise.",
+            "title": "By Itself"
+          },
           "cause": {
             "anyOf": [
               {
@@ -4813,7 +4937,7 @@
                 "type": "null"
               }
             ],
-            "description": "The cause in a few words, e.g. `Nobody serves mail`, so heads group checks by cause; left out if none.",
+            "description": "The cause in a few plain words, e.g. `No connector is chosen for mail`, so heads group checks by cause; left out if none.",
             "title": "Cause"
           },
           "detail": {
@@ -4843,6 +4967,18 @@
             "description": "What was checked.",
             "title": "Name",
             "type": "string"
+          },
+          "remedy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the person does about it, as one plain sentence without a command, e.g. `Sign in under AI access in Settings`; left out if `fix` is one already.",
+            "title": "Remedy"
           },
           "status": {
             "$ref": "#/components/schemas/Status",
@@ -5196,6 +5332,18 @@
             "title": "Desktop",
             "type": "boolean"
           },
+          "grant": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For the page that asked, never at a terminal: what it brings along to be shown more for five minutes.",
+            "title": "Grant"
+          },
           "profiles": {
             "default": [],
             "description": "Chrome's profiles on this computer.",
@@ -5214,11 +5362,11 @@
                 "type": "null"
               }
             ],
-            "description": "Why not, when `supported` is false.",
+            "description": "Why there are no profiles, such as macOS not allowing it, and what to do about it.",
             "title": "Reason"
           },
           "supported": {
-            "description": "False where hz has no supported way to read Chrome's cookies.",
+            "description": "False only where nothing can be imported: a computer with no supported way, or without Chrome.",
             "title": "Supported",
             "type": "boolean"
           }
@@ -5227,6 +5375,39 @@
           "supported"
         ],
         "title": "ChromeProfiles",
+        "type": "object"
+      },
+      "ChromeStatus": {
+        "description": "Whether sign-ins from Chrome can be imported here, as far as it shows without a look at Chrome.",
+        "properties": {
+          "desktop": {
+            "default": false,
+            "description": "Whether the Heinzel Mac app is connected, which alone imports.",
+            "title": "Desktop",
+            "type": "boolean"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why not, when `supported` is false.",
+            "title": "Reason"
+          },
+          "supported": {
+            "description": "False on a computer with no supported way to import.",
+            "title": "Supported",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "supported"
+        ],
+        "title": "ChromeStatus",
         "type": "object"
       },
       "ClaudeScan": {
@@ -6972,6 +7153,18 @@
       "CookieSites": {
         "description": "A dry run: the sites an import from this profile could bring in. Nothing was read from the Keychain.",
         "properties": {
+          "grant": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For the page that asked, never at a terminal: what it brings along to be shown more for five minutes.",
+            "title": "Grant"
+          },
           "profile": {
             "description": "The Chrome profile.",
             "title": "Profile",
@@ -7516,6 +7709,12 @@
             "description": "When the background repair (`hz system doctor heal`) last repaired it by itself.",
             "title": "Repaired At"
           },
+          "stalled": {
+            "default": false,
+            "description": "Whether the loaded service has done nothing for too long: a restart helps.",
+            "title": "Stalled",
+            "type": "boolean"
+          },
           "supervisor": {
             "anyOf": [
               {
@@ -7966,6 +8165,40 @@
             "description": "Optional short designation shown beside the label.",
             "title": "Badge"
           },
+          "effect": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "command": "#/components/schemas/RunCommand",
+                    "navigate": "#/components/schemas/Navigate",
+                    "open": "#/components/schemas/OpenUrl",
+                    "operation": "#/components/schemas/RunOperation"
+                  },
+                  "propertyName": "kind"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Navigate"
+                  },
+                  {
+                    "$ref": "#/components/schemas/OpenUrl"
+                  },
+                  {
+                    "$ref": "#/components/schemas/RunOperation"
+                  },
+                  {
+                    "$ref": "#/components/schemas/RunCommand"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What a press on the line does, by keyboard too; without one the line only says it.",
+            "title": "Effect"
+          },
           "icon": {
             "anyOf": [
               {
@@ -8019,8 +8252,20 @@
                 "type": "null"
               }
             ],
-            "description": "Optional semantic state icon.",
+            "description": "Optional semantic state icon, before the text in its tone.",
             "title": "Icon"
+          },
+          "icon_src": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set by the host only: where the app loads `plugin_icon` from; none when the file can't be used.",
+            "title": "Icon Src"
           },
           "live": {
             "anyOf": [
@@ -8051,6 +8296,20 @@
             ],
             "description": "Optional live value rendered after the text.",
             "title": "Live"
+          },
+          "plugin_icon": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "pattern": "^[a-z][a-z0-9-]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "An icon of the plugin's own, `<package>/icons/<name>.svg`, drawn instead of `icon` wherever the app can show it.",
+            "title": "Plugin Icon"
           },
           "secondary": {
             "anyOf": [
@@ -10675,6 +10934,33 @@
         "title": "HeadShare",
         "type": "object"
       },
+      "Headline": {
+        "description": "The most important finding, for a person who is no programmer.",
+        "properties": {
+          "calm": {
+            "default": false,
+            "description": "Whether Heinzel mends all of it by itself and nothing is down: no cause for alarm.",
+            "title": "Calm",
+            "type": "boolean"
+          },
+          "detail": {
+            "description": "Who does something about it and what, then how many more findings there are.",
+            "title": "Detail",
+            "type": "string"
+          },
+          "title": {
+            "description": "What is wrong, in plain words.",
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "detail"
+        ],
+        "title": "Headline",
+        "type": "object"
+      },
       "HealthReport": {
         "description": "All health checks, and the overall status: DOWN beats DEGRADED beats UP.",
         "properties": {
@@ -10688,6 +10974,17 @@
             "description": "Checks by qualified module name.",
             "title": "Checks",
             "type": "object"
+          },
+          "headline": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Headline"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The most important finding in plain words and who acts on it; none if all is up."
           },
           "status": {
             "$ref": "#/components/schemas/Status",
@@ -10807,6 +11104,252 @@
         "title": "HeinzelAppearance",
         "type": "object"
       },
+      "HeinzelAsk": {
+        "description": "One question to the person: a stored text and one press.",
+        "properties": {
+          "access": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/heinzel__modules__heinzel___job_models__Access"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "All this Heinzel may use after a yes, not only what is new."
+          },
+          "ask_id": {
+            "description": "This question.",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
+            "title": "Ask Id",
+            "type": "string"
+          },
+          "asked_at": {
+            "description": "When it was asked.",
+            "format": "date-time",
+            "title": "Asked At",
+            "type": "string"
+          },
+          "by": {
+            "description": "Who wrote it.",
+            "enum": [
+              "heinzel",
+              "person"
+            ],
+            "title": "By",
+            "type": "string"
+          },
+          "digest": {
+            "description": "What the press must name.",
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Digest",
+            "type": "string"
+          },
+          "has": {
+            "$ref": "#/components/schemas/heinzel__modules__heinzel___job_models__Access",
+            "description": "What it may use today, to show what is new."
+          },
+          "heinzel": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NewHeinzel"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Another Heinzel."
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the other Heinzel could not work now, such as the chosen AI; null when it can.",
+            "title": "Problem"
+          },
+          "session_id": {
+            "description": "The Heinzel that asks, or that the person changes.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "state": {
+            "default": "open",
+            "description": "How it stands.",
+            "enum": [
+              "open",
+              "yes",
+              "no"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "why": {
+            "default": "",
+            "description": "The reason, in the Heinzel's own words.",
+            "maxLength": 600,
+            "title": "Why",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ask_id",
+          "session_id",
+          "by",
+          "digest",
+          "asked_at"
+        ],
+        "title": "HeinzelAsk",
+        "type": "object"
+      },
+      "HeinzelJob": {
+        "additionalProperties": false,
+        "description": "What a Heinzel does for its person: a prompt in plain words, and a time.",
+        "properties": {
+          "job_id": {
+            "description": "Stays the same when the job changes.",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
+            "title": "Job Id",
+            "type": "string"
+          },
+          "task": {
+            "description": "What to do, in plain words.",
+            "maxLength": 6000,
+            "minLength": 1,
+            "title": "Task",
+            "type": "string"
+          },
+          "tell": {
+            "default": "needs-you",
+            "description": "When it sends a notification; the report is in the chat every time.",
+            "enum": [
+              "needs-you",
+              "every-time",
+              "never"
+            ],
+            "title": "Tell",
+            "type": "string"
+          },
+          "title": {
+            "description": "A short name for the job.",
+            "maxLength": 80,
+            "minLength": 1,
+            "pattern": "^[^\\x00-\\x1f\\x7f\\x85\\u2028\\u2029]*$",
+            "title": "Title",
+            "type": "string"
+          },
+          "today": {
+            "default": false,
+            "description": "Whether its latest report stands on Today.",
+            "title": "Today",
+            "type": "boolean"
+          },
+          "when": {
+            "$ref": "#/components/schemas/JobWhen",
+            "description": "When it runs."
+          }
+        },
+        "required": [
+          "job_id",
+          "title",
+          "task"
+        ],
+        "title": "HeinzelJob",
+        "type": "object"
+      },
+      "HeinzelJobs": {
+        "description": "What a Heinzel is there for, its jobs, what it may use and what it asks.",
+        "properties": {
+          "access": {
+            "$ref": "#/components/schemas/heinzel__modules__heinzel___job_models__Access",
+            "description": "What it may use, as the person approved it."
+          },
+          "asks": {
+            "description": "Its open questions, oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/HeinzelAsk"
+            },
+            "title": "Asks",
+            "type": "array"
+          },
+          "home": {
+            "description": "Your home folder in this workspace; a folder may start with `~/` for it.",
+            "title": "Home",
+            "type": "string"
+          },
+          "jobs": {
+            "description": "Its jobs, oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/JobView"
+            },
+            "title": "Jobs",
+            "type": "array"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why this Heinzel can't work now, such as the chosen AI; its jobs wait until then.",
+            "title": "Problem"
+          },
+          "readable": {
+            "description": "The kinds of data a Heinzel can read here now; asking for another one is refused.",
+            "items": {
+              "enum": [
+                "work-items",
+                "mail",
+                "calendar",
+                "documents"
+              ],
+              "type": "string"
+            },
+            "title": "Readable",
+            "type": "array"
+          },
+          "role": {
+            "default": "",
+            "description": "What it is there for, in plain words.",
+            "title": "Role",
+            "type": "string"
+          },
+          "service": {
+            "description": "Whether the background service runs; without it no job starts by itself.",
+            "title": "Service",
+            "type": "boolean"
+          },
+          "session_id": {
+            "description": "The Heinzel.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "zone": {
+            "description": "The time zone of the workspace, whose clock the times mean, e.g. Europe/Berlin.",
+            "title": "Zone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "access",
+          "zone",
+          "home",
+          "service",
+          "readable"
+        ],
+        "title": "HeinzelJobs",
+        "type": "object"
+      },
       "HeinzelList": {
         "description": "`hz heinzel list`: the directories searched and one Heinzelmännchen per contract found in them.",
         "properties": {
@@ -10847,6 +11390,113 @@
           "next"
         ],
         "title": "HeinzelList",
+        "type": "object"
+      },
+      "HeinzelLook": {
+        "additionalProperties": false,
+        "description": "How a Heinzel looks, as the app draws it: the same choices as its own appearance, never a picture's address.",
+        "properties": {
+          "accessories": {
+            "description": "What it wears or carries.",
+            "items": {
+              "enum": [
+                "umbrella",
+                "sunglasses",
+                "scarf"
+              ],
+              "type": "string"
+            },
+            "maxItems": 3,
+            "title": "Accessories",
+            "type": "array"
+          },
+          "age": {
+            "default": "grown",
+            "description": "Its age.",
+            "enum": [
+              "baby",
+              "young",
+              "grown",
+              "old"
+            ],
+            "title": "Age",
+            "type": "string"
+          },
+          "beard": {
+            "anyOf": [
+              {
+                "enum": [
+                  "none",
+                  "short",
+                  "medium",
+                  "long"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its beard; none leaves it to the age.",
+            "title": "Beard"
+          },
+          "build": {
+            "default": "regular",
+            "description": "Its body shape.",
+            "enum": [
+              "slim",
+              "regular",
+              "round"
+            ],
+            "title": "Build",
+            "type": "string"
+          },
+          "hat": {
+            "anyOf": [
+              {
+                "enum": [
+                  "red",
+                  "rust",
+                  "ochre",
+                  "green",
+                  "teal",
+                  "blue",
+                  "purple",
+                  "slate"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The colour of its hat; none leaves it to the theme.",
+            "title": "Hat"
+          },
+          "shirt": {
+            "anyOf": [
+              {
+                "enum": [
+                  "green",
+                  "blue",
+                  "purple",
+                  "red-brown",
+                  "ochre",
+                  "teal",
+                  "slate",
+                  "rose"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The colour of its shirt; none leaves it to the theme.",
+            "title": "Shirt"
+          }
+        },
+        "title": "HeinzelLook",
         "type": "object"
       },
       "HeinzelSummary": {
@@ -11836,6 +12486,19 @@
             "title": "Timeout Seconds",
             "type": "number"
           },
+          "tried": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the background service last started it, or saw it end, even if that run left no receipt.",
+            "title": "Tried"
+          },
           "trigger": {
             "default": "cron",
             "description": "What starts it: cron, every (an interval) or resident.",
@@ -11856,6 +12519,183 @@
           "last_as_of"
         ],
         "title": "JobInfo",
+        "type": "object"
+      },
+      "JobRun": {
+        "description": "One run of a job.",
+        "properties": {
+          "job_id": {
+            "description": "The job.",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
+            "title": "Job Id",
+            "type": "string"
+          },
+          "meant_for": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The time it was due; null for the first one after a yes and for Try it now.",
+            "title": "Meant For"
+          },
+          "outcome": {
+            "description": "How it ended.",
+            "enum": [
+              "running",
+              "done",
+              "failed",
+              "skipped"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "reason": {
+            "default": "",
+            "description": "Why it failed or was skipped, in plain words.",
+            "maxLength": 600,
+            "title": "Reason",
+            "type": "string"
+          },
+          "report": {
+            "default": "",
+            "description": "The Heinzel's report.",
+            "title": "Report",
+            "type": "string"
+          },
+          "run_id": {
+            "description": "This run.",
+            "title": "Run Id",
+            "type": "string"
+          },
+          "seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How long it took; null while it runs.",
+            "title": "Seconds"
+          },
+          "started_at": {
+            "description": "When it began.",
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "job_id",
+          "started_at",
+          "outcome"
+        ],
+        "title": "JobRun",
+        "type": "object"
+      },
+      "JobView": {
+        "description": "A job as it stands.",
+        "properties": {
+          "job": {
+            "$ref": "#/components/schemas/HeinzelJob",
+            "description": "The job."
+          },
+          "last_run": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JobRun"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The latest run."
+          },
+          "next_run": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it runs next.",
+            "title": "Next Run"
+          },
+          "state": {
+            "description": "Whether its times count.",
+            "enum": [
+              "on",
+              "paused"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job",
+          "state"
+        ],
+        "title": "JobView",
+        "type": "object"
+      },
+      "JobWhen": {
+        "additionalProperties": false,
+        "description": "When a job runs, in the workspace's own time; nothing set means only when asked.",
+        "properties": {
+          "days": {
+            "description": "Weekdays; empty means every day.",
+            "items": {
+              "enum": [
+                "mon",
+                "tue",
+                "wed",
+                "thu",
+                "fri",
+                "sat",
+                "sun"
+              ],
+              "type": "string"
+            },
+            "maxItems": 7,
+            "title": "Days",
+            "type": "array"
+          },
+          "every_minutes": {
+            "anyOf": [
+              {
+                "maximum": 1440.0,
+                "minimum": 5.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Instead of clock times: every so many minutes.",
+            "title": "Every Minutes"
+          },
+          "times": {
+            "description": "Clock times, HH:MM.",
+            "items": {
+              "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$",
+              "type": "string"
+            },
+            "maxItems": 24,
+            "title": "Times",
+            "type": "array"
+          }
+        },
+        "title": "JobWhen",
         "type": "object"
       },
       "JsonValue": {},
@@ -12874,6 +13714,61 @@
         "title": "ManualInstall",
         "type": "object"
       },
+      "MayFolder": {
+        "additionalProperties": false,
+        "description": "Work in one folder by itself, with the person's rights: files, any command, the network.",
+        "properties": {
+          "folder": {
+            "description": "The folder, as a full path; `~/` is your home folder, and hz keeps the real path it leads to.",
+            "maxLength": 1000,
+            "minLength": 2,
+            "pattern": "^(?:/|~/)[^\\x00-\\x1f\\x7f]*$",
+            "title": "Folder",
+            "type": "string"
+          },
+          "kind": {
+            "const": "folder",
+            "default": "folder",
+            "description": "This entry works in a folder.",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "folder"
+        ],
+        "title": "MayFolder",
+        "type": "object"
+      },
+      "MayRead": {
+        "additionalProperties": false,
+        "description": "Read one kind of the person's data (ADR 0193).",
+        "properties": {
+          "data": {
+            "description": "The kind of data.",
+            "enum": [
+              "work-items",
+              "mail",
+              "calendar",
+              "documents"
+            ],
+            "title": "Data",
+            "type": "string"
+          },
+          "kind": {
+            "const": "read",
+            "default": "read",
+            "description": "This entry reads a kind of data.",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "MayRead",
+        "type": "object"
+      },
       "Measurements": {
         "description": "A contract's success test so far: its drafts, how long drafting took and how much was changed.",
         "properties": {
@@ -13375,6 +14270,58 @@
           "inbox_position"
         ],
         "title": "MessageAccepted",
+        "type": "object"
+      },
+      "MessageJobRun": {
+        "description": "What the chat shows of the run a message belongs to, so that it needs to read no text for it.",
+        "properties": {
+          "job_id": {
+            "description": "The job.",
+            "title": "Job Id",
+            "type": "string"
+          },
+          "meant_for": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The time it was due; null for Try it now.",
+            "title": "Meant For"
+          },
+          "outcome": {
+            "description": "How it stands.",
+            "enum": [
+              "running",
+              "done",
+              "failed",
+              "skipped"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "run_id": {
+            "description": "The run.",
+            "title": "Run Id",
+            "type": "string"
+          },
+          "title": {
+            "description": "The job's name when it ran.",
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "job_id",
+          "title",
+          "outcome"
+        ],
+        "title": "MessageJobRun",
         "type": "object"
       },
       "MetricWidget": {
@@ -14097,6 +15044,53 @@
         "title": "Navigate",
         "type": "object"
       },
+      "NewHeinzel": {
+        "additionalProperties": false,
+        "description": "Another Heinzel that is suggested: who it is, its jobs and what it may use, for one yes.",
+        "properties": {
+          "access": {
+            "$ref": "#/components/schemas/heinzel__modules__heinzel___job_models__Access",
+            "description": "What it may use; often nothing."
+          },
+          "appearance": {
+            "$ref": "#/components/schemas/HeinzelAppearance",
+            "description": "The look it will have; hz picks what nobody chose."
+          },
+          "jobs": {
+            "description": "Its jobs; each runs once as soon as the person says yes.",
+            "items": {
+              "$ref": "#/components/schemas/HeinzelJob"
+            },
+            "maxItems": 5,
+            "minItems": 1,
+            "title": "Jobs",
+            "type": "array"
+          },
+          "name": {
+            "description": "Its name.",
+            "maxLength": 100,
+            "minLength": 1,
+            "pattern": "^[^\\x00-\\x1f\\x7f\\x85\\u2028\\u2029]*$",
+            "title": "Name",
+            "type": "string"
+          },
+          "role": {
+            "description": "What it is there for, in plain words.",
+            "maxLength": 600,
+            "minLength": 1,
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "role",
+          "appearance",
+          "jobs"
+        ],
+        "title": "NewHeinzel",
+        "type": "object"
+      },
       "Node": {
         "additionalProperties": false,
         "description": "A JGF node: an artifact or a Heinzelmännchen.",
@@ -14349,6 +15343,18 @@
           "kind": {
             "$ref": "#/components/schemas/NoticeKind",
             "description": "What it is about."
+          },
+          "order": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What its person ordered it for, such as a job; it comes at its time then.",
+            "title": "Order"
           },
           "popup": {
             "description": "Whether it is shown as a desktop notification at all; false: in the list only.",
@@ -18535,6 +19541,12 @@
       "Quarantine": {
         "description": "Why the background service no longer runs a job, and what lets it run again.",
         "properties": {
+          "failed_again": {
+            "default": false,
+            "description": "Whether it ran again since and that didn't work either.",
+            "title": "Failed Again",
+            "type": "boolean"
+          },
           "lifted_by": {
             "description": "What lets it run again, with the command that does it now.",
             "title": "Lifted By",
@@ -21069,6 +22081,17 @@
             "title": "Id",
             "type": "string"
           },
+          "job_run": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MessageJobRun"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The job's run this message belongs to; null for everything else."
+          },
           "origin": {
             "default": "unknown",
             "description": "Authenticated acceptance channel if recorded; not proof of human authorship or permission.",
@@ -21479,7 +22502,7 @@
           },
           "waiting_count": {
             "default": 0,
-            "description": "Items open for the owner: unsettled write drafts plus a pending check-in proposal.",
+            "description": "Items open for the owner: open questions about jobs plus a pending check-in proposal; write drafts of the removed preview are not counted.",
             "minimum": 0.0,
             "title": "Waiting Count",
             "type": "integer"
@@ -24440,6 +25463,87 @@
           "text"
         ],
         "title": "TextBlock",
+        "type": "object"
+      },
+      "TextWidget": {
+        "additionalProperties": false,
+        "description": "A text shown whole: a report, or a post that waits for a yes. The card is as high as the text needs.",
+        "properties": {
+          "actions": {
+            "description": "Up to three buttons.",
+            "items": {
+              "$ref": "#/components/schemas/WidgetAction"
+            },
+            "maxItems": 3,
+            "title": "Actions",
+            "type": "array"
+          },
+          "heinzel": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WidgetHeinzel"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The Heinzel that wrote it."
+          },
+          "kind": {
+            "const": "text",
+            "default": "text",
+            "description": "A whole text.",
+            "title": "Kind",
+            "type": "string"
+          },
+          "made_at": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LiveTime"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the text was made; the card says it in words."
+          },
+          "size": {
+            "anyOf": [
+              {
+                "enum": [
+                  "small",
+                  "medium",
+                  "wide"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Room in the Today grid; each kind has a default.",
+            "title": "Size"
+          },
+          "text": {
+            "description": "Up to 4,000 characters of small Markdown: paragraphs, bold, lists and links. Pictures and HTML are left out.",
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          },
+          "title": {
+            "description": "Its title, one line, e.g. `Morning brief`.",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "text"
+        ],
+        "title": "TextWidget",
         "type": "object"
       },
       "Theme": {
@@ -27801,13 +28905,17 @@
                     "graphic": "#/components/schemas/GraphicWidget",
                     "list": "#/components/schemas/ListWidget",
                     "metric": "#/components/schemas/MetricWidget",
-                    "progress": "#/components/schemas/ProgressWidget"
+                    "progress": "#/components/schemas/ProgressWidget",
+                    "text": "#/components/schemas/TextWidget"
                   },
                   "propertyName": "kind"
                 },
                 "oneOf": [
                   {
                     "$ref": "#/components/schemas/CardWidget"
+                  },
+                  {
+                    "$ref": "#/components/schemas/TextWidget"
                   },
                   {
                     "$ref": "#/components/schemas/ListWidget"
@@ -27843,6 +28951,35 @@
           "slots"
         ],
         "title": "WidgetEntry",
+        "type": "object"
+      },
+      "WidgetHeinzel": {
+        "additionalProperties": false,
+        "description": "The Heinzel a card is from: its picture and name stand on the card, and a press on them opens its chat.",
+        "properties": {
+          "look": {
+            "$ref": "#/components/schemas/HeinzelLook",
+            "description": "How it looks."
+          },
+          "name": {
+            "description": "Its name, e.g. `Helga`.",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "session_id": {
+            "description": "Whose chat opens.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "name"
+        ],
+        "title": "WidgetHeinzel",
         "type": "object"
       },
       "WidgetView": {
@@ -27883,13 +29020,17 @@
                 "graphic": "#/components/schemas/GraphicWidget",
                 "list": "#/components/schemas/ListWidget",
                 "metric": "#/components/schemas/MetricWidget",
-                "progress": "#/components/schemas/ProgressWidget"
+                "progress": "#/components/schemas/ProgressWidget",
+                "text": "#/components/schemas/TextWidget"
               },
               "propertyName": "kind"
             },
             "oneOf": [
               {
                 "$ref": "#/components/schemas/CardWidget"
+              },
+              {
+                "$ref": "#/components/schemas/TextWidget"
               },
               {
                 "$ref": "#/components/schemas/ListWidget"
@@ -28574,6 +29715,80 @@
         "title": "Waiting",
         "type": "object"
       },
+      "heinzel__modules__heinzel___job_models__Access": {
+        "additionalProperties": false,
+        "description": "All a Heinzel may use, in every one of its jobs: what the person's yes is bound to.",
+        "properties": {
+          "may": {
+            "description": "Each thing it may use.",
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "folder": "#/components/schemas/MayFolder",
+                  "read": "#/components/schemas/MayRead"
+                },
+                "propertyName": "kind"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/MayFolder"
+                },
+                {
+                  "$ref": "#/components/schemas/MayRead"
+                }
+              ]
+            },
+            "maxItems": 8,
+            "title": "May",
+            "type": "array"
+          }
+        },
+        "title": "Access",
+        "type": "object"
+      },
+      "heinzel__modules__system__connector___models__Access": {
+        "description": "A connector's sign-in as its own provider sees it: account, grants, and what can be done (ADR 0136).",
+        "properties": {
+          "flow": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SignInFlow"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its sign-in running now or ended last; none."
+          },
+          "message": {
+            "default": "",
+            "description": "What the request did, such as signing out; empty if nothing.",
+            "title": "Message",
+            "type": "string"
+          },
+          "name": {
+            "description": "Qualified name of the module, as `hz system connector list` names it.",
+            "title": "Name",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/SignInStatus",
+            "description": "Who is signed in, which grants hold, and whether the tool can run."
+          },
+          "title": {
+            "description": "Its name for people, e.g. `Google`.",
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "title",
+          "status"
+        ],
+        "title": "Access",
+        "type": "object"
+      },
       "heinzel__modules__system__ui___models__Waiting": {
         "description": "How many things wait for the person behind one sidebar entry, counted from what its plugin keeps.",
         "properties": {
@@ -28792,6 +30007,42 @@
         "title": "heinzel_amend_scheduled_agent_Input",
         "type": "object"
       },
+      "heinzel_answer_ask_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "ask_id": {
+            "description": "The question you answer.",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
+            "title": "Ask Id",
+            "type": "string"
+          },
+          "digest": {
+            "description": "The digest of the text you saw.",
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Digest",
+            "type": "string"
+          },
+          "session_id": {
+            "description": "The stable personal session id returned by new-chat or sessions.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "yes": {
+            "description": "Yes, exactly this; or no.",
+            "title": "Yes",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "session_id",
+          "ask_id",
+          "digest",
+          "yes"
+        ],
+        "title": "heinzel_answer_ask_Input",
+        "type": "object"
+      },
       "heinzel_answer_chat_Input": {
         "additionalProperties": false,
         "properties": {
@@ -28997,6 +30248,27 @@
         "title": "heinzel_approve_model_grant_Input",
         "type": "object"
       },
+      "heinzel_ask_access_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "access": {
+            "$ref": "#/components/schemas/Access-Input",
+            "description": "All it may use then, not only what is new."
+          },
+          "session_id": {
+            "description": "The stable personal session id returned by new-chat or sessions.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "access"
+        ],
+        "title": "heinzel_ask_access_Input",
+        "type": "object"
+      },
       "heinzel_associate_artifact_Input": {
         "additionalProperties": false,
         "properties": {
@@ -29168,6 +30440,29 @@
           "request_id"
         ],
         "title": "heinzel_pause_agent_schedule_Input",
+        "type": "object"
+      },
+      "heinzel_pause_job_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "job_id": {
+            "description": "The job, as `jobs` names it.",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
+            "title": "Job Id",
+            "type": "string"
+          },
+          "session_id": {
+            "description": "The stable personal session id returned by new-chat or sessions.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "job_id"
+        ],
+        "title": "heinzel_pause_job_Input",
         "type": "object"
       },
       "heinzel_prepare_connected_read_set_review_Input": {
@@ -29816,6 +31111,29 @@
         "title": "heinzel_queue_agent_notification_Input",
         "type": "object"
       },
+      "heinzel_remove_job_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "job_id": {
+            "description": "The job, as `jobs` names it.",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
+            "title": "Job Id",
+            "type": "string"
+          },
+          "session_id": {
+            "description": "The stable personal session id returned by new-chat or sessions.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "job_id"
+        ],
+        "title": "heinzel_remove_job_Input",
+        "type": "object"
+      },
       "heinzel_resolve_scheduled_notification_Input": {
         "additionalProperties": false,
         "properties": {
@@ -29866,6 +31184,29 @@
           "request_id"
         ],
         "title": "heinzel_restore_Input",
+        "type": "object"
+      },
+      "heinzel_resume_job_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "job_id": {
+            "description": "The job, as `jobs` names it.",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
+            "title": "Job Id",
+            "type": "string"
+          },
+          "session_id": {
+            "description": "The stable personal session id returned by new-chat or sessions.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "job_id"
+        ],
+        "title": "heinzel_resume_job_Input",
         "type": "object"
       },
       "heinzel_retire_Input": {
@@ -29981,6 +31322,128 @@
           "request_id"
         ],
         "title": "heinzel_revoke_release_workflow_Input",
+        "type": "object"
+      },
+      "heinzel_run_job_now_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "job_id": {
+            "description": "The job, as `jobs` names it.",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
+            "title": "Job Id",
+            "type": "string"
+          },
+          "session_id": {
+            "description": "The stable personal session id returned by new-chat or sessions.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "job_id"
+        ],
+        "title": "heinzel_run_job_now_Input",
+        "type": "object"
+      },
+      "heinzel_save_job_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Or clock times, like 07:00.",
+            "title": "At"
+          },
+          "days": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With clock times, like mon; empty: every day.",
+            "title": "Days"
+          },
+          "every_minutes": {
+            "anyOf": [
+              {
+                "maximum": 1440.0,
+                "minimum": 5.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Every so many minutes; 60 is every full hour.",
+            "title": "Every Minutes"
+          },
+          "job_id": {
+            "default": "",
+            "description": "The job this replaces; empty: a new one.",
+            "maxLength": 128,
+            "title": "Job Id",
+            "type": "string"
+          },
+          "session_id": {
+            "description": "The stable personal session id returned by new-chat or sessions.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "task": {
+            "description": "What to do, in plain words.",
+            "maxLength": 6000,
+            "minLength": 1,
+            "title": "Task",
+            "type": "string"
+          },
+          "tell": {
+            "default": "needs-you",
+            "description": "When it sends a notification.",
+            "enum": [
+              "needs-you",
+              "every-time",
+              "never"
+            ],
+            "title": "Tell",
+            "type": "string"
+          },
+          "title": {
+            "default": "",
+            "description": "Its name; empty: the first words of the task.",
+            "maxLength": 80,
+            "title": "Title",
+            "type": "string"
+          },
+          "today": {
+            "default": false,
+            "description": "Whether its latest report stands on Today.",
+            "title": "Today",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "session_id",
+          "task"
+        ],
+        "title": "heinzel_save_job_Input",
         "type": "object"
       },
       "heinzel_schedule_control_Input": {
@@ -30157,6 +31620,29 @@
         "title": "heinzel_set_level_Input",
         "type": "object"
       },
+      "heinzel_set_role_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "role": {
+            "description": "What it is there for, in plain words.",
+            "maxLength": 600,
+            "title": "Role",
+            "type": "string"
+          },
+          "session_id": {
+            "description": "The stable personal session id returned by new-chat or sessions.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "role"
+        ],
+        "title": "heinzel_set_role_Input",
+        "type": "object"
+      },
       "heinzel_share_draft_link_Input": {
         "additionalProperties": false,
         "properties": {
@@ -30216,6 +31702,22 @@
           "request_id"
         ],
         "title": "heinzel_stop_chat_turn_Input",
+        "type": "object"
+      },
+      "heinzel_take_access_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "session_id": {
+            "description": "The stable personal session id returned by new-chat or sessions.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id"
+        ],
+        "title": "heinzel_take_access_Input",
         "type": "object"
       },
       "heinzel_take_back_data_Input": {
@@ -30938,6 +32440,20 @@
       "ui_browser_cookie_import_Input": {
         "additionalProperties": false,
         "properties": {
+          "grant": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9_-]{43}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What an earlier answer to the same page said to bring along; a terminal has none.",
+            "hidden": true,
+            "title": "Grant"
+          },
           "profile": {
             "default": "Default",
             "description": "Chrome's profile folder, such as Default or Profile 1.",
@@ -30960,6 +32476,55 @@
           "site"
         ],
         "title": "ui_browser_cookie_import_Input",
+        "type": "object"
+      },
+      "ui_browser_cookie_preview_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "grant": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9_-]{43}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What an earlier answer to the same page said to bring along; a terminal has none.",
+            "hidden": true,
+            "title": "Grant"
+          },
+          "profile": {
+            "default": "Default",
+            "description": "Chrome's profile folder, such as Default or Profile 1.",
+            "pattern": "^(Default|Profile [1-9][0-9]{0,2})$",
+            "title": "Profile",
+            "type": "string"
+          }
+        },
+        "title": "ui_browser_cookie_preview_Input",
+        "type": "object"
+      },
+      "ui_browser_cookie_profiles_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "grant": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9_-]{43}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What an earlier answer to the same page said to bring along; a terminal has none.",
+            "hidden": true,
+            "title": "Grant"
+          }
+        },
+        "title": "ui_browser_cookie_profiles_Input",
         "type": "object"
       },
       "ui_browser_cookie_remove_Input": {
@@ -31857,6 +33422,48 @@
         ]
       }
     },
+    "/heinzel/answer-ask": {
+      "post": {
+        "description": "Answer a Heinzel's question with a press in the app; a new Heinzel starts at once.\n\nRaises:\n    HeinzelError: If it isn't you in the app, or the question is closed or changed.",
+        "operationId": "heinzel_answer_ask",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_answer_ask_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Answered"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Answer a Heinzel's question with a press in the app; a new Heinzel starts at once.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
     "/heinzel/answer-chat": {
       "post": {
         "description": "Answer one authenticated user's accepted message; an interrupted request is never silently replayed.",
@@ -32112,6 +33719,48 @@
           }
         },
         "summary": "Apply an exact human-confirmed policy; direct callers cannot issue or consume approval.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/ask-access": {
+      "post": {
+        "description": "Ask for what a Heinzel may use in its jobs; it counts after your press in the app.",
+        "operationId": "heinzel_ask_access",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_ask_access_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HeinzelAsk"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Ask for what a Heinzel may use in its jobs; it counts after your press in the app.",
         "tags": [
           "heinzel"
         ]
@@ -33001,6 +34650,169 @@
         ]
       }
     },
+    "/heinzel/job-run": {
+      "get": {
+        "description": "Show one run with its report.",
+        "operationId": "heinzel_job_run",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobRun"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Show one run with its report.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/job-runs": {
+      "get": {
+        "description": "List the latest runs of a job with their reports.",
+        "operationId": "heinzel_job_runs",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "How many, newest first.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 10,
+              "description": "How many, newest first.",
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/JobRun"
+                  },
+                  "title": "Response Heinzel Job Runs",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List the latest runs of a job with their reports.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/jobs": {
+      "get": {
+        "description": "Show a Heinzel's jobs with their times, what it may use, and what it asks you now.",
+        "operationId": "heinzel_jobs",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HeinzelJobs"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Show a Heinzel's jobs with their times, what it may use, and what it asks you now.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
     "/heinzel/latest-profile-proposal": {
       "get": {
         "description": "Inspect the latest suggested name and look; it has not been applied.",
@@ -33696,6 +35508,48 @@
           }
         },
         "summary": "Stop future launches; a new schedule needs a separate human approval.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/pause-job": {
+      "post": {
+        "description": "Pause a job; it runs at none of its times until you let it go on.",
+        "operationId": "heinzel_pause_job",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_pause_job_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HeinzelJobs"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Pause a job; it runs at none of its times until you let it go on.",
         "tags": [
           "heinzel"
         ]
@@ -34499,6 +36353,48 @@
         ]
       }
     },
+    "/heinzel/remove-job": {
+      "post": {
+        "description": "Remove a job; its reports stay in the chat.",
+        "operationId": "heinzel_remove_job",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_remove_job_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HeinzelJobs"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove a job; its reports stay in the chat.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
     "/heinzel/resolve-scheduled-notification": {
       "post": {
         "description": "Inspect the receipt or set aside uncertainty; never resend or undo a notice.",
@@ -34578,6 +36474,48 @@
           }
         },
         "summary": "Bring a retired Heinzel back with its history; its schedules wait, paused, for a new approval.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/resume-job": {
+      "post": {
+        "description": "Let a paused job run again at its times.",
+        "operationId": "heinzel_resume_job",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_resume_job_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HeinzelJobs"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Let a paused job run again at its times.",
         "tags": [
           "heinzel"
         ]
@@ -34791,6 +36729,90 @@
           }
         },
         "summary": "Revoke future recurring draft and notice effects under the shared document fence.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/run-job-now": {
+      "post": {
+        "description": "Run a job now; the app then asks `job-run` how it goes, a terminal waits for the end.\n\nRaises:\n    HeinzelError: If it isn't you, or the job can't run now.",
+        "operationId": "heinzel_run_job_now",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_run_job_now_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobRun"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Run a job now; the app then asks `job-run` how it goes, a terminal waits for the end.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/save-job": {
+      "post": {
+        "description": "Give a Heinzel a job, or write one anew; it counts at once.\n\nRaises:\n    HeinzelError: If it isn't you, or the times don't fit together.",
+        "operationId": "heinzel_save_job",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_save_job_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HeinzelJobs"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Give a Heinzel a job, or write one anew; it counts at once.",
         "tags": [
           "heinzel"
         ]
@@ -35178,6 +37200,48 @@
         ]
       }
     },
+    "/heinzel/set-role": {
+      "post": {
+        "description": "Say what a Heinzel is there for; it hears that in every run.",
+        "operationId": "heinzel_set_role",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_set_role_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HeinzelJobs"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Say what a Heinzel is there for; it hears that in every run.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
     "/heinzel/share-draft-link": {
       "post": {
         "description": "Deliver one document link for the exact edited revision approved by its owner.",
@@ -35541,6 +37605,48 @@
           }
         },
         "summary": "Stop the answer that is being written; what it has done stays, a change that has begun is finished.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/take-access": {
+      "post": {
+        "description": "Take back all a Heinzel may use; its jobs go on without it.",
+        "operationId": "heinzel_take_access",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_take_access_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HeinzelJobs"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Take back all a Heinzel may use; its jobs go on without it.",
         "tags": [
           "heinzel"
         ]
@@ -36919,17 +39025,17 @@
     },
     "/system/changelog": {
       "get": {
-        "description": "Show the installed version's changelog as Markdown, or with `--newer` what newer releases bring.\n\nOnly `--newer` uses the network: GETs to the GitHub releases API of the repository in the uv tool receipt (or the\ndefault repository) with a `heinzel/<version>` User-Agent, a few pages at most, and the GitHub token\nof the settings (GH_TOKEN, GITHUB_TOKEN) if one is set; unauthenticated otherwise.\n\nRaises:\n    HeinzelError: If the changelog is not part of this installation, or, with `--newer`, GitHub can't be asked.",
+        "description": "Show the installed version's changelog as Markdown, or with `--newer` what newer releases bring.\n\nOnly `--newer` uses the network: GETs with a `heinzel/<version>` User-Agent to PyPI for the versions and to\n`raw.githubusercontent.com` for the changelog at each release's tag. For another repository in the uv tool receipt,\nor when those don't answer, to the GitHub releases API, a few pages at most, with the GitHub token of the settings\n(GH_TOKEN, GITHUB_TOKEN) if one is set; unauthenticated otherwise.\n\nRaises:\n    HeinzelError: If the changelog is not part of this installation, or, with `--newer`, GitHub can't be asked.",
         "operationId": "system_changelog",
         "parameters": [
           {
-            "description": "Show what the releases newer than the installed version bring instead, newest first; asks GitHub, with GH_TOKEN or GITHUB_TOKEN if set. As JSON: a list of {version, date, notes, url}.",
+            "description": "Show what the newer releases of your update channel bring instead, newest first, at most ten; asks PyPI and GitHub. As JSON: a list of {version, date, notes, url}.",
             "in": "query",
             "name": "newer",
             "required": false,
             "schema": {
               "default": false,
-              "description": "Show what the releases newer than the installed version bring instead, newest first; asks GitHub, with GH_TOKEN or GITHUB_TOKEN if set. As JSON: a list of {version, date, notes, url}.",
+              "description": "Show what the newer releases of your update channel bring instead, newest first, at most ten; asks PyPI and GitHub. As JSON: a list of {version, date, notes, url}.",
               "title": "Newer",
               "type": "boolean"
             }
@@ -37730,7 +39836,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Access"
+                  "$ref": "#/components/schemas/heinzel__modules__system__connector___models__Access"
                 }
               }
             },
@@ -37856,7 +39962,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Access"
+                  "$ref": "#/components/schemas/heinzel__modules__system__connector___models__Access"
                 }
               }
             },
@@ -43275,23 +45381,19 @@
       }
     },
     "/ui/browser/cookie/preview": {
-      "get": {
-        "description": "Show which sites a Chrome profile has cookies for, without reading any of them; nothing is imported.",
+      "post": {
+        "description": "Show which sites a Chrome profile has cookies for, never a cookie; nothing is imported.\n\nThe Heinzel Mac app asks you first, in its own window. macOS may ask you too.",
         "operationId": "ui_browser_cookie_preview",
-        "parameters": [
-          {
-            "description": "Chrome's profile folder, such as Default or Profile 1.",
-            "in": "query",
-            "name": "profile",
-            "required": false,
-            "schema": {
-              "default": "Default",
-              "description": "Chrome's profile folder, such as Default or Profile 1.",
-              "title": "Profile",
-              "type": "string"
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ui_browser_cookie_preview_Input"
+              }
             }
-          }
-        ],
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -43314,16 +45416,26 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Show which sites a Chrome profile has cookies for, without reading any of them; nothing is imported.",
+        "summary": "Show which sites a Chrome profile has cookies for, never a cookie; nothing is imported.",
         "tags": [
           "ui"
         ]
       }
     },
     "/ui/browser/cookie/profiles": {
-      "get": {
-        "description": "List the Chrome profiles on this Mac you can import sign-ins from.",
+      "post": {
+        "description": "List the Chrome profiles on this Mac you can import sign-ins from.\n\nThe Heinzel Mac app asks you first, in its own window. macOS may ask you too.",
         "operationId": "ui_browser_cookie_profiles",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ui_browser_cookie_profiles_Input"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -43334,6 +45446,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "List the Chrome profiles on this Mac you can import sign-ins from.",
@@ -43379,6 +45501,28 @@
           }
         },
         "summary": "Take a site's imported cookies out of the built-in browser again; its app asks you first.",
+        "tags": [
+          "ui"
+        ]
+      }
+    },
+    "/ui/browser/cookie/status": {
+      "get": {
+        "description": "Say whether sign-ins from Chrome can be imported here, without looking at Chrome.",
+        "operationId": "ui_browser_cookie_status",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChromeStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Say whether sign-ins from Chrome can be imported here, without looking at Chrome.",
         "tags": [
           "ui"
         ]

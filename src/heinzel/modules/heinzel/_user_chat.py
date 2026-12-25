@@ -7,6 +7,7 @@ usage remains unpriced: tokens are recorded, with no dollar cost.
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._chat_access",
     "heinzel.modules.heinzel._claude_verifier",
     "heinzel.modules.heinzel._connected_grants",
     "heinzel.modules.heinzel._connected_read_set_approvals",
@@ -48,6 +49,7 @@ from heinzel.kernel import ProcessOutcome as Outcome
 from heinzel.kernel import run_bounded_process as run_bounded
 from heinzel.kernel.ai._agent_writes import caller_or_none
 from heinzel.kernel.ai._ai_models import PluginModelChoice, build_model, choose, list_offers
+from heinzel.modules.heinzel._chat_access import no_chat_access
 from heinzel.modules.heinzel._claude_verifier import ClaudeVerifier
 from heinzel.modules.heinzel._connected_grants import ConnectedReadGrants
 from heinzel.modules.heinzel._connected_read_set_approvals import ConnectedReadSetApprovals
@@ -88,6 +90,7 @@ if TYPE_CHECKING:
     from pydantic_ai.models import Model
 
     from heinzel.modules.heinzel._engine import TurnDeps
+    from heinzel.modules.heinzel._job_turn import JobTurn
     from heinzel.modules.heinzel._plugin_turn import PluginTurnGuard
     from heinzel.modules.heinzel._self_chat_questions import QuestionRelay
 
@@ -97,8 +100,6 @@ _ANSWERED = _HEADS | {"self-chat"}
 _MAX_OUTPUT = 128 * 1024
 PLUGIN_TURN_TOKENS = 1_000_000
 """The most tokens one turn on a plugin's model may move, input and output, across its requests (ADR 0159)."""
-NO_CHAT_ACCESS = "The selected AI access is not the supported Claude Code subscription"
-"""Why a turn can't start on an access that is neither Claude Code nor a plugin's models."""
 BUILD_TIMEOUT = 30.0
 """How long a plugin may take to build its model; building must not call it."""
 
@@ -209,6 +210,15 @@ class UserChatService:
         held = (source.name, source.version, choice.plugin_model, choice.plugin_effort, limits.subscription_budget_mode)
         return held if intelligence is None else (*held, intelligence)
 
+    def access_problem(self, session: str | None = None) -> str | None:
+        """Why no turn can start on the chosen AI access, read from the settings alone; None when one can."""
+        try:
+            if self._plugin_held(session) is None:
+                self.selected()
+        except HeinzelError as exc:
+            return str(exc)
+        return None
+
     def _intelligence(self, session: str | None) -> HeinzelIntelligence | None:
         """The Heinzel's intelligence, which chooses its model (ADR 0158); None without a Heinzel."""
         if session is None:
@@ -285,8 +295,7 @@ class UserChatService:
         runner = self._runner_settings.snapshot(config)
         limits = config.settings(HeinzelSettings, "heinzel")
         if choices.ai_access != "claude-code" or choices.agent_runner != "claude-code":
-            msg = NO_CHAT_ACCESS
-            raise HeinzelError(msg)
+            raise HeinzelError(no_chat_access(choices.ai_access, choices.agent_runner))
         if limits.subscription_budget_mode != "plan-unknown":
             msg = "Claude subscription usage has unknown dollar cost and cannot enforce the configured USD caps"
             raise HeinzelError(msg)
@@ -381,13 +390,14 @@ class UserChatService:
         pace: TurnPace | None = None,
         reads_data: bool = False,
         in_chat: bool = False,
+        job: "JobTurn | None" = None,
     ) -> UserChatAnswer:
         """Run one accepted message of `session` as a turn; `attended` when the person sent it and watches.
 
         With a `pace` the turn ends with an answer whatever stopped its work (`_long_turn.py`). Only a turn whose answer
         stays in this conversation says `reads_data`: any other is offered nothing of the person's data and hears
         nothing of what was read before, for its answer may leave hz (ADR 0193). `in_chat`: the person wrote it in
-        their connected chat, so they are there, but not at the app.
+        their connected chat, so they are there, but not at the app. `job`: it is a run of a job (ADR 0194).
 
         Raises:
             HeinzelError: If the turn may not run, or a recorded state forbids running it again.
@@ -460,19 +470,26 @@ class UserChatService:
         )
         rights = (
             TurnDataRights(self.current, self._crud.repository, session, turn, attended=attended, in_chat=in_chat)
-            if reads_data
+            if reads_data and job is None
+            else job.rights(self.current, self._crud.repository, session, turn)
+            if job is not None
             else None
         )
-        toolbox, diagnostics = await prepare_toolbox(
-            # An answer that leaves hz needs no tools, and one could hand it what a turn with rights had put down: the
-            # name of a contract, or the address of an open tab.
-            self._tools_kernel if rights is not None else None,
-            session,
-            self._crud.repository.principal_id,
-            attended=attended,
-            emit=emit,
-            started=started,
-            rights=rights,
+        owner = self._crud.repository.principal_id
+        toolbox, diagnostics = (
+            await prepare_toolbox(
+                # An answer that leaves hz needs no tools, and one could hand it what a turn with rights had put down:
+                # the name of a contract, or the address of an open tab.
+                self._tools_kernel if rights is not None else None,
+                session,
+                owner,
+                attended=attended,
+                emit=emit,
+                started=started,
+                rights=rights,
+            )
+            if job is None
+            else (await asyncio.to_thread(job.toolbox, self._tools_kernel, session, owner, rights), None)
         )
         hooks.extend((diagnostics,) if diagnostics else ())
         message = await InteractiveTurn(self._crud).run(
@@ -493,6 +510,7 @@ class UserChatService:
             pace=pace,
             work=TurnWork(ends, step_teller(emit, self.titles, turn)),
             rights=rights,
+            job=job,
         )
         if self.questions is not None and any(
             e.kind == QUESTION_ASKED and e.key == f"question-{turn}"

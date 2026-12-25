@@ -226,7 +226,22 @@ data.
   SVG (markup from a plugin in the page), recolouring through a CSS mask (it would lose the colours asked for), and a
   union in `icon` (every reader of `icon` would have to handle a new shape).
 
+- Amendment, 2026-12-25: a `DetailLine` may name a `plugin_icon` too, and an `effect`: the line is then one button over
+  its whole width, with the effects an action may have and no new one. A source of music that is offline, or a job that
+  waits, is pressed where it is read, not looked for in the row below. Both fields are optional; an older app shows the
+  words as before. In front of a line stands its icon in the line's tone, or a coloured dot for a tone without an icon;
+  a neutral line has nothing there, because a dot before every line said nothing.
+
 - Amendment, 2026-12-22: a `GraphicWidget` and a `GraphicRow` may name a time zone as `clock_zone`. The app then shows
   the time there from its own clock, with one timer for the page that rests while it is hidden; the time of the last
   reading was up to five minutes old. `value` stays required: the CLI, MCP, an older app and a browser that doesn't
   know the zone show it. An optional field, so existing plugins are unaffected.
+
+- Amendment, 2026-12-25: a seventh shape, `TextWidget`, for a text that must be read whole: up to 4,000 characters of
+  small Markdown, when it was made, the Heinzel that wrote it (name, look and chat, never a picture's address) and up
+  to three buttons. Its limits are the chat's or tighter: no pictures, no HTML, no code block that runs. It is a new
+  kind, because a longer `body` would have changed every card. An app that doesn't know a kind draws an empty card, so
+  on the wire `system.ui` sends a `CardWidget` with the title, the first 280 characters without their marks and the
+  same buttons, and the text itself in `whole`, which only the host sets. The same holds inside `WidgetViews`. The
+  Mac's own widgets read no Today widget; the workspace gallery reads only the computer's graphic and calls any other
+  kind unsupported.

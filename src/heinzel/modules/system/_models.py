@@ -219,6 +219,9 @@ class ChannelReport(BaseModel):
         description="The release Dev takes today, as the updater asks for it; none when it can't be asked now.",
     )
     beta: str | None = Field(default=None, description="The release Beta takes today; none when it can't be asked now.")
+    beta_is_stable: bool = Field(
+        default=False, description="Whether nothing is on Beta now, so that it takes Stable's release."
+    )
     dev_candidate: bool = Field(
         default=False, description="Whether Dev's release is a build or a release candidate by its number."
     )

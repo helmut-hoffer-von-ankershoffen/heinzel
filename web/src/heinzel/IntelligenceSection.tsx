@@ -7,6 +7,7 @@ import type { SchemaAccessOption, SchemaLevelView } from "@/api/client";
 import { type LevelChange, useAiAccess, useHeinzelLevel, useSetHeinzelLevel } from "@/api/queries";
 import { Button } from "@/components/ui/button";
 import { type Segment, SegmentedControl } from "@/components/ui/segmented";
+import { useWrongAi } from "@/heinzel/wrongAi";
 import { type MessageKey, t } from "@/i18n";
 
 type Level = SchemaLevelView["level"];
@@ -67,6 +68,7 @@ export function sourceSentence(view: SchemaLevelView): string | null {
 export function IntelligenceSection({ sessionId }: { readonly sessionId: string }) {
   const level = useHeinzelLevel(sessionId);
   const access = useAiAccess();
+  const wrong = useWrongAi(sessionId);
   const save = useSetHeinzelLevel(sessionId);
   const [failed, setFailed] = useState<{ kind: Failed; reason: string } | null>(null);
   const [undo, setUndo] = useState<Undoable | null>(null);
@@ -193,7 +195,9 @@ export function IntelligenceSection({ sessionId }: { readonly sessionId: string 
         <p className="text-ui text-muted-foreground">{t(MEANS[view.level])}</p>
         {sentence && <p className="text-ui">{sentence}</p>}
         {view.problem && (
-          <p className="text-ui text-warn">{t("intelligence.problem", { problem: quiet(view.problem) })}</p>
+          <p className="text-ui text-warn">
+            {wrong?.says ?? t("intelligence.problem", { problem: quiet(view.problem) })}
+          </p>
         )}
       </div>
       <div aria-live="polite" className="flex min-h-11 flex-wrap items-center gap-2">

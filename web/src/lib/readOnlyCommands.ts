@@ -21,6 +21,9 @@ export const READ_ONLY: ReadonlySet<string> = new Set([
   "hz heinzel drafts",
   "hz heinzel graph",
   "hz heinzel input-snapshot-history",
+  "hz heinzel job-run",
+  "hz heinzel job-runs",
+  "hz heinzel jobs",
   "hz heinzel latest-profile-proposal",
   "hz heinzel latest-scheduled-agent-proposal",
   "hz heinzel level",
@@ -97,9 +100,9 @@ export const READ_ONLY: ReadonlySet<string> = new Set([
   "hz tracker list",
   "hz tracker show",
   "hz ui browser cookie imported",
-  "hz ui browser cookie preview",
-  "hz ui browser cookie profiles",
+  "hz ui browser cookie status",
   "hz ui status",
+  "hz work check",
 ]);
 
 /** These have commands below them that may write: only options may follow. */

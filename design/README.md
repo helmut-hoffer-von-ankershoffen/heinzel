@@ -111,7 +111,8 @@ checked in review like the brand rules:
 3. **No empty bands or decorative gaps.** Spacing comes from one compact scale (Tailwind steps 1, 1.5, 2, 3, 4);
    a gap larger than that needs a reason.
 4. **Chrome earns its space.** Sidebars, footers, side panes and toasts are collapsible and hidden when empty. Rarely
-   needed facts live in hover, focus or tap panes, never in persistent text.
+   needed facts live in hover, focus or tap panes, never in persistent text. A sign in the bottom bar says its name
+   beside it while the bar has room, what needs attention first; a name never takes another sign's place.
 5. **Content takes all remaining space** on desktop, tablet and phone: no fixed widths that leave the rest empty, no
    chrome that stays when it has nothing to say. Under 480 px a page has the whole width: no rail beside it. The
    navigation is at the thumb, in the bottom bar (the menu, Today, Notifications, Search and what the person opens most)
@@ -137,14 +138,22 @@ card, a dialog, a panel, a page, a settings section, a toast) places its actions
    title text. Switches and checkboxes are content and stay beside the text they change. A list row in the content may carry
    the actions for its own item (the Updates pane's Update, Keep and Let it update again per plugin) in a
    `data-row-actions` wrapper: ghost, 44px targets, only for that row's item, never a second row for the container.
+   A line of a pane that does something itself (`DetailLine.effect`) is one button over its whole width with a chevron at
+   its end, marked `data-nav-row`. In front of a line stands only what says something: its icon or picture in the line's
+   tone, or a coloured dot for a tone without one. A neutral line has nothing there, and all words begin in one column.
    The arrows and dots that turn a carousel's slides are content too: they sit under the slides, in the switcher's
    `data-view-controls` wrapper.
-2. **The first action leads.** It shows icon and words. Every other action is icon-only; its words are the tooltip and
-   the accessible name. Authors order actions: lead first, then navigation, then commands, destructive last.
-3. **One line, no full line for the lead (2026-11-28).** When the row has no room for the lead's words beside the
+2. **Words before signs.** In a footer pane every action shows its icon and its words while there is room for them; nobody
+   should have to guess a sign. Elsewhere the first action leads: it shows icon and words, every other one is icon-only,
+   with its words as tooltip and accessible name. An arrow only says that there is more somewhere, so in a pane it never
+   stands without its words. Authors order actions: lead first, then navigation, then commands, destructive last.
+3. **One line, no full line for the lead (2026-11-28).** When a pane has no room for the words of all its actions, the
+   first keeps them and the others shrink to their icons. When the row has no room for the lead's words beside the
    icons, the lead shrinks to its icon too, with its words as tooltip and accessible name; every action keeps its
    44px target and the row stays one line. Measured before paint and again on every resize, so a row that grows gets
    the lead's words back. Words never truncate.
+   **A Today card with a whole text (2026-12-25)** asks for an answer to what was read, so every action shows its words
+   while they fit on that line; only when they don't does it follow rule 2 (`PaneActions words="fit"`).
 4. **Dialogs answer a question**, so their row is right-aligned and every action keeps its words: Cancel (outline)
    first, the committing action (solid ink) last, red when it destroys something. Inline confirmations follow the same
    order. A destructive action anywhere else is a red icon that opens such a dialog.
@@ -174,12 +183,12 @@ card, a dialog, a panel, a page, a settings section, a toast) places its actions
 
 | Container | Good |
 |---|---|
-| Heinzelmännchen pane, empty | "No persisted Heinzels yet."; divider; [+ Create a personal Heinzel] [💬] |
+| Heinzelmännchen pane, empty | "No persisted Heinzels yet."; divider; [+ Create a personal Heinzel] [💬 Open chat] |
 | Calendar pane | Now and next meeting; divider; [🎥 Join] [📅 Open calendar]. [🛡 Calendar permissions] only once a calendar write action exists and the connector is read-only (`writable: false`); none exists yet |
 | Calendar side pane | Day-grouped agenda, dates in sticky day headers, times in rows; divider; [📅 Today] [‹] [›] [🔧] |
-| System health pane | Check summary; divider; [🩺 Open Doctor] [⟳] |
-| Updates pane | One headline (the state, a heading), who acts next, automatic-updates switch, the line naming what installs; divider; [⬇ Update to 0.9.94] [⟳]. Beside automatic updates the install is an option: no outline, "Install 0.9.94 now". Nothing to install: only [⟳ Check for updates] |
-| Daemon pane (plugin) | Status lines; divider; [⚡ Restart daemon] [📄] [⏱] [⚠] (red) |
+| System health pane | Check summary; divider; [🩺 Open Doctor] [⟳ Refresh health checks] |
+| Updates pane | One headline (the state, a heading), who acts next, automatic-updates switch, the line naming what installs; divider; [⬇ Update to 0.9.94] [⟳ Check for updates]. Beside automatic updates the install is an option: no outline, "Install 0.9.94 now". Nothing to install: only [⟳ Check for updates] |
+| Daemon pane (plugin) | Status lines; divider; [⚡ Restart daemon] and the others with their words too; with too little room [⚡ Restart daemon] [📄] [⏱] [⚠] (red) |
 | Audio visualizer pane | Show checkbox chips, available source segments, status and master switch; desktop system audio: divider and the opt-in [Use system audio] |
 | Today card | title row with [x] Dismiss; body; divider; [↗ Open] [💬] |
 | Operation dialog | title row with [x]; question; divider; right: [Cancel] [Install] |

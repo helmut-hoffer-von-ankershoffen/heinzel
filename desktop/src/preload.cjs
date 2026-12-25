@@ -12,6 +12,8 @@ if (globalThis.location?.href !== "about:blank") contextBridge.exposeInMainWorld
     open: () => ipcRenderer.invoke("hz:workspace-menu", "open"),
   }),
   album: (action, options = {}) => ipcRenderer.invoke("hz:album", action, options),
+  // The albums this app can play; without it the page offers only the first one.
+  albums: Object.freeze(["stay-close-until-we-see-the-light", "dreaming-of-electric-snow"]),
   clientFlavor: "electron",
   workspaceAudio: true,
   browserPlayerChrome: true,

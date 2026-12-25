@@ -19,7 +19,7 @@ from heinzel.kernel import Effort
 from heinzel.modules.heinzel._levels import Level, LevelChange, TurnLevel
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import RequestId, SessionId
-from heinzel.modules.heinzel._user_chat import NO_CHAT_ACCESS, UserChatService
+from heinzel.modules.heinzel._user_chat import UserChatService
 from heinzel.spec._model import BaseModel
 
 Request = Annotated[RequestId, Field(description="A stable client request id; reuse it only for an exact retry.")]
@@ -62,10 +62,12 @@ def level_view(chat: UserChatService, crud: SessionCrud, session_id: str) -> Lev
             runs_as = LevelRunsAs(
                 provider=plugin.source.name, model=plugin.offer.id, effort=plugin.effort, level=plugin.level
             )
-        elif plugin is None and (choice := chat.claude_level(session_id)) is not None:
-            runs_as = LevelRunsAs(provider=intelligence.provider, model=choice.model, effort=None, level=choice.record)
         elif plugin is None:
-            problem = NO_CHAT_ACCESS
+            choice, problem = chat.claude_level(session_id), chat.access_problem(session_id)
+            if choice is not None and problem is None:
+                runs_as = LevelRunsAs(
+                    provider=intelligence.provider, model=choice.model, effort=None, level=choice.record
+                )
     except HeinzelError as exc:
         problem = str(exc)
     return LevelView(

@@ -1,5 +1,6 @@
 // Native album downloads are independent of the tab's playback intent.
 import { useEffect, useSyncExternalStore } from "react";
+import { ALBUMS, type Album, albumByID, FIRST_ALBUM } from "./albums";
 
 /** Host approval binds the selected extended take to these exact bytes. */
 export const EXTENDED_VIDEO_SHA = "306c4b7f00c9f89aa80b624f7dcaeace22c52a14ece3b3f7a1e9b107d6c0f126";
@@ -54,18 +55,42 @@ export type AlbumAction =
   | "openVideo";
 
 export type AlbumWatchGeometry = { width: number; viewportWidth: number };
-export type AlbumOptions = AlbumWatchGeometry | { trackID: string; seconds?: number } | { gain: number };
+export type AlbumOptions =
+  | AlbumWatchGeometry
+  | { trackID: string; seconds?: number }
+  | { albumID: string }
+  | { gain: number };
 type AlbumBridge = {
   album?: (action: AlbumAction, geometry?: AlbumOptions) => Promise<AlbumSnapshot>;
+  /** The ids of the albums this app can play; an app from before there were two says nothing. */
+  albums?: readonly string[];
   clientFlavor?: string;
   albumRelease?: boolean;
 };
 const bridge = () => (window as Window & { heinzelDesktop?: AlbumBridge }).heinzelDesktop;
 export const nativeAlbum = (): boolean => typeof bridge()?.album === "function";
-export const ALBUM_TITLE = "Dreaming of Electric Snow";
+/** The albums to pick from here, newest first: the ones this app can play. */
+export function hostAlbums(): readonly Album[] {
+  if (!nativeAlbum()) return [];
+  const named = bridge()?.albums;
+  return named ? ALBUMS.filter(({ id }) => named.includes(id)) : [FIRST_ALBUM];
+}
 
+const blank: AlbumSnapshot = {
+  phase: "idle",
+  verified: 0,
+  total: 0,
+  verifiedBytes: 0,
+  totalBytes: 0,
+  error: null,
+  title: "",
+  playing: false,
+  repeatMode: "Off",
+};
 let snapshot: AlbumSnapshot | null = null;
 export const albumState = (): AlbumSnapshot | null => snapshot;
+/** The album picked: the one the host has, or was just asked for. */
+export const pickedAlbum = (): Album => albumByID(snapshot?.media?.albumID);
 /** When the current snapshot's position was taken (a `performance.now()` time): never as late as a render. */
 let snapshotAt = 0;
 export const albumStateAt = (): number => snapshotAt;
@@ -103,6 +128,19 @@ export async function albumAction(action: AlbumAction, geometry?: AlbumOptions):
     snapshotAt = performance.now();
     emit();
   }
+  // Another album: its title and cover show at once, and the last one's tracks go.
+  if (action === "play" && geometry && "albumID" in geometry && snapshot?.media?.albumID !== geometry.albumID) {
+    snapshot = {
+      ...(snapshot ?? blank),
+      title: "",
+      error: null,
+      positionSeconds: 0,
+      durationSeconds: null,
+      media: { albumID: geometry.albumID, selectedTrackID: null, tracks: [], extendedVideo: null },
+    };
+    snapshotAt = performance.now();
+    emit();
+  }
   const request = ++generation;
   const sentAt = performance.now();
   try {
@@ -118,15 +156,7 @@ export async function albumAction(action: AlbumAction, geometry?: AlbumOptions):
   } catch {
     if (request === generation && desktop === bridge()) {
       snapshot = {
-        ...(snapshot ?? {
-          verified: 0,
-          total: 0,
-          verifiedBytes: 0,
-          totalBytes: 0,
-          title: "",
-          playing: false,
-          repeatMode: "Off" as const,
-        }),
+        ...(snapshot ?? blank),
         playing: dismissed ? false : (snapshot?.playing ?? false),
         phase: "failed",
         error: "Album unavailable. Try Play again.",
@@ -137,6 +167,10 @@ export async function albumAction(action: AlbumAction, geometry?: AlbumOptions):
     if (!passive) pendingActions--;
   }
 }
+
+/** Play this album: from where it was if it is the one picked, else from its first track. */
+export const playAlbum = (albumID: string) =>
+  bridge()?.albums ? albumAction("play", { albumID }) : albumAction("play");
 
 /** Off and source changes relinquish the native iOS session, including system controls. */
 export function releaseAlbumPlayback() {
@@ -188,6 +222,9 @@ export function useAlbumPosition(awaitingDuration: boolean, playing: boolean) {
     return () => window.clearInterval(timer);
   }, [awaitingDuration, playing]);
 }
+
+/** `pickedAlbum`, following every change. */
+export const usePickedAlbum = (): Album => useSyncExternalStore(subscribe, pickedAlbum);
 
 export function useAlbum() {
   useEffect(() => {

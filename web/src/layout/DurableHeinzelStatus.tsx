@@ -40,6 +40,7 @@ export function DurableHeinzelStatus() {
       label={label}
       triggerLabel={`${count ?? (query.isError ? "?" : "…")} ${label}`}
       state={state}
+      word={label}
       content={
         <span aria-hidden className="inline-flex items-center gap-0.5 font-mono text-xs tabular-nums">
           {sessions?.length ? (

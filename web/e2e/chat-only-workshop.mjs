@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { chromium, webkit } from "playwright-core";
-import { createHeinzelWithMessage, openAppWithSetupClosed } from "./chat-ready.mjs";
+import { createHeinzelWithMessage, openAppWithSetupClosed, openRecords } from "./chat-ready.mjs";
 
 const url = new URL(process.argv[2]);
 const token = url.hash.match(/(?:^#|&)token=([^&]+)/)?.[1] ?? "";
@@ -22,6 +22,7 @@ try {
   await message.fill("Use the example information and prepare a private summary");
   await page.getByRole("button", { name: "Send" }).click();
   await page.getByText("Draft ready for review").waitFor({ timeout: 30000 });
+  await openRecords(page);
   const terms = page.getByRole("region", { name: "Proposed Heinzel terms" });
   await terms.getByText("Review proposed terms").click();
   await terms.getByText(/Use the example information and prepare a private summary/).waitFor();

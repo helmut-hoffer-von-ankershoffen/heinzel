@@ -2,8 +2,10 @@
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._activity",
+    "heinzel.modules.heinzel._job_records",
     "heinzel.modules.heinzel._left_turns",
     "heinzel.modules.heinzel._session_bodies",
+    "heinzel.modules.heinzel._session_check_in",
     "heinzel.modules.heinzel._session_protocol",
 ]
 
@@ -36,10 +38,23 @@ from heinzel.modules.heinzel._activity import (
     recently,
     run_counts,
 )
+from heinzel.modules.heinzel._job_records import open_asks, with_runs
 from heinzel.modules.heinzel._left_turns import left_messages, queue_head
 from heinzel.modules.heinzel._levels import HeinzelIntelligence, LevelChange
 from heinzel.modules.heinzel._personal_profile import PersonalProfile
 from heinzel.modules.heinzel._session_bodies import BodyRef, immutable_body
+from heinzel.modules.heinzel._session_check_in import (
+    CHECK_IN_CONTRACT,
+    CHECK_IN_CRON,
+    CHECK_IN_TITLE,
+    DECLINED,
+    CheckInNo,
+    CheckInRecord,
+    ScheduleState,
+    check_timezone,
+    standing,
+    validate_schedule_state,
+)
 from heinzel.modules.heinzel._session_models import (
     ContractVersion,
     HeinzelAppearance,
@@ -76,13 +91,6 @@ _REVISION = TypeAdapter(int)
 MAX_CURSOR = 1024
 MAX_PAGE = 200
 MAX_RECENT_HISTORY = 50
-CHECK_IN_CRON = "*/5 * * * *"
-CHECK_IN_TITLE = "Five-minute check-in"
-CHECK_IN_CONTRACT = (
-    "At each explicitly approved five-minute schedule slot, create one local check-in notification for the owner. "
-    "Do not call a model, use external services, or perform other effects."
-)
-MAX_TIMEZONE_LENGTH = 128
 HASH_LENGTH = 64
 
 
@@ -319,30 +327,6 @@ class _CheckInCheckpoint(BaseModel):
             msg = "receipt cleanup requires a completed slot and no pending intent"
             raise ValueError(msg)
         return self
-
-
-class _ScheduleState(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
-    contract_version: int = Field(ge=1)
-    cron: str
-    timezone: str
-    status: Literal["proposed", "active", "paused"]
-    preview_hash: str
-
-
-class _CheckInRecord(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
-    contract: ContractVersion
-    schedule: _ScheduleState
-
-
-def _validate_schedule_state(state: _ScheduleState, contracts: list[ContractVersion]) -> _ScheduleState:
-    if state.cron != CHECK_IN_CRON:
-        raise ValueError
-    ZoneInfo(state.timezone)
-    if not any(item.version == state.contract_version for item in contracts):
-        raise ValueError
-    return state
 
 
 def is_retired(events: list[SessionEvent]) -> bool:
@@ -632,10 +616,12 @@ class SessionCrud(ApprovalIssuer):
     def _contracts(self, session_id: str, events: list[SessionEvent]) -> list[ContractVersion]:
         versions: list[ContractVersion] = []
         for event in events:
+            if event.kind == DECLINED:
+                versions[-1:] = [item.model_copy(update={"status": "rejected"}) for item in versions[-1:]]
             if event.kind not in {"contract.proposed", "schedule.activated"}:
                 continue
             try:
-                contract = _CheckInRecord.model_validate(self.read_body(session_id, event)).contract
+                contract = CheckInRecord.model_validate(self.read_body(session_id, event)).contract
             except (TypeError, ValueError, ValidationError):
                 msg = "This Heinzel's saved contract version is invalid; restore its private snapshot"
                 raise HeinzelError(msg) from None
@@ -645,26 +631,19 @@ class SessionCrud(ApprovalIssuer):
                 versions = [contract if item.version == contract.version else item for item in versions]
         return versions
 
-    def _schedule_state(self, session_id: str, events: list[SessionEvent]) -> _ScheduleState | None:
-        event = next(
-            (
-                item
-                for item in reversed(events)
-                if item.kind == "contract.proposed" or item.kind.startswith("schedule.")
-            ),
-            None,
-        )
+    def _schedule_state(self, session_id: str, events: list[SessionEvent]) -> ScheduleState | None:
+        event = standing(events)
         if event is None:
             return None
         try:
             if event.kind in {"contract.proposed", "schedule.activated"}:
-                state = _CheckInRecord.model_validate(self.read_body(session_id, event)).schedule
+                state = CheckInRecord.model_validate(self.read_body(session_id, event)).schedule
             else:
-                state = _ScheduleState.model_validate(self.read_body(session_id, event))
+                state = ScheduleState.model_validate(self.read_body(session_id, event))
             if state.status == "active" and retired_after(events, event.seq):
                 # A retire paused it; a restore never resumes it: the person resumes it with its approval.
                 state = state.model_copy(update={"status": "paused"})
-            return _validate_schedule_state(state, self._contracts(session_id, events))
+            return validate_schedule_state(state, self._contracts(session_id, events))
         except (KeyError, TypeError, ValueError, ZoneInfoNotFoundError, ValidationError):
             msg = "This Heinzel's saved schedule is invalid; restore its private snapshot"
             raise HeinzelError(msg) from None
@@ -1142,18 +1121,13 @@ class SessionCrud(ApprovalIssuer):
     def propose_check_in(self, session_id: str, request_id: str, timezone: str = "UTC") -> "SessionSnapshot":
         """Store a proposal for one local five-minute check-in; it remains inert until activated by the person.
 
+        A declined proposal is out of the way: a new request proposes the next version of the contract.
+
         Raises:
             HeinzelError: The time zone is invalid or this session already has a check-in contract.
         """
         _REQUEST.validate_python(request_id)
-        if len(timezone) > MAX_TIMEZONE_LENGTH or not timezone.strip():
-            msg = "Choose an IANA time zone for this schedule"
-            raise HeinzelError(msg)
-        try:
-            ZoneInfo(timezone)
-        except (ValueError, ZoneInfoNotFoundError):
-            msg = f"Unknown IANA time zone {timezone!r}"
-            raise HeinzelError(msg) from None
+        check_timezone(timezone)
         payload: JsonValue = {
             "title": CHECK_IN_TITLE,
             "text": CHECK_IN_CONTRACT,
@@ -1171,20 +1145,21 @@ class SessionCrud(ApprovalIssuer):
                     msg = "This request already identifies a different contract proposal"
                     raise HeinzelError(msg)
             else:
-                if any(event.kind == "contract.proposed" for event in events):
+                if self._schedule_state(session_id, events) is not None:
                     msg = "This first slice supports one immutable check-in contract per Heinzel"
                     raise HeinzelError(msg)
+                version = 1 + sum(event.kind == "contract.proposed" for event in events)
                 contract = ContractVersion(
-                    id="check-in-v1",
-                    version=1,
+                    id=f"check-in-v{version}",
+                    version=version,
                     sha256=request_hash,
                     status="proposed",
                     title=CHECK_IN_TITLE,
                     text=CHECK_IN_CONTRACT,
                     created_at=self.clock(),
                 )
-                state = _ScheduleState(
-                    contract_version=1,
+                state = ScheduleState(
+                    contract_version=version,
                     cron=CHECK_IN_CRON,
                     timezone=timezone,
                     status="proposed",
@@ -1193,7 +1168,7 @@ class SessionCrud(ApprovalIssuer):
                 body = immutable_body(
                     writer,
                     "check-in",
-                    _CheckInRecord(contract=contract, schedule=state).model_dump(mode="json"),
+                    CheckInRecord(contract=contract, schedule=state).model_dump(mode="json"),
                     control=True,
                 )
                 writer.append(
@@ -1297,7 +1272,7 @@ class SessionCrud(ApprovalIssuer):
                     body = immutable_body(
                         writer,
                         "check-in",
-                        _CheckInRecord(contract=approved, schedule=target).model_dump(mode="json"),
+                        CheckInRecord(contract=approved, schedule=target).model_dump(mode="json"),
                         control=True,
                     )
                 else:
@@ -1523,6 +1498,24 @@ class SessionCrud(ApprovalIssuer):
             writer.append("approval.issued", key=digest, data=record.model_dump(mode="json"))
         return proof
 
+    def decline(self, module: str, operation: str, arguments: dict[str, JsonValue]) -> None:
+        """Take a proposed check-in back when the person says no to activating it, so that it no longer waits for them.
+
+        A no to anything else, and to a proposal that changed or went since, leaves the schedule as it is.
+        """
+        no = CheckInNo.of(module, operation, arguments)
+        if no is None:
+            return
+        with self.repository.control_writer(no.session_id) as writer:
+            events = self.repository.control_read(no.session_id).events
+            if no.answers(self._schedule_state(no.session_id, events), self._schedule_revision(events)):
+                # The key of the approval this no answers: the same request can't activate it any more.
+                data: dict[str, JsonValue] = {
+                    "contract_version": no.expected_contract_version,
+                    "preview_hash": no.expected_preview_hash,
+                }
+                writer.append(DECLINED, key=f"schedule-control-{no.request_id}", data=data)
+
     def applied(self, module: str, operation: str, arguments: dict[str, JsonValue]) -> bool:
         """Check whether an interrupted approval's exact schedule effect was durably recorded.
 
@@ -1741,13 +1734,12 @@ class SessionCrud(ApprovalIssuer):
         schedule = self._schedule_view(session_id, events)
         approved = next((item.version for item in reversed(contracts) if item.status == "approved"), None)
         messages = [event for event in events if event.seq > after and event.kind in _VISIBLE_KINDS]
-        page = messages[:limit]
-        more = len(messages) > limit
+        page, more = messages[:limit], len(messages) > limit
         next_cursor = None
         if more:
             encoded = _Cursor(v=1, session_id=session_id, after=page[-1].seq).model_dump_json().encode()
             next_cursor = base64.urlsafe_b64encode(encoded).decode().rstrip("=")
-        projected = [self.read_message(session_id, event) for event in page]
+        projected = with_runs([self.read_message(session_id, event) for event in page], events, self.clock())
         head = queue_head(events, self.repository.principal_id)
         if search_jump and (not projected or projected[0].status == "expired"):
             msg = "This search result is no longer retained; run the search again"
@@ -1791,8 +1783,8 @@ class SessionCrud(ApprovalIssuer):
             msg = f"Choose between 1 and {MAX_RECENT_HISTORY} recent messages"
             raise HeinzelError(msg)
         events = self.repository.control_read(session_id).events
-        messages = [event for event in events if event.kind in _VISIBLE_KINDS]
-        return [self.read_message(session_id, event) for event in messages[-limit:]]
+        page = [event for event in events if event.kind in _VISIBLE_KINDS][-limit:]
+        return with_runs([self.read_message(session_id, event) for event in page], events, self.clock())
 
     def listing(self) -> SessionList:
         """Include new uncontracted chats; catalog/control journals never become phantom agents.
@@ -1813,9 +1805,8 @@ class SessionCrud(ApprovalIssuer):
             approved = next((item.version for item in reversed(contracts) if item.status == "approved"), None)
             state = _session_state(schedule, retired=is_retired(events))
             runs = run_counts(events, now)
-            # Reuses the schedule view already read: no extra bodies. Drafts of the deleted captured-write preview
-            # stay in the journal, unread.
-            waiting = int(schedule is not None and schedule.status == "proposed")
+            # Reuses the schedule view already read. Drafts of the deleted captured-write preview stay unread.
+            waiting = int(schedule is not None and schedule.status == "proposed") + open_asks(events)
             facts = ActivityFacts(
                 paused=state == "paused",
                 stuck=runs.last_run_failed,

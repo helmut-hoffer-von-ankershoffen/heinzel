@@ -120,6 +120,8 @@
 "integration/guides_test.py" = 0.3
 "integration/hanging_health_check_test.py" = 11.6
 "integration/heads_test.py" = 2.1
+"integration/heinzel_job_app_answer_test.py" = 1.1
+"integration/heinzel_job_web_test.py" = 2.3
 "integration/heinzel_test.py" = 7.1
 "integration/hints_test.py" = 3.6
 "integration/hook_git_environment_process_test.py" = 4.7
@@ -176,6 +178,7 @@
 "integration/read_set_adversarial_test.py" = 5.0
 "integration/read_set_interactive_prototype_test.py" = 2.9
 "integration/readme_process_test.py" = 5.8
+"integration/receipt_packing_killed_test.py" = 3.6
 "integration/release_wheel_real_uv_test.py" = 18.2
 "integration/renamed_module_test.py" = 2.3
 "integration/replaced_files_real_uv_test.py" = 41.6
@@ -253,6 +256,8 @@
 "integration/web_widget_fence_test.py" = 0.8
 "integration/web_widget_test.py" = 4.2
 "integration/web_widget_webkit_contract_test.py" = 0.1
+"integration/work_boundary_gate_test.py" = 0.1
+"integration/work_boundary_test.py" = 0.1
 "integration/work_items_test.py" = 2.8
 "unit/modules/autonomous_schedule_test.py" = 6.2
 "unit/modules/scheduled_notifications_test.py" = 2.1
@@ -376,6 +381,8 @@
 "integration/guides_test.py" = 0.3
 "integration/hanging_health_check_test.py" = 11.6
 "integration/heads_test.py" = 2.1
+"integration/heinzel_job_app_answer_test.py" = 1.1
+"integration/heinzel_job_web_test.py" = 2.3
 "integration/heinzel_test.py" = 7.1
 "integration/hints_test.py" = 3.6
 "integration/hook_git_environment_process_test.py" = 4.7
@@ -432,6 +439,7 @@
 "integration/read_set_adversarial_test.py" = 5.0
 "integration/read_set_interactive_prototype_test.py" = 2.9
 "integration/readme_process_test.py" = 5.8
+"integration/receipt_packing_killed_test.py" = 3.6
 "integration/release_wheel_real_uv_test.py" = 18.2
 "integration/renamed_module_test.py" = 2.3
 "integration/replaced_files_real_uv_test.py" = 41.6
@@ -509,6 +517,8 @@
 "integration/web_widget_fence_test.py" = 0.8
 "integration/web_widget_test.py" = 4.2
 "integration/web_widget_webkit_contract_test.py" = 0.1
+"integration/work_boundary_gate_test.py" = 0.1
+"integration/work_boundary_test.py" = 69.6
 "integration/work_items_test.py" = 2.8
 "unit/modules/autonomous_schedule_test.py" = 6.2
 "unit/modules/scheduled_notifications_test.py" = 2.1

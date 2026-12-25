@@ -1,21 +1,23 @@
 // The app's chat (ADR 0157, 0045), beside or below every screen, Home included. Every chat is with a Heinzel (canvas
 // "Chat sidebar redesign"): the panel opens the Heinzel in the link (`?chat=hz-…`, a notification's or a search's),
-// else the last one you talked to in this browser, else your first that is not retired; with none yet, the first start
-// names one. Its conversation lives in hz, so it survives a reload. There is no general chat any more: earlier
+// else the last one you talked to in this browser, else your first that is not retired; with none yet, the first message
+// makes one. Its conversation lives in hz, so it survives a reload. There is no general chat any more: earlier
 // general-chat sessions stay on disk untouched and unused (no migration, owner 2026-11-14).
 import { useEffect, useSyncExternalStore } from "react";
-import { useSearchParams } from "react-router";
+import { useLocation, useSearchParams } from "react-router";
 import { useHeinzelSessions } from "@/api/queries";
 import { standing } from "@/api/standing";
 import { DurableSession } from "@/chat/DurableSession";
 import { defaultHeinzel, rememberedHeinzel } from "@/chat/defaultHeinzel";
-import { FirstHeinzel, settleFirstHeinzel } from "@/chat/FirstHeinzel";
+import { FirstHeinzel } from "@/chat/FirstHeinzel";
+import { settleFirstHeinzel } from "@/chat/startRequest";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { clearChatLink, isDurableSession } from "@/lib/chatIntent";
 import { splash } from "@/splash/store";
 
-export function ChatPanel({ onCollapse }: { onCollapse: () => void }) {
+export function ChatPanel({ onCollapse, beside = false }: { onCollapse: () => void; beside?: boolean }) {
+  const { pathname } = useLocation();
   const [params, setParams] = useSearchParams();
   const linked = params.get("chat");
   const durableId = linked && isDurableSession(linked) ? linked : null;
@@ -54,6 +56,7 @@ export function ChatPanel({ onCollapse }: { onCollapse: () => void }) {
   return (
     <FirstHeinzel
       onClose={onCollapse}
+      boxBeside={beside && pathname === "/heinzel"}
       onCreated={(sessionId) =>
         setParams((current) => {
           const next = new URLSearchParams(current);

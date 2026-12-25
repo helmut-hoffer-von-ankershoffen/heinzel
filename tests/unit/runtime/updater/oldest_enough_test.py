@@ -12,6 +12,8 @@ import pytest
 from heinzel.kernel import CorePin, PluginRelease
 from heinzel.modules.system.updater._plugin_releases import PyPIPluginReleases
 from heinzel.modules.system.updater._schedule_policy import AgeGate
+from tests._local_time import local
+from tests.unit.modules.changelog_test import local_zone
 from tests.unit.runtime.updater.plugin_releases_test import API, GitHub, Receipt, project, tagged_pin
 
 pytestmark = pytest.mark.unit
@@ -90,9 +92,16 @@ def test_the_newest_release_that_is_a_day_old_installs_while_newer_ones_wait(sou
     assert news.releases[NAME].version == "0.3.63"
     assert news.releases[NAME].commit == (COMMITS["0.3.63"] if source == "git" else None)
     assert news.held == [
-        f"{NAME} 0.3.64 is not accepted yet: automatic updates install it from 2026-12-22 19:48 UTC.",
-        f"{NAME} 0.3.70 is not accepted yet: automatic updates install it from 2026-12-23 16:50 UTC.",
+        f"{NAME} 0.3.64 waits: it is under 24 hours old; it installs itself from {local('2026-12-22 19:48')}.",
+        f"{NAME} 0.3.70 waits: it is under 24 hours old; it installs itself from {local('2026-12-23 16:50')}.",
     ]
+
+
+def test_a_release_that_waits_says_for_what_and_until_when_on_the_clock_of_this_machine(monkeypatch):
+    """`is not accepted yet` said neither, and the time was London's (cddob)."""
+    with local_zone(monkeypatch, "Europe/Berlin"):
+        [_, newest] = World("index").check().held
+    assert newest == f"{NAME} 0.3.70 waits: it is under 24 hours old; it installs itself from 2026-12-23 17:50 CET."
 
 
 def test_it_follows_one_day_behind_and_never_steps_back(source):

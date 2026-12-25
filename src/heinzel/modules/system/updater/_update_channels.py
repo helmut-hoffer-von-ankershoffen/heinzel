@@ -367,6 +367,11 @@ class UpdateChannels(UpdateInstall):
             return None, False
         return version, self.is_candidate(version)
 
+    def nothing_on_beta(self) -> bool:
+        """Whether Beta has no release of its own now and takes Stable's; False when either can't be asked."""
+        beta, _candidate = self.channel_today("beta")
+        return beta is not None and beta == self._asked_latest(__version__)
+
     def waits(self, channel: str, current: str = __version__) -> bool:
         """Whether hz `current` is newer than all `channel` offers, so it stays; False when that can't be asked."""
         if channel == "main":
@@ -399,6 +404,8 @@ class UpdateChannels(UpdateInstall):
                 what = "the newest build, sooner and less tested"
                 if chosen == "beta":
                     what = "the next release, still being tried out"
+                    if self.nothing_on_beta():
+                        what = "Stable's release, because nothing is on Beta right now"
                 return (
                     f"That update moves hz {shown_version(current)} to {label(chosen)} {shown_version(newest)}: {what}."
                 )

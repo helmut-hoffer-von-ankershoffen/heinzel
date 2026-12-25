@@ -476,6 +476,9 @@ def test_a_freshly_installed_daemon_is_healthy_until_it_misses_ticks(make):
     checks = {c.name: c for c in service.health()}
     assert checks["last tick"].status is Status.DEGRADED
     assert checks["last tick"].detail == "no tick since installation"
+    assert service.status().stalled is True  # so the settings offer the restart the finding asks for
+    service.pause()
+    assert service.status().stalled is False
 
 
 def test_health_flags_a_unit_that_is_not_loaded(make, bin_dir):
@@ -499,7 +502,9 @@ def test_health_flags_a_daemon_that_stopped_ticking(make, jobs):
     service = make(jobs, clock=clock)
     service.install(timedelta(minutes=5))
     service.tick()
+    assert service.status().stalled is False
     clock.set(11)
+    assert service.status().stalled is True
     checks = {c.name: c for c in service.health()}
     assert checks["last tick"].status is Status.DEGRADED
     assert "no tick since" in checks["last tick"].detail
@@ -627,7 +632,7 @@ def test_a_failed_run_is_reported_when_its_chain_cannot_be_read(make, monkeypatc
         msg = "ledger chain is damaged"
         raise HeinzelError(msg)
 
-    monkeypatch.setattr(Ledger, "chain", damaged)
+    monkeypatch.setattr(Ledger, "newest_first", damaged)
     [check] = [c for c in service.health() if c.name == "jobs"]
     assert (check.status, check.detail) == (Status.DEGRADED, "failing: feed:watch")
 
@@ -1756,14 +1761,16 @@ def test_attestation_boundary_exposes_scoped_handover_and_rejects_forged_snapsho
 
     service = make()
     # Read-only facts only: the status, whether a tick runs jobs now (automatic updates wait, ADR 0116), whether the
-    # resident service runs a task, whether it is paused and which jobs it quarantined (ADR 0169).
+    # resident service runs a task, whether it is paused, which jobs it quarantined, whether it starts any (ADR 0169).
     assert [field.name for field in fields(DaemonAttestation)] == [
         "status",
         "job_running",
         "task_running",
         "paused",
         "quarantined",
+        "serving",
     ]
+    assert _attestation(service).serving() is False
     assert _attestation(service).status().installed is False
     assert _attestation(service).job_running() is False
     assert _attestation(service).task_running("org:calendar-reminders") is False

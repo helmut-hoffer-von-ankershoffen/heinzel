@@ -4467,7 +4467,7 @@ struct ConnectionView: View {
             microphone: CountdownCall.active(),
             plays: SoundscapePlayback.shared.isPlaying,
             meeting: statusMenu.countdown.holdsRestart,
-            downloads: AlbumLibrary.shared.snapshot()["phase"] as? String == "downloading",
+            downloads: AlbumLibrary.all.contains { $0.snapshot()["phase"] as? String == "downloading" },
             received: MacShareInbox.shared.pending != nil,
             unsent: NativePromptDrafts.shared.unsent)
     }

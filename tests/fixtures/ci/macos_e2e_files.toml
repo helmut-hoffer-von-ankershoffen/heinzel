@@ -31,6 +31,7 @@ unmeasured = 90
 "tests/e2e/footer_panes_mobile_test.py" = 22
 "tests/e2e/from_claude_switch_test.py" = 83
 "tests/e2e/generic_agent_chat_test.py" = 253
+"tests/e2e/grab_strips_test.py" = 8
 "tests/e2e/graphic_rows_test.py" = 71
 "tests/e2e/multi_documents_test.py" = 41
 "tests/e2e/onboarding_team_name_test.py" = 83
@@ -49,6 +50,8 @@ unmeasured = 90
 "tests/e2e/view_form_submit_test.py" = 56
 "tests/e2e/web_chat_page_test.py" = 21
 "tests/e2e/web_durable_composer_test.py" = 34
+# Skipped on the hosted Mac: its lanes are at their share, and Linux runs both engines.
+"tests/e2e/web_heinzel_jobs_test.py" = 0
 # No run here has had it yet: 30 s on a Mac of 18 cores, times 85 / 49 (see web_ui_test.py below).
 "tests/e2e/web_long_turn_test.py" = 53
 # No run here has had it yet: 13 s on a Mac of 18 cores, times 85 / 49 (see web_ui_test.py below).

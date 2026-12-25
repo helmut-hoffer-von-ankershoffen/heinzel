@@ -595,7 +595,7 @@ def test_checkpoint_body_validates_pin_format_and_terminal_outcome() -> None:
     body = saved.body()
     assert isinstance(body, dict)
     assert body["format"] == "hz-turn-checkpoint-1"
-    assert body["engine"] == "pydantic-ai:2.61.0"
+    assert body["engine"] == "pydantic-ai:2.84.0"
     assert EngineCheckpoint.from_body(body).outcome == saved.outcome
     with pytest.raises(ValidationError):
         EngineCheckpoint.from_body({**body, "engine": "pydantic-ai:2.62.0"})
@@ -620,7 +620,7 @@ def test_conversation_serialization_golden() -> None:
         '"cache_write_tokens":0,"cache_write_1h_tokens":0,"cache_read_tokens":0,"output_tokens":3,'
         '"output_reasoning_tokens":0,"input_audio_tokens":0,"cache_audio_read_tokens":0,"output_audio_tokens":0,'
         '"audio_seconds":0.0,"details":{},"cost":"0.001","requests":1,"tool_calls":0},'
-        '"conversation_id":"conversation-1","deferred_tool_requests":null}'
+        '"conversation_id":"conversation-1","deferred_tool_requests":null,"revision":null,"new_message_index":null}'
     )
     assert ConversationTypeAdapter.dump_json(ConversationTypeAdapter.validate_json(raw)) == raw
 

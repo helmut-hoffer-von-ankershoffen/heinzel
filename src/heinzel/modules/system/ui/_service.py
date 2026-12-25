@@ -7,6 +7,7 @@ __lazy_modules__ = [
     "heinzel.modules.system.ui._models",
     "heinzel.modules.system.ui._pages",
     "heinzel.modules.system.ui._shapes",
+    "heinzel.modules.system.ui._texts",
     "heinzel.modules.system.ui._waiting",
 ]
 
@@ -14,6 +15,7 @@ import inspect
 import shlex
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from functools import partial
 from typing import Any, Literal
 
 from pydantic import BaseModel, JsonValue, TypeAdapter, ValidationError
@@ -54,7 +56,7 @@ from heinzel.kernel import (
 from heinzel.kernel._text import display_name
 from heinzel.modules.system.ui._choices_lock import choices_locked
 from heinzel.modules.system.ui._click import SaveOnClickChoices
-from heinzel.modules.system.ui._effects import map_effects
+from heinzel.modules.system.ui._effects import map_effects, with_icons
 from heinzel.modules.system.ui._models import (
     ActionEntry,
     ContributionInfo,
@@ -70,6 +72,7 @@ from heinzel.modules.system.ui._models import (
 )
 from heinzel.modules.system.ui._pages import own_page, page_problem
 from heinzel.modules.system.ui._shapes import BADGE, ITEM, VIEW_ID, widget_shape
+from heinzel.modules.system.ui._texts import for_every_app
 from heinzel.modules.system.ui._waiting import asks_a_service, counting, numbers
 from heinzel.services.session._tool_presentation import runnable_command
 
@@ -258,8 +261,8 @@ class UiService:
             )
             if value is not None:
                 value, problem = self._with_effects(contribution.record, value)
-            if isinstance(value, StatusItem):  # the host alone says where an icon loads from
-                value = value.model_copy(update={"icon_src": self.icon_src(contribution.record, value.plugin_icon)})
+            if isinstance(value, StatusItem):
+                value = with_icons(value, partial(self.icon_src, contribution.record))
             entries.append(StatusEntry(**self._entry(contribution, problem), item=value))
         return entries
 
@@ -273,6 +276,8 @@ class UiService:
             value, problem = self._viewed(contribution.record, contribution.id, let.source, let.view, widget_shape)
             if value is not None:
                 value, problem = self._with_effects(contribution.record, value)
+            if value is not None:
+                value = for_every_app(value)
             views, first = (value.views, value.views[0].widget) if isinstance(value, WidgetViews) else (None, value)
             entries.append(
                 WidgetEntry(

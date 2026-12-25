@@ -457,9 +457,8 @@ def test_the_tail_knows_a_candidate_and_refuses_a_malformed_version(tmp_path, ve
 
 def test_a_plain_candidate_stays_off_pypi_and_its_app_is_asked_for_as_a_pre_release():
     steps = _tail()["publish"]["steps"]
-    pypi = [step for step in steps if "pypi" in str(step.get("run", "")) and "release_chain" not in step["run"]]
-    pypi = [step for step in pypi if step.get("id") != "commit"]
-    assert len(pypi) == 4  # the gate, the two records and the upload
+    pypi = [step for step in steps if "pypi" in str(step.get("run", "")) and step.get("id") != "commit"]
+    assert len(pypi) == 5  # the gate, the pending record, the upload, and the record of a final's and of an rc's
     assert all(step["if"].startswith("steps.commit.outputs.pypi == 'true'") for step in pypi)
     (compose,) = [step for step in steps if step.get("id") == "compose"]
     assert compose["env"]["PRERELEASE"] == "${{ steps.commit.outputs.pypi == 'false' && '-fprerelease=true' || '' }}"

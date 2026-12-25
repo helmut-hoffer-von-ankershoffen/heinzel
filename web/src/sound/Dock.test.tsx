@@ -112,21 +112,22 @@ describe("the mini-player docked in the sidebar", () => {
     const frame = card.querySelector("iframe");
     expect(shell.style.getPropertyValue("--nav-expanded-width")).toBe("357px");
     await user.click(within(card).getByRole("button", { name: "Pop the player out of the sidebar" }));
-    expect(shell.style.getPropertyValue("--nav-expanded-width")).toBe("16rem");
+    expect(shell.style.getPropertyValue("--nav-expanded-width")).toBe("256px");
     expect(card.querySelector("iframe")).toBe(frame);
     await user.click(within(card).getByRole("button", { name: "Dock the player in the sidebar" }));
     expect(shell.style.getPropertyValue("--nav-expanded-width")).toBe("357px");
     expect(card.querySelector("iframe")).toBe(frame);
     await user.click(within(card).getByRole("button", { name: "Hide the player (sound keeps playing)" }));
-    expect(shell.style.getPropertyValue("--nav-expanded-width")).toBe("16rem");
+    expect(shell.style.getPropertyValue("--nav-expanded-width")).toBe("256px");
   });
 
   it.each([
     [720, "357px"],
-    [600, "16rem"],
+    [600, "256px"],
   ])("sizes the expanded YouTube sidebar in a %ipx window", async (width, expected) => {
     const original = window.innerWidth;
-    localStorage.setItem("hz.nav.open", "true");
+    // Opened by the person in this narrow window; without that it starts folded.
+    localStorage.setItem("hz.nav.open.narrow", "true");
     try {
       Object.defineProperty(window, "innerWidth", { configurable: true, value: width });
       api();
@@ -134,7 +135,7 @@ describe("the mini-player docked in the sidebar", () => {
       expect(screen.getByTestId("app-shell").style.getPropertyValue("--nav-expanded-width")).toBe(expected);
     } finally {
       Object.defineProperty(window, "innerWidth", { configurable: true, value: original });
-      localStorage.removeItem("hz.nav.open");
+      localStorage.removeItem("hz.nav.open.narrow");
     }
   });
 

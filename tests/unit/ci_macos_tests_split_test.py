@@ -55,6 +55,46 @@ def test_every_session_runs_exactly_once_on_the_mac():
     assert serial == [OLD]
 
 
+def _macos_only(**given: str) -> list[list[str]]:
+    """The pytest commands of the macOS-only step, as words."""
+    printed_plan = printed("-n", "test-macos-specific", *(f"{key}={value}" for key, value in given.items()))
+    return [shlex.split(command) for command in re.findall(r"uv run (pytest [^\"]+)", printed_plan)]
+
+
+def test_a_run_that_ran_every_session_repeats_only_the_real_notifier_launches():
+    """The step repeated 175 tests the sessions had passed, serially: 4 minutes of a Mac in every full run."""
+    [step] = [step for step in JOBS[OLD]["steps"] if step.get("run") == "make test-macos-specific"]
+    whole_suite = "env.MAC_PYTHON == 'true' && needs.changes.outputs.mac_affected != 'true'"
+    assert step["env"]["MACOS_ONLY"] == f"${{{{ {whole_suite} && 'e2e' || '' }}}}"
+    sessions = [step for step in JOBS[OLD]["steps"] if step.get("run") == "make test-parallel"]
+    assert all(whole_suite in session["if"] for session in sessions)  # and the other job runs then too, see below
+    [launches] = _macos_only(MACOS_ONLY="e2e")
+    assert launches[launches.index("-m") + 1] == "macos_specific and e2e"
+    assert "-n" not in launches
+
+
+def test_without_the_sessions_every_macos_only_test_runs_once():
+    rest, launches = _macos_only()
+    assert rest[rest.index("-m") + 1] == "macos_specific and not e2e"
+    assert launches[launches.index("-m") + 1] == "macos_specific and e2e"
+    assert "-n" in rest  # as the sessions run them
+    assert "-n" not in launches  # they share one machine-wide bundle id
+    assert _macos_only(MACOS_ONLY="") == [rest, launches]
+
+
+def test_the_sessions_cover_every_macos_only_test_that_is_no_launch():
+    """Such a test is a unit or an integration test, never a performance one, and none needs the built Notifier."""
+    marker = re.compile(r"pytest\.mark\.macos_specific")
+    marked = [path for path in REPO.glob("tests/**/*_test.py") if marker.search(path.read_text("utf-8"))]
+    assert len(marked) > 30
+    for path in marked:
+        text, level = path.read_text("utf-8"), path.relative_to(REPO / "tests").parts[0]
+        assert f"mark.{level}" in text, path
+        assert "mark.perf" not in text, path
+        if level != "e2e":  # it would skip in the sessions, which run before the app is built
+            assert not re.search(r"skip.*make notifier", text), path
+
+
 def test_the_longest_and_the_macos_only_session_are_in_different_jobs():
     assert _sessions(NEW) == ["(unit) and not perf", _lane(2), _lane(4)]
     assert _sessions(OLD) == [_lane(1), _lane(3)]
@@ -85,17 +125,23 @@ def test_the_new_job_is_set_up_like_the_old_one_and_waits_for_no_mac_job():
     old, new = JOBS[OLD], JOBS[NEW]
     assert new["needs"] == old["needs"] == "changes"
     assert new["runs-on"] == old["runs-on"]  # the same trust rule: fork pull requests stay off the VMs
-    assert new["permissions"] == old["permissions"] == {"contents": "read"}
+    assert new["permissions"] == old["permissions"] == {"actions": "read", "contents": "read"}
     assert new["env"]["HZ_TEST_TIMEOUT_SCALE"] == old["env"]["HZ_TEST_TIMEOUT_SCALE"]
     assert "continue-on-error" not in new
     prepared = [step.get("name") for step in old["steps"]].index(
         "Prepare the Debug Mac app outside the timed integration sessions"
     )
     for mine, its in zip(new["steps"][: prepared + 1], old["steps"][: prepared + 1], strict=True):
+        if mine is new["steps"][prepared]:  # each names its own sessions (apple_debug_build_test.py)
+            assert {**mine, "env": {**mine["env"], "INTEGRATION_SESSIONS": its["env"]["INTEGRATION_SESSIONS"]}} == its
+            continue
         assert {key: value for key, value in its.items() if key != "id" or value == "deps"} == mine
-    for step in new["steps"][prepared + 1 :]:
-        assert "continue-on-error" not in step
-        assert step["if"] == "${{ !cancelled() && steps.deps.outcome == 'success' }}"  # a red session hides none
+    units, meanwhile, integration = new["steps"][prepared + 1 :]
+    # A red session hides none; only a Linux test that failed in the same pull request run does (linux_refused_test.py).
+    assert units["if"] == "${{ !cancelled() && steps.deps.outcome == 'success' }}"
+    assert integration["if"] == units["if"].replace(" }}", " && steps.meanwhile.outcome != 'failure' }}")
+    assert "linux_refused" in meanwhile["run"]
+    assert not any("continue-on-error" in step for step in new["steps"][prepared + 1 :])
 
 
 @pytest.fixture

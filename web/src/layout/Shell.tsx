@@ -47,6 +47,7 @@ import { CalendarPanel } from "./CalendarPanel";
 import { ChatPanel } from "./ChatPanel";
 import { InfoDialog, type Panel } from "./InfoDialog";
 import { NotificationPanel } from "./NotificationCenter";
+import { useNavigationOpen, useNavigationWidth } from "./navigationColumn";
 import { PhoneNavigation } from "./PhoneNavigation";
 import { PHONE_WIDTH, tightTop, useBarButton } from "./phoneBar";
 import { SearchPalette } from "./SearchPalette";
@@ -137,8 +138,8 @@ function Layout() {
   // Hold the rail's column until the setting is known: a late rail narrows the screen and moves a chat beside it below.
   const audioRail = showAudioVisualizer || config.isPending;
   const [mobile] = useState(nativeMobileWorkspace);
-  // Narrow windows start with the navigation as a rail, so the screen keeps its room.
-  const [navOpen, setNavOpen] = useRemembered("hz.nav.open", () => window.innerWidth >= 1024);
+  // In a narrow window the navigation is a rail, so the screen keeps its room.
+  const [navOpen, setNavOpen] = useNavigationOpen(mobile);
   // The desktop app's integrated title bar (macOS): its insets become CSS variables; a browser gets 0.
   const titlebar = useTitlebar();
   useLayoutEffect(
@@ -157,7 +158,7 @@ function Layout() {
   const views = useViews();
   const panelViews = useMemo(() => (views.data ?? []).filter((view) => view.slot === "panel"), [views.data]);
   const [retainedViews, setRetainedViews] = useState<string[]>([]);
-  // Getting narrower folds the navigation; getting wider leaves it as the person set it. The chat moves below instead.
+  // Getting narrower moves the chat below the page; the footer's own focus then stays with the page.
   // A phone also fires resize for the browser's toolbars and keyboard, at the same width; those change nothing here.
   useEffect(() => {
     let width = window.innerWidth;
@@ -165,13 +166,12 @@ function Layout() {
       const narrower = window.innerWidth < width;
       width = window.innerWidth;
       if (narrower && width < 1024) {
-        if (!mobile) setNavOpen(false);
         if (document.activeElement?.closest("footer")) setActivePanel("page");
       }
     };
     window.addEventListener("resize", fold);
     return () => window.removeEventListener("resize", fold);
-  }, [mobile, setNavOpen]);
+  }, []);
   const [searchOpen, setSearchOpen] = useState(false);
   useNoticeStream();
   usePushRegistration();
@@ -244,6 +244,13 @@ function Layout() {
   const youtubeDrawer = useYoutubeDrawer();
   // A 356px frame fits YouTube's 200px minimum height at 16:9. The sidebar border takes one more pixel.
   const wideNavigation = !mobile && navOpen && youtubeDock && windowWidth >= 640;
+  const navigation = useNavigationWidth({
+    rem,
+    room: windowWidth - (audioRail && !audioInBar ? 2.75 * rem : 0),
+    beside: (PANEL_REM + MAIN_REM) * rem,
+    player: wideNavigation,
+    fixedRow: titlebar.bar !== null,
+  });
   const beside = !compact && fitsBeside(areaWidth, rem);
   const navDrawer = useRef<HTMLDialogElement>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -763,7 +770,7 @@ function Layout() {
   return (
     <div
       data-testid="app-shell"
-      style={{ "--nav-expanded-width": wideNavigation ? "357px" : "16rem" } as CSSProperties}
+      style={{ "--nav-expanded-width": `${navigation.width}px` } as CSSProperties}
       className="relative box-border flex h-[min(100dvh,var(--hz-layout-height,100dvh))] overflow-clip pt-[var(--hz-safe-area-top,env(safe-area-inset-top,0px))] pr-[var(--hz-safe-area-right,env(safe-area-inset-right,0px))] pb-[var(--hz-safe-area-bottom,env(safe-area-inset-bottom,0px))] pl-[var(--hz-safe-area-left,env(safe-area-inset-left,0px))]"
     >
       <a
@@ -815,11 +822,12 @@ function Layout() {
         <aside
           aria-label={t("nav.label")}
           className={cn(
-            "shrink-0 border-r border-border bg-sidebar transition-[width] duration-200",
+            "relative shrink-0 border-r border-border bg-sidebar transition-[width] duration-200 in-data-sidebar-resizing:transition-none",
             navOpen ? "w-(--nav-expanded-width)" : "w-14",
           )}
         >
           {sidebar}
+          {navOpen && <SidebarResizer edge="right" label={t("nav.resize")} {...navigation} />}
         </aside>
       )}
       <div ref={area} inert={inlineOpen} className="workspace-area relative flex min-w-0 flex-1 flex-col">
@@ -871,8 +879,10 @@ function Layout() {
               className={cn(
                 "workspace-panel flex flex-col bg-background",
                 flowingWorkspace && panelViews.some((view) => view.id === selectedPanel) ? "min-h-full" : "min-h-0",
-                flowingWorkspace && selectedPanel === "browser" && "h-full",
-                flowingWorkspace && ["chat", "terminal", "calendar"].includes(selectedPanel ?? "") && "max-h-full",
+                // The whole room: no strip of the page stays above what one works in.
+                flowingWorkspace &&
+                  ["browser", "chat", "terminal", "calendar"].includes(selectedPanel ?? "") &&
+                  "h-full",
                 full
                   ? "absolute inset-0"
                   : beside
@@ -906,7 +916,7 @@ function Layout() {
                           title: t("chat.title"),
                           content: (
                             <aside aria-label={t("chat.title")} className="h-full min-h-0">
-                              <ChatPanel onCollapse={() => setChatOpen(false)} />
+                              <ChatPanel beside={beside} onCollapse={() => setChatOpen(false)} />
                             </aside>
                           ),
                         },

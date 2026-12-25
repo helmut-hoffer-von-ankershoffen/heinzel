@@ -1,5 +1,8 @@
 // Deliberate chat entry points select the shared workspace before focusing its retained composer.
-import { type RefObject, useEffect } from "react";
+import { type RefObject, useCallback, useEffect } from "react";
+import { flushSync } from "react-dom";
+import { useSearchParams } from "react-router";
+import { cursorToEnd } from "./growingField";
 
 export const OPEN_CHAT = "hz:open-chat";
 export const OPEN_NEW_CHAT = "hz:open-new-chat";
@@ -25,6 +28,7 @@ export function useComposerFocus(ref: RefObject<HTMLInputElement | HTMLTextAreaE
     const focus = () => {
       if (Date.now() >= focusUntil || !ref.current) return false;
       ref.current.focus();
+      cursorToEnd(ref.current); // a kept draft, or what "Ask <Name>" put there: one writes on after it
       return true;
     };
     if (focus()) focusUntil = 0;
@@ -51,6 +55,24 @@ export function clearChatLink(params: URLSearchParams) {
     "connected-chat",
   ])
     params.delete(key);
+}
+
+/** Open one Heinzel's chat and put the cursor into its box: what a press on "Ask <Name>" or a sent first message does. */
+export function useOpenChat() {
+  const [params, setParams] = useSearchParams();
+  return useCallback(
+    (id: string) => {
+      const next = new URLSearchParams(params);
+      clearChatLink(next);
+      next.set("chat", id);
+      // The same link again would be a navigation, and one takes back the scroll to the chat.
+      if (next.toString() !== params.toString()) setParams(next);
+      // Shown at once: a hidden box takes no focus, and a phone opens its keyboard only within the press.
+      flushSync(() => window.dispatchEvent(new Event(OPEN_CHAT)));
+      requestComposerFocus();
+    },
+    [params, setParams],
+  );
 }
 
 /** The new Heinzel's draft on its page (`?create=1`), keeping the linked personal conversation (`?chat=`). */

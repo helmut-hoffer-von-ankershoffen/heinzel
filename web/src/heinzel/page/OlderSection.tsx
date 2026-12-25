@@ -1,0 +1,27 @@
+// Terms and a schedule from before a Heinzel had jobs (ADR 0049): shown only for a Heinzel that still has one of them.
+import { useId } from "react";
+import type { components } from "@/api/schema";
+import { t } from "@/i18n";
+import { MissionSection, useAgentProposal } from "./MissionSection";
+import { ScheduleSection } from "./ScheduleSection";
+
+type Snapshot = components["schemas"]["SessionSnapshot"];
+
+export function OlderSection({ snapshot }: { snapshot: Snapshot }) {
+  const heading = useId();
+  const proposal = useAgentProposal(snapshot.session_id).data;
+  const terms = !!snapshot.contract_version || !!snapshot.contracts?.length || !!proposal;
+  if (!terms && !snapshot.schedule) return null;
+  return (
+    <section aria-labelledby={heading} className="flex flex-col gap-3">
+      <h2 id={heading} className="text-base font-semibold">
+        {t("page.older")}
+      </h2>
+      <p className="text-sm text-muted-foreground">{t("page.olderHelp")}</p>
+      <div className="flex flex-col gap-6 border-l-2 border-border pl-3">
+        {terms && <MissionSection snapshot={snapshot} />}
+        {snapshot.schedule && <ScheduleSection schedule={snapshot.schedule} />}
+      </div>
+    </section>
+  );
+}
