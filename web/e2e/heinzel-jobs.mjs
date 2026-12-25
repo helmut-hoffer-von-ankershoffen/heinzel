@@ -367,8 +367,13 @@ async function opened(browser, { width, mode, engine, view, name = view, hz }) {
 const rowOf = (page, title) =>
   page.getByRole("listitem").filter({ has: page.getByRole("heading", { name: new RegExp(`^${title}`), level: 3 }) });
 
+/** The name of the AI and of the calendars come from questions of their own, so the last words may come a moment later. */
 async function says(card, parts) {
-  const text = await card.textContent();
+  let text = await card.textContent();
+  for (let left = 40; left > 0 && !parts.every((part) => text.includes(part)); left--) {
+    await card.page().waitForTimeout(50);
+    text = await card.textContent();
+  }
   for (const part of parts) assert.ok(text.includes(part), `the card says: ${part}`);
   return text;
 }
@@ -808,6 +813,7 @@ ${["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 
 - ${["Lentil soup with bread", "Pancakes, Mia's wish", "Fish with potatoes", "Leftovers, because of the flute lesson", "Pizza from the oven", "A stew that cooks by itself", "Roast vegetables for six"][index]}
 - On the table at ${["18:30", "18:30", "19:00", "17:15", "19:00", "18:30", "13:00"][index]}, for ${index === 6 ? "six" : "four"}
+- At the stove: ${["Ada", "Mia", "Kim", "nobody", "all of us", "Ada", "Kim"][index]}
 - Buy fresh on the way home: ${["carrots", "eggs", "fish", "nothing", "basil", "parsnips", "cream"][index]}`,
   )
   .join("\n\n")}`;
