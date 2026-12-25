@@ -1,5 +1,5 @@
 // The shared SDK hosts installed factories; provider identities and routes remain declarations (ADR 0094).
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { notifyManager, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as React from "react";
 import * as ReactDOM from "react-dom";
 import * as router from "react-router";
@@ -69,7 +69,14 @@ export type ViewProps = {
    * and settles with the result.
    */
   submit: (action: string, values: Record<string, FormValue>, options?: RunOptions) => Promise<unknown>;
+  /**
+   * What the person's press does for a declared write now, so the view words its button by it: it `saves` at once, or
+   * it `asks` in the confirmation first. Undefined for anything that is no write of this view. The view is drawn again,
+   * with a new function, when an answer changes. It only tells: `run` and `submit` decide anew at the press (ADR 0186).
+   */
+  pressDoes: (action: string) => PressAnswer | undefined;
 };
+export type PressAnswer = "saves" | "asks";
 export type FormValue = string | number | boolean;
 /**
  * What the page knows at the click, e.g. `{ summary: "Save 10 verdicts: 7 approved, 2 rejected, 1 amended" }`:
@@ -144,6 +151,14 @@ export function formCall(effect: Effect | undefined, values: Record<string, Form
     options,
   );
 }
+
+/**
+ * Whether the person's press saves `call` without asking: the server allows it, or they just did (`justChosen`). The
+ * press itself and what a view hears about it both ask here, so they can't differ.
+ */
+const savesOnPress = (call: SchemaOperationCall, justChosen: ReadonlySet<string>): boolean =>
+  call.consent === "click" || justChosen.has(call.consent_operation ?? "");
+
 /**
  * As the footer's button does, but only for the press of a person: a page never starts it by itself. Asked again on the
  * press, for a page may have kept this from when it was offered.
@@ -162,6 +177,7 @@ export const viewSDK = {
   // `save-on-click`: a write declared `consent="click"` saves on the person's click with a toast (ADR 0186).
   // `save-retry`: `submit` settles as the toast's Retry ends, instead of failing before the person pressed it.
   // `key-press`: the key a button names in `aria-keyshortcuts` counts as a press of it while the focus is in the view.
+  // `press-answer`: a view's `pressDoes(action)` says whether the person's press saves at once or asks first.
   features: [
     "form-long-values",
     "settings-diagnostics",
@@ -170,6 +186,7 @@ export const viewSDK = {
     "save-on-click",
     "save-retry",
     "key-press",
+    "press-answer",
   ] as readonly string[],
   React,
   ReactDOM,
@@ -195,6 +212,8 @@ export function useViews() {
     queryKey: ["ui", "views"],
     queryFn: (): Promise<ViewEntry[]> => unwrap(api.GET("/system/ui/views")),
     refetchInterval: 60_000,
+    // What a press does may have been changed in another window or on the command line meanwhile (ADR 0186).
+    refetchOnWindowFocus: "always",
     retry: false,
   });
 }
@@ -378,8 +397,28 @@ export function InstalledView({
         },
       });
     });
-  /** What the person just let save on click, until the server's own list says so: their next press may come sooner. */
-  const chosenNow = React.useRef(new Set<string>());
+  /**
+   * What the person just let save on click, until the server's own list says so: their next press may come sooner. The
+   * press reads the ref, which is never behind; the state draws the view again, for what it says about a press.
+   */
+  const [chosen, setChosen] = React.useState<ReadonlySet<string>>(() => new Set());
+  const chosenNow = React.useRef(chosen);
+  const choose = (operation: string, saves: boolean) => {
+    const next = new Set(chosenNow.current);
+    if (saves) next.add(operation);
+    else next.delete(operation);
+    chosenNow.current = next;
+    setChosen(next);
+  };
+  const { actions } = entry;
+  const pressDoes = React.useCallback(
+    (name: string): PressAnswer | undefined => {
+      const effect = actions?.[name];
+      if (effect?.kind !== "operation" || !effect.call || effect.call.read_only) return undefined;
+      return savesOnPress(effect.call, chosen) ? "saves" : "asks";
+    },
+    [actions, chosen],
+  );
   /**
    * Run a write without the dialog: the server allowed it and a real press in this view asked for it now. One click
    * save at a time across all views; Retry waits its turn too, and never runs while the dialog asks or runs a write.
@@ -410,7 +449,7 @@ export function InstalledView({
    * the dialog asks or runs another write, a click action says so in the toast: the dialog can't take it either.
    */
   const start = async (call: SchemaOperationCall, pressed: boolean): Promise<unknown> => {
-    const saves = call.consent === "click" || chosenNow.current.has(call.consent_operation ?? "");
+    const saves = savesOnPress(call, chosenNow.current);
     if (saves && pressed && clickSaveFree()) return save(call);
     if (saves && writeRunning()) return offerRetry(told(call), new Error(CLICK_SAVE_BUSY), () => start(call, pressed));
     if (!call.consent_operation) return confirmOperation(call);
@@ -419,13 +458,14 @@ export function InstalledView({
     const result = await confirmOperation(shown);
     if (shown.consent === "offer" && saveOnClickChosen(shown) && shown.consent_plugin && shown.consent_operation) {
       const operation = shown.consent_operation;
-      chosenNow.current.add(operation);
+      choose(operation, true);
       void unwrap(
         api.POST("/system/ui/save-on-click", { body: { plugin: shown.consent_plugin, state: "on", operation } }),
       )
         .then(() => queries.invalidateQueries({ queryKey: keys.ui.all }))
         .catch(() => undefined) // not kept: the next press asks again
-        .finally(() => chosenNow.current.delete(operation));
+        // After the new list has reached the view, or its words would turn to asking and back in between.
+        .finally(() => notifyManager.schedule(() => choose(operation, false)));
     }
     return result;
   };
@@ -481,6 +521,7 @@ export function InstalledView({
             void queries.invalidateQueries({ queryKey: ["view-data", entry.id] });
             return result;
           }}
+          pressDoes={pressDoes}
         />
       </div>
       {/* A sidebar entry is a line or two: a mark over it would cover it, so its line stands below. */}
