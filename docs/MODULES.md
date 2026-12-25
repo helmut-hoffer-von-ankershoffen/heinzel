@@ -48,6 +48,7 @@ mode (`hz system expert on`); every one runs either way, and MCP and REST list t
 | [`ui`](#ui) | Open the web workspace or manage its optional persistent service. |
 | [`ui.browser`](#uibrowser) | Let a Heinzel or an outside agent use its own tabs in the desktop app's browser. |
 | [`ui.browser.cookie`](#uibrowsercookie) | Bring your Chrome sign-ins into the built-in browser, one site at a time. |
+| [`work`](#work) | Let a Heinzel work in a folder you give it, inside a boundary (preview). |
 
 ## `ai`
 
@@ -715,3 +716,11 @@ Bring your Chrome sign-ins into the built-in browser, one site at a time.
 | Import the chosen sites' Chrome cookies into the Mac app's browser; it asks you first. | `hz ui browser cookie import` | — | — | `POST /api/ui/browser/cookie/import` | yes | expert |
 | List the sites whose Chrome cookies are in the built-in browser. | `hz ui browser cookie imported` | — | — | `GET /api/ui/browser/cookie/imported` |  | expert |
 | Take a site's imported cookies out of the built-in browser again; its app asks you first. | `hz ui browser cookie remove` | — | — | `POST /api/ui/browser/cookie/remove` | yes | expert |
+
+## `work`
+
+Let a Heinzel work in a folder you give it, inside a boundary (preview).
+
+| Operation | CLI | MCP tool | REST | Web | Changes state | Expert |
+| --- | --- | --- | --- | --- | --- | --- |
+| Try on this Mac whether a program inside hz's boundary could get out; exits with 1 if it could. | `hz work check` | — | — | — |  | expert |

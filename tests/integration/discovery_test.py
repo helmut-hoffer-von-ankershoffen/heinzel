@@ -54,6 +54,7 @@ def test_discovers_builtin_modules_and_submodules():
         "ui",
         "ui.browser",
         "ui.browser.cookie",
+        "work",
     ]
     assert all(r.origin.builtin for r in records)
     assert errors == {}

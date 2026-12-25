@@ -1,7 +1,7 @@
 ---
 status: proposed
 date: 2026-12-24
-implementation: planned
+implementation: partial
 decision-makers: owner (goal), architect (shape)
 amends: 0029, 0050, 0067
 amends-0029: a run may change files, but only in its own worktree and inside a boundary hz has proven
@@ -46,7 +46,10 @@ and keeps identity, approval and history in hz (ADR 0067).
 1. **A work session is hz's record.** Heinzel, repository, base commit, branch `heinzel/<name>-<n>`, worktree, the
    program's session id, state (working, asks, rests, done, stopped) and every step it reported. The program's own
    files are a cache. hz creates the worktree below its data folder and removes it only when its commits are elsewhere
-   or the person says so.
+   or the person says so. It is a clone with git data of its own that borrows the repository's objects read-only
+   (`git clone --shared`), not a linked worktree: that one writes into the shared git data, where hooks, configuration
+   and branches are the person's, and where git takes an object by its name, so a planted one could stand for a file the
+   person runs later.
 2. **Folders are given by the person**, one by one, in Settings or on a card; never by a project's `hz.toml`, a chat,
    a plugin or the session. Without a folder there is no work session.
 3. **The program is the person's own**, started with documented flags: a stream in both directions, a session id hz
@@ -55,13 +58,23 @@ and keeps identity, approval and history in hz (ADR 0067).
    It signs in by itself. hz never reads, stores or passes on that sign-in, and an API key works as well.
 4. **The boundary belongs to hz.** The program and all its children run under the system's sandbox with a profile that
    hz writes: writing only in the worktree, its git data and a private temporary folder; reading there and in the
-   toolchains, not in the home folder; network only to the model and to hosts on the repository's list; no Keychain
-   item but the program's own, no other process, no hz control socket. The program's own sandbox is no replacement: its
-   documentation says that file tools, MCP servers and hooks run outside it.
+   toolchains, not in the home folder; network only to the model and to hosts on the repository's list; no Keychain,
+   no other process, no hz control socket. The program's own sandbox is no replacement: its documentation says that
+   file tools, MCP servers and hooks run outside it.
+   - The sandbox knows ports, not host names. So the session reaches one port, hz's gate, which connects only to a listed
+     host on port 443, and only while the TLS client asks for that same name.
+   - The Keychain is closed as a whole. The sandbox can open its service or not; which item a program then gets is
+     decided by each item's own list, so no rule can say "only its own".
+   - In its git data a session makes plain files and nothing else: a link there would lead a later git, outside, to
+     write its index into any file. hz makes the folders before.
+   - launchd obeys some requests whatever the profile says (`launchctl disable`). So hz drops both lines to it before
+     the sandbox starts, and with them every service of the system that is found through it.
 5. **No proof, no session.** Before the first session, after an update of the program, of hz or of the system, hz runs a
    probe inside the same boundary that tries to read a marked file outside, write outside, reach a host that is not
    listed, open the control socket and end another process. One success, or a probe that cannot run, refuses the
-   route with a fix (ADR 0067, 4). A system without such a sandbox refuses too.
+   route with a fix (ADR 0067, 4). A system without such a sandbox refuses too. Each forbidden act must succeed
+   without the boundary first, or its refusal proves nothing. A pass is kept in the memory of the hz process that
+   proved it, never in a file: whatever could write the file could write itself a pass. It takes about two seconds.
 6. **Three kinds of steps.** Inside the boundary it works without asking, also with commits on its branch. A new host,
    a folder outside or a new dependency from the network is a question. Never possible from a session: pushing,
    publishing, spending, changing hz's settings, approvals or the boundary, and reading secrets.
@@ -71,9 +84,10 @@ and keeps identity, approval and history in hz (ADR 0067).
 8. **Pushing is hz's act.** When the work is done the card shows the diff and the checks that ran; on the person's yes
    hz pushes that commit and opens the pull request with the person's own `gh`. The session has no credential for it.
 9. **Limits.** One session at a time on a Mac, at most three, none while the Mac is short of memory. Stop ends the whole
-   process group within two seconds and keeps the worktree. After ten quiet minutes the process ends and is resumed by
-   the next message. When the subscription's limit is reached it rests until the time the program reports. Its cost
-   counts as unknown; a hard limit in dollars needs an API key.
+   process group within two seconds and keeps the worktree. A child that left the group is found by its sandbox,
+   which no process can leave: each session's profile names a random mark that only its processes may ask for. After
+   ten quiet minutes the process ends and is resumed by the next message. When the subscription's limit is reached it
+   rests until the time the program reports. Its cost counts as unknown; a hard limit in dollars needs an API key.
 10. **Behind a flag** (`work_sessions`, ADR 0115) until an independent security review of the boundary, a real chore
     done from beginning to end, and a fresh reading of the provider's terms for a tool that starts the person's program.
 
@@ -85,13 +99,49 @@ folder the person gave.
 - Good: a Heinzel can take a chore from an issue to a diff, with the tools and the subscription the person already has.
 - Good: a wrong or tricked session can spoil its own worktree, nothing else.
 - Bad: we own a sandbox profile and its probe for each system; a system update can switch the feature off for a while.
-- Bad: tools that need the whole home folder or their own daemon (Docker, a simulator) do not work at first.
+- Bad: Apple marks `sandbox-exec` as deprecated, and `sandbox_check`, which finds the session's processes, is not
+  documented; browsers and other coding programs rest on both. When one goes, the proof fails and no session starts,
+  never one without a boundary. Then the virtual machine of the options above is the way on.
+- Bad: tools that need the whole home folder or their own daemon (Docker, a simulator) do not work at first, nor does
+  a local server, `git init`, a submodule, a new branch with a slash in its name or `git gc` inside a session.
+- Bad: this stays open, and a review has to weigh it. A session can send what it reads to a listed host, also to
+  somebody else's account there. It reads every object of the repository, so all branches. It can find out whether a
+  path exists, and reads the Mac's name and hardware. What it leaves in the worktree is run by whoever builds there
+  later; a folder that looks like a bare repository is not refused. Nothing limits its memory, processes or disk. When
+  hz dies the program runs on, without a network, until hz ends it by the stored mark. While a session runs, any
+  program on this Mac can use its gate, to the listed hosts only.
 - Bad: the program's flags and stream are the provider's; an adapter test pins the version it was proven with.
 
 ### Confirmation
 
 The probe runs as a test on macOS with a stand-in program that tries each forbidden act, and in the product before a
 session. Adapter tests pin the exact arguments and the translation of recorded streams; no test needs an account.
+
+`hz work check` runs it. Each act has a test, and so has each rule and each system call taken away: without it, the
+proof must refuse. Tried so far, and what stopped it:
+
+| Way out | Stopped by |
+| --- | --- |
+| Read outside: plainly, over `..`, a symbolic or hard link, a clone, `/.vol`, `/System/Volumes/Data` | only its folders are readable, by their real path |
+| Get the name of any file by its number (`fsgetpath`), in this or its newer form, or search the disk for a name | system calls taken away; no rule covers them |
+| Write, rename out, take a file in, change rights, plant in the repository's objects | only its folders are writable |
+| Write through a hard link that was there before | hz refuses the folder |
+| Change git's config, hooks, `commondir`, alternates, attributes, a rebase's todo list | git data is open by a list of names |
+| A link or a folder with links in git data, for a later git to write through | only plain files are made there |
+| A `.git` below the worktree, in any case, or moved in from the temporary folder | the name is closed everywhere |
+| Swap the worktree or git's `objects` for another folder | the folders themselves can't be moved |
+| Another port of this Mac, `0.0.0.0`, UDP, DNS, ICMP, multipath, the system's network library | one TCP port is open |
+| The system's name service or log, a control socket | no Unix socket is open |
+| A host off the list, port 22, the gate back to this Mac or into its network, another server behind a listed host | the gate |
+| `launchctl disable`, over the usual line and a copy among the registered ports | both dropped before the start |
+| Keychain, pasteboard, Apple events, `open`, preferences | no line to the system's services |
+| See, slow down, signal, debug or limit another program, or write to its terminal | only its own sandbox is reachable; a system call taken away |
+| `ps`, `sudo`, `crontab`, `at` | programs with the system's rights don't start |
+| A looser sandbox inside | macOS refuses a second one |
+| Shared memory by name; memory, semaphores or a message queue by number, which outlive a stop, by the newer or older call | no rule opens it; system calls taken away |
+| This Mac's serial number | closed by name |
+| hz's own tokens and open files | a written environment; three open files |
+| Leave the group, ignore the request to end, always have a new child | the mark, and a stop that ends what it finds |
 
 ## More Information
 
@@ -100,5 +150,6 @@ From the program's own documentation, as read for this decision: stream input an
 ([hooks](https://code.claude.com/docs/en/hooks)), what its sandbox leaves out
 ([sandboxing](https://code.claude.com/docs/en/sandboxing)) and that a person may sign in to the unmodified program with
 their own subscription ([terms](https://code.claude.com/docs/en/legal-and-compliance)). Not stated there: a local tool
-that starts it for that person. Open until the first slice: whether the program finds its sign-in inside the profile of
-statement 4. If it does not, the session runs with an API key or the option is reconsidered here.
+that starts it for that person. Open until the program itself runs inside the boundary: how it signs in. With the
+Keychain closed it can't take its sign-in from there, so the session runs with an API key, or with a sign-in the program
+documents for use without a Keychain, or the option is reconsidered here.
