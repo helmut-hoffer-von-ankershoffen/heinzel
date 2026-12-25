@@ -22,6 +22,7 @@ from heinzel import (
 from heinzel.heads._exposure import exposed
 from heinzel.heads.mcp import tool
 from heinzel.kernel import CAPABILITIES
+from heinzel.modules.heinzel import _job_operations
 from heinzel.modules.heinzel._job_models import HeinzelJob, JobWhen
 from heinzel.modules.heinzel._job_operations import jobs_view
 from heinzel.modules.heinzel._job_reader import KEPT
@@ -123,7 +124,8 @@ def world():
 
 
 @pytest.fixture
-def helga(make_kernel, world):
+def helga(make_kernel, world, monkeypatch):
+    monkeypatch.setattr(_job_operations, "_service_runs", lambda _kernel: True)
     bound = Config(
         files=(), data={"capabilities": {"mail": "post"}}
     )  # a mailbox is read only once the person has chosen it

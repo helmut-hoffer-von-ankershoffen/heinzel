@@ -7,6 +7,7 @@ import pytest
 from heinzel import CallIdentity, CardWidget, CurrentUser, HeinzelError, TextWidget, WidgetViews
 from heinzel.kernel._lets import OperationLet
 from heinzel.kernel.ai._agent_writes import Caller, calling
+from heinzel.modules.heinzel import _job_operations
 from heinzel.modules.heinzel._job_models import JobReport, JobReports
 from heinzel.modules.heinzel._job_records import PAUSED, REMOVED
 from heinzel.modules.heinzel._job_render import render_reports
@@ -108,6 +109,7 @@ def test_a_job_that_is_off_has_no_card(pip, away):
 
 
 def test_a_run_that_did_not_get_done_leaves_the_report_before_it(pip, monkeypatch):
+    monkeypatch.setattr(_job_operations, "_service_runs", lambda _kernel: True)
     pip.report = "Two mails wait."
     _, done = pip.run(BRIEF)
 

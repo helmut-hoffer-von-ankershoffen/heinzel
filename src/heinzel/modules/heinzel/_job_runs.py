@@ -9,6 +9,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel._data_journal",
     "heinzel.modules.heinzel._job_journal",
+    "heinzel.modules.heinzel._job_known",
     "heinzel.modules.heinzel._job_left",
     "heinzel.modules.heinzel._job_notice",
     "heinzel.modules.heinzel._job_reads",
@@ -17,7 +18,6 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_times",
     "heinzel.modules.heinzel._job_tools",
     "heinzel.modules.heinzel._job_turn",
-    "heinzel.modules.heinzel._job_unread",
     "heinzel.modules.heinzel._self_chat_questions",
     "heinzel.modules.heinzel._session_bodies",
     "heinzel.modules.heinzel._session_crud",
@@ -44,6 +44,7 @@ from heinzel import CatchUp, CurrentUser, HeinzelError, JobInactive, JobLet, Ker
 from heinzel.kernel import Progress
 from heinzel.modules.heinzel._data_journal import WORDS
 from heinzel.modules.heinzel._job_journal import JobJournal
+from heinzel.modules.heinzel._job_known import known_until, last_reports
 from heinzel.modules.heinzel._job_left import RunFile, left_runs
 from heinzel.modules.heinzel._job_models import Access, HeinzelJob, JobRun
 from heinzel.modules.heinzel._job_notice import RunNotice
@@ -53,7 +54,6 @@ from heinzel.modules.heinzel._job_sources import not_asked
 from heinzel.modules.heinzel._job_times import crons, interval
 from heinzel.modules.heinzel._job_tools import JobTools
 from heinzel.modules.heinzel._job_turn import PACE, REQUESTS, JobTurn, kinds_of, line_of, said_to
-from heinzel.modules.heinzel._job_unread import called
 from heinzel.modules.heinzel._self_chat_questions import short_lived_process
 from heinzel.modules.heinzel._session_bodies import immutable_body
 from heinzel.modules.heinzel._session_crud import SessionCrud
@@ -77,10 +77,6 @@ MARGIN: Final = timedelta(minutes=2)
 EARLY: Final = timedelta(seconds=1)
 LONGEST: Final = timedelta(minutes=5) + BUSY + MARGIN
 """How long a run may take in all; the five minutes are `PACE`'s."""
-_FIRST_LOOK: Final = timedelta(hours=24)
-"""How far back the mail of a job without a report before must go, or the run says that it did not."""
-_LOOKED_BACK: Final = 10
-"""The runs of the same job that say what it usually reads, and when its last report was made."""
 
 
 def _not_done(message: SessionMessage, tools: JobTools) -> str:
@@ -210,8 +206,8 @@ class JobRuns:
             report, unread, read = tools.report, tools.missing(), tools.unread.read()
             why = _not_done(message, tools)
             outcome = "failed" if why else "done"
-            if not why and (never := tools.unread.never_looked_at(tools.expected)):
-                outcome, why = "partly", f"It did not look at your {' and your '.join(called(kind) for kind in never)}."
+            if not why and (left := tools.unread.left_out(tools.expected)):
+                outcome, why = "partly", left
         except HeinzelError as exc:
             outcome, why, report = "failed", str(exc)[:600], ""
         except Exception as exc:  # noqa: BLE001 - a run always ends with a word to its person
@@ -238,12 +234,10 @@ class JobRuns:
         """
         if problem := self._chat.access_problem(session):
             raise HeinzelError(problem)
-        standing, before = self._journal.standing(session), self._journal.runs(session, job.job_id, _LOOKED_BACK)
-        done = [each for each in before if each.outcome in {"done", "partly"}]
+        standing, done = self._journal.standing(session), last_reports(self._journal, session, job.job_id)
         last = done[0].started_at if done else None
         turn = JobTurn(said_to(job, standing.role, run, last), tools, kinds_of(access))
-        mail = next((each.started_at for each in done if "mail" in each.read), last)
-        tools.unread.back_to = {"mail": mail or run.started_at - _FIRST_LOOK}
+        tools.unread.back_to = {"mail": known_until(self._journal, session, run, "mail")}
         alone = len(standing.jobs) == 1  # else the yes may be for another job, and this one says what it used to read
         tools.not_asked = not_asked(self._kernel, turn.reads)
         tools.expected = turn.reads if alone else turn.reads & {kind for each in done for kind in each.read}
@@ -258,6 +252,8 @@ class JobRuns:
             if any(may not in now for may in access.may):
                 msg = "You took back what this Heinzel may use while it ran"
                 raise HeinzelError(msg)
+
+        tools.still = verify
 
         def prepare() -> None:
             # Only now: a line in the chat that waits for its report would keep the person's own messages waiting.

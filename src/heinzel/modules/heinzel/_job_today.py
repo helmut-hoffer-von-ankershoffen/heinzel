@@ -51,7 +51,8 @@ _PAGES: Final = (("daemon", _SERVICE_OFF), ("ai", "AI access in Settings"), ("co
 def reports_for_today(crud: SessionCrud, service: Callable[[], bool]) -> JobReports:
     """The latest report of every job that is on and stands on Today; a Heinzel whose journal is damaged has none.
 
-    `service` says whether the background service runs; it is asked only when a report is still to come.
+    `service` says whether the background service runs; it is asked only when a report is still to come, the first or
+    the next one.
     """
     journal, found = JobJournal(crud), list[JobReport]()
     for head in crud.repository.heads():
@@ -64,7 +65,7 @@ def reports_for_today(crud: SessionCrud, service: Callable[[], bool]) -> JobRepo
     never = datetime.min.replace(tzinfo=UTC)
     return JobReports(
         reports=sorted(found, key=lambda each: each.made_at or never, reverse=True),
-        service=all(each.report for each in found) or service(),
+        service=all(each.report and each.next_run is None for each in found) or service(),
     )
 
 
@@ -184,8 +185,11 @@ def _notes(each: JobReport, result: JobReports) -> list[str]:
             if result.service
             else _SERVICE_OFF
         )
-    elif not clean_text(each.report).strip():
-        said.append("This report is empty.")
+    else:
+        if not clean_text(each.report).strip():
+            said.append("This report is empty.")
+        if each.next_run and not result.service:
+            said.append(_SERVICE_OFF)
     return [*said, *([HEAD, *each.unread] if each.unread else [])]
 
 

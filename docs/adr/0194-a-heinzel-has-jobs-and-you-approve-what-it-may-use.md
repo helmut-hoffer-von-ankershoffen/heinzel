@@ -70,11 +70,12 @@ list is short, and the list is short enough to be read.
    here can read a kind it may use any more, the run fails and says so; "nothing needs you" would be a guess. hz itself
    says before the report what was not read, such as one calendar of several, a second mailbox that is connected, the
    mail from before its list begins (it goes back three days at most, and the report before may be older), or the mail
-   when the run never looked at it, whatever the Heinzel says of it. A run that left out a whole kind is `partly` done
-   and not `done`; its notice is the ordinary one. These lines are plain text: a stranger names a shared calendar, and
-   an open comment in the report would hide what follows it. A run that read nothing of what it asked for has failed,
-   and so has one whose report is a single stray word, after it was asked once more. The run hears when the report
-   before it was made, and nothing else of it.
+   when the run never looked at it, whatever the Heinzel says of it. These lines are plain text: a stranger names a
+   shared calendar, and an open comment in the report would hide what follows it. A run that left out a whole kind,
+   because it never looked or could read nothing of it, is `partly` done and not `done`; its notice is the ordinary one.
+   A run that read nothing of what it asked for has failed, and so has one whose report is a single stray word, after it
+   was asked once more. When the person takes back the access or pauses the job while it runs, its answer is thrown
+   away. The run hears when the report before it was made, and nothing else of it.
 8. **Three things always wait for the person**: any spending, from the first cent; deleting for good, while the Trash
    and an archive are fine; and every email, also one to a single person. No access gives them. An exception would be a
    line of its own on the card of one Heinzel, never a general setting.
@@ -85,8 +86,8 @@ list is short, and the list is short enough to be read.
    sent twice in a row. A Heinzel that may use private data keeps its words off the lock screen: the notice has the
    Heinzel's name and says only that there is something to read. A later chat hears a run as data, never as words of
    the person or of the Heinzel. If the job says so, its latest report stands on Today with its time; one that failed
-   since is said first, and several share one card. Agents get
-   neither that card nor the reports: over MCP a Heinzel's chat says that there was a run and nothing of what it says.
+   since is said first, as is that the background service is off, and several share one card. Agents get neither that
+   card nor the reports: over MCP a Heinzel's chat says that there was a run and nothing of what it says.
    For the same reason `mail new` is no MCP tool: a person reads it at a terminal or in the app, and a Heinzel by its
    own tools under the yes on the card.
 10. **The background service alone runs a due job**, and one run of a job at a time. A time runs at most once, also
