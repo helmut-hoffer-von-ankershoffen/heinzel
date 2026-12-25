@@ -39,6 +39,7 @@ from heinzel.services.core._guarded_settings import chat_limits
 from heinzel.services.core._identity import CurrentUser
 from heinzel.services.core._logging import get_logger, log_event, step
 from heinzel.services.session import _tool_presentation
+from heinzel.services.session._chat_relay import _relayed
 from heinzel.services.session._chat_services import FOUND_MODULE, FoundMcpServers, FoundMcpTool, McpChatSessions
 from heinzel.services.session._chat_writes import (
     guarded_audit,
@@ -615,21 +616,6 @@ TurnTool = ChatTool | FoundTool
 def _pre_parsed(arguments: dict[str, Any], model: type[BaseModel]) -> dict[str, Any]:
     """Parse a list or object an agent sent as a JSON string, as the MCP SDK does (`_tool_presentation.pre_parsed`)."""
     return _tool_presentation.pre_parsed(arguments, model.model_fields, loads=json.loads)
-
-
-def _relayed(answer: Mapping[str, Any]) -> object:
-    """What the process with the desktop answered: the tool's text or picture.
-
-    Raises:
-        ChatToolError: If it refused the call, or answered something else.
-    """
-    text, image = answer.get("text"), answer.get("image")
-    if isinstance(text, str):
-        return text
-    if isinstance(image, dict):
-        return PageImage.model_validate(image)
-    error = answer.get("error")
-    raise ChatToolError(redact_emails(error) if isinstance(error, str) else "The browser call failed in hz.")
 
 
 def _result_text(result: object) -> str:

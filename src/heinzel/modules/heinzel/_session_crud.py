@@ -8,6 +8,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._session_bodies",
     "heinzel.modules.heinzel._session_check_in",
     "heinzel.modules.heinzel._session_protocol",
+    "heinzel.modules.heinzel._session_state",
 ]
 
 import base64
@@ -76,6 +77,7 @@ from heinzel.modules.heinzel._session_models import (
     WakeScheduleView,
 )
 from heinzel.modules.heinzel._session_protocol import SessionRepository
+from heinzel.modules.heinzel._session_state import _session_state
 from heinzel.spec._model import BaseModel
 
 _VISIBLE_KINDS = {"message.accepted", "message.replied", "agent.schedule-failed", "draft.workflow-message"}
@@ -338,17 +340,6 @@ def retired_after(events: list[SessionEvent], seq: int) -> bool:
     restore brings the Heinzel back with them paused, so only a new approval through its own proof path resumes one.
     """
     return any(event.kind == "heinzel.retired" and event.seq > seq for event in events)
-
-
-def _session_state(
-    schedule: WakeScheduleView | None, *, retired: bool = False
-) -> Literal["proposed", "awake", "paused", "retired"]:
-    """Project a retired Heinzel as retired, and an unapproved schedule as proposed, not as one the person paused."""
-    if retired:
-        return "retired"
-    if schedule is None or schedule.status == "proposed":
-        return "proposed"
-    return "awake" if schedule.status == "active" else "paused"
 
 
 class SessionCrud(ApprovalIssuer):
