@@ -17,10 +17,10 @@ const token = new URL(supplied).hash.match(/(?:^#|&)token=([^&]+)/)?.[1];
 try {
   const target = new URL(supplied);
   target.pathname = "/heinzel";
+  target.searchParams.set("create", "1");
   // Setup closes only after the profile answered and the splash left (chat-ready.mjs); a known person starts it.
   await openAppWithSetupClosed(page, target);
   // Style first: the draft has a preview and a name field, and nothing is created until it is saved.
-  await page.getByRole("button", { name: "Create a personal Heinzel" }).click();
   await page.getByRole("heading", { name: "Your new Heinzel" }).waitFor();
   const draftSave = page.getByRole("button", { name: "Save and chat" });
   if (!(await draftSave.isDisabled())) throw new Error("A nameless draft could be saved");
@@ -47,12 +47,16 @@ try {
   await header.waitFor();
   if ((await header.locator('[fill="#1F9488"]').count()) === 0)
     throw new Error("The chat does not show the chosen hat");
-  // Back on the page, the saved Heinzel is the selected card and can still be renamed.
+  // Back on the page it stands in the list, and its own page renames it.
   await page.getByRole("tab", { name: "Page", exact: true }).click();
-  const own = page.getByRole("region", { name: "Personal Heinzels" });
-  const picker = own.getByRole("radiogroup", { name: "Personal Heinzel" });
-  await picker.getByRole("radio", { name: /^Draft helper/, checked: true }).waitFor();
-  await own.getByLabel("Name", { exact: true }).waitFor();
+  await page
+    .getByRole("region", { name: "Your Heinzels" })
+    .getByRole("link", { name: /^Draft helper/ })
+    .click();
+  await page.waitForURL((url) => url.pathname === `/heinzel/${selected}`);
+  const own = page.getByRole("region", { name: "Look and name" });
+  const name = own.getByLabel("Name", { exact: true });
+  await name.waitFor();
   let saves = 0;
   await page.route("**/api/heinzel/profile", async (route) => {
     saves += 1;
@@ -64,27 +68,32 @@ try {
       body: JSON.stringify({ detail: "lost acknowledgement" }),
     });
   });
-  await own.getByLabel("Name", { exact: true }).fill("Mobile helper");
-  await own.getByRole("button", { name: "Save name and look" }).click();
-  await own.getByRole("button", { name: "Retry save" }).waitFor();
+  await name.fill("Mobile helper");
+  await own.getByRole("button", { name: "Save", exact: true }).click();
+  await own.getByRole("alert").waitFor();
   await page.reload();
   await page.locator("#splash").waitFor({ state: "hidden", timeout: 30000 });
-  await page.getByRole("tab", { name: "Page", exact: true }).click();
-  await picker.getByRole("radio", { name: /^Mobile helper/ }).click();
-  // The reloaded profile already holds this save: it settles by itself, with no retry and no second save.
-  await own.getByRole("button", { name: "Save name and look" }).waitFor();
+  // hz had saved it although its answer was lost: the reloaded page shows the new name, with nothing left to save.
+  await page
+    .getByRole("heading", { name: /^Mobile helper/ })
+    .first()
+    .waitFor();
+  await name.waitFor();
   if (
-    (await own.getByLabel("Name", { exact: true }).inputValue()) !== "Mobile helper" ||
+    (await name.inputValue()) !== "Mobile helper" ||
     saves !== 1 ||
-    (await own.getByRole("button", { name: "Retry save" }).count()) !== 0 ||
-    (await own.getByRole("button", { name: "Check saved profile" }).count()) !== 0
+    (await own.getByRole("button", { name: "Save", exact: true }).isEnabled())
   )
-    throw new Error("Reload did not recover the committed profile without another save");
+    throw new Error("Reload did not show the committed profile without another save");
   await page.unroute("**/api/heinzel/profile");
-  // The conversation is already linked; the button still brings its tab forward on a phone.
-  await own.getByRole("button", { name: "Chat with Mobile helper" }).click();
-  await page.waitForURL((url) => url.searchParams.get("chat") === selected);
-  await page.getByLabel(/^Message /).waitFor();
+  // Its conversation opens from the list of all of them, beside the page (on a phone in the Chat tab).
+  await page.goto(new URL(`/heinzel?chat=${selected}`, target).href);
+  await page.locator("#splash").waitFor({ state: "hidden", timeout: 30000 });
+  const composer = page.getByLabel(/^Message /);
+  const chatTab = page.getByRole("tab", { name: "Chat", exact: true });
+  await composer.or(chatTab).first().waitFor();
+  if (!(await composer.isVisible())) await chatTab.click();
+  await composer.waitFor();
   const readSchedule = async () =>
     await page.evaluate(async (expected) => {
       const session = new URLSearchParams(location.search).get("chat");
