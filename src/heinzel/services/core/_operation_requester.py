@@ -3,6 +3,7 @@
 from heinzel.spec._capability_bindings import Requester
 from heinzel.spec._capability_types import Requirement
 from heinzel.spec._lets import OperationLet
+from heinzel.spec._private_data import data_of
 
 
 def operation_requester(
@@ -20,4 +21,5 @@ def operation_requester(
         health_on_demand=let.health_on_demand,
         health_feature=let.health_feature,
         inspects=inspects,
+        data=data_of(let) or "",
     )

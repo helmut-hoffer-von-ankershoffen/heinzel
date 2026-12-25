@@ -54,7 +54,7 @@ it("shows exact private terms and queues only after explicit action confirmation
   await user.click(await screen.findByRole("button", { name: "Review notification" }));
   expect(await screen.findByText("Review notification", { selector: "h3" })).toBeInTheDocument();
   expect(calls.some((request) => new URL(request.url).pathname.endsWith("/confirm"))).toBe(false);
-  await user.click(screen.getByRole("button", { name: /confirm/i }));
+  await user.click(screen.getByRole("button", { name: "Do it" }));
   expect(await screen.findByText("Queued under local policy; display is not confirmed.")).toBeInTheDocument();
 });
 

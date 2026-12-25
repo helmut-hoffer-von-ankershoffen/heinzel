@@ -60,6 +60,10 @@ export const keys = {
     },
     connectedReadSetContext: (session: string) => ["heinzel", "connected-read-set-context", session] as const,
     connectedReadState: (session: string) => ["heinzel", "connected-read-state", session] as const,
+    dataRights: {
+      all: (session: string) => ["heinzel", "data-rights", session] as const,
+      at: (session: string, newest: Part) => ["heinzel", "data-rights", session, newest] as const,
+    },
     discover: ["heinzel", "discover"],
     graph: ["heinzel", "graph"],
     inputSnapshotHistory: (session: string) => ["heinzel", "input-snapshot-history", session] as const,

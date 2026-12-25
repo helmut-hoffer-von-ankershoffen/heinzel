@@ -142,7 +142,7 @@ try {
           await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth),
           false,
         );
-        await card.getByRole("button", { name: "Confirm" }).click();
+        await card.getByRole("button", { name: "Do it" }).click();
         await page.getByText(/Approved; the daemon must be running/).waitFor();
         assert.equal(confirms, 1);
         assert.deepEqual(errors, []);

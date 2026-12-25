@@ -14,6 +14,7 @@ import { CalendarPanel } from "@/layout/CalendarPanel";
 import { MenuBarSurface } from "@/layout/MenuBarCalendar";
 import { MenuBarSections } from "@/layout/MenuBarSections";
 import { InstalledView, type ViewEntry } from "@/plugins/Views";
+import { dataRights } from "@/test/dataRights";
 import { doctor, shell } from "./fixtures";
 import { mockApi } from "./render";
 import { renderAt } from "./renderApp";
@@ -155,6 +156,7 @@ const chatting = {
   },
   "/api/heinzel/session": { session_id: ID, heinzel_id: ID, name: "Helmi", messages: [] },
   "/api/system/runner/chat/heinzel-actions": [],
+  ...dataRights(ID),
 };
 
 type Row = {
@@ -352,7 +354,7 @@ const PANELS: Row[] = [
     mount: () => app(`/profile?chat=${ID}&agent-chat=${reviewed.id}`),
     shows: () => screen.queryAllByText(/hz heinzel propose-check-in/),
     since: VIEW,
-    acts: [/^Confirm$/, /^Decline$/],
+    acts: [/^Do it$/, /^Don’t$/],
     within: () => screen.queryByRole("complementary", { name: "Chat" }),
   },
 ];

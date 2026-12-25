@@ -45,7 +45,7 @@ try {
   await page.evaluate(axe);
   const violations = await panel.evaluate(async (node) => (await window.axe.run(node)).violations.map(({ id }) => id));
   assert.deepEqual(violations, []);
-  await panel.getByRole("button", { name: "Confirm" }).click();
+  await panel.getByRole("button", { name: "Do it" }).click();
   await panel.getByText(/whole set has a recorded approval/).waitFor();
   await panel.getByRole("button", { name: "Revoke this set" }).click();
   await panel.getByText(/No current set approval could be verified/).waitFor();

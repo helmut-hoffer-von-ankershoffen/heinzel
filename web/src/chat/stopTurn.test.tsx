@@ -1,9 +1,11 @@
 // Stop stands in the place of Send while an answer is written; Escape does the same. The server here ends the turn as
 // the real one does: the wish is recorded, and the answer that was asked for comes back with what was done.
+
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { base } from "@/test/chat";
+import { dataRights } from "@/test/dataRights";
 import { expectAccessible, mockApi } from "@/test/render";
 import { renderAt } from "@/test/renderApp";
 
@@ -34,6 +36,7 @@ function server({ turn = null as string | null, hears = true, held = false, refu
   const { calls } = mockApi({
     ...base,
     "/api/system/runner/chat/heinzel-actions": () => [],
+    ...dataRights(helmi),
     "/api/heinzel/sessions": {
       sessions: [{ session_id: helmi, name: "Helmi", state: "awake", last_seq: 1, updated_at: at }],
     },

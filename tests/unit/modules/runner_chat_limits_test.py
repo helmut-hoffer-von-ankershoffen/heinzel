@@ -81,6 +81,9 @@ HARMLESS = {
     ("system.state", "push"),
     ("system.state", "reset"),
     ("team", "add"),
+    # The person's own tracker, in the projects their settings name; a Heinzel only proposes it (ADR 0193).
+    ("tracker", "file"),
+    ("tracker", "note"),
 }
 """Writes an agent head offers, reviewed: none installs code, grants access or writes a guarded setting for a chat."""
 

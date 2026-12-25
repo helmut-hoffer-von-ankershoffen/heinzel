@@ -11,6 +11,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._connected_read_set_approvals",
     "heinzel.modules.heinzel._connected_read_set_inputs",
     "heinzel.modules.heinzel._connected_read_set_preview",
+    "heinzel.modules.heinzel._data_journal",
     "heinzel.modules.heinzel._direct_tools",
     "heinzel.modules.heinzel._engine",
     "heinzel.modules.heinzel._host_tools",
@@ -59,6 +60,8 @@ from heinzel.modules.heinzel._connected_grants import ConnectedReadFailedError, 
 from heinzel.modules.heinzel._connected_read_set_approvals import ConnectedReadSetApprovals
 from heinzel.modules.heinzel._connected_read_set_inputs import ReadSetCall
 from heinzel.modules.heinzel._connected_read_set_preview import read_set_tool_preview
+from heinzel.modules.heinzel._data_journal import turns_that_read
+from heinzel.modules.heinzel._data_rights import TurnDataRights
 from heinzel.modules.heinzel._direct_tools import ENDING, TurnToolbox, what_it_did
 from heinzel.modules.heinzel._direct_tools import INSTRUCTIONS as DIRECT_INSTRUCTIONS
 from heinzel.modules.heinzel._engine import EngineCheckpoint, TurnAuthority, TurnDeps, TurnLimits, run_turn
@@ -82,7 +85,13 @@ from heinzel.modules.heinzel._turn_activity import (
     interactive_turn_id,
 )
 from heinzel.modules.heinzel._turn_authority_fence import TurnAuthorityFence
-from heinzel.modules.heinzel._turn_history import kept_summary, messages_before, newest_that_fit
+from heinzel.modules.heinzel._turn_history import (
+    answered,
+    kept_summary,
+    messages_before,
+    newest_that_fit,
+    without,
+)
 from heinzel.modules.heinzel._turn_pace import TurnPace
 from heinzel.modules.heinzel._turn_progress import own_step, seconds_since
 from heinzel.modules.heinzel._turn_skill_adapter import TurnSkillAdapter, skill_tool_schemas
@@ -257,6 +266,7 @@ class InteractiveTurn:
         toolbox: TurnToolbox | None = None,
         pace: TurnPace | None = None,
         work: TurnWork | None = None,
+        rights: TurnDataRights | None = None,
     ) -> SessionMessage:
         """Execute one accepted message; an interrupted attempt never automatically re-executes.
 
@@ -265,6 +275,9 @@ class InteractiveTurn:
 
         With a `pace`, a person's own turn, whatever ends the work early still ends the turn with an answer: a bound,
         the person's Stop, or the end of this process. `work` hears of every step.
+
+        `rights` say what of the person's data the turn may read, and hear of what others read (ADR 0193). Without any
+        its answer may leave hz: no exchange that may repeat such data is in its history.
 
         The caller must select a trusted, already-authorized model. This method provides no model admission,
         generic grant management or approval issuer. It is intentionally not exposed to user-facing heads.
@@ -316,6 +329,12 @@ class InteractiveTurn:
                 msg = "This interrupted turn has an uncertain outcome and cannot be retried automatically"
                 raise HeinzelError(msg)
             earlier = messages_before(events, accepted, repo.principal_id)
+            read = turns_that_read(events)
+            untold = answered(earlier) & read
+            if rights is None:
+                earlier = without(earlier, read)
+            elif untold and rights.hears_what_was_read():
+                untold = frozenset[str]()
             message = self._crud.read_message(session_id, accepted)
             if message.status == "expired":
                 msg = "This accepted message is no longer retained"
@@ -325,9 +344,15 @@ class InteractiveTurn:
                 msg = "This message is too large for the selected chat bridge; shorten it before sending"
                 raise HeinzelError(msg)
             room = _MAX_HISTORY_JSON_BYTES if pace is None else pace.history_bytes
-            summary = kept_summary(self._crud, session_id, events) if pace is not None else None
-            told = newest_that_fit(self._crud, session_id, events, earlier, room, summary)
-            prompt = json.dumps([*told.entries, current_item], ensure_ascii=True)
+            # A summary, also one made during the turn, may repeat any earlier answer.
+            summary = kept_summary(self._crud, session_id, events) if pace is not None and not untold else None
+            why = rights.why_untold() if rights is not None and untold else None
+            note = [{"role": "system", "text": why}] if why else []
+            room -= len(json.dumps(note, ensure_ascii=True)) if note else 0
+            told = newest_that_fit(self._crud, session_id, events, earlier, room, summary, untold)
+            if rights is not None and not untold:
+                rights.heard(told.turns if pace is None else answered(earlier))
+            prompt = json.dumps([*told.entries, *note, current_item], ensure_ascii=True)
             with repo.control_writer(session_id) as writer:
                 # Retire and launch share this lock: a Heinzel retired after its message was accepted never wakes.
                 # A turn whose start is already recorded finishes normally.
@@ -647,7 +672,7 @@ class InteractiveTurn:
                         limits=limits,
                         capabilities=capabilities,
                     )
-                    prompt = json.dumps([*summed.told.entries, current_item], ensure_ascii=True)
+                    prompt = json.dumps([*summed.told.entries, *note, current_item], ensure_ascii=True)
                     if limits.total_tokens is not None:  # the cap that guards money counts the summary too
                         limits = limits.model_copy(update={"total_tokens": max(1, limits.total_tokens - summed.tokens)})
                     ended = await run_long_turn(

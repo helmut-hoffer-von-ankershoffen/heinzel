@@ -1202,7 +1202,7 @@ Module `heinzel`. Read-only. Result: `HeinzelList {directories: list[Directory],
 
 ## `heinzel_new`
 
-Write a starter contract, or a playbook's template (--template), into your contracts folder.
+Write a starter contract into your contracts folder, or the template of a playbook.
 
 Module `heinzel`. Changes state. Result: `NewContract {file: string, namespace: 'me' \| 'team' \| 'path', name: string, template: string \| null, unfilled: list[string], next: list[Step]}`.
 
@@ -4404,7 +4404,7 @@ Module `system.ui`. Read-only. Result: `list[ContributionInfo] {id: string, modu
 
 ## `system_ui_show`
 
-Show a contribution in a slot of the web app, such as the clock in the sidebar.
+Put a contribution into a slot of the web app, such as the clock into the sidebar.
 
 Module `system.ui`. Changes state. Result: `list[ContributionInfo] {id: string, module: string, kind: 'status' \| 'action' \| 'widget', title: string, slots: dict[string, boolean], defaults: dict[string, boolean], replaces: list[string], detail: Navigate \| null}`.
 
@@ -4845,6 +4845,178 @@ Module `team`. Changes state. Result: `Adopted {repository: string \| null, chec
     "path"
   ],
   "title": "team_adoptArguments",
+  "type": "object"
+}
+```
+
+## `tracker_list`
+
+Show your work items: what is open, who works on it and how it stands.
+
+Module `tracker`. Read-only. Result: `WorkItems {items: list[WorkItem], since: string, left_out: integer, unread: list[Unread]}`.
+
+```json
+{
+  "properties": {
+    "which": {
+      "default": "open",
+      "description": "Open ones, closed ones, or all.",
+      "enum": [
+        "open",
+        "closed",
+        "all"
+      ],
+      "title": "Which",
+      "type": "string"
+    },
+    "project": {
+      "anyOf": [
+        {
+          "maxLength": 200,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "One of the projects in your settings; left out, a read looks in all of them.",
+      "title": "Project"
+    },
+    "days": {
+      "default": 90,
+      "description": "Only what changed within this many days.",
+      "maximum": 3650,
+      "minimum": 1,
+      "title": "Days",
+      "type": "integer"
+    },
+    "limit": {
+      "default": 50,
+      "description": "At most this many, the one that changed last first.",
+      "maximum": 200,
+      "minimum": 1,
+      "title": "Limit",
+      "type": "integer"
+    }
+  },
+  "title": "tracker_listArguments",
+  "type": "object"
+}
+```
+
+## `tracker_show`
+
+Show one work item: how it stands, who works on it, and where to open it.
+
+Module `tracker`. Read-only. Result: `WorkItem {key: string, title: string, project: string, state: string, url: string, updated_at: string, created_at: string \| null, closed_at: string \| null, assignee: string \| null, reporter: string \| null, labels: list[string], released_in: string \| null}`.
+
+```json
+{
+  "properties": {
+    "key": {
+      "description": "The work item's key, e.g. `APP-123`.",
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Key",
+      "type": "string"
+    }
+  },
+  "required": [
+    "key"
+  ],
+  "title": "tracker_showArguments",
+  "type": "object"
+}
+```
+
+## `tracker_file`
+
+File a work item in your tracker, in your name; it gets the label `from-hz` and its kind.
+
+Module `tracker`. Changes state. Result: `WorkItem {key: string, title: string, project: string, state: string, url: string, updated_at: string, created_at: string \| null, closed_at: string \| null, assignee: string \| null, reporter: string \| null, labels: list[string], released_in: string \| null}`.
+
+```json
+{
+  "properties": {
+    "title": {
+      "description": "What it is about, in one line.",
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Title",
+      "type": "string"
+    },
+    "text": {
+      "default": "",
+      "description": "What should happen, or what is broken and how to see it.",
+      "maxLength": 20000,
+      "title": "Text",
+      "type": "string"
+    },
+    "kind": {
+      "default": "task",
+      "description": "A task, a wish, or a bug: something that is broken.",
+      "enum": [
+        "task",
+        "wish",
+        "bug"
+      ],
+      "title": "Kind",
+      "type": "string"
+    },
+    "project": {
+      "anyOf": [
+        {
+          "maxLength": 200,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "One of the projects in your settings; the first one if left out.",
+      "title": "Project",
+      "x-from-setting": "projects"
+    }
+  },
+  "required": [
+    "title"
+  ],
+  "title": "tracker_fileArguments",
+  "type": "object"
+}
+```
+
+## `tracker_note`
+
+Add a note to a work item in your tracker, in your name.
+
+Module `tracker`. Changes state. Result: `WorkItem {key: string, title: string, project: string, state: string, url: string, updated_at: string, created_at: string \| null, closed_at: string \| null, assignee: string \| null, reporter: string \| null, labels: list[string], released_in: string \| null}`.
+
+```json
+{
+  "properties": {
+    "key": {
+      "description": "The work item's key, e.g. `APP-123`.",
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Key",
+      "type": "string"
+    },
+    "text": {
+      "description": "What the note says.",
+      "maxLength": 20000,
+      "minLength": 1,
+      "title": "Text",
+      "type": "string"
+    }
+  },
+  "required": [
+    "key",
+    "text"
+  ],
+  "title": "tracker_noteArguments",
   "type": "object"
 }
 ```

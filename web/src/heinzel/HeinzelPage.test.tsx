@@ -39,6 +39,7 @@ describe("the Heinzel's page", () => {
       "Look and name",
       "Mission",
       "Schedule",
+      "What it may read",
       "How it is doing",
       "Pause or retire",
       "Reviews and records",

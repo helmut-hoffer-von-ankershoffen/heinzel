@@ -435,6 +435,26 @@ def test_check_module_reports_a_module_without_adapters():
     assert failures(check_module(Module("empty", "Nothing."))) == ["empty build: module empty provides no adapter"]
 
 
+@pytest.mark.parametrize("whole_module", [False, True], ids=["operation", "module"])
+def test_check_module_warns_of_an_operation_that_does_not_name_the_data_it_needs(whole_module):
+    module = Module("acme-chat", "Acme chat.", requires=["calendar:read"] if whole_module else [])
+    module.provides("chat", modes={"read"}, hosts=["chat.acme.example"], name="acme-chat")(GoodChat)
+    needs = [] if whole_module else ["calendar:read"]
+
+    @module.operation(requires=needs)
+    def today() -> None:
+        """Tell what is on today."""
+
+    @module.operation(requires=needs, private=True, data="calendar")
+    def tomorrow() -> None:
+        """Tell what is on tomorrow."""
+
+    report = check_module(module)
+    assert report.failures == []
+    assert [(found.adapter, found.check) for found in report.warnings] == [("acme-chat today", "data")]
+    assert "say data='calendar'" in report.warnings[0].message
+
+
 def test_assert_conformant_raises_listing_every_failure_and_warns_the_rest():
     class Misnamed(GoodChat):
         unsupported = frozenset({"publish"})
