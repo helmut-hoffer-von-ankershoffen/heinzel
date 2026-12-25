@@ -35,6 +35,8 @@ FEATURES: dict[str, str] = {
     "the next start of the background service on. An older hz takes packed receipts for lost ones and stops the jobs, "
     "so don't go back to one that doesn't know this flag; if you did, update again and move nothing. A project's "
     "hz.toml can't switch it.",
+    "work_sessions": "A Heinzel works in a folder you give it, inside a boundary hz proves first (ADR 0192); so far "
+    "only `hz work check`, which tries that boundary; a project's hz.toml can't switch it.",
 }
 """Every flag and what it switches on; everything is off unless named in the setting `features`."""
 
