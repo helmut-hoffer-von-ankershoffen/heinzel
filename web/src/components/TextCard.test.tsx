@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
 import { queryClient } from "@/app/providers";
+import type { AskHeinzel } from "@/chat/askHeinzel";
 import { TodayWidgets, widgetText } from "@/components/Contributions";
 import { expectAccessible, mockApi } from "@/test/render";
 import type { WholeText } from "./TextCard";
@@ -35,7 +36,7 @@ const sent = (whole: WholeText) => ({
   whole,
 });
 
-function show(whole: WholeText, others: WholeText[] = []) {
+function show(whole: WholeText, others: WholeText[] = [], ask?: AskHeinzel) {
   const views = [whole, ...others].map((one, index) => ({
     id: `job-${index}`,
     label: `${one.heinzel?.name}: ${one.title}`,
@@ -57,7 +58,7 @@ function show(whole: WholeText, others: WholeText[] = []) {
     <QueryClientProvider client={queryClient()}>
       <MemoryRouter>
         <ul>
-          <TodayWidgets />
+          <TodayWidgets ask={ask} />
         </ul>
         <Address />
       </MemoryRouter>
@@ -143,6 +144,19 @@ it("draws no picture, no HTML and no button to run something", async () => {
   expect(card).not.toHaveTextContent(/cat|onerror/);
   expect(within(card).getByText("hz doctor")).toBeVisible();
   expect(within(card).getAllByRole("button")).toHaveLength(1); // Hide
+});
+
+it("offers to ask about a text, but not about a report that stands in its Heinzel's own chat", async () => {
+  const ask = { name: "Pip", ask: vi.fn() };
+  const first = show(brief({ heinzel: null }), [], ask);
+  await userEvent.click(await screen.findByRole("button", { name: "Ask Pip" }));
+  expect(ask.ask).toHaveBeenCalledWith(
+    expect.stringMatching(/^On my Today page the card “Morning brief” says: ## Today/),
+  );
+  first.unmount();
+  show(brief(), [], ask);
+  await screen.findAllByRole("button", { name: "Open the chat with Helga" });
+  expect(screen.queryByRole("button", { name: "Ask Pip" })).toBeNull();
 });
 
 it("keeps up to three buttons under the text", async () => {

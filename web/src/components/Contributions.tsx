@@ -1310,7 +1310,7 @@ function WidgetCard({
   entry,
   updatedAt,
   run,
-  ask,
+  ask: askDefault,
   onHide,
 }: {
   entry: SchemaWidgetEntry;
@@ -1335,6 +1335,8 @@ function WidgetCard({
   // card's; none, no Open button (detailOf).
   const chat = shown.kind === "text" ? chatOf(shown) : null;
   const detail = chat?.effect ?? detailOf(current, choice.index);
+  // The Heinzel that wrote it has it in its own chat, one press away; its report is not copied to another one.
+  const ask = chat ? null : askDefault;
   return (
     <li
       className={cn(
