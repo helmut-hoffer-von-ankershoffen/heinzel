@@ -109,6 +109,7 @@ export const helga: NonNullable<HeinzelAsk["heinzel"]> = {
         { kind: "read", data: "calendar" },
       ],
       tell: "never",
+      today: true,
     }),
   ],
 };

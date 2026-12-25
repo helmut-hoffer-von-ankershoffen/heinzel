@@ -35,12 +35,22 @@ it("names the job with its time, each thing it may use once, and what always wai
   expect(facts()).toEqual([
     "Morning brief, every day at 07:00",
     "Evening brief, weekdays at 18:00",
-    "No notifications, its reports are in its chat",
+    "Its report stands on Today",
     "A notification only when something needs you",
     "Reads your mail",
     "Reads your calendars",
   ]);
   expect(screen.getByText("Any spending, deleting for good and every email still wait for you.")).toBeVisible();
+});
+
+it("keeps what it will be told closed, and one press away", async () => {
+  const [first] = kuno.jobs;
+  show({ ...kuno, jobs: [job({ ...first, task: "Send me the time.\nOnly\u200b that." })] });
+  const told = screen.getByText(/^Send me the time\./);
+  expect(told.textContent).toBe("Send me the time.\nOnly\\u{200b} that.");
+  expect(told).not.toBeVisible();
+  await userEvent.click(screen.getByText("What it will be told"));
+  expect(told).toBeVisible();
 });
 
 it("says plainly what a folder means, with your home folder short", () => {
@@ -78,7 +88,7 @@ it("creates it with one press, then says what comes and where its page is", asyn
     ),
   ).toBeVisible();
   expect(screen.queryByRole("button", { name: "Create Kuno" })).toBeNull();
-  expect(screen.getByRole("link", { name: "Open the page of Kuno" })).toHaveAttribute("href", `/heinzel/${born}`);
+  expect(screen.getByRole("link", { name: "Open Kuno" })).toHaveAttribute("href", `/heinzel/${born}`);
   const [press] = posted(calls, "/heinzel/answer-ask");
   expect(await press?.json()).toEqual({
     session_id: pip,

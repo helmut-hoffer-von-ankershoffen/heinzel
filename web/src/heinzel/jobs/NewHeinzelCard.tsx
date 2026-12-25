@@ -1,5 +1,5 @@
 // The card of a new Heinzel in the chat: how it looks, its name, what it is there for, when it works, how it tells you
-// and what it may use. One press makes it; nothing on the card can be changed. What stands after the press says what
+// and what it may use. One press makes it; nothing on the card can be changed, and its prompts can be read in place. What stands after the press says what
 // hz knows: the first run, the next one, and the way to its page.
 import {
   ArrowRight,
@@ -13,6 +13,7 @@ import {
   type LucideIcon,
   Mail,
   ShieldCheck,
+  Sun,
 } from "lucide-react";
 import { useId } from "react";
 import { Link } from "react-router";
@@ -59,7 +60,9 @@ export function NewHeinzelCard({
   const title = useId();
   const { name, role, appearance, jobs } = heinzel;
   const access = accessOf(heinzel);
-  const tells = [...new Set(jobs.map(({ tell }) => tell))];
+  const today = jobs.some((job) => job.today);
+  // Who shows its report on Today needs no line about the notifications it does not send.
+  const tells = [...new Set(jobs.map(({ tell }) => tell))].filter((tell) => !(today && tell === "never"));
   return (
     <section aria-labelledby={title} className={`${FRAME} border-warn`}>
       <div className="flex items-center gap-4">
@@ -78,6 +81,7 @@ export function NewHeinzelCard({
             {timeWords(job, jobs.length === 1)}
           </Fact>
         ))}
+        {today && <Fact icon={Sun}>{t("jobs.new.today")}</Fact>}
         {tells.map((tell) => (
           <Fact key={tell} icon={tell === "never" ? BellOff : Bell}>
             {t(`jobs.new.tell.${tell}`)}
@@ -97,6 +101,19 @@ export function NewHeinzelCard({
         )}
       </ul>
       {access.length > 0 && <p className="text-xs text-muted-foreground">{t("jobs.new.waits")}</p>}
+      {jobs.length > 0 && (
+        <details className="text-muted-foreground">
+          <summary className="w-fit cursor-pointer py-1 text-xs pointer-coarse:py-3.5">{t("jobs.new.told")}</summary>
+          {jobs.map((job) => (
+            <div key={job.job_id} className="border-l-2 border-border pl-3">
+              {jobs.length > 1 && <p className="font-medium">{job.title}</p>}
+              <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">
+                {job.task.split("\n").map(seen).join("\n")}
+              </p>
+            </div>
+          ))}
+        </details>
+      )}
       {problem && <p role="alert">{problem}</p>}
       <div className="flex flex-wrap gap-2">
         <Button type="button" variant="solid" data-pane-action disabled={busy} onClick={() => onAnswer(true)}>

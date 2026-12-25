@@ -13,7 +13,8 @@ export type HeinzelJobs = Full<Schemas["HeinzelJobs"]>;
 export type Answered = HeinzelJobs & { created?: string | null };
 export type HeinzelAsk = HeinzelJobs["asks"][number];
 export type JobView = HeinzelJobs["jobs"][number];
-export type HeinzelJob = JobView["job"];
+/** `today`: its report stands on Today. */
+export type HeinzelJob = JobView["job"] & { today?: boolean };
 export type JobWhen = HeinzelJob["when"];
 export type Weekday = JobWhen["days"][number];
 export type Tell = HeinzelJob["tell"];

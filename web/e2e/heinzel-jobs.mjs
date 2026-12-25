@@ -692,6 +692,7 @@ const helga = {
       when: { times: ["07:00"], days: [], every_minutes: null },
       may: read("mail", "calendar"),
       tell: "never",
+      today: true,
       minutes: 5,
     },
   ],
@@ -711,7 +712,13 @@ async function created(options) {
       helga,
       "Create a calendar assistant, let's call her Helga. She writes me a brief every morning from my mail and my calendars.",
       "You named no time, so I suggest 07:00.",
-      ["Morning brief, every day at 07:00", "Reads your mail", "Reads your calendars", "Any spending"],
+      [
+        "Morning brief, every day at 07:00",
+        "Its report stands on Today",
+        "Reads your mail",
+        "Reads your calendars",
+        "Any spending",
+      ],
       /^Created\. It is writing its first report, the next one comes (tomorrow )?at \d\d:\d\d\.$/,
     ],
   ]) {
@@ -733,10 +740,15 @@ async function created(options) {
     assert.deepEqual(await card.getByRole("button").allTextContents(), [`Create ${heinzel.name}`, "Not now"]);
     assert.equal(await card.getByRole("textbox").count(), 0, "nothing on the card is typed into");
     await sound("card", card);
+    const told = card.getByText(heinzel.jobs[0].task);
+    assert.ok(!(await told.isVisible()), "the prompt is closed until somebody wants to read it");
+    await press(card.getByText("What it will be told"));
+    await told.waitFor();
+    await sound("told", card);
     await press(card.getByRole("button", { name: `Create ${heinzel.name}` }));
     await page.getByText(after).waitFor();
     assert.deepEqual(hz.presses, [{ session_id: pip, ask_id: "ask-e", digest: digest("e"), yes: true }]);
-    const link = page.getByRole("link", { name: `Open the page of ${heinzel.name}` });
+    const link = page.getByRole("link", { name: `Open ${heinzel.name}` });
     assert.equal(await link.getAttribute("href"), `/heinzel/${born}`);
     await sound("created", link);
     assert.deepEqual(errors, []);

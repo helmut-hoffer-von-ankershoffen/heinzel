@@ -5,7 +5,7 @@ import type { DataKind, HeinzelAsk, HeinzelJob, HeinzelJobs } from "./types";
 import { inSentence, momentWords, whenWords } from "./when";
 
 export type Access = { kind: "read"; data: DataKind } | { kind: "folder"; folder: string };
-export type NewHeinzel = NonNullable<HeinzelAsk["heinzel"]>;
+export type NewHeinzel = Omit<NonNullable<HeinzelAsk["heinzel"]>, "jobs"> & { jobs: HeinzelJob[] };
 
 /** All it may use, each thing once: access belongs to the Heinzel, whichever of its jobs needs it. */
 export function accessOf({ jobs }: NewHeinzel): Access[] {
