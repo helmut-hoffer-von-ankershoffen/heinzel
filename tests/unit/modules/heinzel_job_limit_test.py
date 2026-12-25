@@ -28,6 +28,7 @@ from heinzel.modules.heinzel._job_models import HeinzelJob, JobWhen
 from heinzel.modules.heinzel._job_records import ENDED, open_asks
 from heinzel.modules.heinzel._job_tools import JobTools
 from heinzel.modules.heinzel._turn_pace import TurnPace
+from heinzel.testing import scaled
 from tests._fake_claude import CONTRACT_OPTIONS
 from tests.unit.modules.heinzel_job_runs_test import ALL, House
 from tests.unit.modules.user_chat_test import FixtureConfig
@@ -139,7 +140,7 @@ class Claude:
             }
             printed = json.dumps({"type": "assistant", "message": message}) + '\n{"type": "ass'
             if self.ends == "by hz":
-                cancel.wait(20)
+                cancel.wait(scaled(20))
             code = {"by hz": None, "by the system": -9, "too long": 0}[self.ends]
             return ProcessOutcome(code, printed, "", truncated=self.ends == "too long")
         result = {

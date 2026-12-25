@@ -36,6 +36,7 @@ from heinzel.modules.heinzel._claude_subscription_model import (
 from heinzel.modules.heinzel._claude_subscription_model import ClaudeSubscriptionModel as _ClaudeSubscriptionModel
 from heinzel.modules.heinzel._engine import build_agent
 from heinzel.services.core._claude_wire import answering
+from heinzel.testing import scaled
 from tests._fake_claude import request_of
 
 
@@ -573,13 +574,13 @@ def test_a_request_that_is_stopped_twice_is_counted_once():
 
     def execute(_command, *, cancel, **_more):
         begun.set()
-        cancel.wait(5)
-        stops.wait(5)
+        cancel.wait(scaled(5))
+        stops.wait(scaled(5))
         return ProcessOutcome(None, "printed", "")
 
     async def main() -> None:
         task = asyncio.create_task(_run_cancelable(execute, ["claude"], cut=heard.append))
-        await asyncio.to_thread(begun.wait, 5)
+        await asyncio.to_thread(begun.wait, scaled(5))
         task.cancel()
         await asyncio.sleep(0.05)
         task.cancel()
