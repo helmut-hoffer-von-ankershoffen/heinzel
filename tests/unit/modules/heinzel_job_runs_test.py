@@ -146,7 +146,7 @@ def test_a_due_job_has_its_turn_and_its_report_stands_in_the_chat(house):
     ]
     assert f"It is {slot.astimezone():%A, %Y-%m-%d, %H:%M}" in house.prompts[0]
     assert "What to do: Say whether the blog is well." in house.prompts[0]
-    assert house.prompts[0].endswith("time zone suggest: “Say whether the blog is well.”")
+    assert house.prompts[0].endswith("the language of this sentence: “Say whether the blog is well.”")
     assert not list(folder_of(house.kernel.settings.state_dir).glob("*"))
 
 
@@ -468,7 +468,7 @@ def test_the_service_has_one_entry_for_each_time_of_a_job(house):
 def test_a_run_is_told_by_name_in_which_language_to_report(task, language):
     """Told only "the language of the job", about every third English job in Berlin was reported in German."""
     assert language in language_line(task)
-    assert language_line(task).endswith(f"suggest: “{task}”")
+    assert language_line(task).endswith(f"the language of this sentence: “{task}”")
 
 
 @pytest.mark.parametrize("zone", ["Europe/Berlin", "Asia/Kolkata", "Asia/Kathmandu"])

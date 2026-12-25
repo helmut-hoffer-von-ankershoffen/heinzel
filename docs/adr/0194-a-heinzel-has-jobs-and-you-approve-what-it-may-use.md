@@ -84,8 +84,9 @@ list is short, and the list is short enough to be read.
 8. **Three things always wait for the person**: any spending, from the first cent; deleting for good, while the Trash
    and an archive are fine; and every email, also one to a single person. No access gives them. An exception would be a
    line of its own on the card of one Heinzel, never a general setting.
-9. **A run ends in the chat**, as one line with its time and the report, or what went wrong, in hz's words. A notice
-   goes out only as the job says, at most one for each run. One the person ordered from every run comes at its time,
+9. **A run ends in the chat**, as one line with its time and the report, or what went wrong, in hz's words. The report
+   is in the language its job asks for, else in the one the job is written in; a mail never decides it. A notice goes
+   out only as the job says, at most one for each run. One the person ordered from every run comes at its time,
    also at night, takes the place of the one before it in the list, and is gone once the next is due; quiet mode holds
    it, and 13 in an hour are the most for all jobs together. Any other waits for working hours, and the same one is not
    sent twice in a row. A Heinzel that may use private data keeps its words off the lock screen: the notice has the
