@@ -653,15 +653,24 @@ def test_a_chat_hears_how_its_jobs_stand_now_and_not_only_what_was_said_of_them(
     chat_again(house, ("job_change", {"task": "Say hello."}))
     assert "Say whether the blog is well." in house.prompts[-1]
     changes = Changes(house.crud, house.session)
+
+    def told(message: str, *steps) -> str:
+        house.crud.accept(house.session, MessageRequest(request_id=message, text="And now?"))
+        house.steps = list(steps)
+        asyncio.run(house.chat.answer(house.session, message))
+        return house.prompts[-1].partition("How you stand right now")[2]
+
     with house.user.local("web-session"):
         changes.undo(changes.seen().changes[0].change_id, [])
-    house.crud.accept(house.session, MessageRequest(request_id="third", text="And now?"))
-    house.steps = []
-    asyncio.run(house.chat.answer(house.session, "third"))
-    told = house.prompts[-1].partition("How you stand right now")[2]
-    assert "Say whether the blog is well." in told
-    assert "every day at 08:00" in told
-    assert "Say hello." not in told
+    now = told("third")
+    assert "Say whether the blog is well." in now
+    assert "every day at 08:00" in now
+    # The wish that was taken back still stands in the history: without this a real AI did it again, unasked.
+    assert "taken_back" in now
+    assert "other words for what to do" in now
+    assert "Say hello." not in now
+    assert "taken_back" in told("fourth", ("job_change", {"task": "Say hello again."}))
+    assert "taken_back" not in told("fifth")  # they asked for another change of it since
 
 
 def test_hz_says_under_the_answer_what_it_changed_whatever_the_answer_says(house):

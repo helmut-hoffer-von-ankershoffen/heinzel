@@ -48,18 +48,19 @@ all is well, and one press when it is not.
    not for the times it was not there.
 4. **What a Heinzel may use is no part of it.** It is neither in the list nor written by Undo, so no Undo gives access
    back. A job that comes back works with what the Heinzel may use now.
-5. **Only the person undoes**, in the app, at a terminal or over the API. No agent sees the list: words that were taken
-   back must not be heard again as if they counted.
-6. **A chat hears how the Heinzel stands now**: what it is there for and its jobs, before each answer. Its history says
-   how things stood when it was said, so after an Undo it would go on from words that no longer count.
+5. **Only the person undoes**, in the app, at a terminal or over the API. No agent sees the list, and what was written
+   after a read is not repeated to the Heinzel once it was taken back.
+6. **A chat hears how the Heinzel stands now**, before each answer: what it is there for, its jobs, and which of its own
+   changes the person took back, one line each. Its history still holds the wish behind such a change: without that line
+   a Heinzel did it again, unasked, together with the next one.
 
-### What a stranger wrote, and what stops it
+What a stranger wrote may ask for a change. What stops it, for each way in:
 
 | Way in | What stops it |
 | --- | --- |
 | A mail or a calendar entry a chat has read or heard asks for another job | The change waits on a card with the job as it is and as it would be, marked as written after a read. The Heinzel's reason is left out. |
 | The same, in a run nobody watches | A run has no tool that changes anything about a Heinzel. |
-| Words that were undone | No agent can read the list of changes, and Undo needs the person. |
+| Words that were undone | No agent can read the list of changes, and Undo needs the person. What the Heinzel hears of an Undo leaves out a change that was written after a read. |
 | A changed job wants more than before | A yes is bound to the access, which no change and no Undo touches. |
 
 ### Consequences

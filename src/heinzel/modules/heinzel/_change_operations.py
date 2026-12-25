@@ -78,7 +78,7 @@ def register_change_operations(module: Module) -> None:
             list[str] | None, Field(description="Every later change that goes with it, as `changes` names them.")
         ] = None,
     ) -> HeinzelChanges:
-        """Take one change back: the old words, times or look count again at once. Undo that, too, if you like."""
+        """Take one change back; the old words, times or look count again at once."""
         owner_only(current)
         now = Changes(service, session_id).undo(change_id, also or [])
         _jobs_changed.tell(kernel.settings.state_dir)

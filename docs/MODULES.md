@@ -159,7 +159,7 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | List the latest runs of a job with their reports. | `hz heinzel job-runs` | — | — | `GET /api/heinzel/job-runs` |  |  |
 | Show one run with its report. | `hz heinzel job-run` | — | — | `GET /api/heinzel/job-run` |  |  |
 | Show what changed about a Heinzel and its jobs: when, who did it, why, before and after. | `hz heinzel changes` | — | — | `GET /api/heinzel/changes` |  |  |
-| Take one change back: the old words, times or look count again at once. Undo that, too, if you like. | `hz heinzel undo-change` | — | — | `POST /api/heinzel/undo-change` | yes |  |
+| Take one change back; the old words, times or look count again at once. | `hz heinzel undo-change` | — | — | `POST /api/heinzel/undo-change` | yes |  |
 | Choose which personal Heinzel speaks for your calendar: countdown, push and menu bar head. | `hz heinzel calendar-heinzel-choose` | — | — | `POST /api/heinzel/calendar-heinzel-choose` | yes | expert |
 | List your Heinzelmännchen, one per contract: owner, schedule, state, last and next run. | `hz heinzel list` | `heinzel_list` | — | `GET /api/heinzel/list` |  |  |
 | Write a starter contract into your contracts folder, or the template of a playbook. | `hz heinzel new` | `heinzel_new` | — | — | yes |  |

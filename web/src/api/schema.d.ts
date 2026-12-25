@@ -2293,8 +2293,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Take one change back: the old words, times or look count again at once. Undo that, too, if you like.
-         * @description Take one change back: the old words, times or look count again at once. Undo that, too, if you like.
+         * Take one change back; the old words, times or look count again at once.
+         * @description Take one change back; the old words, times or look count again at once.
          */
         post: operations["heinzel_undo_change"];
         delete?: never;

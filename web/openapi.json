@@ -38258,7 +38258,7 @@
     },
     "/heinzel/undo-change": {
       "post": {
-        "description": "Take one change back: the old words, times or look count again at once. Undo that, too, if you like.",
+        "description": "Take one change back; the old words, times or look count again at once.",
         "operationId": "heinzel_undo_change",
         "requestBody": {
           "content": {
@@ -38292,7 +38292,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Take one change back: the old words, times or look count again at once. Undo that, too, if you like.",
+        "summary": "Take one change back; the old words, times or look count again at once.",
         "tags": [
           "heinzel"
         ]

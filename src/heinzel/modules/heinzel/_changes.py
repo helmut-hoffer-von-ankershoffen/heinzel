@@ -297,6 +297,22 @@ class Changes:
         undone_now = [each.model_copy(update={"undone": each.change_id in undone}) for each in reversed(changes)]
         return HeinzelChanges(session_id=self._session, changes=undone_now, more=len(steps) > limit)
 
+    def taken_back(self, most: int = 5) -> list[str]:
+        """What the person took back of the Heinzel's own changes, one line each, the newest first.
+
+        Its history still holds the wish such a change came from. Not one that it changed again since, for then the
+        person asked anew; and not one written after a read, for its line may be a stranger's words.
+        """
+        steps, _ = _steps(self._crud.repository.control_read(self._session).events)
+        undone = _undone(steps)
+        newest = {step.thing: step for step in steps if step.by == "heinzel"}  # the last one of each thing wins
+        lines = [
+            _line(self._read(step))
+            for step in newest.values()
+            if step.change_id in undone and step.event.data.get("after_reading") is not True
+        ]
+        return lines[::-1][:most]
+
     def _now(self, read: _Read, now: Callable[[Thing], _State]) -> Fields:
         """The words as they are today."""
         return {} if read.damaged else self._read(_today(read.step, now)).after
