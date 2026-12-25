@@ -192,6 +192,12 @@ export const settings = {
   "aiAccess.setup.save": "Save",
   "aiAccess.setup.key": "API key",
   "aiAccess.setup.saveKey": "Keep this key",
+  "aiAccess.setup.limits": "The most it may cost in a month, in US dollars",
+  "aiAccess.setup.monthAll": "All Heinzels together",
+  "aiAccess.setup.monthEach": "Each Heinzel",
+  "aiAccess.setup.monthNote":
+    "At a limit they say so and ask for nothing more until next month, or until you raise it here. No other AI takes over. One answer may cost {answer}. hz counts what it asks for on this computer.",
+  "aiAccess.setup.monthWrong": "Give an amount above zero, such as 20.",
   "aiAccess.setup.keyStored": "A key is kept; type a new one to replace it",
   "aiAccess.setup.keyKept": "A key is kept in your keychain.",
   "aiAccess.setup.removeKey": "Remove the kept key",

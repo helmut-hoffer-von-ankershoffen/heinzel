@@ -1,8 +1,9 @@
 // Under an answer that ended before the work was finished: why, in a few words, and "Go on", which asks for the rest.
 // Whoever does not see the page hears what became of their Stop, in one live region that is always there.
+import { Settings } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router";
 import type { SchemaSessionMessage } from "@/api/schema";
+import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { Button } from "@/components/ui/button";
 import { limitSetting } from "@/heinzel/wrongAi";
 import { type MessageKey, t } from "@/i18n";
@@ -34,9 +35,11 @@ export function TurnEnding({ ending, limit, onGoOn }: { ending: Ending; limit?: 
         </Button>
       )}
       {limit && (
-        <Button asChild size="sm" variant="outline" className="min-h-9">
-          <Link to={limitSetting(limit)}>{t("chat.limit.change")}</Link>
-        </Button>
+        <PaneActions className="mt-0 border-t-0 p-0">
+          <PaneAction icon={Settings} to={limitSetting(limit)}>
+            {t("chat.limit.change")}
+          </PaneAction>
+        </PaneActions>
       )}
     </div>
   );

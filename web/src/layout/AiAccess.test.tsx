@@ -46,6 +46,7 @@ function option(name: string, fields: Partial<SchemaAccessOption> = {}): SchemaA
     client: null,
     core_engine: false,
     heinzels: false,
+    limits: false,
     ...fields,
   };
 }
@@ -221,6 +222,80 @@ describe("AI access", () => {
     expect(within(dialog).getByRole("radio", { name: "bridge-fast" })).toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Remove the kept key" }));
     expect(await within(dialog).findByText(/Your API key goes in your keychain/)).toBeInTheDocument();
+  });
+
+  it("has the most all Heinzels may cost in a month beside the key, and saves it before the key", async () => {
+    let kept = false;
+    const usd: Record<string, number> = { all_month_max_usd: 20, session_max_usd: 10, message_max_usd: 1 };
+    const { calls } = mockApi({
+      ...shell,
+      "/api/system/config/show": () => ({
+        ...config,
+        settings: Object.entries(usd).map(([key, value]) => ({
+          ...config.settings[0],
+          section: "heinzel",
+          key,
+          value,
+          default: value,
+          source: "default",
+        })),
+      }),
+      "/api/system/config/set": () => {
+        usd.all_month_max_usd = 150;
+        return "config.toml";
+      },
+      "/api/ai/access/list": () => ({
+        ...listing("claude-code"),
+        options: [
+          option("bridge", {
+            title: "Example bridge",
+            key: kept ? "kept" : "missing",
+            limits: true,
+            setup: "plugin-model",
+            models: ["bridge-fast"],
+          }),
+        ],
+      }),
+      "/api/ai/access/set-plugin-key": () => {
+        kept = true;
+        return { stored: true };
+      },
+    });
+    const user = userEvent.setup();
+    renderAt("/doctor?settings=ai");
+    await user.click(await screen.findByRole("button", { name: "Set up Example bridge" }));
+    const dialog = await screen.findByRole("dialog", { name: "Set up Example bridge" });
+    const limits = await within(dialog).findByRole("group", {
+      name: "The most it may cost in a month, in US dollars",
+    });
+    // What all of them may cost stands first, then what one may.
+    expect(
+      within(limits)
+        .getAllByRole("textbox")
+        .map((field) => (field as HTMLInputElement).value),
+    ).toEqual(["20", "10"]);
+    const all = within(limits).getByLabelText("All Heinzels together");
+    expect(within(limits).getByLabelText("Each Heinzel")).toHaveValue("10");
+    expect(
+      within(limits).getByText(/ask for nothing more until next month, or until you raise it here/),
+    ).toHaveTextContent("One answer may cost $1.00.");
+    await user.type(within(dialog).getByLabelText("API key"), "sk-fixture-typed");
+    await user.clear(all);
+    expect(within(dialog).getByText("Give an amount above zero, such as 20.")).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Keep this key" })).toBeDisabled();
+    await user.type(all, "150");
+    await user.click(within(dialog).getByRole("button", { name: "Keep this key" }));
+    expect(await within(dialog).findByText("A key is kept in your keychain.")).toBeInTheDocument();
+    expect(all).toHaveValue("150");
+    const sent = calls.filter((call) => /config\/set|set-plugin-key/.test(call.url));
+    expect(sent.map((call) => new URL(call.url).pathname)).toEqual([
+      "/api/system/config/set",
+      "/api/ai/access/set-plugin-key",
+    ]);
+    expect(sent[0]?.url).toContain("key=heinzel.all_month_max_usd&value=150");
+    await user.clear(all);
+    await user.type(all, "180");
+    expect(within(dialog).getByRole("button", { name: "Save" })).toBeEnabled();
   });
 
   it("says how to sign in to a plugin's option that takes no key", async () => {
