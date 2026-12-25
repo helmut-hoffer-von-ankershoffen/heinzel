@@ -2229,7 +2229,7 @@ $ hz mail [OPTIONS] COMMAND [ARGS]...
 
 ### `hz mail new`
 
-(expert) Show what came into your inbox lately: who wrote, about what, whether you read it, and how it begins.
+(expert) Show what came into your inbox lately: who wrote, about what, if you read it, and how it begins.
 
 **Usage**:
 
