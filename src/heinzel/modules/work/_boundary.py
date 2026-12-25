@@ -2,6 +2,7 @@
 
 __lazy_modules__ = ["heinzel.modules.work._folders"]
 
+import contextlib
 import os
 import pwd
 import re
@@ -171,8 +172,11 @@ def prepare_git(git_data: Path) -> None:
 
 
 def _homes() -> list[Path]:
-    """The person's home folder, as hz was told and as the account has it."""
-    return list(dict.fromkeys(home.resolve() for home in (Path.home(), Path(pwd.getpwuid(os.getuid()).pw_dir))))
+    """The person's home folder, as hz was told and as the account has it, where the system knows the account."""
+    homes = [Path.home()]
+    with contextlib.suppress(KeyError):
+        homes.append(Path(pwd.getpwuid(os.getuid()).pw_dir))
+    return list(dict.fromkeys(home.resolve() for home in homes))
 
 
 def _text(file: Path) -> str | None:

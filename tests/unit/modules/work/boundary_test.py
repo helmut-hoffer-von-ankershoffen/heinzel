@@ -104,6 +104,12 @@ def test_the_account_s_home_folder_counts_when_hz_was_told_another(boundary, hom
         assert "folder" in refusal(replace(boundary, toolchains=(folder,)))
 
 
+def test_an_account_the_system_does_not_know_has_no_other_home_folder(boundary, home, monkeypatch):
+    monkeypatch.setattr(_boundary.pwd, "getpwuid", {}.__getitem__)
+    assert boundary.checked() == boundary
+    assert "not for it" in refusal(replace(boundary, toolchains=(home,)))
+
+
 def test_a_session_s_folders_are_on_a_disk_whose_names_hz_knows(boundary, home, monkeypatch):
     """On others `.git` has more spellings, for instance with a letter in it that nobody sees."""
     for place in (boundary.worktree, boundary.git_data, boundary.temporary):

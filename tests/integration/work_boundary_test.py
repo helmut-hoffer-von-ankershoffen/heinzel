@@ -660,7 +660,8 @@ def debuggable(tmp_path: Path) -> Iterator["subprocess.Popen[bytes]"]:
 @pytest.fixture(scope="session")
 def developer_mode() -> None:
     """Where it is off, macOS may ask the person on screen when a program is debugged: no test may cause that."""
-    said = subprocess.run(["/usr/sbin/DevToolsSecurity", "-status"], check=False, capture_output=True, text=True)
+    ask = ["/usr/sbin/DevToolsSecurity", "-status"]
+    said = subprocess.run(ask, check=False, capture_output=True, text=True, timeout=process_hang())
     if "enabled" not in said.stdout:
         pytest.skip("developer mode is off on this Mac")
 
