@@ -350,6 +350,8 @@ normale = "normale" # French, "école normale" in the team short-name vectors
 extend-ignore-re = [
   '\b[0-9a-f]{7,40}\b', # commit hashes in the changelog
   '\[!c\]o[n]fig', # the path glob `[!t]*[!c]onfig.ts` in scripts/release_policy.json (not a word)
+  '\|und\|ist\||\|ein\|eine\|', # the small German words by which a job's language is told (_job_language.py)
+  '"Lies meine Mails [^"]*"', # a job in German, in the test of that
 ]
 
 [tool.typos.files]
