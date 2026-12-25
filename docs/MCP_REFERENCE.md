@@ -2383,7 +2383,7 @@ Module `system`. Changes state. Result: `KeptReport {kept: list[KeptPlugin], mes
 
 Show the update channel, or say what switching changes and, with `--yes`, switch.
 
-Module `system`. Changes state. Result: `ChannelReport {channel: string, changed: boolean, statement: string, dev: string \| null, beta: string \| null, dev_candidate: boolean, installed: string, installed_ahead: boolean, installed_candidate: boolean}`.
+Module `system`. Changes state. Result: `ChannelReport {channel: string, changed: boolean, statement: string, dev: string \| null, beta: string \| null, beta_is_stable: boolean, dev_candidate: boolean, installed: string, installed_ahead: boolean, installed_candidate: boolean}`.
 
 ```json
 {
@@ -2767,7 +2767,7 @@ Module `system.changelog`. Read-only. Result: `string \| list[ReleaseNotes]`.
   "properties": {
     "newer": {
       "default": false,
-      "description": "Show what the releases newer than the installed version bring instead, newest first; asks GitHub, with GH_TOKEN or GITHUB_TOKEN if set. As JSON: a list of {version, date, notes, url}.",
+      "description": "Show what the newer releases of your update channel bring instead, newest first, at most ten; asks PyPI and GitHub. As JSON: a list of {version, date, notes, url}.",
       "title": "Newer",
       "type": "boolean"
     }
