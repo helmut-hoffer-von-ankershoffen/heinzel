@@ -388,17 +388,19 @@ def test_inbox_preserves_request_id_content_and_order_across_profile_gaps(servic
     assert service.accept(first.session_id, MessageRequest(request_id="m1", text="One")) == one
     with pytest.raises(HeinzelError, match="different accepted"):
         service.accept(first.session_id, MessageRequest(request_id="m1", text="Changed"))
-    page = service.snapshot(first.session_id, limit=1)
-    assert page.has_more
-    assert page.next_cursor
-    assert [(message.id, message.text, message.seq) for message in page.messages] == [("m1", "One", one.inbox_position)]
-    later = service.snapshot(first.session_id, cursor=page.next_cursor, limit=1)
-    assert [(message.id, message.text, message.seq) for message in later.messages] == [
+    newest = service.snapshot(first.session_id, limit=1)
+    assert [(message.id, message.text, message.seq) for message in newest.messages] == [
         ("m2", "Two", two.inbox_position)
     ]
     assert two.inbox_position == one.inbox_position + 2
-    assert not later.has_more
-    assert later.last_seq == repository.control_read(first.session_id).events[-1].seq
+    assert not newest.has_more
+    assert newest.next_cursor is None
+    assert newest.last_seq == repository.control_read(first.session_id).events[-1].seq
+    page = service.snapshot(first.session_id, cursor=newest.earlier_cursor, limit=1)
+    assert page.has_more
+    assert page.earlier_cursor is None
+    assert [(message.id, message.text, message.seq) for message in page.messages] == [("m1", "One", one.inbox_position)]
+    assert service.snapshot(first.session_id, cursor=page.next_cursor, limit=1).messages == newest.messages
     other = service.new_chat("create-2")
     with pytest.raises(HeinzelError, match="cursor belongs"):
         service.snapshot(other.session_id, cursor=page.next_cursor)

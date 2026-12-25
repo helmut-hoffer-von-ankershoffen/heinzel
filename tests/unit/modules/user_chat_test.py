@@ -233,10 +233,12 @@ def test_queue_head_survives_paging_and_advances_without_replaying(tmp_path):
             crud.accept(session, MessageRequest(request_id=request, text=request))
         executable = fake_claude(tmp_path)
         service = UserChatService(crud, current, RunnerSnapshotService(), load=lambda: FixtureConfig(executable))
-        first_page = crud.snapshot(session, limit=1)
-        later_page = crud.snapshot(session, cursor=first_page.next_cursor, limit=1)
-        assert later_page.messages[0].id == "second"
-        assert later_page.queue_head.id == "hello"
+        newest = crud.snapshot(session, limit=1)
+        assert newest.messages[0].id == "third"
+        assert newest.queue_head.id == "hello"
+        page_before = crud.snapshot(session, cursor=newest.earlier_cursor, limit=1)
+        assert page_before.messages[0].id == "second"
+        assert page_before.queue_head.id == "hello"
         asyncio.run(assert_answer_rejected(service, session, "third", match="uncertain"))
         assert not (tmp_path / "model-calls").exists()
         service.abandon(session, "hello")

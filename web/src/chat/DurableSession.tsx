@@ -1,16 +1,7 @@
 // A durable personal session has a different id and service from the legacy runner chat.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Settings, Square, X } from "lucide-react";
-import {
-  Fragment,
-  useCallback,
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import { useLocation, useNavigate, useSearchParams } from "react-router";
 import { chatKey, sendChat } from "@/api/chat";
@@ -56,6 +47,8 @@ import { keepLeftReason, leftReason } from "@/chat/leftTurns";
 import { MessageState } from "@/chat/MessageState";
 import { DayHeading, MessageTime } from "@/chat/MessageTime";
 import { ModelPolicyReviewCard, supportedPolicy } from "@/chat/ModelPolicyReviewCard";
+import { useConversationPages } from "@/chat/pages";
+import { PageButton, ReadingPlace } from "@/chat/ReadingPlace";
 import { ReleaseDraftReviewDetails, releaseDraftReview } from "@/chat/ReleaseDraftActivity";
 import { readSession } from "@/chat/sessionQuery";
 import { CONVERSATION, showInChat } from "@/chat/showInChat";
@@ -361,17 +354,6 @@ function DurableSessionView({
   // Asked for in the More menu. Once there is a schedule, or something about one is open, its card shows by itself.
   const [checkInOpen, setCheckInOpen] = useState(false);
   const checkIn = useRef<HTMLElement>(null);
-  const [historyCursors, setHistoryCursors] = useState<Array<string | null>>([null]);
-  const historyCursor = historyCursors.at(-1) ?? null;
-  const [searchJump, setSearchJump] = useState(false);
-  // Each jump scrolls and focuses its message once; a refetch or poll never takes focus back from the composer.
-  const [jumpRequest, setJumpRequest] = useState(0);
-  const jumpDone = useRef(0);
-  const startJump = useCallback((cursor: string) => {
-    setSearchJump(true);
-    setJumpRequest((count) => count + 1);
-    setHistoryCursors([null, cursor]);
-  }, []);
   const searchTarget = useRef<HTMLDivElement>(null);
   const newest = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -396,11 +378,6 @@ function DurableSessionView({
     if (arrival.review && arrival.pathname !== page)
       navigate({ pathname: page, search: arrival.search }, { replace: true });
   }, [arrival, sessionId, navigate]);
-  useEffect(() => {
-    if (!pendingSearchJump) return;
-    startJump(pendingSearchJump);
-    setParams((current) => current, { replace: true, state: null });
-  }, [pendingSearchJump, setParams, startJump]);
   // Escape or Close in the search field returns focus to More, which opened it.
   const focusMore = () =>
     document.querySelector<HTMLElement>(`button[aria-label="${t("oneChat.moreLabel")}"]`)?.focus();
@@ -417,7 +394,7 @@ function DurableSessionView({
     if (!isDurableSession(target)) return;
     setSearchOpen(false);
     if (target === sessionId) {
-      startJump(cursor);
+      pages.jump(cursor);
       return;
     }
     setParams(
@@ -444,8 +421,8 @@ function DurableSessionView({
   const composerId = useId();
   const running = useRef(false);
   const query = useQuery({
-    queryKey: ["heinzel", "session", sessionId, ...(historyCursor ? [historyCursor] : [])],
-    queryFn: () => readSession(sessionId, historyCursor ?? undefined),
+    queryKey: keys.heinzel.session(sessionId),
+    queryFn: () => readSession(sessionId),
     retry: false,
     placeholderData: (previous) => previous,
     // A message another surface sent (the Mac menu bar's quick entry) may still be answering: keep the page fresh
@@ -454,29 +431,29 @@ function DurableSessionView({
   });
   const reading = standing(query);
   useChatFollowsRuns(sessionId);
+  const pages = useConversationPages(sessionId, query.data, list);
+  const { jump } = pages;
   useEffect(() => {
-    if (
-      searchJump &&
-      jumpDone.current !== jumpRequest &&
-      query.data?.messages?.length &&
-      !query.isFetching &&
-      !query.isPlaceholderData &&
-      !query.isError
-    ) {
-      jumpDone.current = jumpRequest;
-      searchTarget.current?.scrollIntoView?.({ block: "center" });
-      searchTarget.current?.focus({ preventScroll: true });
-    }
-  }, [searchJump, jumpRequest, query.data, query.isFetching, query.isPlaceholderData, query.isError]);
+    if (!pendingSearchJump) return;
+    jump(pendingSearchJump);
+    setParams((current) => current, { replace: true, state: null });
+  }, [pendingSearchJump, setParams, jump]);
+  // Each jump scrolls and focuses its message once; a refetch or poll never takes focus back from the composer.
+  const { jumped } = pages;
+  useEffect(() => {
+    if (jumped === undefined) return;
+    searchTarget.current?.scrollIntoView?.({ block: "center" });
+    searchTarget.current?.focus({ preventScroll: true });
+  }, [jumped]);
   // Days and times in the calendar's zone, so a conversation and the calendar agree on what "Today" is.
   const zone = useCalendarZone();
-  const days = (query.data?.messages ?? []).map((message) => message.at);
+  const days = pages.messages.map((message) => message.at);
   const dayStartAt = dayStarts(days, zone);
   // The one tab stop is the newest message that has a time row; a newest message without a time has none.
-  const newestTimed = (query.data?.messages ?? []).findLastIndex((message) => Boolean(message.at));
+  const newestTimed = pages.messages.findLastIndex((message) => Boolean(message.at));
   const lastMessage = query.data?.messages?.at(-1);
   const newestKey = lastMessage ? `${lastMessage.seq}-${lastMessage.id}-${lastMessage.status}` : "";
-  // Opening a conversation or getting a new message shows the newest one, unless the person is paging or jumping.
+  // Opening a conversation or getting a new message shows the newest one, unless the person reads at an older place.
   // A turn of this conversation is on its way: the message was handed over and the reply is awaited.
   const sending = busy && pending !== null;
   /** Whether the newest answer was read while it was written. */
@@ -488,14 +465,24 @@ function DurableSessionView({
   useEffect(() => {
     if (sending) readAlong.current = false;
   }, [sending]);
+  const { atEnd } = pages;
+  const readsEnd = useRef(atEnd);
+  readsEnd.current = atEnd;
+  const [endAsked, setEndAsked] = useState(0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `endAsked` is the press on "Newest messages"
   useEffect(() => {
-    if ((newestKey || sending) && !searchJump && historyCursors.length === 1 && !query.isPlaceholderData) {
+    // Who read down to the newest message from an older place is there already: only something new moves them.
+    if ((newestKey || sending) && readsEnd.current) {
       // Who went up while the answer grew stays there when its final message takes its place.
       if (readAlong.current && listEnd.current?.follows() === false) return;
       revealNewest(list.current, newest.current);
       listEnd.current?.shown();
     }
-  }, [newestKey, sending, searchJump, historyCursors.length, query.isPlaceholderData]);
+  }, [newestKey, sending, endAsked]);
+  const showEnd = () => {
+    pages.toEnd();
+    setEndAsked((count) => count + 1);
+  };
   const cards = useCardInView(sessionId, list, newest, newestKey);
   const activity = useQuery({
     queryKey: ["heinzel", "tool-activity", sessionId, activityLimit],
@@ -596,7 +583,7 @@ function DurableSessionView({
     0,
     ...(query.data?.messages ?? []).filter((message) => message.role === "assistant").map((message) => message.seq),
   );
-  const left = new Set(query.data?.set_aside ?? []);
+  const left = new Set(pages.left);
   const ownWaits =
     !pending || sending
       ? null
@@ -621,14 +608,12 @@ function DurableSessionView({
       ? null
       : queuedDurableSend(sessionId, text);
   /** The person's words that the record doesn't show yet. */
-  const onWay = query.data?.messages?.some((message) => message.id === pending?.request_id)
-    ? null
-    : (pending ?? handedOver);
+  const onWay = pages.messages.some((message) => message.id === pending?.request_id) ? null : (pending ?? handedOver);
   const onWayBegins = Boolean(onWay?.at && dayStarts([...days, onWay.at], zone).has(days.length));
   // One writes the next message while an answer comes, and what was begun is never taken away.
   const draft = handedOver ? "" : besideMessage(composer);
   const fieldDisabled = composerDisabled && !sending && (busy || !pending || !draft);
-  const headShown = !!foreignHead && !!query.data?.messages?.some((message) => message.id === foreignHead.id);
+  const headShown = !!foreignHead && pages.messages.some((message) => message.id === foreignHead.id);
   const approvalQuery = useQuery({
     queryKey: scopedChatKey(approvalChatId ?? ""),
     queryFn: ({ signal }) => readScopedChat(approvalChatId ?? "", signal),
@@ -885,6 +870,7 @@ function DurableSessionView({
       return;
     }
     running.current = true;
+    pages.toEnd(); // a question and its answer stand at the end, wherever the person was reading
     const words = besideMessage(composer);
     const again = retry ?? (ownCutOff ? null : pending);
     const { request_id, message } = again ?? { request_id: `${from}${crypto.randomUUID()}`, message: words };
@@ -1096,7 +1082,7 @@ function DurableSessionView({
       : told?.data
         ? workOf(told.data, told.dataUpdatedAt)
         : null;
-  const working = historyCursors.length === 1 ? work : null;
+  const working = atEnd ? work : null;
 
   // Below an answer stands its one line. A check-in that runs, or waits for the person, stays below it; a new one is
   // begun from the More menu.
@@ -1113,7 +1099,7 @@ function DurableSessionView({
     focusMore();
   };
   const answers = new Map(
-    (query.data?.messages ?? []).flatMap((message) =>
+    pages.messages.flatMap((message) =>
       message.role === "assistant" && message.turn_id ? [[message.turn_id, message.text] as const] : [],
     ),
   );
@@ -1420,6 +1406,7 @@ function DurableSessionView({
         />
       )}
       <StopSaid stopping={stopping} last={lastMessage} />
+      <ReadingPlace pages={pages} onNewest={showEnd} />
       <div ref={list} {...{ [CONVERSATION]: "" }} className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
         {query.isPending && !handedOver && <p role="status">{t("state.loading")}</p>}
         {query.isError &&
@@ -1431,66 +1418,18 @@ function DurableSessionView({
         {searchOpen && query.data?.session_id === sessionId && (
           <ChatSearch key={`search:${sessionId}`} sessionId={sessionId} onClose={closeSearch} onJump={jumpTo} />
         )}
-        {(historyCursors.length > 1 || query.data?.has_more) && (
-          <nav aria-label="Conversation history" className="space-y-2 rounded border border-border p-2 text-sm">
-            {query.isFetching || query.isPlaceholderData ? (
-              <p role="status">Loading this message page…</p>
-            ) : query.isError ? (
-              <div className="space-y-2" role="alert">
-                <p>This message page could not be loaded. You can retry or return to an earlier page.</p>
-                <Button type="button" size="sm" variant="outline" onClick={() => void query.refetch()}>
-                  Retry message page
-                </Button>
-              </div>
-            ) : query.data ? (
-              <p>
-                {query.data.has_more
-                  ? "More messages follow this page, including any newer queued messages."
-                  : "You are viewing the latest message page."}
-              </p>
-            ) : null}
-            <div className="flex flex-wrap gap-2">
-              {historyCursors.length > 1 && (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={query.isFetching || busy}
-                  onClick={() => {
-                    setSearchJump(false);
-                    setHistoryCursors((cursors) => cursors.slice(0, -1));
-                  }}
-                >
-                  Earlier messages
-                </Button>
-              )}
-              {query.data?.has_more && typeof query.data.next_cursor === "string" && (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={query.isFetching || busy || historyCursors.includes(query.data.next_cursor)}
-                  onClick={() => {
-                    const next = query.data?.next_cursor;
-                    if (typeof next === "string" && next && !historyCursors.includes(next)) {
-                      setSearchJump(false);
-                      setHistoryCursors((cursors) => [...cursors, next]);
-                    }
-                  }}
-                >
-                  Newer messages
-                </Button>
-              )}
-            </div>
-          </nav>
+        {pages.hasOlder && (
+          <PageButton onPress={pages.older} reading={pages.busy && pages.way === "earlier"}>
+            {t("durable.older")}
+          </PageButton>
         )}
-        {query.data && !query.data.messages?.length && !busy && !onWay && historyCursors.length === 1 && (
+        {query.data && !pages.messages.length && !busy && !onWay && (
           <div className="flex flex-col items-center gap-2 py-6 text-center text-sm text-muted-foreground">
             <HeinzelAvatar {...look} className="h-24 w-16" />
             <p>{t("durable.empty", { name: heinzelName })}</p>
           </div>
         )}
-        {query.data?.messages?.map((message, index) => {
+        {pages.messages.map((message, index) => {
           const turnItems =
             message.role === "assistant" && message.turn_id
               ? (activity.data?.items ?? []).filter((item) => item.turn_id === message.turn_id)
@@ -1510,7 +1449,7 @@ function DurableSessionView({
               ))}
             </>
           );
-          const found = searchJump && index === 0 && !query.isFetching && !query.isPlaceholderData;
+          const found = message.seq === pages.target;
           // Who speaks decides the side and the label: the person on the right, everyone else on the left.
           const speaker = speakerOf(message);
           const own = speaker === "you";
@@ -1519,7 +1458,7 @@ function DurableSessionView({
           const isHead = message.id === foreignHead?.id && !passed;
           const isLeft = (left.has(message.id) || passed) && message.id !== pending?.request_id;
           // Tried again: the same words follow, so the attempt that was set aside is not shown as a second message.
-          const follows = query.data?.messages?.slice(index + 1).find((next) => next.role === "user");
+          const follows = pages.messages.slice(index + 1).find((next) => next.role === "user");
           if (isLeft && own && !found && follows?.text === message.text) return null;
           // A run of a job is one quiet line; its report is the answer below it.
           const run = message.role === "user" ? message.job_run : null;
@@ -1533,7 +1472,7 @@ function DurableSessionView({
                   at={message.at}
                   seq={message.seq}
                   target={found ? searchTarget : undefined}
-                  answered={query.data?.messages?.[index + 1]?.role === "assistant"}
+                  answered={pages.messages[index + 1]?.role === "assistant"}
                 >
                   {isHead ? waitingLine("head", false) : null}
                 </RunLine>
@@ -1562,7 +1501,7 @@ function DurableSessionView({
                   ending={message.ending}
                   limit={message.limit}
                   onGoOn={
-                    message.id === lastMessage?.id && !query.data?.has_more && !composerDisabled && !wrongAi?.limit
+                    message.id === lastMessage?.id && !composerDisabled && !wrongAi?.limit
                       ? () => void send(anew(t("chat.goOn")))
                       : undefined
                   }
@@ -1615,7 +1554,7 @@ function DurableSessionView({
                     own={own}
                     settings={aiSettings}
                     disabled={sendBlocked}
-                    sent={(query.data?.messages ?? [])
+                    sent={pages.messages
                       .slice(index + 1)
                       .some((next) => next.role === "user" && next.text === message.text)}
                     onRetry={() => void send(anew(message.text, message.id))}
@@ -1623,7 +1562,7 @@ function DurableSessionView({
                 ) : own &&
                   message.seq > lastReply &&
                   message.status === "pending" &&
-                  (query.data?.messages ?? []).some(
+                  pages.messages.some(
                     (other) =>
                       other.seq > lastReply &&
                       other.seq < message.seq &&
@@ -1667,6 +1606,11 @@ function DurableSessionView({
             </Fragment>
           );
         })}
+        {pages.hasNewer && (
+          <PageButton onPress={pages.newer} reading={pages.busy && pages.way === "later"}>
+            {t("durable.newer")}
+          </PageButton>
+        )}
         {onWay && (
           <>
             {onWay.at && onWayBegins && <DayHeading at={onWay.at} zone={zone} />}
