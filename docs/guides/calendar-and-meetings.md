@@ -11,17 +11,24 @@ Heinzel counts down to your next meeting on your Mac, so you join and leave on t
 - When meetings overlap, it asks which one you go to.
 - New invitations wait until you are free.
 
-## Switch it on
+## Connect your calendar
+
+Heinzel reads Google Calendar through a plugin.
+
+1. In Terminal run `hz system plugin add google --confirm`.
+2. Follow [its set-up](https://github.com/helmut-hoffer-von-ankershoffen/heinzel-plugins/tree/main/plugins/heinzel-google#set-up).
+   It needs Google's program `gws` and, once, an OAuth client of your own from Google Cloud. This is the longest step.
+3. Open **Calendar**. If it asks, choose **Sign in to Google with read and write access**.
+
+**Today** and **Calendar** then show your day.
+
+## Switch on the countdown
 
 The countdown is a preview: off at first, and it may still change.
 
-1. Heinzel reads Google Calendar through a plugin. In Terminal run `hz system plugin add google --confirm`. Then
-   follow [its set-up](https://github.com/helmut-hoffer-von-ankershoffen/heinzel-plugins/tree/main/plugins/heinzel-google#set-up):
-   it needs Google's program `gws` and a sign-in. Open **Calendar**. If it asks, choose **Sign in to Google with read
-   and write access**.
-2. Open **Settings → This computer → Configuration files**. Under **Preview features**, turn on **Attention
+1. Open **Settings → This computer → Configuration files**. Under **Preview features**, turn on **Attention
    countdown**.
-3. Choose **Restart now**. Keep the Mac app running.
+2. Choose **Restart now**. Keep the Mac app running.
 
 The window needs the native Mac app: `hz app install` installs it.
 

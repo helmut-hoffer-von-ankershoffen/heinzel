@@ -14,6 +14,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._session_crud",
 ]
 
+import contextlib
 import hashlib
 import json
 import os
@@ -32,7 +33,9 @@ from heinzel.modules.heinzel._job_records import (
     ANSWERED,
     ASKED,
     ENDED,
+    JOB_ASKED,
     PAUSED,
+    QUESTIONS,
     REMOVED,
     RESUMED,
     ROLE,
@@ -55,7 +58,12 @@ MAX_JOBS: Final = 20
 MAX_OPEN: Final = 20
 
 
-def digest_of(asked: "Access | NewHeinzel | JsonValue") -> str:
+def _about(asked: "Access | NewHeinzel | HeinzelJob") -> str:
+    """The field of a question that holds what is asked."""
+    return "access" if isinstance(asked, Access) else "job" if isinstance(asked, HeinzelJob) else "heinzel"
+
+
+def digest_of(asked: "Access | NewHeinzel | HeinzelJob | JsonValue") -> str:
     """What a press on this question must name, over every field of what is asked, or over the text as it is stored.
 
     A question that was stored is checked by its own text: a field that a later hz adds isn't in it, so what somebody
@@ -147,7 +155,7 @@ class JobJournal:
             msg = "A saved question of this Heinzel can't be read; take back what it may use and ask again"
             raise HeinzelError(msg) from None
         fields = cast("dict[str, JsonValue]", stored)
-        about = "access" if ask.access is not None else "heinzel"
+        about = "access" if ask.access is not None else "job" if ask.job is not None else "heinzel"
         if (
             (ask.session_id, ask.ask_id) != (session, event.key)
             or not ask.digest == event.data.get("digest") == digest_of(fields.get(about))
@@ -184,9 +192,17 @@ class JobJournal:
             role=self._role(session, facts),
             jobs=[StandingJob(self._job(session, event), job in facts.paused) for job, event in facts.jobs.items()],
             access=access,
-            asks=[self._ask(session, event).model_copy(update={"has": access}) for event in facts.open.values()],
+            asks=[
+                ask.model_copy(update={"has": access, "was": self._was(session, facts, ask)})
+                for ask in (self._ask(session, event) for event in facts.open.values())
+            ],
             retired=is_retired(events),
         )
+
+    def _was(self, session: str, facts: Facts, ask: HeinzelAsk) -> HeinzelJob | None:
+        """The job a question would change, as it stands now."""
+        saved = facts.jobs.get(ask.job.job_id) if ask.job is not None else None
+        return self._job(session, saved) if saved is not None else None
 
     def access(self, session: str) -> Access:
         """All the Heinzel may use now, read afresh."""
@@ -279,8 +295,19 @@ class JobJournal:
 
     # What it may use, which needs a yes -------------------------------------------------------------------------------
 
-    def ask(self, session: str, asked: Access | NewHeinzel, *, by: str, why: str = "") -> HeinzelAsk:
-        """Store one question. One about access replaces the one before; the same question again is the same.
+    def ask(
+        self,
+        session: str,
+        asked: Access | NewHeinzel | HeinzelJob,
+        *,
+        by: str,
+        why: str = "",
+        after_reading: bool = False,
+    ) -> HeinzelAsk:
+        """Store one question. One about access, or about the same job, replaces the one before.
+
+        The same question again is the same. `after_reading`: the Heinzel had private data before it, so its reason is
+        left out: it could be a stranger's, and would stand beside hz's own words.
 
         Raises:
             HeinzelError: If the Heinzel is retired, nothing would change, or too many questions wait.
@@ -288,28 +315,32 @@ class JobJournal:
         asked = seen(asked)
         if isinstance(asked, Access):
             asked = seen(placed(asked))  # what a link leads to is shown and approved, so it is looked at too
-        else:
+        elif isinstance(asked, NewHeinzel):
             asked = asked.model_copy(update={"access": seen(placed(asked.access))})
-        about = "access" if isinstance(asked, Access) else "heinzel"
+        about = _about(asked)
         with self.crud.repository.control_writer(session) as writer:
             events = self._events(session)
             self._not_retired(events)
             now = self.standing(session)
-            if asked == now.access:
-                msg = "This Heinzel may use exactly this already"
+            if asked == now.access or asked in [each.job for each in now.jobs]:
+                msg = "This is so already"
+                raise HeinzelError(msg)
+            if isinstance(asked, HeinzelJob) and asked.job_id not in {each.job.job_id for each in now.jobs}:
+                msg = "This Heinzel has no such job"
                 raise HeinzelError(msg)
             ask = HeinzelAsk.model_validate(
                 {
                     "ask_id": f"ask-{secrets.token_hex(16)}",
                     "session_id": session,
                     "by": by,
-                    "why": cast("str", without_unseen(why)).strip(),
+                    "why": "" if after_reading else cast("str", without_unseen(why)).strip(),
+                    "after_reading": after_reading,
                     about: asked,
                     "digest": digest_of(asked),
                     "asked_at": datetime.now(UTC),
                 }
             )
-            same = {"ask_id", "asked_at", "has", "problem"}
+            same = {"ask_id", "asked_at", "has", "was", "problem"}
             for open_ in now.asks:
                 if open_.model_dump(exclude=same) == ask.model_dump(exclude=same):
                     return open_
@@ -317,12 +348,14 @@ class JobJournal:
                 msg = f"This Heinzel waits for {MAX_OPEN} answers already; answer some of them first"
                 raise HeinzelError(msg)
             self._keep(writer, ask, about)
-            return ask.model_copy(update={"has": now.access})
+            return ask.model_copy(update={"has": now.access, "was": self._was(session, facts_of(events), ask)})
 
     def _keep(self, writer: SessionWriter, ask: HeinzelAsk, about: str) -> None:
         body = immutable_body(writer, "job-ask", ask.model_dump(mode="json"), control=True)
         data = {**body.model_dump(mode="json"), "about": about, "digest": ask.digest, **self._who()}
-        writer.append(ASKED, key=ask.ask_id, data=data)
+        if ask.job is not None:
+            data["job_id"] = ask.job.job_id
+        writer.append(ASKED if ask.job is None else JOB_ASKED, key=ask.ask_id, data=data)
 
     def open_ask(self, session: str, ask_id: str, digest: str) -> HeinzelAsk:
         """The question that waits under this id, exactly as the person saw it.
@@ -342,8 +375,8 @@ class JobJournal:
     def answer(self, session: str, ask_id: str, digest: str, *, yes: bool) -> tuple[str, NewHeinzel] | None:
         """Keep a person's answer and do what it says; the Heinzel it made. The caller has checked who pressed.
 
-        A new Heinzel is made before the yes is written down: if hz ends in between, the question is still open and the
-        next press finds the same Heinzel and finishes it.
+        A new Heinzel is made, and a job changed, before the yes is written down: if hz ends in between, the question is
+        still open. The next yes finds the same Heinzel and finishes it; a no retires what was begun.
 
         Raises:
             HeinzelError: If the question is not open or has another text.
@@ -352,11 +385,16 @@ class JobJournal:
         self._not_retired(events)
         given = next((e for e in events if e.kind == ANSWERED and e.key == ask_id), None)
         if given is not None and given.data.get("yes") is yes and given.data.get("digest") == digest:
-            asked = next(e for e in events if e.kind == ASKED and e.key == ask_id)  # the same press after a lost reply
+            asked = next(e for e in events if e.kind in QUESTIONS and e.key == ask_id)  # the press after a lost reply
             made, new = given.data.get("made"), self._ask(session, asked).heinzel
             return (made, new) if isinstance(made, str) and new is not None else None
-        new = self.open_ask(session, ask_id, digest).heinzel
+        ask = self.open_ask(session, ask_id, digest)
+        new = ask.heinzel
         made = self._make(ask_id, new) if yes and new is not None else None
+        if new is not None and not yes:
+            self._unmake(ask_id)
+        if yes and ask.job is not None:
+            self.save(session, ask.job)
         with self.crud.repository.control_writer(session) as writer:
             self.open_ask(session, ask_id, digest)
             data: dict[str, JsonValue] = {"yes": yes, "digest": digest, "made": made, **self._who()}
@@ -382,6 +420,17 @@ class JobJournal:
         for job in new.jobs:
             self.save(session, job)
         return session
+
+    def _unmake(self, ask_id: str) -> None:
+        """Retire the Heinzel that a yes began and never finished, for the person says no now."""
+        find = getattr(self.crud.repository, "reserved", None)  # an older hz in memory doesn't look
+        begun = find(f"made-{ask_id}") if find is not None else None
+        if begun is None:
+            return
+        with contextlib.suppress(FileNotFoundError):  # only its name was reserved
+            events = self._events(begun)
+            if any(event.kind == "profile.updated" for event in events):
+                self.crud.retire(begun, f"no-{ask_id}", origin=self.crud.repository.authentication)
 
     def take_access(self, session: str) -> None:
         """Take back all the Heinzel may use; its jobs go on without it."""
@@ -463,6 +512,19 @@ class JobJournal:
         ended = {e.key: e for e in events if e.kind == ENDED}
         return [self._run(session, event, ended.get(event.key)) for event in reversed(started[-limit:])]
 
+    def latest(self, session: str, job_id: str) -> tuple[JobRun | None, JobRun | None]:
+        """The newest run that is done, and the newest one that failed after it."""
+        events = self._events(session)
+        ended = {e.key: e for e in events if e.kind == ENDED}
+        failed: JobRun | None = None
+        for started in reversed([e for e in events if e.kind == STARTED and e.data.get("job_id") == job_id]):
+            outcome = outcome_of(started, end := ended.get(started.key), datetime.now(UTC))
+            if outcome == "done":
+                return self._run(session, started, end), failed
+            if outcome == "failed" and failed is None:
+                failed = self._run(session, started, end)
+        return None, failed
+
     def run(self, session: str, run_id: str) -> JobRun:
         """One run with its report.
 
@@ -492,7 +554,8 @@ class JobJournal:
                 update={"outcome": "failed", "reason": "It was cut off when hz stopped, so its result is not known."}
             )
         try:
-            return JobRun.model_validate(self.crud.read_body(session, ended))
+            kept = JobRun.model_validate(self.crud.read_body(session, ended))
+            return kept.model_copy(update={"outcome": "partly"}) if ended.data.get("partly") else kept
         except (FileNotFoundError, ValidationError):
             gone = "The report of this run is not kept any more."
             return run.model_copy(update={"outcome": ended.data.get("outcome", "failed"), "reason": gone})
@@ -512,6 +575,15 @@ def _goes_on(events: Iterable[SessionEvent], job_id: str) -> bool:
 
 
 def _end(writer: SessionWriter, run: JobRun) -> None:
-    body = immutable_body(writer, "job-run", run.model_dump(mode="json"), control=True)
-    data = {**body.model_dump(mode="json"), "job_id": run.job_id, "outcome": run.outcome}
+    """Keep the end; `partly` is a word 0.9.99rc74 does not know, so for it the run is done and its report readable."""
+    partly = run.outcome == "partly"
+    kept = run.model_copy(update={"outcome": "done"}) if partly else run
+    body = immutable_body(writer, "job-run", kept.model_dump(mode="json"), control=True)
+    data = {
+        **body.model_dump(mode="json"),
+        "job_id": run.job_id,
+        "outcome": kept.outcome,
+        "read": cast("JsonValue", run.read),
+        **({"partly": True} if partly else {}),
+    }
     writer.append(ENDED, key=run.run_id, data=data)

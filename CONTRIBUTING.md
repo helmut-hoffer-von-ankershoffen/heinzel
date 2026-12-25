@@ -26,25 +26,9 @@ macOS (Apple silicon or Intel) or Linux (x86_64 or arm64) with:
   (or `brew install uv`). uv brings the right Python.
 
 That is all. `make setup` installs everything else into the clone, without sudo: Python and every Python tool in
-`.venv`, and the few programs that aren't Python packages (gitleaks, the GitHub CLI `gh`) pinned and checksum-verified
-in `.tools/bin` ([ADR 0036](docs/adr/0036-the-build-installs-its-own-tools.md)). `make doctor` shows what is there and
+`.venv`, and the few programs that aren't Python packages (gitleaks, the GitHub CLI `gh`, pnpm) pinned and
+checksum-verified in `.tools/bin` ([ADR 0036](docs/adr/0036-the-build-installs-its-own-tools.md)). `make doctor` shows what is there and
 prints the command that fixes anything missing. Windows: use WSL.
-
-Setup also prepares the locked wheel and editable build backends. Local builds use isolated Python build
-environments, with Python build-dependency resolution offline and every backend dependency checked against hashes
-exported from `uv.lock` ([ADR 0125](docs/adr/0125-prepare-locked-isolated-build-dependencies.md)). Frontend tool and
-package fetching follows the existing behavior. If a Python backend artifact is absent, run `make setup` to fetch
-it; a cold setup still needs the registry.
-
-`make build` also prepares the locked backend cache before its isolated wheel and source-distribution builds,
-so it works directly from a fresh checkout without installing the controller. This preparation needs the registry
-when backend artifacts are missing. Calling `scripts/build.py` directly keeps Python build-dependency resolution
-offline and requires an already prepared cache.
-
-The web app uses TypeScript 7's native compiler through the pinned `@typescript/native` npm alias. Its schema
-generator still requires TypeScript 5's JavaScript API, so `typescript` stays on the generator's supported major.
-`make typecheck` and `pnpm run typecheck` select the native compiler explicitly; Node type definitions match the pinned
-Node runtime's major. This follows [TypeScript's side-by-side migration guidance](https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/).
 
 ## Get going
 
@@ -93,8 +77,8 @@ uv run hz --help
 uv run hz system info --json
 ```
 
-Every operation takes `--json`; all commands are in [docs/CLI_REFERENCE.md](docs/CLI_REFERENCE.md). To try it as a
-user would, installed with uv: `uv tool install --editable .`.
+Every operation takes `--json`; all commands are in [docs/CLI_REFERENCE.md](docs/CLI_REFERENCE.md). `make web-dev`
+serves the web app from `web/` with hot reload.
 
 ## Tests
 
@@ -150,38 +134,10 @@ from: [plugins/heinzel-clock](https://github.com/helmut-hoffer-von-ankershoffen/
 Extend](README.md#extend) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); with Claude Code, the skills
 `add-module` and `add-operation`.
 
-### The README demo
+## The README demo
 
-The GIF at the top of the README is rendered by [VHS](https://github.com/charmbracelet/vhs) from
-`docs/assets/demo.tape`. That tape is generated (`make fix`, and `make check` fails while it is stale) from
-`docs/assets/demo-intro.tape` (settings, install, `hz --version`, `hz system info`) and the snippets modules contribute.
-A built-in module or a first-party plugin adds its part as a `demo.tape` next to its `__init__.py`; abridged from
-[`plugins/heinzel-clock/src/heinzel_clock/demo.tape` in heinzel-plugins](https://github.com/helmut-hoffer-von-ankershoffen/heinzel-plugins/blob/main/plugins/heinzel-clock/src/heinzel_clock/demo.tape):
-
-```
-# The clock plugin in the README demo: add it, show the clocks, then the same as JSON into jq.
-Require jq
-
-Type "hz system plugin add clock --confirm"
-Enter
-Wait@60s
-Sleep 1.5s
-
-Type "hz clock --json | jq"
-Enter
-Wait
-Sleep 3s
-```
-
-A snippet may only use `Type`, `Enter`, `Wait`, `Sleep`, `Hide` and `Show`, and types only real `hz` commands (or
-`clear`); `Require` names any other program it uses and moves to the header. Settings belong to the intro. Each
-snippet starts on a cleared screen; the order is the intro, then first-party plugins, then built-in modules, each
-sorted by path, so built-in commands such as `hz system doctor` close the demo. Keep a snippet to a few seconds.
-
-`make demo` renders the GIF locally with the real `hz` from your checkout, installed into a throwaway uv tool
-directory, so your own hz, plugins and settings stay out of it; it installs vhs, ffmpeg and jq (pinned, like the
-build's tools) the first time, and on macOS needs `brew install ttyd`. Look at the last frames, then commit the GIF.
-On `main`, the Demo workflow re-renders it on macOS whenever the tape changes, and opens a pull request.
+`make demo` renders the GIF at the top of the README from real `hz` commands. A built-in module adds its part as a
+`demo.tape` next to its `__init__.py`; the rules are at the top of [scripts/demo_tape.py](scripts/demo_tape.py).
 
 ## Rules worth knowing
 
@@ -190,19 +146,14 @@ On `main`, the Demo workflow re-renders it on macOS whenever the tape changes, a
 - **Commits:** `type(scope): summary`, the whole line at most 72 characters; types and scopes are in
   [CODING_STANDARDS.md](docs/CODING_STANDARDS.md#commits-branches-and-releases). A new dependency needs a reason in
   the commit body, and keeps [ATTRIBUTIONS.md](ATTRIBUTIONS.md) current: `make fix` regenerates it from uv.lock and
-  web/pnpm-lock.yaml (`make attributions` alone), and `make check` fails while it lists other packages than they
-  pin. The release process owns `CHANGELOG.md` and version numbers.
+  web/pnpm-lock.yaml. The release process owns `CHANGELOG.md` and version numbers.
 - **Scripts:** Python scripts in `scripts/` declare their dependencies inline
-  ([PEP 723](https://peps.python.org/pep-0723/), pinned to uv.lock's versions) and run with
-  `uv run --script scripts/x.py`, outside the project environment; one that imports heinzel runs with
-  `uv run python` and says why in a `# Project-bound:` comment. Shell scripts run with `bash scripts/x.sh`, never by
-  path: plugins get them without the executable bit. `tests/unit/scripts_test.py` checks both.
+  ([PEP 723](https://peps.python.org/pep-0723/)) and run with `uv run --script scripts/x.py`; shell scripts run with
+  `bash scripts/x.sh`. `tests/unit/scripts_test.py` checks both.
 - **Confidentiality:** the repository is public and generic; examples use made-up names, and nothing may name a
-  company, customer, colleague or internal project. Maintainers check against a private list of terms
-  (`~/.config/heinzel-dev/confidential-terms`, or `$CONFIDENTIAL_TERMS_FILE`; without one the check is skipped
-  locally). A short term (under six letters) or phrase matches only where no letter touches it, so it never fires inside
-  `minimal`; a longer one matches anywhere. The commit-msg hook checks the message, the pre-push hook the messages and added lines of every commit
-  being pushed, and CI the pull request's commits. Credentials are a separate check: gitleaks runs on every commit and over the whole history in CI.
+  company, customer, colleague or internal project. The hooks and CI check commits against a private list of terms;
+  without that list the check is skipped on your machine. Credentials are a separate check (gitleaks), on every commit
+  and over the whole history in CI.
 - **Coding agents:** Claude Code, Cursor, Codex, GitHub Copilot, Windsurf and Zed read [AGENTS.md](AGENTS.md) by
   themselves (Claude Code through CLAUDE.md); Gemini CLI needs `"context": {"fileName": ["AGENTS.md"]}` in its
   settings, Aider `read: AGENTS.md` in `.aider.conf.yml`.

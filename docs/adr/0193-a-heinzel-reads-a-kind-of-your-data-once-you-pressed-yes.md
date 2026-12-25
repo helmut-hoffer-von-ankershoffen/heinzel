@@ -106,7 +106,9 @@ text can imitate.
     and what a failed read says as well.
     Logs and diagnostics hold the kind and the outcome, never the arguments, the result or the text of an error.
 12. **Core brings `hz tracker`**: list, show, file and note over the capability `tracker` (ADR 0141), for the projects a
-    setting names. The calendar and documents operations that exist get their kind. No operation reads mail yet.
+    setting names. The calendar and documents operations that exist get their kind. `hz mail new` reads mail: the
+    inbox of the last hours as one list, asked with a number and no word, so that a run nobody watches may use it too.
+    It gives the people's names, never their addresses.
 13. **No preview flag** (ADR 0115): without a press nothing is read, and the press is the switch.
 
 ### Consequences

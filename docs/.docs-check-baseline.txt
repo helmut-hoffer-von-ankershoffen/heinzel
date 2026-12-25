@@ -1,5 +1,4 @@
 # Known violations the check tolerates until fixed (file:rule). Delete an entry when it is reported stale.
-CONTRIBUTING.md:residue
 INTENT.md:filler
 INTENT.md:paragraph
 PYPI.md:paragraph

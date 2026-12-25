@@ -12,6 +12,7 @@ import { type TodayCard, useToday } from "@/chat/today";
 import { TodayWidgets } from "@/components/Contributions";
 import { HideToast, TodayHiddenWidgets } from "@/components/HiddenWidgets";
 import { PaneAction, PaneActions, PaneChrome } from "@/components/PaneActions";
+import { useReportsFollowRuns } from "@/heinzel/jobs/todayReports";
 import { useWaitingAsks, WaitingAsks } from "@/heinzel/jobs/WaitingAsks";
 import { t } from "@/i18n";
 import type { ShellContext } from "@/layout/shellContext";
@@ -99,6 +100,7 @@ export function Home() {
   const ask = useAskHeinzel();
   const shell = useOutletContext<ShellContext | undefined>();
   const waiting = useWaitingAsks();
+  useReportsFollowRuns();
 
   return (
     <div className="mx-auto max-w-6xl">

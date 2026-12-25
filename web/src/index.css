@@ -154,11 +154,12 @@ body,
 }
 
 /* The app never pans sideways on a phone: a touch drag or rubber band must not slide the layout and show a gap.
-   Wide content scrolls in its own overflow-x container (tables, code, tab rows). */
+   Wide content scrolls in its own overflow-x container (tables, code, tab rows). Nor does it slide down as a whole:
+   header and bars stay, and a pull at the page's top reads the page again (lib/pullToRefresh.ts). */
 html,
 body {
   overflow-x: clip;
-  overscroll-behavior-x: none;
+  overscroll-behavior: none;
 }
 
 /* The page colour belongs to <html>, and <body> stays transparent. index.html gives <html> the splash colour, so a

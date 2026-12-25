@@ -47,24 +47,35 @@ list is short, and the list is short enough to be read.
    night. A Mac that slept runs the newest missed time once and says that it is late.
 3. **What the person writes counts at once**: a job, a role, a pause, in the app, on the command line and over the API.
    An agent does not do it for them over MCP; one that types `hz` at a terminal counts as the person, in all of hz. In
-   a chat its person watches, a Heinzel changes the words and times of its own jobs at once, and hz writes under the
-   answer what is different, old and new. Once that chat has read or heard private data, the Heinzel can only pause a
-   job there: a mail or a calendar entry holds a stranger's words, and they must not become the order of a job.
+   a chat its person watches, a Heinzel changes the words and times of its own jobs at once, and hz writes before
+   the answer what is different, old and new. Once that chat has read or heard private data, the Heinzel can only pause a
+   job there by itself: a mail or a calendar entry holds a stranger's words, and they must not become the order of a
+   job. Any other change is then a card with the job as it is and as it would be. Every card written after such a read
+   says so in hz's words and leaves out the Heinzel's reason.
 4. **A new Heinzel is one card and one press.** Any Heinzel can suggest one: name, look, role, jobs and access, with
    hz's own choice for what nobody said. The press makes it and starts each of its jobs for the first time. If hz ends
    in between, the next press finishes the same Heinzel, and no job starts twice.
 5. **Access has kinds, and a yes for the whole list.** `read` is a kind of the person's data (ADR 0193), once an
    operation reads it without carrying a word out of hz. `folder` is one folder it works in, shown and approved as the
    real place a link leads to; hz refuses it until its commands run where they can't reach hz itself. A Heinzel has one
-   or the other, for what it reads may come from strangers. The card shows all of it and what is new. Taking it back
-   needs no question.
+   or the other, for what it reads may come from strangers. The card shows all of it and what is new, where each kind comes from by name, and what is missing
+   before the first run, such as a mailbox nobody connected. Taking it back needs no question.
 6. **The press comes from the signed-in app** or a paired device, and names the exact text it saw by its digest.
    hz refuses it from a terminal, an API token, MCP, a run and a message. That does not stop a program of the same
    person on the same computer: it can speak to the app's own socket or load hz itself, and so press. A Heinzel that
    reads nothing gives such a program nothing it lacks; before a Heinzel may work in a folder, this has to be closed.
 7. **A run nobody watches changes nothing**: no job, no role, no Heinzel, no access, not even its own. Its tools are
    the operations that read what the access names, and its one notice. It hears its role, its job and the time, and
-   nothing of the chat or of the run before. That also keeps it cheap: an hourly run is one short request.
+   nothing of the chat or of the run before. That also keeps it cheap: an hourly run is one short request. When nothing
+   here can read a kind it may use any more, the run fails and says so; "nothing needs you" would be a guess. hz itself
+   says before the report what was not read, such as one calendar of several, a second mailbox that is connected, the
+   mail from before its list begins (it goes back three days at most, and the report before may be older), or the mail
+   when the run never looked at it, whatever the Heinzel says of it. These lines are plain text: a stranger names a
+   shared calendar, and an open comment in the report would hide what follows it. A run that left out a whole kind,
+   because it never looked or could read nothing of it, is `partly` done and not `done`; its notice is the ordinary one.
+   A run that read nothing of what it asked for has failed, and so has one whose report is a single stray word, after it
+   was asked once more. When the person takes back the access or pauses the job while it runs, its answer is thrown
+   away. The run hears when the report before it was made, and nothing else of it.
 8. **Three things always wait for the person**: any spending, from the first cent; deleting for good, while the Trash
    and an archive are fine; and every email, also one to a single person. No access gives them. An exception would be a
    line of its own on the card of one Heinzel, never a general setting.
@@ -72,8 +83,13 @@ list is short, and the list is short enough to be read.
    goes out only as the job says, at most one for each run. One the person ordered from every run comes at its time,
    also at night, takes the place of the one before it in the list, and is gone once the next is due; quiet mode holds
    it, and 13 in an hour are the most for all jobs together. Any other waits for working hours, and the same one is not
-   sent twice in a row. A Heinzel that may use private data keeps its words off the lock screen: the notice says only
-   that there is something to read.
+   sent twice in a row. A Heinzel that may use private data keeps its words off the lock screen: the notice has the
+   Heinzel's name and says only what waits: a report, a run that did not get done, or something that may need the
+   person. A later chat hears a run as data, never as words of the person or of the Heinzel. If the job says so, its
+   latest report stands on Today with its time; one that failed since is said first, as is that the background service
+   is off, and several share one card. Agents get neither that card nor the reports: over MCP a Heinzel's chat says that
+   there was a run and nothing of what it says. For the same reason `mail new` is no MCP tool: a person reads it at a
+   terminal or in the app, and a Heinzel by its own tools under the yes on the card.
 10. **The background service alone runs a due job**, and one run of a job at a time. A time runs at most once, also
     after a crash. If hz is ended in the middle of a run, the service says so in the chat within a minute.
 11. **Who thinks is no part of a job.** It runs on every AI access a chat with a Heinzel runs on (ADR 0159). While
@@ -87,10 +103,10 @@ list is short, and the list is short enough to be read.
 - Good, because the limit is held by hz and not by the model.
 - Bad, because a Heinzel in a chat may be talked into other words for its own job by a web page or another server's
   answer it reads there. It can't widen its access that way, and hz's line in the chat says what changed.
-- Bad, because a person who asked about their day must change a job on its page instead of in that chat.
+- Bad, because a person who asked about their day presses once more for a changed job in that chat.
 - Bad, because schedules of ADR 0049 stay beside jobs until each is moved over. New ones are made as jobs only.
-- Not yet: a folder, mail and documents, a choice among mailboxes and calendars, a report on Today, an amount for a run
-  and for a month. Until then a run is held by five minutes and 12 requests.
+- Not yet: a folder, documents, a choice among mailboxes and calendars for one Heinzel, an amount for a run and for a
+  month. Until then a run reads every calendar the person has switched on, and is held by five minutes and 12 requests.
 
 ### Confirmation
 
