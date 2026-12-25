@@ -139,7 +139,7 @@ describe("one kind of chat", () => {
     const user = userEvent.setup();
     renderAt("/doctor");
     const chat = await panel();
-    const more = await chat.findByRole("button", { name: "More: search, about" });
+    const more = await chat.findByRole("button", { name: "More: search, about, tools, check-in" });
     // Search waits in More instead of standing among the messages; the chat has no Details block at all.
     await chat.findByRole("button", { name: /^Helmi, .+\. Switch Heinzel$/ });
     expect(chat.queryByText("Details", { exact: true })).not.toBeInTheDocument();

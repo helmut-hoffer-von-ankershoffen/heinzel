@@ -77,7 +77,7 @@ that change during a probe, before reading credentials and again after credentia
 status and test probes refuse commands or environment allowlists that change before their process starts. Such a
 refusal says to test again; it says to restart only if it repeats. These checks also protect card and CLI probes.
 
-The general Settings list still marks the `[ai.access]` keys "Applies after restart" (`docs/SETTINGS_RESTART.md`);
+The general Settings list still marks the `[ai.access]` keys "Applies after restart" (`docs/dev/SETTINGS_RESTART.md`);
 moving them to live (`x-live`) is a follow-up. Of the `[hz]` path settings, `hz.data_dir`, `hz.cache_dir`,
 `hz.state_dir` and `hz.log_dir` still need a restart: services and logs open those folders once, when the server
 starts. Doctor reports the values the files hold now.

@@ -66,7 +66,7 @@ try {
   await chat.evaluate((root) => {
     window.__pluginModelStreamSamples = [];
     new MutationObserver(() => {
-      const partial = root.querySelector('[data-streaming][data-message-speaker="heinzel"] > div > div');
+      const partial = root.querySelector('[data-streaming][data-message-speaker="heinzel"] > p + *'); // below the name
       const text = partial?.textContent ?? "";
       if (text.startsWith("Hello")) window.__pluginModelStreamSamples.push(text);
     }).observe(root, { subtree: true, childList: true, characterData: true, attributes: true });

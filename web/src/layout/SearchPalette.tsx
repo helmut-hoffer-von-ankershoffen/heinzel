@@ -102,7 +102,8 @@ export function SearchPalette({ open, onOpenChange }: { open: boolean; onOpenCha
     <dialog
       ref={dialog}
       aria-label={t("search.label")}
-      onClose={() => onOpenChange(false)}
+      // The browser says "closed" a frame late: by then the search may be open again.
+      onClose={(event) => onOpenChange(event.currentTarget.open)}
       onCancel={() => onOpenChange(false)}
       // A click on the backdrop lands on the <dialog> itself, outside the box it draws: that closes it.
       onMouseDown={(event) => {

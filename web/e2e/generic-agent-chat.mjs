@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
-import { writeFileSync } from "node:fs";
+import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   createHeinzelWith,
   openAppWithSetupClosed,
   openChatJourney,
   openDetails,
+  openStepsTaken,
   recurringTurns,
   revealChat,
 } from "./chat-ready.mjs";
@@ -77,6 +78,7 @@ try {
   assert.equal(await message.inputValue(), text);
   await page.getByRole("button", { name: "Send" }).click();
   await page.getByText("I prepared proposals for your review.").waitFor({ timeout: 30000 });
+  await openStepsTaken(page);
   const replyActivity = page.getByText("Tool activity for this reply · 4 events");
   await watchDisclosure(replyActivity, "reply-activity");
   const fractionalScroll = process.argv[6] === "fractional";
@@ -382,6 +384,14 @@ try {
       ["profile:propose", "completed"],
     ],
   );
+  // The AI fails at its first request: that is an answer too, and the next message can be written at once.
+  await page.getByLabel(/^Message /).fill("Continue with the draft.");
+  await page.getByRole("button", { name: "Send" }).click();
+  await page.locator('[data-turn-ending="provider"]').waitFor();
+  await page.getByText(/your Claude subscription reached its usage limit/).waitFor();
+  // Signed out, a turn never begins: the message has no answer.
+  const signedOut = join(process.argv[5], "signed-out");
+  writeFileSync(signedOut, "");
   await page.getByLabel(/^Message /).fill("Continue after the interruption.");
   await page.getByRole("button", { name: "Send" }).click();
   // One line under the bubble says what happened and offers both ways on; it is there again after a reload.
@@ -389,12 +399,13 @@ try {
     .locator('[data-message-speaker="you"]')
     .filter({ hasText: "Continue after the interruption." })
     .locator('[data-message-state="not-answered"]');
-  await unanswered.getByText(/usage limit is reached/).waitFor();
+  await unanswered.getByText(/not signed in/).waitFor();
   await unanswered.getByRole("button", { name: "Try again" }).waitFor();
   assert.equal(await page.getByLabel(/^Message /).isEnabled(), false, "the message waits for a decision");
   await page.reload();
   await revealChat(page);
-  await unanswered.getByText(/usage limit is reached/).waitFor();
+  await unanswered.getByText(/not signed in/).waitFor();
+  rmSync(signedOut);
   const ready = Promise.withResolvers();
   const release = Promise.withResolvers();
   const inserted = Promise.withResolvers();

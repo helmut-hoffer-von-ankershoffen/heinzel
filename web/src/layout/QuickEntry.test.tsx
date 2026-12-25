@@ -95,6 +95,34 @@ describe("quick entry rules (shared with the Mac app)", () => {
     ]);
   });
 
+  it("asks how the answer stands when it takes longer than the entry waits", async () => {
+    sessionStorage.setItem("hz.token", "t".repeat(40));
+    const run = (state: Response | Error) =>
+      sendQuickEntry({
+        sessionId: "hz-ada",
+        requestId: "r1",
+        text: "Hello",
+        onDelivered: () => {},
+        fetchImpl: async (path) => {
+          if (path.endsWith("/answer-chat")) throw new DOMException("The wait is over", "TimeoutError");
+          return Response.json({ session_id: "hz-ada", request_id: "r1", disposition: "started", inbox_position: 1 });
+        },
+        lookImpl: async (path, query) => {
+          expect([path, query]).toEqual(["/api/heinzel/chat-turn-state", { session_id: "hz-ada", request_id: "r1" }]);
+          if (state instanceof Error) throw state;
+          return state;
+        },
+      });
+    const state = (status: string, running: boolean, request_id = "r1") =>
+      Response.json({ request_id, status, running });
+    expect(await run(state("unresolved", true))).toBe("working");
+    expect(await run(state("completed", false))).toBe("replied");
+    expect(await run(state("unresolved", false))).toBe("unconfirmed");
+    expect(await run(state("unresolved", true, "other"))).toBe("unconfirmed");
+    expect(await run(new Response(null, { status: 503 }))).toBe("unconfirmed");
+    expect(await run(new Error("offline"))).toBe("unconfirmed");
+  });
+
   it("never reports delivery for a refused or unreadable inbox answer", async () => {
     sessionStorage.setItem("hz.token", "t".repeat(40));
     const run = (response: Response) =>
@@ -183,6 +211,19 @@ describe("QuickEntry", () => {
     await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
     expect(send.mock.calls[1]?.[0].requestId).toBe(send.mock.calls[0]?.[0].requestId);
     expect(await screen.findByRole("status")).toHaveTextContent("Ada replied");
+  });
+
+  it("says that a long answer is still being worked on, and opens the chat", async () => {
+    mockApi({ "/api/heinzel/sessions": listing([ada]) });
+    const handlers = renderEntry(vi.fn().mockResolvedValue("working"));
+    const user = userEvent.setup();
+    const field = await screen.findByRole("textbox", { name: "Message to a Heinzel" });
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Send to" })).toHaveValue("hz-ada"));
+    await user.type(field, "Hello{Enter}");
+    expect(await screen.findByText("Sent. Ada is still working on it.")).toHaveAttribute("role", "status");
+    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled(); // nothing to send again
+    await user.click(screen.getByRole("button", { name: "Open chat" }));
+    expect(handlers.open).toHaveBeenCalledWith("hz-ada");
   });
 
   it("closes on Escape and never sends an empty message", async () => {

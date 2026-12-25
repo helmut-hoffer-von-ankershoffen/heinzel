@@ -25,10 +25,11 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._self_chat_questions",
     "heinzel.modules.heinzel._session_repository",
     "heinzel.modules.heinzel._source_suggestions",
+    "heinzel.modules.heinzel._turn_operations",
+    "heinzel.modules.heinzel._turn_stop",
     "heinzel.modules.heinzel._user_chat_models",
 ]
 
-import asyncio
 import getpass
 import sys
 from collections.abc import Generator
@@ -116,13 +117,10 @@ from heinzel.modules.heinzel._session_models import (
 )
 from heinzel.modules.heinzel._session_repository import PersonalSessionRepository
 from heinzel.modules.heinzel._source_suggestions import SourceSuggestion, latest_source_suggestion
+from heinzel.modules.heinzel._turn_operations import register_turn_operations
+from heinzel.modules.heinzel._turn_stop import process_ends
 from heinzel.modules.heinzel._user_chat import UserChatService
-from heinzel.modules.heinzel._user_chat_models import (
-    UserChatAnswer,
-    UserToolActivity,
-    UserTurnResolution,
-    UserTurnState,
-)
+from heinzel.modules.heinzel._user_chat_models import UserToolActivity
 
 Request = Annotated[RequestId, Field(description="A stable client request id; reuse it only for an exact retry.")]
 Identity = Annotated[SessionId, Field(description="The stable personal session id returned by new-chat or sessions.")]
@@ -665,37 +663,7 @@ def _register_user_chat_operations(module: Module) -> None:
         """Inspect the latest inert suggested source; no provider was contacted or approved."""
         return latest_source_suggestion(service, session_id)
 
-    @module.operation(private=True, read_only=False, heads={"cli", "web", "api-private"}, audience="everyday")
-    def answer_chat(service: UserChatService, session_id: Identity, request_id: Request) -> UserChatAnswer:
-        """Answer one authenticated user's accepted message; an interrupted request is never silently replayed."""
-        return asyncio.run(service.answer(session_id, request_id))
-
-    @module.operation(private=True, heads={"cli", "web", "api-private"}, audience="everyday")
-    def chat_turn_state(service: UserChatService, session_id: Identity, request_id: Request) -> UserTurnState:
-        """Read the recorded turn state; unresolved may still be running."""
-        return service.turn_state(session_id, request_id)
-
-    @module.operation(private=True, read_only=False, heads={"cli", "web", "api-private"}, audience="everyday")
-    def abandon_chat_turn(
-        service: UserChatService,
-        session_id: Identity,
-        request_id: Request,
-        acknowledge_uncertain: Annotated[
-            bool, Field(strict=True, description="Confirm the outcome may be unknown and no retry or undo occurs.")
-        ],
-        expected_status: Annotated[
-            Literal["pending", "unresolved"], Field(description="The exact state the owner acknowledged.")
-        ],
-    ) -> UserTurnResolution:
-        """Set aside a stopped uncertain turn or eligible unstarted input; never retry or undo effects.
-
-        Raises:
-            HeinzelError: If the uncertain outcome was not acknowledged.
-        """
-        if not acknowledge_uncertain:
-            msg = "Acknowledge the uncertain outcome before setting this turn aside"
-            raise HeinzelError(msg)
-        return service.abandon(session_id, request_id, expected_status=expected_status)
+    register_turn_operations(module)
 
     @module.operation(private=True, heads={"cli", "web", "api-private"}, audience="everyday")
     def input_snapshot_history(
@@ -744,6 +712,7 @@ def _user_chat_service(crud: SessionCrud, current: CurrentUser, kernel: Kernel) 
         models=KernelPluginModels(kernel),
         usage=lambda entry: record_usage(kernel, entry),
         emitter=lambda: kernel.resolve(Progress).emitter(),
+        ends=lambda: process_ends(kernel.resolve(Progress)),
         tools_kernel=kernel,
     )
     service.questions = QuestionRelay(

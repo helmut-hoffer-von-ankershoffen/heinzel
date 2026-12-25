@@ -124,7 +124,9 @@ Checkable statements:
     loop and without calling the plugin, it checks that the owner, access, plugin version, configured model,
     effort and budget mode still hold, so an availability flip never aborts a running turn. It adds the effort and
     the output cap (16k tokens beside thinking), and records each response's tokens. A turn may move 1M tokens at
-    most, makes at most the turn's request count of requests, and stops at 120 s. The Claude Code path is
+    most and makes at most the turn's request count of requests. A chat turn may work for as long as `[heinzel]`
+    `chat_requests` and `chat_minutes` allow (40 requests, ten minutes); a schedule keeps its approved 120 s at most.
+    A chat turn that reaches a bound ends with a closing answer, not as an open turn. The Claude Code path is
     unchanged: no executable, login or environment check runs on the plugin path.
 11. **The chat with the picker runs on the `engine` runner.** The web chat and `hz chat send` run on the bound
     agent runner. With a plugin's option in use, that runner must be `engine`: Head C's runner, which runs the
@@ -139,8 +141,8 @@ Checkable statements:
     check the plugin's sign-in." A 429, 503 or 529 says the provider is busy, a 5xx that it failed, a connection
     error that it couldn't be reached. A 400 or 413 whose body matches a fixed "too long" pattern (the body is
     matched, never shown) says the conversation is longer than the model can read: start a new chat, or pick a model
-    with a larger context window. A failure before the turn's first response (no tool ran) sets the person's
-    turn aside, so they can send the message again. Pydantic AI's own outcomes (limits, invalid output) keep their
+    with a larger context window. In a person's own chat turn the failure is the turn's answer, also at its first
+    request, and the next message works at once. Pydantic AI's own outcomes (limits, invalid output) keep their
     meaning in the engine.
 13. **Billing and usage.** A plugin's models report tokens, not dollars. A turn is recorded with `billing: api`,
     `cost_usd: null` and the tokens of each response, under cause `chat` or `scheduled`, and counts as a turn of
@@ -177,8 +179,9 @@ Checkable statements:
     0700 folder, never through a symbolic link, and kept across a restart. It is capped at 60 % of the offer's
     `context_window`, at four characters a token, by dropping whole turns, oldest first; the newest turn is always
     kept. Without a known context window it keeps at most 200 messages within 60 % of a conservative 128k-token
-    window; the built-in Model API option has none, so it uses that cap. Chats on the interactive turn send at most
-    12 kB of earlier messages, far below any window, so they need no cap by window. A chat that sends a transcript continues the stored history only when the transcript's last
+    window; the built-in Model API option has none, so it uses that cap. Chats on the interactive turn send at
+    most 48 kB of earlier messages (`chat_history_kb`; a schedule's turn 12 kB), far below any window, so they need
+    no cap by window. A chat that sends a transcript continues the stored history only when the transcript's last
     answer matches it; otherwise the runner starts a fresh history from the whole transcript. A stopped reply keeps
     its partial answer, marked `[stopped: <why>]`.
 18. **Coding tools.** On the `engine` runner a coding session gets `read`, `grep` and `glob` (the read-only set of

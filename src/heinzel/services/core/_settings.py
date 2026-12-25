@@ -74,7 +74,7 @@ class Settings(ModuleSettings):
     model_config = SettingsConfigDict(env_prefix="HZ_")
     section_title: ClassVar[str | None] = "General"  # the heading in Settings
 
-    # Titles and descriptions are what Settings in the web app shows: plain words, no markup (docs/SETTINGS_UX.md).
+    # Titles and descriptions are what Settings in the web app shows: plain words, no markup (docs/dev/SETTINGS_UX.md).
     # The `x-` keys of the JSON Schema pick the control: `x-expert` lists a setting only in expert mode, `x-hidden`
     # never (another control edits it), `x-labels` names the choices, `x-unit` says what a number counts.
     data_dir: Path = Field(

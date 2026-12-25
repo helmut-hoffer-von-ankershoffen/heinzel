@@ -288,7 +288,7 @@ golden tests for fingerprints and `hz workflow check` in a team repository's CI 
 
 - Amends [ADR 0010](0010-towards-a-reactive-workflow-engine.md) (contract format) and replaces the `ContractLet` of
   [ADR 0020](0020-daemon-head.md) with `CompiledJobs`.
-- Research, schema and examples: [docs/research/workflow-contracts.md](../research/workflow-contracts.md); the example
+- Research, schema and examples: [workflow contracts research](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/blob/d14d4180d69661af3ec8bfdb8720bbaa468d1c6d/docs/research/workflow-contracts.md); the example
   contract the tests use: `tests/fixtures/workflows/weekly-digest.prose.md`.
 - **Status.** Proposed. The first release builds the points marked "First release" above in the `workflow` module; fingerprints, memo keys, input wakes, watches, team scope,
   approvals, migration and embedding are not built.

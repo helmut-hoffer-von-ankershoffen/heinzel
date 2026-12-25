@@ -1846,8 +1846,14 @@
       "AutomaticUpdates": {
         "description": "The automatic-updates setting, as an update run by hand reports it.",
         "properties": {
+          "channel": {
+            "default": "stable",
+            "description": "The setting `update_channel`: whose releases it installs.",
+            "title": "Channel",
+            "type": "string"
+          },
           "check_every_minutes": {
-            "description": "How often the web server checks for the newest stable release.",
+            "description": "How often the web server checks for the newest release.",
             "title": "Check Every Minutes",
             "type": "integer"
           },
@@ -1864,7 +1870,7 @@
             "title": "Check Hold"
           },
           "core_min_age_hours": {
-            "description": "How old a stable release of hz must be before it is installed.",
+            "description": "How old a release of hz must be before it is installed.",
             "title": "Core Min Age Hours",
             "type": "integer"
           },
@@ -20735,6 +20741,28 @@
             "description": "Reported or priced cost in US dollars; absent when unknown.",
             "title": "Cost Usd"
           },
+          "ending": {
+            "anyOf": [
+              {
+                "enum": [
+                  "requests",
+                  "calls",
+                  "time",
+                  "tokens",
+                  "loop",
+                  "provider",
+                  "stopped",
+                  "restart"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the turn of this reply ended before its work was finished; absent when it finished.",
+            "title": "Ending"
+          },
           "id": {
             "description": "The stable message id; accepted user messages retain their request id.",
             "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
@@ -20768,6 +20796,19 @@
             "title": "Role",
             "type": "string"
           },
+          "seconds": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How long that turn worked, if recorded.",
+            "title": "Seconds"
+          },
           "seq": {
             "description": "The authoritative control-journal position; gaps are permitted.",
             "minimum": 1.0,
@@ -20788,6 +20829,19 @@
             ],
             "title": "Status",
             "type": "string"
+          },
+          "steps": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How many steps the turn of this reply took, if recorded.",
+            "title": "Steps"
           },
           "text": {
             "default": "",
@@ -26020,6 +26074,62 @@
         "title": "TurnLevel",
         "type": "object"
       },
+      "TurnStep": {
+        "description": "One tool call of a turn, in plain words and without its arguments.",
+        "properties": {
+          "at": {
+            "description": "When it began, in UTC.",
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "seconds": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How long it took; absent while it has no end.",
+            "title": "Seconds"
+          },
+          "status": {
+            "description": "How it ended; proposed waits for approval, dropped was begun when the turn ended.",
+            "enum": [
+              "running",
+              "completed",
+              "proposed",
+              "failed",
+              "denied",
+              "dropped"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "step": {
+            "description": "Its number in the turn.",
+            "minimum": 1.0,
+            "title": "Step",
+            "type": "integer"
+          },
+          "title": {
+            "description": "What it does, from the operation's own title.",
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "step",
+          "title",
+          "status",
+          "at"
+        ],
+        "title": "TurnStep",
+        "type": "object"
+      },
       "Uninstalled": {
         "description": "What `uninstall` removed.",
         "properties": {
@@ -26599,6 +26709,12 @@
       "UserTurnState": {
         "description": "The recorded state of one owner-bound turn; unresolved may still be running.",
         "properties": {
+          "doing": {
+            "default": "",
+            "description": "What that step does, in the operation's own words.",
+            "title": "Doing",
+            "type": "string"
+          },
           "request_id": {
             "description": "The accepted request whose journal state was inspected.",
             "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
@@ -26610,6 +26726,19 @@
             "description": "An unresolved turn still holds the conversation: its answer may yet come.",
             "title": "Running",
             "type": "boolean"
+          },
+          "seconds": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How long a running turn has been at it; absent for any other.",
+            "title": "Seconds"
           },
           "session_id": {
             "description": "The authenticated owner's durable agent session.",
@@ -26628,12 +26757,37 @@
             "title": "Status",
             "type": "string"
           },
+          "step": {
+            "default": 0,
+            "description": "The number of the step a running turn is at; zero before its first.",
+            "minimum": 0.0,
+            "title": "Step",
+            "type": "integer"
+          },
+          "stopping": {
+            "default": false,
+            "description": "The person has stopped it and it is about to end.",
+            "title": "Stopping",
+            "type": "boolean"
+          },
           "tools": {
             "default": 0,
             "description": "How many tools beyond plain reads this turn had asked for; none is undone.",
             "minimum": 0.0,
             "title": "Tools",
             "type": "integer"
+          },
+          "turn_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The running turn, to read its steps by; absent for any other.",
+            "title": "Turn Id"
           }
         },
         "required": [
@@ -26642,6 +26796,66 @@
           "status"
         ],
         "title": "UserTurnState",
+        "type": "object"
+      },
+      "UserTurnSteps": {
+        "description": "The steps of one turn, oldest first.",
+        "properties": {
+          "items": {
+            "description": "Its tool calls; the newest ones when there are very many.",
+            "items": {
+              "$ref": "#/components/schemas/TurnStep"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "session_id": {
+            "description": "The authenticated owner's durable agent session.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "turn_id": {
+            "description": "The turn that made these steps.",
+            "title": "Turn Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "turn_id",
+          "items"
+        ],
+        "title": "UserTurnSteps",
+        "type": "object"
+      },
+      "UserTurnStop": {
+        "description": "Whether the turn heard that it should end; its answer follows with what it has done.",
+        "properties": {
+          "request_id": {
+            "description": "The accepted request whose answer should stop.",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "session_id": {
+            "description": "The authenticated owner's durable agent session.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "stopping": {
+            "description": "The turn is ending now; false when it had already ended.",
+            "title": "Stopping",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "session_id",
+          "request_id",
+          "stopping"
+        ],
+        "title": "UserTurnStop",
         "type": "object"
       },
       "ValidationError": {
@@ -29471,6 +29685,29 @@
         "title": "heinzel_share_draft_link_Input",
         "type": "object"
       },
+      "heinzel_stop_chat_turn_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "request_id": {
+            "description": "A stable client request id; reuse it only for an exact retry.",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "session_id": {
+            "description": "The stable personal session id returned by new-chat or sessions.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "request_id"
+        ],
+        "title": "heinzel_stop_chat_turn_Input",
+        "type": "object"
+      },
       "org_attention_web_act_Input": {
         "additionalProperties": false,
         "properties": {
@@ -31381,6 +31618,60 @@
           }
         },
         "summary": "Read the recorded turn state; unresolved may still be running.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/chat-turn-steps": {
+      "get": {
+        "description": "Show every step of one turn in plain words, without the arguments.",
+        "operationId": "heinzel_chat_turn_steps",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The turn, as its answer names it.",
+            "in": "query",
+            "name": "turn_id",
+            "required": true,
+            "schema": {
+              "description": "The turn, as its answer names it.",
+              "title": "Turn Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserTurnSteps"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Show every step of one turn in plain words, without the arguments.",
         "tags": [
           "heinzel"
         ]
@@ -34485,6 +34776,48 @@
           }
         },
         "summary": "Discover owner-private pending sharing request references.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/stop-chat-turn": {
+      "post": {
+        "description": "Stop the answer that is being written; what it has done stays, a change that has begun is finished.",
+        "operationId": "heinzel_stop_chat_turn",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_stop_chat_turn_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserTurnStop"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stop the answer that is being written; what it has done stays, a change that has begun is finished.",
         "tags": [
           "heinzel"
         ]
@@ -41517,7 +41850,7 @@
     },
     "/system/update": {
       "post": {
-        "description": "Update Heinzelmännchen, every plugin and the desktop app in one pass, without asking anything.\n\nSee what the releases bring with `hz system changelog --newer`. The output is one checklist: hz, each plugin that\nchanged (the ones that did not are one row), the daemon and web server, and the desktop app. `--preview` shows\nthe plan and installs nothing. Pins move by default: a plugin that `hz system plugin add` pinned to the exact\nversion or GitHub commit it installed moves to the newest release on the package index, which it follows from\nthen on, or to the commit of its newest release tag (`<distribution>/vX.Y.Z`). A plugin from a branch, a folder,\na URL, or a commit of a repository that tags no releases stays as it is, as does every pin with `--keep-pins`.\nThe terminal, `--json`, the REST API and MCP all run these defaults and never ask; `--yes` is accepted and does\nnothing.\n\nInstalled from a release tag (`@vX.Y.Z`), it moves to the tag of the highest release in SemVer order (pre-releases\nonly if a pre-release is installed): one unauthenticated GET to the GitHub releases API, as `hz system release`\nmakes. With `--channel main` (or the setting\n`update_channel`) it updates to the newest commit of `main`. Pinned to another branch, a commit or a local source,\nit changes nothing and says which `--source` moves it. It never moves or suggests a release older than the\ninstalled version.\n\nPlugins are updated in the same run, each from the install spec it was added with (a git spec pinned to `@main`\ngets its newest commit). A plugin that doesn't allow the new hz is kept at its version if that still works, else\ntaken out with the command that brings it back; a skipped or kept one is never taken out (below). The result\nreports each plugin.\nFollowing a repository's default branch or the package index, uv upgrades it. If a plugin doesn't allow the new\nversion, the error names it and the previous version stays installed.\n\nThe daemon and the web server restart onto the new version when hz or a plugin changed, or when the daemon runs\nolder code than is installed (`--no-daemon` leaves them). The desktop app is replaced with `hz app install`; an open\napp is quit and reopened (`--no-desktop-app-restart`: it installs when you quit it, `--no-desktop-app`: left alone).\n\nA plugin whose GitHub repository can't be read (private, deleted, no access, no network) stops the update before\nanything changes and is named with why. `--skip NAME` updates everything else and keeps that plugin as installed;\n`hz system keep NAME` does so in every update, automatic ones too. A skipped or kept plugin is never taken out: when\nit doesn't allow the new hz, the update is refused, naming it and the two ways out (let it update again, or remove\nit yourself).\n\nWhy it is not always automatic: automatic updates (setting `auto_update`, `hz system config set auto_update true`)\nrun in the web server. About every 30 minutes it looks for the newest published stable release (not a draft or\nprerelease) and installs it once it is `auto_update_min_age_hours` old (plugins:\n`auto_update_plugin_min_age_hours`); this command installs that same release now, without the wait. On Dev\nit looks every minute and a new release installs at once, unless a minimum age is set by hand. The output\nnames the web server's next automatic check and each release it holds back, as the running server says them.\n\nEach step shows as it runs, on stderr: the checklist on a terminal, a line per step otherwise. With `--json`\nstdout holds only the result and each step goes to stderr as one JSON object per line; with `2>&1` the steps are\nleft out so the output still parses.\n\nRaises:\n    HeinzelError: If Heinzelmännchen wasn't installed with `uv tool install`, or the update fails.",
+        "description": "Update Heinzelmännchen, every plugin and the desktop app in one pass, without asking anything.\n\nSee what the releases bring with `hz system changelog --newer`. The output is one checklist: hz, each plugin that\nchanged (the ones that did not are one row), the daemon and web server, and the desktop app. `--preview` shows\nthe plan and installs nothing. Pins move by default: a plugin that `hz system plugin add` pinned to the exact\nversion or GitHub commit it installed moves to the newest release on the package index, which it follows from\nthen on, or to the commit of its newest release tag (`<distribution>/vX.Y.Z`). A plugin from a branch, a folder,\na URL, or a commit of a repository that tags no releases stays as it is, as does every pin with `--keep-pins`.\nThe terminal, `--json`, the REST API and MCP all run these defaults and never ask; `--yes` is accepted and does\nnothing.\n\nInstalled from a release tag (`@vX.Y.Z`), it moves to the tag of the highest release in SemVer order (pre-releases\nonly if a pre-release is installed): one unauthenticated GET to the GitHub releases API, as `hz system release`\nmakes. With `--channel main` (or the setting\n`update_channel`) it updates to the newest commit of `main`. Pinned to another branch, a commit or a local source,\nit changes nothing and says which `--source` moves it. It never moves or suggests a release older than the\ninstalled version.\n\nPlugins are updated in the same run, each from the install spec it was added with (a git spec pinned to `@main`\ngets its newest commit). A plugin that doesn't allow the new hz is kept at its version if that still works, else\ntaken out with the command that brings it back; a skipped or kept one is never taken out (below). The result\nreports each plugin.\nFollowing a repository's default branch or the package index, uv upgrades it. If a plugin doesn't allow the new\nversion, the error names it and the previous version stays installed.\n\nThe daemon and the web server restart onto the new version when hz or a plugin changed, or when the daemon runs\nolder code than is installed (`--no-daemon` leaves them). The desktop app is replaced with `hz app install`; an open\napp is quit and reopened (`--no-desktop-app-restart`: it installs when you quit it, `--no-desktop-app`: left alone).\n\nA plugin whose GitHub repository can't be read (private, deleted, no access, no network) stops the update before\nanything changes and is named with why. `--skip NAME` updates everything else and keeps that plugin as installed;\n`hz system keep NAME` does so in every update, automatic ones too. A skipped or kept plugin is never taken out: when\nit doesn't allow the new hz, the update is refused, naming it and the two ways out (let it update again, or remove\nit yourself).\n\nWhy it is not always automatic: automatic updates (setting `hz.auto_update`, on with\n`hz system config set hz.auto_update true`) run in the web server. About every 30 minutes it looks for the newest\npublished stable release (not a draft or prerelease) and installs it once it is `auto_update_min_age_hours` old\n(plugins: `auto_update_plugin_min_age_hours`); this command installs that same release now, without the wait. On Dev\nit looks every minute and a new release, prereleases included, installs at once, unless a minimum age is set by\nhand. The output names the web server's next automatic check and each release it holds back, as the running server\nsays them.\n\nEach step shows as it runs, on stderr: the checklist on a terminal, a line per step otherwise. With `--json`\nstdout holds only the result and each step goes to stderr as one JSON object per line; with `2>&1` the steps are\nleft out so the output still parses.\n\nRaises:\n    HeinzelError: If Heinzelmännchen wasn't installed with `uv tool install`, or the update fails.",
         "operationId": "system_update",
         "parameters": [
           {

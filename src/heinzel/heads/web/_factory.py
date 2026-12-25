@@ -54,9 +54,9 @@ VIEW_MEDIA = {
 
 
 def lifecycle(
-    kernel: HeadKernel, port: int | None, lifecycle_wait_seconds: float
+    kernel: HeadKernel, port: int | None, lifecycle_wait_seconds: float, ends: Callable[[], bool]
 ) -> tuple[_terminal.OriginSessions, LocalWebRuntime, Activity]:
-    """Bind the services shared by routes and request middleware."""
+    """Bind the services shared by routes and request middleware; `ends` tells long work that the server stops."""
     terminal_sessions = _terminal.OriginSessions()
     runtime = LocalWebRuntime(
         port=port,
@@ -64,7 +64,7 @@ def lifecycle(
         _on_origins_removed=terminal_sessions.revoke_origins,
     )
     kernel.bind(LocalWebRuntime, runtime)
-    kernel.bind(Progress, StreamProgress())  # operations' events reach the stream of the request that runs them
+    kernel.bind(Progress, StreamProgress(ends))  # operations' events reach the stream of the request that runs them
     kernel.bind(DaemonLifecycleWait, DaemonLifecycleWait(lifecycle_wait_seconds))
     activity = Activity()
 
@@ -277,10 +277,10 @@ def build(  # noqa: PLR0913 - all but the kernel by keyword
     if static is not None and not (static / "index.html").is_file():
         raise web.HeinzelError(web.NOT_BUILT)
     app = serialize_routes(web.FastAPI(docs_url=None, redoc_url=None, openapi_url=None))  # one route build at a time
-    terminal_sessions, runtime, activity = lifecycle(kernel, port, web.WEB_LIFECYCLE_WAIT_SECONDS)
+    ends = stopping = stopping or web.Stopping()
+    terminal_sessions, runtime, activity = lifecycle(kernel, port, web.WEB_LIFECYCLE_WAIT_SECONDS, lambda: ends.stopped)
     middleware(app, port, runtime, activity, web.secure)
     paired = devices or web.devices_for_user()
-    stopping = stopping or web.Stopping()
 
     sessions = sign_ins or SignIns(token, paired)
 

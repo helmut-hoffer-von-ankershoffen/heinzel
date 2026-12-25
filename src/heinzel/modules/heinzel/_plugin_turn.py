@@ -31,6 +31,10 @@ from heinzel.modules.heinzel._engine import TurnDeps
 logger = logging.getLogger(__name__)
 
 
+class TurnNoLongerHoldsError(PluginModelError):
+    """What the turn started with no longer holds: its owner, access, model or budget mode. Never a provider's fault."""
+
+
 def failure(exc: Exception, model: str, *, before_response: bool) -> HeinzelError:
     """What hz says about a failed request on a plugin's model: `model_failure`, kept for this turn."""
     return model_failure(exc, model, before_response=before_response)
@@ -64,14 +68,15 @@ class PluginTurnGuard(AbstractCapability[TurnDeps]):
         Raises:
             HeinzelError: If the turn's access, model or owner changed, or the request failed (`PluginModelError`,
                 `ModelUnavailableError`), never with the provider's own words.
-            PluginModelError: If the turn no longer holds, or the provider failed the request.
+            PluginModelError: If the provider failed the request.
+            TurnNoLongerHoldsError: If the turn no longer holds.
             AgentRunError: Pydantic AI's own outcomes, such as a limit or invalid output, for the engine to judge.
         """
         del ctx  # The keyword names are fixed by Pydantic's public protocol.
         try:
             await asyncio.to_thread(self.verify)
         except HeinzelError as exc:  # before the first response nothing ran: the turn can be set aside
-            raise PluginModelError(str(exc), before_response=self.responses == 0) from None
+            raise TurnNoLongerHoldsError(str(exc), before_response=self.responses == 0) from None
         try:
             response = await handler(request_context)
         except (HeinzelError, AgentRunError) as exc:
