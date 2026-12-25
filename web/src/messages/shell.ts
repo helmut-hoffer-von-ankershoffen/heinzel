@@ -15,6 +15,8 @@ export const shell = {
   "status.tagline": "Durable agents accelerating product teams,",
   "status.origin": "like the little elves from Cologne.",
   "app.name": "Heinzelmännchen",
+  "top.thisPage": "This page",
+  "top.pageMenu": "Copy this page’s link or command",
   "top.copyCommand": "Copy the hz command",
   "top.workspaces": "Workspaces",
   "top.copyLink": "Copy link to this screen",

@@ -66,7 +66,7 @@ function TitleWords({ title }: { title: string }) {
   return (
     <span className="flex min-w-0 whitespace-pre">
       <span className="min-w-0 shrink-[999] truncate">{title.slice(0, split)}</span>
-      <span className="min-w-0 truncate">{title.slice(split)}</span>
+      <span className="min-w-0 truncate whitespace-pre">{title.slice(split)}</span>
     </span>
   );
 }
@@ -188,17 +188,10 @@ export function TopBar({
         onSelect={() => copy("command")}
         icon={copied === "command" ? <Check aria-hidden /> : <SquareTerminal aria-hidden />}
       >
-        {compact ? (
-          <span className="min-w-0">
-            {t("top.copyCommand")}
-            <code className="block wrap-anywhere font-mono text-xs text-muted-foreground">{command}</code>
-          </span>
-        ) : (
-          <>
-            {t("top.copyCommand")}
-            <code className="ml-auto truncate font-mono text-xs text-muted-foreground">{command}</code>
-          </>
-        )}
+        <span className="min-w-0">
+          {t("top.copyCommand")}
+          <code className="block wrap-anywhere font-mono text-xs text-muted-foreground">{command}</code>
+        </span>
       </MenuItem>
       <MenuItem onSelect={() => copy("link")} icon={<Link2 aria-hidden />}>
         {t("top.copyLink")}
@@ -244,6 +237,7 @@ export function TopBar({
           type="button"
           onClick={() => setMenu((open) => (open === "screen" ? null : "screen"))}
           aria-label={screenTitle || undefined}
+          title={t("top.pageMenu")}
           aria-haspopup="menu"
           aria-expanded={menu === "screen"}
           className={cn(
@@ -258,12 +252,16 @@ export function TopBar({
           <AnchoredPopover
             anchor={screenRef}
             role="menu"
-            aria-label={screenTitle || undefined}
+            aria-label={title ? `${t("top.thisPage")}: ${title}` : t("top.thisPage")}
             className="w-64"
             into="first"
             onClose={() => setMenu(null)}
             onKeyDown={moveMenuFocus}
           >
+            {/* A title with an arrow looks like a choice of pages; the first line says that this is about one. */}
+            <p aria-hidden className="px-2.5 pt-1.5 pb-1 text-xs text-muted-foreground">
+              {t("top.thisPage")}
+            </p>
             {screenActions}
           </AnchoredPopover>
         )}
