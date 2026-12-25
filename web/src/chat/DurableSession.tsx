@@ -1,7 +1,16 @@
 // A durable personal session has a different id and service from the legacy runner chat.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Settings, Square, X } from "lucide-react";
-import { Fragment, useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { flushSync } from "react-dom";
 import { useLocation, useNavigate, useSearchParams } from "react-router";
 import { chatKey, sendChat } from "@/api/chat";
@@ -66,6 +75,7 @@ import { t } from "@/i18n";
 import { useCalendarZone } from "@/layout/agenda";
 import { isDurableSession, useComposerFocus } from "@/lib/chatIntent";
 import { dayStarts } from "@/lib/dayTime";
+import { cursorToEnd } from "@/lib/growingField";
 import { ownZone } from "@/lib/ownZone";
 import { stayAtEnd } from "@/lib/stayAtEnd";
 import { cn } from "@/lib/utils";
@@ -272,6 +282,7 @@ function DurableSessionView({
     recoveryBlocked,
     resolveRecovery,
     setLocked: lockDraft,
+    added,
   } = useDurableDraft(sessionId);
   const { text, pending, agentPending, checkInRequest } = composer;
   const [error, setError] = useState(false);
@@ -1232,6 +1243,10 @@ function DurableSessionView({
   const composerDisabled =
     busy || pending !== null || agentPending !== null || !query.data || recoveryBlocked || !!query.data.queue_head;
   useComposerFocus(composerInput, !composerDisabled);
+  // "Ask <Name>" or a Shortcut put words into the box that is shown: one writes on after them.
+  useLayoutEffect(() => {
+    if (added > 0 && composerInput.current) cursorToEnd(composerInput.current);
+  }, [added]);
   // A Shortcut or chat link asked to send this text at once (ADR 0170): sent once the composer shows it and can send.
   useEffect(() => {
     if (composerDisabled) return;
@@ -1964,6 +1979,7 @@ function DurableSessionView({
                 id={composerId}
                 ref={composerInput}
                 rows={2}
+                grows
                 className="min-h-9 min-w-0 flex-1 resize-none rounded-lg border border-border bg-input px-2 py-1 text-sm"
                 // A message on its way is shown in the conversation, not twice; it returns here if the turn fails.
                 // A message that did not go through waits in its bubble, not here as well.

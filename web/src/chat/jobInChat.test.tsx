@@ -140,3 +140,18 @@ it("keeps the chat when a question can't be shown", async () => {
   expect(screen.getByRole("textbox", { name: "Message Pip" })).toBeEnabled();
   quiet.mockRestore();
 });
+
+it("keeps the whole chat when the steps of an answer can't be read: only their line is missing", async () => {
+  mockApi(
+    base(chat({}), {
+      "/api/heinzel/tool-activity": () => ({ status: 400, body: { detail: "Tool activity is invalid" } }),
+      "/api/heinzel/chat-turn-steps": () => ({ status: 400, body: { detail: "Turn steps are invalid" } }),
+    }),
+  );
+  renderAt(`/heinzel?chat=${sessionId}`);
+  expect(await screen.findByText("The blog is well.")).toBeInTheDocument();
+  expect(screen.getByText("Look after the blog, 07:25")).toBeInTheDocument();
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "Message Pip" })).toBeEnabled());
+  expect(screen.queryByText(/invalid/)).not.toBeInTheDocument();
+  expect(screen.queryByText("Tool activity for this reply")).not.toBeInTheDocument();
+});

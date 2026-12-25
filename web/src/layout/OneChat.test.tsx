@@ -38,6 +38,7 @@ function inside(element: HTMLElement, selector: string): HTMLElement {
   return found;
 }
 
+const CHOOSE = { name: "Choose a name and a look first" };
 const panel = async () => within(await screen.findByRole("complementary", { name: "Chat" }));
 
 afterEach(() => {
@@ -60,7 +61,9 @@ describe("one kind of chat", () => {
     const user = userEvent.setup();
     renderAt("/doctor");
     const chat = await panel();
-    expect(await chat.findByRole("heading", { name: "Meet your first Heinzelmännchen" })).toBeInTheDocument();
+    expect(await chat.findByRole("textbox", { name: "Say what you want done." })).toBeInTheDocument();
+    await user.click(chat.getByRole("button", CHOOSE));
+    expect(chat.getByRole("heading", { name: "Meet your first Heinzelmännchen" })).toBeInTheDocument();
     await expectAccessible(inside(chat.getByLabelText("What do you call it?"), "[data-pane], form"));
     await user.clear(chat.getByLabelText("What do you call it?"));
     await user.type(chat.getByLabelText("What do you call it?"), "Helmi");
@@ -86,7 +89,8 @@ describe("one kind of chat", () => {
     const user = userEvent.setup();
     renderAt("/doctor");
     const chat = await panel();
-    await user.clear(await chat.findByLabelText("What do you call it?"));
+    await user.click(await chat.findByRole("button", CHOOSE));
+    await user.clear(chat.getByLabelText("What do you call it?"));
     await user.type(chat.getByLabelText("What do you call it?"), "Helmi");
     await user.click(chat.getByRole("button", { name: "Start" }));
     expect(await chat.findByRole("alert")).toHaveTextContent("Start again to recover the same one");

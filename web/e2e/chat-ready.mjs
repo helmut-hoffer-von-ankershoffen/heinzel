@@ -41,6 +41,12 @@ export async function openChatJourney() {
 export const heinzelComposer = (page) =>
   page.getByRole("complementary", { name: "Chat" }).getByRole("textbox", { name: /^Message / });
 
+/** With no Heinzel yet: the quiet button under the chat's message box, to the form that names the first one. */
+export const chooseFirst = (page) =>
+  page
+    .getByRole("complementary", { name: "Chat" })
+    .getByRole("button", { name: "Choose a name and a look first", exact: true });
+
 /** Open the Heinzel's page (`/heinzel/:id`) beside its chat, once; `openRecords` unfolds its reviews, terms and turns. */
 // The chat's More → About opens it. Then wait for the page's heading, keep the chat in reach on a phone, and restyle a
 // select the WebKit quirk below hides.
@@ -186,8 +192,7 @@ export async function createHeinzelWithMessage(page, sentence) {
  * one already there (a fixture made it), the chat opens on it, and the sentence goes into its composer, unsent.
  */
 export async function openOrCreateHeinzel(page, text) {
-  const chat = page.getByRole("complementary", { name: "Chat" });
-  const name = chat.getByLabel("What do you call it?");
+  const name = chooseFirst(page);
   const composer = heinzelComposer(page);
   const chatTab = page.getByRole("tab", { name: "Chat", exact: true });
   await name
@@ -286,13 +291,14 @@ export async function appTakesInput(page) {
   );
 }
 
-/** With no Heinzel yet the chat is the first start (ADR 0157): press Start with the suggested name and look, which must
- * send the creation request, then type the first message into the new Heinzel's composer without sending it.
- * Right after a load neither the name field nor the Chat tab may be there yet, and a wide layout shows the chat aside
- * and no tab: wait for whichever comes first, and press the tab only when the field is not shown (bead q9l2o). */
+/** With no Heinzel yet the chat is a message box (ADR 0157). These journeys look at their first message before it goes:
+ * they take the way that names the Heinzel first, press Start with the suggested name and look, which must send the
+ * creation request, and type the message into its composer without sending it.
+ * Right after a load neither that button nor the Chat tab may be there yet, and a wide layout shows the chat aside
+ * and no tab: wait for whichever comes first, and press the tab only when the button is not shown (bead q9l2o). */
 export async function createHeinzelWith(page, text) {
   const chat = page.getByRole("complementary", { name: "Chat" });
-  const name = chat.getByLabel("What do you call it?");
+  const name = chooseFirst(page);
   const chatTab = page.getByRole("tab", { name: "Chat", exact: true });
   await name
     .or(chatTab)
@@ -300,7 +306,7 @@ export async function createHeinzelWith(page, text) {
     .waitFor({ timeout: scaled(30000) });
   await appTakesInput(page);
   if (!(await name.isVisible())) await chatTab.press("Enter");
-  await name.waitFor({ timeout: scaled(30000) });
+  await name.click({ timeout: scaled(30000) });
   const sent = page.waitForRequest(
     (request) => request.method() === "POST" && new URL(request.url()).pathname === "/api/heinzel/new-chat",
     { timeout: scaled(15000) },

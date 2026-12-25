@@ -912,6 +912,13 @@ function ClockFigure({ zone, here }: Readonly<{ zone: string; here?: string | nu
 /** What a card stands for: the whole text it carries (`CardWidget.whole`), else the widget itself. */
 const drawn = (widget: Widget): Widget => (widget.kind === "card" && widget.whole ? widget.whole : widget);
 
+/** What "Ask <Name>" writes about a card: a sentence that says whose words follow, never the module's own name. */
+export function askText(title: string, said: string): string {
+  if (said === title) return t("today.askTitle", { title });
+  const text = said.startsWith(`${title}: `) ? said.slice(title.length + 2) : said;
+  return t("today.askCard", { title, text });
+}
+
 /** The text of a widget, for "Ask <Name>" and the footer. */
 export function widgetText(given: Widget): string {
   const widget = drawn(given);
@@ -1371,11 +1378,7 @@ function WidgetCard({
             </PaneAction>
           ))}
           {ask && (
-            <PaneAction
-              key="ask"
-              icon={MessageSquare}
-              onClick={() => ask.ask(t("contrib.says", { module: current.module, text: widgetText(shown) }))}
-            >
+            <PaneAction key="ask" icon={MessageSquare} onClick={() => ask.ask(askText(title, widgetText(shown)))}>
               {t("today.askHeinzel", { name: ask.name })}
             </PaneAction>
           )}

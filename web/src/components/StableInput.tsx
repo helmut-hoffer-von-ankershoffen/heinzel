@@ -4,6 +4,8 @@
 // into state, and only a real change of `value` from elsewhere (a suggestion applied, a draft restored) is written into
 // the field.
 import { type ComponentProps, type RefObject, useLayoutEffect, useRef } from "react";
+import { GROWING, useGrowingField } from "@/lib/growingField";
+import { cn } from "@/lib/utils";
 
 type Field = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
 type Stable<Tag extends "input" | "textarea" | "select", Element extends Field> = Omit<
@@ -30,9 +32,28 @@ export function StableInput({ value, onValue, ref, ...props }: Stable<"input", H
   return <input {...props} ref={field} defaultValue={value} onChange={(event) => onValue(event.target.value)} />;
 }
 
-export function StableTextarea({ value, onValue, ref, ...props }: Stable<"textarea", HTMLTextAreaElement>) {
+export function StableTextarea({
+  value,
+  onValue,
+  ref,
+  grows = false,
+  className,
+  ...props
+}: Stable<"textarea", HTMLTextAreaElement> & {
+  /** As high as its text, from `rows` up to a third of the window. */
+  grows?: boolean;
+}) {
   const field = useStableField(value, ref);
-  return <textarea {...props} ref={field} defaultValue={value} onChange={(event) => onValue(event.target.value)} />;
+  useGrowingField(field, String(value), grows);
+  return (
+    <textarea
+      {...props}
+      className={cn(className, grows && GROWING)}
+      ref={field}
+      defaultValue={value}
+      onChange={(event) => onValue(event.target.value)}
+    />
+  );
 }
 
 export function StableSelect({ value, onValue, ref, ...props }: Stable<"select", HTMLSelectElement>) {

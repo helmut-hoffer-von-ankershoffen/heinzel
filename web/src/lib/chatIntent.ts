@@ -1,5 +1,6 @@
 // Deliberate chat entry points select the shared workspace before focusing its retained composer.
 import { type RefObject, useEffect } from "react";
+import { cursorToEnd } from "./growingField";
 
 export const OPEN_CHAT = "hz:open-chat";
 export const OPEN_NEW_CHAT = "hz:open-new-chat";
@@ -25,6 +26,7 @@ export function useComposerFocus(ref: RefObject<HTMLInputElement | HTMLTextAreaE
     const focus = () => {
       if (Date.now() >= focusUntil || !ref.current) return false;
       ref.current.focus();
+      cursorToEnd(ref.current); // a kept draft, or what "Ask <Name>" put there: one writes on after it
       return true;
     };
     if (focus()) focusUntil = 0;

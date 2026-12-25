@@ -19,7 +19,7 @@ export function useAskHeinzel(): AskHeinzel | null {
   return {
     name: heinzel.name,
     ask: (text) => {
-      prefillDurableDraft(id, text);
+      prefillDurableDraft(id, `${text}\n`); // on a line of its own: what the person asks comes below it
       setParams((current) => {
         const next = new URLSearchParams(current);
         clearChatLink(next);

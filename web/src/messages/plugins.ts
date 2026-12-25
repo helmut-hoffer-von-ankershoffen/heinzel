@@ -37,7 +37,6 @@ export const plugins = {
   "pluginsPending.enabled": "{name} was enabled",
   "pluginsPending.disabled": "{name} was disabled",
   "pluginsPending.theme": "New theme {theme}: choose it in Settings → Appearance.",
-  "contrib.says": "Module {module} shows: {text}",
   "contrib.confirm": "This changes something. It runs exactly this:",
   "save.saving": "Saving…",
   "save.saved": "Saved",

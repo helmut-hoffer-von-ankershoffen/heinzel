@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
-import { openAppWithSetupClosed } from "./chat-ready.mjs";
+import { chooseFirst, openAppWithSetupClosed } from "./chat-ready.mjs";
 
 const require = createRequire(import.meta.url);
 const url = new URL(process.argv[2] ?? "");
@@ -55,6 +55,7 @@ try {
   // Setup closes only after the profile answered and the splash left (chat-ready.mjs); a known person starts it.
   await openAppWithSetupClosed(page, url);
   const chat = page.getByRole("complementary", { name: "Chat" });
+  await chooseFirst(page).click({ timeout: 60_000 });
   await chat.getByLabel("What do you call it?").fill("Helmi", { timeout: 60_000 });
   await chat.getByRole("button", { name: "Start" }).click();
   const face = chat.getByRole("button", { name: /^Helmi, .+\. Switch Heinzel$/ });

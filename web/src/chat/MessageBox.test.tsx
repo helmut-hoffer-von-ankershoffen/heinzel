@@ -66,6 +66,22 @@ it("makes the first Heinzel and gives it the words", async () => {
   expect(localStorage.getItem("hz.chat.first-heinzel")).toBeNull();
 });
 
+it("stands in the chat on every other page, and only once on the page of the Heinzels", async () => {
+  const { sent } = fresh();
+  const user = userEvent.setup();
+  const here = renderAt("/heinzel");
+  const beside = within(await screen.findByRole("complementary", { name: "Chat" }));
+  expect(await beside.findByText("Your first Heinzel answers here.")).toBeInTheDocument();
+  expect(await box()).toBeInTheDocument();
+  here.unmount();
+  renderAt("/doctor");
+  const chat = within(await screen.findByRole("complementary", { name: "Chat" }));
+  await user.type(await box(), `${WISH}{Enter}`);
+  expect(await chat.findByRole("textbox", { name: "Message Helmi" })).toBeInTheDocument();
+  await waitFor(() => expect(sent).toHaveLength(1));
+  expect(sent[0]).toMatchObject({ session_id: helmi, message: WISH });
+});
+
 it("keeps the words when hz doesn't answer, and never makes a second one", async () => {
   const { wanted, sent } = fresh([() => ({ status: 503, body: { detail: "gone" } })]);
   const user = userEvent.setup();
