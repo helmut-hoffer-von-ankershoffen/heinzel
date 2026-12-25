@@ -90,4 +90,4 @@ def test_hero_and_description_make_no_claims_we_cannot_show():
 def test_branding_page_is_short_and_listed():
     page = read("docs/BRANDING.md")
     assert len(page.splitlines()) <= 60
-    assert "BRANDING.md" in read("docs/README.md")
+    assert "BRANDING.md" in read("mkdocs.yml")

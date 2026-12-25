@@ -53,7 +53,7 @@ Try the CLI with `uv run hz ...`; every operation takes `--json`.
   touch a branch someone else started.
 - The body of an `integrate/*` pull request is the release summary plus the block that
   `uv run --script scripts/integration_changelog.py --head integrate/NNN --changelog CHANGELOG.md` prints.
-- Sonar security findings: [docs/SONAR_SECURITY.md](docs/SONAR_SECURITY.md).
+- Sonar security findings: [docs/dev/SONAR_SECURITY.md](docs/dev/SONAR_SECURITY.md).
 
 ## Release and CI policy (owner decisions)
 

@@ -34,7 +34,9 @@ schedule; named Heinzels with their own chat; team repositories; and plugins wit
 ## What does not exist yet
 
 - No scheduled job has run end to end with a live provider.
-- No Heinzel writes into a shared artifact, and no two Heinzels have worked together.
+- Only the [release-draft workflow](RELEASE_DRAFTS.md) writes into a shared document, after your approval. It has not
+  run with real providers.
+- No two Heinzels have worked together.
 - Learning from your edits is a plan.
 
 Jobs shown on this site as Heinzels are imagined unless a page says otherwise. A plugin in the catalog does not

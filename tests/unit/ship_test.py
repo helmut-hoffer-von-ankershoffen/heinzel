@@ -53,7 +53,7 @@ def test_a_typo_fix_in_a_guide_is_low():
         "docs/adr/0001-x.md",
         "docs/MODULES.md",
         "docs/plugins/heinzel-clock/index.md",
-        "docs/SONAR_SECURITY.md",
+        "docs/dev/SONAR_SECURITY.md",
         "docs/DESKTOP_PRODUCTION_GATES.md",
         "web/src/api/schema.d.ts",
         "web/package.json",
