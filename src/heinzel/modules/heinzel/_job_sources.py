@@ -7,7 +7,7 @@ It is what hz knows by itself: no service is asked.
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
-__lazy_modules__ = ["heinzel.modules.heinzel._data_journal"]
+__lazy_modules__ = ["heinzel.modules.heinzel._job_unread"]
 
 import time
 from collections.abc import Collection
@@ -15,8 +15,8 @@ from typing import Final
 
 from heinzel import Kernel, SignInStatus
 from heinzel.kernel import CapabilityView, Requirement, SignInLet
-from heinzel.modules.heinzel._data_journal import WORDS
 from heinzel.modules.heinzel._job_models import Access, JobSource, MayRead
+from heinzel.modules.heinzel._job_unread import called
 from heinzel.spec._private_data import KIND_OF_CAPABILITY, DataKind
 from heinzel.spec._text import display_name
 
@@ -54,7 +54,7 @@ def _source(kernel: Kernel, capability: str, kind: DataKind) -> JobSource:
         if name not in used and name != adapter and not _signed_out(_status(kernel, name))
     ]
     if adapter is None or problem is not None:
-        none = _NONE.get(kind, f"Nothing is connected yet for your {WORDS[kind]}. Connect it in Settings.")
+        none = _NONE.get(kind, f"Nothing is connected yet for your {called(kind)}. Connect it in Settings.")
         return JobSource(data=kind, provider=None, others=others, problem=none)
     return JobSource(data=kind, provider=adapter, others=others, problem=_sign_in(kernel, adapter, capability, kind))
 
@@ -71,13 +71,13 @@ def _sign_in(kernel: Kernel, adapter: str, capability: str, kind: DataKind) -> s
         for each in said.grants
         if each.state == "missing" and each.grant.capability == capability and "read" in each.grant.modes
     ]
-    return f"{name} does not let hz read your {WORDS[kind]} yet. Allow it in Settings." if refused else ""
+    return f"{name} does not let hz read your {called(kind)} yet. Allow it in Settings." if refused else ""
 
 
 def not_asked(kernel: Kernel, kinds: Collection[DataKind]) -> list[str]:
     """The connectors that hold such data too and were not read, for hz's lines before a report."""
     return [
-        f"Your {WORDS[each.data]}: only {display_name(each.provider)} was read, not {_listed(each.others)}."
+        f"Your {called(each.data)}: only {display_name(each.provider)} was read, not {_listed(each.others)}."
         for each in sources(kernel, kinds)
         if each.provider is not None and each.others
     ]

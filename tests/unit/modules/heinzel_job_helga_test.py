@@ -222,7 +222,7 @@ def test_the_name_of_a_shared_calendar_is_no_link_in_the_words_of_hz(helga, worl
 
 @pytest.mark.parametrize(
     ("steps", "never"),
-    [([READS[0]], ["mail"]), ([], ["calendar", "mail"]), ([READS[0], ("mcp__hz__mail_new", {"hours": 168})], ["mail"])],
+    [([READS[0]], ["mail"]), ([], ["mail", "calendar"]), ([READS[0], ("mcp__hz__mail_new", {"hours": 168})], ["mail"])],
 )
 def test_what_the_run_did_not_look_at_is_named(helga, steps, never):
     """An entry says "the mail is read already": the run obeys, and its person must hear that it did not look."""
@@ -297,8 +297,9 @@ def test_an_agent_reads_that_there_was_a_run_and_nothing_of_its_report(helga):
 
 
 @pytest.mark.parametrize("signed_in", [True, False])
-def test_a_second_mailbox_that_nobody_asked_is_named(make_kernel, world, signed_in):
+def test_a_second_mailbox_that_nobody_asked_is_named(make_kernel, world, signed_in, monkeypatch):
     """hz reads the one that is chosen; "all my mail" must not hide the other (review, H8)."""
+    monkeypatch.setattr("heinzel.modules.heinzel._job_sources._SAID", {})
     home = world.post()
     second = Module("home", "A second made-up mailbox.")
     second.provides("mail", modes={"read"}, name="home", hosts=["home.invalid"])(home.lets[0].factory)

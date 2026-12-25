@@ -17,6 +17,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_times",
     "heinzel.modules.heinzel._job_tools",
     "heinzel.modules.heinzel._job_turn",
+    "heinzel.modules.heinzel._job_unread",
     "heinzel.modules.heinzel._self_chat_questions",
     "heinzel.modules.heinzel._session_bodies",
     "heinzel.modules.heinzel._session_crud",
@@ -52,6 +53,7 @@ from heinzel.modules.heinzel._job_sources import not_asked
 from heinzel.modules.heinzel._job_times import crons, interval
 from heinzel.modules.heinzel._job_tools import JobTools
 from heinzel.modules.heinzel._job_turn import PACE, REQUESTS, JobTurn, kinds_of, line_of, said_to
+from heinzel.modules.heinzel._job_unread import called
 from heinzel.modules.heinzel._self_chat_questions import short_lived_process
 from heinzel.modules.heinzel._session_bodies import immutable_body
 from heinzel.modules.heinzel._session_crud import SessionCrud
@@ -207,7 +209,7 @@ class JobRuns:
             why = _not_done(message, tools)
             outcome = "failed" if why else "done"
             if not why and (never := tools.unread.never_looked_at(tools.expected)):
-                outcome, why = "partly", f"It did not look at your {' and your '.join(WORDS[kind] for kind in never)}."
+                outcome, why = "partly", f"It did not look at your {' and your '.join(called(kind) for kind in never)}."
         except HeinzelError as exc:
             outcome, why, report = "failed", str(exc)[:600], ""
         except Exception as exc:  # noqa: BLE001 - a run always ends with a word to its person

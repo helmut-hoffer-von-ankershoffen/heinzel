@@ -170,7 +170,7 @@ def _notes(each: JobReport, result: JobReports) -> list[str]:
             if each.next_run and result.service
             else "No report yet."
             if result.service
-            else "The background service is off, so no report comes by itself. Switch it on in Settings."
+            else "The background service is off, so no job runs by itself. Switch it on in Settings."
         )
     elif not clean_text(each.report).strip():
         said.append("This report is empty.")

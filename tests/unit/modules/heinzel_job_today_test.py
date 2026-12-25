@@ -137,7 +137,7 @@ def test_before_the_first_report_the_card_says_when_it_comes(pip):
     with pip.user.local("web-session"):
         pip.journal.save(pip.session, BRIEF)
     shown = card(pip)
-    off = "The background service is off, so no report comes by itself. Switch it on in Settings."
+    off = "The background service is off, so no job runs by itself. Switch it on in Settings."
     assert (shown.notes, shown.text, shown.made_at) == ([off], "", None)
     assert one(report="", made_at=None, next_run=NOW).notes[0].startswith("The first report comes ")
     assert one(report="", made_at=None).notes == ["No report yet."]

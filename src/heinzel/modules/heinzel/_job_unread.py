@@ -34,6 +34,11 @@ _MARKS: Final = re.compile(r"([\\`*_\[\]<>&~|$])")
 HEAD: Final = "Not everything was read:"
 
 
+def called(kind: DataKind) -> str:
+    """The kind as the app's pages call it, for a line a person reads."""
+    return "issues" if kind == "work-items" else WORDS[kind]
+
+
 def unmarked(text: str) -> str:
     """`text` for a place that reads Markdown, where every character of it is only itself."""
     return _MARKS.sub(r"\\\1", text)
@@ -62,7 +67,7 @@ class Unread:
         """What was not read, each thing once."""
         found = dict[str, None]()
         for answer in self._answers.values():
-            what = " and your ".join(WORDS[kind] for kind in answer.kinds)
+            what = " and your ".join(called(kind) for kind in answer.kinds)
             found |= dict.fromkeys(f"Your {what}: {missing}" for missing in answer.missing)
         return list(found)
 
@@ -80,7 +85,7 @@ class Unread:
         """The lines before the report: what was not read, and which of the `expected` kinds it never looked at."""
         lines = self.lines()
         more = [f"And {len(lines) - _MOST} more."] if len(lines) > _MOST else []
-        never = [f"Your {WORDS[kind]}: this run did not look at it." for kind in self.never_looked_at(expected)]
+        never = [f"Your {called(kind)}: this run did not look at it." for kind in self.never_looked_at(expected)]
         return [*never, *lines[:_MOST], *more]
 
     def nothing(self) -> str:

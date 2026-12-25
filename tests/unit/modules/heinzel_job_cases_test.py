@@ -97,6 +97,7 @@ class Life:
             settings=self.kernel.settings,
             lets=self.kernel.lets,
             provides=self.kernel.provides,
+            call=self.kernel.call,
             resolve=lambda wanted: (
                 self.notices
                 if wanted is Notifications
