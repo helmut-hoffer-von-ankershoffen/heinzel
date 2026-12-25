@@ -130,6 +130,37 @@ describe("PaneActions", () => {
     }
   });
 
+  it("shows every action's words on a text card while they fit, and the lead's when they don't", () => {
+    const layout = paneLayout({ width: 500, all: 400, line: 200, lead: 60 });
+    try {
+      render(
+        <PaneActions words="fit">
+          <PaneAction icon={RefreshCw} onClick={() => {}}>
+            Publish
+          </PaneAction>
+          <PaneAction icon={X} onClick={() => {}}>
+            Not now
+          </PaneAction>
+        </PaneActions>,
+      );
+      const row = screen.getByRole("group", { name: "Actions" });
+      expect(row).toHaveAttribute("data-words", "all");
+      expect(screen.getByRole("button", { name: "Not now" })).toHaveTextContent("Not now");
+      expect(actionStructureProblems(row.parentElement as HTMLElement)).toEqual([]);
+      layout.resize(300);
+      expect(row).toHaveAttribute("data-words", "lead");
+      expect(screen.getByRole("button", { name: "Publish" })).toHaveTextContent("Publish");
+      expect(screen.getByRole("button", { name: "Not now" })).toHaveAttribute("title", "Not now");
+      expect(actionStructureProblems(row.parentElement as HTMLElement)).toEqual([]);
+      layout.resize(150);
+      expect(row).toHaveAttribute("data-words", "none");
+      layout.resize(500);
+      expect(row).toHaveAttribute("data-words", "all");
+    } finally {
+      layout.restore();
+    }
+  });
+
   it("takes a lead's words only as a string, so the row's shape is keyed by them (dp7y)", () => {
     // The shape key reads the lead's children as text; an element would read as "[object Object]". The type refuses it.
     const element = (
@@ -297,8 +328,9 @@ function CalendarLikeRow({ reminders = true, connect = false }: { reminders?: bo
  * overflows only on one line; a wrapped lead fills the row and overflows only when its words are wider. A wrapped
  * lead sits a line above the icons. `change` sets what the next render's actions need.
  */
-function paneLayout(initial: { width: number; line: number; lead: number }) {
-  const state = { ...initial };
+/** `all`: the width every action's words need; `line`: the lead's beside the icons. */
+function paneLayout(initial: { width: number; all?: number; line: number; lead: number }) {
+  const state = { all: 0, ...initial };
   // Only connected observers hear a resize, as in a browser: each layout effect replaces the row's observer.
   const observers = new Set<{ callback: () => void }>();
   vi.stubGlobal(
@@ -325,7 +357,7 @@ function paneLayout(initial: { width: number; line: number; lead: number }) {
   });
   const scroll = vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockImplementation(function (this: HTMLElement) {
     if (this.hasAttribute("data-pane-actions"))
-      return mode(this) === "lead" ? Math.max(state.width, state.line) : state.width;
+      return Math.max(state.width, { all: state.all, lead: state.line }[mode(this) ?? ""] ?? 0);
     if (isLead(this) && mode(this) === "wrap") return Math.max(state.width - 12, state.lead);
     return 44;
   });

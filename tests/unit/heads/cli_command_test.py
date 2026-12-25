@@ -1,5 +1,6 @@
 import inspect
-from typing import Annotated, get_args
+import io
+from typing import Annotated, Any, get_args
 
 import pytest
 import typer
@@ -8,7 +9,7 @@ from rich.console import Console
 from typer.testing import CliRunner
 
 from heinzel import Kernel, Module, OperationLet
-from heinzel.heads.cli._command import _cli_parameter, command
+from heinzel.heads.cli._command import MAX_JSON_FILE, _cli_parameter, command
 from heinzel.heads.cli._progress import ConsoleProgress
 
 pytestmark = pytest.mark.unit
@@ -60,6 +61,34 @@ def test_bad_structured_json_refuses_without_echoing_private_input(value):
     _, info = get_args(_cli_parameter(_parameter(Look)).annotation)
     with pytest.raises(typer.BadParameter, match="Expected JSON matching") as failure:
         info.parser(value)
+    assert "private-input" not in str(failure.value)
+
+
+def _look() -> Any:
+    _, info = get_args(_cli_parameter(_parameter(Look)).annotation)
+    return info.parser
+
+
+def test_structured_json_may_stand_in_a_file_or_come_from_standard_input(tmp_path, monkeypatch):
+    file = tmp_path / "look.json"
+    file.write_text('{"hat":"blue"}')
+    assert _look()(f"@{file}") == Look(hat="blue")
+    monkeypatch.setattr("sys.stdin", io.TextIOWrapper(io.BytesIO(b'{"hat":"teal"}')))
+    assert _look()("-") == Look(hat="teal")
+
+
+def test_a_file_that_is_missing_too_large_or_no_json_is_refused_without_its_words(tmp_path):
+    with pytest.raises(typer.BadParameter, match="can't be read"):
+        _look()(f"@{tmp_path / 'none.json'}")
+    with pytest.raises(typer.BadParameter, match="can't be read"):
+        _look()(f"@{tmp_path}")
+    file = tmp_path / "look.json"
+    file.write_text('{"hat":"' + "a" * MAX_JSON_FILE + '"}')
+    with pytest.raises(typer.BadParameter, match="too large; 256 KiB is the limit"):
+        _look()(f"@{file}")
+    file.write_text('{"unknown":"private-input"}')
+    with pytest.raises(typer.BadParameter, match="Expected JSON matching") as failure:
+        _look()(f"@{file}")
     assert "private-input" not in str(failure.value)
 
 

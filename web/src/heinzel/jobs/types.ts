@@ -1,0 +1,29 @@
+// The records of a Heinzel's jobs (ADR 0194) as the API answers them: hz writes every field, so none is optional here.
+import type { components } from "@/api/schema";
+
+type Schemas = components["schemas"];
+type Full<T> = T extends (infer Item)[]
+  ? Full<Item>[]
+  : T extends object
+    ? { [Key in keyof T]-?: Full<Exclude<T[Key], undefined>> }
+    : T;
+
+export type HeinzelJobs = Full<Schemas["HeinzelJobs"]>;
+/** What hz answers to a press; after a yes to a new Heinzel, `created` is its session. */
+export type Answered = Full<Schemas["Answered"]>;
+export type HeinzelAsk = HeinzelJobs["asks"][number];
+export type NewHeinzel = NonNullable<HeinzelAsk["heinzel"]>;
+/** All a Heinzel may use, in every one of its jobs. */
+export type Access = HeinzelJobs["access"];
+export type May = Access["may"][number];
+export type DataKind = Extract<May, { kind: "read" }>["data"];
+export type JobView = HeinzelJobs["jobs"][number];
+export type HeinzelJob = JobView["job"];
+export type JobWhen = HeinzelJob["when"];
+export type Weekday = JobWhen["days"][number];
+export type Tell = HeinzelJob["tell"];
+export type JobRun = Full<Schemas["JobRun"]>;
+
+export const WEEKDAYS: readonly Weekday[] = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+/** The kinds of data in the order they are shown: what everybody has comes first. */
+export const DATA_KINDS: readonly DataKind[] = ["mail", "calendar", "work-items", "documents"];

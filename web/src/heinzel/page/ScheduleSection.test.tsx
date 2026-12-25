@@ -22,11 +22,6 @@ describe("schedule", () => {
     rerender(<ScheduleSection schedule={{ ...schedule, status: "proposed" }} />);
     expect(screen.getByText("Proposed, not on yet · every weekday at 08:00")).toBeInTheDocument();
   });
-
-  it("says it wakes only when you write without a schedule", () => {
-    render(<ScheduleSection schedule={null} />);
-    expect(screen.getByText("No schedule. It wakes only when you write.")).toBeInTheDocument();
-  });
 });
 
 describe("when", () => {

@@ -212,7 +212,7 @@ def test_ungranted_skill_tool_cannot_stage_a_draft(tmp_path):
                         )
                     ]
                 )
-            assert "unavailable" in str(messages)
+            assert "there is no such tool" in str(messages)
             return ModelResponse([ToolCallPart(info.output_tools[0].name, {"report": "No skill created"})])
 
         runner = InteractiveTurn(service)

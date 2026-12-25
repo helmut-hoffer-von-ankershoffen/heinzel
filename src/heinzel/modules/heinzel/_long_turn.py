@@ -144,7 +144,7 @@ async def run_long_turn(  # noqa: PLR0913 - the engine's own inputs, the pace an
     work: TurnWork,
     limits: TurnLimits,
     checkpoint: Callable[[EngineCheckpoint], None],
-    dispatch: Callable[[str, dict[str, JsonValue]], str],
+    dispatch: Callable[[str, dict[str, JsonValue]], str] | None,
     capabilities: Sequence[AbstractCapability[TurnDeps]],
     tools: Sequence[Tool[Any]],
     did: Did,

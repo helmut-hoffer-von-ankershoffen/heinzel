@@ -120,6 +120,8 @@
 "integration/guides_test.py" = 0.3
 "integration/hanging_health_check_test.py" = 11.6
 "integration/heads_test.py" = 2.1
+"integration/heinzel_job_app_answer_test.py" = 1.1
+"integration/heinzel_job_web_test.py" = 2.3
 "integration/heinzel_test.py" = 7.1
 "integration/hints_test.py" = 3.6
 "integration/hook_git_environment_process_test.py" = 4.7
@@ -376,6 +378,8 @@
 "integration/guides_test.py" = 0.3
 "integration/hanging_health_check_test.py" = 11.6
 "integration/heads_test.py" = 2.1
+"integration/heinzel_job_app_answer_test.py" = 1.1
+"integration/heinzel_job_web_test.py" = 2.3
 "integration/heinzel_test.py" = 7.1
 "integration/hints_test.py" = 3.6
 "integration/hook_git_environment_process_test.py" = 4.7

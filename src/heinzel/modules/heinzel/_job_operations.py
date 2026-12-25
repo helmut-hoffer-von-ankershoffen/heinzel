@@ -1,0 +1,348 @@
+"""What a Heinzel is there for, its jobs, what it asks for, and the person's answer (ADR 0194).
+
+Words and times are the person's, from the app, a terminal, a script or a token, and count at once. A yes to another
+Heinzel or to what one may use is a press in the signed-in app, and nothing else is.
+
+A file of its own, which no published hz has loaded (ADR 0180).
+"""
+
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._job_journal",
+    "heinzel.modules.heinzel._job_left",
+    "heinzel.modules.heinzel._job_reads",
+    "heinzel.modules.heinzel._job_records",
+    "heinzel.modules.heinzel._job_runs",
+    "heinzel.modules.heinzel._job_times",
+    "heinzel.modules.heinzel._job_tools",
+    "heinzel.modules.heinzel._session_crud",
+    "heinzel.modules.heinzel._user_chat",
+]
+
+import contextlib
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Annotated, Any, Final
+
+from pydantic import Field, JsonValue, ValidationError
+from rich.console import RenderableType
+
+from heinzel import CurrentUser, HeinzelError, Kernel, Module, NothingDue
+from heinzel.kernel import PRIVATE_WRITE, DaemonAttestation
+from heinzel.kernel.ai._agent_writes import caller_or_none
+from heinzel.modules.heinzel._job_journal import JobJournal, StandingJob
+from heinzel.modules.heinzel._job_left import FOLDER
+from heinzel.modules.heinzel._job_models import (
+    MAX_ROLE,
+    MAX_TASK,
+    Access,
+    Answered,
+    HeinzelAsk,
+    HeinzelJob,
+    HeinzelJobs,
+    JobRun,
+    JobView,
+    JobWhen,
+    Tell,
+)
+from heinzel.modules.heinzel._job_reads import readable, refuse_unable
+from heinzel.modules.heinzel._job_records import PAUSED, PRESSES, REMOVED, RESUMED
+from heinzel.modules.heinzel._job_runs import JobRuns
+from heinzel.modules.heinzel._job_times import next_time, zone_name
+from heinzel.modules.heinzel._job_tools import job_id_for
+from heinzel.modules.heinzel._session_crud import SessionCrud
+from heinzel.modules.heinzel._session_models import RequestId, SessionId
+from heinzel.modules.heinzel._user_chat import UserChatService
+from heinzel.services.core import _jobs_changed
+
+Identity = Annotated[SessionId, Field(description="The stable personal session id returned by new-chat or sessions.")]
+JobId = Annotated[RequestId, Field(description="The job, as `jobs` names it.")]
+HEADS: Final = frozenset({"cli", "web", "api-private"})
+"""Not MCP: an outside agent has no jobs to give a Heinzel."""
+
+
+def _owner(current: CurrentUser) -> str:
+    """The way the owner comes in, for a change; no agent, and nobody else.
+
+    Raises:
+        HeinzelError: If the caller is not the owner, may not write their private data, or is an agent.
+    """
+    context, caller = current.context(), caller_or_none()
+    if (
+        context.principal != current.owner()
+        or PRIVATE_WRITE not in context.permissions
+        or (caller is not None and caller.kind != "person")
+    ):
+        msg = "Only you change a Heinzel's jobs, and no agent does it for you"
+        raise HeinzelError(msg)
+    return context.authentication
+
+
+def _pressed(current: CurrentUser) -> None:
+    """Hold a yes to a press in the signed-in app; a script can press at a terminal, too.
+
+    Raises:
+        HeinzelError: If it comes from anywhere else.
+    """
+    if _owner(current) not in PRESSES:
+        msg = "Only a press on the card in the app is a yes; a terminal, a script, a token or a message is none"
+        raise HeinzelError(msg)
+
+
+def _service_runs(kernel: Kernel) -> bool:
+    """Whether the background service starts jobs now; False when hz can't tell.
+
+    Its own heartbeat says so, wherever it runs. The one before says nothing: then it counts if login starts it.
+    """
+    if not kernel.provides(DaemonAttestation):
+        return False
+    try:
+        daemon = kernel.resolve(DaemonAttestation)
+        if getattr(daemon, "serving", lambda: False)():
+            return True
+        status = daemon.status()
+    except (HeinzelError, OSError):
+        return False
+    return status.installed and getattr(status, "loaded", True) and not getattr(status, "paused", False)
+
+
+def _changed(service: SessionCrud, kernel: Kernel, session: str) -> HeinzelJobs:
+    """Tell the background service that the jobs are others now, and answer how they stand."""
+    _jobs_changed.tell(kernel.settings.state_dir)
+    return jobs_view(service, kernel, session)
+
+
+def _view(journal: JobJournal, session: str, job: StandingJob, *, retired: bool) -> JobView:
+    runs = not (job.paused or retired)
+    return JobView(
+        job=job.job,
+        state="paused" if job.paused else "on",
+        next_run=next_time(job.job.when, datetime.now(UTC)) if runs else None,
+        last_run=next(iter(journal.runs(session, job.job.job_id)), None),
+    )
+
+
+def jobs_view(crud: SessionCrud, kernel: Kernel, session: str) -> HeinzelJobs:
+    """What the Heinzel is there for, its jobs, what it may use and what it asks, as it stands now."""
+    journal, chat = JobJournal(crud), kernel.resolve(UserChatService)
+    now, new = journal.standing(session), chat.access_problem()
+    return HeinzelJobs(
+        session_id=session,
+        role=now.role,
+        jobs=[_view(journal, session, job, retired=now.retired) for job in now.jobs],
+        access=now.access,
+        asks=[ask if ask.heinzel is None else ask.model_copy(update={"problem": new}) for ask in now.asks],
+        problem=chat.access_problem(session),
+        zone=zone_name(),
+        home=str(Path.home()),
+        service=_service_runs(kernel),
+        readable=sorted(readable(kernel)),
+    )
+
+
+def _render(name: str) -> Any:  # noqa: ANN401 - one lazy renderer for each kind of result
+    def render(result: object) -> RenderableType:
+        from heinzel.modules.heinzel import _job_render  # noqa: PLC0415 - CLI presentation is loaded only when rendered
+
+        shown: RenderableType = getattr(_job_render, name)(result)
+        return shown
+
+    return render
+
+
+def _job_runs(kernel: Kernel, crud: SessionCrud, chat: UserChatService) -> JobRuns:
+    return JobRuns(kernel, crud, chat)
+
+
+def register_job_operations(module: Module) -> None:
+    """Declare what a person sees and decides about a Heinzel's jobs, and who tidies up after a run that was cut off."""
+    module.service(JobRuns, _job_runs)
+    _register_jobs(module)
+    _register_access(module)
+    _register_runs(module)
+
+
+def _register_jobs(module: Module) -> None:
+    @module.operation(private=True, heads=HEADS, audience="everyday", render=_render("render_jobs"))
+    def jobs(service: SessionCrud, kernel: Kernel, session_id: Identity) -> HeinzelJobs:
+        """Show a Heinzel's jobs with their times, what it may use, and what it asks you now."""
+        return jobs_view(service, kernel, session_id)
+
+    @module.operation(
+        private=True, read_only=False, heads=HEADS, audience="everyday", agents="never", render=_render("render_jobs")
+    )
+    def set_role(
+        service: SessionCrud,
+        kernel: Kernel,
+        current: CurrentUser,
+        session_id: Identity,
+        role: Annotated[str, Field(max_length=MAX_ROLE, description="What it is there for, in plain words.")],
+    ) -> HeinzelJobs:
+        """Say what a Heinzel is there for; it hears that in every run."""
+        _owner(current)
+        JobJournal(service).set_role(session_id, role)
+        return jobs_view(service, kernel, session_id)
+
+    @module.operation(
+        private=True, read_only=False, heads=HEADS, audience="everyday", agents="never", render=_render("render_jobs")
+    )
+    def save_job(  # noqa: PLR0913, PLR0917 - a job in plain fields, so that nobody writes JSON for it
+        service: SessionCrud,
+        kernel: Kernel,
+        current: CurrentUser,
+        session_id: Identity,
+        task: Annotated[str, Field(min_length=1, max_length=MAX_TASK, description="What to do, in plain words.")],
+        title: Annotated[str, Field(max_length=80, description="Its name; empty: the first words of the task.")] = "",
+        every_minutes: Annotated[
+            int | None, Field(ge=5, le=1440, description="Every so many minutes; 60 is every full hour.")
+        ] = None,
+        at: Annotated[list[str] | None, Field(description="Or clock times, like 07:00.")] = None,
+        days: Annotated[list[str] | None, Field(description="With clock times, like mon; empty: every day.")] = None,
+        tell: Annotated[Tell, Field(description="When it sends a notification.")] = "needs-you",
+        today: Annotated[bool, Field(description="Whether its latest report stands on Today.")] = False,
+        job_id: Annotated[str, Field(max_length=128, description="The job this replaces; empty: a new one.")] = "",
+    ) -> HeinzelJobs:
+        """Give a Heinzel a job, or write one anew; it counts at once.
+
+        Raises:
+            HeinzelError: If it isn't you, or the times don't fit together.
+        """
+        _owner(current)
+        named = title.strip() or " ".join(task.split())[:60].strip()
+        try:
+            when = JobWhen.model_validate({"every_minutes": every_minutes, "times": at or [], "days": days or []})
+            job = HeinzelJob(
+                job_id=job_id or job_id_for(named), title=named, task=task, when=when, tell=tell, today=today
+            )
+        except ValidationError as exc:
+            raise HeinzelError(exc.errors()[0]["msg"].removeprefix("Value error, ")) from None
+        JobJournal(service).save(session_id, job)
+        return _changed(service, kernel, session_id)
+
+    @module.operation(
+        private=True, read_only=False, heads=HEADS, audience="everyday", agents="never", render=_render("render_jobs")
+    )
+    def pause_job(
+        service: SessionCrud, kernel: Kernel, current: CurrentUser, session_id: Identity, job_id: JobId
+    ) -> HeinzelJobs:
+        """Pause a job; it runs at none of its times until you let it go on."""
+        _owner(current)
+        JobJournal(service).change(session_id, job_id, PAUSED)
+        return _changed(service, kernel, session_id)
+
+    @module.operation(
+        private=True, read_only=False, heads=HEADS, audience="everyday", agents="never", render=_render("render_jobs")
+    )
+    def resume_job(
+        service: SessionCrud, kernel: Kernel, current: CurrentUser, session_id: Identity, job_id: JobId
+    ) -> HeinzelJobs:
+        """Let a paused job run again at its times."""
+        _owner(current)
+        JobJournal(service).change(session_id, job_id, RESUMED)
+        return _changed(service, kernel, session_id)
+
+    @module.operation(
+        private=True, read_only=False, heads=HEADS, audience="everyday", agents="never", render=_render("render_jobs")
+    )
+    def remove_job(
+        service: SessionCrud, kernel: Kernel, current: CurrentUser, session_id: Identity, job_id: JobId
+    ) -> HeinzelJobs:
+        """Remove a job; its reports stay in the chat."""
+        _owner(current)
+        JobJournal(service).change(session_id, job_id, REMOVED)
+        return _changed(service, kernel, session_id)
+
+
+def _register_access(module: Module) -> None:
+    @module.operation(
+        private=True, read_only=False, heads=HEADS, audience="everyday", agents="never", render=_render("render_ask")
+    )
+    def ask_access(
+        service: SessionCrud,
+        kernel: Kernel,
+        current: CurrentUser,
+        session_id: Identity,
+        access: Annotated[Access, Field(description="All it may use then, not only what is new.")],
+    ) -> HeinzelAsk:
+        """Ask for what a Heinzel may use in its jobs; it counts after your press in the app."""
+        _owner(current)
+        refuse_unable(kernel, access)
+        return JobJournal(service).ask(session_id, access, by="person")
+
+    @module.operation(
+        private=True, read_only=False, heads=HEADS, audience="everyday", agents="never", render=_render("render_jobs")
+    )
+    def take_access(service: SessionCrud, kernel: Kernel, current: CurrentUser, session_id: Identity) -> HeinzelJobs:
+        """Take back all a Heinzel may use; its jobs go on without it."""
+        _owner(current)
+        JobJournal(service).take_access(session_id)
+        return jobs_view(service, kernel, session_id)
+
+    @module.operation(
+        private=True, read_only=False, heads=HEADS, audience="everyday", agents="never", render=_render("render_jobs")
+    )
+    def answer_ask(  # noqa: PLR0913, PLR0917 - the question, the text that was seen, and the answer
+        service: SessionCrud,
+        kernel: Kernel,
+        current: CurrentUser,
+        runs: JobRuns,
+        session_id: Identity,
+        ask_id: Annotated[RequestId, Field(description="The question you answer.")],
+        digest: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$", description="The digest of the text you saw.")],
+        yes: Annotated[bool, Field(description="Yes, exactly this; or no.")],
+    ) -> Answered:
+        """Answer a Heinzel's question with a press in the app; a new Heinzel starts at once.
+
+        Raises:
+            HeinzelError: If it isn't you in the app, or the question is closed or changed.
+        """
+        _pressed(current)
+        made = JobJournal(service).answer(session_id, ask_id, digest, yes=yes)
+        if made is not None:
+            created, new = made
+            _jobs_changed.tell(kernel.settings.state_dir)
+            for job in new.jobs:
+                with contextlib.suppress(HeinzelError):  # the Heinzel is there all the same, and runs at its times
+                    runs.first(created, job.job_id)
+        stands = jobs_view(service, kernel, session_id).model_dump()
+        return Answered.model_validate(stands | {"created": made[0] if made is not None else None})
+
+
+def _register_runs(module: Module) -> None:
+    @module.job(schedule="* * * * *", name="job-runs-left", timeout="1m")
+    def job_runs_left(kernel: Kernel, runs: JobRuns) -> NothingDue | JsonValue:
+        """Say so in a Heinzel's chat when hz was ended in the middle of a run, and end the command it left."""
+        ended = runs.tidy()
+        folder = kernel.settings.state_dir.absolute() / FOLDER
+        if ended or (folder.is_dir() and any(folder.glob("*.json"))):
+            return {"ended": ended}
+        return NothingDue(result={"ended": 0}, unless=(folder,))
+
+    @module.operation(
+        private=True, read_only=False, heads=HEADS, audience="everyday", agents="never", render=_render("render_run")
+    )
+    def run_job_now(runs: JobRuns, current: CurrentUser, session_id: Identity, job_id: JobId) -> JobRun:
+        """Run a job now; the app then asks `job-run` how it goes, a terminal waits for the end.
+
+        Raises:
+            HeinzelError: If it isn't you, or the job can't run now.
+        """
+        return runs.now(session_id, job_id, wait=_owner(current) == "cli")
+
+    @module.operation(private=True, heads=HEADS, audience="everyday", render=_render("render_runs"))
+    def job_runs(
+        service: SessionCrud,
+        session_id: Identity,
+        job_id: JobId,
+        limit: Annotated[int, Field(ge=1, le=50, description="How many, newest first.")] = 10,
+    ) -> list[JobRun]:
+        """List the latest runs of a job with their reports."""
+        return JobJournal(service).runs(session_id, job_id, limit)
+
+    @module.operation(private=True, heads=HEADS, audience="everyday", render=_render("render_run"))
+    def job_run(
+        service: SessionCrud,
+        session_id: Identity,
+        run_id: Annotated[RequestId, Field(description="The run, as `job-runs` names it.")],
+    ) -> JobRun:
+        """Show one run with its report."""
+        return JobJournal(service).run(session_id, run_id)

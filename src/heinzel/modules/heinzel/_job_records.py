@@ -1,0 +1,158 @@
+"""What the journal's records say about a Heinzel's jobs, without opening a body: events in, facts out (ADR 0194).
+
+A file of its own, which no published hz has loaded (ADR 0180).
+"""
+
+__lazy_modules__ = ["heinzel.modules.heinzel._turn_activity"]
+
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import TYPE_CHECKING, Any, Final, cast
+
+from heinzel import SessionEvent
+from heinzel.modules.heinzel._message_run import MessageJobRun
+from heinzel.modules.heinzel._turn_activity import interactive_turn_id
+
+if TYPE_CHECKING:
+    from heinzel.modules.heinzel._session_models import SessionMessage
+
+ROLE: Final = "job.role"
+SAVED: Final = "job.saved"
+"""A job, new or changed; the newest one of its id counts."""
+PAUSED: Final = "job.paused"
+RESUMED: Final = "job.resumed"
+REMOVED: Final = "job.removed"
+STARTED: Final = "job.started"
+"""A run began. Its key is the run, so one time of one job can begin only once, also after a crash."""
+ENDED: Final = "job.ended"
+TOLD: Final = "job.told"
+"""The notification of a run, by the run's key; `held` when the run before had said the same."""
+ASKED: Final = "heinzel.asked"
+ANSWERED: Final = "heinzel.answered"
+TAKEN: Final = "heinzel.access-taken"
+"""The person took back all this Heinzel may use."""
+RETIRED: Final = "heinzel.retired"
+RESTORED: Final = "heinzel.restored"
+
+PRESSES: Final = frozenset({"web-session", "web-device"})
+"""Where a yes can come from: the signed-in app, on this computer or on a paired device."""
+
+
+@dataclass(slots=True)
+class Facts:
+    """What the records say, before any body is read."""
+
+    role: SessionEvent | None = None
+    jobs: dict[str, SessionEvent] = field(default_factory=dict[str, SessionEvent])
+    """The newest saved record of each job, by job id, oldest job first."""
+    paused: set[str] = field(default_factory=set[str])
+    since: dict[str, datetime] = field(default_factory=dict[str, datetime])
+    """Since when the times of each job count: its first record, new times, or the end of its latest pause."""
+    access: SessionEvent | None = None
+    """The question about access the person said yes to last."""
+    open: dict[str, SessionEvent] = field(default_factory=dict[str, SessionEvent])
+    """The asked record of each question that waits, by ask id."""
+
+
+def facts_of(events: Iterable[SessionEvent]) -> Facts:
+    """Go through the records once; the newest word counts."""
+    facts = Facts()
+    for event in events:
+        if event.kind == ROLE:
+            facts.role = event
+        elif event.kind == RETIRED:
+            facts.paused |= set(facts.jobs)  # after a restore the person starts them again
+        elif event.kind == TAKEN:
+            facts.access = None
+        elif event.kind == ASKED and event.key:
+            _asked(facts, event.key, event)
+        elif event.kind == ANSWERED and event.key:
+            _answered(facts, event.key, event)
+        elif isinstance(job := event.data.get("job_id"), str):
+            _of_a_job(facts, job, event)
+    return facts
+
+
+def _asked(facts: Facts, ask: str, event: SessionEvent) -> None:
+    if event.data.get("about") == "access":  # it names all of the access, so the question before is answered by it
+        for old in [key for key, asked in facts.open.items() if asked.data.get("about") == "access"]:
+            del facts.open[old]
+    facts.open[ask] = event
+
+
+def _answered(facts: Facts, ask: str, event: SessionEvent) -> None:
+    asked, data = facts.open.pop(ask, None), event.data
+    if (
+        asked is not None
+        and asked.data.get("about") == "access"
+        and data.get("yes") is True
+        and data.get("origin") in PRESSES
+        and data.get("digest") == asked.data.get("digest")
+    ):
+        facts.access = asked
+
+
+def _of_a_job(facts: Facts, job: str, event: SessionEvent) -> None:
+    if event.kind == SAVED:
+        if job not in facts.jobs or event.data.get("new_times") is not False:
+            facts.since[job] = event.ts
+        facts.jobs[job] = event
+    elif job not in facts.jobs:
+        return
+    elif event.kind == PAUSED:
+        facts.paused.add(job)
+    elif event.kind == RESUMED:
+        facts.paused.discard(job)
+        facts.since[job] = event.ts
+    elif event.kind == REMOVED:
+        del facts.jobs[job], facts.since[job]
+        facts.paused.discard(job)
+
+
+def open_asks(events: Iterable[SessionEvent]) -> int:
+    """How many questions wait for the person; none of a retired Heinzel."""
+    retired, found = False, list(events)
+    for event in found:
+        if event.kind in {RETIRED, RESTORED}:
+            retired = event.kind == RETIRED
+    return 0 if retired else len(facts_of(found).open)
+
+
+def outcome_of(started: SessionEvent, ended: SessionEvent | None, now: datetime) -> str:
+    """How a run stands: one without an end after its longest time was cut off, so it failed."""
+    if ended is not None:
+        return str(ended.data.get("outcome", "failed"))
+    return "running" if now <= datetime.fromisoformat(str(started.data["until"])) else "failed"
+
+
+def with_runs(
+    messages: "Iterable[SessionMessage]", events: Iterable[SessionEvent], now: datetime
+) -> "list[SessionMessage]":
+    """The messages, each with the job's run it belongs to: by its own id if it asked, by its turn if it answered."""
+    runs = _message_runs(events, now)
+    return [
+        message.model_copy(update={"job_run": runs.get(message.id) or runs.get(message.turn_id or "")})
+        for message in messages
+    ]
+
+
+def _message_runs(events: Iterable[SessionEvent], now: datetime) -> dict[str, MessageJobRun]:
+    found = list(events)
+    ended = {event.key: event for event in found if event.kind == ENDED}
+    runs: dict[str, MessageJobRun] = {}
+    for event in found:
+        if event.kind != STARTED or event.key is None:
+            continue
+        data = cast("dict[str, Any]", event.data)
+        run = MessageJobRun.model_validate(
+            {
+                "run_id": event.key,
+                "job_id": data["job_id"],
+                "title": data["title"],
+                "meant_for": data["meant_for"],
+                "outcome": outcome_of(event, ended.get(event.key), now),
+            }
+        )
+        runs[event.key] = runs[interactive_turn_id(event.key)] = run
+    return runs

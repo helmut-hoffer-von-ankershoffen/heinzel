@@ -22,14 +22,16 @@ from tests._fake_claude import CLAUDE_PRELUDE
 pytestmark = pytest.mark.integration
 
 
-def fake_claude(
+def fake_claude(  # noqa: PLR0913 - what one fake answers, all by keyword
     directory: Path,
     *,
     pause: bool | float = False,
     tool: str = "text.word_count",
     arguments: dict | None = None,
     final: dict | None = None,
+    itself: bool = False,
 ) -> Path:
+    """`itself`: it calls `tool` by its own name, whether or not that name is offered."""
     path = directory / "fake-claude"
     marker = directory / "model-calls"
     arguments = arguments if arguments is not None else {"text": "private"}
@@ -43,7 +45,9 @@ open({str(marker)!r},'a').write('x')
 time.sleep({10.0 if pause is True else float(pause)!r})
 payload=json.load(sys.stdin)
 open({str(directory / "prompt-input")!r},'w').write(json.dumps(payload))
-if len(payload['messages']) == 1:
+if len(payload['messages']) == 1 and ({itself!r} or any(t['name'] == {tool!r} for t in payload['tools'])):
+ wire={{'kind':'tool','name':{tool!r},'arguments':{arguments!r},'text':None}}
+elif len(payload['messages']) == 1 and any(t['name'] == 'use_tool' for t in payload['tools']):
  wire={{'kind':'tool','name':'use_tool','arguments':{{'name':{tool!r},'arguments':{arguments!r}}},'text':None}}
 else:
  name=[t['name'] for t in payload['tools'] if t['name'] != 'use_tool'][-1]

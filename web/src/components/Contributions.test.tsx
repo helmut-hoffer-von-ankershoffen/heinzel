@@ -512,7 +512,7 @@ describe("Contributions", () => {
     await user.click(await within(card).findByRole("button", { name: "Ask Helmi" }));
     const chat = within(await screen.findByRole("complementary", { name: "Chat" }));
     const composer = (await chat.findByLabelText("Message Helmi")) as HTMLTextAreaElement;
-    await waitFor(() => expect(composer.value).toMatch(/^Module \S+ shows: /));
+    await waitFor(() => expect(composer.value).toBe("On my Today page the card “Zones at work now” says: 2/3\n"));
     assertActionStructure(card);
     sessionStorage.clear();
   });

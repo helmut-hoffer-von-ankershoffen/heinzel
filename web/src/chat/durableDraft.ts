@@ -198,6 +198,8 @@ export function useDurableDraft(sessionId: string) {
   });
   const [state, setState] = useState(initial.state);
   const stateRef = useRef(state);
+  // Counts what was put into the composer from elsewhere while it was shown, so that the cursor can follow it.
+  const [added, setAdded] = useState(0);
   const [storageError, setStorageError] = useState(initial.error);
   const [recoveryBlocked, setRecoveryBlocked] = useState(initial.error);
   // The person can't edit the composer for a lasting reason (a retired Heinzel, a chat that didn't load): its text
@@ -251,6 +253,7 @@ export function useDurableDraft(sessionId: string) {
       if (error) return;
       stateRef.current = saved;
       setState(saved);
+      setAdded((count) => count + 1);
     };
     window.addEventListener(PREFILLED, prefilled);
     return () => window.removeEventListener(PREFILLED, prefilled);
@@ -294,5 +297,5 @@ export function useDurableDraft(sessionId: string) {
     [],
   );
 
-  return { state, update, storageError, recoveryBlocked, resolveRecovery, setLocked };
+  return { state, added, update, storageError, recoveryBlocked, resolveRecovery, setLocked };
 }

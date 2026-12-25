@@ -323,7 +323,8 @@ def test_a_dry_run_reads_every_input_and_costs_nothing(kernel):
 
 def drafted(service: DaemonService) -> list[JobRun]:
     """What one tick ran, without hz's own jobs, which look at their own times."""
-    return [run for run in service.tick().runs if run.job.startswith("heinzel:")]
+    own = {"heinzel:prune", "heinzel:job-runs-left"}
+    return [run for run in service.tick().runs if run.job.startswith("heinzel:") and run.job not in own]
 
 
 def test_the_daemon_drafts_it_on_friday_at_17_local_with_lineage(kernel, tmp_path):

@@ -1,0 +1,213 @@
+"""What a Heinzel's job is, what it may use, and what is asked of the person (ADR 0194). Records only, no effects."""
+
+from typing import Annotated, Literal
+
+from pydantic import AwareDatetime, ConfigDict, Field, StringConstraints, model_validator
+
+from heinzel.modules.heinzel._session_models import HeinzelAppearance, RequestId, SessionId
+from heinzel.spec._model import BaseModel
+
+MAX_TASK = 6000
+MAX_ROLE = 600
+
+MINUTES_APART = 5
+"""How often a job runs at most, by an interval or by clock times."""
+
+OneLine = StringConstraints(pattern=r"^[^\x00-\x1f\x7f\x85\u2028\u2029]*$")
+"""A name or a title is one line: a second one could look like words of hz on a card or in a notice."""
+ClockTime = Annotated[str, StringConstraints(pattern=r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$")]
+Weekday = Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+Tell = Literal["needs-you", "every-time", "never"]
+DataWord = Literal["work-items", "mail", "calendar", "documents"]
+Folder = Annotated[str, StringConstraints(min_length=2, max_length=1000, pattern=r"^(?:/|~/)[^\x00-\x1f\x7f]*$")]
+"""A folder as a full path; `~/` is the home folder, and hz keeps the real path it leads to."""
+
+
+class _Fixed(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class JobWhen(_Fixed):
+    """When a job runs, in the workspace's own time; nothing set means only when asked."""
+
+    times: list[ClockTime] = Field(default_factory=list[ClockTime], max_length=24, description="Clock times, HH:MM.")
+    days: list[Weekday] = Field(
+        default_factory=list[Weekday], max_length=7, description="Weekdays; empty means every day."
+    )
+    every_minutes: int | None = Field(
+        default=None,
+        ge=MINUTES_APART,
+        le=1440,
+        strict=True,
+        description="Instead of clock times: every so many minutes.",
+    )
+
+    @model_validator(mode="after")
+    def one_way(self) -> "JobWhen":
+        """Clock times or an interval, each time and day once.
+
+        Raises:
+            ValueError: If both are set, days stand without times, something is there twice, or times are too close.
+        """
+        if self.every_minutes is not None and (self.times or self.days):
+            msg = "Choose clock times or every so many minutes, not both"
+            raise ValueError(msg)
+        if self.days and not self.times:
+            msg = "Choose at least one time for these days"
+            raise ValueError(msg)
+        if len(set(self.times)) != len(self.times) or len(set(self.days)) != len(self.days):
+            msg = "Name each time and each day once"
+            raise ValueError(msg)
+        minutes = sorted(int(clock[:2]) * 60 + int(clock[3:]) for clock in self.times)
+        following = [*minutes[1:], *(first + 24 * 60 for first in minutes[:1])]
+        if any(after - one < MINUTES_APART for one, after in zip(minutes, following, strict=True)):
+            msg = f"Leave at least {MINUTES_APART} minutes between two times"
+            raise ValueError(msg)
+        return self
+
+
+class HeinzelJob(_Fixed):
+    """What a Heinzel does for its person: a prompt in plain words, and a time."""
+
+    job_id: RequestId = Field(description="Stays the same when the job changes.")
+    title: Annotated[str, OneLine] = Field(min_length=1, max_length=80, description="A short name for the job.")
+    task: str = Field(min_length=1, max_length=MAX_TASK, description="What to do, in plain words.")
+    when: JobWhen = Field(default_factory=JobWhen, description="When it runs.")
+    tell: Tell = Field(
+        default="needs-you", description="When it sends a notification; the report is in the chat every time."
+    )
+    today: bool = Field(default=False, description="Whether its latest report stands on Today.")
+
+
+class MayRead(_Fixed):
+    """Read one kind of the person's data (ADR 0193)."""
+
+    kind: Literal["read"] = Field(default="read", description="This entry reads a kind of data.")
+    data: DataWord = Field(description="The kind of data.")
+
+
+class MayFolder(_Fixed):
+    """Work in one folder by itself, with the person's rights: files, any command, the network."""
+
+    kind: Literal["folder"] = Field(default="folder", description="This entry works in a folder.")
+    folder: Folder = Field(
+        description="The folder, as a full path; `~/` is your home folder, and hz keeps the real path it leads to."
+    )
+
+
+May = Annotated[MayFolder | MayRead, Field(discriminator="kind")]
+
+
+class Access(_Fixed):
+    """All a Heinzel may use, in every one of its jobs: what the person's yes is bound to."""
+
+    may: list[May] = Field(default_factory=list[May], max_length=8, description="Each thing it may use.")
+
+    @model_validator(mode="after")
+    def one_kind(self) -> "Access":
+        """Data or one folder, each once: what it read of the person's data must not reach a command.
+
+        Raises:
+            ValueError: If both are there, or something is there twice.
+        """
+        kinds = [may.kind for may in self.may]
+        if len(set(kinds)) > 1:
+            msg = "A Heinzel either reads your data or works in a folder; make two Heinzels of it"
+            raise ValueError(msg)
+        if kinds.count("folder") > 1 or len({may.model_dump_json() for may in self.may}) != len(self.may):
+            msg = "Name one folder, or each kind of data once"
+            raise ValueError(msg)
+        return self
+
+
+class NewHeinzel(_Fixed):
+    """Another Heinzel that is suggested: who it is, its jobs and what it may use, for one yes."""
+
+    name: Annotated[str, OneLine] = Field(min_length=1, max_length=100, description="Its name.")
+    role: str = Field(min_length=1, max_length=MAX_ROLE, description="What it is there for, in plain words.")
+    appearance: HeinzelAppearance = Field(description="The look it will have; hz picks what nobody chose.")
+    jobs: list[HeinzelJob] = Field(
+        min_length=1, max_length=5, description="Its jobs; each runs once as soon as the person says yes."
+    )
+    access: Access = Field(default_factory=Access, description="What it may use; often nothing.")
+
+
+class HeinzelAsk(BaseModel):
+    """One question to the person: a stored text and one press."""
+
+    ask_id: RequestId = Field(description="This question.")
+    session_id: SessionId = Field(description="The Heinzel that asks, or that the person changes.")
+    by: Literal["heinzel", "person"] = Field(description="Who wrote it.")
+    why: str = Field(default="", max_length=600, description="The reason, in the Heinzel's own words.")
+    access: Access | None = Field(
+        default=None, description="All this Heinzel may use after a yes, not only what is new."
+    )
+    heinzel: NewHeinzel | None = Field(default=None, description="Another Heinzel.")
+    digest: str = Field(pattern=r"^[a-f0-9]{64}$", description="What the press must name.")
+    asked_at: AwareDatetime = Field(description="When it was asked.")
+    state: Literal["open", "yes", "no"] = Field(default="open", description="How it stands.")
+    has: Access = Field(default_factory=Access, description="What it may use today, to show what is new.")
+    problem: str | None = Field(
+        default=None, description="Why the other Heinzel could not work now, such as the chosen AI; null when it can."
+    )
+
+    @model_validator(mode="after")
+    def one_thing(self) -> "HeinzelAsk":
+        """Exactly one of access or a Heinzel.
+
+        Raises:
+            ValueError: If it asks for nothing or for both.
+        """
+        if (self.access is None) == (self.heinzel is None):
+            msg = "A question asks for one thing"
+            raise ValueError(msg)
+        return self
+
+
+class JobRun(BaseModel):
+    """One run of a job."""
+
+    run_id: str = Field(description="This run.")
+    job_id: RequestId = Field(description="The job.")
+    meant_for: AwareDatetime | None = Field(
+        default=None, description="The time it was due; null for the first one after a yes and for Try it now."
+    )
+    started_at: AwareDatetime = Field(description="When it began.")
+    seconds: float | None = Field(default=None, description="How long it took; null while it runs.")
+    outcome: Literal["running", "done", "failed", "skipped"] = Field(description="How it ended.")
+    reason: str = Field(default="", max_length=600, description="Why it failed or was skipped, in plain words.")
+    report: str = Field(default="", description="The Heinzel's report.")
+
+
+class JobView(BaseModel):
+    """A job as it stands."""
+
+    job: HeinzelJob = Field(description="The job.")
+    state: Literal["on", "paused"] = Field(description="Whether its times count.")
+    next_run: AwareDatetime | None = Field(default=None, description="When it runs next.")
+    last_run: JobRun | None = Field(default=None, description="The latest run.")
+
+
+class HeinzelJobs(BaseModel):
+    """What a Heinzel is there for, its jobs, what it may use and what it asks."""
+
+    session_id: SessionId = Field(description="The Heinzel.")
+    role: str = Field(default="", description="What it is there for, in plain words.")
+    jobs: list[JobView] = Field(default_factory=list[JobView], description="Its jobs, oldest first.")
+    access: Access = Field(description="What it may use, as the person approved it.")
+    asks: list[HeinzelAsk] = Field(default_factory=list[HeinzelAsk], description="Its open questions, oldest first.")
+    problem: str | None = Field(
+        default=None, description="Why this Heinzel can't work now, such as the chosen AI; its jobs wait until then."
+    )
+    zone: str = Field(description="The time zone of the workspace, whose clock the times mean, e.g. Europe/Berlin.")
+    home: str = Field(description="Your home folder in this workspace; a folder may start with `~/` for it.")
+    service: bool = Field(description="Whether the background service runs; without it no job starts by itself.")
+    readable: list[DataWord] = Field(
+        description="The kinds of data a Heinzel can read here now; asking for another one is refused."
+    )
+
+
+class Answered(HeinzelJobs):
+    """How the Heinzel stands after an answer, and which one was made by it."""
+
+    created: SessionId | None = Field(default=None, description="The Heinzel a yes has made; null otherwise.")

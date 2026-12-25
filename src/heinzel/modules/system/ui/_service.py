@@ -7,6 +7,7 @@ __lazy_modules__ = [
     "heinzel.modules.system.ui._models",
     "heinzel.modules.system.ui._pages",
     "heinzel.modules.system.ui._shapes",
+    "heinzel.modules.system.ui._texts",
     "heinzel.modules.system.ui._waiting",
 ]
 
@@ -70,6 +71,7 @@ from heinzel.modules.system.ui._models import (
 )
 from heinzel.modules.system.ui._pages import own_page, page_problem
 from heinzel.modules.system.ui._shapes import BADGE, ITEM, VIEW_ID, widget_shape
+from heinzel.modules.system.ui._texts import for_every_app
 from heinzel.modules.system.ui._waiting import asks_a_service, counting, numbers
 from heinzel.services.session._tool_presentation import runnable_command
 
@@ -273,6 +275,8 @@ class UiService:
             value, problem = self._viewed(contribution.record, contribution.id, let.source, let.view, widget_shape)
             if value is not None:
                 value, problem = self._with_effects(contribution.record, value)
+            if value is not None:
+                value = for_every_app(value)
             views, first = (value.views, value.views[0].widget) if isinstance(value, WidgetViews) else (None, value)
             entries.append(
                 WidgetEntry(

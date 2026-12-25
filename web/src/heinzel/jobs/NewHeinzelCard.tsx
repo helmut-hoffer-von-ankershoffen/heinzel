@@ -1,0 +1,125 @@
+// The card of a new Heinzel in the chat: how it looks, its name, what it is there for, when it works, where it tells
+// you, what it may use, what it costs and how to end it. One press makes it; nothing on the card can be changed, and its
+// prompts stand there word for word, never folded. After the press the same card says what hz knows of the first run and the next one.
+import { ArrowRight, Bell, BellOff, CirclePause, Clock, Gauge, ShieldCheck, Sun, TriangleAlert } from "lucide-react";
+import { type ReactNode, useId } from "react";
+import { HeinzelAvatar } from "@/components/HeinzelAvatar";
+import { PaneAction, PaneActions } from "@/components/PaneActions";
+import { Button } from "@/components/ui/button";
+import { appearanceLook } from "@/heinzel/look";
+import { t } from "@/i18n";
+import { Fact, MayFacts, ReadsFact } from "./Facts";
+import { useHeinzelJobs } from "./queries";
+import { useNoticePlace, useUsage } from "./thisHz";
+import type { NewHeinzel } from "./types";
+import { createdWords, timeWords } from "./when";
+import { seen } from "./words";
+
+const FRAME = "flex min-w-0 flex-col gap-3 rounded-lg border bg-card p-4 text-sm";
+
+/** The picture, as large before the press as after it, beside what is said about it. */
+function Portrait({ heinzel, children }: { heinzel: NewHeinzel; children: ReactNode }) {
+  return (
+    <div className="flex items-center gap-4">
+      <HeinzelAvatar view="full" {...appearanceLook(heinzel.appearance)} className="h-24 w-auto shrink-0" />
+      <div className="flex min-w-0 flex-1 flex-col gap-1">{children}</div>
+    </div>
+  );
+}
+
+export function NewHeinzelCard({
+  heinzel,
+  home,
+  busy,
+  problem,
+  unable,
+  onAnswer,
+}: {
+  heinzel: NewHeinzel;
+  home?: string;
+  busy: boolean;
+  /** Why the last press did not count, in hz's words. */
+  problem?: string | null;
+  /** Why it could not work now, such as the chosen AI; it can be made all the same, and waits. */
+  unable?: string | null;
+  onAnswer: (yes: boolean) => void;
+}) {
+  const title = useId();
+  const place = useNoticePlace();
+  const uses = useUsage();
+  const { name, role, jobs, access } = heinzel;
+  const today = jobs.some((job) => job.today);
+  // Who shows its report on Today needs no line about the notifications it does not send.
+  const tells = [...new Set(jobs.map(({ tell }) => tell))].filter((tell) => !(today && tell === "never"));
+  return (
+    <section aria-labelledby={title} className={`${FRAME} border-warn`}>
+      <Portrait heinzel={heinzel}>
+        <p className="text-xs text-muted-foreground">{t("jobs.new.kind")}</p>
+        <h3 id={title} className="text-lg font-semibold [overflow-wrap:anywhere]">
+          {name}
+        </h3>
+        <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{role}</p>
+      </Portrait>
+      <hr className="border-border" />
+      {/* Never folded: the yes covers these words, and a notification carries the title. */}
+      {jobs.map((job) => (
+        <div key={job.job_id} className="flex flex-col gap-1 border-l-2 border-border pl-3">
+          <p className="font-medium [overflow-wrap:anywhere]">{seen(job.title)}</p>
+          <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{job.task.split("\n").map(seen).join("\n")}</p>
+        </div>
+      ))}
+      <ul className="flex flex-col gap-2">
+        {jobs.map((job) => (
+          <Fact key={job.job_id} icon={Clock}>
+            {timeWords(job, jobs.length === 1)}
+          </Fact>
+        ))}
+        {today && <Fact icon={Sun}>{t("jobs.new.today")}</Fact>}
+        {tells.map((tell) => (
+          <Fact key={tell} icon={tell === "never" ? BellOff : Bell}>
+            {t(`jobs.new.tell.${tell}`, { place: place ?? "" })}
+          </Fact>
+        ))}
+        {access.may.length === 0 && <Fact icon={ShieldCheck}>{t("jobs.new.noAccess")}</Fact>}
+        <MayFacts may={access.may} home={home} />
+        <ReadsFact access={access} />
+        {unable ? (
+          <Fact icon={TriangleAlert}>{t("jobs.new.problem", { problem: unable })}</Fact>
+        ) : (
+          uses && <Fact icon={Gauge}>{uses}</Fact>
+        )}
+        <Fact icon={CirclePause}>{t("jobs.new.end", { name })}</Fact>
+      </ul>
+      {problem && <p role="alert">{problem}</p>}
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" variant="solid" data-pane-action disabled={busy} onClick={() => onAnswer(true)}>
+          {t("jobs.new.create", { name })}
+        </Button>
+        <Button type="button" data-pane-action disabled={busy} onClick={() => onAnswer(false)}>
+          {t("jobs.new.notNow")}
+        </Button>
+      </div>
+    </section>
+  );
+}
+
+/** hz has made it: read from the new Heinzel itself, so the sentence follows its first run. */
+export function CreatedHeinzel({ sessionId, heinzel }: { sessionId: string; heinzel: NewHeinzel }) {
+  const jobs = useHeinzelJobs(sessionId).data;
+  return (
+    <div className={`${FRAME} border-border`}>
+      <Portrait heinzel={heinzel}>
+        <p className="text-lg font-semibold [overflow-wrap:anywhere]">{heinzel.name}</p>
+        <p role="status" className="[overflow-wrap:anywhere]">
+          {jobs ? createdWords(jobs) : t("jobs.new.justCreated")}
+        </p>
+      </Portrait>
+      <p>{t("jobs.new.there")}</p>
+      <PaneActions className="mt-0">
+        <PaneAction icon={ArrowRight} to={`/heinzel/${sessionId}`}>
+          {t("jobs.new.page", { name: heinzel.name })}
+        </PaneAction>
+      </PaneActions>
+    </div>
+  );
+}

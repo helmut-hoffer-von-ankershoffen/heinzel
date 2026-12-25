@@ -91,6 +91,7 @@ import { PaneAction, PaneActions, PaneChrome } from "@/components/PaneActions";
 import { ownIcon } from "@/components/PluginIcon";
 import { Progress } from "@/components/Progress";
 import { ShareBar } from "@/components/ShareBar";
+import { chatOf, TextCard } from "@/components/TextCard";
 import { Button } from "@/components/ui/button";
 import { useViewChoice, ViewSwitcher } from "@/components/WidgetViews";
 import { restartAndApply } from "@/features/runtime/lifecycle/controller";
@@ -908,9 +909,22 @@ function ClockFigure({ zone, here }: Readonly<{ zone: string; here?: string | nu
   return clockNow(useMinute(), zone, here);
 }
 
+/** What a card stands for: the whole text it carries (`CardWidget.whole`), else the widget itself. */
+const drawn = (widget: Widget): Widget => (widget.kind === "card" && widget.whole ? widget.whole : widget);
+
+/** What "Ask <Name>" writes about a card: a sentence that says whose words follow, never the module's own name. */
+export function askText(title: string, said: string): string {
+  if (said === title) return t("today.askTitle", { title });
+  const text = said.startsWith(`${title}: `) ? said.slice(title.length + 2) : said;
+  return t("today.askCard", { title, text });
+}
+
 /** The text of a widget, for "Ask <Name>" and the footer. */
-export function widgetText(widget: Widget): string {
+export function widgetText(given: Widget): string {
+  const widget = drawn(given);
   switch (widget.kind) {
+    case "text":
+      return `${widget.title}: ${widget.text}`;
     case "card":
       return widget.body ? `${widget.title}: ${widget.body}` : widget.title;
     case "list":
@@ -1083,8 +1097,19 @@ function MachineWidgetBody({ widget, run }: { widget: Widget; run: (effect: Effe
   return <WidgetBody widget={widget} run={run} />;
 }
 
-function WidgetBody({ widget, run }: { widget: Widget; run: (effect: Effect) => void }) {
+function WidgetBody({ widget: given, run }: { widget: Widget; run: (effect: Effect) => void }) {
+  const widget = drawn(given);
   switch (widget.kind) {
+    case "text":
+      return (
+        <TextCard
+          widget={widget}
+          onOpen={() => {
+            const chat = chatOf(widget);
+            if (chat) run(chat.effect);
+          }}
+        />
+      );
     case "card":
       return (
         <>
@@ -1259,11 +1284,12 @@ const DEFAULT_SIZE: Record<Widget["kind"], keyof typeof SIZES> = {
   metric: "small",
   progress: "small",
   card: "small",
+  text: "medium",
   list: "small",
   graphic: "medium",
   chart: "medium",
 };
-export const sizeOf = (widget: Widget): keyof typeof SIZES => widget.size ?? DEFAULT_SIZE[widget.kind];
+export const sizeOf = (widget: Widget): keyof typeof SIZES => widget.size ?? DEFAULT_SIZE[drawn(widget).kind];
 
 /** The page a card opens: the view showing names its own, else the card's (`WidgetLet.detail`); none, no button. */
 export function detailOf(entry: SchemaWidgetEntry, index: number): Effect | null {
@@ -1289,12 +1315,14 @@ function WidgetCard({
   if (!widget) return null;
   // The card is named and sized by its first view; its colour, buttons and "Ask" follow the view showing.
   const views = current.views ?? [];
-  const shown = views[choice.index]?.widget ?? widget;
+  const shown = drawn(views[choice.index]?.widget ?? widget);
   const tone = "tone" in shown ? shown.tone : "neutral";
   const title = "title" in widget ? widget.title : widget.label;
-  const cardActions = shown.kind === "card" ? (shown.actions ?? []) : [];
-  // The page with the whole story: the showing view's own, else the card's; none, no Open button (detailOf).
-  const detail = detailOf(current, choice.index);
+  const cardActions = shown.kind === "card" || shown.kind === "text" ? (shown.actions ?? []) : [];
+  // The page with the whole story: the chat of the Heinzel that wrote it, else the showing view's own, else the
+  // card's; none, no Open button (detailOf).
+  const chat = shown.kind === "text" ? chatOf(shown) : null;
+  const detail = chat?.effect ?? detailOf(current, choice.index);
   return (
     <li
       className={cn(
@@ -1314,7 +1342,7 @@ function WidgetCard({
         {detail && (
           // Every card that has a page opens it from here, the same corner on every card, left of Hide.
           <PaneAction ghost icon={ArrowUpRight} data-widget-open="" onClick={() => run(detail)}>
-            {t("today.openDetail", { title })}
+            {chat?.label ?? t("today.openDetail", { title })}
           </PaneAction>
         )}
         <PaneAction ghost icon={X} onClick={() => onHide(current.id, title)}>
@@ -1338,7 +1366,7 @@ function WidgetCard({
         </div>
       )}
       {(cardActions.length > 0 || ask) && (
-        <PaneActions className="mt-auto">
+        <PaneActions className="mt-auto" words={shown.kind === "text" ? "fit" : "lead"}>
           {ordered(cardActions).map((action) => (
             <PaneAction
               key={action.label}
@@ -1350,11 +1378,7 @@ function WidgetCard({
             </PaneAction>
           ))}
           {ask && (
-            <PaneAction
-              key="ask"
-              icon={MessageSquare}
-              onClick={() => ask.ask(t("contrib.says", { module: current.module, text: widgetText(shown) }))}
-            >
+            <PaneAction key="ask" icon={MessageSquare} onClick={() => ask.ask(askText(title, widgetText(shown)))}>
               {t("today.askHeinzel", { name: ask.name })}
             </PaneAction>
           )}

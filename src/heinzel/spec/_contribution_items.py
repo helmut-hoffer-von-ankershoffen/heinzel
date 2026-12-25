@@ -15,10 +15,12 @@ from heinzel.spec._contributions import (
     MAX_BADGE,
     MAX_ITEM_ACTIONS,
     MAX_ITEMS,
+    MAX_LONG_TEXT,
     MAX_VIEWS,
     ORDER_DEFAULT,
     ORDER_MAX,
     ORDER_MIN,
+    Accessory,
     Body,
     ChartWidget,
     GraphicWidget,
@@ -34,6 +36,7 @@ from heinzel.spec._contributions import (
     Text,
     Tone,
     _Data,
+    _long_text,
     _one_line,
     _published_data,
     _zone,
@@ -231,6 +234,54 @@ Badge = Annotated[StrictInt | Annotated[str, Field(min_length=1, max_length=MAX_
 
 
 @_published_data
+class HeinzelLook(_Data):
+    """How a Heinzel looks, as the app draws it: the same choices as its own appearance, never a picture's address."""
+
+    age: Literal["baby", "young", "grown", "old"] = Field(default="grown", description="Its age.")
+    beard: Literal["none", "short", "medium", "long"] | None = Field(
+        default=None, description="Its beard; none leaves it to the age."
+    )
+    hat: Literal["red", "rust", "ochre", "green", "teal", "blue", "purple", "slate"] | None = Field(
+        default=None, description="The colour of its hat; none leaves it to the theme."
+    )
+    shirt: Literal["green", "blue", "purple", "red-brown", "ochre", "teal", "slate", "rose"] | None = Field(
+        default=None, description="The colour of its shirt; none leaves it to the theme."
+    )
+    build: Literal["slim", "regular", "round"] = Field(default="regular", description="Its body shape.")
+    accessories: list[Accessory] = Field(
+        default_factory=list[Accessory], max_length=3, description="What it wears or carries."
+    )
+
+
+@_published_data
+class WidgetHeinzel(_Data):
+    """The Heinzel a card is from: its picture and name stand on the card, and a press on them opens its chat."""
+
+    session_id: Annotated[str, Field(pattern=r"^hz-[0-9A-HJKMNP-TV-Z]{26}$")] = Field(description="Whose chat opens.")
+    name: Text = Field(description="Its name, e.g. `Helga`.")
+    look: HeinzelLook = Field(default_factory=HeinzelLook, description="How it looks.")
+
+
+@_published_data
+class TextWidget(_Data):
+    """A text shown whole: a report, or a post that waits for a yes. The card is as high as the text needs."""
+
+    kind: Literal["text"] = Field(default="text", description="A whole text.")
+    title: Text = Field(description="Its title, one line, e.g. `Morning brief`.")
+    text: Annotated[str, BeforeValidator(_long_text), Field(min_length=1, max_length=MAX_LONG_TEXT)] = Field(
+        description="Up to 4,000 characters of small Markdown: paragraphs, bold, lists and links. Pictures and HTML "
+        "are left out."
+    )
+    made_at: LiveTime | None = Field(default=None, description="When the text was made; the card says it in words.")
+    heinzel: WidgetHeinzel | None = Field(default=None, description="The Heinzel that wrote it.")
+    actions: list[WidgetAction] = Field(
+        default_factory=list[WidgetAction], max_length=MAX_ACTIONS, description="Up to three buttons."
+    )
+
+    size: Size | None = Field(default=None, description="Room in the Today grid; each kind has a default.")
+
+
+@_published_data
 class CardWidget(_Data):
     """A card: a title, a short body and up to three buttons."""
 
@@ -241,6 +292,11 @@ class CardWidget(_Data):
     icon: Icon | None = Field(default=None, description="An icon beside the title.")
     actions: list[WidgetAction] = Field(
         default_factory=list[WidgetAction], max_length=MAX_ACTIONS, description="Up to three buttons."
+    )
+    whole: TextWidget | None = Field(
+        default=None,
+        description="Set by the host only: the `TextWidget` this card stands for, drawn instead of it. An app that "
+        "doesn't know the kind shows the card, with the start of the text.",
     )
 
     size: Size | None = Field(default=None, description="Room in the Today grid; each kind has a default.")
@@ -269,9 +325,10 @@ class ListWidget(_Data):
 
 
 Widget = Annotated[
-    CardWidget | ListWidget | MetricWidget | ProgressWidget | GraphicWidget | ChartWidget, Field(discriminator="kind")
+    CardWidget | TextWidget | ListWidget | MetricWidget | ProgressWidget | GraphicWidget | ChartWidget,
+    Field(discriminator="kind"),
 ]
-"""What a widget shows: a card, a list, a metric, progress, a graphic or a chart."""
+"""What a widget shows: a card, a whole text, a list, a metric, progress, a graphic or a chart."""
 
 
 @_published_data
@@ -314,6 +371,7 @@ __all__ = [
     "Badge",
     "CardWidget",
     "DetailLine",
+    "HeinzelLook",
     "ListEntry",
     "ListWidget",
     "Live",
@@ -322,10 +380,12 @@ __all__ = [
     "LiveUntil",
     "NavSettings",
     "StatusItem",
+    "TextWidget",
     "ToggleControl",
     "View",
     "Widget",
     "WidgetAction",
+    "WidgetHeinzel",
     "WidgetView",
     "WidgetViews",
     "_NavData",

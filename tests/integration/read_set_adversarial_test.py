@@ -136,7 +136,7 @@ def test_model_cannot_stage_approval_or_mint_proof_through_turn(bound_source):
                     ]
                 )
             assert any(
-                isinstance(part, ToolReturnPart) and "unavailable" in str(part.content).lower()
+                isinstance(part, ToolReturnPart) and "there is no such tool" in str(part.content)
                 for message in messages
                 for part in message.parts
             )

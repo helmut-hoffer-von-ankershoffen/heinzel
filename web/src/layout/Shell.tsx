@@ -871,8 +871,10 @@ function Layout() {
               className={cn(
                 "workspace-panel flex flex-col bg-background",
                 flowingWorkspace && panelViews.some((view) => view.id === selectedPanel) ? "min-h-full" : "min-h-0",
-                flowingWorkspace && selectedPanel === "browser" && "h-full",
-                flowingWorkspace && ["chat", "terminal", "calendar"].includes(selectedPanel ?? "") && "max-h-full",
+                // The whole room: no strip of the page stays above what one works in.
+                flowingWorkspace &&
+                  ["browser", "chat", "terminal", "calendar"].includes(selectedPanel ?? "") &&
+                  "h-full",
                 full
                   ? "absolute inset-0"
                   : beside
@@ -906,7 +908,7 @@ function Layout() {
                           title: t("chat.title"),
                           content: (
                             <aside aria-label={t("chat.title")} className="h-full min-h-0">
-                              <ChatPanel onCollapse={() => setChatOpen(false)} />
+                              <ChatPanel beside={beside} onCollapse={() => setChatOpen(false)} />
                             </aside>
                           ),
                         },

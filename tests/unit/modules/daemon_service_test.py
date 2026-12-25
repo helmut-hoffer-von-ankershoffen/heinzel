@@ -1756,14 +1756,16 @@ def test_attestation_boundary_exposes_scoped_handover_and_rejects_forged_snapsho
 
     service = make()
     # Read-only facts only: the status, whether a tick runs jobs now (automatic updates wait, ADR 0116), whether the
-    # resident service runs a task, whether it is paused and which jobs it quarantined (ADR 0169).
+    # resident service runs a task, whether it is paused, which jobs it quarantined, whether it starts any (ADR 0169).
     assert [field.name for field in fields(DaemonAttestation)] == [
         "status",
         "job_running",
         "task_running",
         "paused",
         "quarantined",
+        "serving",
     ]
+    assert _attestation(service).serving() is False
     assert _attestation(service).status().installed is False
     assert _attestation(service).job_running() is False
     assert _attestation(service).task_running("org:calendar-reminders") is False

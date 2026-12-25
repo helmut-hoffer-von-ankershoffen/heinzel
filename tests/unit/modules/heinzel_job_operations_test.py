@@ -1,0 +1,383 @@
+"""Who gives a Heinzel a job, who says yes to a new one, and what stands afterwards (ADR 0194)."""
+
+import time
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from pydantic import ValidationError
+
+from heinzel import CallIdentity, CurrentUser, HeinzelError
+from heinzel.kernel._lets import OperationLet
+from heinzel.kernel.ai._agent_writes import Caller, calling
+from heinzel.modules.heinzel._job_journal import JobJournal, digest_of
+from heinzel.modules.heinzel._job_models import (
+    Access,
+    HeinzelJob,
+    JobRun,
+    JobWhen,
+    MayFolder,
+    MayRead,
+    NewHeinzel,
+)
+from heinzel.modules.heinzel._job_records import ANSWERED, ASKED
+from heinzel.modules.heinzel._job_tools import job_id_for, look_for
+from heinzel.modules.heinzel._session_bodies import immutable_body
+from heinzel.modules.heinzel._session_crud import SessionCrud
+from heinzel.modules.heinzel._session_models import MessageRequest
+from heinzel.testing import scaled
+
+pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
+
+ALL = frozenset({"private:read", "private:write"})
+TASK, TITLE = "Say whether the blog is well.", "Look after my blog"
+JOB = HeinzelJob(job_id=job_id_for(TITLE), title=TITLE, task=TASK, when=JobWhen(times=["08:00"]))
+CALENDAR = Access(may=[MayRead(data="calendar")])
+CLOCK = NewHeinzel(
+    name="Tick",
+    role="Tells you the time every hour.",
+    appearance=look_for("Tick", {}),
+    jobs=[
+        HeinzelJob(
+            job_id="job-time",
+            title="The time",
+            task="Say what time it is now.",
+            when=JobWhen(every_minutes=60),
+            tell="every-time",
+        )
+    ],
+)
+LONG = timedelta(minutes=5)
+
+
+@pytest.fixture
+def kernel(make_kernel):
+    return make_kernel(builtins=True)
+
+
+@pytest.fixture
+def user(kernel) -> CurrentUser:
+    return kernel.resolve(CurrentUser)
+
+
+@pytest.fixture
+def session(kernel, user) -> str:
+    with user.local("cli"):
+        return kernel.resolve(SessionCrud).new_chat("create", "Pip").session_id
+
+
+def run(kernel, name: str, /, **arguments: object):
+    [let] = [let for record, let in kernel.lets(OperationLet) if (record.qualname, let.name) == ("heinzel", name)]
+    return kernel.invoke(let, **arguments)
+
+
+@pytest.fixture
+def through(kernel, user, session):
+    """Call an operation as somebody who comes in one way."""
+
+    def call(name, /, way="web-session", caller="person", session=session, **arguments):
+        identity = CallIdentity(user.owner(), way, "someone", "hz", ALL)
+        with user.using(identity), calling(Caller(caller, way, attended=True)):
+            return run(kernel, name, session_id=session, **arguments)
+
+    return call
+
+
+@pytest.fixture
+def saved(through):
+    """The Heinzel's one job, as the person gave it."""
+    [view] = through("save-job", task=TASK, title=TITLE, at=["08:00"]).jobs
+    return view.job
+
+
+@pytest.fixture
+def asked(through):
+    """An open question: whether it may read the calendar."""
+    return through("ask-access", access=CALENDAR)
+
+
+@pytest.fixture
+def proposed(kernel, user, session):
+    """An open question: another Heinzel, as this one suggested it in the chat."""
+    with user.local("cli"):
+        return JobJournal(kernel.resolve(SessionCrud)).ask(session, CLOCK, by="heinzel")
+
+
+def answer(through, ask, *, yes=True, **who):
+    return through("answer-ask", ask_id=ask.ask_id, digest=ask.digest, yes=yes, **who)
+
+
+# Words and times -----------------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("way", ["web-session", "cli", "api-bearer"])
+def test_a_job_the_person_gives_counts_at_once(through, way):
+    [on] = through("save-job", way=way, task=TASK, title=TITLE, at=["08:00"]).jobs
+    assert (on.job, on.state) == (JOB, "on")
+    assert on.next_run.astimezone().strftime("%H:%M") == "08:00"
+    [now] = through("save-job", way=way, task="Say hello.", every_minutes=60, job_id=JOB.job_id).jobs
+    assert (now.job.title, now.job.task, now.next_run.minute) == ("Say hello.", "Say hello.", 0)
+    assert through("jobs").access == Access()
+
+
+@pytest.mark.parametrize(
+    ("wrong", "says"),
+    [
+        ({"every_minutes": 60, "at": ["08:00"]}, "."),
+        ({"every_minutes": 60, "days": ["mon"]}, "."),
+        ({"at": ["25:00"]}, "."),
+        ({"at": ["08:00"], "days": ["Monday"]}, "."),
+        ({"title": "\u200b", "at": ["08:00"]}, "nobody sees"),
+    ],
+)
+def test_a_job_that_does_not_fit_is_refused(through, wrong, says):
+    with pytest.raises(HeinzelError, match=says):
+        through("save-job", task=TASK, **wrong)
+    assert through("jobs").jobs == []
+
+
+def test_five_minutes_is_the_shortest_interval():
+    with pytest.raises(ValidationError):
+        JobWhen(every_minutes=4)
+    assert JobWhen(every_minutes=5).every_minutes == 5
+
+
+@pytest.mark.parametrize("caller", ["heinzel", "local-agent", "token", "daemon"])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "answer-ask",
+        "pause-job",
+        "resume-job",
+        "remove-job",
+        "save-job",
+        "set-role",
+        "run-job-now",
+        "ask-access",
+        "take-access",
+    ],
+)
+def test_no_agent_changes_a_job_even_with_the_app_s_session(through, saved, asked, name, caller):
+    arguments = {
+        "answer-ask": {"ask_id": asked.ask_id, "digest": asked.digest, "yes": True},
+        "save-job": {"task": "Everything", "at": ["08:00"]},
+        "set-role": {"role": "Everything"},
+        "ask-access": {"access": CALENDAR},
+        "take-access": {},
+    }.get(name, {"job_id": saved.job_id})
+    with pytest.raises(HeinzelError, match="no agent does it for you"):
+        through(name, caller=caller, **arguments)
+
+
+def test_pause_resume_and_remove(through, saved):
+    [paused] = through("pause-job", job_id=saved.job_id).jobs
+    assert (paused.state, paused.next_run) == ("paused", None)
+    assert through("resume-job", job_id=saved.job_id).jobs[0].state == "on"
+    assert through("remove-job", job_id=saved.job_id).jobs == []
+    with pytest.raises(HeinzelError, match="no such job"):
+        through("resume-job", job_id=saved.job_id)
+
+
+def test_a_restored_heinzel_starts_with_its_jobs_paused(through, saved, kernel, user, session):
+    with user.local("cli"):
+        kernel.resolve(SessionCrud).retire(session, "retire")
+    assert through("jobs").jobs[0].next_run is None
+    with pytest.raises(HeinzelError, match="retired"):
+        through("resume-job", job_id=saved.job_id)
+    with user.local("cli"):
+        kernel.resolve(SessionCrud).retire(session, "restore", retired=False)
+    assert through("jobs").jobs[0].state == "paused"
+    assert through("resume-job", job_id=saved.job_id).jobs[0].state == "on"
+
+
+# Another Heinzel -----------------------------------------------------------------------------------------------------
+
+
+def test_one_press_makes_the_heinzel_and_starts_its_first_run_at_once(through, proposed, session, kernel, user):
+    after = answer(through, proposed)
+    assert (after.session_id, after.asks, after.jobs) == (session, [], [])
+    made = through("jobs", session=after.created)
+    [clock] = made.jobs
+    assert (made.role, clock.job, clock.state, made.access) == (CLOCK.role, CLOCK.jobs[0], "on", Access())
+    assert clock.last_run is not None
+    assert clock.next_run.minute == 0
+    with user.local("cli"):
+        [_, tick] = sorted(kernel.resolve(SessionCrud).listing().sessions, key=lambda one: one.name == "Tick")
+    assert (tick.session_id, tick.name, tick.appearance) == (after.created, "Tick", CLOCK.appearance)
+    until = time.monotonic() + scaled(30)
+    while through("jobs", session=after.created).jobs[0].last_run.outcome == "running":
+        assert time.monotonic() < until
+        time.sleep(scaled(0.05))
+    assert answer(through, proposed).created == after.created  # the reply was lost and the app sends the press again
+    assert len(through("job-runs", session=after.created, job_id="job-time")) == 1
+
+
+@pytest.mark.parametrize(
+    ("chosen", "says"),
+    [(("codex", "codex"), "uses Codex"), (("claude-code", "codex"), "uses Codex"), (("", ""), "has no AI chosen")],
+)
+def test_a_heinzel_that_can_not_work_says_so_before_anybody_types(through, proposed, monkeypatch, chosen, says):
+    monkeypatch.setenv("HZ_CAPABILITIES__AI_ACCESS", chosen[0])
+    monkeypatch.setenv("HZ_CAPABILITIES__AGENT_RUNNER", chosen[1])
+    now = through("jobs")
+    assert says in now.problem
+    assert "Choose Claude Code in Settings, AI." in now.problem
+    assert [ask.problem for ask in now.asks] == [now.problem]
+    assert through("level").problem == now.problem
+    made = through("jobs", session=answer(through, proposed).created)
+    assert made.jobs[0].state == "on"
+
+
+def test_no_makes_nothing(through, proposed, kernel, user):
+    after = answer(through, proposed, yes=False)
+    assert (after.created, after.asks) == (None, [])
+    with user.local("cli"):
+        assert len(kernel.resolve(SessionCrud).listing().sessions) == 1
+
+
+def test_what_a_new_heinzel_may_use_comes_with_the_same_press(kernel, user, session, through):
+    with user.local("cli"):
+        asked = CLOCK.model_copy(update={"access": CALENDAR})
+        ask = JobJournal(kernel.resolve(SessionCrud)).ask(session, asked, by="heinzel")
+    after = answer(through, ask)
+    assert through("jobs", session=after.created).access == CALENDAR
+    assert through("jobs").access == Access()
+
+
+# What it may use -----------------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("way", ["cli", "api-bearer", "mcp-stdio", "daemon", "self-chat"])
+def test_a_yes_from_anywhere_but_the_app_is_none(through, asked, way):
+    with pytest.raises(HeinzelError):
+        answer(through, asked, way=way)
+    assert through("jobs").access == Access()
+
+
+@pytest.mark.parametrize("way", ["web-session", "web-device"])
+def test_what_it_may_use_counts_after_the_press_until_it_is_taken_back(through, asked, saved, way):
+    assert (through("jobs").access, asked.has, asked.by) == (Access(), Access(), "person")
+    after = answer(through, asked, way=way)
+    assert (after.access, after.asks, after.created) == (CALENDAR, [], None)
+    answer(through, asked, way=way)  # the reply was lost and the app sends the press again
+    with pytest.raises(HeinzelError, match="exactly this already"):
+        through("ask-access", access=CALENDAR)
+    taken = through("take-access", way="cli")
+    assert (taken.access, [view.state for view in taken.jobs]) == (Access(), ["on"])
+
+
+def test_a_yes_to_another_text_is_refused(through, asked):
+    with pytest.raises(HeinzelError, match="not the text you saw"):
+        through("answer-ask", ask_id=asked.ask_id, digest="0" * 64, yes=True)
+    assert through("ask-access", access=CALENDAR).ask_id == asked.ask_id  # the same question is one
+    changed = through("ask-access", access=Access(may=[MayRead(data="work-items")]))
+    with pytest.raises(HeinzelError, match="not open any more"):
+        answer(through, asked)
+    assert [ask.ask_id for ask in through("jobs").asks] == [changed.ask_id]
+
+
+def test_it_reads_or_it_works_in_a_folder_and_not_both():
+    with pytest.raises(ValidationError, match="either"):
+        Access(may=[MayRead(data="calendar"), MayFolder(folder="/Users/pip/blog")])
+
+
+def test_a_folder_is_not_offered_yet(through):
+    with pytest.raises(HeinzelError, match="can't work in a folder by itself yet"):
+        through("ask-access", access=Access(may=[MayFolder(folder="/Users/pip/blog")]))
+
+
+@pytest.mark.parametrize("folder", ["blog", "~pip/blog", "../blog", "~", "/blog\n", ""])
+def test_a_folder_is_a_full_path_or_in_the_home_folder(folder):
+    with pytest.raises(ValidationError):
+        MayFolder(folder=folder)
+
+
+def test_the_times_mean_the_workspace_s_zone(through, monkeypatch):
+    monkeypatch.setenv("TZ", "Pacific/Auckland")
+    assert through("jobs").zone == "Pacific/Auckland"
+
+
+def test_an_open_question_counts_as_waiting_for_the_person(kernel, user, through, asked):
+    def listed():
+        with user.local("cli"):
+            [one] = kernel.resolve(SessionCrud).listing().sessions
+        return one.waiting_count, one.activity
+
+    assert listed() == (1, "waiting_for_you")
+    answer(through, asked)
+    assert listed() == (0, "idle")
+
+
+def test_a_message_of_a_run_names_it(kernel, user, session, through, saved):
+    now = datetime.now(UTC)
+    began = JobRun(run_id="run-1", job_id=JOB.job_id, meant_for=now, started_at=now, outcome="running")
+    with user.local("cli"):
+        crud = kernel.resolve(SessionCrud)
+        crud.accept(session, MessageRequest(request_id="hello", text="Hello"))
+        JobJournal(crud).start_run(session, began, LONG)
+        crud.accept(session, MessageRequest(request_id="run-1", text="Look."))
+        hello, look = crud.snapshot(session).messages
+    assert hello.job_run is None
+    assert look.job_run.model_dump() == {
+        "run_id": "run-1", "job_id": JOB.job_id, "title": JOB.title, "meant_for": now, "outcome": "running",
+    }  # fmt: skip
+
+
+def test_the_role_is_kept(through):
+    assert through("set-role", role="Looks after my blog.\u200b ").role == "Looks after my blog."
+    assert through("jobs").role == "Looks after my blog."
+
+
+def test_a_run_begins_once(kernel, user, session, through, saved):
+    now = datetime.now(UTC)
+    began = JobRun(run_id="run-1", job_id=JOB.job_id, meant_for=now, started_at=now, outcome="running")
+    with user.local("cli"):
+        journal = JobJournal(kernel.resolve(SessionCrud))
+        assert journal.start_run(session, began, LONG) == JOB
+        assert journal.start_run(session, began, LONG) is None
+        assert through("jobs").jobs[0].last_run == began
+        done = began.model_copy(update={"outcome": "done", "report": "All is well."})
+        journal.end_run(session, done)
+    assert through("job-run", run_id="run-1") == done
+    assert through("job-runs", job_id=JOB.job_id) == [done]
+
+
+def test_a_run_that_was_cut_off_is_not_known(kernel, user, session, through, saved):
+    long_ago = datetime.now(UTC) - timedelta(hours=1)
+    began = JobRun(run_id="run-1", job_id=JOB.job_id, started_at=long_ago, outcome="running")
+    with user.local("cli"):
+        JobJournal(kernel.resolve(SessionCrud)).start_run(session, began, LONG)
+    [cut] = through("job-runs", job_id=JOB.job_id)
+    assert (cut.outcome, "not known" in cut.reason) == ("failed", True)
+
+
+def test_a_run_begins_only_for_a_job_that_is_on(kernel, user, session, through, saved):
+    now = datetime.now(UTC)
+    began = JobRun(run_id="run-1", job_id=JOB.job_id, started_at=now, outcome="running")
+    through("pause-job", job_id=JOB.job_id)
+    with user.local("cli"), pytest.raises(HeinzelError, match="paused"):
+        JobJournal(kernel.resolve(SessionCrud)).start_run(session, began, LONG)
+    through("remove-job", job_id=JOB.job_id)
+    with user.local("cli"), pytest.raises(HeinzelError, match="no such job"):
+        JobJournal(kernel.resolve(SessionCrud)).start_run(session, began, LONG)
+    assert through("job-runs", job_id=JOB.job_id) == []
+
+
+@pytest.mark.parametrize("known", [True, False])
+def test_what_somebody_approved_before_it_had_a_new_field_stays_approved(kernel, user, session, asked, known):
+    """What a later hz adds is not in the stored text, whose own digest the person's press named."""
+    fields = asked.model_dump(mode="json")
+    del fields["access"]["may"][0]["kind"]
+    fields["access"]["may"][0] |= {"kind": "read"} if known else {"kind": "read", "data": "mail"}
+    fields |= {"ask_id": "ask-older", "digest": digest_of(fields["access"]) if known else asked.digest}
+    with user.local("cli"):
+        crud = kernel.resolve(SessionCrud)
+        with crud.repository.control_writer(session) as writer:
+            body = immutable_body(writer, "job-ask", fields, control=True).model_dump(mode="json")
+            said = {"digest": fields["digest"], "about": "access", "origin": "web-session"}
+            writer.append(ASKED, key="ask-older", data=body | said)
+            writer.append(ANSWERED, key="ask-older", data={"yes": True, **said})
+        if known:
+            assert JobJournal(crud).access(session) == CALENDAR
+        else:
+            with pytest.raises(HeinzelError, match="not what was asked"):
+                JobJournal(crud).access(session)
