@@ -19,6 +19,11 @@ browser, Electron, release acceptance) and its limits.
   run are CI jobs. The long jobs `macos-web` and `macos-supervised` also ask for `heinzel-mac-fast`, which the slower
   Air does not register, while the variable `MAC_FAST_LABEL` is `on`. Host labels such as `mini-pro` are for diagnostics
   only.
+- The hosts serve waiting jobs in this order: a release, main, batches, single pull requests, schedules. It is a head
+  start of up to 90 minutes, not a wall, so nobody waits for ever. GitHub gives a new machine any waiting job its labels
+  allow, so a job also names its urgency while the variable `MAC_ORDER_LABELS` is `on`: `heinzel-mac-batch`,
+  `heinzel-mac-pr` or `heinzel-mac-later` (a schedule); main and a release's pull request name none. A machine started
+  for main's job then lacks the other three. Set the variable only when every host registers them, or jobs wait for ever.
 - Jobs with signing or publishing secrets (`publish.yml`, `release-ios.yml`) run there only for a push or an owner
   dispatch on `main` or a `v*` tag of this repository, never for a pull request. The secrets stay in protected
   environments, the signing identity goes into a temporary keychain, and the VM is destroyed after the job.
