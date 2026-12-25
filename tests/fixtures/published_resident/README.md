@@ -4,8 +4,8 @@
 cross-version tests use these manifests to check what a process can still import after updating in place.
 
 Updates start from 0.9.66 or later ([ADR 0180](../../../docs/adr/0180-updates-start-from-0-9-66-or-later.md)), so the update
-checks read the manifest of that release, of 0.9.99rc33, the last one with the earlier names of the channel Dev, and of
-0.9.99rc62, a recent one whose app shows the cards of a chat.
+checks read the manifest of that release, of 0.9.98, which everybody on Stable has, of 0.9.99rc33, the last one with the
+earlier names of the channel Dev, and of 0.9.99rc62, a recent one whose app shows the cards of a chat.
 
 ## Core 0.9.66
 
@@ -23,10 +23,17 @@ checks read the manifest of that release, of 0.9.99rc33, the last one with the e
 - PyPI wheel `heinzel-0.9.98-py3-none-any.whl` has SHA-256
   `591fc22485fe474d243b9fca44f09122e3588eb88bd56fa70a414347819a8189`, as the
   [PyPI release metadata](https://pypi.org/pypi/heinzel/0.9.98/json) says; uv installed it from there.
-- Three runs of `record.py` with CPython 3.15, isolated uv environments and fresh private homes produced identical text.
-- The manifest records 470 resident modules, 237 defining modules and 535 lazy imports. Compressed with
-  `gzip -n -9`, its SHA-256 is `1b5446711ff29d44cf4ed842e50132587005391f2fa3535c71cf444f64744338`.
-- It is read for its `fields` only, not for its imports.
+- Two runs each of `record.py`, `record.py web` and `record.py daemon` with CPython 3.15, isolated uv environments and
+  fresh private homes produced identical text.
+- `0.9.98` records 489 resident modules, 247 defining modules and 535 lazy imports. Compressed with `gzip -n -9`, its
+  SHA-256 is `8da0128a9d98bdfe43d7a3ea9890fed953bbcd2497bf1125c6e84e13264fc537`.
+- `0.9.98-web`, the web server after a window opened, records 601 resident modules, 325 defining modules and 521 lazy
+  imports; its SHA-256 is `f689a07f0dc7cdd6d8307c50beb7d57315ffe539807384b6d5b9b69786490def`.
+- `0.9.98-daemon`, the background service after its first job ended, records 525 resident modules, 273 defining modules
+  and 521 lazy imports; its SHA-256 is `ecebcf062168def8b065269ac183f3ba3721854eb85c916756fa249796e75975`. Its children
+  start from the new files, so only the service itself goes on with the old ones.
+- `record.py` loads the command line first, as `hz` does. Since this release the kernel alone no longer loads it, and
+  what a command never lacks would be reported.
 
 ## Core 0.9.99rc33
 

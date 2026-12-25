@@ -18,7 +18,8 @@ Record a published version (never against a real profile):
         tests/fixtures/published_resident/record.py | gzip -n -9 > tests/fixtures/published_resident/VERSION.txt.gz
 
 With `web` as its argument the process is the web server after a window opened, in this interpreter on a free port:
-what an update that another process made replaces beneath it until it restarts.
+what an update that another process made replaces beneath it until it restarts. With `daemon` it is the background
+service after its first job ran, in a child of its own.
 
 Stored compressed: the names are a published version's own, and text scans of the tests must not read them.
 """
@@ -28,6 +29,7 @@ import contextlib
 import inspect
 import io
 import os
+import signal
 import sys
 import threading
 import time
@@ -70,7 +72,8 @@ def _lazy(module: str, package: bool, tree: ast.AST) -> Iterator[tuple[str, list
 def _pending(module: str, package: bool, tree: ast.Module, resident: object) -> Iterator[tuple[str, list[str]]]:
     """Module-level imports whose names a resident module still holds as lazy bindings: their first use loads them."""
     names = vars(resident)
-    for node in tree.body:
+    asked = [inner for node in tree.body if isinstance(node, ast.If) for inner in node.body]  # `if hasattr(...):`
+    for node in tree.body + asked:
         if isinstance(node, ast.ImportFrom):
             target = _target(module, package, node)
             bound = [a.name for a in node.names if type(names.get(a.asname or a.name)).__name__ == "lazy_import"]
@@ -127,10 +130,34 @@ def _serve_a_window(then: Callable[[], None]) -> None:
         cli()
 
 
+def _serve_the_jobs(then: Callable[[], None]) -> None:
+    """Run `hz system daemon serve --foreground` here until its first child has ended, stop it, then record."""
+    from heinzel import Settings
+
+    Settings().log_dir.mkdir(parents=True)  # an installation makes it, and a child writes there
+
+    def stop() -> None:
+        while not any('"last_end": "' in path.read_text() for path in Path.home().rglob("scheduler.json")):
+            time.sleep(0.5)
+        os.kill(os.getpid(), signal.SIGTERM)  # it drains, as at the end of a session
+
+    threading.Thread(target=stop, daemon=True).start()
+    sys.argv = ["hz", "system", "daemon", "serve", "--foreground"]
+    from heinzel.heads.cli import main as cli
+
+    with contextlib.suppress(SystemExit), contextlib.redirect_stdout(io.StringIO()):
+        cli()
+    then()
+
+
 def main() -> None:
     if sys.argv[1:] == ["web"]:
         _serve_a_window(_record)
         return
+    if sys.argv[1:] == ["daemon"]:
+        _serve_the_jobs(_record)
+        return
+    import heinzel.heads.cli  # noqa: F401 - what `hz` itself loads first
     from heinzel.kernel import boot
 
     boot()

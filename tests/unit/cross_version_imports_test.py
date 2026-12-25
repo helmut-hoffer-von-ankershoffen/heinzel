@@ -30,10 +30,20 @@ REPO = Path(__file__).resolve().parents[2]
 SOURCE = REPO / "src"
 MANIFESTS = REPO / "tests/fixtures/published_resident"
 # What users update from.
-VERSIONS = ("0.9.66", "0.9.99rc33", "0.9.99rc33-web", "0.9.99rc62", "0.9.99rc62-web")
-"""The oldest release users update from (ADR 0180), the last one with the channel Dev's earlier names, and a recent
-one, whose web app shows a chat's cards: each as a command after boot, the later two also as the web server after a
-window opened, whose files another process replaces."""
+VERSIONS = (
+    "0.9.66",
+    "0.9.98",
+    "0.9.98-web",
+    "0.9.98-daemon",
+    "0.9.99rc33",
+    "0.9.99rc33-web",
+    "0.9.99rc62",
+    "0.9.99rc62-web",
+)
+"""The oldest release users update from (ADR 0180), the one everybody on Stable has, the last one with the channel Dev's
+earlier names, and a recent one, whose web app shows a chat's cards. Each is there as a command after boot, the later
+three also as the web server after a window opened, and Stable's as the background service after its first job: their
+files another process replaces, and they go on with what they hold until they restart."""
 DEFINING = VERSIONS  # recorded with their `define` lines
 # Packages the kernel move (KERNEL-HARNESS-056) fills: loading a moved resident class here
 # after a swap bypasses its compatibility facade. Helper and package loads alone are harmless.
@@ -92,7 +102,7 @@ class Published:
 def published(version: str) -> Published:
     record = Published()
     header, *lines = gzip.decompress((MANIFESTS / f"{version}.txt.gz").read_bytes()).decode().splitlines()
-    assert header == f"version {version.removesuffix('-web')}", f"record {version} again with record.py"
+    assert header == f"version {version.partition('-')[0]}", f"record {version} again with record.py"
     for line in lines:
         kind, *rest = line.split(" ")
         if kind == "resident":
@@ -179,30 +189,53 @@ class Tree:
         tree, _ = self.modules[module]
         return {node.name for node in tree.body if isinstance(node, ast.ClassDef)}
 
-    def top_level_imports(self, module: str) -> Iterator[tuple[str, list[str]]]:
+    def top_level_imports(self, module: str) -> Iterator["Import"]:
         """What executing the module imports at once (outside functions and TYPE_CHECKING)."""
         tree, package = self.modules[module]
+        modules: dict[str, str] = {}
 
-        def visit(nodes: list[ast.stmt]) -> Iterator[tuple[str, list[str]]]:
+        def visit(nodes: list[ast.stmt], asked: "Asked | None" = None) -> Iterator["Import"]:
             for node in nodes:
                 if isinstance(node, ast.ImportFrom):
                     target = node.module if node.level == 0 else _relative(module, package, node)
                     if target and target.split(".")[0] == "heinzel":
-                        yield target, [alias.name for alias in node.names]
+                        modules.update({a.asname or a.name: f"{target}.{a.name}" for a in node.names})
+                        yield target, tuple(alias.name for alias in node.names), asked
                 elif isinstance(node, ast.Import):
-                    yield from ((alias.name, []) for alias in node.names if alias.name.split(".")[0] == "heinzel")
+                    yield from ((a.name, (), asked) for a in node.names if a.name.split(".")[0] == "heinzel")
                 elif isinstance(node, ast.If):
-                    yield from visit(
-                        node.orelse if "TYPE_CHECKING" in ast.unparse(node.test) else node.body + node.orelse
-                    )
+                    yield from visit(_running(node), _question(node.test, modules) or asked)
+                    yield from visit(node.orelse, asked)
                 elif isinstance(node, ast.Try):
                     if not any(_guards_import(handler) for handler in node.handlers):  # a guarded import may fail
-                        yield from visit(node.body)
-                    yield from visit([s for handler in node.handlers for s in handler.body] + node.orelse)
+                        yield from visit(node.body, asked)
+                    yield from visit([s for handler in node.handlers for s in handler.body] + node.orelse, asked)
                 elif isinstance(node, ast.With):
-                    yield from visit(node.body)
+                    yield from visit(node.body, asked)
 
         yield from visit(tree.body)
+
+
+type Asked = tuple[str, str]
+"""A module and a name: the import runs only where that module has it (`if hasattr(MODULE, "NAME"):`)."""
+type Import = tuple[str, tuple[str, ...], Asked | None]
+
+
+def _running(node: ast.If) -> list[ast.stmt]:
+    """The body, unless it is for type checkers alone."""
+    alone = "TYPE_CHECKING" in ast.unparse(node.test) and not isinstance(node.test, ast.BoolOp)
+    return [] if alone else node.body
+
+
+def _question(test: ast.expr, modules: Mapping[str, str]) -> Asked | None:
+    """What `hasattr(MODULE, "NAME")` asks, also after `TYPE_CHECKING or`; None for any other condition."""
+    if isinstance(test, ast.BoolOp) and ast.unparse(test.values[0]) == "TYPE_CHECKING" and len(test.values) == 2:
+        test = test.values[1] if isinstance(test.op, ast.Or) else test
+    match test:
+        case ast.Call(func=ast.Name(id="hasattr"), args=[ast.Name(id=held), ast.Constant(value=str(name))]):
+            return (modules[held], name) if held in modules else None
+        case _:
+            return None
 
 
 type Imports = tuple[tuple[str, tuple[str, ...]], ...]
@@ -212,7 +245,7 @@ type Imports = tuple[tuple[str, tuple[str, ...]], ...]
 class SourceTree:
     """Immutable scan summaries; no AST or mutable container escapes into another test."""
 
-    modules: Mapping[str, tuple[frozenset[str], frozenset[str], Imports, Imports]]
+    modules: Mapping[str, tuple[frozenset[str], frozenset[str], tuple[Import, ...], Imports]]
 
     def defines(self, module: str, name: str) -> bool:
         return f"{module}.{name}" in self.modules or name in self.modules[module][0]
@@ -220,7 +253,7 @@ class SourceTree:
     def classes(self, module: str) -> frozenset[str]:
         return self.modules[module][1]
 
-    def top_level_imports(self, module: str) -> Imports:
+    def top_level_imports(self, module: str) -> tuple[Import, ...]:
         return self.modules[module][2]
 
     def hook_imports(self, module: str) -> Imports:
@@ -237,7 +270,7 @@ def source_tree() -> SourceTree:
                 module: (
                     tree.defined_names(module),
                     frozenset(tree.classes(module)),
-                    tuple((target, tuple(names)) for target, names in tree.top_level_imports(module)),
+                    tuple(tree.top_level_imports(module)),
                     tuple((target, tuple(names)) for target, names in tree.hook_imports(module)),
                 )
                 for module in tree.modules
@@ -264,6 +297,15 @@ def _loads(tree: Tree | SourceTree, target: str, names: list[str] | tuple[str, .
     parts = target.split(".")
     chain = [".".join(parts[:i]) for i in range(1, len(parts) + 1)] + [f"{target}.{n}" for n in names]
     return [name for name in chain if name in tree.modules]
+
+
+def _run(module: str, old: Published, tree: Tree | SourceTree) -> Imports:
+    """The imports `module` runs in the old process; one that asked first does without what that process lacks."""
+    return tuple(
+        (target, names)
+        for target, names, asked in tree.top_level_imports(module)
+        if asked is None or asked[0] not in old.resident or old.has(*asked)
+    )
 
 
 def swap_problems(old: Published, tree: Tree | SourceTree) -> dict[str, list[str]]:
@@ -299,7 +341,7 @@ def _swap(old: Published, tree: Tree | SourceTree) -> tuple[dict[str, list[str]]
             if module in seen or module in old.resident:
                 continue
             seen.add(module)
-            for imported, wanted in tree.top_level_imports(module):
+            for imported, wanted in _run(module, old, tree):
                 if imported in old.resident:
                     missing = [n for n in wanted if not old.has(imported, n) and f"{imported}.{n}" not in tree.modules]
                     if missing and "__getattr__" in old.resident[imported] and imported in tree.modules:
@@ -329,7 +371,7 @@ def _moved_to(old_module: str, name: str, new_module: str, tree: Tree | SourceTr
     if old_module.rpartition(".")[2] == new_module.rpartition(".")[2]:
         return True
     return old_module in tree.modules and any(
-        target == new_module and name in names for target, names in tree.top_level_imports(old_module)
+        target == new_module and name in names for target, names, _ in tree.top_level_imports(old_module)
     )
 
 
@@ -438,6 +480,27 @@ module.sings("a song")
         "heinzel.modules.brand_new needs operation(health_feature=)",
         "heinzel.modules.brand_new needs sings",
     ]
+
+
+def test_a_file_that_asks_first_needs_only_what_the_older_hz_has() -> None:
+    """Pin the model: `if hasattr(MODULE, "NAME")` counts where the held module has the name, and only there."""
+    held, fresh = "heinzel.services.core._attention", "heinzel.modules.brand_new"
+    source = """
+from heinzel.services.core import _attention as planner
+if TYPE_CHECKING or hasattr(planner, "plan_day"):
+    from heinzel.services.core._attention import plan_day, plan_night
+"""
+    tree = Tree(SOURCE)
+    tree.modules[fresh] = (ast.parse(source), False)
+
+    def problems(*names: str) -> list[str]:
+        old = Published({"heinzel.services.core": {"_attention"}, held: set(names)}, lazy=[("probe", fresh, [])])
+        return swap_problems(old, tree).get(fresh, [])
+
+    assert problems("Object") == []
+    assert problems("plan_day") == [f"{fresh} needs {held}.plan_night"]
+    tree.modules[fresh] = (ast.parse(source.replace("hasattr(planner", "hasattr(unknown")), False)
+    assert problems("Object") == [f"{fresh} needs {held}.plan_day", f"{fresh} needs {held}.plan_night"]
 
 
 def test_recent_evidence_loads_without_any_resident_kernel_exports() -> None:
