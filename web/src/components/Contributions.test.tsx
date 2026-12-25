@@ -802,6 +802,22 @@ describe("Graphic widget rows", () => {
     }
   });
 
+  it("cuts no line of a list or of the left column: what is too long goes on below", async () => {
+    const text = "Picture service, demo account: its key is no longer valid, sign in again";
+    const detail = "Read an hour ago, and it is asked again as soon as the key is a new one";
+    const line = "Sign in to the picture service again on the Mac that serves it";
+    const list = { ...merged, id: "media:today", widget: { kind: "list", title: "Media", items: [{ text, detail }] } };
+    const beside = { ...status[0], id: "media:key", slots: { footer: false, sidebar: true } };
+    mockApi({
+      ...answers,
+      "/api/system/ui/widgets": [list],
+      "/api/system/ui/status": [{ ...beside, item: { text: line, tone: "warn", icon: "circle-alert" } }],
+    });
+    renderAt("/");
+    for (const words of [text, detail, line])
+      expect((await screen.findByText(words)).className).not.toMatch(/truncate|line-clamp|nowrap/);
+  });
+
   it("shows both of two items that say the same", async () => {
     const complaint = vi.spyOn(console, "error");
     const items = [

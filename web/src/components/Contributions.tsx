@@ -597,14 +597,16 @@ function SidebarStatusItem({
         aria-expanded={more ? open : undefined}
         aria-describedby={more ? detailId : undefined}
         className={cn(
-          "flex min-w-0 items-center gap-1.5 rounded px-1 hover:bg-accent/60",
+          "flex min-w-0 items-start gap-1.5 rounded px-1 hover:bg-accent/60",
           compact && "w-full py-1 text-left",
           TONE_TEXT[item.tone],
           !item.effect && !more && "cursor-default",
         )}
       >
-        <IconOf icon={item.icon} src={item.icon_src} />
-        <span className={cn("truncate", item.live?.kind === "clock" && "font-mono tabular-nums")}>{label}</span>
+        <IconOf icon={item.icon} src={item.icon_src} className="mt-[calc((1lh-0.875rem)/2)]" />
+        <span className={cn("min-w-0 wrap-anywhere", item.live?.kind === "clock" && "font-mono tabular-nums")}>
+          {label}
+        </span>
       </button>
       {more && open && (
         <div
@@ -1104,10 +1106,10 @@ function WidgetBody({ widget, run }: { widget: Widget; run: (effect: Effect) => 
               const text = (
                 <>
                   <span className={cn("flex justify-between gap-2", TONE_TEXT[item.tone])}>
-                    <span className="truncate">{item.text}</span>
+                    <span className="min-w-0 wrap-anywhere">{item.text}</span>
                     <ListLive live={(item as { live?: Live | null }).live} />
                   </span>
-                  {item.detail && <span className="block truncate text-muted-foreground">{item.detail}</span>}
+                  {item.detail && <span className="block wrap-anywhere text-muted-foreground">{item.detail}</span>}
                 </>
               );
               return (
