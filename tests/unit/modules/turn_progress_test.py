@@ -159,13 +159,33 @@ def told(desk) -> list[dict]:  # noqa: F811
     return json.loads(str(parts[0].content))
 
 
+def test_a_suggestion_that_stands_on_its_card_is_no_work_to_go_on_with():
+    made = [("job_list", "completed"), ("heinzel_propose", "completed"), ("access_ask", "denied")]
+    assert closing_text("provider", TurnPace(), made) == "Suggested a new Heinzel. Look at the card in this chat."
+    stopped = closing_text("stopped", TurnPace(), made)
+    assert stopped.splitlines()[2:] == [
+        "Done:",
+        "",
+        "- Looked at its jobs",
+        "- Suggested a new Heinzel",
+        "",
+        "Asked for, but not done:",
+        "",
+        "- Ask to use more of your data",
+        "",
+        "Look at the card in this chat.",
+    ]
+    assert "Go on" in closing_text("provider", TurnPace(), [("heinzel_propose", "denied")])
+
+
 def test_the_next_turn_hears_what_an_unfinished_answer_had_done_as_data(desk):  # noqa: F811
     desk.chat.pace = lambda: TurnPace(requests=3)
     desk.respond = lambda _messages, info: look(len(desk.asked)) if info.function_tools else say(info, "Two are read.")
     assert desk.ask("long").ending == "requests"
     desk.respond = lambda _messages, info: say(info, "The rest is read.")
     assert desk.ask("next").ending is None
-    *_, unfinished, latest = told(desk)
+    *_, unfinished, clock, latest = told(desk)
+    assert (clock["role"], clock["text"][:6]) == ("system", "It is ")
     assert unfinished == {
         "role": "assistant",
         "text": "Two are read.",
@@ -174,4 +194,4 @@ def test_the_next_turn_hears_what_an_unfinished_answer_had_done_as_data(desk):  
     }
     assert latest == {"role": "user", "text": "Do the long thing"}
     desk.ask("third")
-    assert told(desk)[-2] == {"role": "assistant", "text": "The rest is read."}  # it was finished
+    assert told(desk)[-3] == {"role": "assistant", "text": "The rest is read."}  # it was finished

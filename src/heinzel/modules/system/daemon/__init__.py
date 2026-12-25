@@ -90,6 +90,7 @@ def _attestation(service: DaemonService) -> DaemonAttestation:
         task_running=service.task_running,
         paused=lambda: service.paused and service.status().installed,
         quarantined=lambda: {job: found.text for job, found in service.quarantined().items()},
+        serving=service.serving,
     )
 
 

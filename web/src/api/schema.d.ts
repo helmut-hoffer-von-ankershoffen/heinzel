@@ -14136,12 +14136,6 @@ export interface components {
          */
         Notice: {
             /**
-             * Asked
-             * @description Whether its person ordered it for this time, so it comes then.
-             * @default false
-             */
-            asked: boolean;
-            /**
              * At
              * Format: date-time
              * @description When it was recorded.
@@ -14194,6 +14188,11 @@ export interface components {
             key: string;
             /** @description What it is about. */
             kind: components["schemas"]["NoticeKind"];
+            /**
+             * Order
+             * @description What its person ordered it for, such as a job; it comes at its time then.
+             */
+            order?: string | null;
             /**
              * Popup
              * @description Whether it is shown as a desktop notification at all; false: in the list only.

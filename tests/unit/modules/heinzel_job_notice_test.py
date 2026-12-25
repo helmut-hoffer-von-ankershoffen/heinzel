@@ -26,12 +26,12 @@ def berlin(monkeypatch):
     monkeypatch.setenv("TZ", "Europe/Berlin")
 
 
-def tell(service, now: datetime, when: JobWhen = HOURLY, *, asked: bool = True) -> str:
+def tell(service, now: datetime, when: JobWhen = HOURLY, *, ordered: bool = True) -> str:
     """The report of a run that ends at `now`, as `RunNotice` sends it."""
     said = f"It is {now:%H:%M}."
-    ordered = {"asked": True, "expires": over_at(when, now)} if asked else {}
+    more = {"order": "job", "expires": over_at(when, now)} if ordered else {}
     assert service.emit_once(
-        NoticeKind.HEINZEL, "The time", said, route="/", command="hz", key=f"job:{now.isoformat()}", **ordered
+        NoticeKind.HEINZEL, "The time", said, route="/", command="hz", key=f"job:{now.isoformat()}", **more
     )
     return said
 
@@ -47,7 +47,7 @@ def shown(service, now: datetime) -> list[str]:
 def test_an_ordered_notice_comes_at_its_time_also_outside_working_hours(make, clock, now):  # noqa: F811
     service, clock.now = make(), now
     said = tell(service, now)
-    waits = tell(service, now + timedelta(seconds=1), asked=False)
+    waits = tell(service, now + timedelta(seconds=1), ordered=False)
     assert shown(service, now) == [said]
     assert waits not in shown(service, now)
 
@@ -77,6 +77,16 @@ def test_waking_after_three_hours_tells_one_time_the_one_it_is_then(make, clock)
     assert shown(service, woke) == [said] == ["It is 16:20."]
 
 
+def test_an_hourly_one_is_one_line_in_the_list_and_not_24_a_day(make, clock):  # noqa: F811
+    service, clock.now = make(), WEEKDAY
+    other = tell(service, clock.now, ordered=False)
+    for _ in range(24):
+        said = tell(service, clock.now)
+        clock.now += timedelta(hours=1)
+    assert [notice.body for notice in service.recent()] == [said, other]
+    assert len(service.store.read()) == 3  # with the one before, which the heads take off the screen
+
+
 def test_quiet_mode_holds_it_too(make, clock):  # noqa: F811
     service, clock.now = make(quiet=True), WEEKDAY
     tell(service, clock.now)
@@ -91,7 +101,7 @@ def test_one_every_five_minutes_is_not_held_and_leaves_the_others_their_room(mak
         seen += shown(service, clock.now)
         clock.now += timedelta(minutes=5)
     assert len(seen) == 12
-    others = [tell(service, clock.now + timedelta(seconds=n), asked=False) for n in range(3)]
+    others = [tell(service, clock.now + timedelta(seconds=n), ordered=False) for n in range(3)]
     assert shown(service, clock.now) == others[:2]
 
 
@@ -134,10 +144,10 @@ def test_only_the_report_of_a_job_that_tells_every_time_is_ordered(tmp_path, tel
     house = House(tmp_path)
     with house.user.local("cli"):
         house.job(tell=tells, when=HOURLY)
-        house.steps = [("job:tell", {"text": "Look."})] if tells == "needs-you" else []
+        house.steps = [("job_tell", {"text": "Look."})] if tells == "needs-you" else []
         house.due()
     [more] = house.notices.more
-    assert more.get("asked", False) is (tells == "every-time")
+    assert (more["order"] == f"{house.session}:blog") is (tells == "every-time")
     assert (more["expires"] is not None) is (tells == "every-time")
 
 
@@ -148,11 +158,11 @@ def test_a_failure_waits_like_any_other_notice(tmp_path):
         house.job(tell="every-time", when=HOURLY)
         house.due()
     [more] = house.notices.more
-    assert (more.get("asked", False), more["expires"]) == (False, None)
+    assert (more["order"], more["expires"]) == (None, None)
 
 
 def test_an_older_service_in_memory_still_takes_the_notice(tmp_path):
-    """One of a published hz whose files were replaced knows no `asked` (ADR 0180)."""
+    """One of a published hz whose files were replaced knows no `order` (ADR 0180)."""
     house = House(tmp_path)
     taken = list[str]()
 
@@ -168,8 +178,8 @@ def test_an_older_service_in_memory_still_takes_the_notice(tmp_path):
 
 
 def test_a_notice_of_an_older_hz_counts_as_not_ordered():
-    from heinzel.modules.system.notify._policy import was_asked
+    from heinzel.modules.system.notify._policy import order_of
 
-    assert not was_asked(Notice.model_construct())
-    assert not was_asked(object())
+    assert order_of(Notice.model_construct()) is None
+    assert order_of(object()) is None
     assert CatchUp.LATEST == "latest"

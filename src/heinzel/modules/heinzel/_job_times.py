@@ -94,3 +94,14 @@ def zone_name() -> str:
         if name and is_timezone(name):
             return name
     return datetime.now().astimezone().tzname() or "UTC"
+
+
+def moment_words(moment: datetime) -> str:
+    """Friday, 2026-12-25, 13:05 (Europe/Berlin): day, date and time where the person is, for the model."""
+    return f"{moment.astimezone():%A, %Y-%m-%d, %H:%M} ({zone_name()})"
+
+
+def here_and_now() -> str:
+    """What a chat turn hears about the time."""
+    now = moment_words(datetime.now(UTC))
+    return f"It is {now}. This is your person's own time; name the zone only if they ask."
