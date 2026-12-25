@@ -68,12 +68,13 @@ list is short, and the list is short enough to be read.
    the operations that read what the access names, and its one notice. It hears its role, its job and the time, and
    nothing of the chat or of the run before. That also keeps it cheap: an hourly run is one short request. When nothing
    here can read a kind it may use any more, the run fails and says so; "nothing needs you" would be a guess. hz itself
-   says before the report what was not read, such as one calendar of several, a second mailbox that is connected, or
-   the mail when the run never looked at it, whatever the Heinzel says of it. A run that left out a whole kind is
-   `partly` done and not `done`; its notice is the ordinary one. These lines are plain text: a stranger names a shared
-   calendar, and an open comment in the report would hide what follows it. A run that read nothing of what it asked for has failed, and so has
-   one whose report is a single stray word, after it was asked once more. The run hears when the report before it was
-   made, and nothing else of it.
+   says before the report what was not read, such as one calendar of several, a second mailbox that is connected, the
+   mail from before its list begins (it goes back three days at most, and the report before may be older), or the mail
+   when the run never looked at it, whatever the Heinzel says of it. A run that left out a whole kind is `partly` done
+   and not `done`; its notice is the ordinary one. These lines are plain text: a stranger names a shared calendar, and
+   an open comment in the report would hide what follows it. A run that read nothing of what it asked for has failed,
+   and so has one whose report is a single stray word, after it was asked once more. The run hears when the report
+   before it was made, and nothing else of it.
 8. **Three things always wait for the person**: any spending, from the first cent; deleting for good, while the Trash
    and an archive are fine; and every email, also one to a single person. No access gives them. An exception would be a
    line of its own on the card of one Heinzel, never a general setting.
