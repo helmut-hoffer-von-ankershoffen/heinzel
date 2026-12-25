@@ -139,6 +139,40 @@ class HeinzelRole(_Fixed):
     words: str = Field(min_length=1, max_length=MAX_ROLE, description="In plain words.")
 
 
+NewState = Literal["pause", "resume", "retire"]
+
+
+class OtherHeinzel(BaseModel):
+    """A change of another Heinzel that its person said to this one."""
+
+    session_id: SessionId = Field(description="The Heinzel that would change.")
+    name: str = Field(description="Its name.")
+    job: HeinzelJob | None = Field(
+        default=None, description="Its job as it would be after a yes; null when only its state changes."
+    )
+    job_id: RequestId | None = Field(default=None, description="The one job it is about; null for all of them.")
+    state: NewState | None = Field(
+        default=None, description="Whether it pauses, goes on or is retired; null when that stays as it is."
+    )
+
+    @model_validator(mode="after")
+    def something(self) -> "OtherHeinzel":
+        """It changes something, and a retired Heinzel gets no new words.
+
+        Raises:
+            ValueError: If it changes nothing, or a job of a Heinzel that would be retired.
+        """
+        if self.job is None and self.state is None:
+            msg = "Say what would be different"
+            raise ValueError(msg)
+        if (self.state == "retire" and (self.job, self.job_id) != (None, None)) or (
+            self.job is not None and self.job.job_id != self.job_id
+        ):
+            msg = "It is about one job, or the whole Heinzel is retired"
+            raise ValueError(msg)
+        return self
+
+
 class HeinzelAsk(BaseModel):
     """One question to the person: a stored text and one press."""
 
@@ -162,6 +196,15 @@ class HeinzelAsk(BaseModel):
         "somebody else may have written.",
     )
     was_role: str = Field(default="", description="What it is there for today, to show what is new.")
+    other: OtherHeinzel | None = Field(
+        default=None,
+        description="A change of another Heinzel: said in its own chat it counts at once, said here it takes a yes. "
+        "`was` is that job as it stands today.",
+    )
+    look: HeinzelAppearance | None = Field(default=None, description="How that other Heinzel looks.")
+    touches: list[HeinzelJob] = Field(
+        default_factory=list[HeinzelJob], description="The jobs of the other Heinzel it is about, as they stand today."
+    )
     after_reading: bool = Field(
         default=False,
         description="Whether the Heinzel had read or heard private data or something from outside when it wrote this: "
@@ -173,7 +216,9 @@ class HeinzelAsk(BaseModel):
     state: Literal["open", "yes", "no"] = Field(default="open", description="How it stands.")
     has: Access = Field(default_factory=Access, description="What it may use today, to show what is new.")
     problem: str | None = Field(
-        default=None, description="Why the other Heinzel could not work now, such as the chosen AI; null when it can."
+        default=None,
+        description="Why a yes would not do it now, such as the chosen AI, or another Heinzel that is retired by now; "
+        "null when it would.",
     )
 
     @model_validator(mode="after")
@@ -183,7 +228,7 @@ class HeinzelAsk(BaseModel):
         Raises:
             ValueError: If it asks for nothing or for more than one thing.
         """
-        if [self.access, self.heinzel, self.job, self.role].count(None) != 3:  # noqa: PLR2004 - all but one
+        if [self.access, self.heinzel, self.job, self.role, self.other].count(None) != 4:  # noqa: PLR2004 - all but one
             msg = "A question asks for one thing"
             raise ValueError(msg)
         return self
@@ -246,10 +291,22 @@ class HeinzelJobs(BaseModel):
     )
 
 
+class ChangedHeinzel(BaseModel):
+    """Another Heinzel that a yes has changed."""
+
+    session_id: SessionId = Field(description="The one that changed.")
+    name: str = Field(description="Its name.")
+    changes: list[str] = Field(
+        default_factory=list[str], description="What changed about it, as `changes` names it, each with an Undo."
+    )
+    retired: bool = Field(default=False, description="Whether it is retired now; `restore` brings it back.")
+
+
 class Answered(HeinzelJobs):
-    """How the Heinzel stands after an answer, and which one was made by it."""
+    """How the Heinzel stands after an answer, and which one was made or changed by it."""
 
     created: SessionId | None = Field(default=None, description="The Heinzel a yes has made; null otherwise.")
+    changed: ChangedHeinzel | None = Field(default=None, description="The other Heinzel a yes has changed, or null.")
 
 
 class JobReport(BaseModel):

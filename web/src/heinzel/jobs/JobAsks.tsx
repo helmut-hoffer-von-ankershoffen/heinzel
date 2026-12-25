@@ -8,13 +8,22 @@ import { AccessAsk } from "./AccessAsk";
 import { AskBoundary, Unreadable } from "./AskBoundary";
 import { JobAsk, RoleAsk } from "./JobAsk";
 import { CreatedHeinzel, NewHeinzelCard } from "./NewHeinzelCard";
+import { ChangedOther, OtherAsk } from "./OtherAsk";
 import { useAnswerAsk, useHeinzelJobs } from "./queries";
-import type { HeinzelAsk, HeinzelJobs, NewHeinzel } from "./types";
+import type { Answered, HeinzelAsk, HeinzelJobs, NewHeinzel } from "./types";
 
-/** One place on the screen for one matter: a newer question about access, its own words, or the same job takes the older
- * one's place, and says so. */
+/** One place on the screen for one matter: a newer question about access, its own words, the same job or the same other
+ * Heinzel takes the older one's place, and says so. */
 const place = (ask: HeinzelAsk) =>
-  ask.access ? "access" : ask.role ? "role" : ask.job ? `job ${ask.job.job_id}` : ask.ask_id;
+  ask.access
+    ? "access"
+    : ask.role
+      ? "role"
+      : ask.job
+        ? `job ${ask.job.job_id}`
+        : ask.other
+          ? `other ${ask.other.session_id}`
+          : ask.ask_id;
 
 /** What is said after a yes, where the card does not say it itself. */
 const doneWith = (ask: HeinzelAsk) => (ask.job ? "jobs.other.done" : ask.role ? "role.done" : "jobs.may.done");
@@ -25,7 +34,13 @@ export const reasonOf = (error: unknown): string =>
     ? `${error.message.replace(/[.!]?$/, "")}.`
     : t("jobs.noAnswer");
 
-type Said = { yes: boolean; heinzel: NewHeinzel | null; done: ReturnType<typeof doneWith>; created: string | null };
+type Said = {
+  yes: boolean;
+  heinzel: NewHeinzel | null;
+  done: ReturnType<typeof doneWith>;
+  created: string | null;
+  changed: Answered["changed"];
+};
 type Refused = { place: string; digest: string; reason: string };
 
 type AsksProps = {
@@ -70,8 +85,8 @@ function Asks({ sessionId, name, look, refresh = "", about }: AsksProps) {
     answer.mutate(
       { ask_id: ask.ask_id, digest, yes },
       {
-        onSuccess: ({ created = null }) => {
-          setSaid({ yes, heinzel: ask.heinzel, done: doneWith(ask), created });
+        onSuccess: ({ created = null, changed = null }) => {
+          setSaid({ yes, heinzel: ask.heinzel, done: doneWith(ask), created, changed });
           box.current?.focus(); // the pressed card goes away: the keyboard stays where it was
         },
         onError: (error) => setRefused({ place: place(ask), digest, reason: reasonOf(error) }),
@@ -86,7 +101,8 @@ function Asks({ sessionId, name, look, refresh = "", about }: AsksProps) {
       className="flex flex-col gap-2 text-sm outline-none"
     >
       {gone && <p role="alert">{t("jobs.ask.closed")}</p>}
-      {said && !(said.yes && said.heinzel) && (
+      {said?.changed && <ChangedOther changed={said.changed} />}
+      {said && !said.changed && !(said.yes && said.heinzel) && (
         <p role="status" className="text-muted-foreground">
           {said.yes ? t(said.done, { name }) : t(said.heinzel ? "jobs.new.no" : "jobs.done.no")}
         </p>
@@ -104,7 +120,7 @@ function Asks({ sessionId, name, look, refresh = "", about }: AsksProps) {
             return (
               <li key={place(ask)}>
                 <AskBoundary of={ask.digest} name={name}>
-                  {!ask.heinzel && !ask.access && !ask.job && !ask.role && <Unreadable name={name} />}
+                  {!ask.heinzel && !ask.access && !ask.job && !ask.role && !ask.other && <Unreadable name={name} />}
                   {ask.heinzel && (
                     <NewHeinzelCard
                       {...card}
@@ -123,6 +139,16 @@ function Asks({ sessionId, name, look, refresh = "", about }: AsksProps) {
                       access={ask.access}
                       home={jobs.home}
                       sources={jobs.sources}
+                      name={name}
+                      look={look}
+                      onAnswer={(yes, digest) => press(ask, yes, digest)}
+                    />
+                  )}
+                  {ask.other && (
+                    <OtherAsk
+                      {...card}
+                      ask={ask}
+                      other={ask.other}
                       name={name}
                       look={look}
                       onAnswer={(yes, digest) => press(ask, yes, digest)}

@@ -11,6 +11,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel._job_records",
     "heinzel.modules.heinzel._job_times",
+    "heinzel.modules.heinzel._other_heinzels",
     "heinzel.modules.heinzel._session_bodies",
     "heinzel.modules.heinzel._session_crud",
 ]
@@ -32,12 +33,14 @@ from heinzel import HeinzelError, SessionEvent, SessionWriter
 from heinzel.modules.heinzel._change_models import MAX_WHY, THE_PERSON, Author
 from heinzel.modules.heinzel._job_models import (
     Access,
+    ChangedHeinzel,
     HeinzelAsk,
     HeinzelJob,
     HeinzelRole,
     JobRun,
     MayFolder,
     NewHeinzel,
+    OtherHeinzel,
 )
 from heinzel.modules.heinzel._job_records import (
     ANSWERED,
@@ -55,6 +58,7 @@ from heinzel.modules.heinzel._job_records import (
     outcome_of,
 )
 from heinzel.modules.heinzel._job_times import when_in_words
+from heinzel.modules.heinzel._other_heinzels import Others
 from heinzel.modules.heinzel._session_bodies import immutable_body
 from heinzel.modules.heinzel._session_crud import SessionCrud, is_retired
 from heinzel.spec._model import BaseModel
@@ -67,7 +71,7 @@ MAX_JOBS: Final = 20
 MAX_OPEN: Final = 20
 
 
-type Asked = Access | NewHeinzel | HeinzelJob | HeinzelRole
+type Asked = Access | NewHeinzel | HeinzelJob | HeinzelRole | OtherHeinzel
 """What one question can be about."""
 
 _ABOUT: Final[dict[type[BaseModel], str]] = {
@@ -75,6 +79,7 @@ _ABOUT: Final[dict[type[BaseModel], str]] = {
     NewHeinzel: "heinzel",
     HeinzelJob: "job",
     HeinzelRole: "role",
+    OtherHeinzel: "other",
 }
 """The field of a question that holds what is asked."""
 
@@ -167,6 +172,23 @@ class Standing:
     retired: bool
 
 
+@dataclass(frozen=True, slots=True)
+class Done:
+    """What came of a person's answer."""
+
+    made: str | None = None
+    """The Heinzel a yes has made."""
+    new: NewHeinzel | None = None
+    changed: ChangedHeinzel | None = None
+    """The other Heinzel a yes has changed."""
+
+
+def _asked(ask: HeinzelAsk) -> dict[str, Any]:
+    """What makes two questions the same one: not when it was asked, nor how things stand beside it."""
+    besides = {"ask_id", "asked_at", "has", "was", "was_role", "problem", "look", "touches", "digest"}
+    return ask.model_dump(exclude=besides)
+
+
 class JobJournal:
     """Reads and writes these records. Who may do so is decided before (`_job_operations`, `_job_tools`)."""
 
@@ -232,6 +254,15 @@ class JobJournal:
         role = self.crud.read_body(session, facts.role)
         return role if isinstance(role, str) else ""
 
+    def _jobs(self, session: str, facts: Facts) -> list[StandingJob]:
+        return [
+            StandingJob(self._job(session, event), job in facts.paused, event.seq) for job, event in facts.jobs.items()
+        ]
+
+    def jobs(self, session: str) -> list[StandingJob]:
+        """The jobs alone, without the questions beside them."""
+        return self._jobs(session, facts_of(self._events(session)))
+
     def standing(self, session: str) -> Standing:
         """Everything that stands now."""
         events = self._events(session)
@@ -239,10 +270,7 @@ class JobJournal:
         access, role = self._access(session, facts), self._role(session, facts)
         return Standing(
             role=role,
-            jobs=[
-                StandingJob(self._job(session, event), job in facts.paused, event.seq)
-                for job, event in facts.jobs.items()
-            ],
+            jobs=self._jobs(session, facts),
             access=access,
             asks=[
                 ask.model_copy(update=self._today(session, facts, ask, access, role))
@@ -253,6 +281,8 @@ class JobJournal:
 
     def _today(self, session: str, facts: Facts, ask: HeinzelAsk, access: Access, role: str) -> dict[str, Any]:
         """What a question would change, as it stands now: fields to show beside it, never stored with it."""
+        if ask.other is not None:
+            return {"has": access, **Others(self, session).as_it_stands(ask)}
         saved = facts.jobs.get(ask.job.job_id) if ask.job is not None else None
         return {
             "has": access,
@@ -414,7 +444,7 @@ class JobJournal:
 
     # What it may use, which needs a yes -------------------------------------------------------------------------------
 
-    def ask(
+    def ask(  # noqa: PLR0913 - what is asked, by whom, and what it was written over
         self,
         session: str,
         asked: Asked,
@@ -422,11 +452,13 @@ class JobJournal:
         by: str,
         why: str = "",
         after_reading: bool = False,
+        was: HeinzelJob | None = None,
     ) -> HeinzelAsk:
-        """Store one question. One about access, the role, or the same job replaces the one before.
+        """Store one question. One about access, the role, the same job or the same Heinzel replaces the one before.
 
         The same question again is the same. `after_reading`: the Heinzel had private data before it, so its reason is
-        left out: it could be a stranger's, and would stand beside hz's own words.
+        left out: it could be a stranger's, and would stand beside hz's own words. `was`: the job of another
+        Heinzel that a change of it was written over.
 
         Raises:
             HeinzelError: If the Heinzel is retired, nothing would change, or too many questions wait.
@@ -459,11 +491,11 @@ class JobJournal:
                     about: asked,
                     "digest": digest_of(asked),
                     "asked_at": datetime.now(UTC),
+                    "was": was,
                 }
             )
-            same = {"ask_id", "asked_at", "has", "was", "was_role", "problem"}
             for open_ in now.asks:
-                if open_.model_dump(exclude=same) == ask.model_dump(exclude=same):
+                if _asked(open_) == _asked(ask):
                     return open_
             if len(now.asks) >= MAX_OPEN:
                 msg = f"This Heinzel waits for {MAX_OPEN} answers already; answer some of them first"
@@ -476,6 +508,8 @@ class JobJournal:
         data = {**body.model_dump(mode="json"), "about": about, "digest": ask.digest, **self._who()}
         if ask.job is not None:
             data["job_id"] = ask.job.job_id
+        elif ask.other is not None:
+            data["job_id"] = ask.other.session_id  # a newer question about the same one takes the older one's place
         writer.append(ASKED, key=ask.ask_id, data=data)
 
     def open_ask(self, session: str, ask_id: str, digest: str) -> HeinzelAsk:
@@ -493,8 +527,8 @@ class JobJournal:
             raise HeinzelError(msg)
         return ask
 
-    def answer(self, session: str, ask_id: str, digest: str, *, yes: bool) -> tuple[str, NewHeinzel] | None:
-        """Keep a person's answer and do what it says; the Heinzel it made. The caller has checked who pressed.
+    def answer(self, session: str, ask_id: str, digest: str, *, yes: bool) -> Done:
+        """Keep a person's answer and do what it says. The caller has checked who pressed.
 
         A new Heinzel is made, and a job or the role changed, before the yes is written down: if hz ends in between, the
         question is still open. The next yes finds the same Heinzel and finishes it; a no retires what was begun.
@@ -507,8 +541,12 @@ class JobJournal:
         given = next((e for e in events if e.kind == ANSWERED and e.key == ask_id), None)
         if given is not None and given.data.get("yes") is yes and given.data.get("digest") == digest:
             asked = next(e for e in events if e.kind == ASKED and e.key == ask_id)  # the same press after a lost reply
-            made, new = given.data.get("made"), self._ask(session, asked).heinzel
-            return (made, new) if isinstance(made, str) and new is not None else None
+            made, other = given.data.get("made"), given.data.get("changed")
+            return Done(
+                made if isinstance(made, str) else None,
+                self._ask(session, asked).heinzel,
+                ChangedHeinzel.model_validate(other) if other is not None else None,
+            )
         ask = self.open_ask(session, ask_id, digest)
         new = ask.heinzel
         made = self._make(ask_id, new) if yes and new is not None else None
@@ -519,11 +557,17 @@ class JobJournal:
             self.save(session, ask.job, author)
         if yes and ask.role is not None:
             self.set_role(session, ask.role.words, author)
+        changed = Others(self, session).carry_out(ask) if yes and ask.other is not None else None
         with self.crud.repository.control_writer(session) as writer:
-            self.open_ask(session, ask_id, digest)
+            if changed is None:
+                self.open_ask(session, ask_id, digest)
+            elif ask_id not in facts_of(self._events(session)).open:
+                return Done(changed=changed)  # the same press twice at once: the other one has written it down
             data: dict[str, JsonValue] = {"yes": yes, "digest": digest, "made": made, **self._who()}
+            if changed is not None:
+                data["changed"] = changed.model_dump(mode="json")
             writer.append(ANSWERED, key=ask_id, data=data)
-        return (made, new) if made is not None and new is not None else None
+        return Done(made, new, changed)
 
     def _make(self, ask_id: str, new: NewHeinzel) -> str:
         """Make the Heinzel the person said yes to, or finish the one an earlier press began."""

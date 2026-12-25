@@ -14,6 +14,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_journal",
     "heinzel.modules.heinzel._job_records",
     "heinzel.modules.heinzel._job_times",
+    "heinzel.modules.heinzel._other_heinzels",
 ]
 
 import json
@@ -27,6 +28,7 @@ from heinzel.modules.heinzel._changes import Changes
 from heinzel.modules.heinzel._job_journal import JobJournal, StandingJob
 from heinzel.modules.heinzel._job_records import facts_of
 from heinzel.modules.heinzel._job_times import when_in_words
+from heinzel.modules.heinzel._other_heinzels import Others
 from heinzel.modules.heinzel._session_crud import SessionCrud
 
 ROOM: Final = 48_000
@@ -43,6 +45,9 @@ _SAID: Final = (
 _TAKEN: Final = (
     "Your person did not want these changes of yours and took them back, so the wish behind them is over, though it "
     "stands above. Never do them again, not beside another change either, unless they ask for it anew."
+)
+_OTHERS: Final = (
+    "They work for your person too, as they stand now. A wish about one of them is heinzel_change, never a new Heinzel."
 )
 _CHANGED: Final = "changed since it was last said above: job_list has it"
 LEFT_OUT: Final = "left out here: it may repeat your person's own data"
@@ -114,7 +119,8 @@ def about_itself(crud: SessionCrud, session: str, room: int = ROOM, *, hears_all
         hidden = frozenset[tuple[str, str]]() if hears_all else withheld(crud, session)
     except (HeinzelError, OSError, ValidationError):
         return None  # its page says what is damaged; the talk goes on
-    if not (now.role or now.jobs):
+    others = Others(JobJournal(crud), session).as_heard()
+    if not (now.role or now.jobs or others):
         return None
     left = room // 4 - _size(_SAID) - _SPARE - (_size(_TAKEN) if taken else 0)
     said: dict[str, Any] = {}
@@ -137,6 +143,9 @@ def about_itself(crud: SessionCrud, session: str, room: int = ROOM, *, hears_all
         said["more_jobs"] = f"{len(standing) - len(jobs)} more, see job_list"
     if taken:
         said["taken_back"] = {"what_this_means": _TAKEN, "changes": taken}
+    if others and (known := _that_fit(others, left - _size(_OTHERS))[0]):
+        rest_of_them = {"more": f"{len(others) - len(known)}, see job_list"} if len(known) < len(others) else {}
+        said["other_heinzels"] = {"what_this_means": _OTHERS, "they_are": known, **rest_of_them}
     return _SAID + json.dumps(said, ensure_ascii=False)
 
 

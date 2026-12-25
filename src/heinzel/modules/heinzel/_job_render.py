@@ -32,6 +32,8 @@ from heinzel.modules.heinzel._job_models import (
     JobView,
     MayFolder,
     MayRead,
+    NewState,
+    OtherHeinzel,
 )
 from heinzel.modules.heinzel._job_times import when_in_words
 from heinzel.modules.heinzel._job_unread import HEAD
@@ -100,6 +102,21 @@ def _entry_lines(may: MayFolder | MayRead, *, new: bool) -> list[str]:
     ]
 
 
+_NEW_STATE: Final[dict[NewState, str]] = {"pause": "pause", "resume": "go on", "retire": "retire"}
+
+
+def _other_lines(who: str, ask: HeinzelAsk, other: OtherHeinzel) -> list[str]:
+    """How another Heinzel would be, and how it is."""
+    wish = f"would {_NEW_STATE[other.state]}" if other.state is not None else "would change"
+    lines = _said(f"{who}: another Heinzel {wish},", other.name, "")
+    if other.job is not None:
+        lines += [*_said("Its job:", other.job.title), *_job_lines(other.job)]
+    if ask.touches:
+        lines.append("  Today it is:")
+    today = (line for job in ask.touches for line in [*_said("Its job:", job.title), *_job_lines(job)])
+    return [*lines, *(f"  {line}" for line in today)]
+
+
 def _ask_lines(ask: HeinzelAsk) -> list[str]:
     who = "The Heinzel asks" if ask.by == "heinzel" else "Asked in your name"
     if ask.heinzel is not None:
@@ -118,6 +135,8 @@ def _ask_lines(ask: HeinzelAsk) -> list[str]:
                 "  Today it is:",
                 *(f"  {line}" for line in [*_said("Its job:", ask.was.title), *_job_lines(ask.was)]),
             ]
+    elif ask.other is not None:
+        lines = _other_lines(who, ask, ask.other)
     elif ask.role is not None:
         lines = _said(f"{who}: to be there for something else:", ask.role.words, "")
         lines += _said("Today it is there for:", ask.was_role) if ask.was_role else []

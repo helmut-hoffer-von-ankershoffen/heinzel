@@ -5,6 +5,7 @@ import { HeinzelAvatar } from "@/components/HeinzelAvatar";
 import type { HeinzelLook } from "@/components/heinzel";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
+import { cn } from "@/lib/utils";
 import type { HeinzelAsk } from "./types";
 
 /** How long the buttons rest after the text under them was replaced, so that no press meets words nobody has read. */
@@ -36,6 +37,8 @@ export function QuestionCard({
   yes,
   no,
   way,
+  final = false,
+  unable = false,
   children,
 }: QuestionProps & {
   asks: string;
@@ -43,6 +46,10 @@ export function QuestionCard({
   no: string;
   /** Another way out, beside the two answers. */
   way?: ReactNode;
+  /** A yes ends something: the card is red. */
+  final?: boolean;
+  /** A yes could do nothing any more: there is only the no. */
+  unable?: boolean;
   children: ReactNode;
 }) {
   const title = useId();
@@ -59,7 +66,10 @@ export function QuestionCard({
     <section
       aria-labelledby={title}
       aria-describedby={text.changed ? note : undefined}
-      className="flex min-w-0 flex-col gap-3 rounded-lg border border-warn bg-card p-4 text-sm"
+      className={cn(
+        "flex min-w-0 flex-col gap-3 rounded-lg border bg-card p-4 text-sm",
+        final ? "border-bad" : "border-warn",
+      )}
     >
       <div className="flex items-center gap-3">
         <HeinzelAvatar view="bust" {...look} className="size-10 shrink-0 overflow-hidden" />
@@ -86,11 +96,12 @@ export function QuestionCard({
       {children}
       {problem && <p role="alert">{problem}</p>}
       <div className="flex flex-wrap gap-2">
-        {([true, false] as const).map((answer) => (
+        {(unable ? [false] : [true, false]).map((answer) => (
           <Button
             key={String(answer)}
             type="button"
-            variant={answer ? "solid" : "outline"}
+            variant={answer && !final ? "solid" : "outline"}
+            className={cn(answer && final && "border-bad text-bad")}
             data-pane-action
             disabled={busy || text.resting}
             onClick={() => onAnswer(answer, text.digest)}

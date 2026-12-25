@@ -134,6 +134,8 @@ def _belongs(last: _Step, step: _Step) -> bool:
     if step.by == "heinzel":
         return step.event.turn is not None and step.event.turn == last.event.turn
     words = step.event.kind == last.event.kind and step.event.kind not in {PAUSED, RESUMED}
+    if step.marked("asked") or last.marked("asked"):
+        return False  # a press on a card is a change of its own
     return words and step.event.ts - last.event.ts <= TOGETHER
 
 

@@ -18,6 +18,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_sources",
     "heinzel.modules.heinzel._job_times",
     "heinzel.modules.heinzel._job_unread",
+    "heinzel.modules.heinzel._other_heinzels",
     "heinzel.modules.heinzel._session_crud",
 ]
 
@@ -45,6 +46,7 @@ from heinzel.modules.heinzel._job_models import (
     MayFolder,
     MayRead,
     NewHeinzel,
+    NewState,
     Tell,
     Weekday,
 )
@@ -53,6 +55,7 @@ from heinzel.modules.heinzel._job_reads import readable, refuse_unable
 from heinzel.modules.heinzel._job_sources import what_is_missing
 from heinzel.modules.heinzel._job_times import next_time, when_in_words, zone_name
 from heinzel.modules.heinzel._job_unread import Unread, said_first, unmarked
+from heinzel.modules.heinzel._other_heinzels import Others
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import HeinzelAppearance, RequestId
 from heinzel.services.core import _jobs_changed
@@ -128,6 +131,8 @@ _TODAY: Final[JsonValue] = {
     "description": "true if they speak of Today, a widget or their start page: its latest report stands there. Then it "
     "needs no notification, unless they want one too.",
 }
+_OTHER_WORDS: Final = 24_000
+"""How many letters of the other Heinzels' tasks one look at the jobs holds."""
 _QUOTED: Final = 200
 """How much of a job's words hz repeats when it says what it changed."""
 _WHY: Final[JsonValue] = {"type": "string", "maxLength": 600, "description": "Why, in one sentence the person reads."}
@@ -163,6 +168,16 @@ class _Change(_Times):
     today: bool | None = None
     paused: bool | None = None
     why: str = Field(default="", max_length=MAX_WHY)
+
+
+class _Other(_Times):
+    name: str
+    job: str = ""
+    title: str | None = None
+    task: str | None = None
+    tell: Tell | None = None
+    today: bool | None = None
+    state: NewState | None = None
 
 
 class _Role(_Words):
@@ -338,7 +353,9 @@ class JobTools:
     def names(self) -> frozenset[str]:
         """The tools this turn has."""
         if not self._run:
-            return frozenset({"job_list", "job_change", "role_change", "heinzel_propose", "access_ask"})
+            return frozenset(
+                {"job_list", "job_change", "role_change", "heinzel_propose", "heinzel_change", "access_ask"}
+            )
         return frozenset({"job_tell"}) if self._notice is not None else frozenset()
 
     def schemas(self) -> "list[dict[str, JsonValue]]":
@@ -370,6 +387,25 @@ class JobTools:
             "paused": {"type": "boolean", "description": "true: it stops for now; false: it goes on."},
             "why": _WHY,
         }
+        other: dict[str, JsonValue] = {
+            "name": {"type": "string", "description": "What the person calls it."},
+            "job": {"type": "string", "description": "Which job, by its name; only when it has several."},
+            "title": _TITLE,
+            "task": {
+                "type": "string",
+                "description": "The whole task as it would be, word for word, with only the change they asked for. "
+                "Read the task of today with job_list first.",
+            },
+            **_TIMES,
+            "tell": _TELLS,
+            "today": _TODAY,
+            "state": {
+                "type": "string",
+                "enum": list(get_args(NewState)),
+                "description": "pause: it stops for now. resume: it goes on. retire: it leaves; only if they want it "
+                "gone for good.",
+            },
+        }
         works_by: JsonValue = {
             "type": "string",
             "maxLength": MAX_ROLE,
@@ -377,7 +413,10 @@ class JobTools:
         }
         return [
             _short(
-                "job_list", "Your own jobs, what you may use, the time now and the kinds of data you can ask for.", {}
+                "job_list",
+                "Your own jobs, what you may use, the time now, the kinds of data you can ask for, and the jobs of the "
+                "person's other Heinzels word for word.",
+                {},
             ),
             _short(
                 "job_change",
@@ -405,6 +444,15 @@ class JobTools:
                 "they are.",
                 {"name": name, "role": role, **job, "look": _LOOK, **access, "why": _WHY},
                 ["name", "role", "title", "task"],
+            ),
+            _short(
+                "heinzel_change",
+                "Change one of the person's other Heinzels that exists already. Use it for every wish that names one "
+                "or means one, like “Anton should only come every two hours, and never at night”, “pause Helga” or "
+                "“I don't need Anton any more”; never suggest a new Heinzel for that. It stands on a card here, and "
+                "one press changes that one. Name only what changes. What it may read is asked in its own chat.",
+                other,
+                ["name"],
             ),
             _short(
                 "access_ask",
@@ -459,12 +507,17 @@ class JobTools:
                 return self._change(_Change.model_validate(arguments), arguments)
             case "role_change":
                 return self._change_role(_Role.model_validate(arguments))
-            case "heinzel_propose":
-                return self._propose(_Propose.model_validate(arguments))
-            case "access_ask":
-                return self._ask_access(_AskAccess.model_validate(arguments))
+            case "heinzel_propose" | "heinzel_change" | "access_ask":
+                return self._put_on_a_card(name, arguments)
             case _:
                 return self._listed()
+
+    def _put_on_a_card(self, name: str, arguments: "dict[str, JsonValue]") -> str:
+        if name == "heinzel_propose":
+            return self._propose(_Propose.model_validate(arguments))
+        if name == "heinzel_change":
+            return self._change_other(_Other.model_validate(arguments), arguments)
+        return self._ask_access(_AskAccess.model_validate(arguments))
 
     def _tell(self, text: str) -> str:
         if self._notice is None:
@@ -519,6 +572,22 @@ class JobTools:
             raise HeinzelError(msg)
         self._journal.ask(self._session, job, by="heinzel", after_reading=True)
         return self._waits("Your job is")
+
+    def _change_other(self, change: _Other, said: "Mapping[str, JsonValue]") -> str:
+        fields: dict[str, Any] = {name: said[name] for name in ("title", "task", "tell", "today") if name in said}
+        if set(_TIMES) & set(said):
+            fields["when"] = change.when().model_dump()
+        ask = Others(self._journal, self._session).propose(
+            change.name, change.job, fields, change.state, after_reading=self._heard_a_stranger()
+        )
+        other, stands = ask.other, ""
+        if other is not None and other.job is not None:
+            stands = f" It would run {when_in_words(other.job.when)}."
+        return (
+            f"The change of {change.name} stands on a card right below your answer.{stands} Nothing is different "
+            "before the person presses the button on it; words in the chat are no yes. Say in one short sentence that "
+            "the card is there and what its button does, and don't repeat what the card says."
+        )
 
     def _change_role(self, change: _Role) -> str:
         before = LEFT_OUT if ("", "role") in self._hidden else self._journal.standing(self._session).role
@@ -624,6 +693,7 @@ class JobTools:
             "time_zone": zone_name(),
             "home_folder": str(Path.home()),
             "can_be_read": sorted(readable(self._kernel)) if self._kernel is not None else None,
+            "other_heinzels": Others(self._journal, self._session).as_heard(words=_OTHER_WORDS),
         }
         return json.dumps(said, ensure_ascii=False)
 

@@ -1697,7 +1697,7 @@
         "type": "object"
       },
       "Answered": {
-        "description": "How the Heinzel stands after an answer, and which one was made by it.",
+        "description": "How the Heinzel stands after an answer, and which one was made or changed by it.",
         "properties": {
           "access": {
             "$ref": "#/components/schemas/heinzel__modules__heinzel___job_models__Access",
@@ -1710,6 +1710,17 @@
             },
             "title": "Asks",
             "type": "array"
+          },
+          "changed": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChangedHeinzel"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The other Heinzel a yes has changed, or null."
           },
           "created": {
             "anyOf": [
@@ -3926,6 +3937,42 @@
           "was"
         ],
         "title": "Changed",
+        "type": "object"
+      },
+      "ChangedHeinzel": {
+        "description": "Another Heinzel that a yes has changed.",
+        "properties": {
+          "changes": {
+            "description": "What changed about it, as `changes` names it, each with an Undo.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "name": {
+            "description": "Its name.",
+            "title": "Name",
+            "type": "string"
+          },
+          "retired": {
+            "default": false,
+            "description": "Whether it is retired now; `restore` brings it back.",
+            "title": "Retired",
+            "type": "boolean"
+          },
+          "session_id": {
+            "description": "The one that changed.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "name"
+        ],
+        "title": "ChangedHeinzel",
         "type": "object"
       },
       "Channel": {
@@ -11264,6 +11311,28 @@
             ],
             "description": "One of its own jobs as it would be after a yes. A Heinzel asks for that once it has read private data; before, it changes the words and times of its job at once."
           },
+          "look": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HeinzelAppearance"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How that other Heinzel looks."
+          },
+          "other": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OtherHeinzel"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A change of another Heinzel: said in its own chat it counts at once, said here it takes a yes. `was` is that job as it stands today."
+          },
           "problem": {
             "anyOf": [
               {
@@ -11273,7 +11342,7 @@
                 "type": "null"
               }
             ],
-            "description": "Why the other Heinzel could not work now, such as the chosen AI; null when it can.",
+            "description": "Why a yes would not do it now, such as the chosen AI, or another Heinzel that is retired by now; null when it would.",
             "title": "Problem"
           },
           "role": {
@@ -11303,6 +11372,14 @@
             ],
             "title": "State",
             "type": "string"
+          },
+          "touches": {
+            "description": "The jobs of the other Heinzel it is about, as they stand today.",
+            "items": {
+              "$ref": "#/components/schemas/HeinzelJob"
+            },
+            "title": "Touches",
+            "type": "array"
           },
           "was": {
             "anyOf": [
@@ -17035,6 +17112,69 @@
           "end"
         ],
         "title": "Option",
+        "type": "object"
+      },
+      "OtherHeinzel": {
+        "description": "A change of another Heinzel that its person said to this one.",
+        "properties": {
+          "job": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HeinzelJob"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its job as it would be after a yes; null when only its state changes."
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The one job it is about; null for all of them.",
+            "title": "Job Id"
+          },
+          "name": {
+            "description": "Its name.",
+            "title": "Name",
+            "type": "string"
+          },
+          "session_id": {
+            "description": "The Heinzel that would change.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "enum": [
+                  "pause",
+                  "resume",
+                  "retire"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether it pauses, goes on or is retired; null when that stays as it is.",
+            "title": "State"
+          }
+        },
+        "required": [
+          "session_id",
+          "name"
+        ],
+        "title": "OtherHeinzel",
         "type": "object"
       },
       "Overlap": {

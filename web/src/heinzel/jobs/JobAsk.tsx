@@ -57,18 +57,13 @@ export function Part({ label, now, before }: { label: string; now: string; befor
   );
 }
 
-export function JobAsk({ job, ...question }: QuestionProps & { job: HeinzelJob }) {
-  const { was } = question.ask;
+/** What would be different about a job, each part beside how it is. */
+export function JobParts({ job, was }: { job: HeinzelJob; was: HeinzelJob | null }) {
   const changed = was ? PARTS.filter(({ words }) => words(job) !== words(was)) : [];
   // With nothing to compare with, the whole job stands there.
   const shown = changed.length > 0 ? changed : PARTS;
   return (
-    <QuestionCard
-      {...question}
-      asks={t("jobs.other.asks", { name: question.name, title: seen((was ?? job).title) })}
-      yes={t("jobs.other.yes")}
-      no={t("jobs.other.no")}
-    >
+    <>
       {shown.map(({ part, words }) => (
         <Part
           key={part}
@@ -78,6 +73,20 @@ export function JobAsk({ job, ...question }: QuestionProps & { job: HeinzelJob }
         />
       ))}
       {shown.length < PARTS.length && <p className="text-muted-foreground">{t("jobs.other.rest")}</p>}
+    </>
+  );
+}
+
+export function JobAsk({ job, ...question }: QuestionProps & { job: HeinzelJob }) {
+  const { was } = question.ask;
+  return (
+    <QuestionCard
+      {...question}
+      asks={t("jobs.other.asks", { name: question.name, title: seen((was ?? job).title) })}
+      yes={t("jobs.other.yes")}
+      no={t("jobs.other.no")}
+    >
+      <JobParts job={job} was={was} />
     </QuestionCard>
   );
 }

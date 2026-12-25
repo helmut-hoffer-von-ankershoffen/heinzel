@@ -59,6 +59,9 @@ const asked = (letter, rest = {}) => ({
   was: null,
   role: null,
   was_role: "",
+  other: null,
+  look: null,
+  touches: [],
   after_reading: false,
   problem: null,
   ...rest,
@@ -287,6 +290,12 @@ function workspace({
         };
         return { ...state(), created: born };
       }
+      if (press.yes && ask.other) {
+        const { session_id, name, state: wanted } = ask.other;
+        now.changes = [changed("7", { by: "person", asked: true, why: "", turn_id: null })];
+        const retired = wanted === "retire";
+        return { ...state(), changed: { session_id, name, changes: retired ? [] : ["change-7"], retired } };
+      }
       if (press.yes) now.access = ask.access;
       return state();
     },
@@ -312,7 +321,8 @@ function workspace({
       now.jobs = now.jobs.map((view) => ({ ...view, state: "on", next_run: at(5) }));
       return state();
     },
-    "/api/heinzel/changes": () => ({ session_id: pip, changes: now.changes, more: false }),
+    "/api/heinzel/restore": session,
+    "/api/heinzel/changes": (_, query) => ({ session_id: query.get("session_id"), changes: now.changes, more: false }),
     // The press names every change that goes with it; that one and those are undone, and the Undo is a change itself.
     "/api/heinzel/undo-change": ({ change_id, also, newest }) => {
       assert.equal(newest, now.changes[0].change_id, "and up to where the list went");
@@ -344,6 +354,40 @@ function workspace({
     now.jobs = now.jobs.map((view) => ({ ...view, last_run: now.runs[0] }));
   };
   return { answers, presses, finish, now };
+}
+
+/** "Anton only every two hours", "Anton is not needed any more", said to Pip: a card each, one press, and a way back. */
+async function other(options) {
+  const [job] = kuno.jobs;
+  const slower = { ...job, when: { ...job.when, every_minutes: 120 } };
+  const about = { session_id: born, name: "Anton", job: null, job_id: null, state: null };
+  const more = { look: kuno.appearance, touches: [job] };
+  const hz = workspace({
+    asks: [
+      asked("d", { ...more, other: { ...about, job: slower, job_id: job.job_id }, was: job }),
+      asked("e", { ...more, other: { ...about, name: "Berta", session_id: pip, state: "retire" } }),
+    ],
+  });
+  const { page, context, press, sound, errors } = await opened(options.browser, {
+    ...options,
+    view: "today",
+    name: "other",
+    hz,
+  });
+  const card = page.getByRole("region", { name: "Anton: every 2 hours" });
+  await card.getByText("Until now: every hour, on the hour, day and night.").waitFor();
+  await sound("asks", card);
+  await sound("retires", page.getByRole("region", { name: "Retire Berta?" }));
+  await press(card.getByRole("button", { name: "Change Anton" }));
+  await page.getByText("Saved", { exact: true }).waitFor();
+  await page.getByRole("button", { name: /^Undo/ }).waitFor();
+  await sound("changed");
+  await press(page.getByRole("button", { name: "Retire Berta" }));
+  await page.getByText("Berta is retired.").waitFor();
+  await press(page.getByRole("button", { name: "Undo", exact: true }));
+  await page.getByText("Berta is back. Its jobs stay paused until you start them.").waitFor();
+  assert.deepEqual(errors, []);
+  await context.close();
 }
 
 async function opened(browser, { width, mode, engine, view, name = view, hz }) {
@@ -426,7 +470,7 @@ async function says(card, parts) {
 
 /** hz has it: the last job it was given holds this. */
 async function saved(page, hz, wanted) {
-  await page.getByText("Saved", { exact: true }).waitFor();
+  await page.locator("details").getByText("Saved", { exact: true }).waitFor();
   const [key, value] = Object.entries(wanted)[0];
   const until = Date.now() + scaled(10_000);
   while (JSON.stringify(hz.now.saved.at(-1)?.[key]) !== JSON.stringify(value)) {
@@ -1199,6 +1243,7 @@ try {
               watch,
               today,
               change,
+              other,
               role,
               undo,
               chat,

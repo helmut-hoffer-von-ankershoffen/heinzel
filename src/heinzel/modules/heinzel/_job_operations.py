@@ -326,15 +326,16 @@ def _register_access(module: Module) -> None:
             HeinzelError: If it isn't you in the app, or the question is closed or changed.
         """
         _pressed(current)
-        made = JobJournal(service).answer(session_id, ask_id, digest, yes=yes)
-        if made is not None:
-            created, new = made
+        done = JobJournal(service).answer(session_id, ask_id, digest, yes=yes)
+        if done.changed is not None:
             _jobs_changed.tell(kernel.settings.state_dir)
-            for job in new.jobs:
+        if done.made is not None and done.new is not None:
+            _jobs_changed.tell(kernel.settings.state_dir)
+            for job in done.new.jobs:
                 with contextlib.suppress(HeinzelError):  # the Heinzel is there all the same, and runs at its times
-                    runs.first(created, job.job_id)
+                    runs.first(done.made, job.job_id)
         stands = jobs_view(service, kernel, session_id).model_dump()
-        return Answered.model_validate(stands | {"created": made[0] if made is not None else None})
+        return Answered.model_validate(stands | {"created": done.made, "changed": done.changed})
 
 
 def _register_runs(module: Module) -> None:

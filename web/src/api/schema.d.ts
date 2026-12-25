@@ -6831,7 +6831,7 @@ export interface components {
         };
         /**
          * Answered
-         * @description How the Heinzel stands after an answer, and which one was made by it.
+         * @description How the Heinzel stands after an answer, and which one was made or changed by it.
          */
         Answered: {
             /** @description What it may use, as the person approved it. */
@@ -6841,6 +6841,8 @@ export interface components {
              * @description Its open questions, oldest first.
              */
             asks?: components["schemas"]["HeinzelAsk"][];
+            /** @description The other Heinzel a yes has changed, or null. */
+            changed?: components["schemas"]["ChangedHeinzel"] | null;
             /**
              * Created
              * @description The Heinzel a yes has made; null otherwise.
@@ -8096,6 +8098,33 @@ export interface components {
              * @description When it was to start, in epoch seconds.
              */
             was: number;
+        };
+        /**
+         * ChangedHeinzel
+         * @description Another Heinzel that a yes has changed.
+         */
+        ChangedHeinzel: {
+            /**
+             * Changes
+             * @description What changed about it, as `changes` names it, each with an Undo.
+             */
+            changes?: string[];
+            /**
+             * Name
+             * @description Its name.
+             */
+            name: string;
+            /**
+             * Retired
+             * @description Whether it is retired now; `restore` brings it back.
+             * @default false
+             */
+            retired: boolean;
+            /**
+             * Session Id
+             * @description The one that changed.
+             */
+            session_id: string;
         };
         /**
          * Channel
@@ -12231,9 +12260,13 @@ export interface components {
             heinzel?: components["schemas"]["NewHeinzel"] | null;
             /** @description One of its own jobs as it would be after a yes. A Heinzel asks for that once it has read private data; before, it changes the words and times of its job at once. */
             job?: components["schemas"]["HeinzelJob"] | null;
+            /** @description How that other Heinzel looks. */
+            look?: components["schemas"]["HeinzelAppearance"] | null;
+            /** @description A change of another Heinzel: said in its own chat it counts at once, said here it takes a yes. `was` is that job as it stands today. */
+            other?: components["schemas"]["OtherHeinzel"] | null;
             /**
              * Problem
-             * @description Why the other Heinzel could not work now, such as the chosen AI; null when it can.
+             * @description Why a yes would not do it now, such as the chosen AI, or another Heinzel that is retired by now; null when it would.
              */
             problem?: string | null;
             /** @description What it would be there for after a yes. It asks for that, as for a job, once it has heard words somebody else may have written. */
@@ -12250,6 +12283,11 @@ export interface components {
              * @enum {string}
              */
             state: "open" | "yes" | "no";
+            /**
+             * Touches
+             * @description The jobs of the other Heinzel it is about, as they stand today.
+             */
+            touches?: components["schemas"]["HeinzelJob"][];
             /** @description That job as it stands today, to show what is new. */
             was?: components["schemas"]["HeinzelJob"] | null;
             /**
@@ -15480,6 +15518,34 @@ export interface components {
              * @description Why it stands first: a hint only. Null on the others, or when nothing speaks for it.
              */
             why?: ("organise" | "required" | "smaller") | null;
+        };
+        /**
+         * OtherHeinzel
+         * @description A change of another Heinzel that its person said to this one.
+         */
+        OtherHeinzel: {
+            /** @description Its job as it would be after a yes; null when only its state changes. */
+            job?: components["schemas"]["HeinzelJob"] | null;
+            /**
+             * Job Id
+             * @description The one job it is about; null for all of them.
+             */
+            job_id?: string | null;
+            /**
+             * Name
+             * @description Its name.
+             */
+            name: string;
+            /**
+             * Session Id
+             * @description The Heinzel that would change.
+             */
+            session_id: string;
+            /**
+             * State
+             * @description Whether it pauses, goes on or is retired; null when that stays as it is.
+             */
+            state?: ("pause" | "resume" | "retire") | null;
         };
         /**
          * Overlap
@@ -24778,6 +24844,7 @@ export type SchemaChain = components['schemas']['Chain'];
 export type SchemaChangePart = components['schemas']['ChangePart'];
 export type SchemaChangeRef = components['schemas']['ChangeRef'];
 export type SchemaChanged = components['schemas']['Changed'];
+export type SchemaChangedHeinzel = components['schemas']['ChangedHeinzel'];
 export type SchemaChannel = components['schemas']['Channel'];
 export type SchemaChannelReport = components['schemas']['ChannelReport'];
 export type SchemaChannelTarget = components['schemas']['ChannelTarget'];
@@ -24983,6 +25050,7 @@ export type SchemaOperationAudience = components['schemas']['OperationAudience']
 export type SchemaOperationCall = components['schemas']['OperationCall'];
 export type SchemaOperationDoc = components['schemas']['OperationDoc'];
 export type SchemaOption = components['schemas']['Option'];
+export type SchemaOtherHeinzel = components['schemas']['OtherHeinzel'];
 export type SchemaOverlap = components['schemas']['Overlap'];
 export type SchemaOwnerNoticeTarget = components['schemas']['OwnerNoticeTarget'];
 export type SchemaParameterDoc = components['schemas']['ParameterDoc'];

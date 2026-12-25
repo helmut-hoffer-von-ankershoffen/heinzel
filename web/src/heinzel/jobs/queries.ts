@@ -71,7 +71,10 @@ export function useAnswerAsk(sessionId: string) {
   return useMutation({
     mutationFn: async (press: { ask_id: string; digest: string; yes: boolean }): Promise<Answered> =>
       mine(sessionId, await unwrap(api.POST("/heinzel/answer-ask", { body: { session_id: sessionId, ...press } }))),
-    onSuccess: (jobs) => settle(client, sessionId, jobs),
+    onSuccess: async (jobs) => {
+      if (jobs.changed) void settle(client, jobs.changed.session_id);
+      await settle(client, sessionId, jobs);
+    },
     // The question may have changed or gone: the card shows what stands now before anything is pressed again.
     onError: () => settle(client, sessionId),
   });
@@ -170,6 +173,16 @@ export function useChangeJob(sessionId: string) {
     },
     onSuccess: (jobs) => settle(client, sessionId, jobs),
     onError: () => settle(client, sessionId),
+  });
+}
+
+/** Undo of retiring: it is there again, and its jobs wait until the person starts them. */
+export function useBringBack(sessionId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () =>
+      unwrap(api.POST("/heinzel/restore", { body: { session_id: sessionId, request_id: crypto.randomUUID() } })),
+    onSuccess: () => settle(client, sessionId),
   });
 }
 

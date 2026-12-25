@@ -49,8 +49,8 @@ class Person:
             ask = JobJournal(self.crud).ask(pip, new, by="heinzel")
         with self.user.local("web-session"):
             made = JobJournal(kernel.resolve(SessionCrud)).answer(pip, ask.ask_id, ask.digest, yes=True)
-        assert made is not None
-        self.session, _ = made
+        assert made.made is not None
+        self.session = made.made
         self.later = timedelta()
         self._patch_clock(monkeypatch)
 
