@@ -22069,7 +22069,8 @@
               "proposed",
               "approved",
               "paused",
-              "stale"
+              "stale",
+              "declined"
             ],
             "title": "Status",
             "type": "string"

@@ -13,7 +13,8 @@ If `hz --version` answers, don't run the installer over it: it refuses while hz'
 
 - Update: `hz system update --preview`, show the plan, then `hz system update` with the user's go-ahead.
 - Repair: `hz system doctor`, then `hz system doctor fix --dry-run`. Show the user what it would do. After their yes run
-  `hz system doctor fix`: without a terminal it makes the safe repairs without asking and names the rest.
+  `hz system doctor fix --yes`: it makes the safe repairs and names the rest. Without `--yes` you have no terminal to
+  answer in, so it changes nothing.
 - More plugins: `hz system plugin add <name>` shows the source, `--confirm` installs it.
 
 Go on with step 3.

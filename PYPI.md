@@ -30,7 +30,8 @@ curl -LsSf https://heinzel.team/install.sh | sh
 <!-- install-script:end -->
 
 It reuses uv when available, otherwise runs [Astral's official installer](https://docs.astral.sh/uv/getting-started/installation/).
-It then runs the same app launcher. No administrator access or separate Python installation is needed.
+Through the pipe it can't ask you anything: it installs, then tells you to run `uvx heinzel@latest` in a new terminal window.
+No administrator access or separate Python installation is needed.
 You can [inspect the script](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/blob/main/docs/install.sh) first.
 
 One command selects the newest published standard app, verifies its artifacts, installs its default plugins and opens the workspace.

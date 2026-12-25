@@ -146,5 +146,4 @@ nav:
       - Service composition: dev/SERVICE_COMPOSITION.md
       - Signed channel file: CHANNEL_FILE.md
       - Chrome import check: CHROME_IMPORT_CHECK.md
-      - Desktop production gates: DESKTOP_PRODUCTION_GATES.md
       - Desktop runtime authority: DESKTOP_RUNTIME_AUTHORITY.md

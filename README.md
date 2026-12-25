@@ -83,10 +83,13 @@ curl -LsSf https://heinzel.team/install.sh | sh
 ```
 <!-- install-script:end -->
 
-It reuses uv or runs [Astral's official installer](https://docs.astral.sh/uv/getting-started/installation/), then
-starts the same launcher; [read the script](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/blob/main/docs/install.sh)
-first if you like. No administrator access or separate Python is needed. What the first run asks, background
-services, updates and channels: the [installation guide](docs/guides/install.md).
+It reuses uv or runs [Astral's official installer](https://docs.astral.sh/uv/getting-started/installation/)
+([read the script](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/blob/main/docs/install.sh) first if you
+like). Through the pipe it can't ask you anything: it installs, then stops and tells you to run `uvx heinzel@latest`. Open a new terminal window for that; it asks its questions and opens Heinzel.
+
+The first start asks up to four questions, where Enter means yes, and then opens the Mac app or your browser. No
+administrator access or separate Python is needed. Background services, updates and channels: the
+[installation guide](docs/guides/install.md).
 
 **From Claude Code**, add the plugin and let `/hz-init` set everything up:
 
@@ -122,6 +125,7 @@ hz system update               # update hz, every plugin and the desktop app
 
 `hz ui open` opens the web app, and `hz --help` lists the everyday commands. Next:
 
+- [See your day](docs/guides/calendar-and-meetings.md): connect Google Calendar.
 - [Bootstrap your team](docs/guides/manager.md) or [join your team](docs/guides/joining.md).
 - [Your first contract](docs/HEINZELMAENNCHEN.md): the work a Heinzel drafts.
 - [Configuration](docs/CONFIGURATION.md) · [commands](docs/CLI_REFERENCE.md) · [MCP tools](docs/MCP_REFERENCE.md) ·

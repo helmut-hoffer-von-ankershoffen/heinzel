@@ -48,7 +48,6 @@ const NOT_CONVERTED: Record<string, { sites: number; reason: string }> = {
   "layout/PluginsPending.tsx": { sites: 2, reason: "slice 3: layout" },
   "layout/PluginsSection.tsx": { sites: 4, reason: "slice 3: layout" },
   "layout/StatusBar.tsx": { sites: 1, reason: "slice 3: layout" },
-  "layout/TopBar.tsx": { sites: 2, reason: "slice 3: layout" },
   "layout/agenda.ts": { sites: 1, reason: "slice 3: layout" },
   "notifications/ChatChannelSettings.tsx": { sites: 2, reason: "slice 3: notifications" },
   "onboarding/OnboardingWizard.tsx": { sites: 3, reason: "slice 3: onboarding" },
@@ -468,5 +467,19 @@ describe("query keys standard", () => {
   it("gives every listed file a reason and lists nothing under api/", () => {
     expect(Object.entries(NOT_CONVERTED).filter(([, { reason }]) => reason.trim().length < 10)).toEqual([]);
     expect(Object.keys(NOT_CONVERTED).filter((path) => path.startsWith("api/"))).toEqual([]);
+  });
+
+  it("names no key twice: the later one would win, and whoever meant the other reads or stops the wrong thing", () => {
+    const file = ts.createSourceFile("keys.ts", readFileSync(join(SRC, "api/keys.ts"), "utf8"), ts.ScriptTarget.Latest);
+    const twice: string[] = [];
+    const visit = (node: ts.Node) => {
+      if (ts.isObjectLiteralExpression(node)) {
+        const names = node.properties.map((property) => property.name?.getText(file).replace(/["']/g, ""));
+        twice.push(...names.filter((name, at) => name !== undefined && names.indexOf(name) !== at).map(String));
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(file);
+    expect(twice).toEqual([]);
   });
 });

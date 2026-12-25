@@ -27,11 +27,11 @@ is no registry to edit. A package nested in a module's package that declares its
 5. Regenerate the references with `make docs` (`make lint` fails until you do).
 6. Check it shows up: `uv run hz system modules`, `uv run hz <name> --help`.
 7. Update README (usage) and ARCHITECTURE.md if the module is part of the core story.
-8. Optional, for a built-in module or a first-party plugin under plugins/ worth showing in the README demo: add a
-   `demo.tape` next to its `__init__.py` with a few real `hz` commands (`Type`, `Enter`, `Wait`, `Sleep`, `Hide`,
-   `Show`; `Require` for other programs it pipes into), run `make fix` to regenerate docs/assets/demo.tape and
-   `make demo` to render the GIF; look at its last frames before committing it. Rules and an example:
-   CONTRIBUTING.md, "The README demo".
+8. Optional: show a built-in module in the README demo with a `demo.tape` next to its `__init__.py`. The rules are at
+   the top of `scripts/demo_tape.py`; `make demo` renders it.
+
+A setting is a field with a title and a description in the module's `ModuleSettings` class: "Add a setting" in
+[the author guide](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/blob/main/docs/PLUGIN_AUTHORING.md#add-a-setting).
 
 ## Setup step (optional)
 

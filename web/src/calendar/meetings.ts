@@ -5,6 +5,7 @@
 // The types below are the generated answer (`SchemaMeetingCards`) with its optional lists filled in by `normalise`.
 import { type QueryClient, queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
+import { afresh } from "@/api/afresh";
 import type {
   SchemaAfter,
   SchemaChain,
@@ -165,7 +166,7 @@ async function readMeetings(signal: AbortSignal): Promise<MeetingCards> {
       new Request(new URL("/api/org/meetings", window.location.origin), {
         signal: late.signal,
         cache: "no-store",
-        headers: { Authorization: `Bearer ${token() ?? ""}` },
+        headers: { Authorization: `Bearer ${token() ?? ""}`, ...afresh() },
       }),
     );
   } catch (error) {

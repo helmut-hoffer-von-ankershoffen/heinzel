@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { Edge } from "@xyflow/react";
 import { Check, Copy } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { afresh } from "@/api/afresh";
 import { problem } from "@/api/client";
 import { readDeadline } from "@/api/deadline";
 import { useInfo, useSetting } from "@/api/queries";
@@ -30,7 +31,7 @@ export function useTeamGraph() {
     queryFn: async ({ signal }): Promise<TeamGraph | null> => {
       if (absent) return null;
       const request = new Request(new URL("/api/graph", window.location.origin), {
-        headers: { Authorization: `Bearer ${token() ?? ""}` },
+        headers: { Authorization: `Bearer ${token() ?? ""}`, ...afresh() },
         signal: readDeadline(signal),
       });
       const response = await fetch(request);
