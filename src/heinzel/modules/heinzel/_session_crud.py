@@ -2,6 +2,7 @@
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._activity",
+    "heinzel.modules.heinzel._job_reader",
     "heinzel.modules.heinzel._job_records",
     "heinzel.modules.heinzel._left_turns",
     "heinzel.modules.heinzel._session_bodies",
@@ -31,14 +32,9 @@ from heinzel.kernel._approval import (
     arguments_hash,
     consume_approval,
 )
-from heinzel.modules.heinzel._activity import (
-    OVERLOAD_QUEUE,
-    ActivityFacts,
-    activity,
-    recently,
-    run_counts,
-)
-from heinzel.modules.heinzel._job_records import open_asks, with_runs
+from heinzel.modules.heinzel._activity import OVERLOAD_QUEUE, ActivityFacts, activity, recently, run_counts
+from heinzel.modules.heinzel._job_reader import for_an_agent, for_its_reader
+from heinzel.modules.heinzel._job_records import open_asks
 from heinzel.modules.heinzel._left_turns import left_messages, queue_head
 from heinzel.modules.heinzel._levels import HeinzelIntelligence, LevelChange
 from heinzel.modules.heinzel._personal_profile import PersonalProfile
@@ -1739,7 +1735,7 @@ class SessionCrud(ApprovalIssuer):
         if more:
             encoded = _Cursor(v=1, session_id=session_id, after=page[-1].seq).model_dump_json().encode()
             next_cursor = base64.urlsafe_b64encode(encoded).decode().rstrip("=")
-        projected = with_runs([self.read_message(session_id, event) for event in page], events, self.clock())
+        projected = for_its_reader(self, session_id, events, page)
         head = queue_head(events, self.repository.principal_id)
         if search_jump and (not projected or projected[0].status == "expired"):
             msg = "This search result is no longer retained; run the search again"
@@ -1784,7 +1780,7 @@ class SessionCrud(ApprovalIssuer):
             raise HeinzelError(msg)
         events = self.repository.control_read(session_id).events
         page = [event for event in events if event.kind in _VISIBLE_KINDS][-limit:]
-        return with_runs([self.read_message(session_id, event) for event in page], events, self.clock())
+        return for_an_agent(self, session_id, events, page)
 
     def listing(self) -> SessionList:
         """Include new uncontracted chats; catalog/control journals never become phantom agents.

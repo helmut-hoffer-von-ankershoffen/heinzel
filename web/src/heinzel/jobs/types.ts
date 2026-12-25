@@ -16,6 +16,8 @@ export type NewHeinzel = NonNullable<HeinzelAsk["heinzel"]>;
 /** All a Heinzel may use, in every one of its jobs. */
 export type Access = HeinzelJobs["access"];
 export type May = Access["may"][number];
+/** Where one kind of data comes from here: who gives it, who else is connected but not read, and what is wrong. */
+export type Source = HeinzelJobs["sources"][number];
 export type DataKind = Extract<May, { kind: "read" }>["data"];
 export type JobView = HeinzelJobs["jobs"][number];
 export type HeinzelJob = JobView["job"];

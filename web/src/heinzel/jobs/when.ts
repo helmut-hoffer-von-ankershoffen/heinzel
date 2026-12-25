@@ -79,19 +79,21 @@ export function momentWords(iso: string, zone: string | undefined, now: Date = n
 
 /** What stands on the card after the press: only what hz knows about the first run and the next one. */
 export function createdWords(
+  name: string,
   { jobs: [view], service, zone, problem }: Pick<HeinzelJobs, "jobs" | "service" | "zone" | "problem">,
   now: Date = new Date(),
 ): string {
   if (problem) return t("jobs.new.createdWaits", { problem });
-  if (!view) return t("jobs.new.createdAsked");
+  if (!view) return t("jobs.new.createdAsked", { name });
   const { next_run, last_run: last } = view;
   const when = next_run && service ? momentWords(next_run, zone, now).replace(/^today /, "") : null;
   if (last?.outcome === "failed" || last?.outcome === "skipped") {
     const start = t("jobs.new.createdFailed", { reason: last.reason });
     return `${start} ${when ? t("jobs.new.next", { when }) : t("jobs.new.alone")}`;
   }
-  const kind = view.job.tell === "every-time" ? "notice" : "report";
-  const first = t(last?.outcome === "done" ? `jobs.new.first.${kind}Done` : `jobs.new.first.${kind}`);
+  const kind = view.job.today ? "today" : view.job.tell === "every-time" ? "notice" : "report";
+  const done = last?.outcome === "done" || last?.outcome === "partly";
+  const first = t(done ? `jobs.new.first.${kind}Done` : `jobs.new.first.${kind}`, { name });
   return when
     ? t("jobs.new.created", { first, when })
     : `${t("jobs.new.justCreated")} ${first}. ${t("jobs.new.alone")}`;
