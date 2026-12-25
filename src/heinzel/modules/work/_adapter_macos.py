@@ -4,6 +4,8 @@
 system no longer has it, or reads the rules differently, the proof fails and no session starts: never one without.
 """
 
+__lazy_modules__ = ["heinzel.modules.work._folders"]
+
 import ctypes
 import hashlib
 import os

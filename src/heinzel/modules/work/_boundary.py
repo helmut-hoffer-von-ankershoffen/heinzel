@@ -1,5 +1,7 @@
 """The boundary of one work session as a value: its folders, its hosts, its program, and what of the Mac it sees."""
 
+__lazy_modules__ = ["heinzel.modules.work._folders"]
+
 import os
 import re
 import stat

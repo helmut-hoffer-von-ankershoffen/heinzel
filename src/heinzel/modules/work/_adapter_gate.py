@@ -103,7 +103,7 @@ class Gate:
             if not self._room():
                 client.close()
                 continue
-            self._may_go(client)
+            self._waits_for(client)
             threading.Thread(target=self._serve, args=(client,), daemon=True).start()
 
     def _room(self) -> bool:
@@ -118,7 +118,7 @@ class Gate:
             _wake(oldest)
         return self._slots.acquire(timeout=ROOM)
 
-    def _may_go(self, client: socket.socket) -> None:
+    def _waits_for(self, client: socket.socket) -> None:
         """From now on hz waits for this client, so another may take its place."""
         with self._lock:
             self._opening[client] = None
@@ -183,7 +183,7 @@ class Gate:
         kept.append(server)
         if not self._keep(server):
             return
-        self._may_go(client)
+        self._waits_for(client)
         client.sendall(b"HTTP/1.1 200 Connected\r\n\r\n")
         hello, rest = _record(client, rest)
         self._stays(client)
