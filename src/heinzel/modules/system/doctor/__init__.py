@@ -11,13 +11,25 @@ import sys
 from pathlib import Path
 from socket import gethostname
 from typing import Annotated
+from weakref import WeakKeyDictionary
 
 from pydantic import Field
 from rich.console import Group, RenderableType
 from rich.table import Table
 from rich.text import Text
 
-from heinzel import Check, HealthLet, HeinzelError, Kernel, Module, Settings, Status, WidgetViews, __version__
+from heinzel import (
+    Check,
+    CurrentUser,
+    HealthLet,
+    HeinzelError,
+    Kernel,
+    Module,
+    Settings,
+    Status,
+    WidgetViews,
+    __version__,
+)
 from heinzel.kernel import Installation, Prompter, ReleaseCache, user_config_dir
 from heinzel.kernel._lifecycle_repair import LifecycleRepair
 from heinzel.kernel.install._tool_python import PythonNeed, managed_root
@@ -25,6 +37,7 @@ from heinzel.kernel.install._uv_locate import find_uv
 from heinzel.modules.system import _channel_file
 from heinzel.modules.system.doctor import _activity, _compute
 from heinzel.modules.system.doctor import _repair_walk as fixing
+from heinzel.modules.system.doctor._looks import Looks
 from heinzel.modules.system.doctor._saved_state import saved_state_checks
 from heinzel.modules.system.doctor._self_heal import Healer, HealReport
 from heinzel.services.core import _github_limit
@@ -53,6 +66,7 @@ class HealthReport(BaseModel):
 
 
 ORDER = [Status.UP, Status.DEGRADED, Status.DOWN]
+_LOOKS: WeakKeyDictionary[Kernel, Looks[HealthReport]] = WeakKeyDictionary()
 
 
 def _render(report: HealthReport) -> RenderableType:
@@ -86,6 +100,18 @@ def _exit_code(report: HealthReport) -> int:
 @module.operation(render=_render, exit_code=_exit_code, audience="everyday")
 def doctor(kernel: Kernel) -> HealthReport:
     """Run every module's health checks; exits with 1 if anything is down."""
+    return _LOOKS.setdefault(kernel, Looks()).share(_reader(kernel), lambda: _look(kernel))
+
+
+def _reader(kernel: Kernel) -> frozenset[str] | None:
+    """What the asker may read: some checks say less to one who may not read private details."""
+    try:
+        return kernel.resolve(CurrentUser).context().permissions
+    except HeinzelError:
+        return None
+
+
+def _look(kernel: Kernel) -> HealthReport:
     checks: dict[str, list[Check]] = {}
     for record, let in kernel.lets(HealthLet):
         if let.live:  # reaches the network; `hz system connector test` runs it on demand (ADR 0055)
