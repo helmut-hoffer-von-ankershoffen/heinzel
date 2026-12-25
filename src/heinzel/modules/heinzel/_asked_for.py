@@ -16,8 +16,8 @@ from heinzel.modules.heinzel._job_models import HeinzelJob, JobWhen
 
 _BEFORE: Final = r"\b(?:at|it|um|auf)\s+"
 _AFTER: Final = (
-    r"(?=\s*(?:$|[!;]|,?\s*\||\.(?!\d)|(?:now|again|in the (?:morning|afternoon|evening))\b"
-    r"|,?\s*(?:please|bitte|and|und|instead|but|aber)\b))"
+    r"(?=\s*(?:$|[!;]|\.(?!\d)|(?:now|again|in the (?:morning|afternoon|evening))\b"
+    r"|(?:,\s*)?(?:\||(?:please|bitte|and|und|instead|but|aber)\b)))"
 )
 """What stands around a number that is a clock time by itself: “make it 9”, “at 9, please”; not “at 9 people”, “5
 lines”, “at 6, now 8 people” or “what is on at 3?”."""
