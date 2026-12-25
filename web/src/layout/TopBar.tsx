@@ -60,14 +60,21 @@ function useScreen(): { title: string; command: string; page?: string } {
   return { title: views.data ? t("notFound.title") : "", command: "hz --help" };
 }
 
-/** "Heinzel Media: Drafts": where the bar is too narrow for both, the plugin's name gives way, not the page's. */
-function TitleWords({ title }: { title: string }) {
-  const split = title.indexOf(": ") + 1;
-  if (split < 2) return <span className="truncate">{title}</span>;
+/**
+ * "Heinzel Media: Drafts" and the menu's arrow behind it. Where the bar is too narrow for both names, the plugin's goes
+ * whole and the page's stays: the row is as high as one line, takes the page's name first and lets what does not fit
+ * wrap out of sight.
+ */
+function TitleWords({ title, compact }: { title: string; compact: boolean }) {
+  const split = title.indexOf(": ") + 2;
+  const plugin = split < 3 ? "" : title.slice(0, split);
   return (
-    <span className="flex min-w-0 whitespace-pre">
-      <span className="min-w-0 shrink-[999] truncate">{title.slice(0, split)}</span>
-      <span className="min-w-0 truncate whitespace-pre">{title.slice(split)}</span>
+    <span className="flex h-[1lh] min-w-0 flex-row-reverse flex-wrap content-start justify-end overflow-clip">
+      {plugin && <span className="order-2 whitespace-pre">{plugin}</span>}
+      <span className={cn("order-1 flex max-w-full items-center", compact ? "gap-1" : "gap-1.5")}>
+        <span className="truncate">{title.slice(plugin.length)}</span>
+        <ChevronDown aria-hidden className={cn("size-4 shrink-0 text-icon", compact ? "size-3" : "max-sm:hidden")} />
+      </span>
     </span>
   );
 }
@@ -238,12 +245,11 @@ export function TopBar({
           aria-haspopup="menu"
           aria-expanded={menu === "screen"}
           className={cn(
-            "flex max-w-full items-center gap-1.5 rounded-lg py-1 pr-3 pl-2 text-ui font-medium transition-colors hover:bg-accent/70 max-sm:px-1",
-            compact && "min-h-11 gap-1 font-semibold",
+            "flex max-w-full items-center rounded-lg py-1 pr-3 pl-2 text-ui font-medium transition-colors hover:bg-accent/70 max-sm:px-1",
+            compact && "min-h-11 font-semibold",
           )}
         >
-          <TitleWords title={screenTitle} />
-          <ChevronDown aria-hidden className={cn("size-4 shrink-0 text-icon", compact ? "size-3" : "max-sm:hidden")} />
+          <TitleWords title={screenTitle} compact={compact} />
         </button>
         {menu === "screen" && (
           <AnchoredPopover
