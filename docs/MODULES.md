@@ -258,7 +258,7 @@ Suggest a change to Heinzel: it becomes an issue in the tracker you choose for i
 
 | Operation | CLI | MCP tool | REST | Web | Changes state | Expert |
 | --- | --- | --- | --- | --- | --- | --- |
-| File a suggestion about Heinzel as an issue in the tracker you chose for it, with its place and a picture. | `hz suggest send` | — | — | `POST /api/suggest/send` | yes | expert |
+| File a suggestion about Heinzel as an issue in the tracker you chose, with its place and a picture. | `hz suggest send` | — | — | `POST /api/suggest/send` | yes | expert |
 | Show what you suggested from this computer and how each one stands now in the tracker that got it. | `hz suggest list` | — | — | `GET /api/suggest/list` |  | expert |
 | Say whether a suggestion can be sent now, and where it goes. | — | — | — | `GET /api/suggest/ready` |  | expert |
 

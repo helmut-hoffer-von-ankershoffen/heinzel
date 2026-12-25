@@ -161,7 +161,7 @@ def send(  # noqa: PLR0913, PLR0917 - the injected lets, then what the person se
         ),
     ] = None,
 ) -> Suggested:
-    """File a suggestion about Heinzel as an issue in the tracker you chose for it, with its place and a picture.
+    """File a suggestion about Heinzel as an issue in the tracker you chose, with its place and a picture.
 
     Raises:
         HeinzelError: If the preview is off, no tracker is chosen, the text or the picture can't be used, or the

@@ -2301,7 +2301,7 @@ $ hz suggest list [OPTIONS]
 
 ### `hz suggest send`
 
-(expert) File a suggestion about Heinzel as an issue in the tracker you chose for it, with its place and a picture.
+(expert) File a suggestion about Heinzel as an issue in the tracker you chose, with its place and a picture.
 
 **Usage**:
 

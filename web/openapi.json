@@ -35475,7 +35475,7 @@
     },
     "/suggest/send": {
       "post": {
-        "description": "File a suggestion about Heinzel as an issue in the tracker you chose for it, with its place and a picture.\n\nRaises:\n    HeinzelError: If the preview is off, no tracker is chosen, the text or the picture can't be used, or the\n        tracker refused the issue.",
+        "description": "File a suggestion about Heinzel as an issue in the tracker you chose, with its place and a picture.\n\nRaises:\n    HeinzelError: If the preview is off, no tracker is chosen, the text or the picture can't be used, or the\n        tracker refused the issue.",
         "operationId": "suggest_send",
         "requestBody": {
           "content": {
@@ -35509,7 +35509,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "File a suggestion about Heinzel as an issue in the tracker you chose for it, with its place and a picture.",
+        "summary": "File a suggestion about Heinzel as an issue in the tracker you chose, with its place and a picture.",
         "tags": [
           "suggest"
         ]

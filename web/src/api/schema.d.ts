@@ -2264,8 +2264,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * File a suggestion about Heinzel as an issue in the tracker you chose for it, with its place and a picture.
-         * @description File a suggestion about Heinzel as an issue in the tracker you chose for it, with its place and a picture.
+         * File a suggestion about Heinzel as an issue in the tracker you chose, with its place and a picture.
+         * @description File a suggestion about Heinzel as an issue in the tracker you chose, with its place and a picture.
          *
          *     Raises:
          *         HeinzelError: If the preview is off, no tracker is chosen, the text or the picture can't be used, or the
