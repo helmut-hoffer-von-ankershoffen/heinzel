@@ -18,8 +18,8 @@ if TYPE_CHECKING:
     from heinzel.modules.heinzel._session_models import SessionMessage
 
 ROLE: Final = "job.role"
-ASKED: Final = "job.asked"
-ANSWERED: Final = "job.answered"
+SAVED: Final = "job.saved"
+"""A job, new or changed; the newest one of its id counts."""
 PAUSED: Final = "job.paused"
 RESUMED: Final = "job.resumed"
 REMOVED: Final = "job.removed"
@@ -27,12 +27,16 @@ STARTED: Final = "job.started"
 """A run began. Its key is the run, so one time of one job can begin only once, also after a crash."""
 ENDED: Final = "job.ended"
 TOLD: Final = "job.told"
-"""The notice of a run, by the run's key; `held` when the run before had said the same."""
+"""The notification of a run, by the run's key; `held` when the run before had said the same."""
+ASKED: Final = "heinzel.asked"
+ANSWERED: Final = "heinzel.answered"
+TAKEN: Final = "heinzel.access-taken"
+"""The person took back all this Heinzel may use."""
 RETIRED: Final = "heinzel.retired"
 RESTORED: Final = "heinzel.restored"
 
-PRESSES: Final = frozenset({"web-session", "web-device", "cli"})
-"""Where a yes can come from: the signed-in app, a paired device, or a person at a real terminal."""
+PRESSES: Final = frozenset({"web-session", "web-device"})
+"""Where a yes can come from: the signed-in app, on this computer or on a paired device."""
 
 
 @dataclass(slots=True)
@@ -40,59 +44,70 @@ class Facts:
     """What the records say, before any body is read."""
 
     role: SessionEvent | None = None
-    approved: dict[str, SessionEvent] = field(default_factory=dict[str, SessionEvent])
-    """The asked record of each approved job, by job id."""
+    jobs: dict[str, SessionEvent] = field(default_factory=dict[str, SessionEvent])
+    """The newest saved record of each job, by job id, oldest job first."""
     paused: set[str] = field(default_factory=set[str])
     since: dict[str, datetime] = field(default_factory=dict[str, datetime])
-    """Since when each approved job may run: the latest yes, or the end of its latest pause."""
+    """Since when the times of each job count: its first record, new times, or the end of its latest pause."""
+    access: SessionEvent | None = None
+    """The question about access the person said yes to last."""
     open: dict[str, SessionEvent] = field(default_factory=dict[str, SessionEvent])
     """The asked record of each question that waits, by ask id."""
-    order: dict[str, None] = field(default_factory=dict[str, None])
 
 
-def facts_of(events: Iterable[SessionEvent]) -> Facts:  # noqa: C901, PLR0912 - one branch for each kind of record
+def facts_of(events: Iterable[SessionEvent]) -> Facts:
     """Go through the records once; the newest word counts."""
     facts = Facts()
     for event in events:
-        data = event.data
-        job = data.get("job_id")
-        if event.kind == RETIRED:
-            facts.paused |= set(facts.approved)  # a restore needs no new yes, but the person starts them again
-        elif event.kind == ROLE:
+        if event.kind == ROLE:
             facts.role = event
+        elif event.kind == RETIRED:
+            facts.paused |= set(facts.jobs)  # after a restore the person starts them again
+        elif event.kind == TAKEN:
+            facts.access = None
         elif event.kind == ASKED and event.key:
-            if isinstance(job, str):
-                _close(facts, job)
-                facts.order.setdefault(job)
-            facts.open[event.key] = event
+            _asked(facts, event.key, event)
         elif event.kind == ANSWERED and event.key:
-            asked = facts.open.pop(event.key, None)
-            if asked is None or not isinstance(job := asked.data.get("job_id"), str):
-                continue
-            yes = data.get("yes") is True and data.get("origin") in PRESSES
-            if yes and data.get("digest") == asked.data.get("digest"):
-                facts.approved[job], facts.since[job] = asked, event.ts
-            elif job not in facts.approved:
-                facts.order.pop(job, None)
-        elif not isinstance(job, str):
-            continue
-        elif event.kind == PAUSED and job in facts.approved:
-            facts.paused.add(job)
-        elif event.kind == RESUMED:
-            facts.paused.discard(job)
-            facts.since[job] = event.ts
-        elif event.kind == REMOVED:
-            _close(facts, job)
-            facts.approved.pop(job, None)
-            facts.since.pop(job, None)
-            facts.paused.discard(job)
-            facts.order.pop(job, None)
+            _answered(facts, event.key, event)
+        elif isinstance(job := event.data.get("job_id"), str):
+            _of_a_job(facts, job, event)
     return facts
 
 
-def _close(facts: Facts, job: str) -> None:
-    for ask in [key for key, asked in facts.open.items() if asked.data.get("job_id") == job]:
-        del facts.open[ask]
+def _asked(facts: Facts, ask: str, event: SessionEvent) -> None:
+    if event.data.get("about") == "access":  # it names all of the access, so the question before is answered by it
+        for old in [key for key, asked in facts.open.items() if asked.data.get("about") == "access"]:
+            del facts.open[old]
+    facts.open[ask] = event
+
+
+def _answered(facts: Facts, ask: str, event: SessionEvent) -> None:
+    asked, data = facts.open.pop(ask, None), event.data
+    if (
+        asked is not None
+        and asked.data.get("about") == "access"
+        and data.get("yes") is True
+        and data.get("origin") in PRESSES
+        and data.get("digest") == asked.data.get("digest")
+    ):
+        facts.access = asked
+
+
+def _of_a_job(facts: Facts, job: str, event: SessionEvent) -> None:
+    if event.kind == SAVED:
+        if job not in facts.jobs or event.data.get("new_times") is not False:
+            facts.since[job] = event.ts
+        facts.jobs[job] = event
+    elif job not in facts.jobs:
+        return
+    elif event.kind == PAUSED:
+        facts.paused.add(job)
+    elif event.kind == RESUMED:
+        facts.paused.discard(job)
+        facts.since[job] = event.ts
+    elif event.kind == REMOVED:
+        del facts.jobs[job], facts.since[job]
+        facts.paused.discard(job)
 
 
 def open_asks(events: Iterable[SessionEvent]) -> int:

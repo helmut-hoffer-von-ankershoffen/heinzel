@@ -1,8 +1,8 @@
-"""What a run of a job can read, and nothing beside it: the approved card is the list of its tools (ADR 0194).
+"""What a run of a job can read, and nothing beside it: what the person approved is the list of its tools (ADR 0194).
 
-Nobody watches a run, so it gets no tool of the chat but the operations that read a kind the card names, and of these
-only the ones that carry no word out of hz: a list hz fetches as a whole does, a search in a connected service doesn't.
-Whatever hz learns later is not among them until a card can name it.
+Nobody watches a run, so it gets no tool of the chat but the operations that read a kind it may read, and of these
+only the ones that carry no word out of hz: a list hz fetches as a whole is one, a search in a service is not.
+Whatever hz learns later is not among them until somebody can approve it.
 
 A file of its own, which no published hz has loaded (ADR 0180).
 """
@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 
 from heinzel import HeinzelError, Kernel
 from heinzel.modules.heinzel._data_journal import WORDS
-from heinzel.modules.heinzel._job_models import HeinzelJob, MayRead
+from heinzel.modules.heinzel._job_models import Access, MayFolder
 from heinzel.services.session._data_guard import kinds_behind
 from heinzel.spec._lets import OperationLet
 from heinzel.spec._private_data import DataKind, DataRights, contained
@@ -39,7 +39,7 @@ def readable(kernel: Kernel) -> frozenset[DataKind]:
 def reading_tools(
     kernel: Kernel, session: str, owner: str, rights: DataRights, kinds: Collection[DataKind]
 ) -> "TurnToolbox | None":
-    """The tools of a run whose card names these kinds, picked one by one; None when there is none.
+    """The tools of a run that may read these kinds, picked one by one; None when there is none.
 
     No server hz found, no browser, no other reading and nothing that changes something, not even as a proposal.
 
@@ -66,13 +66,17 @@ def reading_tools(
     return TurnToolbox(box.actions, tools, box.sessions) if tools else None
 
 
-def refuse_unreadable(kernel: Kernel, job: HeinzelJob) -> None:
-    """Say at the question, and not in every run, what a job can't read yet.
+def refuse_unable(kernel: Kernel, access: Access) -> None:
+    """Hold a question about access to what a run can use here now.
 
     Raises:
-        HeinzelError: If the job names such a kind.
+        HeinzelError: If there is no operation that reads a kind it names, or it names a folder.
     """
-    wanted = {may.data for may in job.may if isinstance(may, MayRead)}
-    if missing := sorted(WORDS[kind] for kind in wanted - readable(kernel)):
-        msg = f"A job can't read your {' or your '.join(missing)} yet; take it out, or ask for it in the chat"
-        raise HeinzelError(msg)
+    can = readable(kernel)
+    for may in access.may:
+        if isinstance(may, MayFolder):
+            msg = "A Heinzel can't work in a folder by itself yet"
+            raise HeinzelError(msg)
+        if may.data not in can:
+            msg = f"A Heinzel can't read your {WORDS[may.data]} by itself yet; leave it out, or ask for it in the chat"
+            raise HeinzelError(msg)

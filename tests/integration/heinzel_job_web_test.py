@@ -1,11 +1,13 @@
-"""A job through the app: asked for, approved with one press, tried at once, and its report in the chat (ADR 0194)."""
+"""A new Heinzel through the app: one press on its card, and its first run is on its way at once (ADR 0194)."""
 
 import time
 
 import pytest
 from fastapi.testclient import TestClient
 
-from heinzel import Config, Kernel
+from heinzel import Config, CurrentUser, Kernel
+from heinzel.modules.heinzel._job_tools import JobTools
+from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.testing import scaled
 from heinzel.testing.transports import WebHarness
 
@@ -26,39 +28,43 @@ def app(kernel) -> TestClient:
     return WebHarness(kernel, token=TOKEN, port=8962).client()
 
 
-def test_one_press_and_try_it_now_answers_at_once_while_the_run_goes_on(app, tmp_path):
-    folder = tmp_path / "blog"
-    folder.mkdir()
+CLOCK = {
+    "name": "Tick",
+    "role": "Tells you the time every hour.",
+    "title": "The time",
+    "task": "Say what time it is now.",
+    "every_minutes": 60,
+    "tell": "every-time",
+}
 
+
+def test_one_press_makes_the_heinzel_and_its_first_run_goes_on_by_itself(app, kernel):
     def post(path, **body):
         answer = app.post(f"/api/heinzel/{path}", headers=AUTH, json=body)
         assert answer.status_code == 200, answer.text
         return answer.json()
 
-    session = post("new-chat", request_id="make-pip", name="Pip")["session_id"]
-    look = {"says": "Whether it answers", "argv": ["python3", "-c", "import time; time.sleep(1); print('fine')"]}
-    job = {
-        "job_id": "blog",
-        "title": "Look after my blog",
-        "task": "Say whether the blog is well.",
-        "when": {"times": ["08:00"]},
-        "may": [{"kind": "commands", "folder": str(folder), "commands": [look]}],
-    }
-    ask = post("ask-job", session_id=session, job=job)
-    jobs = post("answer-ask", session_id=session, ask_id=ask["ask_id"], digest=ask["digest"], yes=True)
-    assert (jobs["jobs"][0]["state"], jobs["together_minutes"], jobs["asks"]) == ("on", 30, [])
-    run = post("run-job-now", session_id=session, job_id="blog")
-    assert run["outcome"] == "running"
-    again = app.post("/api/heinzel/run-job-now", headers=AUTH, json={"session_id": session, "job_id": "blog"})
-    assert "running already" in again.text
-    seen = {"session_id": session, "run_id": run["run_id"]}
+    def jobs(session):
+        return app.get("/api/heinzel/jobs", headers=AUTH, params={"session_id": session}).json()
+
+    pip = post("new-chat", request_id="make-pip", name="Pip")["session_id"]
+    with kernel.resolve(CurrentUser).local("cli"):  # what the Heinzel does in its chat
+        JobTools(kernel.resolve(SessionCrud), pip, kernel).dispatch("heinzel:propose", CLOCK)
+    [ask] = jobs(pip)["asks"]
+    assert (ask["heinzel"]["name"], ask["heinzel"]["access"], ask["problem"]) == ("Tick", {"may": []}, None)
+    after = post("answer-ask", session_id=pip, ask_id=ask["ask_id"], digest=ask["digest"], yes=True)
+    assert (after["session_id"], after["asks"]) == (pip, [])
+    tick = after["created"]
+    [view] = jobs(tick)["jobs"]
+    assert ":00:00" in view["next_run"]
     until = time.monotonic() + scaled(30)
-    while (now := app.get("/api/heinzel/job-run", headers=AUTH, params=seen).json())["outcome"] == "running":
+    while (run := jobs(tick)["jobs"][0]["last_run"])["outcome"] == "running":
         assert time.monotonic() < until
         time.sleep(scaled(0.05))
-    assert now["reason"] == ""
-    assert (now["outcome"], now["report"], now["answers"][0]["output"].strip()) == ("done", "42", "fine")
-    chat = app.get("/api/heinzel/session", headers=AUTH, params={"session_id": session}).json()
+    assert (run["reason"], run["outcome"], run["report"]) == ("", "done", "42")
+    chat = app.get("/api/heinzel/session", headers=AUTH, params={"session_id": tick}).json()
     line, report = chat["messages"][-2:]
-    assert line["text"].startswith("Look after my blog, tried at ")
+    assert line["text"].startswith("The time, ")
     assert (report["text"], report["job_run"]["run_id"], report["job_run"]["outcome"]) == ("42", run["run_id"], "done")
+    again = post("run-job-now", session_id=tick, job_id=view["job"]["job_id"])
+    assert again["run_id"] != run["run_id"]
