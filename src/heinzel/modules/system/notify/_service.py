@@ -299,7 +299,7 @@ class NotifyService(Waiting, DeviceActionPort):
         key: str,
         helper: NoticeHelper | None = None,
         expires: datetime | None = None,
-        asked: bool = False,
+        order: str | None = None,
     ) -> bool:
         """Persist a notice and replay key together, independent of repeat policy and display retention."""
         if not (self.enabled(kind) if kind is NoticeKind.CALENDAR else self.settings.wants(kind)):
@@ -309,25 +309,25 @@ class NotifyService(Waiting, DeviceActionPort):
         now = self._clock()
 
         def record(notices: list[Notice]) -> None:
-            decision = policy.decide(self.settings, self.hours, now, urgent=False, recent=notices, asked=asked)
-            notices.append(
-                Notice(
-                    id=f"{now.astimezone(UTC):%Y%m%dT%H%M%S%fZ}-{secrets.token_hex(3)}",
-                    kind=kind,
-                    title=title,
-                    body=body,
-                    route=route if ROUTE.fullmatch(route) else "/",
-                    command=command,
-                    key=key,
-                    asked=asked,
-                    at=now,
-                    due=decision.due,
-                    expires=expires,
-                    popup=decision.popup,
-                    held=decision.held,
-                    helper=helper,
-                )
+            decision = policy.decide(self.settings, self.hours, now, urgent=False, recent=notices, order=order)
+            notice = Notice(
+                id=f"{now.astimezone(UTC):%Y%m%dT%H%M%S%fZ}-{secrets.token_hex(3)}",
+                kind=kind,
+                title=title,
+                body=body,
+                route=route if ROUTE.fullmatch(route) else "/",
+                command=command,
+                key=key,
+                order=order,
+                at=now,
+                due=decision.due,
+                expires=expires,
+                popup=decision.popup,
+                held=decision.held,
+                helper=helper,
             )
+            policy.take_place(notices, notice)
+            notices.append(notice)
 
         try:
             recorded = self.store.change_once(now, key, record, expires=expires)

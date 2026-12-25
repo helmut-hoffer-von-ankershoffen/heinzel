@@ -4,7 +4,7 @@ date: 2026-12-25
 implementation: partial
 decision-makers: owner (behaviour), architect (shape)
 amends: 0043, 0049, 0193
-amends-0043: a notice its person ordered with a time comes at that time, outside working hours and beside the rate limit, and ends when the next one is due; quiet mode still holds it
+amends-0043: a notice its person ordered with a time comes at that time, outside working hours and beside the rate limit, takes the place of the one before it, and ends when the next one is due; quiet mode still holds it
 amends-0049: a Heinzel's recurring work is a job, a prompt and a time, not a contract and a schedule with one approval each
 amends-0193: a Heinzel may be given kinds of data for its jobs; that yes holds for the runs of its jobs only, beside the rights of its chat
 related: 0021, 0045, 0046, 0099, 0115, 0146, 0160, 0186, 0192
@@ -66,9 +66,9 @@ list is short, and the list is short enough to be read.
    line of its own on the card of one Heinzel, never a general setting.
 9. **A run ends in the chat**, as one line with its time and the report, or what went wrong, in hz's words. A notice
    goes out only as the job says, at most one for each run. One the person ordered from every run comes at its time,
-   also at night, and is gone once the next is due; quiet mode holds it. Any other waits for working hours, and the same
-   one is not sent twice in a row. A Heinzel that may use private data keeps its words off the lock screen: the notice
-   says only that there is something to read.
+   also at night, takes the place of the one before it in the list, and is gone once the next is due; quiet mode holds
+   it. Any other waits for working hours, and the same one is not sent twice in a row. A Heinzel that may use private
+   data keeps its words off the lock screen: the notice says only that there is something to read.
 10. **The background service alone runs a due job**, and one run of a job at a time. A time runs at most once, also
     after a crash. If hz is ended in the middle of a run, the service says so in the chat within a minute.
 11. **Who thinks is no part of a job.** It runs on every AI access a chat with a Heinzel runs on (ADR 0159). While

@@ -272,6 +272,12 @@ class ResidentService:
         view = resident_view(self._read_state("heartbeat.json"), self._clock())
         return view.supervisor is not None and any(item.id == task and item.running for item in view.tasks)
 
+    def serving(self) -> bool:
+        """Whether a live supervisor starts jobs now, from its heartbeat: installed at login, or run in a terminal."""
+        return (
+            not self.paused and resident_view(self._read_state("heartbeat.json"), self._clock()).supervisor is not None
+        )
+
     def quarantined(self, heartbeat: Mapping[str, object] | None = None) -> dict[str, Quarantine]:
         """The jobs the resident service no longer runs after repeated failures, from its heartbeat.
 

@@ -45,10 +45,10 @@ def told_before(events: Iterable[SessionEvent], job_id: str, run_id: str) -> str
     return told.get(before[-1], "") if before else ""
 
 
-def _emitter(notifications: Notifications, *, asked: bool) -> Callable[..., bool]:
-    """How a notice goes out; the service of an older hz still in memory knows no notice that was asked for."""
+def _emitter(notifications: Notifications, order: str | None) -> Callable[..., bool]:
+    """How a notice goes out; the service of an older hz still in memory knows no notice that was ordered."""
     emit = notifications.emit_once
-    return partial(emit, asked=True) if asked and "asked" in signature(emit).parameters else emit
+    return partial(emit, order=order) if order and "order" in signature(emit).parameters else emit
 
 
 class RunNotice:
@@ -95,7 +95,7 @@ class RunNotice:
             return "Not sent: the notice before said the same, and the person has it already."
         helper, now = notice_helper(self._crud, self._session, "one of its jobs"), datetime.now(UTC)
         try:
-            _emitter(self._notifications(), asked=ordered)(
+            _emitter(self._notifications(), f"{self._session}:{self._job.job_id}" if ordered else None)(
                 NoticeKind.HEINZEL,
                 self._job.title,
                 UNSAID if self._private else text,

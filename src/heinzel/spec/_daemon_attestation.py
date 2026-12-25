@@ -36,6 +36,8 @@ class DaemonAttestation:
     """Whether the background service is installed and paused."""
     quarantined: Callable[[], Mapping[str, str]] = dict[str, str]
     """The jobs (`<module>:<job>`) it no longer runs after repeated failures, each with since when and why."""
+    serving: Callable[[], bool] = lambda: False
+    """Whether it is alive and starts jobs now, also when it runs in a terminal and is not installed."""
 
 
 @dataclass(frozen=True, slots=True)

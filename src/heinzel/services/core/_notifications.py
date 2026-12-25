@@ -189,7 +189,9 @@ class Notice(BaseModel):
         description="The registered distribution and module for a replacement group, assigned by the kernel.",
     )
     urgent: bool = Field(default=False, description="Whether it may interrupt outside working hours.")
-    asked: bool = Field(default=False, description="Whether its person ordered it for this time, so it comes then.")
+    order: str | None = Field(
+        default=None, description="What its person ordered it for, such as a job; it comes at its time then."
+    )
     at: AwareDatetime = Field(description="When it was recorded.")
     due: AwareDatetime = Field(description="When it may pop up: `at`, or the next start of your working hours.")
     expires: AwareDatetime | None = Field(default=None, description="Exclusive deadline for showing this notice.")
@@ -266,11 +268,12 @@ class Notifications:
         key: str,
         helper: NoticeHelper | None = None,
         expires: datetime | None = None,
-        asked: bool = False,
+        order: str | None = None,
     ) -> bool:
         """Atomically persist one notice and its durable key, or recognize the previously recorded key.
 
-        With `asked` its person ordered it for this time, such as the time every hour: only quiet mode holds it.
+        With `order` its person ordered it for this time, such as the time every hour, and the order names for what:
+        only quiet mode holds it, and it takes the place of the one before.
         """
         raise NotImplementedError
 
