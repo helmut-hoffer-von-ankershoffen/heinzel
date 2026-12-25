@@ -88,7 +88,7 @@ export function FooterItem({
   openRequest?: number;
   /** Every action of the pane: `PaneAction`s in the one bottom row under a divider, after all content. */
   actions?: ReactNode;
-  /** The row's layout: a pane leads with words (default); an inline confirmation answers like a dialog. */
+  /** The row's layout: every action shows its words while they fit (default); an inline confirmation answers like a dialog. */
   actionRow?: { align?: "start" | "end"; words?: "lead" | "all" };
   /**
    * Why this pane may not follow the pane structure (content, divider, one row of action buttons). Only the
@@ -343,7 +343,7 @@ export function FooterItem({
               >
                 {!hideHeading && <PaneTitle as={heading}>{label}</PaneTitle>}
                 {typeof children === "function" ? children(close) : children}
-                <PaneActions frame {...actionRow}>
+                <PaneActions frame words="fit" {...actionRow}>
                   {actions}
                 </PaneActions>
               </section>

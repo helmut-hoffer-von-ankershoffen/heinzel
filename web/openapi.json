@@ -8165,6 +8165,40 @@
             "description": "Optional short designation shown beside the label.",
             "title": "Badge"
           },
+          "effect": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "command": "#/components/schemas/RunCommand",
+                    "navigate": "#/components/schemas/Navigate",
+                    "open": "#/components/schemas/OpenUrl",
+                    "operation": "#/components/schemas/RunOperation"
+                  },
+                  "propertyName": "kind"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Navigate"
+                  },
+                  {
+                    "$ref": "#/components/schemas/OpenUrl"
+                  },
+                  {
+                    "$ref": "#/components/schemas/RunOperation"
+                  },
+                  {
+                    "$ref": "#/components/schemas/RunCommand"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What a press on the line does, by keyboard too; without one the line only says it.",
+            "title": "Effect"
+          },
           "icon": {
             "anyOf": [
               {
@@ -8218,8 +8252,20 @@
                 "type": "null"
               }
             ],
-            "description": "Optional semantic state icon.",
+            "description": "Optional semantic state icon, before the text in its tone.",
             "title": "Icon"
+          },
+          "icon_src": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set by the host only: where the app loads `plugin_icon` from; none when the file can't be used.",
+            "title": "Icon Src"
           },
           "live": {
             "anyOf": [
@@ -8250,6 +8296,20 @@
             ],
             "description": "Optional live value rendered after the text.",
             "title": "Live"
+          },
+          "plugin_icon": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "pattern": "^[a-z][a-z0-9-]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "An icon of the plugin's own, `<package>/icons/<name>.svg`, drawn instead of `icon` wherever the app can show it.",
+            "title": "Plugin Icon"
           },
           "secondary": {
             "anyOf": [

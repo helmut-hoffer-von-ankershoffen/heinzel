@@ -10437,15 +10437,30 @@ export interface components {
              */
             badge?: string | null;
             /**
+             * Effect
+             * @description What a press on the line does, by keyboard too; without one the line only says it.
+             */
+            effect?: (components["schemas"]["Navigate"] | components["schemas"]["OpenUrl"] | components["schemas"]["RunOperation"] | components["schemas"]["RunCommand"]) | null;
+            /**
              * Icon
-             * @description Optional semantic state icon.
+             * @description Optional semantic state icon, before the text in its tone.
              */
             icon?: ("activity" | "alarm-clock" | "bell" | "bot" | "briefcase-business" | "calendar" | "calendar-clock" | "chart-line" | "circle-alert" | "circle-check" | "clock" | "cloud" | "cloud-drizzle" | "cloud-fog" | "cloud-lightning" | "cloud-rain" | "cloud-snow" | "cloud-sun" | "code" | "file-text" | "git-pull-request" | "globe" | "heart" | "inbox" | "info" | "link" | "list-checks" | "mail" | "message-square" | "moon" | "party-popper" | "play" | "rocket" | "ship-wheel" | "star" | "sun" | "terminal" | "timer" | "users" | "video" | "wind" | "zap") | null;
+            /**
+             * Icon Src
+             * @description Set by the host only: where the app loads `plugin_icon` from; none when the file can't be used.
+             */
+            icon_src?: string | null;
             /**
              * Live
              * @description Optional live value rendered after the text.
              */
             live?: (components["schemas"]["LiveClock"] | components["schemas"]["LiveTime"] | components["schemas"]["LiveUntil"]) | null;
+            /**
+             * Plugin Icon
+             * @description An icon of the plugin's own, `<package>/icons/<name>.svg`, drawn instead of `icon` wherever the app can show it.
+             */
+            plugin_icon?: string | null;
             /**
              * Secondary
              * @description Optional supporting text.

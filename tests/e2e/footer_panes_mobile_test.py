@@ -1,4 +1,4 @@
-"""Footer panes at phone width: one frame row after the content, no actions or underlines in it; local API mocks."""
+"""Footer panes on a phone and a desktop: one row after the content, whose actions speak while they fit; local mocks."""
 
 import json
 import subprocess
@@ -33,5 +33,6 @@ def test_footer_panes_mobile_chromium_and_webkit():
     )
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout.strip().splitlines()[-1]) == [
-        {"browser": engine, "width": 375, "panes": 4} for engine in ("chromium", "webkit")
+        {"browser": engine, "width": width, "panes": 5}
+        for engine, width in (("chromium", 375), ("webkit", 375), ("chromium", 1280))
     ]

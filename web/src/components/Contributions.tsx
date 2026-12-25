@@ -91,6 +91,7 @@ import { PaneAction, PaneActions, PaneChrome } from "@/components/PaneActions";
 import { ownIcon } from "@/components/PluginIcon";
 import { Progress } from "@/components/Progress";
 import { ShareBar } from "@/components/ShareBar";
+import { StatusLines } from "@/components/StatusLines";
 import { chatOf, TextCard } from "@/components/TextCard";
 import { Button } from "@/components/ui/button";
 import { useViewChoice, ViewSwitcher } from "@/components/WidgetViews";
@@ -365,24 +366,15 @@ function FooterStatus({
     </>
   );
   const own = (
-    <ul>
-      {(item.detail ?? []).map((line) => (
-        <li key={line.text} className="flex items-center gap-2 rounded-lg px-2.5 py-1.5">
-          <span aria-hidden className={cn("size-2 shrink-0 rounded-full", DOT[line.tone])} />
-          <span className="min-w-0 flex-1" title={line.tooltip ?? undefined}>
-            {line.text}
-            {line.badge && (
-              <span className="ml-2 rounded-md border border-primary/40 px-2 py-0.5 text-xs text-foreground">
-                {line.badge}
-              </span>
-            )}
-            {line.secondary && <span className="block text-xs text-muted-foreground">{line.secondary}</span>}
-          </span>
-          <IconOf icon={line.icon} />
-          {line.live && <span className="font-mono tabular-nums">{liveText(line.live, now)}</span>}
-        </li>
-      ))}
-    </ul>
+    <StatusLines
+      lines={(item.detail ?? []).map(({ effect: press, live, icon, icon_src, ...line }) => ({
+        ...line,
+        icon: ownIcon(icon_src, icon ? ICONS[icon] : undefined),
+        live: live ? liveText(live, now) : null,
+        press: press ? () => run(press) : undefined,
+        leaves: press?.kind === "navigate",
+      }))}
+    />
   );
   // The computer's readings swipe on to the person's other workspaces, where the app knows them.
   const lines =
@@ -1234,15 +1226,7 @@ function RemoteLines({ entry }: { entry: RemoteEntry }) {
   const lines = Array.isArray(entry.item?.detail) ? entry.item.detail : [];
   if (!lines.length) return <MachineNote state="unsupported" inset />;
   return (
-    <ul>
-      {lines.slice(0, 12).map((line, index) => (
-        // biome-ignore lint/suspicious/noArrayIndexKey: a reading has no id and is redrawn whole
-        <li key={index} className="flex items-center gap-2 rounded-lg px-2.5 py-1.5">
-          <span aria-hidden className={cn("size-2 shrink-0 rounded-full", DOT[toneOf(line?.tone)])} />
-          <span className="min-w-0 flex-1 break-words">{textOf(line?.text)}</span>
-        </li>
-      ))}
-    </ul>
+    <StatusLines lines={lines.slice(0, 12).map((line) => ({ text: textOf(line?.text), tone: toneOf(line?.tone) }))} />
   );
 }
 

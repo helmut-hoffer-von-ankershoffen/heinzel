@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, cast
 
 from pydantic import BaseModel
 
-from heinzel import CardWidget, ListWidget, RunOperation, StatusItem, WidgetViews
+from heinzel import CardWidget, DetailLine, ListWidget, RunOperation, StatusItem, WidgetViews
 from heinzel.kernel import Effect
 
 if TYPE_CHECKING:
@@ -18,7 +18,7 @@ def map_effects[T: BaseModel](
     *,
     sign_in_origins: frozenset[str] = frozenset(),
 ) -> T:
-    """`value` with `resolve` applied to each effect it holds: a status item's, a card's, a text's, a list's."""
+    """`value` with `resolve` applied to each effect: a status item's and its lines', a card's, a text's, a list's."""
     if isinstance(value, WidgetViews):
         views = [
             v.model_copy(update={"widget": map_effects(v.widget, resolve, sign_in_origins=sign_in_origins)})
@@ -38,7 +38,8 @@ def map_effects[T: BaseModel](
                     "sign_in_url": toggle.url if toggle.checked and toggle.url in sign_in_origins else None,
                 }
             )
-        return value.model_copy(update={"effect": effect, "actions": actions, "toggle": toggle})
+        lines = {name: _lines(found, resolve) for name in ("detail", "segments") if (found := getattr(value, name))}
+        return value.model_copy(update={"effect": effect, "actions": actions, "toggle": toggle, **lines})
     # A text card by its kind: an hz that updates itself loads this file while its own `heinzel` has no `TextWidget`.
     if isinstance(value, CardWidget) or getattr(value, "kind", None) == "text":
         card = cast("CardWidget | TextWidget", value)
@@ -48,6 +49,14 @@ def map_effects[T: BaseModel](
         items = [i.model_copy(update={"effect": resolve(i.effect)}) if i.effect else i for i in value.items]
         return value.model_copy(update={"items": items})
     return value
+
+
+def _lines(lines: list[DetailLine], resolve: Callable[[Effect], Effect]) -> list[DetailLine]:
+    """The lines with their effects resolved; an hz that updated itself may still hold a line without one."""
+    return [
+        line.model_copy(update={"effect": resolve(effect)}) if (effect := getattr(line, "effect", None)) else line
+        for line in lines
+    ]
 
 
 __all__ = ["map_effects"]

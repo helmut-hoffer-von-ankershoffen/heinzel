@@ -93,13 +93,11 @@ describe("The durable Heinzel footer control", () => {
     // The empty state's action is the pane's primary button in the bottom row under the divider.
     const panel = screen.getByRole("region", { name: "Heinzelmännchen" });
     await expectPane(panel);
-    // One row: Create leads with its words, Open chat is an icon named by its words.
+    // One row: Create leads, and Open chat says its words too while there is room for them.
     const row = within(panel).getByRole("group", { name: "Actions" });
     const [create, chat] = [...row.querySelectorAll("a, button")];
     expect(create).toHaveTextContent("Create a personal Heinzel");
-    expect(chat).toHaveAttribute("aria-label", "Open chat");
-    expect(chat).toHaveAttribute("title", "Open chat");
-    expect(chat).toHaveTextContent(/^$/);
+    expect(chat).toHaveTextContent("Open chat");
     expect(within(row).getByRole("link", { name: "Create a personal Heinzel" })).not.toHaveClass("underline");
   });
 
