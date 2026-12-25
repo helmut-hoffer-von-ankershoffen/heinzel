@@ -6,6 +6,7 @@ The verifier is a trusted host boundary, not an assertion from the CLI, model, u
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._subscription_slots",
+    "heinzel.modules.heinzel._tool_words",
     "heinzel.modules.heinzel._turn_authority_fence",
 ]
 
@@ -26,9 +27,9 @@ from pydantic import JsonValue
 from pydantic_ai._instrumentation import get_instructions
 from pydantic_ai.messages import (
     ModelMessage,
-    ModelMessagesTypeAdapter,
-    ModelRequest,
+    ModelRequestPart,
     ModelResponse,
+    ModelResponsePart,
     RetryFeedbackPart,
     SystemPromptPart,
     TextPart,
@@ -40,6 +41,7 @@ from pydantic_ai.models import Model, ModelRequestParameters
 from pydantic_ai.settings import ModelSettings
 from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.usage import RequestUsage
+from pydantic_core import to_jsonable_python
 
 from heinzel import HeinzelError
 from heinzel.kernel import ProcessOutcome as Outcome
@@ -49,7 +51,6 @@ from heinzel.kernel._claude_code import (
     COMMAND_FLAGS,
     CONTRACT_OPTIONS,
     MAX_HELP,
-    PROTOCOL,
     VERSION,
     Denial,
     SubscriptionDeniedError,
@@ -68,7 +69,10 @@ from heinzel.kernel._claude_code import (
 )
 from heinzel.kernel._logging import log_event
 from heinzel.modules.heinzel._subscription_slots import SubscriptionSlots
+from heinzel.modules.heinzel._tool_words import ToolWords, tool_lines
 from heinzel.modules.heinzel._turn_authority_fence import TurnAuthorityFence
+from heinzel.services.core import _claude_wire
+from heinzel.services.core._claude_wire import ClaudeUse
 
 logger = logging.getLogger(__name__)
 _MAX_INPUT = 256 * 1024
@@ -179,6 +183,70 @@ def _what_was_wrong(part: SystemPromptPart | UserPromptPart | ToolReturnPart | R
     return all(isinstance(each, dict) and {"type", "loc", "msg"} <= each.keys() for each in cast("list[object]", wrong))
 
 
+def _system(instructions: str | None, tools: list[ToolDefinition], outputs: list[ToolDefinition], *, text: bool) -> str:
+    """What stands in front of the conversation: the same text for every request of a turn, and of the next turn."""
+    parts = [instructions or ""]
+    if tools:
+        parts.append(
+            "The listed actions; ? marks an argument you may leave out:\n" + tool_lines(map(ToolWords.of, tools))
+        )
+    if outputs:
+        parts.append("The listed outputs:\n" + tool_lines(map(ToolWords.of, outputs)))
+    # Last, for what stands next to the conversation is followed best: a tool called by itself costs a request.
+    return "\n\n".join(filter(None, [*parts, _claude_wire.answering(allow_text=text)]))
+
+
+def _blocks(messages: list[ModelMessage], tools: list[ToolDefinition]) -> list[str]:
+    """The conversation, one text for each message, written the same way in every request that repeats it."""
+    named = {tool.name: tool for tool in tools}
+    return [_block([_part(part, named) for part in message.parts]) for message in messages]
+
+
+def _block(parts: list[dict[str, Any]]) -> str:
+    return "\n".join(json.dumps(part, ensure_ascii=False, separators=(",", ":")) for part in parts)
+
+
+def _part(part: ModelRequestPart | ModelResponsePart, tools: dict[str, ToolDefinition]) -> dict[str, Any]:
+    """One part in the words `_claude_wire.ANSWER` explains.
+
+    Raises:
+        SubscriptionDeniedError: If the bridge can't carry it, such as a picture.
+    """
+    match part:
+        case TextPart(content=text):
+            return {"you": text}
+        case ToolCallPart():
+            return {"call": part.tool_name, "arguments": part.args_as_dict()}
+        case ToolReturnPart() if isinstance(part.content, str) or _what_was_wrong(part):
+            # A call that did not fit: now the model needs to hear everything about its arguments.
+            missed = tools.get(part.tool_name) if part.retry is not None else None
+            takes = {"takes": ToolWords.of(missed).whole} if missed is not None else {}
+            return {"result": to_jsonable_python(part.content), "of": part.tool_name, **takes}
+        case SystemPromptPart() | UserPromptPart() | RetryFeedbackPart() if isinstance(
+            part.content, str
+        ) or _what_was_wrong(part):
+            return {"message": to_jsonable_python(part.content)}
+        case _:
+            raise SubscriptionDeniedError(Denial.REFUSED)
+
+
+def _usage(use: ClaudeUse | None) -> RequestUsage:
+    """The same in Pydantic AI's words, where the input counts what a cache held; no cost, for nobody is billed."""
+    if use is None or not (use.all_input or use.output_tokens):
+        return RequestUsage(unmeasured_requests=1)
+    return RequestUsage(
+        input_tokens=use.all_input,
+        cache_read_tokens=use.cache_read_tokens,
+        cache_write_tokens=use.cache_write_tokens,
+        output_tokens=use.output_tokens,
+    )
+
+
+def _in_words(kind: str, name: str | None, outputs: list[ToolDefinition]) -> bool:
+    """Whether an answer is a plain text, also when it names the only output beside it; never one for a tool."""
+    return (kind == "text" and name is None) or (len(outputs) == 1 and name == outputs[0].name)
+
+
 def _said(text: str, outputs: list[ToolDefinition]) -> TextPart | ToolCallPart:
     """An answer in words where the turn wants its output tool: the same as naming that tool with these words.
 
@@ -225,8 +293,15 @@ class ClaudeSubscriptionModel(Model):
         slots: SubscriptionSlots,
         turn_id: str,
         execute: Callable[..., Outcome] = run_bounded,
+        used: Callable[[ClaudeUse], None] | None = None,
     ) -> None:
+        """`used` hears what each request used, also one whose answer was no use.
+
+        Raises:
+            HeinzelError: If the bridge can't enforce this policy.
+        """
         super().__init__()
+        self._used = used
         self._fence: TurnAuthorityFence | None = None
         self._executable = executable
         self._policy = policy
@@ -318,40 +393,20 @@ class ClaudeSubscriptionModel(Model):
         names = [tool.name for tool in tools]
         if len(set(names)) != len(names):
             raise SubscriptionDeniedError(Denial.REFUSED)
-        for message in messages:
-            if isinstance(message, ModelRequest):
-                if any(
-                    not isinstance(part, (SystemPromptPart, UserPromptPart, ToolReturnPart, RetryFeedbackPart))
-                    or not (isinstance(part.content, str) or _what_was_wrong(part))
-                    for part in message.parts
-                ):
-                    raise SubscriptionDeniedError(Denial.REFUSED)
-            elif isinstance(message, ModelResponse) and any(  # type: ignore[redundant-expr]  # runtime guard
-                not isinstance(part, (TextPart, ToolCallPart)) for part in message.parts
-            ):
-                raise SubscriptionDeniedError(Denial.REFUSED)
+        # An answer in words costs a second request when the turn wants its output tool.
+        asked = model_request_parameters.with_default_output_mode("tool")
         try:
-            payload = json.dumps(
-                {
-                    "protocol": PROTOCOL,
-                    "instructions": get_instructions(messages, model_request_parameters),
-                    # Every request in the history repeats the instructions; once at the top is what the model needs.
-                    "messages": [
-                        {key: value for key, value in message.items() if key != "instructions"}
-                        for message in json.loads(ModelMessagesTypeAdapter.dump_json(messages))
-                    ],
-                    "tools": [
-                        {"name": tool.name, "description": tool.description, "schema": tool.parameters_json_schema}
-                        for tool in tools
-                    ],
-                    "allow_text": model_request_parameters.allow_text_output,
-                },
-                ensure_ascii=True,
-                separators=(",", ":"),
+            system = _system(
+                get_instructions(messages, asked),
+                asked.function_tools,
+                asked.output_tools,
+                text=asked.allow_text_output,
             )
+            blocks = _blocks(messages, tools)
+            options, payload = _claude_wire.sent(system, blocks)
         except Exception:  # noqa: BLE001 - payload errors can contain private conversation content
             raise SubscriptionDeniedError(Denial.REFUSED) from None
-        if len(payload.encode()) > _MAX_INPUT:
+        if sum(len(text.encode(errors="replace")) for text in (system, *blocks)) > _MAX_INPUT:
             self._calls -= 1  # nothing was sent and no slot taken: a shorter request is this same one
             raise SubscriptionDeniedError(getattr(Denial, "TOO_LONG", Denial.REFUSED))
         self._inflight = True
@@ -396,27 +451,30 @@ class ClaudeSubscriptionModel(Model):
                     raise SubscriptionDeniedError(Denial.ACCESS_CHANGED)  # noqa: TRY301
                 outcome = await _run_cancelable(
                     self._execute,
-                    [str(executable), *command_flags(self._policy.model)],
+                    [str(executable), *command_flags(self._policy.model), *options],
                     input=payload,
                     cwd=Path(directory),
                     env=environment,
                     timeout=self._policy.timeout_seconds,
-                    limit=self._policy.max_output_bytes,
+                    limit=_claude_wire.MAX_STREAM,
                 )
+            use = _claude_wire.use_of(outcome.stdout)
+            if use is not None and self._used is not None:
+                self._used(use)
             wire = structured_result(outcome)
+            if len(wire.model_dump_json()) > self._policy.max_output_bytes:
+                raise SubscriptionDeniedError(Denial.OUTPUT_INVALID)  # noqa: TRY301
             parts: list[TextPart | ToolCallPart]
             outputs = model_request_parameters.output_tools
             # The real CLI can omit the name of the only output: that delivers a validated result, never a host tool.
             name = wire.name if wire.name is not None or len(outputs) != 1 else outputs[0].name
             if wire.kind == "tool" and name is not None and wire.arguments is not None and wire.text is None:
                 parts = [_call(name, wire.arguments, names)]
-            elif wire.kind == "text" and wire.text and wire.name is None and wire.arguments is None:
-                parts = [
-                    TextPart(wire.text) if model_request_parameters.allow_text_output else _said(wire.text, outputs)
-                ]
+            elif wire.text and wire.arguments is None and _in_words(wire.kind, wire.name, outputs):
+                parts = [TextPart(wire.text) if asked.allow_text_output else _said(wire.text, outputs)]
             else:
                 raise SubscriptionDeniedError(Denial.OUTPUT_INVALID)  # noqa: TRY301
-            return ModelResponse(parts, model_name=self.model_name, usage=RequestUsage(unmeasured_requests=1))
+            return ModelResponse(parts, model_name=self.model_name, usage=_usage(use))
         except asyncio.CancelledError:
             self._blocked = self._interrupted = True
             if not reserved:

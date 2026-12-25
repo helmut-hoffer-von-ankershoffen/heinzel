@@ -515,16 +515,16 @@ import json,sys
 {CLAUDE_PRELUDE}
 assert '--safe-mode' in sys.argv and '--restricted' in sys.argv and '--strict-mcp-config' in sys.argv
 assert sys.argv[sys.argv.index('--tools')+1] == '' and sys.argv[sys.argv.index('--allowed-tools')+1] == ''
-payload=json.load(sys.stdin)
-parts=[p for m in payload['messages'] for p in m['parts'] if p.get('part_kind') == 'tool-return']
+payload=request_of(sys.argv[1:], sys.stdin.read())
+parts=[p for m in payload['messages'] for p in m if 'result' in p]
 if not parts:
  name='use_tool'; args={{'name':'connected_read','arguments':{{}}}}
 elif len(parts) == 1:
- value=json.loads(parts[0]['content'])
+ value=json.loads(parts[0]['result'])
  ref=value['observed_items'][0]['reference']
  name='use_tool'; args={{'name':'notification:send','arguments':{{'item_ref':ref,'title':'Title','body':'Body'}}}}
 else:
- name=next(t['name'] for t in payload['tools'] if 'report' in t['schema'].get('properties',{{}}))
+ name=payload['outputs'][-1]
  args={{'report':'Done'}}
 wire={{'kind':'tool','name':name,'arguments':args,'text':None}}
 print(json.dumps({{'type':'result','subtype':'success','is_error':False,'permission_denials':[],'structured_output':wire}}))

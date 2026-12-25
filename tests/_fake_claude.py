@@ -1,11 +1,36 @@
-"""The lines every fake Claude Code CLI starts with: a claude.ai login, a release and its option contract."""
+"""What every fake Claude Code CLI shares: a claude.ai login, a release, its option contract and how it is asked."""
+
+import inspect
+import json
 
 from heinzel.kernel._claude_code import CONTRACT_OPTIONS
+
+
+def request_of(arguments, stdin):
+    """One request in parts: `system`, the `messages` as lists of their parts, and the names in `tools` and `outputs`.
+
+    A fake executable carries this function's source, so it uses nothing but `json`.
+    """
+    [line] = stdin.splitlines()
+    blocks = [block["text"] for block in json.loads(line)["message"]["content"]]
+    system = arguments[arguments.index("--system-prompt") + 1]
+    if "The listed outputs:" not in system and blocks and "The listed outputs:" in blocks[0]:
+        system = blocks.pop(0)  # too long for the command line
+    actions, _, outputs = system.partition("The listed outputs:\n")
+    _, _, actions = actions.partition("The listed actions;")
+
+    def named(text):
+        return [row[2:].split("(", 1)[0] for row in text.splitlines() if row.startswith("- ") and "(" in row]
+
+    messages = [[json.loads(part) for part in block.split("\n")] for block in blocks]
+    return {"system": system, "messages": messages, "tools": named(actions), "outputs": named(outputs)}
+
 
 CLAUDE_PRELUDE = f"""if sys.argv[1:] == ['auth','status','--json']:
  print(json.dumps({{'loggedIn':True,'authMethod':'claude.ai','apiProvider':'firstParty'}})); raise SystemExit
 if sys.argv[1:] == ['--version']:
  print('2.1.312 (Claude Code)'); raise SystemExit
 if sys.argv[1:] == ['--help']:
- print({" ".join(CONTRACT_OPTIONS)!r}); raise SystemExit"""
-"""Paste as one line of a fake's source; the fake imports json and sys first."""
+ print({" ".join(CONTRACT_OPTIONS)!r}); raise SystemExit
+{inspect.getsource(request_of)}"""
+"""Paste as one line of a fake's source; the fake imports json and sys first, then may ask `request_of`."""

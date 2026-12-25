@@ -77,6 +77,7 @@ from heinzel.modules.heinzel._turn_progress import (
     where_it_stands,
 )
 from heinzel.modules.heinzel._turn_stop import TurnWork, ask_to_stop, read_for_attempt
+from heinzel.modules.heinzel._turn_use import TurnMeter
 from heinzel.modules.heinzel._user_chat_models import (
     UserChatAnswer,
     UserToolActivity,
@@ -425,14 +426,23 @@ class UserChatService:
         emit = self._emitter() if self._emitter is not None else None  # on the operation's thread, for its stream
         ends = self._ends() if self._ends is not None else lambda: False
         plugin = await asyncio.to_thread(self.plugin_selected, session)
+        cause: UsageCause = "chat" if user_proposals else "scheduled"
+        meter = TurnMeter(
+            session,
+            turn,
+            cause,
+            self._usage,
+            heinzel=self._crud.name(session),
+            job=job.job_id if job is not None else None,
+            job_title=job.title if job is not None else None,
+        )
         hooks: list[AbstractCapability[TurnDeps]] = []
         limits = TurnLimits(requests=max_requests, total_tokens=None, output_tokens=None, timeout_seconds=duration)
         if plugin is None:
             admitted = max_requests if pace is None else max_requests + SPARE_REQUESTS
-            model, unchanged, binding = await self._claude_model(session, turn, verify, admitted, duration)
+            model, unchanged, binding = await self._claude_model(session, turn, verify, admitted, duration, meter)
         else:
-            cause: UsageCause = "chat" if user_proposals else "scheduled"
-            model, unchanged, binding, hook = await self._plugin_model(plugin, verify, cause)
+            model, unchanged, binding, hook = await self._plugin_model(plugin, verify, meter)
             hooks.append(hook)
             limits = limits.model_copy(update={"total_tokens": PLUGIN_TURN_TOKENS})
         from heinzel.modules.heinzel._reply_stream import reply_streams  # noqa: PLC0415 - model execution only during a turn
@@ -511,6 +521,7 @@ class UserChatService:
             work=TurnWork(ends, step_teller(emit, self.titles, turn)),
             rights=rights,
             job=job,
+            meter=meter,
         )
         if self.questions is not None and any(
             e.kind == QUESTION_ASKED and e.key == f"question-{turn}"
@@ -553,8 +564,14 @@ class UserChatService:
             in_chat=True,
         )
 
-    async def _claude_model(
-        self, session: str, turn: str, verify: Callable[[], None], max_requests: int, duration: float
+    async def _claude_model(  # noqa: PLR0913, PLR0917 - the turn, its bounds and who counts it
+        self,
+        session: str,
+        turn: str,
+        verify: Callable[[], None],
+        max_requests: int,
+        duration: float,
+        meter: TurnMeter,
     ) -> "tuple[Model, Callable[[], bool], BackendBinding]":
         """The selected Claude Code subscription as the turn's model, with its continuity check.
 
@@ -606,6 +623,7 @@ class UserChatService:
             slots=SubscriptionSlots(self._crud.repository),
             turn_id=turn,
             execute=self._execute,
+            used=meter.claude,
         )
         binding = BackendBinding(
             backend="claude-code",
@@ -617,7 +635,7 @@ class UserChatService:
         return model, unchanged, binding
 
     async def _plugin_model(
-        self, plugin: "PluginTurnChoice", verify: Callable[[], None], cause: UsageCause
+        self, plugin: "PluginTurnChoice", verify: Callable[[], None], meter: TurnMeter
     ) -> "tuple[Model, Callable[[], bool], BackendBinding, PluginTurnGuard]":
         """The plugin's own Pydantic AI model and hz's capability for the turn (ADR 0159).
 
@@ -647,8 +665,8 @@ class UserChatService:
             offer=plugin.offer,
             effort=plugin.effort,
             verify=still,
-            record=self._usage or (lambda _entry: None),
-            cause=cause,
+            record=meter.record,
+            cause=meter.cause,
         )
         binding = BackendBinding(
             backend=plugin.source.name,

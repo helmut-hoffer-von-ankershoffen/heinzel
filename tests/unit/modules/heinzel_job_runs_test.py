@@ -408,9 +408,9 @@ def test_a_tool_claude_code_names_itself_passes_the_checks_of_use_tool(tmp_path,
         assert asyncio.run(house.chat.answer(house.session, "hello")).message.text == "A real recorded reply"
         asks = house.journal.standing(house.session).asks
     assert [ask.heinzel.name for ask in asks] == (["Tick"] if name == "heinzel:propose" else [])
-    heard = json.loads((tmp_path / "prompt-input").read_text())["messages"][-1]["parts"][0]
-    assert heard["tool_name"] == "use_tool"
-    assert ("no such tool. use_tool takes these: " in heard["content"]) is (not asks)
+    heard = json.loads((tmp_path / "prompt-input").read_text())["messages"][-1][0]
+    assert heard["of"] == "use_tool"
+    assert ("no such tool. use_tool takes these: " in heard["result"]) is (not asks)
 
 
 # Its times -----------------------------------------------------------------------------------------------------------

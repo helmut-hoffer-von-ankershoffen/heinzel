@@ -1,0 +1,139 @@
+"""The tools of a turn in the fewest words a model needs: name, arguments with their kinds, and what it does.
+
+A JSON schema says the same in four times the length, and a turn sends its tools with every request. So a tool is one
+line first. What there is to say about its single arguments follows when the model asks for it, or when a call did not
+fit; hz's own few tools for a chat always say it, for there it decides what the model does.
+
+A file of its own, which no published hz has loaded (ADR 0180).
+"""
+
+import json
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, Final, cast
+
+if TYPE_CHECKING:
+    from pydantic_ai import Tool
+    from pydantic_ai.tools import ToolDefinition
+
+DETAILS: Final = "tool_details"
+BRIEF: Final = "mcp__hz__"
+"""The tools that are one line first; every other one says everything at once."""
+_DEEP: Final = 4
+"""A kind of argument inside another one is written out this far."""
+
+type Schema = Mapping[str, Any]
+
+
+@dataclass(frozen=True, slots=True)
+class ToolWords:
+    """One tool: what the model may name, what it does and the JSON schema of its arguments."""
+
+    name: str
+    description: str
+    schema: Schema
+
+    @classmethod
+    def of(cls, tool: "ToolDefinition") -> "ToolWords":
+        """The tool as Pydantic AI holds it."""
+        return cls(tool.name, tool.description or "", tool.parameters_json_schema)
+
+    @classmethod
+    def listed(cls, tool: Mapping[str, Any]) -> "ToolWords":
+        """A tool of a turn that is called through another one: its name, schema and mostly a description."""
+        return cls(str(tool["name"]), str(tool.get("description") or ""), cast("Schema", tool["schema"]))
+
+    @property
+    def line(self) -> str:
+        """The tool in one line."""
+        does = " ".join(self.description.split())
+        return f"- {self.name}({', '.join(_fields(self.schema, self._shared, 0))})" + (f": {does}" if does else "")
+
+    @property
+    def details(self) -> list[str]:
+        """What there is to say about its single arguments."""
+        return [
+            f"    {name}: {' '.join(str(field['description']).split())}"
+            for name, field in _properties(self.schema).items()
+            if field.get("description")
+        ]
+
+    @property
+    def whole(self) -> str:
+        """Everything about the tool."""
+        return "\n".join([self.line, *self.details])
+
+    @property
+    def _shared(self) -> Schema:
+        return cast("Schema", self.schema.get("$defs", {}))
+
+
+def tool_lines(tools: Iterable[ToolWords]) -> str:
+    """The tools for a model to read, one line for each at first."""
+    return "\n".join(tool.line if tool.name.startswith(BRIEF) else tool.whole for tool in tools)
+
+
+def details_tool(tools: Iterable[ToolWords]) -> "list[Tool[Any]]":
+    """The tool that tells the rest about one of `tools`, if any has more to say than its line."""
+    from pydantic_ai import Tool  # noqa: PLC0415 - only a turn needs the engine
+
+    more = {tool.name: tool for tool in tools if tool.name.startswith(BRIEF) and tool.details}
+    if not more:
+        return []
+
+    def tool_details(name: str) -> str:
+        found = more.get(name)
+        return found.whole if found is not None else "There is no more to say about it than its line."
+
+    says = f"What the arguments of a tool named {BRIEF}* mean, if its line leaves you in doubt."
+    return [Tool(tool_details, name=DETAILS, description=says)]
+
+
+def _properties(schema: Schema) -> dict[str, Schema]:
+    return cast("dict[str, Schema]", schema.get("properties") or {})
+
+
+def _fields(schema: Schema, shared: Schema, depth: int) -> list[str]:
+    needed = set(cast("list[str]", schema.get("required") or []))
+    return [
+        f"{name}{'' if name in needed else '?'}: {_kind(field, shared, depth)}"
+        for name, field in _properties(schema).items()
+    ]
+
+
+def _kind(schema: Schema, shared: Schema, depth: int) -> str:  # noqa: PLR0911 - one line for each way a schema says it
+    """The kind of one value, like `"a"|"b"`, `integer 5-1440`, `string[]` or `{name: string}`."""
+    if "$ref" in schema:
+        name = str(schema["$ref"]).rsplit("/", 1)[-1]
+        return _kind(cast("Schema", shared.get(name, {})), shared, depth + 1) if depth < _DEEP else "object"
+    if "const" in schema:
+        return json.dumps(schema["const"], ensure_ascii=False)
+    if "enum" in schema:
+        return "|".join(json.dumps(value, ensure_ascii=False) for value in schema["enum"])
+    for several in ("anyOf", "oneOf", "allOf"):
+        if several in schema:
+            # That a value may also be null says no more than the question mark after its name.
+            kinds = [_kind(each, shared, depth) for each in schema[several] if each.get("type") != "null"]
+            return "|".join(dict.fromkeys(kinds)) or "any"
+    match schema.get("type"):
+        case "array":
+            items = _kind(cast("Schema", schema.get("items") or {}), shared, depth)
+            return f"({items})[]" if "|" in items else f"{items}[]"
+        case "integer" | "number" as number:
+            low, high = schema.get("minimum"), schema.get("maximum")
+            return number if low is None or high is None else f"{number} {low}-{high}"
+        case str(kind) if kind != "object":
+            return kind
+        case list(kinds):
+            return "|".join(str(kind) for kind in kinds if kind != "null")
+        case _:
+            return _object(schema, shared, depth)
+
+
+def _object(schema: Schema, shared: Schema, depth: int) -> str:
+    if _properties(schema):
+        return "{" + ", ".join(_fields(schema, shared, depth + 1)) + "}" if depth < _DEEP else "object"
+    values = schema.get("additionalProperties")
+    if isinstance(values, dict) and values:
+        return "{[name]: " + _kind(cast("Schema", values), shared, depth + 1) + "}"
+    return "object" if schema.get("type") == "object" else "any"

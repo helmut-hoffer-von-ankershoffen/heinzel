@@ -24,11 +24,11 @@ def _model(tmp_path, look):
     executable.write_text(f"""#!{sys.executable}
 import json,sys
 {CLAUDE_PRELUDE}
-payload=json.load(sys.stdin)
+payload=request_of(sys.argv[1:], sys.stdin.read())
 if len(payload['messages']) == 1:
  wire={{'kind':'tool','name':'use_tool','arguments':{{'name':'profile:propose','arguments':{{'expected_revision':1,'name':'Original','appearance':{look!r}}}}},'text':None}}
 else:
- name=[t['name'] for t in payload['tools'] if t['name'] != 'use_tool'][-1]
+ name=payload['outputs'][-1]
  wire={{'kind':'tool','name':name,'arguments':{{'report':'Ready for review'}},'text':None}}
 print(json.dumps({{'type':'result','subtype':'success','is_error':False,
  'permission_denials':[], 'structured_output':wire}}))

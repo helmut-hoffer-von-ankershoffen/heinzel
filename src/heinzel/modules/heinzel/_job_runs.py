@@ -202,7 +202,9 @@ class JobRuns:
         if problem := self._chat.access_problem(session):
             raise HeinzelError(problem)
         tools = JobTools(self._crud, session, self._kernel, notice if job.tell == "needs-you" else None, run=True)
-        turn = JobTurn(said_to(job, self._journal.standing(session).role, run), tools, kinds_of(access))
+        turn = JobTurn(
+            said_to(job, self._journal.standing(session).role, run), tools, kinds_of(access), job.job_id, job.title
+        )
 
         def verify() -> None:
             self._journal.may_run(session, job.job_id)

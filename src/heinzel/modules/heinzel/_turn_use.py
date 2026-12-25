@@ -1,0 +1,111 @@
+"""What one turn used: every request goes into the ledger with whose it was, and their sum stands with the answer.
+
+A turn asks its model several times, and a request that failed was used all the same. So each one is written down at
+once, by the bridge to Claude Code or by the guard of a plugin's model, and the sum is made from what was written.
+
+A file of its own, which no published hz has loaded (ADR 0180).
+"""
+
+import logging
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING
+
+from pydantic import Field
+
+from heinzel import UsageEntry
+from heinzel.kernel import UsageCause
+from heinzel.kernel._logging import log_event
+from heinzel.spec._agent_models import Billing
+from heinzel.spec._model import BaseModel
+
+if TYPE_CHECKING:
+    from heinzel.services.core._claude_wire import ClaudeUse
+
+logger = logging.getLogger(__name__)
+
+
+class TurnUse(BaseModel):
+    """What the AI read and wrote for one answer, all its requests together."""
+
+    requests: int = Field(ge=1, description="How often the AI was asked.")
+    model: str | None = Field(default=None, description="The model that wrote most of it, when reported.")
+    input_tokens: int = Field(default=0, ge=0, description="Tokens it read anew.")
+    cache_read_tokens: int = Field(default=0, ge=0, description="Tokens it read again from its cache, at a tenth.")
+    cache_write_tokens: int = Field(default=0, ge=0, description="Tokens it read and kept in its cache.")
+    output_tokens: int = Field(default=0, ge=0, description="Tokens it wrote.")
+
+
+@dataclass
+class TurnMeter:
+    """Counts the requests of one turn, for `write` and for the answer."""
+
+    session: str
+    turn: str
+    cause: UsageCause
+    write: Callable[[UsageEntry], None] | None = None
+    heinzel: str | None = None
+    job: str | None = None
+    job_title: str | None = None
+    entries: list[UsageEntry] = field(default_factory=list[UsageEntry], init=False)
+
+    def record(self, entry: UsageEntry) -> None:
+        """Keep one request; a ledger that fails is logged, never a failed answer."""
+        whose = {
+            "session": self.session,
+            "turn": self.turn,
+            "heinzel": self.heinzel,
+            "job": self.job,
+            "job_title": self.job_title,
+        }
+        # A process that began before an update holds an entry without some of these fields (ADR 0180).
+        entry = entry.model_copy(update={key: value for key, value in whose.items() if key in UsageEntry.model_fields})
+        self.entries.append(entry)
+        try:
+            if self.write is not None:
+                self.write(entry)
+        except Exception as exc:  # noqa: BLE001 - the answer is worth more than its line in the ledger
+            log_event(logger, "ai.usage.record_failed", level=logging.WARNING, error=type(exc).__name__)
+
+    def claude(self, use: "ClaudeUse") -> None:
+        """Keep one request of the Claude Code bridge, which works only with a plan's login."""
+        self.record(
+            UsageEntry(
+                at=datetime.now(UTC),
+                cause=self.cause,
+                access="claude-code",
+                billing="plan",
+                model=use.model,
+                input_tokens=use.input_tokens,
+                output_tokens=use.output_tokens,
+                cache_read_tokens=use.cache_read_tokens,
+                cache_write_tokens=use.cache_write_tokens,
+                cost_usd=use.cost_usd,
+            )
+        )
+
+    @property
+    def used(self) -> TurnUse | None:
+        """The sum so far; None when no request said what it used."""
+        if not self.entries:
+            return None
+        return TurnUse(
+            requests=len(self.entries),
+            model=max(self.entries, key=lambda entry: entry.output_tokens).model,
+            input_tokens=sum(entry.input_tokens for entry in self.entries),
+            cache_read_tokens=sum(entry.cache_read_tokens for entry in self.entries),
+            cache_write_tokens=sum(entry.cache_write_tokens for entry in self.entries),
+            output_tokens=sum(entry.output_tokens for entry in self.entries),
+        )
+
+    @property
+    def cost_usd(self) -> float | None:
+        """What it cost, or is worth on a plan; None when that isn't known of every request."""
+        costs = [entry.cost_usd for entry in self.entries]
+        return round(sum(cost for cost in costs if cost is not None), 6) if costs and None not in costs else None
+
+    @property
+    def billing(self) -> Billing | None:
+        """How the way that answered is paid, when it says so."""
+        return next((entry.billing for entry in reversed(self.entries) if entry.billing is not None), None)

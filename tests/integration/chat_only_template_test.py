@@ -92,7 +92,7 @@ from pathlib import Path
 marker=Path({str(calls)!r})
 n=len(marker.read_text()) if marker.exists() else 0
 marker.write_text('x'*(n+1))
-payload=json.load(sys.stdin)
+payload=request_of(sys.argv[1:], sys.stdin.read())
 if n == 0:
  assert 'Help me keep a private summary of my notes current' in json.dumps(payload['messages'])
  wire={{'kind':'tool','name':'use_tool','arguments':{{'name':'playbook:list','arguments':{{}}}},'text':None}}
@@ -106,7 +106,7 @@ elif n == 4:
 )}}
  wire={{'kind':'tool','name':'use_tool','arguments':{{'name':'playbook:propose','arguments':args}},'text':None}}
 else:
- name=[t['name'] for t in payload['tools'] if t['name'] != 'use_tool'][-1]
+ name=payload['outputs'][-1]
  report=(('Which information and output should I use?')
          if n == 2 else 'Draft ready for review')
  wire={{'kind':'tool','name':name,'arguments':{{'report':report}},'text':None}}

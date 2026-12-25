@@ -20,6 +20,7 @@ from heinzel.kernel import Billing, Effort, skill_name_problem
 from heinzel.modules.heinzel._activity import MAX_TURN_SECONDS, Activity
 from heinzel.modules.heinzel._levels import TurnLevel
 from heinzel.modules.heinzel._message_run import MessageJobRun
+from heinzel.modules.heinzel._turn_use import TurnUse
 from heinzel.modules.heinzel._turn_words import TurnEnding
 from heinzel.spec._model import BaseModel
 
@@ -312,11 +313,12 @@ class SessionMessage(BaseModel):
         default=None, description="Whether usage came from a subscription plan or direct API billing."
     )
     cost_usd: float | None = Field(
-        description="Reported or priced cost in US dollars; absent when unknown.",
+        description="What it cost in US dollars, on a plan what it is worth at list prices; absent when unknown.",
         default=None,
         ge=0,
         allow_inf_nan=False,
     )
+    used: TurnUse | None = Field(default=None, description="What the AI read and wrote for this reply, if recorded.")
     job_run: MessageJobRun | None = Field(
         default=None, description="The job's run this message belongs to; null for everything else."
     )

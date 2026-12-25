@@ -77,7 +77,7 @@ does not inherit it.
 
 | Key | Environment variable | Default | Description |
 | --- | --- | --- | --- |
-| `daily_budget_usd` | `HZ_AI__DAILY_BUDGET_USD` | `5.0` | What you mean to spend on AI a day, in US dollars: the footer's meter fills against it and turns amber at 75% and red at 100%. Nothing is stopped by it; each run keeps its own cap. Never read from a project's hz.toml. |
+| `daily_budget_usd` | `HZ_AI__DAILY_BUDGET_USD` | `5.0` | What you mean to spend on AI a day, in US dollars: the footer's meter fills against it and turns amber at 75% and red at 100%. What a subscription covers doesn't count. Nothing is stopped by it; each run keeps its own cap. Never read from a project's hz.toml. |
 
 ## `[ai.access]`
 

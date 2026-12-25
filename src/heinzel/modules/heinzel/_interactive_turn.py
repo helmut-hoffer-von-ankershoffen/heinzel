@@ -31,6 +31,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._session_models",
     "heinzel.modules.heinzel._source_set_suggestions",
     "heinzel.modules.heinzel._source_suggestions",
+    "heinzel.modules.heinzel._tool_words",
     "heinzel.modules.heinzel._turn_activity",
     "heinzel.modules.heinzel._turn_authority_fence",
     "heinzel.modules.heinzel._turn_history",
@@ -85,6 +86,7 @@ from heinzel.modules.heinzel._session_crud import SessionCrud, is_retired
 from heinzel.modules.heinzel._session_models import QUESTION_ASKED, BackendBinding, SessionMessage
 from heinzel.modules.heinzel._source_set_suggestions import SourceSetSuggestionTools, source_set_suggestion_schemas
 from heinzel.modules.heinzel._source_suggestions import SourceSuggestionTools, source_suggestion_schemas
+from heinzel.modules.heinzel._tool_words import ToolWords, details_tool, tool_lines
 from heinzel.modules.heinzel._turn_activity import (
     ToolActivity,
     TurnActivityProjection,
@@ -104,6 +106,7 @@ from heinzel.modules.heinzel._turn_progress import own_step, seconds_since
 from heinzel.modules.heinzel._turn_skill_adapter import TurnSkillAdapter, skill_tool_schemas
 from heinzel.modules.heinzel._turn_stop import StopWatch, TurnWork
 from heinzel.modules.heinzel._turn_summary import SummedUp, sum_up
+from heinzel.modules.heinzel._turn_use import TurnMeter
 from heinzel.modules.heinzel._turn_words import STATUS, TurnEnding, steps_of
 from heinzel.modules.heinzel._user_proposal_tools import UserProposalTools, user_proposal_schemas
 
@@ -275,6 +278,7 @@ class InteractiveTurn:
         work: TurnWork | None = None,
         rights: TurnDataRights | None = None,
         job: JobTurn | None = None,
+        meter: TurnMeter | None = None,
     ) -> SessionMessage:
         """Execute one accepted message; an interrupted attempt never automatically re-executes.
 
@@ -643,6 +647,8 @@ class InteractiveTurn:
                 if toolbox is not None
                 else []
             ) + (job_tools.tools(dispatch_watched) if job_tools is not None else [])
+            if isinstance(model, ClaudeSubscriptionModel):  # every other model hears the whole schema of each tool
+                direct += details_tool(ToolWords.of(tool.tool_def) for tool in direct)
             offered = (
                 [{"name": tool.identity, "schema": tool.schema} for tool in schemas]
                 + (skill_tool_schemas(expected_grant) if expected_grant else [])
@@ -666,7 +672,8 @@ class InteractiveTurn:
                 "What the person wants to be different about your own jobs is job_change. For another Heinzel, or new "
                 "work at certain times or again and again, use heinzel_propose if you have it; for other ongoing work "
                 "propose its contract with agent:propose if that is listed, before anything that depends on it. "
-                "The host runs these for you; call each through use_tool: " + json.dumps(offered, ensure_ascii=True)
+                "The host runs these for you; call each through use_tool, with its name and its arguments:\n"
+                + tool_lines(map(ToolWords.listed, offered))
             )
             ending: TurnEnding | None = None
             if pace is None:
@@ -740,7 +747,10 @@ class InteractiveTurn:
                 steps=len(steps_of(record, turn)),
                 seconds=seconds_since(record, turn),
                 backend_binding=backend_binding,
-                billing=_billing(backend_binding) if backend_binding else None,
+                billing=(meter.billing if meter is not None else None)
+                or (_billing(backend_binding) if backend_binding else None),
+                used=meter.used if meter is not None else None,
+                cost_usd=meter.cost_usd if meter is not None else None,
             )
             self._check_owner()
             with repo.control_writer(session_id) as writer:

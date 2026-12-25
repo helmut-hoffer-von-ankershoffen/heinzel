@@ -137,8 +137,8 @@ import json,sys
 from pathlib import Path
 {CLAUDE_PRELUDE}
 marker=Path({str(counter)!r}); n=len(marker.read_text()) if marker.exists() else 0
-marker.write_text('x'*(n+1)); payload=json.load(sys.stdin)
-parts=[p for m in payload['messages'] for p in m['parts'] if p.get('part_kind') == 'tool-return']
+marker.write_text('x'*(n+1)); payload=request_of(sys.argv[1:], sys.stdin.read())
+parts=[p for m in payload['messages'] for p in m if 'result' in p]
 digest={digest!r}
 report=3 if digest else 1
 if not digest and n == 0:
@@ -154,12 +154,12 @@ elif n == 2 and digest:
  name='use_tool'; args={{'name':'playbook:propose','arguments':{{'template':'draftfixture:draft',
         'sha256':digest,'expected_revision':0,'contract':'Inspect the approved source','timeout_seconds':30}}}}
 elif n == report or (n > report and (n-report-1) % 3 == 2):
- name=next(t['name'] for t in payload['tools'] if 'report' in t['schema'].get('properties',{{}}))
+ name=payload['outputs'][-1]
  args={{'report':'Done'}}
 elif (n-report-1) % 3 == 0:
  name='use_tool'; args={{'name':'connected_read','arguments':{{}}}}
 else:
- value=json.loads(parts[-1]['content']); ref=value['observed_items'][0]['reference']
+ value=json.loads(parts[-1]['result']); ref=value['observed_items'][0]['reference']
  name='use_tool'; args={{'name':'notification:send','arguments':{{'item_ref':ref,'title':'Title','body':'Body'}}}}
 print(json.dumps({{'type':'result','subtype':'success','is_error':False,'permission_denials':[],
                   'structured_output':{{'kind':'tool','name':name,'arguments':args,'text':None}}}}))

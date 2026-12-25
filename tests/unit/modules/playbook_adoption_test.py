@@ -183,7 +183,7 @@ from pathlib import Path
 marker=Path({str(counter)!r})
 count=len(marker.read_text()) if marker.exists() else 0
 marker.write_text('x'*(count+1))
-payload=json.load(sys.stdin)
+payload=request_of(sys.argv[1:], sys.stdin.read())
 if count == 0:
  wire={{'kind':'tool','name':'use_tool','arguments':{{'name':'playbook:preview','arguments':{{'template':'demo:example'}}}},'text':None}}
 elif count == 1:
@@ -191,7 +191,7 @@ elif count == 1:
        'timeout_seconds':30,'expected_revision':0}}
  wire={{'kind':'tool','name':'use_tool','arguments':{{'name':'playbook:propose','arguments':args}},'text':None}}
 else:
- name=[t['name'] for t in payload['tools'] if t['name'] != 'use_tool'][-1]
+ name=payload['outputs'][-1]
  wire={{'kind':'tool','name':name,'arguments':{{'report':'Draft ready for review'}},'text':None}}
 print(json.dumps({{'type':'result','subtype':'success','is_error':False,
                    'permission_denials':[], 'structured_output':wire}}))

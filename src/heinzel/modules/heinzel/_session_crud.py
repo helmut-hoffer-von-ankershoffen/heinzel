@@ -449,6 +449,14 @@ class SessionCrud(ApprovalIssuer):
             raise HeinzelError(msg)
         return profile, revision
 
+    def name(self, session_id: str) -> str:
+        """This Heinzel's name.
+
+        Raises:
+            HeinzelError: If the profile is missing or invalid.
+        """
+        return self._profile(session_id, self.repository.control_read(session_id).events)[0].name
+
     def intelligence(self, session_id: str) -> tuple[HeinzelIntelligence, int]:
         """This Heinzel's level, provider and exact model, and the profile revision they were read at (ADR 0158).
 

@@ -1,12 +1,14 @@
 """Offline executable fixtures only; fake admission is not real CLI conformance evidence."""
 
 import asyncio
+import inspect
 import json
 import sys
 from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from pydantic import BaseModel
 from pydantic_ai import Agent
 from pydantic_ai.messages import ModelRequest, ModelResponse, TextPart, ToolCallPart, ToolReturnPart, UserPromptPart
 from pydantic_ai.models import ModelRequestParameters
@@ -19,6 +21,7 @@ from heinzel.modules.heinzel._claude_subscription_model import (
     SubscriptionDeniedError,
 )
 from heinzel.modules.heinzel._claude_subscription_model import ClaudeSubscriptionModel as _ClaudeSubscriptionModel
+from tests._fake_claude import request_of
 
 
 class FixtureSlots:
@@ -62,9 +65,10 @@ assert sys.argv[sys.argv.index("--allowed-tools") + 1] == ""
 assert sys.argv[sys.argv.index("--setting-sources") + 1] == ""
 assert "--json-schema" in sys.argv
 {extra}
-request = json.load(sys.stdin)
-assert "conversation transport" in request["protocol"]
-assert "listed output tool" in request["protocol"]
+{inspect.getsource(request_of)}
+request = request_of(sys.argv[1:], sys.stdin.read())
+assert "StructuredOutput is the only tool you have" in request["system"]
+assert "private question" not in " ".join(sys.argv)
 if len(request["messages"]) == 1:
     wire = {{"kind":"tool", "name":"use_tool", "arguments":{{"name":"fixture:read", "arguments":{{}}}}, "text":None}}
 else:
@@ -204,7 +208,7 @@ def _answering(wire, sent=None):
         if command[-1] == "--help":
             return Outcome(0, " ".join(CONTRACT_OPTIONS), "")
         if sent is not None:
-            sent.append(json.loads(input))
+            sent.append(request_of(command, input))
         return Outcome(
             0, json.dumps({"type": "result", "subtype": "success", "is_error": False, "structured_output": wire}), ""
         )
@@ -241,7 +245,7 @@ def test_a_slip_of_the_model_does_not_end_the_turn(tmp_path):
     agent = Agent(fixture_model(fake_cli(tmp_path), policy, FixtureVerifier(), lambda: policy, execute=fake), retries=2)
     agent.tool_plain(add)
     assert asyncio.run(agent.run("private")).output == "3"
-    heard = [request["messages"][-1]["parts"][0]["content"] for request in sent[1:]]
+    heard = [part.get("result", part.get("message")) for request in sent[1:] for part in request["messages"][-1][:1]]
     assert "Unknown tool name: 'clock_now'. Available tools: 'add'" in heard[0]
     assert [each["loc"] for each in heard[1]] == [["one"], ["two"]]
     assert heard[2] == "3"
@@ -265,6 +269,51 @@ def test_an_answer_in_words_is_the_output_when_a_text_is_all_it_needs(tmp_path):
     assert (part.tool_name, part.args) == ("final_result", {"report": "It is 13:00."})
     for other in (parts("report", limit=3), parts("steps"), parts("report", "steps"), parts()):
         assert [part.content for part in other] == ["It is 13:00."]  # the engine asks for its output tool then
+
+
+class Report(BaseModel):
+    report: str
+
+
+def test_an_answer_in_words_does_not_cost_a_second_request(tmp_path):
+    """An agent leaves open how it gets its output; unless the bridge says how, words are refused and asked again."""
+    policy, sent, used = admission(), [], []
+    result = {"type": "result", "subtype": "success", "is_error": False, "permission_denials": []}
+    spent = {"usage": {"input_tokens": 2, "cache_read_input_tokens": 90, "output_tokens": 7}, "total_cost_usd": 0.01}
+    wire = {"kind": "text", "name": None, "arguments": None, "text": "It is 13:00."}
+
+    def fake(command, *, input=None, **more):  # noqa: A002 - the runner's keyword
+        outcome = _answering(wire, sent)(command, input=input, **more)
+        return (
+            outcome
+            if command[-1].startswith("--")
+            else replace(outcome, stdout=json.dumps({**result, **spent, "structured_output": wire}))
+        )
+
+    cli = fake_cli(tmp_path)
+    model = fixture_model(cli, policy, FixtureVerifier(), lambda: policy, execute=fake, used=used.append)
+    answer = asyncio.run(Agent(model, output_type=Report).run("What time is it?"))
+    assert answer.output == Report(report="It is 13:00.")
+    assert len(sent) == len(used) == 1
+    assert (answer.usage.input_tokens, answer.usage.cache_read_tokens, answer.usage.output_tokens) == (92, 90, 7)
+    assert answer.usage.cost is None  # a subscription is not billed for it
+    assert used[0].cost_usd == 0.01
+
+
+def test_what_a_failed_request_used_is_heard_too(tmp_path):
+    policy, used = admission(), []
+
+    def fake(command, **more):
+        outcome = _answering({"kind": "neither"})(command, **more)
+        if command[-1].startswith("--"):
+            return outcome
+        return replace(outcome, stdout=json.dumps({**json.loads(outcome.stdout), "usage": {"output_tokens": 7}}))
+
+    cli = fake_cli(tmp_path)
+    model = fixture_model(cli, policy, FixtureVerifier(), lambda: policy, execute=fake, used=used.append)
+    with pytest.raises(HeinzelError, match="cannot verify"):
+        asyncio.run(model.request([ModelRequest(parts=[UserPromptPart(content="private")])], None, parameters()))
+    assert [use.output_tokens for use in used] == [7]
 
 
 def add(one: int, two: int) -> str:
@@ -306,9 +355,8 @@ def test_history_does_not_repeat_the_instructions_of_every_request(tmp_path):
         ModelRequest(parts=[UserPromptPart(content="second")], instructions="Long instructions"),
     ]
     asyncio.run(model.request(history, None, parameters()))
-    assert sent[0]["instructions"] == "Long instructions"
-    assert all("instructions" not in message for message in sent[0]["messages"])
-    assert len(sent[0]["messages"]) == len(history)
+    assert sent[0]["system"].count("Long instructions") == 1
+    assert sent[0]["messages"] == [[{"message": "first"}], [{"you": "reply"}], [{"message": "second"}]]
 
 
 def test_permission_denial_cannot_be_reported_as_success(tmp_path):
@@ -466,7 +514,7 @@ def test_modern_retry_feedback_and_retried_tool_return_are_transported(tmp_path)
             return ProcessOutcome(0, "2.1.312 (Claude Code)\n", "")
         if command[-1] == "--help":
             return ProcessOutcome(0, " ".join(CONTRACT_OPTIONS), "")
-        captured.append(json.loads(kwargs["input"]))
+        captured.append(request_of(command, kwargs["input"]))
         return ProcessOutcome(
             0,
             json.dumps(
@@ -491,11 +539,13 @@ def test_modern_retry_feedback_and_retried_tool_return_are_transported(tmp_path)
     ]
     response = asyncio.run(model.request([ModelRequest(parts=parts)], None, parameters()))
     assert response.parts[0].content == "fixed"
-    sent = captured[0]["messages"][0]["parts"]
-    assert sent[1]["part_kind"] == "tool-return"
-    assert sent[1]["outcome"] == "retried"
-    assert sent[2]["part_kind"] == "retry-feedback"
-    assert sent[2]["content"] == "retry output"
+    assert captured[0]["messages"] == [
+        [
+            {"message": "question"},
+            {"result": "retry tool", "of": "use_tool", "takes": "- use_tool()"},  # what it takes, once more in full
+            {"message": "retry output"},
+        ]
+    ]
 
 
 REAL_2_1_321_OPTIONS = (Path(__file__).parents[2] / "fixtures/claude_code/2.1.321-options.txt").read_text(
@@ -646,13 +696,14 @@ def test_the_access_check_runs_the_same_admission_as_chat(tmp_path):
             return Outcome(0, "2.1.321 (Claude Code)\n", "")
         if command[-1] == "--help":
             return Outcome(0, REAL_2_1_321_OPTIONS, "")
-        assert json.loads(input)["allow_text"] is True
+        assert request_of(command, input)["messages"] == [[{"message": "Reply OK"}]]
         return Outcome(
             0, _result(structured_output={"kind": "text", "name": None, "arguments": None, "text": "OK"}), ""
         )
 
     assert check_access(executable, fake, "Reply OK", 5) == ("2.1.321", "OK")
-    assert seen == [["--version"], ["--help"], list(COMMAND_FLAGS)]
+    assert seen[:2] == [["--version"], ["--help"]]
+    assert seen[2][:-1] == [*COMMAND_FLAGS, "--system-prompt"]
     with pytest.raises(SubscriptionDeniedError) as error:
         check_access(executable, lambda command, **_: Outcome(0, "2.2.1 (Claude Code)\n", ""), "Reply OK", 5)
     assert error.value.reason == "contract-unproven"

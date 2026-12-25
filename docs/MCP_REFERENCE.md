@@ -8,31 +8,33 @@ Each tool lists its description and the JSON Schema of its input.
 
 ## `ai_usage`
 
-Show the tokens and cost of AI runs today and this week, by access, model, Heinzelmännchen or cause.
+Show the tokens and cost of AI runs today, this week and this month, by model, Heinzel, job, cause or access.
 
-Module `ai`. Read-only. Result: `UsageReport {period: 'today' \| 'week', by: 'access' \| 'model' \| 'heinzel' \| 'cause', today: UsageTotal, week: UsageTotal, budget_usd: number, level: number, tone: 'ok' \| 'warn' \| 'over', label: string, breakdowns: dict[string, list[UsageRow]]}`.
+Module `ai`. Read-only. Result: `UsageReport {period: 'today' \| 'week' \| 'month', by: 'access' \| 'model' \| 'heinzel' \| 'cause' \| 'job', today: UsageTotal, week: UsageTotal, month: UsageTotal, budget_usd: number, level: number, tone: 'ok' \| 'warn' \| 'over', label: string, breakdowns: dict[string, list[UsageRow]]}`.
 
 ```json
 {
   "properties": {
     "period": {
       "default": "today",
-      "description": "`today` (since local midnight) or `week` (the last seven days).",
+      "description": "`today` (since local midnight), `week` (the last seven days) or `month` (since the 1st).",
       "enum": [
         "today",
-        "week"
+        "week",
+        "month"
       ],
       "title": "Period",
       "type": "string"
     },
     "by": {
       "default": "model",
-      "description": "Break down by `access`, `model`, `heinzel` or `cause`.",
+      "description": "Break down by `access`, `model`, `heinzel`, `cause` or `job`.",
       "enum": [
         "access",
         "model",
         "heinzel",
-        "cause"
+        "cause",
+        "job"
       ],
       "title": "By",
       "type": "string"
