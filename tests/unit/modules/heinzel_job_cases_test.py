@@ -97,6 +97,7 @@ class Life:
             settings=self.kernel.settings,
             lets=self.kernel.lets,
             provides=self.kernel.provides,
+            call=self.kernel.call,
             resolve=lambda wanted: (
                 self.notices
                 if wanted is Notifications
@@ -154,7 +155,7 @@ def test_a_private_morning_needs_no_folder_and_no_press(pip):
     [let], run = pip.run(MORNING, "calendar")
     assert (let.schedule, run.outcome, run.report) == ("0 7 * * MON,TUE,WED,THU,FRI", "done", pip.report)
     assert DINNER in pip.said[1]
-    assert pip.notices.sent == [("My morning", "There is something to read for you in the chat.")]
+    assert pip.notices.sent == [("Pip", "There is something to read for you in the chat.")]
 
 
 def test_a_team_s_monday_reads_the_tracker_and_nothing_nobody_approved(pip):
@@ -168,11 +169,10 @@ def test_a_team_s_monday_reads_the_tracker_and_nothing_nobody_approved(pip):
     assert DINNER not in str(pip.said)
 
 
-@pytest.mark.parametrize("kind", ["mail", "documents"])
-def test_what_a_heinzel_can_not_read_yet_is_said_when_it_is_asked_for(pip, kind):
-    assert {"calendar", "work-items"} <= readable(pip.kernel)
-    with pytest.raises(HeinzelError, match=f"can't read your {kind} by itself yet"):
-        pip.run(MORNING, "calendar", kind)
+def test_what_a_heinzel_can_not_read_yet_is_said_when_it_is_asked_for(pip):
+    assert {"calendar", "mail", "work-items"} == readable(pip.kernel)
+    with pytest.raises(HeinzelError, match="can't read your documents by itself yet"):
+        pip.run(MORNING, "calendar", "documents")
     assert pip.journal.standing(pip.session).asks == []
 
 
@@ -189,4 +189,5 @@ def test_no_case_depends_on_which_ai_thinks(pip, tmp_path, case, access):
         report = "A real recorded reply"
         assert job.task in json.dumps(json.loads((tmp_path / "prompt-input").read_text(encoding="utf-8")))
         assert len(pip.notices.sent) == 1
-    assert (run.outcome, run.report) == ("done", report)
+    # This AI answers at once, without a look at the calendar or the issues it may read, and the run says so.
+    assert (run.outcome, run.report) == ("partly" if reads else "done", report)

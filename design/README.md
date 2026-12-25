@@ -222,6 +222,21 @@ top-right on one card and bottom-left on the next; a wizard that puts Next befor
    focus is, and the focus goes back to the button that opened it. A pane that hover only previews leaves the focus
    where it is. All of this is `usePaneFocus`; no component listens for Escape itself to close.
 
+### About these numbers
+
+1. **A number that raises a question answers it in place:** a small (i) opens at most four short lines (Where from, What
+   is counted, How it was worked out, What is missing) and when it was last read. Whoever makes the number writes them
+   (`about`); the app never makes one up, and what says nothing has no (i).
+2. **One corner:** at the end of the title's line, before Open, Hide or Close, on cards, panes, panels, pages and the
+   sections of a page. It comes right after the title in reading order and is named "About these numbers".
+3. **Quiet:** a muted 16 px icon, 32 px to press, 44 px on touch. It is no action, so it never stands in the action row.
+4. **A mouse that rests on it sees the lines, a press keeps them open** and takes the focus there. On a phone they are a
+   sheet from below. Escape and a press beside them close them; a pane under them stays open.
+5. **No (i) where the title already says it all.** What a good line is: [plugin guide](../docs/PLUGINS.md).
+
+All of this is `web/src/components/AboutNumbers.tsx`: `AboutHead` on a card, `AboutLine` on a section's heading, the
+sign alone in `PaneTitle chrome`.
+
 ### How it is enforced
 
 - `web/src/components/PaneActions.tsx` holds the one action row (`PaneActions`, `align`, `words`), the one action

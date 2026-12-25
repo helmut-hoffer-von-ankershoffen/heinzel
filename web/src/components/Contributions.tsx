@@ -76,6 +76,7 @@ import {
 import { keys } from "@/api/keys";
 import { token } from "@/api/token";
 import type { AskHeinzel } from "@/chat/askHeinzel";
+import { AboutHead, AboutNumbers, aboutText, CARD_HEAD, CARD_SIGN } from "@/components/AboutNumbers";
 import { AnchoredPopover } from "@/components/AnchoredPopover";
 import { ChartBody, Sparkline } from "@/components/ChartBody";
 import { CommandDialog } from "@/components/CommandDialog";
@@ -87,7 +88,7 @@ import { HeinzelFace } from "@/components/HeinzelFace";
 import { HideToast, useWidgetVisibility } from "@/components/HiddenWidgets";
 import { MACHINE_ENTRY, MachineGallery, MachineNote, type RemoteEntry } from "@/components/MachineGallery";
 import { OperationDialog } from "@/components/OperationDialog";
-import { PaneAction, PaneActions, PaneChrome, PaneLeave } from "@/components/PaneActions";
+import { PaneAction, PaneActions, PaneChrome, PaneLeave, PaneTitle } from "@/components/PaneActions";
 import { ownIcon } from "@/components/PluginIcon";
 import { Progress } from "@/components/Progress";
 import { ShareBar } from "@/components/ShareBar";
@@ -398,6 +399,7 @@ function FooterStatus({
       hideHeading={
         Boolean(item.meters?.length && item.detail?.length) || (item.presentation === "value" && Boolean(item.live))
       }
+      about={item.about}
       state={stateOf(item.tone)}
       icon={
         (!item.presentation || item.presentation === "icon") && !item.meters?.length
@@ -578,7 +580,7 @@ function SidebarStatusItem({
   const label = [item.text, item.live ? liveText(item.live, now) : ""].filter(Boolean).join(" ");
   const detail = item.detail ?? [];
   const actions = item.actions ?? [];
-  const more = detail.length > 0 || actions.length > 0;
+  const more = detail.length > 0 || actions.length > 0 || Boolean(item.about);
   return (
     // Hover only previews what the focusable button shows
     <span ref={whole} className={cn("relative min-w-0", compact ? "block" : "shrink")} {...preview.area}>
@@ -611,6 +613,7 @@ function SidebarStatusItem({
             compact ? "bottom-full left-0 mb-2" : "right-0 bottom-full mb-2",
           )}
         >
+          {item.about && <PaneTitle chrome={<AboutNumbers about={item.about} />}>{item.text}</PaneTitle>}
           <ul>
             {detail.map((line) => (
               <li key={line.text} className="flex items-center gap-2 rounded-lg px-2.5 py-1.5">
@@ -1086,13 +1089,23 @@ function MachineWidgetBody({ widget, run }: { widget: Widget; run: (effect: Effe
   return <WidgetBody widget={widget} run={run} />;
 }
 
-function WidgetBody({ widget: given, run }: { widget: Widget; run: (effect: Effect) => void }) {
+function WidgetBody({
+  widget: given,
+  active = true,
+  run,
+}: {
+  widget: Widget;
+  /** False while another view of its card shows. */
+  active?: boolean;
+  run: (effect: Effect) => void;
+}) {
   const widget = drawn(given);
   switch (widget.kind) {
     case "text":
       return (
         <TextCard
           widget={widget}
+          active={active}
           onOpen={() => {
             const chat = chatOf(widget);
             if (chat) run(chat.effect);
@@ -1102,10 +1115,12 @@ function WidgetBody({ widget: given, run }: { widget: Widget; run: (effect: Effe
     case "card":
       return (
         <>
-          <h3 data-widget-head="" className="flex items-center gap-2 font-semibold">
-            <IconOf icon={widget.icon} />
-            {widget.title}
-          </h3>
+          <AboutHead about={widget.about}>
+            <h3 data-widget-head="" className="flex items-center gap-2 font-semibold">
+              <IconOf icon={widget.icon} />
+              {widget.title}
+            </h3>
+          </AboutHead>
           {widget.body && (
             <p className="line-clamp-3 text-xs whitespace-pre-line text-muted-foreground">{widget.body}</p>
           )}
@@ -1114,9 +1129,11 @@ function WidgetBody({ widget: given, run }: { widget: Widget; run: (effect: Effe
     case "list":
       return (
         <>
-          <h3 data-widget-head="" className="font-semibold">
-            {widget.title}
-          </h3>
+          <AboutHead about={widget.about}>
+            <h3 data-widget-head="" className="font-semibold">
+              {widget.title}
+            </h3>
+          </AboutHead>
           <ul className="-mx-1 mt-2 flex flex-col gap-1 text-xs">
             {widget.items.map((item, place) => {
               const effect = item.effect;
@@ -1152,9 +1169,11 @@ function WidgetBody({ widget: given, run }: { widget: Widget; run: (effect: Effe
     case "metric":
       return (
         <>
-          <h3 data-widget-head="" className="text-xs text-muted-foreground">
-            {widget.label}
-          </h3>
+          <AboutHead about={widget.about}>
+            <h3 data-widget-head="" className="text-xs text-muted-foreground">
+              {widget.label}
+            </h3>
+          </AboutHead>
           <p className={cn("text-2xl font-semibold tabular-nums", TONE_TEXT[widget.tone])}>{widget.value}</p>
           {widget.delta && <p className="text-xs text-muted-foreground">{widget.delta}</p>}
         </>
@@ -1162,9 +1181,11 @@ function WidgetBody({ widget: given, run }: { widget: Widget; run: (effect: Effe
     case "progress":
       return (
         <>
-          <h3 data-widget-head="" className="text-xs text-muted-foreground">
-            {widget.label}
-          </h3>
+          <AboutHead about={widget.about} clear>
+            <h3 data-widget-head="" className="text-xs text-muted-foreground">
+              {widget.label}
+            </h3>
+          </AboutHead>
           <Progress label={widget.label} value={widget.done} max={widget.total} />
           <p className="text-xs tabular-nums">{t("contrib.progress", { done: widget.done, total: widget.total })}</p>
         </>
@@ -1175,9 +1196,15 @@ function WidgetBody({ widget: given, run }: { widget: Widget; run: (effect: Effe
       // Data only: a big value beside an icon or a Heinzelmännchen dressed by the closed list of accessories.
       // Without an illustration only the label shares a line with Open and Hide. Leave the rest full-width.
       const illustrated = Boolean(widget.avatar || widget.icon);
+      // A third button there would leave a phone's text a narrow strip: with the sign, too, only the label makes room.
+      const wholeHead = illustrated && !widget.about;
       return (
         <div className="@container/graphic flex flex-col gap-3">
-          <div data-widget-head={illustrated ? "" : undefined} className="flex items-center gap-4">
+          <div
+            data-widget-head={wholeHead ? "" : undefined}
+            data-about={widget.about ? "" : undefined}
+            className={cn("flex items-center gap-4", widget.about && CARD_HEAD)}
+          >
             {widget.avatar ? (
               <HeinzelAvatar
                 view="full"
@@ -1190,7 +1217,7 @@ function WidgetBody({ widget: given, run }: { widget: Widget; run: (effect: Effe
             )}
             <div className="min-w-0 flex-1 wrap-anywhere">
               <h3
-                data-widget-head={illustrated ? undefined : ""}
+                data-widget-head={wholeHead ? undefined : ""}
                 className={cn(
                   "text-xs text-muted-foreground",
                   !illustrated && "flex min-h-[calc(var(--widget-action-size,2rem)-0.25rem)] items-center",
@@ -1198,6 +1225,7 @@ function WidgetBody({ widget: given, run }: { widget: Widget; run: (effect: Effe
               >
                 {widget.label}
               </h3>
+              <AboutNumbers about={widget.about} className={CARD_SIGN} />
               <p
                 className={cn("text-2xl font-semibold tabular-nums @[15rem]/graphic:text-3xl", TONE_TEXT[widget.tone])}
               >
@@ -1277,11 +1305,14 @@ export function detailOf(entry: SchemaWidgetEntry, index: number): Effect | null
   return entry.views?.[index]?.detail ?? entry.detail ?? null;
 }
 
+/** A card's head line ends before the buttons in the corner, and before the sign that says where its numbers are from. */
+const HEAD_ROOM = "[&_[data-widget-head]]:pr-[calc(var(--widget-chrome,0rem)+var(--about-room,0rem))]";
+
 function WidgetCard({
   entry,
   updatedAt,
   run,
-  ask,
+  ask: askDefault,
   onHide,
 }: {
   entry: SchemaWidgetEntry;
@@ -1298,12 +1329,16 @@ function WidgetCard({
   const views = current.views ?? [];
   const shown = drawn(views[choice.index]?.widget ?? widget);
   const tone = "tone" in shown ? shown.tone : "neutral";
-  const title = "title" in widget ? widget.title : widget.label;
+  // Several reports in one card are no report of the first one alone.
+  const reports = views.length > 1 && views.every((view) => drawn(view.widget).kind === "text");
+  const title = reports ? t("contrib.text.reports") : "title" in widget ? widget.title : widget.label;
   const cardActions = shown.kind === "card" || shown.kind === "text" ? (shown.actions ?? []) : [];
   // The page with the whole story: the chat of the Heinzel that wrote it, else the showing view's own, else the
   // card's; none, no Open button (detailOf).
   const chat = shown.kind === "text" ? chatOf(shown) : null;
   const detail = chat?.effect ?? detailOf(current, choice.index);
+  // The Heinzel that wrote it has it in its own chat, one press away; its report is not copied to another one.
+  const ask = chat ? null : askDefault;
   return (
     <li
       className={cn(
@@ -1311,8 +1346,9 @@ function WidgetCard({
         "group/card relative flex min-w-0 flex-col gap-2 rounded-lg border-l-4 bg-card p-3 text-sm shadow-sm",
         // Match PaneChrome even when a narrow browser reports a fine pointer (see index.css).
         detail
-          ? "[&_[data-widget-head]]:pr-[calc(2*var(--widget-action-size,2rem)+0.5rem)]"
-          : "[&_[data-widget-head]]:pr-[calc(var(--widget-action-size,2rem)+0.25rem)]",
+          ? "[--about-right:calc(2*var(--widget-action-size,2rem)+0.375rem)] [--widget-chrome:calc(2*var(--widget-action-size,2rem)+0.5rem)]"
+          : "[--about-right:var(--widget-action-size,2rem)] [--widget-chrome:calc(var(--widget-action-size,2rem)+0.25rem)]",
+        HEAD_ROOM,
         TONE_BORDER[tone],
         SIZES[sizeOf(widget)],
       )}
@@ -1332,7 +1368,7 @@ function WidgetCard({
       </PaneChrome>
       {views.length > 1 ? (
         <ViewSwitcher title={title} views={views} index={choice.index} choose={choice.choose}>
-          {(view) => <WidgetBody widget={view} run={run} />}
+          {(view, active) => <WidgetBody widget={view} active={active} run={run} />}
         </ViewSwitcher>
       ) : current.id === MACHINE_ENTRY ? (
         <MachineGallery
@@ -1359,7 +1395,11 @@ function WidgetCard({
             </PaneAction>
           ))}
           {ask && (
-            <PaneAction key="ask" icon={MessageSquare} onClick={() => ask.ask(askText(title, widgetText(shown)))}>
+            <PaneAction
+              key="ask"
+              icon={MessageSquare}
+              onClick={() => ask.ask(askText(title, widgetText(shown)) + aboutText(shown.about))}
+            >
               {t("today.askHeinzel", { name: ask.name })}
             </PaneAction>
           )}
@@ -1593,7 +1633,7 @@ export function MenuBarWidgetBody({ entry, updatedAt }: { entry: MenuBarWidget; 
   const shown = views[choice.index]?.widget ?? widget;
   const title = "title" in widget ? widget.title : widget.label;
   return (
-    <div className="min-w-0 space-y-2 text-sm">
+    <div className={cn("min-w-0 space-y-2 text-sm", HEAD_ROOM)}>
       {views.length > 1 ? (
         <ViewSwitcher title={title} views={views} index={choice.index} choose={choice.choose}>
           {(view) => <WidgetBody widget={view} run={run} />}

@@ -26,6 +26,7 @@ from pydantic import (
     model_validator,
 )
 
+from heinzel.spec._about import ABOUT, MAX_ABOUT, About
 from heinzel.spec._lets import host_of
 from heinzel.spec._model import BaseModel
 from heinzel.spec._text import clean_text
@@ -99,6 +100,7 @@ _long_text.__module__ = "heinzel.kernel.look._contributions"
 # Explicit internal exports support the historical kernel facades.
 __all__ = [
     "ICONS",
+    "MAX_ABOUT",
     "MAX_ACTIONS",
     "MAX_ARGUMENT_BYTES",
     "MAX_ARGUMENT_DEPTH",
@@ -313,6 +315,7 @@ class MetricWidget(_Data):
     tone: Tone = Field(default="neutral", description="How it reads: neutral, ok, warn or bad.")
 
     size: Size | None = Field(default=None, description="Room in the Today grid; each kind has a default.")
+    about: About | None = Field(default=None, description=ABOUT)
 
 
 @_published_data
@@ -325,6 +328,7 @@ class ProgressWidget(_Data):
     total: int = Field(ge=1, description="How many there are.")
     tone: Tone = Field(default="neutral", description="How it reads: neutral, ok, warn or bad.")
     size: Size | None = Field(default=None, description="Room in the Today grid; each kind has a default.")
+    about: About | None = Field(default=None, description=ABOUT)
 
     @model_validator(mode="after")
     def _done_within_total(self) -> Self:
@@ -420,6 +424,7 @@ class ChartWidget(_Data):
         "line, and `series` stays the overall figure.",
     )
     size: Size | None = Field(default=None, description="Room in the Today grid; each kind has a default.")
+    about: About | None = Field(default=None, description=ABOUT)
 
     @model_validator(mode="after")
     def _consistent(self) -> Self:
@@ -614,6 +619,7 @@ class GraphicWidget(_Data):
     shares: ShareBar | None = Field(default=None, description="A stacked bar with a legend under the rows.")
     tone: Tone = Field(default="neutral", description="How it reads: neutral, ok, warn or bad.")
     size: Size | None = Field(default=None, description="Room in the Today grid; each kind has a default.")
+    about: About | None = Field(default=None, description=ABOUT)
 
     @model_validator(mode="after")
     def _rows_distinct(self) -> Self:
@@ -625,6 +631,8 @@ class GraphicWidget(_Data):
 
 
 __all__ += [
+    "ABOUT",
+    "About",
     "Avatar",
     "Body",
     "ChartPoint",

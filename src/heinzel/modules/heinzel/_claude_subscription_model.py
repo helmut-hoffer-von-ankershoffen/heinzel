@@ -179,14 +179,28 @@ def _what_was_wrong(part: SystemPromptPart | UserPromptPart | ToolReturnPart | R
     return all(isinstance(each, dict) and {"type", "loc", "msg"} <= each.keys() for each in cast("list[object]", wrong))
 
 
+def _written_out(text: str) -> dict[str, Any]:
+    """The JSON object `text` is; empty when it is anything else."""
+    if not text.lstrip().startswith("{"):
+        return {}
+    try:
+        found: object = json.loads(text)
+    except ValueError:
+        return {}
+    return cast("dict[str, Any]", found) if isinstance(found, dict) else {}
+
+
 def _said(text: str, outputs: list[ToolDefinition]) -> TextPart | ToolCallPart:
     """An answer in words where the turn wants its output tool: the same as naming that tool with these words.
 
     So it is when there is one such tool and a text is all it needs. Else the engine tells the model what it wants.
+    Sometimes the text is that tool's arguments, written out as JSON: then it is the call with these.
     """
     if len(outputs) == 1:
         schema = outputs[0].parameters_json_schema
         needed, fields = schema.get("required", []), schema.get("properties", {})
+        if (whole := _written_out(text)) and set(needed) <= whole.keys() <= set(fields):
+            return ToolCallPart(outputs[0].name, whole)
         field: dict[str, Any] = fields.get(needed[0], {}) if len(needed) == 1 else {}
         if field.get("type") == "string" and len(text) <= field.get("maxLength", len(text)):
             return ToolCallPart(outputs[0].name, {needed[0]: text})
@@ -408,12 +422,18 @@ class ClaudeSubscriptionModel(Model):
             outputs = model_request_parameters.output_tools
             # The real CLI can omit the name of the only output: that delivers a validated result, never a host tool.
             name = wire.name if wire.name is not None or len(outputs) != 1 else outputs[0].name
-            if wire.kind == "tool" and name is not None and wire.arguments is not None and wire.text is None:
-                parts = [_call(name, wire.arguments, names)]
+            if wire.kind == "tool" and name is not None and (wire.text is None or wire.arguments):
+                # Without arguments it is the call with none: the tool says what it needs, and the model asks again.
+                # A sentence beside a call that has them, such as "The report is in the field.", is for nobody.
+                parts = [_call(name, wire.arguments or {}, names)]
             elif wire.kind == "text" and wire.text and wire.name is None and wire.arguments is None:
                 parts = [
                     TextPart(wire.text) if model_request_parameters.allow_text_output else _said(wire.text, outputs)
                 ]
+            elif wire.kind == "text" and not wire.text and name is not None and wire.arguments is None:
+                # The form came back empty, which Claude Code does now and then: the output without its words, so the
+                # engine says what is missing and asks once more.
+                parts = [_call(name, {}, names)]
             else:
                 raise SubscriptionDeniedError(Denial.OUTPUT_INVALID)  # noqa: TRY301
             return ModelResponse(parts, model_name=self.model_name, usage=RequestUsage(unmeasured_requests=1))

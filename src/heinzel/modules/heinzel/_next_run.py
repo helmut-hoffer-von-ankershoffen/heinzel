@@ -12,7 +12,7 @@ def next_run(schedule: str, now: datetime) -> datetime | None:
     from croniter import CroniterBadDateError, croniter  # noqa: PLC0415 - parse only when a schedule is used
 
     try:
-        iterator = croniter(schedule, now.replace(tzinfo=None))
+        iterator = croniter(schedule, now.astimezone().replace(tzinfo=None))
         # Match the daemon: a repeated wall time runs once (fold0); a missing time shifts by the gap.
         slot = iterator.get_next(datetime).replace(fold=0).astimezone()
         while slot <= now:

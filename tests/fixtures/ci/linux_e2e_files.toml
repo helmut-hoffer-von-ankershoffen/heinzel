@@ -13,6 +13,8 @@ spread = 0.1
 unmeasured = 30
 
 [seconds]
+# No run here has had it yet: 38 s on a busy Mac.
+"tests/e2e/about_numbers_test.py" = 38
 "tests/e2e/about_plugins_test.py" = 15
 "tests/e2e/activity_doctor_test.py" = 75
 "tests/e2e/activity_share_test.py" = 35

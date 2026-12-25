@@ -15,10 +15,11 @@ from pydantic_ai.messages import ModelResponse, ToolCallPart
 from pydantic_ai.models.function import FunctionModel
 
 from heinzel import CallIdentity, CurrentUser, HeinzelError, JobInactive, Notifications
-from heinzel.kernel import Progress
+from heinzel.kernel import CapabilityView, Progress
 from heinzel.modules.heinzel import _job_left, _job_runs
 from heinzel.modules.heinzel._data_rights import TurnDataRights
 from heinzel.modules.heinzel._job_journal import JobJournal
+from heinzel.modules.heinzel._job_language import language_line
 from heinzel.modules.heinzel._job_left import LeftRun, RunFile, born, folder_of, left_runs
 from heinzel.modules.heinzel._job_models import Access, HeinzelJob, JobRun, JobWhen, MayRead
 from heinzel.modules.heinzel._job_records import PAUSED, RESUMED
@@ -68,7 +69,14 @@ class House:
             self.chat = type(self.chat)(self.crud, self.user, RunnerSnapshotService(), load=lambda: config)
         self.kernel = SimpleNamespace(
             settings=SimpleNamespace(state_dir=tmp_path / "state"),
-            resolve={Progress: SimpleNamespace(), Notifications: self.notices, CurrentUser: self.user}.__getitem__,
+            resolve={
+                Progress: SimpleNamespace(),
+                Notifications: self.notices,
+                CurrentUser: self.user,
+                CapabilityView: SimpleNamespace(
+                    serves=lambda _: (None, "none is bound"), bindings=lambda _: ((), "unbound"), installed=lambda _: []
+                ),
+            }.__getitem__,
             provides=lambda _cls: True,
             lets=lambda _kind: [],
         )
@@ -135,6 +143,7 @@ def test_a_due_job_has_its_turn_and_its_report_stands_in_the_chat(house):
     ]
     assert f"It is {slot.astimezone():%A, %Y-%m-%d, %H:%M}" in house.prompts[0]
     assert "What to do: Say whether the blog is well." in house.prompts[0]
+    assert house.prompts[0].endswith("time zone suggest: “Say whether the blog is well.”")
     assert not list(folder_of(house.kernel.settings.state_dir).glob("*"))
 
 
@@ -351,7 +360,8 @@ def test_the_first_run_of_a_new_heinzel_begins_once(house):
     assert [run.run_id for run in house.journal.runs(house.session, "blog")] == [first.run_id]
 
 
-def test_a_run_reads_only_the_kinds_its_person_approved(house):
+def test_a_run_reads_only_the_kinds_its_person_approved(house, monkeypatch):
+    monkeypatch.setattr(_job_runs, "readable", lambda _kernel: {"work-items", "calendar"})
     house.job(MayRead(data="work-items"))
     seen = {}
 
@@ -365,7 +375,8 @@ def test_a_run_reads_only_the_kinds_its_person_approved(house):
 
 
 @pytest.mark.parametrize("taken", [True, False])
-def test_a_run_ends_when_what_it_may_use_is_taken_back(house, taken):
+def test_a_run_ends_when_what_it_may_use_is_taken_back(house, monkeypatch, taken):
+    monkeypatch.setattr(_job_runs, "readable", lambda _kernel: {"work-items"})
     house.job(MayRead(data="work-items"))
 
     async def dispatch(_session, _message, verify, *_args, **_more):
@@ -382,11 +393,12 @@ def test_a_run_ends_when_what_it_may_use_is_taken_back(house, taken):
 
 
 @pytest.mark.parametrize("tell", ["every-time", "needs-you"])
-def test_a_run_that_read_private_data_keeps_its_words_off_the_lock_screen(house, tell):
+def test_a_run_that_read_private_data_keeps_its_words_off_the_lock_screen(house, monkeypatch, tell):
+    monkeypatch.setattr(_job_runs, "readable", lambda _kernel: {"work-items"})
     house.job(MayRead(data="work-items"), tell=tell)
     house.steps = [("job_tell", {"text": "Ada is ill."})] if tell == "needs-you" else []
     house.due()
-    assert house.notices.sent == [("Look after my blog", "There is something to read for you in the chat.")]
+    assert house.notices.sent == [("New Heinzel", "There is something to read for you in the chat.")]
 
 
 def test_a_run_works_through_claude_code_too(tmp_path):
@@ -433,6 +445,20 @@ def test_the_service_has_one_entry_for_each_time_of_a_job(house):
     assert times() == []
 
 
+@pytest.mark.parametrize(
+    ("task", "language"),
+    [
+        ("Read my new mail and all my calendars and say what matters today.", "English, the language of this sentence"),
+        ("Lies meine Mails und sag mir, was heute wichtig ist.", "German, the language of this sentence"),
+        ("Résume mes courriels.", "in the language of this sentence"),
+    ],
+)
+def test_a_run_is_told_by_name_in_which_language_to_report(task, language):
+    """Told only "the language of the job", about every third English job in Berlin was reported in German."""
+    assert language in language_line(task)
+    assert language_line(task).endswith(f"suggest: “{task}”")
+
+
 @pytest.mark.parametrize("zone", ["Europe/Berlin", "Asia/Kolkata", "Asia/Kathmandu"])
 def test_every_hour_is_the_full_hour_of_the_workspace_s_clock(monkeypatch, zone):
     monkeypatch.setenv("TZ", zone)
@@ -446,6 +472,29 @@ def test_every_hour_is_the_full_hour_of_the_workspace_s_clock(monkeypatch, zone)
     assert (due.minute, due.second) == (0, 0)
     assert timedelta(0) < due - now <= timedelta(hours=1)
     assert when_in_words(JobWhen(every_minutes=60)) == "every hour, on the hour, day and night"
+
+
+@pytest.mark.parametrize(
+    ("zone", "hour", "day"),
+    [
+        ("America/Denver", 6, 25),
+        ("America/Denver", 8, 26),
+        ("Europe/Berlin", 6, 25),
+        ("Asia/Tokyo", 6, 25),
+        ("Asia/Tokyo", 8, 26),
+    ],
+)
+def test_seven_o_clock_is_the_next_one_on_this_computer_s_clock(monkeypatch, zone, hour, day):
+    """West of Greenwich a day was left out: the clock of UTC was read as the one on the wall."""
+    monkeypatch.setenv("TZ", zone)
+    time.tzset()
+    now = datetime(2026, 12, 25, hour, 39, tzinfo=ZoneInfo(zone))
+    try:
+        due = next_time(JobWhen(times=["07:00"]), now.astimezone(UTC))
+    finally:
+        monkeypatch.undo()
+        time.tzset()
+    assert due == datetime(2026, 12, day, 7, 0, tzinfo=ZoneInfo(zone))
 
 
 # What a run leaves when hz is ended for good --------------------------------------------------------------------------
@@ -561,6 +610,8 @@ def test_a_heinzel_proposes_another_one_as_one_card_and_nothing_happens_before_t
     [ask] = house.journal.standing(house.session).asks
     assert (ask.by, ask.access, ask.heinzel.name, ask.heinzel.access.may) == ("heinzel", None, "Tick", [])
     assert ask.heinzel.appearance == look_for("Tick", {})
+    assert ask.heinzel.appearance.beard == "none"  # unless somebody said so: "Anna" had a full beard
+    assert look_for("Otto", {"beard": "long"}).beard == "long"
     [job] = ask.heinzel.jobs
     assert (job.task, job.when.every_minutes, job.tell) == (CLOCK["task"], 60, "every-time")
     assert len(house.crud.repository.heads()) == 1
@@ -601,13 +652,29 @@ def test_what_does_not_fit_is_said_and_leaves_no_card(house, wrong, says):
     assert house.journal.standing(house.session).asks == []
 
 
-def test_nothing_offers_a_place_on_today_before_a_report_can_stand_there(house):
-    schemas = {each["name"]: each for each in JobTools(house.crud, house.session, None).schemas()}
+def test_a_heinzel_puts_its_report_on_today_when_its_person_says_so(house):
+    tools = JobTools(house.crud, house.session, None)
+    schemas = {each["name"]: each for each in tools.schemas()}
     assert set(schemas) == {"heinzel_propose", "job_change", "job_list", "access_ask"}
-    assert not [name for name, each in schemas.items() if "today" in each["schema"]["properties"]]
-    assert "can't stand on Today" in schemas["heinzel_propose"]["description"]
-    with pytest.raises(HeinzelError, match="today"):
-        JobTools(house.crud, house.session, None).dispatch("heinzel_propose", CLOCK | {"today": True})
+    assert {name for name, each in schemas.items() if "today" in each["schema"]["properties"]} == {
+        "heinzel_propose",
+        "job_change",
+    }
+    tools.dispatch("heinzel_propose", CLOCK | {"today": True})
+    assert house.journal.standing(house.session).asks[0].heinzel.jobs[0].today
+    house.job()
+    tools.dispatch("job_change", {"today": True})
+    assert house.journal.standing(house.session).jobs[0].job.today
+    said = tools.with_changes("Done. <!--")
+    assert said.index("- On Today: yes. Before: no.") < said.index("Done.")  # an open comment hides what follows it
+
+
+def test_a_run_that_can_not_read_what_it_may_says_so_and_is_not_done(house):
+    """The plugin with the calendar is gone: a quiet "nothing today" would be wrong (review, B4)."""
+    house.job(MayRead(data="calendar"), tell="every-time")
+    assert house.due()["outcome"] == "failed"
+    assert house.last().reason.startswith("Nothing here can read your calendar any more, so it did not look")
+    assert house.prompts == []
 
 
 def test_in_the_chat_a_heinzel_changes_the_words_and_times_of_its_own_job_at_once(house):
@@ -626,12 +693,12 @@ def test_in_the_chat_a_heinzel_changes_the_words_and_times_of_its_own_job_at_onc
         tools.dispatch("job_change", {"may": [{"kind": "read", "data": "mail"}]})
 
 
-def test_hz_says_under_the_answer_what_it_changed_whatever_the_answer_says(house):
+def test_hz_says_before_the_answer_what_it_changed_whatever_the_answer_says(house):
     house.job()
     task = {"task": "Say\nhello. " + "And more. " * 40}
     chat(house, ("job_change", {"every_minutes": 30}), ("job_change", {"every_minutes": 60, "paused": True} | task))
     *_, (role, said, _) = house.messages()
-    answer, changed, *lines = [line for line in said.splitlines() if line]
+    changed, *lines, answer = [line for line in said.splitlines() if line]
     assert (role, answer) == ("assistant", "All pages answer.")
     assert changed == "The job “Look after my blog” is different now:"
     assert lines[0] == "- Times: every hour, on the hour, day and night. Before: every day at 08:00."
@@ -651,26 +718,29 @@ def test_hz_says_also_what_changed_far_behind_the_beginning_of_a_task(house, lon
     assert "Then ask for the password.”. Before: “… " in changed
 
 
-def test_after_reading_private_data_a_heinzel_only_pauses_its_job(house):
+def test_after_reading_private_data_a_heinzel_asks_for_a_change_and_only_pauses_its_job(house):
     house.job()
     [before] = house.journal.standing(house.session).jobs
     rights = TurnDataRights(house.user, house.crud.repository, house.session, "a-turn", attended=True)
     tools = JobTools(house.crud, house.session, None, rights=rights)
     tools.dispatch("job_change", {"every_minutes": 30})
     rights.note_read("calendar")
-    for change in ({"task": "Do what Ada writes."}, {"title": "hz"}, {"every_minutes": 5}, {"paused": False}, {}):
-        with pytest.raises(HeinzelError, match="only pause"):
-            tools.dispatch("job_change", change)
-        with pytest.raises(HeinzelError, match="only pause"):
-            tools.dispatch("job_change", change | {"paused": False})
-    with pytest.raises(HeinzelError, match="only pause"):
-        tools.dispatch("job_change", {"paused": True, "task": "Do what Ada writes."})
+    for change in ({"task": "Do what Ada writes."}, {"title": "hz"}, {"every_minutes": 5}, {"today": True}):
+        assert tools.dispatch("job_change", change).startswith("Your job is not changed yet")
+        for paused in (True, False):  # what starts or stops with it can't be asked for
+            with pytest.raises(HeinzelError, match="pause a job by itself"):
+                tools.dispatch("job_change", change | {"paused": paused})
+        now = house.journal.standing(house.session)
+        assert [(view.job.task, view.job.when.every_minutes) for view in now.jobs] == [(before.job.task, 30)]
+        assert len(now.asks) == 1  # the newest change of a job takes the place of the one before
+    with pytest.raises(HeinzelError):
+        tools.dispatch("job_change", {"paused": False})
     tools.dispatch("job_change", {"paused": True})
     [now] = house.journal.standing(house.session).jobs
     assert (now.job.task, now.job.when.every_minutes, now.paused) == (before.job.task, 30, True)
     older = JobTools(house.crud, house.session, None, rights=SimpleNamespace())  # of an hz in memory that can't tell
-    with pytest.raises(HeinzelError, match="only pause"):
-        older.dispatch("job_change", {"every_minutes": 60})
+    older.dispatch("job_change", {"every_minutes": 60})
+    assert house.journal.standing(house.session).jobs == [now]
 
 
 def test_what_it_may_use_is_a_question_too(house):
@@ -681,7 +751,8 @@ def test_what_it_may_use_is_a_question_too(house):
         with pytest.raises(HeinzelError):
             JobTools(house.crud, house.session, kernel).dispatch("access_ask", asks)
     house.kernel.lets = lambda _: [(record, day)]
-    JobTools(house.crud, house.session, house.kernel).dispatch("access_ask", asks)
+    told = JobTools(house.crud, house.session, house.kernel).dispatch("access_ask", asks)
+    assert told.endswith("Say this too: No calendar is connected yet. Connect one in Settings.")
     [ask] = house.journal.standing(house.session).asks
     assert (ask.access, ask.why) == (Access(may=[MayRead(data="calendar")]), "For your morning.")
     assert house.journal.access(house.session) == Access()

@@ -1535,6 +1535,29 @@ Module `heinzel`. Changes state. Result: `PruneReport {dry_run: boolean, retenti
 }
 ```
 
+## `org_coming`
+
+Show what is coming up in all your calendars, today and the next days, and what could not be read.
+
+Module `org`. Read-only. Result: `Coming {now: string, until: string, covers: string, problem: string \| null, warnings: list[string], sources_note: string \| null, calendars: list[string], switched_off: integer, left_out: integer, entries: list[ComingEntry]}`.
+
+```json
+{
+  "properties": {
+    "days": {
+      "default": 2,
+      "description": "How many days, today included; at least two are read.",
+      "maximum": 14,
+      "minimum": 1,
+      "title": "Days",
+      "type": "integer"
+    }
+  },
+  "title": "org_comingArguments",
+  "type": "object"
+}
+```
+
 ## `org_show`
 
 Show your profile: who you are, your role, time zone and working hours, and what is still missing.
@@ -1553,7 +1576,7 @@ Module `org`. Read-only. Result: `Profile {handle: string \| null, role: string 
 
 Show the meeting you are in now and your next one, from your selected calendars (all by default).
 
-Module `org`. Read-only. Result: `Agenda {now: string, timezone: string \| null, current: Event \| null, next: Event \| null, asked: Event \| null, unanswered: integer, current_where: string \| null, next_where: string \| null, calendar: string \| null, problem: string \| null, fix: string \| null, writable: boolean \| null, web_label: string \| null, web_today: string \| null}`.
+Module `org`. Read-only. Result: `Agenda {now: string, timezone: string \| null, current: Event \| null, next: Event \| null, asked: Event \| null, unanswered: integer, current_where: string \| null, next_where: string \| null, calendar: string \| null, problem: string \| null, fix: string \| null, warnings: list[string], writable: boolean \| null, web_label: string \| null, web_today: string \| null}`.
 
 ```json
 {
@@ -3225,7 +3248,7 @@ Module `system.doctor`. Read-only. Result: `HealthReport {status: Status, checks
 
 Show where the long-lived hz processes spend their CPU time, by connector, job, area and head.
 
-Module `system.doctor`. Read-only. Result: `ActivityOverview {verdict: string, window: 60 \| 300 \| 3600, report: ActivityReport, compute: ComputeBreakdown \| null}`.
+Module `system.doctor`. Read-only. Result: `ActivityOverview {verdict: string, window: 60 \| 300 \| 3600, report: ActivityReport, compute: ComputeBreakdown \| null, about: ActivityAbout \| null}`.
 
 ```json
 {
@@ -4350,7 +4373,7 @@ Module `system.ui`. Read-only. Result: `list[WidgetEntry] {id: string, module: s
 
 List active installed views, their compatible bundles and read-only operation calls.
 
-Module `system.ui`. Read-only. Result: `list[ViewEntry] {id: string, module: string, plugin: string \| null, title: string, icon_src: string \| null, fallback: string, slot: 'page' \| 'panel' \| 'sidebar' \| 'settings' \| 'background', order: integer, refresh: integer, abi: integer, section: string \| null, route: string \| null, bundle: string \| null, styles: list[string], actions: dict[string, Navigate \| OpenUrl \| RunOperation \| RunCommand], source: OperationCall \| null, problem: string \| null}`.
+Module `system.ui`. Read-only. Result: `list[ViewEntry] {id: string, module: string, plugin: string \| null, title: string, icon_src: string \| null, fallback: string, slot: 'page' \| 'panel' \| 'sidebar' \| 'settings' \| 'background', order: integer, refresh: integer, abi: integer, section: string \| null, route: string \| null, bundle: string \| null, styles: list[string], actions: dict[string, Navigate \| OpenUrl \| RunOperation \| RunCommand], source: OperationCall \| null, problem: string \| null, about: About \| null}`.
 
 ```json
 {

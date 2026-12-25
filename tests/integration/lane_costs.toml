@@ -141,6 +141,7 @@
 "integration/lifecycle_uninstall_test.py" = 6.3
 "integration/local_web_import_test.py" = 0.7
 "integration/look_real_uv_test.py" = 2.4
+"integration/mail_test.py" = 2.0
 "integration/managed_backend_broker_test.py" = 4.8
 "integration/mcp_endpoint_test.py" = 7.1
 "integration/mcp_http_check_test.py" = 7.7
@@ -403,6 +404,7 @@
 "integration/lifecycle_uninstall_test.py" = 6.3
 "integration/local_web_import_test.py" = 0.7
 "integration/look_real_uv_test.py" = 2.4
+"integration/mail_test.py" = 2.0
 "integration/managed_backend_broker_test.py" = 4.8
 "integration/mcp_endpoint_test.py" = 7.1
 "integration/mcp_http_check_test.py" = 7.7

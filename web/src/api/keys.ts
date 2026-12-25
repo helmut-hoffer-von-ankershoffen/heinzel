@@ -117,6 +117,7 @@ export const keys = {
     calendars: ["org", "calendar"],
     calendar: (offset: number) => ["org", "calendar", offset] as const,
     agenda: ["org", "agenda"],
+    calendars: ["org", "calendars"],
   },
   suggest: { ready: ["suggest", "ready"], list: ["suggest", "list"] },
   system: {

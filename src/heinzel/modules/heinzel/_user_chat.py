@@ -491,7 +491,7 @@ class UserChatService:
             if job is None
             else (await asyncio.to_thread(job.toolbox, self._tools_kernel, session, owner, rights), None)
         )
-        hooks.extend((diagnostics,) if diagnostics else ())
+        hooks.extend(job.checks() if job is not None else (diagnostics,) if diagnostics else ())
         message = await InteractiveTurn(self._crud).run(
             session,
             request,

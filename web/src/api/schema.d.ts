@@ -908,6 +908,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/heinzel/job-reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show the latest reports of the jobs that stand on Today.
+         * @description Show the latest reports of the jobs that stand on Today.
+         *
+         *     Raises:
+         *         HeinzelError: If an agent asks.
+         */
+        get: operations["heinzel_job_reports"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/heinzel/job-run": {
         parameters: {
             query?: never;
@@ -2271,6 +2294,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/mail/new": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show what came into your inbox lately: who wrote, about what, if you read it, and how it begins.
+         * @description Show what came into your inbox lately: who wrote, about what, if you read it, and how it begins.
+         */
+        get: operations["mail_new"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/org/agenda": {
         parameters: {
             query?: never;
@@ -2457,6 +2500,46 @@ export interface paths {
          *         HeinzelError: If a custom place has no name.
          */
         post: operations["org_calendar_working_location"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/org/calendars": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the calendars hz reads for you, by name, and the ones you have switched off.
+         * @description List the calendars hz reads for you, by name, and the ones you have switched off.
+         */
+        get: operations["org_calendars"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/org/coming": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show what is coming up in all your calendars, today and the next days, and what could not be read.
+         * @description Show what is coming up in all your calendars, today and the next days, and what could not be read.
+         */
+        get: operations["org_coming"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -5810,6 +5893,37 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /**
+         * About
+         * @description Where the numbers of a card, chart, table, pane or page come from; the app shows it behind a small (i).
+         */
+        About: {
+            /**
+             * How
+             * @description How it was worked out, e.g. `The sum of the orders, each at the rate of its day.`
+             */
+            how?: string | null;
+            /**
+             * Missing
+             * @description What is not in it, e.g. `Orders of the last ten minutes may not be there yet.`
+             */
+            missing?: string | null;
+            /**
+             * Read At
+             * @description When the numbers were last read at their source, with the offset.
+             */
+            read_at?: string | null;
+            /**
+             * What
+             * @description What is counted, and over which time, e.g. `Every paid order since midnight, refunds left out.`
+             */
+            what?: string | null;
+            /**
+             * Where
+             * @description Where from: who measured or keeps it, e.g. `The shop's own order list, read through its API.`
+             */
+            where?: string | null;
+        };
+        /**
          * Access
          * @description All a Heinzel may use, in every one of its jobs: what the person's yes is bound to.
          */
@@ -6266,6 +6380,22 @@ export interface components {
             value: string;
         };
         /**
+         * ActivityAbout
+         * @description What each part of process activity counts and leaves out, for the app, the terminal and agents.
+         */
+        ActivityAbout: {
+            /** @description Compute by kind: everything Heinzel runs. */
+            compute: components["schemas"]["About"];
+            /** @description Who asked: the shares by the way the work came in. */
+            heads: components["schemas"]["About"];
+            /** @description The process itself: its child processes, threads and memory. */
+            process: components["schemas"]["About"];
+            /** @description Where the CPU time goes: the kinds of work and their shares. */
+            work: components["schemas"]["About"];
+            /** @description The same for a process whose sampler says its shares are estimated. */
+            work_estimated: components["schemas"]["About"];
+        };
+        /**
          * ActivityBucket
          * @description CPU time of one kind of work in a window.
          */
@@ -6302,6 +6432,8 @@ export interface components {
          * @description Where the long-lived hz processes spend their CPU time in one window, with a sentence saying so.
          */
         ActivityOverview: {
+            /** @description Where these figures come from: what they count, how, and what is missing. */
+            about?: components["schemas"]["ActivityAbout"] | null;
             /** @description CPU time of everything Heinzel runs, by kind: Python, Mac app, graphics and media, web content, tools and other, each kind naming its processes. */
             compute?: components["schemas"]["ComputeBreakdown"] | null;
             /** @description The processes, each with the chosen window only. */
@@ -6563,6 +6695,11 @@ export interface components {
              */
             unanswered: number;
             /**
+             * Warnings
+             * @description Selected calendars that could not be read, while others were.
+             */
+            warnings?: string[];
+            /**
              * Web Label
              * @description The calendar's name for "Open in ...", e.g. Google Calendar; none without one.
              */
@@ -6776,6 +6913,11 @@ export interface components {
              * @description The Heinzel.
              */
             session_id: string;
+            /**
+             * Sources
+             * @description Where each of these kinds comes from, and what is missing for it.
+             */
+            sources?: components["schemas"]["JobSource"][];
             /**
              * Zone
              * @description The time zone of the workspace, whose clock the times mean, e.g. Europe/Berlin.
@@ -7553,6 +7695,32 @@ export interface components {
             offset: number;
         };
         /**
+         * Calendars
+         * @description The calendars hz reads for you, by name.
+         */
+        Calendars: {
+            /**
+             * Problem
+             * @description Why their names are not known; none when they are.
+             */
+            problem?: string | null;
+            /**
+             * Provider
+             * @description The connector they come from; null when there is none.
+             */
+            provider?: string | null;
+            /**
+             * Read
+             * @description The calendars that are read.
+             */
+            read?: string[];
+            /**
+             * Switched Off
+             * @description The calendars you have switched off; they are not read.
+             */
+            switched_off?: string[];
+        };
+        /**
          * CallerActivity
          * @description What one agent did: for a token, the line shown beside it in Settings.
          */
@@ -7834,6 +8002,8 @@ export interface components {
          * @description A card: a title, a short body and up to three buttons.
          */
         CardWidget: {
+            /** @description Where its numbers come from, behind a small (i); leave it out where the title already says it all. */
+            about?: components["schemas"]["About"] | null;
             /**
              * Actions
              * @description Up to three buttons.
@@ -8096,6 +8266,8 @@ export interface components {
          * @description A line over time, with optional bars, a range band and a now marker; `summary` is its text alternative.
          */
         ChartWidget: {
+            /** @description Where its numbers come from, behind a small (i); leave it out where the title already says it all. */
+            about?: components["schemas"]["About"] | null;
             /**
              * Bars
              * @description A second series drawn as bars from 0 to 1, one per point, e.g. chance of rain.
@@ -8956,6 +9128,131 @@ export interface components {
              * @description The token, e.g. `primary` (`--color-primary`).
              */
             token: string;
+        };
+        /**
+         * Coming
+         * @description The entries of all calendars you have switched on, soonest first.
+         */
+        Coming: {
+            /**
+             * Calendars
+             * @description The calendars that were asked.
+             */
+            calendars?: string[];
+            /**
+             * Covers
+             * @description The days that were read; nothing here says what is on another day.
+             * @default
+             */
+            covers: string;
+            /**
+             * Entries
+             * @description The entries, soonest first.
+             */
+            entries?: components["schemas"]["ComingEntry"][];
+            /**
+             * Left Out
+             * @description How many of the latest entries had no room in this answer.
+             * @default 0
+             */
+            left_out: number;
+            /**
+             * Now
+             * Format: date-time
+             * @description When they were read, in your time zone.
+             */
+            now: string;
+            /**
+             * Problem
+             * @description Why nothing was read; none when it was.
+             */
+            problem?: string | null;
+            /**
+             * Sources Note
+             * @description Why only the main calendar was read; none when all of them were.
+             */
+            sources_note?: string | null;
+            /**
+             * Switched Off
+             * @description How many calendars you have switched off; they were not asked.
+             * @default 0
+             */
+            switched_off: number;
+            /**
+             * Until
+             * Format: date-time
+             * @description The end of the last day.
+             */
+            until: string;
+            /**
+             * Warnings
+             * @description Calendars that could not be read, while others were.
+             */
+            warnings?: string[];
+        };
+        /**
+         * ComingEntry
+         * @description One entry of a calendar.
+         */
+        ComingEntry: {
+            /**
+             * All Day
+             * @description Whether it lasts all day.
+             * @default false
+             */
+            all_day: boolean;
+            /**
+             * Answer
+             * @description Your answer to the invitation, or `pending`; empty for none.
+             * @default
+             */
+            answer: string;
+            /**
+             * Calendar
+             * @description The calendar it stands in; empty when there is only one.
+             * @default
+             */
+            calendar: string;
+            /**
+             * End
+             * Format: date-time
+             * @description When it ends; the next midnight for one that lasts all day.
+             */
+            end: string;
+            /**
+             * Kind
+             * @description What it is, such as a focus time, a birthday or a task.
+             * @default default
+             */
+            kind: string;
+            /**
+             * Notes
+             * @description The beginning of its notes.
+             * @default
+             */
+            notes: string;
+            /**
+             * People
+             * @description Who is invited, by name; a few at most.
+             */
+            people?: string[];
+            /**
+             * Start
+             * Format: date-time
+             * @description When it starts, in your time zone.
+             */
+            start: string;
+            /**
+             * Title
+             * @description Its title.
+             */
+            title: string;
+            /**
+             * Where
+             * @description Its place.
+             * @default
+             */
+            where: string;
         };
         /**
          * CompiledContract
@@ -11729,6 +12026,8 @@ export interface components {
          * @description A big value with a picture: an icon or a Heinzelmännchen, a line under it, and an optional compact row.
          */
         GraphicWidget: {
+            /** @description Where its numbers come from, behind a small (i); leave it out where the title already says it all. */
+            about?: components["schemas"]["About"] | null;
             /** @description A Heinzelmännchen beside the value; wins over `icon`. */
             avatar?: components["schemas"]["Avatar"] | null;
             /**
@@ -11997,6 +12296,12 @@ export interface components {
             /** @description All this Heinzel may use after a yes, not only what is new. */
             access?: components["schemas"]["heinzel__modules__heinzel___job_models__Access"] | null;
             /**
+             * After Reading
+             * @description Whether the Heinzel had read or heard private data when it wrote this: a mail or a calendar entry may hold a stranger's words, so say that beside the question. `why` is empty then.
+             * @default false
+             */
+            after_reading: boolean;
+            /**
              * Ask Id
              * @description This question.
              */
@@ -12022,6 +12327,8 @@ export interface components {
             has?: components["schemas"]["heinzel__modules__heinzel___job_models__Access"];
             /** @description Another Heinzel. */
             heinzel?: components["schemas"]["NewHeinzel"] | null;
+            /** @description One of its own jobs as it would be after a yes. A Heinzel asks for that once it has read private data; before, it changes the words and times of its job at once. */
+            job?: components["schemas"]["HeinzelJob"] | null;
             /**
              * Problem
              * @description Why the other Heinzel could not work now, such as the chosen AI; null when it can.
@@ -12039,6 +12346,8 @@ export interface components {
              * @enum {string}
              */
             state: "open" | "yes" | "no";
+            /** @description That job as it stands today, to show what is new. */
+            was?: components["schemas"]["HeinzelJob"] | null;
             /**
              * Why
              * @description The reason, in the Heinzel's own words.
@@ -12130,6 +12439,11 @@ export interface components {
              * @description The Heinzel.
              */
             session_id: string;
+            /**
+             * Sources
+             * @description Where each of these kinds comes from, and what is missing for it.
+             */
+            sources?: components["schemas"]["JobSource"][];
             /**
              * Zone
              * @description The time zone of the workspace, whose clock the times mean, e.g. Europe/Berlin.
@@ -12810,6 +13124,89 @@ export interface components {
             trigger: string;
         };
         /**
+         * JobReport
+         * @description The latest report of one job.
+         */
+        JobReport: {
+            /** @description Its look. */
+            appearance: components["schemas"]["HeinzelAppearance"];
+            /**
+             * Failed At
+             * @description When that newer run was meant for, or began.
+             */
+            failed_at?: string | null;
+            /**
+             * Job Id
+             * @description The job.
+             */
+            job_id: string;
+            /**
+             * Made At
+             * @description When that report was done.
+             */
+            made_at?: string | null;
+            /**
+             * Name
+             * @description Its name.
+             */
+            name: string;
+            /**
+             * Next Run
+             * @description When the job runs next.
+             */
+            next_run?: string | null;
+            /**
+             * Problem
+             * @description Why a newer run did not get done; empty when none failed since.
+             * @default
+             */
+            problem: string;
+            /**
+             * Report
+             * @description The latest report; empty before the first one is done.
+             * @default
+             */
+            report: string;
+            /**
+             * Running
+             * @description Whether its Heinzel is writing a report now.
+             * @default false
+             */
+            running: boolean;
+            /**
+             * Session Id
+             * @description The Heinzel that wrote it.
+             */
+            session_id: string;
+            /**
+             * Title
+             * @description The job's name.
+             */
+            title: string;
+            /**
+             * Unread
+             * @description What that run could not read or did not look at, in hz's own words.
+             */
+            unread?: string[];
+        };
+        /**
+         * JobReports
+         * @description What stands on Today, the newest report first.
+         */
+        JobReports: {
+            /**
+             * Reports
+             * @description One for each job.
+             */
+            reports?: components["schemas"]["JobReport"][];
+            /**
+             * Service
+             * @description Whether the background service runs, so that the next one comes.
+             * @default true
+             */
+            service: boolean;
+        };
+        /**
          * JobRun
          * @description One run of a job.
          */
@@ -12826,19 +13223,24 @@ export interface components {
             meant_for?: string | null;
             /**
              * Outcome
-             * @description How it ended.
+             * @description How it ended; `partly` has a report, but it did not look at everything it was asked to.
              * @enum {string}
              */
-            outcome: "running" | "done" | "failed" | "skipped";
+            outcome: "running" | "done" | "partly" | "failed" | "skipped";
+            /**
+             * Read
+             * @description The kinds of your data it read.
+             */
+            read?: ("work-items" | "mail" | "calendar" | "documents")[];
             /**
              * Reason
-             * @description Why it failed or was skipped, in plain words.
+             * @description Why it failed, was skipped or is done only partly, in plain words.
              * @default
              */
             reason: string;
             /**
              * Report
-             * @description The Heinzel's report.
+             * @description The Heinzel's report, in its own words.
              * @default
              */
             report: string;
@@ -12858,6 +13260,39 @@ export interface components {
              * @description When it began.
              */
             started_at: string;
+            /**
+             * Unread
+             * @description What this run could not read or did not look at: plain lines in hz's own words, to show before the report and never as Markdown.
+             */
+            unread?: string[];
+        };
+        /**
+         * JobSource
+         * @description Where one kind of data comes from, as far as hz knows without asking the service.
+         */
+        JobSource: {
+            /**
+             * Data
+             * @description The kind of data.
+             * @enum {string}
+             */
+            data: "work-items" | "mail" | "calendar" | "documents";
+            /**
+             * Others
+             * @description Other connectors installed here for it, which are not read.
+             */
+            others?: string[];
+            /**
+             * Problem
+             * @description Why it can't be read now and what to do, in one line; empty when nothing is missing.
+             * @default
+             */
+            problem: string;
+            /**
+             * Provider
+             * @description The connector it is read from; null when there is none.
+             */
+            provider?: string | null;
         };
         /**
          * JobView
@@ -13315,6 +13750,8 @@ export interface components {
          * @description A titled list of up to eight lines.
          */
         ListWidget: {
+            /** @description Where its numbers come from, behind a small (i); leave it out where the title already says it all. */
+            about?: components["schemas"]["About"] | null;
             /**
              * Items
              * @description Up to eight lines.
@@ -13475,6 +13912,55 @@ export interface components {
              * @description The meeting in the middle, which could end 5 minutes early.
              */
             title: string;
+        };
+        /**
+         * MailLine
+         * @description One mail.
+         */
+        MailLine: {
+            /**
+             * Beginning
+             * @description Its first words, without what it quotes; none if it was not opened.
+             */
+            beginning?: string | null;
+            /**
+             * Mailing List
+             * @description Whether it came through a mailing list or a newsletter.
+             * @default false
+             */
+            mailing_list: boolean;
+            /**
+             * Others
+             * @description How many it went to besides one: 0 is a mail to you alone.
+             * @default 0
+             */
+            others: number;
+            /**
+             * Received At
+             * Format: date-time
+             * @description When it came.
+             */
+            received_at: string;
+            /**
+             * Sender
+             * @description Who wrote: the name they chose, and where the mail comes from. Never the address.
+             */
+            sender: string;
+            /**
+             * Subject
+             * @description Its subject; empty if it has none.
+             */
+            subject: string;
+            /**
+             * Unread
+             * @description Whether you have not opened it yet.
+             */
+            unread: boolean;
+            /**
+             * Url
+             * @description Where you open it; none if it has no web address.
+             */
+            url?: string | null;
         };
         /**
          * ManualInstall
@@ -13787,6 +14273,8 @@ export interface components {
          * @description One number with a label, and how it moved.
          */
         MetricWidget: {
+            /** @description Where its numbers come from, behind a small (i); leave it out where the title already says it all. */
+            about?: components["schemas"]["About"] | null;
             /**
              * Delta
              * @description How it moved, as shown, e.g. `+3 this week`.
@@ -14193,6 +14681,40 @@ export interface components {
              * @description What it is there for, in plain words.
              */
             role: string;
+        };
+        /**
+         * NewMail
+         * @description What came into your inbox.
+         */
+        NewMail: {
+            /**
+             * Left Out
+             * @description How many more came than the list shows.
+             * @default 0
+             */
+            left_out: number;
+            /**
+             * Mails
+             * @description The mails, the newest first.
+             */
+            mails: components["schemas"]["MailLine"][];
+            /**
+             * Since
+             * Format: date-time
+             * @description What came before is not in the list.
+             */
+            since: string;
+            /**
+             * Unread
+             * @description How many of all that came you have not opened yet.
+             * @default 0
+             */
+            unread: number;
+            /**
+             * Warnings
+             * @description What could not be read, a sentence each; say it when you report.
+             */
+            warnings?: string[];
         };
         /**
          * Node
@@ -16618,6 +17140,8 @@ export interface components {
          * @description How much of something is done.
          */
         ProgressWidget: {
+            /** @description Where its numbers come from, behind a small (i); leave it out where the title already says it all. */
+            about?: components["schemas"]["About"] | null;
             /**
              * Done
              * @description How many are done, at most `total`.
@@ -19785,6 +20309,8 @@ export interface components {
          * @description A short item of the status bar: text, an optional live time after it, detail on hover, a click.
          */
         StatusItem: {
+            /** @description Where its numbers come from, behind a small (i); leave it out where the title already says it all. */
+            about?: components["schemas"]["About"] | null;
             /**
              * Actions
              * @description Up to four buttons shown with the detail, e.g. Install and Logs.
@@ -20344,6 +20870,8 @@ export interface components {
          * @description A text shown whole: a report, or a post that waits for a yes. The card is as high as the text needs.
          */
         TextWidget: {
+            /** @description Where its numbers come from, behind a small (i); leave it out where the title already says it all. */
+            about?: components["schemas"]["About"] | null;
             /**
              * Actions
              * @description Up to three buttons.
@@ -20359,13 +20887,19 @@ export interface components {
             /** @description When the text was made; the card says it in words. */
             made_at?: components["schemas"]["LiveTime"] | null;
             /**
+             * Notes
+             * @description Plain lines before the text, never read as Markdown and never folded away: what to know about the text, such as what it is missing.
+             */
+            notes?: string[];
+            /**
              * Size
              * @description Room in the Today grid; each kind has a default.
              */
             size?: ("small" | "medium" | "wide") | null;
             /**
              * Text
-             * @description Up to 4,000 characters of small Markdown: paragraphs, bold, lists and links. Pictures and HTML are left out.
+             * @description Up to 4,000 characters of small Markdown: paragraphs, bold, lists and links. Pictures and HTML are left out. It may be empty when `notes` say why.
+             * @default
              */
             text: string;
             /**
@@ -21953,6 +22487,8 @@ export interface components {
              * @description Required version of the view SDK ABI.
              */
             abi: number;
+            /** @description Where the page's numbers come from, behind a small (i). */
+            about?: components["schemas"]["About"] | null;
             /**
              * Actions
              * @description Named, resolved effects the view may request through the host gate.
@@ -22132,6 +22668,16 @@ export interface components {
          * @description How this week's meetings with others ended, as far as hz knows. For you alone.
          */
         WeekLine: {
+            /**
+             * @description Where these counts come from, and what is missing.
+             * @default {
+             *       "how": "“In time” allows one extra minute; “given back” is the time left when you ended early.",
+             *       "missing": "How a meeting ended when you pressed nothing; it counts as unknown.",
+             *       "what": "Meetings with other people since Monday that ran while Heinzel was counting them down.",
+             *       "where": "Your calendar's planned times, and what you pressed in Heinzel's meeting countdown."
+             *     }
+             */
+            about: components["schemas"]["About"];
             /**
              * Given
              * @description Minutes given back by ending early.
@@ -24131,6 +24677,7 @@ export interface components {
     headers: never;
     pathItems: never;
 }
+export type SchemaAbout = components['schemas']['About'];
 export type SchemaAccessInput = components['schemas']['Access-Input'];
 export type SchemaAccessList = components['schemas']['AccessList'];
 export type SchemaAccessOption = components['schemas']['AccessOption'];
@@ -24140,6 +24687,7 @@ export type SchemaActionEntry = components['schemas']['ActionEntry'];
 export type SchemaActionPreview = components['schemas']['ActionPreview'];
 export type SchemaActionProposal = components['schemas']['ActionProposal'];
 export type SchemaActionValue = components['schemas']['ActionValue'];
+export type SchemaActivityAbout = components['schemas']['ActivityAbout'];
 export type SchemaActivityBucket = components['schemas']['ActivityBucket'];
 export type SchemaActivityOverview = components['schemas']['ActivityOverview'];
 export type SchemaActivityReport = components['schemas']['ActivityReport'];
@@ -24175,6 +24723,7 @@ export type SchemaCalendarWeb = components['schemas']['CalendarWeb'];
 export type SchemaCalendarWeek = components['schemas']['CalendarWeek'];
 export type SchemaCalendarWeekEvent = components['schemas']['CalendarWeekEvent'];
 export type SchemaCalendarWeekSelection = components['schemas']['CalendarWeekSelection'];
+export type SchemaCalendars = components['schemas']['Calendars'];
 export type SchemaCallerActivity = components['schemas']['CallerActivity'];
 export type SchemaCandidate = components['schemas']['Candidate'];
 export type SchemaCapabilityChoice = components['schemas']['CapabilityChoice'];
@@ -24214,6 +24763,8 @@ export type SchemaClaudeSummary = components['schemas']['ClaudeSummary'];
 export type SchemaClickAction = components['schemas']['ClickAction'];
 export type SchemaClickSaving = components['schemas']['ClickSaving'];
 export type SchemaColourDoc = components['schemas']['ColourDoc'];
+export type SchemaComing = components['schemas']['Coming'];
+export type SchemaComingEntry = components['schemas']['ComingEntry'];
 export type SchemaCompiledContract = components['schemas']['CompiledContract'];
 export type SchemaComputeBreakdown = components['schemas']['ComputeBreakdown'];
 export type SchemaComputeFamily = components['schemas']['ComputeFamily'];
@@ -24319,7 +24870,10 @@ export type SchemaInvitee = components['schemas']['Invitee'];
 export type SchemaItemNotificationPolicy = components['schemas']['ItemNotificationPolicy'];
 export type SchemaJobDoc = components['schemas']['JobDoc'];
 export type SchemaJobInfo = components['schemas']['JobInfo'];
+export type SchemaJobReport = components['schemas']['JobReport'];
+export type SchemaJobReports = components['schemas']['JobReports'];
 export type SchemaJobRun = components['schemas']['JobRun'];
+export type SchemaJobSource = components['schemas']['JobSource'];
 export type SchemaJobView = components['schemas']['JobView'];
 export type SchemaJobWhen = components['schemas']['JobWhen'];
 export type SchemaJsonValue = components['schemas']['JsonValue'];
@@ -24345,6 +24899,7 @@ export type SchemaLiveUntil = components['schemas']['LiveUntil'];
 export type SchemaLogLine = components['schemas']['LogLine'];
 export type SchemaLogin = components['schemas']['Login'];
 export type SchemaLongRun = components['schemas']['LongRun'];
+export type SchemaMailLine = components['schemas']['MailLine'];
 export type SchemaManualInstall = components['schemas']['ManualInstall'];
 export type SchemaMayFolder = components['schemas']['MayFolder'];
 export type SchemaMayRead = components['schemas']['MayRead'];
@@ -24366,6 +24921,7 @@ export type SchemaNavEntry = components['schemas']['NavEntry'];
 export type SchemaNavSettings = components['schemas']['NavSettings'];
 export type SchemaNavigate = components['schemas']['Navigate'];
 export type SchemaNewHeinzel = components['schemas']['NewHeinzel'];
+export type SchemaNewMail = components['schemas']['NewMail'];
 export type SchemaNode = components['schemas']['Node'];
 export type SchemaNodeMetadata = components['schemas']['NodeMetadata'];
 export type SchemaNotice = components['schemas']['Notice'];
@@ -26070,6 +26626,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_job_reports: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobReports"];
                 };
             };
         };
@@ -28282,6 +28858,38 @@ export interface operations {
             };
         };
     };
+    mail_new: {
+        parameters: {
+            query?: {
+                /** @description How far back to look, in hours, at most three days. */
+                hours?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NewMail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     org_agenda: {
         parameters: {
             query?: never;
@@ -28540,6 +29148,58 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Event"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    org_calendars: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Calendars"];
+                };
+            };
+        };
+    };
+    org_coming: {
+        parameters: {
+            query?: {
+                /** @description How many days, today included; at least two are read. */
+                days?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Coming"];
                 };
             };
             /** @description Validation Error */
