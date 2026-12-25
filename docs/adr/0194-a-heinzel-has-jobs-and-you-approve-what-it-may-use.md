@@ -8,6 +8,7 @@ amends-0043: a notice its person ordered with a time comes at that time, outside
 amends-0049: a Heinzel's recurring work is a job, a prompt and a time, not a contract and a schedule with one approval each
 amends-0193: a Heinzel may be given kinds of data for its jobs; that yes holds for the runs of its jobs only, beside the rights of its chat
 related: 0021, 0045, 0046, 0099, 0115, 0146, 0160, 0186, 0192
+amended-by: 0203
 ---
 
 # 0194: A Heinzel has jobs, and you approve what it may use
