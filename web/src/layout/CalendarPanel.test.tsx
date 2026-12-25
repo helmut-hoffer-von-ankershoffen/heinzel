@@ -182,7 +182,9 @@ it.each([true, false])(
       "Connect a calendar…",
     ]);
     expect(within(panel).queryByRole("link")).not.toBeInTheDocument();
-    expect(said.nextElementSibling).toBe(buttons[1]);
+    // In the panel's one row, which follows the sentence instead of standing at the far end of the panel.
+    expect(buttons[1]?.closest("[data-pane-actions]")).not.toBeNull();
+    expect(said.closest("[data-calendar-scroll]")).not.toHaveClass("flex-1");
     await userEvent.setup().click(screen.getByRole("button", { name: /Connect a calendar/ }));
     expect(screen.getByTestId("calendar-settings-location")).toHaveTextContent("?settings=connectors");
   },

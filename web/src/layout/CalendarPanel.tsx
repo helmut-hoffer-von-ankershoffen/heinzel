@@ -267,7 +267,9 @@ function Panel({ onClose }: { onClose: () => void }) {
           className={cn(
             "px-3 pb-3",
             !short &&
-              "min-h-0 flex-1 overflow-y-auto [mask-image:linear-gradient(to_bottom,black_calc(100%-0.75rem),transparent)]",
+              "min-h-0 overflow-y-auto [mask-image:linear-gradient(to_bottom,black_calc(100%-0.75rem),transparent)]",
+            // One sentence needs no height of its own: the button that answers it stands right below, not at the far end.
+            !short && !unconnected && "flex-1",
           )}
         >
           <div className="space-y-3 pt-3">
@@ -276,13 +278,7 @@ function Panel({ onClose }: { onClose: () => void }) {
             ) : !standing(week).shown ? (
               <p>{t("calendar.unavailable")}</p>
             ) : unconnected ? (
-              <>
-                <p>{week.data?.problem}</p>
-                <Button type="button" variant="outline" size="sm" className="pointer-coarse:min-h-11" onClick={connect}>
-                  <Plug aria-hidden />
-                  {t("calendar.connect")}
-                </Button>
-              </>
+              <p>{week.data?.problem}</p>
             ) : week.data?.problem ? (
               <SignInProblem problem={week.data.problem} />
             ) : (
@@ -314,6 +310,11 @@ function Panel({ onClose }: { onClose: () => void }) {
         </div>
         {state && <PhoneActionBar state={state} />}
         <PaneActions className="mx-3 mb-2">
+          {unconnected && (
+            <PaneAction key="connect" icon={Plug} onClick={connect}>
+              {t("calendar.connect")}
+            </PaneAction>
+          )}
           {/* Reminders off: the setting is the first step, so it leads in words. */}
           {reminders.data && !reminders.data.enabled && !unconnected && (
             <PaneAction key="notifications" icon={Bell} to="?settings=notifications">
