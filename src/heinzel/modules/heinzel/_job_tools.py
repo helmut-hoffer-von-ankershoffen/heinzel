@@ -57,8 +57,17 @@ _CARD: Final = (
     "name or the time."
 )
 _TIMES: Final[dict[str, JsonValue]] = {
-    "every_minutes": {"type": "integer", "minimum": 5, "maximum": 1440, "description": "60 is every full hour."},
-    "at": {"type": "array", "items": {"type": "string"}, "description": "Instead: clock times, like 07:00."},
+    "every_minutes": {
+        "type": "integer",
+        "minimum": 5,
+        "maximum": 1440,
+        "description": "60: every full hour, day and night.",
+    },
+    "at": {
+        "type": "array",
+        "items": {"type": "string"},
+        "description": "Instead: clock times. From 8 to 22 is 08:00, 09:00 and so on to 22:00.",
+    },
     "days": {
         "type": "array",
         "items": {"type": "string", "enum": list(get_args(Weekday))},

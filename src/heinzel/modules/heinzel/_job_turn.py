@@ -128,13 +128,13 @@ def _moment(moment: datetime) -> str:
 
 def _time(meant_for: datetime | None, began: datetime) -> str:
     if meant_for is None:
-        return f"It runs now, at {_moment(began)}, because your person has just asked for it."
+        return f"It is {_moment(began)}. Your person has just asked for this run."
     if began - meant_for > LATE:
         return (
-            f"It was meant for {_moment(meant_for)} and runs late, at {_moment(began)}, because the computer slept or "
-            "was busy. Say which time it was meant for."
+            f"It is {_moment(began)}. This run was meant for {_moment(meant_for)} and is late, because the computer "
+            "slept or was busy."
         )
-    return f"It is meant for {_moment(meant_for)}."
+    return f"It is {_moment(meant_for)}."
 
 
 def said_to(job: HeinzelJob, role: str, run: JobRun) -> str:

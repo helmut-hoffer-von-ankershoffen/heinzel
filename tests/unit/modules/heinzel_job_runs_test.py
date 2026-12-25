@@ -40,9 +40,11 @@ class Notices:
 
     def __init__(self) -> None:
         self.sent: list[tuple[str, str]] = []
+        self.more: list[dict] = []
 
-    def emit_once(self, _kind, title, body, **_more) -> bool:
+    def emit_once(self, _kind, title, body, *, asked=False, **more) -> bool:
         self.sent.append((title, body))
+        self.more.append(more | {"asked": asked})
         return True
 
 
@@ -127,7 +129,7 @@ def test_a_due_job_has_its_turn_and_its_report_stands_in_the_chat(house):
         ("user", f"Look after my blog, {slot.astimezone():%H:%M}", "pending"),
         ("assistant", "All pages answer.", "completed"),
     ]
-    assert f"{slot.astimezone():%A, %Y-%m-%d, %H:%M}" in house.prompts[0]
+    assert f"It is {slot.astimezone():%A, %Y-%m-%d, %H:%M}" in house.prompts[0]
     assert "What to do: Say whether the blog is well." in house.prompts[0]
     assert not list(folder_of(house.kernel.settings.state_dir).glob("*"))
 
@@ -331,7 +333,7 @@ def test_run_now_answers_at_once_in_the_app_and_waits_at_the_terminal(house):
         began = house.runs.now(house.session, "blog", wait=False)
         assert (began.outcome, began.meant_for) == ("running", None)
         assert ended(house, began.run_id).outcome == "done"
-    assert "has just asked for it" in house.prompts[-1]
+    assert "has just asked for this run" in house.prompts[-1]
     with house.user.local("cli"):
         assert house.runs.now(house.session, "blog", wait=True).outcome == "done"
 
@@ -422,7 +424,7 @@ def test_every_hour_is_the_full_hour_of_the_workspace_s_clock(monkeypatch, zone)
     due = next_time(JobWhen(every_minutes=60), now).astimezone(ZoneInfo(zone))
     assert (due.minute, due.second) == (0, 0)
     assert timedelta(0) < due - now <= timedelta(hours=1)
-    assert when_in_words(JobWhen(every_minutes=60)) == "every hour, on the hour"
+    assert when_in_words(JobWhen(every_minutes=60)) == "every hour, on the hour, day and night"
 
 
 # What a run leaves when hz is ended for good --------------------------------------------------------------------------

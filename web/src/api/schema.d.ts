@@ -14094,6 +14094,12 @@ export interface components {
          */
         Notice: {
             /**
+             * Asked
+             * @description Whether its person ordered it for this time, so it comes then.
+             * @default false
+             */
+            asked: boolean;
+            /**
              * At
              * Format: date-time
              * @description When it was recorded.
