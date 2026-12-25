@@ -33,19 +33,21 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from itertools import batched
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING
 
 from heinzel import HeinzelError
-from heinzel.modules.system.daemon._ledger import judged, receipt_id
+from heinzel.modules.system.daemon._ledger import judged
 from heinzel.modules.system.daemon._receipt_packs import (
     FOLDER,
     FORMAT,
+    LARGEST,
     SUFFIX,
     Head,
     Pack,
     folder_of,
     opened,
     packs_of,
+    proved,
     seal,
 )
 from heinzel.modules.system.daemon._runtime import PRIVATE_FILE, fsync_dir, lock, private_dir
@@ -67,9 +69,14 @@ PAUSE = 0.02
 """Seconds between two such times, so that a run that waits gets its turn."""
 FULL = 8 * 1024 * 1024
 """A pack of this many bytes gets no more receipts; the month goes on in another one."""
+LONGEST_LINE = LARGEST - 3 * FULL
+"""A receipt that needs more bytes keeps its own file, and so do those after it. A pack that isn't full gets fewer than
+`FULL` bytes and one line more, so none is larger than `LARGEST`."""
 LOCK = ".lock"
 LONGEST_NAME = 255
 """File systems take no longer name; a job whose folder would need one keeps its single files."""
+_ONLY_FSYNC = frozenset({errno.ENOTSUP, errno.EINVAL, errno.ENOTTY})
+"""How a disk says that it doesn't know `F_FULLFSYNC`, as some network shares."""
 _NAME = re.compile(r"\d{8}T\d{12}-[0-9a-f]{16}\.json")
 
 
@@ -90,7 +97,7 @@ def pack_some(receipts: "RunReceipts", now: datetime) -> int:
                 left.unlink(missing_ok=True)  # half written when a packing was killed: only who holds the lock writes
             return _Round(receipts).pack(old)
     except OSError as exc:
-        why = exc.strerror or type(exc).__name__
+        why = f"{exc.strerror or type(exc).__name__}{f' ({exc.filename})' if exc.filename else ''}"
         msg = f"Old receipts can't be packed now: {why}. All of them are still there; the next round tries again."
         raise HeinzelError(msg) from exc
 
@@ -167,11 +174,12 @@ class _Round:
             if job is None or receipt is None:
                 continue  # no receipt, or a damaged one: what is packed ends before it
             line = json.dumps({"file": file, "receipt": stored}, ensure_ascii=False, separators=(",", ":")).encode()
-            found[job].append(_Single(file, receipt.id, receipt.prev, line))
+            if len(line) <= LONGEST_LINE:
+                found[job].append(_Single(file, receipt.id, receipt.prev, line))
         refused: OSError | None = None
         for job, singles in found.items():
-            if len(folder_of(self.directory, job).name) > LONGEST_NAME:
-                continue
+            if job in {"", ".", ".."} or len(folder_of(self.directory, job).name) > LONGEST_NAME:
+                continue  # it can have no folder of its own
             try:
                 self._job(job, singles)
             except HeinzelError:
@@ -284,8 +292,11 @@ def _to_disk(descriptor: int) -> None:
     """
     os.fsync(descriptor)
     if sys.platform == "darwin":
-        with contextlib.suppress(OSError):  # some network shares know only `fsync`
+        try:
             fcntl.fcntl(descriptor, fcntl.F_FULLFSYNC)
+        except OSError as exc:
+            if exc.errno not in _ONLY_FSYNC:
+                raise
 
 
 def _read_back(path: Path, head: Head, lines: Sequence[bytes]) -> None:
@@ -295,13 +306,6 @@ def _read_back(path: Path, head: Head, lines: Sequence[bytes]) -> None:
         OSError: If it isn't what was to be written, or that is no chain.
     """
     with contextlib.suppress(HeinzelError):
-        found, there = opened(path, head.job)
-        last = head.prev
-        for line in there:
-            one = cast("dict[str, Any]", json.loads(line)["receipt"])
-            if one["prev"] != last or one["job"] != head.job or one["id"] != receipt_id(one):
-                break
-            last = one["id"]
-        if found == head and there == list(lines) and last == head.last:
+        if proved(path, head.job) == (head, list(lines)):
             return
     raise OSError(errno.EIO, f"the pack of {head.job} for {head.month} doesn't read back as it was written")

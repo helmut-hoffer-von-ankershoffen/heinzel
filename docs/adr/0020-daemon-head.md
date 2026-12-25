@@ -230,8 +230,10 @@ personal part.
   - A pack holds receipts that follow each other in their chain. Its first line names the job, the month, the id before
     the first receipt, the last id and the number; then each receipt has a line with its unchanged content and the name
     its file had; the last line is the SHA-256 of everything above. So the chain goes from pack to pack and on into the
-    single files, and a look at all receipts still covers every packed byte, for the cost of one hash per pack. A month
-    has a second pack only if the first grew beyond 8 MB or the clock went back.
+    single files. A look at all receipts, the doctor's and the one at the start of the service, checks in a pack what it
+    checks in single files: every byte, every receipt's own id, and the id of the one before it. A month has a second
+    pack only if the first grew beyond 8 MB or the clock went back. A file of more than 64 MB is no pack of hz and isn't
+    read; a receipt too large for one keeps its own file, and so do those after it.
   - A receipt goes from its own file into a pack in steps that a kill, a full disk or a second hz can't turn into a
     loss: the pack is written under another name together with what it held before, flushed, read back and checked
     receipt by receipt, put in its place in one step, and only then the single files go. So a receipt is there once, or

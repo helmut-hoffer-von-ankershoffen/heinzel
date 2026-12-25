@@ -17,11 +17,11 @@ __lazy_modules__ = [
     "heinzel.modules.system.daemon._runtime",
 ]
 
-import hashlib
+import contextlib
 import json
 import os
 from collections import defaultdict
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterator, Sequence
 from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
@@ -31,15 +31,8 @@ from pydantic import JsonValue, ValidationError
 
 from heinzel import HeinzelError
 from heinzel.modules.system.daemon._models import Disposition, Receipt, Wake
-from heinzel.modules.system.daemon._receipt_packs import Pack, all_packs, folder_of, signature
+from heinzel.modules.system.daemon._receipt_packs import Pack, all_packs, folder_of, receipt_id, signature
 from heinzel.modules.system.daemon._runtime import write_private
-
-
-def receipt_id(stored: Mapping[str, Any]) -> str:
-    """SHA-256 of a receipt's stored JSON (sorted keys, no whitespace), without its id."""
-    content = {key: value for key, value in stored.items() if key != "id"}
-    canonical = json.dumps(content, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-    return hashlib.sha256(canonical.encode()).hexdigest()
 
 
 class Ledger:
@@ -176,10 +169,15 @@ class Ledger:
     def _load(self) -> dict[str, list[Receipt]]:
         if self._chains is None:
             by_job: dict[str, list[Receipt]] = defaultdict(list)
+            missing: list[str] = []
             for entry in _entries(self.directory):
                 self.count, self.newest = self.count + 1, entry.name
-                self._read(entry, by_job)
+                try:
+                    self._read(entry, by_job)
+                except FileNotFoundError:  # packed since the folder was listed, lost, or a link that leads nowhere
+                    missing.append(entry.name)
             self._packs, damaged = all_packs(self.directory)  # after the single files: see `_receipt_packs`
+            self.unreadable = sorted([*self.unreadable, *(name for name in missing if not self._is_packed(name))])
             self._broken = damaged | self._broken
             self._chains = {}
             for job in dict.fromkeys([*by_job, *self._packs]):
@@ -191,11 +189,23 @@ class Ledger:
                     self._broken[job] = str(exc)
         return self._chains
 
+    def _is_packed(self, file: str) -> bool:
+        for packs in self._packs.values():
+            with contextlib.suppress(HeinzelError):  # damaged just now: the next look says so
+                if any(pack.holds(file) for pack in packs):
+                    return True
+        return False
+
     def _read(self, entry: os.DirEntry[str], by_job: dict[str, list[Receipt]]) -> None:
+        """Read one file.
+
+        Raises:
+            FileNotFoundError: If it isn't there any more.
+        """
         try:
             job, receipt, problem = _parsed(entry.path, signature(entry.stat()))
         except FileNotFoundError:
-            return  # packed since the folder was listed, so it is in the pack; a lost one shows as a gap
+            raise
         except (OSError, ValueError):
             self.unreadable.append(entry.name)
             return

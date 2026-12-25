@@ -6,9 +6,9 @@
 - a line for each receipt, oldest first: the name of the file it was in, and its content, unchanged;
 - the last line is the SHA-256 of all bytes above it.
 
-A look at all receipts hashes a pack as a whole. A changed byte or a lost line shows in its last line; a lost pack shows
-because the next pack, or the first receipt in a file of its own, names the last id of the one before it. The receipts'
-own ids and links are checked while a pack is written (`_packing`), before the single files go.
+A look at all receipts checks a pack as a whole by its last line, and then every receipt in it by its own id and by the
+id of the one before it, as for receipts in files of their own. A lost pack shows because the next one, or the first
+receipt in a file of its own, names the last id of the one before it. What was found is kept until the file changes.
 
 A single file goes only after its receipt is in a pack. So a reader takes the single files first and the packs after
 them, and a receipt it finds in both is one receipt.
@@ -17,6 +17,8 @@ them, and a receipt it finds in both is one receipt.
 import hashlib
 import json
 import os
+import stat
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -31,6 +33,15 @@ FOLDER = "packed"
 """The folder of the packs, in the folder of the receipts; an hz that knows no packs doesn't look into it."""
 SUFFIX = ".jsonl"
 FORMAT = 1
+LARGEST = 64 * 1024 * 1024
+"""No pack has more bytes, so a larger file isn't even read. It leaves room for one very large receipt (`_packing`)."""
+_CANONICAL = json.JSONEncoder(sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+
+def receipt_id(stored: Mapping[str, Any]) -> str:
+    """SHA-256 of a receipt's stored JSON (sorted keys, no whitespace), without its id."""
+    content = {key: value for key, value in stored.items() if key != "id"}
+    return hashlib.sha256(_CANONICAL.encode(content).encode()).hexdigest()
 
 
 class Head(BaseModel):
@@ -80,9 +91,17 @@ class Pack:
         found = (_packed(line).receipt for line in self._lines() if named in line)
         return any(one.get("idempotency_key") == key and one.get("disposition") == "rendered" for one in found)
 
+    def holds(self, file: str) -> bool:
+        """Whether the receipt that was in the file of this name is in it.
+
+        Raises:
+            HeinzelError: If the pack was damaged since, or can't be read now.
+        """
+        return any(_packed(line).file == file for line in self._lines() if file.encode() in line)
+
     def _lines(self) -> list[bytes]:
         try:
-            return opened(self.path, self.head.job)[1][: self.head.count]
+            return opened(self.path, self.head.job)[1][: self.head.count]  # it may have grown since
         except OSError as exc:
             raise HeinzelError(_unread(self.path, self.head.job, exc)) from exc
 
@@ -107,12 +126,15 @@ def seal(body: bytes) -> bytes:
 
 
 def opened(path: Path, job: str) -> tuple[Head, list[bytes]]:
-    """The first line of a pack of `job` and the lines of its receipts, if all of it is as it was written.
+    """The first line of a pack of `job` and the lines of its receipts, if its last line says it is as it was written.
 
     Raises:
         HeinzelError: If it isn't, or is of a newer hz; it says what to do.
         OSError: If it can't be read.
     """
+    found = path.stat()
+    if not stat.S_ISREG(found.st_mode) or found.st_size > LARGEST:
+        raise HeinzelError(_damaged(path, job))
     data = path.read_bytes()
     first = data.partition(b"\n")[0]
     if _newer(first):
@@ -123,10 +145,36 @@ def opened(path: Path, job: str) -> tuple[Head, list[bytes]]:
         head = Head.model_validate_json(first)
     except ValidationError:
         head = None
-    if head is None or end <= 0 or data[end:] != seal(data[:end]) or head.job != job:
-        msg = f"The packed receipts {path} of {job} are damaged: they aren't as hz wrote them. {_way_out(path)}"
-        raise HeinzelError(msg)
-    return head, data[:end].split(b"\n")[1:-1]  # `splitlines` would also split at line ends within a receipt
+    lines = data[:end].split(b"\n")[1:-1]  # `splitlines` would also split at line ends within a receipt
+    if head is None or end <= 0 or data[end:] != seal(data[:end]) or head.job != job or head.count != len(lines):
+        raise HeinzelError(_damaged(path, job))
+    return head, lines
+
+
+def proved(path: Path, job: str) -> tuple[Head, list[bytes]]:
+    """What `opened` gives, if also every receipt has its own id and names the one before it.
+
+    Raises:
+        HeinzelError: If that isn't so, or the pack is of a newer hz; it says what to do.
+        OSError: If it can't be read.
+    """
+    head, lines = opened(path, job)
+    if not _is_chain(head, lines):
+        raise HeinzelError(_damaged(path, job))
+    return head, lines
+
+
+def _is_chain(head: Head, lines: Sequence[bytes]) -> bool:
+    last = head.prev
+    try:
+        for line in lines:
+            one = _packed(line).receipt
+            if one["prev"] != last or one["job"] != head.job or one["id"] != receipt_id(one):
+                return False
+            last = one["id"]
+    except (ValueError, TypeError, KeyError):  # lines that hold no receipt
+        return False
+    return last == head.last
 
 
 def _newer(first: bytes) -> bool:
@@ -142,10 +190,11 @@ def _unread(path: Path, job: str, exc: OSError) -> str:
     return f"The packed receipts {path} of {job} can't be read now: {exc.strerror or type(exc).__name__}."
 
 
-def _way_out(path: Path) -> str:
+def _damaged(path: Path, job: str) -> str:
     return (
-        f"Restore the file from a backup, or move {path.parent} and the job's other receipts out of "
-        f"{path.parent.parent.parent} to start its chain again."
+        f"The packed receipts {path} of {job} are damaged: they aren't as hz wrote them. Restore the file from a "
+        f"backup, or move {path.parent} and the job's other receipts out of {path.parent.parent.parent} to start its "
+        "chain again."
     )
 
 
@@ -223,6 +272,6 @@ def _looked_at(file: str, job: str, _state: tuple[int, int, int, int]) -> tuple[
         OSError: If it can't be read; that isn't kept.
     """
     try:
-        return opened(Path(file), job)[0], ""
+        return proved(Path(file), job)[0], ""
     except HeinzelError as exc:
         return None, str(exc)

@@ -1,9 +1,12 @@
 """Old receipts go into a pack for each job and month, and no receipt and no link of a chain is lost (ADR 0020)."""
 
 import errno
+import fcntl
 import json
+import os
 import shutil
 import sqlite3
+import sys
 from collections.abc import Callable
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
@@ -57,13 +60,21 @@ def receipts(folder, settings) -> RunReceipts:
     return found
 
 
-def write(folder: Path, job: str, times: list[datetime], prev: str | None = None, first: int = 0) -> list[Path]:
+def write(  # noqa: PLR0913 - what makes up a chain
+    folder: Path,
+    job: str,
+    times: list[datetime],
+    prev: str | None = None,
+    first: int = 0,
+    *,
+    said: str = "a\u2028b\x85c\nd é",
+) -> list[Path]:
     """Receipts of `job` written at `times`, as hz writes them, each with a field of a later version."""
     folder.mkdir(parents=True, exist_ok=True)
     paths: list[Path] = []
     for n, at in enumerate(times, first):
         stored = {"prev": prev, "job": job, "wake": "schedule", "disposition": "rendered", "as_of": at.isoformat()}
-        stored |= {"idempotency_key": f"{job}@{n}", "error": None, "result": {"n": n, "said": "a\u2028b\x85c\nd é"}}
+        stored |= {"idempotency_key": f"{job}@{n}", "error": None, "result": {"n": n, "said": said}}
         stored |= {"cost": 0.1 + n}
         prev = receipt_id(stored)
         paths.append(folder / f"{at:%Y%m%dT%H%M%S%f}-{prev[:16]}.json")
@@ -116,6 +127,35 @@ def run(receipts: RunReceipts, n: int, job: str = JOB, check: str = "") -> str:
         written_at=NOW + timedelta(minutes=n),
     )
     return "ran"
+
+
+def last_id(paths: list[Path]) -> str:
+    return str(json.loads(paths[-1].read_text())["id"])
+
+
+def resealed(path: Path, change: Callable[[list[bytes]], object]) -> None:
+    """Change the lines of a pack and make its last line anew, as no accident does."""
+    lines = path.read_bytes().split(b"\n")[:-2]
+    change(lines)
+    body = b"\n".join([*lines, b""])
+    path.write_bytes(body + receipt_packs.seal(body))
+
+
+def other_content(lines: list[bytes]) -> None:
+    one = json.loads(lines[2])
+    one["receipt"]["result"] = "changed"
+    lines[2] = json.dumps(one, ensure_ascii=False, separators=(",", ":")).encode()
+
+
+def one_less(lines: list[bytes], at: int = 2) -> None:
+    """Take a receipt out, and say in the first line that there is one less."""
+    del lines[at]
+    other_number(lines, -1)
+
+
+def other_number(lines: list[bytes], more: int = 1) -> None:
+    head = receipt_packs.Head.model_validate_json(lines[0])
+    lines[0] = head.model_copy(update={"count": head.count + more}).model_dump_json().encode()
 
 
 def reads_all(receipts: RunReceipts, monkeypatch) -> list[str]:
@@ -312,6 +352,27 @@ def test_who_reads_while_receipts_are_packed_sees_no_hole(folder, receipts, monk
     assert len(fresh.chain(JOB)) == len(fresh.chain(OTHER)) == COUNT
 
 
+def test_a_file_that_is_gone_or_leads_nowhere_and_is_in_no_pack_is_named(folder, receipts, monkeypatch):
+    nowhere = folder / "20261230T000000000000-0123456789abcdef.json"
+    nowhere.symlink_to(folder / "nothing here")
+    without_packs = Ledger(folder)
+    assert without_packs.broken() == {}
+    assert without_packs.unreadable == [nowhere.name]
+    pack_all(receipts)
+    lost = [path for path in sorted(folder.glob("*.json")) if path != nowhere][-1]
+    real = ledger_module._entries
+
+    def lost_meanwhile(directory: Path):
+        found = real(directory)
+        lost.unlink(missing_ok=True)
+        return found
+
+    monkeypatch.setattr(ledger_module, "_entries", lost_meanwhile)
+    with_packs = Ledger(folder)
+    with_packs.broken()
+    assert with_packs.unreadable == [lost.name, nowhere.name]
+
+
 def test_a_pack_that_grew_since_it_was_looked_at_gives_what_it_held(folder, receipts):
     pack_all(receipts, NOW - timedelta(days=10))
     looked = Ledger(folder)
@@ -399,6 +460,108 @@ def test_a_full_disk_is_said_and_costs_nothing(folder, receipts, monkeypatch):
     assert not [path for path in (folder / "packed").rglob("*") if path.is_file() and path.name != packing.LOCK]
 
 
+@pytest.mark.skipif(sys.platform != "darwin", reason="only a Mac has F_FULLFSYNC")
+@pytest.mark.parametrize("why", [errno.EIO, errno.ENOSPC, errno.ENOTSUP, errno.EINVAL, errno.ENOTTY])
+def test_only_a_disk_that_knows_no_full_flush_may_refuse_it(why, folder, receipts, monkeypatch):
+    before, real = singles(folder), fcntl.fcntl
+
+    def refuses(descriptor: int, command: int, *args: int) -> object:
+        if command == fcntl.F_FULLFSYNC:
+            raise OSError(why, os.strerror(why))
+        return real(descriptor, command, *args)
+
+    monkeypatch.setattr(fcntl, "fcntl", refuses)
+    if why in {errno.EIO, errno.ENOSPC}:
+        with pytest.raises(HeinzelError, match=os.strerror(why)):
+            packing.pack_some(receipts, NOW)
+        assert singles(folder) == before
+    else:
+        assert packing.pack_some(receipts, NOW)
+
+
+def test_the_disk_and_the_folders_are_flushed_before_a_file_goes(folder, receipts, monkeypatch):
+    steps = list[str]()
+    real, sync, remove = fcntl.fcntl, packing.fsync_dir, RunReceipts.remove
+
+    def flushed(descriptor: int, command: int, *args: int) -> object:
+        if command == getattr(fcntl, "F_FULLFSYNC", None):
+            steps.append("disk")
+            return 0
+        return real(descriptor, command, *args)
+
+    def flushed_folder(path: Path) -> None:
+        steps.append(path.name)
+        sync(path)
+
+    def removed(self: RunReceipts, files: tuple[str, ...]) -> bool:
+        steps.append("remove")
+        return remove(self, files)
+
+    monkeypatch.setattr(fcntl, "fcntl", flushed)
+    monkeypatch.setattr(packing, "fsync_dir", flushed_folder)
+    monkeypatch.setattr(RunReceipts, "remove", removed)
+    assert packing.pack_some(receipts, NOW)
+    disk = ["disk"] if sys.platform == "darwin" else []
+    folders = [receipt_packs.folder_of(folder, JOB).name, "packed", "receipts"]
+    assert steps[: steps.index("remove")] == [*disk, *folders]
+
+
+def test_a_file_that_cannot_be_removed_is_named(folder, receipts, monkeypatch):
+    before, stuck, real = singles(folder), next(iter(singles(folder, JOB))), Path.unlink
+
+    def unlink(path: Path, missing_ok: bool = False) -> None:
+        if path.name == stuck:
+            raise PermissionError(errno.EPERM, "Operation not permitted", str(path))
+        real(path, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", unlink)
+    with pytest.raises(HeinzelError, match=f"Operation not permitted.*{stuck}"):
+        packing.pack_some(receipts, NOW)
+    assert packed(folder) | singles(folder) == before
+    assert len(singles(folder, OTHER)) < COUNT
+
+
+@pytest.mark.parametrize("change", [other_content, one_less], ids=["its id", "its link"])
+def test_a_pack_that_changes_before_it_grows_is_found_by(change, folder, receipts, monkeypatch):
+    pack_all(receipts, NOW - timedelta(days=5))
+    path, real = packs(folder, JOB)[-1], packing.packs_of
+    there = list[bytes]()
+
+    def changed_after_the_look(directory: Path, job: str) -> list[receipt_packs.Pack]:
+        found = real(directory, job)
+        if job == JOB and not there:
+            resealed(path, change)
+            there.append(path.read_bytes())
+        return found
+
+    monkeypatch.setattr(packing, "packs_of", changed_after_the_look)
+    before = singles(folder, JOB)
+    with pytest.raises(HeinzelError, match="doesn't read back"):
+        packing.pack_some(receipts, NOW)
+    assert [path.read_bytes()] == there
+    assert singles(folder, JOB) == before
+
+
+@pytest.mark.parametrize("job", ["", ".", ".."])
+def test_a_name_that_is_no_folder_puts_no_pack_elsewhere(job, folder, receipts):
+    write(folder, job, [START + EVERY * n for n in range(4)])
+    pack_all(receipts)
+    assert len(singles(folder, job)) == 4
+    assert {path.parent.name for path in folder.rglob("*.jsonl")} == {"example%3Ajob", "example%3Aother"}
+
+
+def test_a_receipt_too_large_for_a_pack_keeps_its_file_and_so_do_those_after_it(folder, receipts, monkeypatch):
+    monkeypatch.setattr(packing, "LONGEST_LINE", 2000)
+    job, times = "example:large", [START + EVERY * n for n in range(9)]
+    small = write(folder, job, times[:4])
+    large = write(folder, job, times[4:5], prev=last_id(small), first=4, said="x" * 2000)
+    after = write(folder, job, times[5:], prev=last_id(large), first=5)
+    pack_all(receipts)
+    assert list(packed(folder, job)) == [path.name for path in small[:3]]
+    assert list(singles(folder, job)) == [path.name for path in (small[3], *large, *after)]
+    assert Ledger(folder).broken() == {}
+
+
 # Damage ---------------------------------------------------------------------------------------------------------------
 
 
@@ -423,6 +586,11 @@ DAMAGE = {
     "a line added": lambda path: path.write_bytes(path.read_bytes() + b"{}\n"),
     "gone": Path.unlink,
     "another job's": lambda path: shutil.copy(packs(path.parents[2], OTHER)[0], path),
+    "fewer lines than it says": lambda path: resealed(path, lambda lines: lines.pop(2)),
+    "a receipt with another id": lambda path: resealed(path, other_content),
+    "a receipt less": lambda path: resealed(path, one_less),
+    "the last receipt less": lambda path: resealed(path, lambda lines: one_less(lines, -1)),
+    "another number of receipts": lambda path: resealed(path, other_number),
 }
 
 
@@ -443,6 +611,25 @@ def test_a_damaged_pack_stops_its_job_until_it_is_restored(damage, which, folder
     path.write_bytes(before)
     assert Ledger(folder).broken() == {}
     assert run(receipts, 1000) == "ran"
+
+
+def far_too_large(path: Path) -> None:
+    with path.open("ab") as handle:
+        handle.truncate(20 * packing.FULL)
+
+
+def a_pipe(path: Path) -> None:
+    path.unlink()
+    os.mkfifo(path)
+
+
+@pytest.mark.parametrize("change", [far_too_large, a_pipe])
+def test_what_hz_cannot_have_written_is_not_even_read(change, folder, receipts, monkeypatch):
+    pack_all(receipts)
+    path, read = packs(folder, JOB)[0], Path.read_bytes
+    change(path)
+    monkeypatch.setattr(Path, "read_bytes", lambda p: pytest.fail("read") if p == path else read(p))
+    assert Ledger(folder).broken().keys() == {JOB}
 
 
 def test_every_byte_of_a_pack_counts(folder, tmp_path):
