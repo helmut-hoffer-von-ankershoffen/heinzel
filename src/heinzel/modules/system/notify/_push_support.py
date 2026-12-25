@@ -16,8 +16,8 @@ from heinzel.modules.system.notify._push import FEATURE
 class Background:
     """Runs a job in a thread, one at a time; a call while it runs makes it run once more."""
 
-    def __init__(self, name: str) -> None:
-        """Nothing runs until `kick`; `name` is the thread's."""
+    def __init__(self, name: str = "hz-notify-push") -> None:
+        """Nothing runs until `kick`; `name` is the thread's, which hz up to 0.9.98 left to this class."""
         self._name = name
         self._busy = threading.Lock()
         self._again = threading.Event()

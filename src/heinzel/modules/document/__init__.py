@@ -32,7 +32,8 @@ class DocumentSearch(BaseModel):
     )
 
 
-@module.operation(heads=HEADS, requires=["documents:read"], optional=True)
+# What is asked for goes out to the connector, so neither says `contained` (ADR 0193).
+@module.operation(heads=HEADS, requires=["documents:read"], optional=True, data="documents")
 def read(
     documents: Documents,
     ref: Annotated[
@@ -46,7 +47,7 @@ def read(
     return documents.read(ref)
 
 
-@module.operation(heads=HEADS, requires=["documents:read"], optional=True)
+@module.operation(heads=HEADS, requires=["documents:read"], optional=True, data="documents")
 def search(
     documents: Documents,
     query: Annotated[str, Field(min_length=1, description="What to look for in titles and text.")],

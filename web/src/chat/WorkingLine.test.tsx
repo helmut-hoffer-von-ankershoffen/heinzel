@@ -1,9 +1,11 @@
 // One line says what a running answer does, which step that is and for how long; the steps fold under it, and later
 // under the answer. Never two states at once: "Sending…" ends when hz has the message.
+
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { base } from "@/test/chat";
+import { dataRights } from "@/test/dataRights";
 import { expectAccessible, mockApi } from "@/test/render";
 import { renderAt } from "@/test/renderApp";
 import { clock, type Work, WorkingLine, workAfter } from "./WorkingLine";
@@ -63,6 +65,7 @@ function server({
   const { calls } = mockApi({
     ...base,
     "/api/system/runner/chat/heinzel-actions": () => [],
+    ...dataRights(helmi),
     "/api/heinzel/sessions": {
       sessions: [{ session_id: helmi, name: "Helmi", state: "awake", last_seq: 1, updated_at: at }],
     },

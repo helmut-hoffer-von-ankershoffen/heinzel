@@ -16,6 +16,7 @@ import { t } from "@/i18n";
 import { isDurableSession } from "@/lib/chatIntent";
 import { focusInPane } from "@/lib/paneFocus";
 import { LifecycleSection } from "../features/runtime/LifecycleSection";
+import { DataSection } from "./page/DataSection";
 import { DoingSection } from "./page/DoingSection";
 import { LookSection } from "./page/LookSection";
 import { MissionSection } from "./page/MissionSection";
@@ -78,6 +79,7 @@ export function HeinzelPage() {
       <MissionSection snapshot={data} />
       <ScheduleSection schedule={data.schedule} />
       <IntelligenceSection sessionId={id} />
+      <DataSection key={`data:${id}`} sessionId={id} />
       <DoingSection summary={summary} />
       <LifecycleSection key={`lifecycle:${id}`} snapshot={data} />
       <ReviewsSection key={`reviews:${id}`} snapshot={data} busy={chatBusy} />
