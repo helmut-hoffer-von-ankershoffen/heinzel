@@ -143,6 +143,7 @@ CORE_ONLY = {  # path: why plugins don't get it
     "scripts/merge_gate.py.lock": "the lock of scripts/merge_gate.py, which plugins don't get by default",
     "scripts/coverage_floor.py": "judges Core's in-run coverage floor; the plugin workflow keeps its own coverage job",
     "scripts/sonar_gate.py": "waits for Core's SonarCloud quality gate in CI; a new plugin has no Sonar project yet",
+    "scripts/linux_refused.py": "spares Core's own few Macs; a plugin's Mac jobs run on GitHub's",
     "scripts/sonar_ratings.py": "judges Core's SonarCloud project ratings in CI; a new plugin has no Sonar project yet",
     "scripts/site_characters.mjs": "draws product-site guides from core artwork; standalone plugins own their art",
     "scripts/site_catalog.py": "public product website aggregation, never a standalone plugin build (ADR 0098)",
