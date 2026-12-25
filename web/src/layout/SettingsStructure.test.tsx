@@ -615,6 +615,30 @@ describe("Settings: Preferences, Customize, This computer", () => {
     expect(screen.queryByRole("dialog", { name: "Settings" })).not.toBeInTheDocument();
   });
 
+  it("shows a connector in use that only one module's own setting names", async () => {
+    const use = { kind: "operation", requirement: "tracker:write", capability: "tracker", modes: ["write"], hosts: [] };
+    mockApi({
+      ...answers,
+      "/api/system/plugin/list": [
+        plugin({ name: "issues", kinds: ["connector"], capabilities: ["issues:tracker"] }),
+        plugin({ name: "work", kinds: ["connector"], capabilities: ["work:tracker"] }),
+        plugin({ name: "idle", kinds: ["connector"], capabilities: ["idle:tracker"] }),
+      ],
+      "/api/system/capability/list": {
+        capabilities: [{ name: "tracker", summary: "Issues.", modes: ["read", "write"], bound: "work" }],
+        adapters: [],
+        uses: [
+          { ...use, requester: "suggest send", adapter: "issues", problem: null, setting: "suggest.tracker" },
+          { ...use, requester: "acme read", adapter: "idle", problem: null, setting: null }, // the binding decides
+        ],
+      },
+    });
+    renderAt("/doctor?settings=connectors");
+    const dialog = await screen.findByRole("dialog", { name: "Settings" });
+    await waitFor(() => expect(within(dialog).getAllByText("In use for tracker")).toHaveLength(2));
+    expect(within(dialog).getByText("Not in use yet").closest("button")).toHaveTextContent("Idle");
+  });
+
   it("lists connectors as cards with what they connect, and opens one's settings inside Connectors", async () => {
     mockApi(answers);
     const user = userEvent.setup();
@@ -1080,6 +1104,7 @@ describe("Where settings live", () => {
       ["org", "you"],
       ["system.daemon", "daemon"],
       ["system.directory", "system"],
+      ["suggest", "system"],
     ] as const)
       expect(pageOf(section, nav.pages)?.id).toBe(page);
     expect(nav.connectors.map((entry) => entry.title)).toEqual(["GitHub"]);

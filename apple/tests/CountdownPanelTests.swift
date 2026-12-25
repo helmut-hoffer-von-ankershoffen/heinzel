@@ -742,9 +742,10 @@ struct CountdownPanelTests {
         card.locked = true
         var held: Bool?
         host.during = { held = !card.windowShown && card.holdsRestart }
-        await until("the decline is answered") { card.answered != nil }
+        // The words are there a moment before the calendar is read again; the answer is on its way until then.
+        await until("the decline is answered, and nothing holds the restart") { card.answered != nil && !card.holdsRestart }
         host.during = nil
-        precondition(held == true && !card.holdsRestart, "an answer is on its way: \(String(describing: held))")
+        precondition(held == true, "an answer is on its way: \(String(describing: held))")
     }
 
     /// Beside the menu bar icon: the time left in the meeting running now, for its whole length.
