@@ -8,6 +8,7 @@ import { base } from "@/test/chat";
 import { mockApi } from "@/test/render";
 import { renderAt } from "@/test/renderApp";
 import { Loaded, part } from "./Loaded";
+import { shownOnTop } from "./onTop";
 import { resetPoint, startPointing } from "./store";
 
 const network = vi.hoisted(() => {
@@ -70,6 +71,24 @@ it("shows the picker in the very moment of the press once it is loaded", async (
   act(startPointing);
   expect(picker()).toBeInTheDocument();
   expect(opening()).toBeNull();
+});
+
+it("waits with a picker whose dialog went in the same moment, where a browser refuses to show it", () => {
+  const shown = vi.fn();
+  const element = Object.assign(document.createElement("div"), {
+    matches: () => false,
+    showPopover: () => {
+      if (!element.isConnected) throw new DOMException("not in a page", "InvalidStateError");
+      shown();
+    },
+  });
+  document.createElement("dialog").append(element);
+  shownOnTop(element);
+  expect(shown).not.toHaveBeenCalled();
+  document.body.append(element);
+  shownOnTop(element);
+  expect(shown).toHaveBeenCalledOnce();
+  element.remove();
 });
 
 class Caught extends Component<{ children: ReactNode }, { said: string }> {
