@@ -22,7 +22,11 @@ describe("Home", () => {
   // c2s.4: behind the setup wizard a warn-tone Doctor card waits; a down one and other cards stay.
   const degraded = (count: number) => ({
     status: "degraded" as const,
-    headline: { title: "Your AI isn't signed in", detail: "Sign in under Settings, AI. 10 more in Doctor." },
+    headline: {
+      title: "Your AI isn't signed in",
+      detail: "Sign in under Settings, AI. 10 more in Doctor.",
+      calm: false,
+    },
     checks: {
       "system.doctor": Array.from({ length: count }, (_, n) => ({
         name: `check${n}`,
@@ -87,7 +91,7 @@ describe("Home", () => {
       "/api/system/doctor": {
         status: "down",
         checks: { "system.doctor": [{ name: "disk", status: "down", detail: "full", fix: "" }] },
-        headline: { title: "The disk is full", detail: "Doctor shows what it found." },
+        headline: { title: "The disk is full", detail: "Doctor shows what it found.", calm: false },
       },
     });
     renderAt("/?onboarding");

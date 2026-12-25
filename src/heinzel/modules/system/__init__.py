@@ -77,6 +77,7 @@ from heinzel.modules.system.updater._schedule_plugins import ScheduledPlugins
 from heinzel.modules.system.updater._trial import ready_trial
 from heinzel.modules.system.updater._trial_check import update_trial_checks
 from heinzel.modules.system.updater._update import UpdateService
+from heinzel.services.core._updates_itself import updates_itself
 from heinzel.services.install._bytecode import web_cache
 from heinzel.services.install._channels import CANDIDATE_CHANNELS
 from heinzel.services.install._compile_ahead import LISTS as COMPILE_LISTS
@@ -608,7 +609,7 @@ def prove_left(service: UpdateService, kernel: Kernel) -> bool | None:
 @module.health
 def update_health(kernel: Kernel) -> list[Check]:
     """Why the last automatic update was put back, when the new hz didn't get through its trial start (ADR 0116)."""
-    return update_trial_checks(kernel.settings.state_dir)
+    return update_trial_checks(kernel.settings.state_dir, automatic=updates_itself(kernel.fresh_settings()))
 
 
 @module.operation(read_only=False, audience="everyday", render=render_channel, agents="approve")

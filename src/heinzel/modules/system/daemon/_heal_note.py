@@ -13,13 +13,16 @@ import sys
 from collections.abc import Callable
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Literal, cast
+from typing import TYPE_CHECKING, cast
 
 from heinzel import HeinzelError
 from heinzel._adapter_system import SYSTEM_RUNNER
 from heinzel.kernel import private_read
 from heinzel.modules.system.daemon._manager_commands import LOGIN_ITEMS, LOGIN_ITEMS_PANE
 from heinzel.modules.system.daemon._models import BackgroundSettings, DaemonStatus
+
+if TYPE_CHECKING:
+    from heinzel.modules.system.daemon._idle import Repair
 
 STATE = "self-heal.json"
 WATCHED = timedelta(minutes=15)
@@ -38,16 +41,19 @@ def with_note(status: DaemonStatus, folder: Path) -> DaemonStatus:
     return status.model_copy(update={"repaired_at": repaired, "blocked_page": blocked})
 
 
-def background_repair(folder: Path, now: datetime) -> Literal["tries", "blocked"] | None:
-    """What the background repair does about a stopped daemon: it tries, or only the person can allow it.
+def background_repair(folder: Path, now: datetime) -> "Repair | None":
+    """What the background repair does about a stopped daemon: it tries, it failed, or only the person can allow it.
 
-    None when none has looked lately: a development checkout, or neither the web server nor the Mac app runs.
+    After one that failed the next is up to six hours away, so that is no longer mending itself. None when none has
+    looked lately: a development checkout, or neither the web server nor the Mac app runs.
     """
     data = _note(folder)
     looked = None if data is None else _moment(data.get("checked_at"))
     if data is None or looked is None or looked.tzinfo is None or now - looked > WATCHED:
         return None
-    return "blocked" if data.get("blocked") is True else "tries"
+    if data.get("blocked") is True:
+        return "blocked"
+    return "failed" if data.get("failures") else "tries"
 
 
 def _note(folder: Path) -> dict[str, object] | None:

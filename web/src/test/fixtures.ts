@@ -21,7 +21,7 @@ export const doctor: SchemaHealthReport = {
     ],
     org: [{ name: "profile", status: "degraded", detail: "missing org.handle", fix: "Run `hz setup`" }],
   },
-  headline: { title: "Your profile isn't complete", detail: "Finish it under Profile. 1 more in Doctor." },
+  headline: { title: "Your profile isn't complete", detail: "Finish it under Profile. 1 more in Doctor.", calm: false },
 };
 
 export const config: SchemaConfigReport = {

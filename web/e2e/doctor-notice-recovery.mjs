@@ -28,14 +28,14 @@ try {
   await page.goto(url);
   await page.getByRole("heading", { name: "Today" }).waitFor();
   const widget = page.locator('[data-widget="notifications"]');
-  await widget.getByText("network: fixture").waitFor();
+  await widget.getByText("Heinzel found a problem with network").waitFor();
   await widget.getByText("A newer notice").waitFor();
   assert.ok(await page.evaluate(() => window.__noticePollsSuppressed > 0), "notice polling must be suppressed");
   await page.waitForFunction(() => window.__noticeEvents > 0);
   const beforeRecovery = await page.evaluate(() => window.__noticeEvents);
   writeFileSync(marker, "observed");
   await page.waitForFunction((before) => window.__noticeEvents > before, beforeRecovery, { timeout: 10000 });
-  await widget.getByText("network: fixture").waitFor({ state: "hidden", timeout: 10000 });
+  await widget.getByText("Heinzel found a problem with network").waitFor({ state: "hidden", timeout: 10000 });
   assert.equal(await widget.getByText("A newer notice").isVisible(), true);
   console.log(JSON.stringify({ resolved: true }));
 } finally {

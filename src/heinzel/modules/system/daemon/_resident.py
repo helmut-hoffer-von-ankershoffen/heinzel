@@ -284,6 +284,7 @@ class ResidentService:
                 f", or now with `hz system daemon resume-job {task.id}`",
                 trying=task.trial,
                 next_trial=task.next.astimezone(self._zone) if task.next else None,
+                failed_again=bool(task.last and task.quarantined_since and task.last > task.quarantined_since),
             )
             for task in stopped
         }

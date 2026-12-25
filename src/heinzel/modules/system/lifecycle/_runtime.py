@@ -12,6 +12,9 @@ from heinzel.modules.system.lifecycle._web_models import WebStatus
 from heinzel.services.core import _github_limit
 from heinzel.services.install._channels import without_app
 
+VAIN_TRIES = 3
+"""An app update that failed so often in a row doesn't mend itself, though it is still tried once a day."""
+
 
 def runtime_checks(
     status: Callable[[], WebStatus], installed: str | Path | None, version: str | None = None
@@ -23,8 +26,11 @@ def runtime_checks(
     return [_service(status(), version or str(installed))]
 
 
-def desktop_app_checks(installed: str, app: DesktopApp | None, home: Path) -> list[Check]:
-    """The finding when the app stayed behind because its update failed; none if current, waiting or beside a build."""
+def desktop_app_checks(installed: str, app: DesktopApp | None, home: Path, *, automatic: bool = True) -> list[Check]:
+    """The finding when the app stayed behind because its update failed; none if current, waiting or beside a build.
+
+    `automatic`: automatic updates are on. Off, the app isn't updated by itself either.
+    """
     if app is None or app.version in {None, installed} or without_app(installed):
         return []
     if not may_replace_app(Path(app.path)):
@@ -36,22 +42,24 @@ def desktop_app_checks(installed: str, app: DesktopApp | None, home: Path) -> li
                 "and this one may not replace it",
                 fix="Run `hz app install` from that account, or ask an administrator of this Mac",
                 cause="The Heinzel app, installed from another account, is out of date",
-                remedy="Update it from that account",
+                remedy="In that account, update it under Settings, Updates",
             )
         ]
     failure = desktop_update_failure(home, installed)
     if failure is None:
         return []
     next_try = _github_limit.clock(failure.next_try)
-    again = f"hz tries again on its own after {next_try}"
+    again = f" (hz tries again on its own after {next_try})" if automatic else ""
+    mends = automatic and failure.tries < VAIN_TRIES
     return [
         Check(
             name="runtime: desktop app",
             status=Status.DEGRADED,
-            detail=f"the desktop app is still {app.version}, not {installed}: {failure.reason} ({again})",
+            detail=f"the desktop app is still {app.version}, not {installed}: {failure.reason}{again}",
             fix="Run `hz app install --restart`",
             cause="The Heinzel app couldn't be updated",
-            by_itself=f"Heinzel tries again by itself after {next_try}",
+            remedy=None if mends else "Update the app under Settings, Updates",
+            by_itself=f"Heinzel tries again by itself after {next_try}" if mends else None,
         )
     ]
 

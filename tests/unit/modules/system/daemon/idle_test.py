@@ -1,14 +1,17 @@
 """The daemon says when no job runs, why, and what to do: "up, loaded" is no answer to that."""
 
+import json
 from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from heinzel import Status
+from heinzel import Check, Status
 from heinzel.modules.system.daemon._alarming import job_checks
-from heinzel.modules.system.daemon._idle import RESTART, idle, liveness_checks, service_checks
+from heinzel.modules.system.daemon._heal_note import STATE, background_repair
+from heinzel.modules.system.daemon._idle import RESTART, idle, liveness_checks, service_checks, service_health
 from heinzel.modules.system.daemon._models import DaemonStatus, JobInfo, Quarantine
 from heinzel.modules.system.daemon._status_item import status_item
+from heinzel.services.core._headline import headline
 
 pytestmark = pytest.mark.unit
 NOW = datetime(2026, 12, 23, 0, 29, 20, tzinfo=UTC)
@@ -129,6 +132,7 @@ def test_a_paused_service_is_idle_on_purpose():
 @pytest.mark.parametrize(
     ("repair", "remedy", "by_itself"),
     [
+        ("failed", "Restart it under Settings, Background service", None),
         ("tries", None, "Heinzel tries to start it again by itself"),
         ("blocked", "Allow Heinzel in the background in System Settings", None),
         (None, None, None),
@@ -138,6 +142,45 @@ def test_a_stopped_service_says_who_starts_it_again(repair, remedy, by_itself):
     (found,) = service_checks(status(loaded=False), "Run `hz system doctor fix`", repair)
     assert (found.status, found.remedy, found.by_itself) == (Status.DEGRADED, remedy, by_itself)
     assert found.fix == "Run `hz system doctor fix`"
+
+
+def test_a_service_the_repair_could_not_start_is_the_persons_and_comes_first(tmp_path):
+    """It read "Heinzel tries to start it again by itself" for hours, below what the team recommends (review M1)."""
+    note = tmp_path / STATE
+    said = {"checked_at": NOW.isoformat(), "blocked": False, "failures": 9}
+    note.write_text(json.dumps(said | {"retry_at": (NOW + timedelta(hours=6)).isoformat()}))
+    note.chmod(0o600)
+    repair = background_repair(tmp_path, NOW)
+    found = service_health(status(loaded=False), "Run `hz system doctor fix`", repair, NOW)
+    assert [check.by_itself for check in found] == [None]
+    team = Check(name="team", status=Status.DEGRADED, detail="x", cause="Your team recommends something")
+    first = headline({"org": [team], "system.daemon": found})
+    assert first is not None
+    assert first.title == "The background service doesn't start, so no job or reminder runs"
+    assert first.detail == "Restart it under Settings, Background service. 1 more in Doctor."
+    assert first.calm is False
+
+
+def test_what_the_doctor_sends_the_person_to_restart_is_what_the_settings_offer_it_for():
+    shown = status(last_tick=NOW - 16 * MINUTE, interval_minutes=5)
+    (_, tick) = service_health(shown, "", None, NOW)
+    assert (tick.status, tick.remedy) == (Status.DEGRADED, "Restart it under Settings, Background service")
+    paused = service_health(status(paused=True, last_tick=NOW - 16 * MINUTE), "", None, NOW)
+    assert [check.remedy for check in paused if check.status is not Status.UP] == [
+        "Resume it under Settings, Background service"
+    ]
+
+
+@pytest.mark.parametrize("trying", [True, False])
+def test_a_stopped_job_is_not_said_to_be_tried_again_when_nothing_tries_it(trying):
+    """Paused or not loaded, the service starts nothing; and what failed again since doesn't mend itself."""
+    stopped = {"since": NOW, "reason": "it failed", "lifted_by": "x", "next_trial": NOW, "trying": trying}
+    waits = [job(quarantine=Quarantine(**stopped))]
+    (found,) = job_checks(waits, None, NOW, UTC, working=False)
+    assert found.by_itself is None
+    failed = [job(quarantine=Quarantine(**stopped, failed_again=True))]
+    (found,) = job_checks(failed, None, NOW, UTC)
+    assert found.by_itself is None
 
 
 @pytest.mark.parametrize(

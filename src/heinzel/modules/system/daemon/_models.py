@@ -137,6 +137,7 @@ class Quarantine(BaseModel):
     lifted_by: str = Field(description="What lets it run again, with the command that does it now.")
     trying: bool = Field(default=False, description="Whether a trial run goes now; it runs again if that works.")
     next_trial: datetime | None = Field(default=None, description="When it is tried next; None if it never is.")
+    failed_again: bool = Field(default=False, description="Whether it ran again since and that didn't work either.")
 
     @property
     def text(self) -> str:
@@ -309,6 +310,9 @@ class DaemonStatus(BaseModel):
         description="That no job has run for some minutes though some are due, and why; none while they run.",
     )
     idle_fix: str | None = Field(default=None, description="What to do about it: a command, or how long to wait.")
+    stalled: bool = Field(
+        default=False, description="Whether the loaded service has done nothing for too long: a restart helps."
+    )
     version_mismatch: bool = Field(
         default=False,
         description="Whether the install marker or the last observed tick differs from the hz that answers, or "

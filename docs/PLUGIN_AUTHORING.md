@@ -555,8 +555,9 @@ It builds each adapter your module provides as Heinzel does, and checks it again
   `configure_url`.
 - **A finding in plain words.** The card on Today and the doctor's notice show one finding to a person who may be no
   programmer. Give a `Check` that can fail a `cause` ("The weather key is missing") and a `remedy` ("Store it under
-  Settings, Credentials"), both without a command, path or full stop. Set `by_itself` only if your code really tries
-  again. Without them only a short plain `detail` and `fix` are repeated, else the name of the check.
+  Settings, Credentials"), both without a command, path, full stop or anybody's name: they go to phones and chats too.
+  Set `by_itself` only while your code really tries again, not once that has failed: no notice comes for it then.
+  Without them the card repeats a short plain `detail` and `fix`, and the notice only the name of the check.
 
 A failure lists every problem at once, each with the method and what the contract says. A `ConformanceWarning`
 names what Heinzel tolerates but you should fix, such as one invalid model offer Heinzel skips; with pytest's

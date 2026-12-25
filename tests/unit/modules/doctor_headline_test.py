@@ -83,6 +83,29 @@ def test_a_check_that_tried_to_end_the_program_names_what_was_not_checked(plugin
     assert words(checks) == ("Heinzel couldn't check feed", then)
 
 
+def test_it_is_calm_only_while_heinzel_mends_everything_by_itself():
+    mends = finding("Mended", by_itself="Heinzel tries again by itself")
+    assert headline({"a": [mends], "b": [mends, Check(name="ok", status=UP)]}).calm is True
+    assert headline({"a": [mends], "b": [finding("Yours", remedy="Do it")]}).calm is False
+    assert headline({"a": [mends], "b": [_health_runs._no_answer(record("b"), 0.0)]}).calm is False
+    assert headline({"a": [finding("Down", DOWN, by_itself="Heinzel tries again by itself")]}).calm is False
+
+
+@pytest.mark.parametrize(
+    ("detail", "fix"),
+    [("Signed in as Ada Example without rights", ""), ("missing", "Ask Ada Example to let you in")],
+)
+def test_no_word_a_plugin_did_not_write_for_it_leaves_this_computer(detail, fix):
+    """A name looks like any other plain word, and a notice goes to a phone and into a chat (review N3)."""
+    checks = {"acme": [Check(name="acme feed", status=DEGRADED, detail=detail, fix=fix)]}
+    assert "Ada Example" in " ".join(words(checks))  # on this computer's own card
+    there = headline(checks, leaves=True)
+    assert there.title == "Heinzel found a problem with acme feed"
+    assert there.detail == ("Doctor shows how to fix it." if fix else "Doctor shows what it found.")
+    own = {"acme": [Check(name="feed", status=DEGRADED, detail=detail, cause="The feed is off", remedy="Turn it on")]}
+    assert headline(own, leaves=True) == headline(own)
+
+
 def test_alike_findings_keep_one_order_whatever_order_the_modules_come_in():
     first, second = finding("First", remedy="Act"), finding("Second", remedy="Act")
     other = finding("Other", remedy="Act")
@@ -125,7 +148,7 @@ def test_without_words_for_a_person_the_fix_is_repeated_only_if_it_is_no_command
     ],
 )
 def test_a_plugins_own_detail_is_repeated_only_if_anybody_can_read_it(name, detail, title):
-    """A notice goes to a phone and into a chat: no address, path or account from a detail goes with it."""
+    """No address, path or account on a card. (A notice repeats no detail at all.)"""
     assert words({"acme": [Check(name=name, status=DEGRADED, detail=detail)]})[0] == title
 
 

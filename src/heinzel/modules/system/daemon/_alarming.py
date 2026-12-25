@@ -44,12 +44,19 @@ def alarming_jobs(jobs: list[JobInfo], ledger: Ledger, now: datetime, zone: tzin
     return failing
 
 
-def job_checks(
-    jobs: list[JobInfo], ledger: Ledger, now: datetime, zone: tzinfo, alone: Collection[str] = ()
+def job_checks(  # noqa: PLR0913 - the jobs, the clock and what is known of the service
+    jobs: list[JobInfo],
+    ledger: Ledger,
+    now: datetime,
+    zone: tzinfo,
+    alone: Collection[str] = (),
+    *,
+    working: bool = True,
 ) -> list[Check]:
     """The doctor's findings about jobs: each quarantined one with why and what lifts it, then the failing ones.
 
     `alone` are the jobs that start with only their own plugin loaded: if one fails, the way out of that is named too.
+    `working`: the service is loaded and not paused. Else it tries no job again.
     """
     checks = [
         Check(
@@ -58,7 +65,7 @@ def job_checks(
             detail=job.quarantine.text,
             fix=job.quarantine.lifted_by + _load_all([job.job], alone),
             cause=f"The job {job.job} was stopped, because it kept failing",
-            by_itself=_trial(job.quarantine),
+            by_itself=_trial(job.quarantine) if working else None,
         )
         for job in jobs
         if job.quarantine is not None
@@ -79,7 +86,10 @@ def job_checks(
 
 
 def _trial(quarantine: "Quarantine") -> str | None:
-    """What the background service does about a quarantined job; None if it never tries it again."""
+    """What the background service does about a quarantined job; None if it never tries it again, or did in vain."""
+    # Not yet known to an hz up to 0.9.98 that has replaced its files.
+    if getattr(quarantine, "failed_again", False):
+        return None
     if quarantine.trying:
         return "Heinzel is trying it again now"
     at = quarantine.next_trial

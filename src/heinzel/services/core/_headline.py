@@ -17,6 +17,8 @@ WRONG, THEN = 80, 56
 """Characters of a sentence taken from a check's `detail` and `fix`: with more, a card on a phone cuts words off."""
 UNANSWERED = "A health check did not answer in time"
 """The cause of the finding that stands in for a check that did not answer (`_health_runs`)."""
+STOPPED = ("system.daemon", "daemon")
+"""The finding, by module and check, that the background service doesn't run: with it stop all jobs and reminders."""
 _TECHNICAL = re.compile(r"[`_@\\{}\[\]<>=|$~/]|--|::|\bhz\b|\w(?:Error|Exception)\b")
 """A command, path, address, setting, account or name from a program."""
 _OWNER = re.compile(r"^[a-z_]+(?:\.[a-z_]+)+: ")
@@ -28,27 +30,40 @@ class Headline(BaseModel):
 
     title: str = Field(description="What is wrong, in plain words.")
     detail: str = Field(description="Who does something about it and what, then how many more findings there are.")
+    calm: bool = Field(
+        default=False, description="Whether Heinzel mends all of it by itself and nothing is down: no cause for alarm."
+    )
 
 
-def headline(checks: Mapping[str, Sequence[Check]]) -> Headline | None:
+def headline(checks: Mapping[str, Sequence[Check]], *, leaves: bool = False) -> Headline | None:
     """The headline of these checks by module; None when all of them are up.
 
     What is down comes before what is degraded, then what the person must act on before what Heinzel mends by itself,
-    then the modules by name and each one's checks in their order. A check that did not answer in time comes after all
-    of them: nobody knows whether anything is wrong there.
+    then a stopped background service, then the modules by name and each one's checks in their order. A check that did
+    not answer in time comes after all of them: nobody knows whether anything is wrong there.
+
+    `leaves`: the words leave this computer, for a phone or a chat. A `detail` or `fix` may name a person or an account
+    in words that look plain, so only what a check says for this place (`cause`, `remedy`, `by_itself`) goes along.
     """
-    found = [check for module in sorted(checks) for check in checks[module] if check.status is not Status.UP]
+    found = [(module, check) for module in sorted(checks) for check in checks[module] if check.status is not Status.UP]
     if not found:
         return None
-    first = min(found, key=_rank)
-    then = _then(first)
+    _, first = min(found, key=_rank)
+    then = _then(first, leaves=leaves)
     if more := len(found) - 1:
         then += f" {more} more there." if "Doctor" in then else f" {more} more in Doctor."
-    return Headline(title=_wrong(first), detail=then)
+    calm = all(check.status is not Status.DOWN and _by_itself(check) is not None for _, check in found)
+    return Headline(title=_wrong(first, leaves=leaves), detail=then, calm=calm)
 
 
-def _rank(check: Check) -> tuple[bool, bool, bool]:
-    return check.cause == UNANSWERED, check.status is not Status.DOWN, _by_itself(check) is not None
+def _rank(found: tuple[str, Check]) -> tuple[bool, bool, bool, bool]:
+    module, check = found
+    return (
+        check.cause == UNANSWERED,
+        check.status is not Status.DOWN,
+        _by_itself(check) is not None,
+        (module, check.name) != STOPPED,
+    )
 
 
 def _by_itself(check: Check) -> str | None:
@@ -56,21 +71,21 @@ def _by_itself(check: Check) -> str | None:
     return getattr(check, "by_itself", None)
 
 
-def _wrong(check: Check) -> str:
+def _wrong(check: Check, *, leaves: bool) -> str:
     """What is wrong: the check's own words, else its detail if anybody can read it, else what it is about."""
     if check.cause:
         return check.cause
     name = _OWNER.sub("", check.name)
-    if not (said := _plain(check.detail, WRONG)):
+    if leaves or not (said := _plain(check.detail, WRONG)):
         return f"Heinzel found a problem with {name}"
     return said if said[0].isupper() and " " in said else f"{name}: {said}"
 
 
-def _then(check: Check) -> str:
+def _then(check: Check, *, leaves: bool) -> str:
     """Who acts: Heinzel by itself, or the person, whom Doctor shows what the words here can't."""
     if said := _by_itself(check) or getattr(check, "remedy", None):
         return f"{said}."
-    fix = _plain(check.fix, THEN)
+    fix = "" if leaves else _plain(check.fix, THEN)
     if fix and fix[0].isupper() and " " in fix:  # a command begins with a small letter
         return f"{fix}."
     return "Doctor shows how to fix it." if check.fix else "Doctor shows what it found."
@@ -82,4 +97,4 @@ def _plain(text: str, longest: int) -> str:
     return "" if len(first) > longest or _TECHNICAL.search(first) else first
 
 
-__all__ = ["UNANSWERED", "Headline", "headline"]
+__all__ = ["STOPPED", "UNANSWERED", "Headline", "headline"]

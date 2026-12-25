@@ -9834,6 +9834,12 @@ export interface components {
              * @description When the background repair (`hz system doctor heal`) last repaired it by itself.
              */
             repaired_at?: string | null;
+            /**
+             * Stalled
+             * @description Whether the loaded service has done nothing for too long: a restart helps.
+             * @default false
+             */
+            stalled: boolean;
             /** @description The resident supervisor, while its heartbeat is fresh. */
             supervisor?: components["schemas"]["Supervisor"] | null;
             /**
@@ -11530,6 +11536,12 @@ export interface components {
          * @description The most important finding, for a person who is no programmer.
          */
         Headline: {
+            /**
+             * Calm
+             * @description Whether Heinzel mends all of it by itself and nothing is down: no cause for alarm.
+             * @default false
+             */
+            calm: boolean;
             /**
              * Detail
              * @description Who does something about it and what, then how many more findings there are.
@@ -16031,6 +16043,12 @@ export interface components {
          * @description Why the background service no longer runs a job, and what lets it run again.
          */
         Quarantine: {
+            /**
+             * Failed Again
+             * @description Whether it ran again since and that didn't work either.
+             * @default false
+             */
+            failed_again: boolean;
             /**
              * Lifted By
              * @description What lets it run again, with the command that does it now.

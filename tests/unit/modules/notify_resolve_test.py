@@ -498,6 +498,51 @@ def test_the_doctor_watcher_attaches_its_checks_as_the_condition(service, make_k
     assert (notice.title, notice.body) == ("The weather key is missing", "Store it.")
 
 
+def test_no_notice_comes_for_what_heinzel_mends_by_itself_until_that_fails(service, make_kernel):
+    """The card says it calmly; a phone doesn't ring for it. Once the person must act, the notice comes (review S2)."""
+    from heinzel import Check, Status
+    from heinzel.modules.system.doctor import doctor as run_doctor
+
+    provider = Module("sample", "Sample health provider.")
+    mends = [
+        Check(name="a", status=Status.DEGRADED, detail="x", cause="It stopped", by_itself="Heinzel starts it again")
+    ]
+    found = list(mends)
+
+    @provider.health
+    def health() -> list[Check]:
+        return found
+
+    own = Module("doctor", "Run the real doctor over isolated fixture checks.")
+    own.operation()(run_doctor)
+    kernel = make_kernel(system__doctor=own, sample=provider)
+    assert watch(kernel, service, {NoticeKind.DOCTOR}) == 0
+    assert service.listing(50).notices == []
+    assert run_doctor(kernel).headline.calm is True
+    found[:] = [mends[0].model_copy(update={"by_itself": None, "remedy": "Restart it"})]
+    assert watch(kernel, service, {NoticeKind.DOCTOR}) == 1
+    assert service.listing(50).notices[0].body == "Restart it."
+
+
+def test_the_notice_leaves_out_what_a_plugin_wrote_for_the_doctor_alone(service, make_kernel):
+    from heinzel import Check, Status
+    from heinzel.modules.system.doctor import doctor as run_doctor
+
+    provider = Module("sample", "Sample health provider.")
+
+    @provider.health
+    def health() -> list[Check]:
+        return [Check(name="feed", status=Status.DEGRADED, detail="Signed in as Ada Example without rights")]
+
+    own = Module("doctor", "Run the real doctor over isolated fixture checks.")
+    own.operation()(run_doctor)
+    kernel = make_kernel(system__doctor=own, sample=provider)
+    assert watch(kernel, service, {NoticeKind.DOCTOR}) == 1
+    (notice,) = service.listing(50).notices
+    assert (notice.title, notice.body) == ("Heinzel found a problem with feed", "Doctor shows what it found.")
+    assert run_doctor(kernel).headline.title == "Signed in as Ada Example without rights"
+
+
 def test_the_doctor_notice_says_what_the_doctors_own_report_says(service, make_kernel):
     """The notice stands in for the card on Today, so both carry the same words (shsrv)."""
     from heinzel import Check, Status

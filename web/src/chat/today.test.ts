@@ -18,25 +18,40 @@ describe("The Today cards from the doctor's report", () => {
         { name: "ok", status: "up" },
       ],
     };
-    const headline = { title: "The web service isn't ready", detail: "Heinzel tries again by itself." };
+    const headline = { title: "The web service isn't ready", detail: "Doctor shows how to fix it.", calm: false };
     const [down] = doctorCards({ ...report("down", checks), headline });
     const [degraded] = doctorCards({ ...report("degraded", checks), headline });
-    expect(down).toMatchObject({ tone: "bad", ...headline, route: "/doctor" });
+    expect(down).toMatchObject({ tone: "bad", title: headline.title, detail: headline.detail, route: "/doctor" });
     expect(degraded?.tone).toBe("warn");
   });
 
   it("is one card for four checks, whose id names them all", () => {
     const checks = { m: ["a", "b", "c", "d"].map((name) => ({ name, status: "down" })) };
-    const headline = { title: "A is off", detail: "Sign in. 3 more in Doctor." };
+    const headline = { title: "A is off", detail: "Sign in. 3 more in Doctor.", calm: false };
     const cards = doctorCards({ ...report("down", checks), headline });
     expect(cards).toHaveLength(1);
-    expect(cards[0]).toMatchObject({ ...headline, id: "doctor:down:m a,m b,m c,m d" });
+    expect(cards[0]).toMatchObject({
+      title: headline.title,
+      detail: headline.detail,
+      id: "doctor:down:m a,m b,m c,m d",
+    });
   });
 
   it("keeps its id when only the words change, so a dismissed card stays away after an update", () => {
     const checks = { m: [{ name: "a", status: "down" }] };
-    const said = (title: string) => doctorCards({ ...report("down", checks), headline: { title, detail: "" } })[0];
+    const said = (title: string) =>
+      doctorCards({ ...report("down", checks), headline: { title, detail: "", calm: false } })[0];
     expect(said("one")?.id).toBe(said("two")?.id);
+  });
+
+  it("only says what Heinzel mends by itself, and comes back as a warning when that fails", () => {
+    const checks = { m: [{ name: "a", status: "degraded" }] };
+    const headline = { title: "A stopped", detail: "Heinzel tries again by itself." };
+    const [calm] = doctorCards({ ...report("degraded", checks), headline: { ...headline, calm: true } });
+    const [failed] = doctorCards({ ...report("degraded", checks), headline: { ...headline, calm: false } });
+    expect([calm?.tone, failed?.tone]).toEqual(["info", "warn"]);
+    expect(calm?.id).not.toBe(failed?.id); // dismissing the calm card says nothing about the warning
+    expect(doctorCards({ ...report("down", checks), headline: { ...headline, calm: true } })[0]?.tone).toBe("bad");
   });
 
   it("counts the checks when the server does not word them yet", () => {

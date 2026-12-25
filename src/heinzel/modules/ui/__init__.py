@@ -17,6 +17,7 @@ from heinzel.modules.system.lifecycle._service import WebService
 from heinzel.modules.system.lifecycle._web_models import WebChange, WebRestart
 from heinzel.modules.ui._clients import UiStatus, read_status, render_status
 from heinzel.modules.ui._overview import WebOverviewService
+from heinzel.services.core._updates_itself import updates_itself
 
 module = Module("ui", "Open the web workspace or manage its optional persistent service.")
 module.service(WebService, WebService.for_user)
@@ -111,7 +112,8 @@ module.service(WebHeadRefresh, _web_head_refresh)
 @module.health
 def runtime(kernel: Kernel) -> list[Check]:
     """One owned web backend per user: it serves the installed version, and the desktop app followed it."""
-    app = desktop_app_checks(__version__, desktop_app_here(), Path.home())
+    automatic = updates_itself(kernel.fresh_settings())
+    app = desktop_app_checks(__version__, desktop_app_here(), Path.home(), automatic=automatic)
     try:
         service = kernel.resolve(WebService)
     except HeinzelError as exc:

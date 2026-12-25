@@ -7540,6 +7540,12 @@
             "description": "When the background repair (`hz system doctor heal`) last repaired it by itself.",
             "title": "Repaired At"
           },
+          "stalled": {
+            "default": false,
+            "description": "Whether the loaded service has done nothing for too long: a restart helps.",
+            "title": "Stalled",
+            "type": "boolean"
+          },
           "supervisor": {
             "anyOf": [
               {
@@ -10702,6 +10708,12 @@
       "Headline": {
         "description": "The most important finding, for a person who is no programmer.",
         "properties": {
+          "calm": {
+            "default": false,
+            "description": "Whether Heinzel mends all of it by itself and nothing is down: no cause for alarm.",
+            "title": "Calm",
+            "type": "boolean"
+          },
           "detail": {
             "description": "Who does something about it and what, then how many more findings there are.",
             "title": "Detail",
@@ -18591,6 +18603,12 @@
       "Quarantine": {
         "description": "Why the background service no longer runs a job, and what lets it run again.",
         "properties": {
+          "failed_again": {
+            "default": false,
+            "description": "Whether it ran again since and that didn't work either.",
+            "title": "Failed Again",
+            "type": "boolean"
+          },
           "lifted_by": {
             "description": "What lets it run again, with the command that does it now.",
             "title": "Lifted By",

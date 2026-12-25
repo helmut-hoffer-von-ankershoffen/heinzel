@@ -114,7 +114,7 @@ def _report(kernel: Kernel) -> Report | None:
     # A module whose checks failed or did not answer has the one finding `checks`. Once it answers, that is over,
     # though no check has that name.
     up |= {f"{qualname}: checks" for qualname in others}
-    return report.status, problems, up - set(problems), headline(others)
+    return report.status, problems, up - set(problems), headline(others, leaves=True)
 
 
 def doctor_problems(kernel: Kernel, report: "Asked | None" = None) -> set[str] | None:
@@ -137,12 +137,15 @@ def doctor_problems(kernel: Kernel, report: "Asked | None" = None) -> set[str] |
 
 
 def _doctor(kernel: Kernel, notifications: Notifications, report: "Asked | None" = None) -> int:
-    """Run doctor and report what isn't up, resolving by itself once those checks are up again."""
+    """Run doctor and report what isn't up, resolving by itself once those checks are up again.
+
+    What Heinzel mends by itself is no reason to interrupt anybody: Today's card alone says it.
+    """
     found = report() if report is not None else _report(kernel)
     if found is None:
         return 0
     status, problems, _, said = found
-    if status is Status.UP or said is None:
+    if status is Status.UP or said is None or said.calm:
         return 0
     down = status is Status.DOWN
     try:

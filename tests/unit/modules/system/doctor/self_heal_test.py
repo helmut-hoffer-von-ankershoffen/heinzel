@@ -366,11 +366,17 @@ def test_a_note_shows_nothing_without_a_readable_file_or_an_installed_daemon(tmp
 
 def test_doctor_says_the_repair_tries_only_while_one_has_looked_lately(tmp_path):
     """Its card promises "Heinzel tries to start it again by itself": true only where something looks (shsrv)."""
-    world = World(tmp_path, Launchd("unloaded"))
+    launchd = Launchd("unloaded")
+    world = World(tmp_path, launchd)
     assert background_repair(world.daemon.state_dir, world.now) is None  # nobody has ever looked
     world.run()
     assert background_repair(world.daemon.state_dir, world.now + _self_heal.INTERVAL) == "tries"
     assert background_repair(world.daemon.state_dir, world.now + 4 * _self_heal.INTERVAL) is None
+    world.now += _self_heal.INTERVAL
+    world.daemon.restart = lambda: (_ for _ in ()).throw(HeinzelError("launchd said no"))
+    launchd.state = "absent"
+    assert world.run().outcome == "failed"
+    assert background_repair(world.daemon.state_dir, world.now) == "failed"
     note = world.daemon.state_dir / _self_heal.STATE
     note.write_text(note.read_text(encoding="utf-8").replace('"blocked": false', '"blocked": true'), encoding="utf-8")
     assert background_repair(world.daemon.state_dir, world.now) == "blocked"
