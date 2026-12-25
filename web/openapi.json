@@ -3899,7 +3899,7 @@
                 "type": "null"
               }
             ],
-            "description": "Why there are no calendars to choose from: the bound adapter can't list them, so only its main calendar is read, and the command that may bring a version that can; none when it lists them.",
+            "description": "Why there are no calendars to choose from: the bound adapter can't list them, so only its main calendar is read, and an update may bring a version that can; none when it lists them.",
             "title": "Sources Note"
           },
           "timezone": {
@@ -4308,6 +4308,18 @@
             },
             "title": "Read",
             "type": "array"
+          },
+          "sources_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "That only the main calendar is read, because the connector can't list them, and that an update may help; none when it lists them.",
+            "title": "Sources Note"
           },
           "switched_off": {
             "description": "The calendars you have switched off; they are not read.",

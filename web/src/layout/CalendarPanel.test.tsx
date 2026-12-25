@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { onMenuAction } from "@/about/menu";
 import * as browser from "@/lib/browser";
 import { shell } from "@/test/fixtures";
 import { stubMediaMatches } from "@/test/mediaQuery";
@@ -120,12 +121,11 @@ function CalendarSettingsLocation() {
   );
 }
 
-const NOTE =
-  "The fixture calendar connector can't list your calendars, so only its main calendar is read. A newer version may: hz system update";
+const NOTE = "Only your main calendar is read so far. An update may bring the others.";
 
 it.each([
   { inventory: null, note: null, status: "Calendar choices unavailable." },
-  // k5azd: the server says which connector lists no calendars and how to update it.
+  // k5azd: the server says that only one calendar is read; the way to the others is a button beside it.
   { inventory: null, note: NOTE, status: NOTE },
   { inventory: [], note: null, status: "No readable calendars." },
 ])("keeps Calendar settings visible without choices ($status)", async ({ inventory, note, status }) => {
@@ -152,6 +152,11 @@ it.each([
   if (inventory === null) expect(screen.getByRole("button", { name: /Existing meeting/ })).toBeInTheDocument();
   const settings = screen.getByRole("button", { name: "Calendar settings" });
   await expectAccessible(container);
+  const updates = vi.fn();
+  const stop = onMenuAction(["updates"], updates);
+  for (const button of screen.queryAllByRole("button", { name: "Check for updates" })) await userEvent.click(button);
+  stop();
+  expect(updates).toHaveBeenCalledTimes(note ? 1 : 0);
   await userEvent.setup().click(settings);
   expect(onClose).toHaveBeenCalledOnce();
   expect(screen.getByTestId("calendar-settings-location")).toHaveTextContent("?settings=connectors");

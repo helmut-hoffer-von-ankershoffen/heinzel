@@ -10921,7 +10921,7 @@ export interface components {
             since: string;
             /**
              * Sources Note
-             * @description Why there are no calendars to choose from: the bound adapter can't list them, so only its main calendar is read, and the command that may bring a version that can; none when it lists them.
+             * @description Why there are no calendars to choose from: the bound adapter can't list them, so only its main calendar is read, and an update may bring a version that can; none when it lists them.
              */
             sources_note?: string | null;
             /**
@@ -11132,6 +11132,11 @@ export interface components {
              * @description The calendars that are read.
              */
             read?: string[];
+            /**
+             * Sources Note
+             * @description That only the main calendar is read, because the connector can't list them, and that an update may help; none when it lists them.
+             */
+            sources_note?: string | null;
             /**
              * Switched Off
              * @description The calendars you have switched off; they are not read.

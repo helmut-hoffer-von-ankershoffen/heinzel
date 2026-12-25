@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { useNavigate } from "react-router";
+import { requestMenuAction } from "@/about/menu";
 import { useSettingsTarget } from "@/components/SettingsShortcut";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
@@ -66,7 +67,7 @@ function useSource({ may, source }: SourceProps): { from: string; without: strin
   const isCalendar = nameOf(may) === "calendar";
   const { data } = useCalendars(isCalendar);
   // The answer stands in the cache for every row, and it is only about this one.
-  const { read = [], switched_off = [], problem = "" } = (isCalendar && data) || {};
+  const { read = [], switched_off = [], problem = "", sources_note = "" } = (isCalendar && data) || {};
   const unread = source?.problem || problem || "";
   const names = named(read);
   // Several connectors may be read at once: a yes is a yes to each, so each is named, also while one can't be read.
@@ -78,7 +79,7 @@ function useSource({ may, source }: SourceProps): { from: string; without: strin
   return {
     from: names || (unread ? "" : connectors),
     without: off + others,
-    wrong: unread || source?.partly || "",
+    wrong: unread || source?.partly || sources_note || "",
   };
 }
 
@@ -131,15 +132,26 @@ export const MayFacts = ({ may, home, sources, has }: MayFactsProps) =>
     ),
   );
 
-/** The way to where a mailbox or a calendar is connected, only while something there keeps it from being read. */
+/** What helps while something keeps it from being read: where a mailbox or a calendar is connected, or an update when
+ * the connector can't list the calendars yet. */
 export function ConnectButton({ may, sources }: { may: Access["may"]; sources: readonly Source[] }) {
   const navigate = useNavigate();
   const settings = useSettingsTarget(CONNECTORS);
-  if (!may.some((one) => sourceOf(one, sources)?.problem || sourceOf(one, sources)?.partly)) return null;
+  const { data } = useCalendars(may.some((one) => nameOf(one) === "calendar"));
+  const mayUpdate = data?.sources_note && may.some((one) => nameOf(one) === "calendar");
   return (
-    <Button type="button" data-pane-action onClick={() => void navigate(settings)}>
-      {t("jobs.access.connect")}
-    </Button>
+    <>
+      {may.some((one) => sourceOf(one, sources)?.problem || sourceOf(one, sources)?.partly) && (
+        <Button type="button" data-pane-action onClick={() => void navigate(settings)}>
+          {t("jobs.access.connect")}
+        </Button>
+      )}
+      {mayUpdate && (
+        <Button type="button" data-pane-action onClick={() => requestMenuAction("updates")}>
+          {t("updates.check")}
+        </Button>
+      )}
+    </>
   );
 }
 
