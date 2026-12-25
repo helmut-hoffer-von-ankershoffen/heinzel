@@ -36,6 +36,9 @@ import { ViewPlaceholder } from "./ViewPlaceholder";
 
 export type ViewEntry = {
   id: string;
+  /** Whose it is: the module that declares it, and the plugin that brings the module. */
+  module?: string;
+  plugin?: string | null;
   title: string;
   icon_src?: string | null;
   fallback: string;
