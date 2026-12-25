@@ -67,7 +67,7 @@ export function JobForm({
   const go = (next: number) => {
     setChecked(false);
     setForm({ draft, step: next });
-    body.current?.scrollTo({ top: 0 });
+    if (body.current) body.current.scrollTop = 0;
     // A screen reader hears the new step; the keyboard starts at its top.
     head.current?.focus();
   };

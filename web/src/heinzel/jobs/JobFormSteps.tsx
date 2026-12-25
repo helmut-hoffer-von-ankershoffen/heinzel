@@ -5,9 +5,20 @@ import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/segmented";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
-import { codesOf, type Draft, type DraftCommand, type DraftFolder, emptyCommand, emptyFolder, keepOf } from "./draft";
+import {
+  codesOf,
+  type Draft,
+  type DraftCommand,
+  type DraftFolder,
+  emptyCommand,
+  emptyFolder,
+  jobOf,
+  keepOf,
+  problemsOf,
+} from "./draft";
 import { lasting } from "./MayList";
 import { DATA_KINDS, type Tell, WEEKDAYS } from "./types";
+import { whenWords } from "./when";
 import { plainTyping, readWords, seen } from "./words";
 
 type StepProps = {
@@ -120,6 +131,9 @@ export function WhatStep({ draft, problems, onChange }: StepProps) {
     </>
   );
 }
+
+/** "Every day" inside a sentence; a weekday keeps its capital. */
+const inSentence = (words: string) => words.replace(/^(Every|Weekdays|Weekends)/, (word) => word.toLowerCase());
 
 const TELLS: readonly Tell[] = ["needs-you", "every-time", "never"];
 
@@ -234,6 +248,11 @@ export function WhenStep({ draft, problems, onChange }: StepProps) {
         </Field>
       )}
       {draft.how === "asked" && <p className="text-sm text-muted-foreground">{t("jobs.form.askedHelp")}</p>}
+      {draft.how !== "asked" && Object.keys(problemsOf(draft, 1)).length === 0 && (
+        <p role="status" className="text-sm">
+          {t("jobs.form.so", { when: inSentence(whenWords(jobOf(draft).when)) })}
+        </p>
+      )}
       <fieldset className="flex flex-col gap-2">
         <legend className="mb-1 text-sm font-medium">{t("jobs.form.tell")}</legend>
         {TELLS.map((tell) => (

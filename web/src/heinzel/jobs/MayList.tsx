@@ -60,7 +60,7 @@ function Commands({
 }) {
   const title = useId();
   const short = shortFolder(folder, home);
-  // The usual limit is said once, below; a command with another one says its own.
+  // The usual limit is said once, above them; a command with another one says its own.
   const limits = entries.map((entry) => entry.command.timeout_seconds);
   const often = (limit: number) => limits.filter((other) => other === limit).length;
   const usual = [...limits].sort((a, b) => often(b) - often(a) || a - b)[0] ?? 0;
@@ -75,6 +75,11 @@ function Commands({
       {short !== folder && (
         <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
           {t("jobs.ask.fullPath", { folder: seen(folder) })}
+        </p>
+      )}
+      {shared && (
+        <p className="text-xs text-muted-foreground">
+          {t(often(usual) === limits.length ? "jobs.ask.stopsEach" : "jobs.ask.stopsOthers", { time: lasting(usual) })}
         </p>
       )}
       <ol aria-labelledby={title} className="flex flex-col gap-3 pt-1">
@@ -92,11 +97,6 @@ function Commands({
           </li>
         ))}
       </ol>
-      {shared && (
-        <p className="text-xs text-muted-foreground">
-          {t(often(usual) === limits.length ? "jobs.ask.stopsEach" : "jobs.ask.stopsOthers", { time: lasting(usual) })}
-        </p>
-      )}
     </div>
   );
 }
