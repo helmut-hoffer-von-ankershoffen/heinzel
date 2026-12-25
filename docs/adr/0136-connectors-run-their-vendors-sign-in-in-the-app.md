@@ -4,6 +4,7 @@ date: 2026-11-07
 implementation: partial
 decision-makers: maintainer
 amends: 0055
+amended-by: 0200
 related: 0028, 0035, 0047, 0068, 0094
 ---
 
