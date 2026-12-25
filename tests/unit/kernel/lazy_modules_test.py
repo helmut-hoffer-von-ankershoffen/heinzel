@@ -57,7 +57,9 @@ def _declared(tree: ast.Module) -> list[str] | None:
 def _imports(tree: ast.Module) -> dict[str, set[str]]:
     """The built-in modules a file imports at module level, with the names each import binds."""
     found: dict[str, set[str]] = {}
-    for node in tree.body:
+    # A file that an older hz in memory may load asks first whether that hz has what the rest of it needs.
+    asked = [node for node in tree.body if isinstance(node, ast.If) and "hasattr(" in ast.unparse(node.test)]
+    for node in [*tree.body, *(inner for condition in asked for inner in condition.body)]:
         if isinstance(node, ast.ImportFrom) and node.level == 0 and (node.module or "").startswith(PREFIX):
             found.setdefault(node.module or "", set()).update(alias.asname or alias.name for alias in node.names)
         elif isinstance(node, ast.Import):

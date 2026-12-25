@@ -125,6 +125,7 @@ FREE_TEXT = {
     "team.name": "the team's own name",
     "team.repository": "an address",
     "team.short_name": "the team's own name; a suggestion is shown",
+    "tracker.projects": "projects' names in the person's own tracker; no tracker lists its projects to hz",
 }
 """Text settings that stay free text, each with why: no list exists that their values could come from (hlhg)."""
 

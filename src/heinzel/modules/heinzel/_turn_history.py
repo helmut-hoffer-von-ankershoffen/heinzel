@@ -12,7 +12,7 @@ __lazy_modules__ = [
 import contextlib
 import json
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from itertools import batched
 from typing import TYPE_CHECKING, Any, Self
@@ -34,6 +34,10 @@ _MOST_READ = 96_000
 """How many bytes of older conversation one summary reads at most; the newest of it, when there is more."""
 _MOST_TOOLS = 40
 """How many different tools of an unfinished answer the next turn is told of."""
+_UNTOLD: Mapping[str, Any] = {
+    "role": "system",
+    "text": "Your answer here is left out: it may repeat the person's own data, which this turn may not read.",
+}
 
 
 def messages_before(events: list[SessionEvent], accepted: SessionEvent, owner: str) -> list[SessionEvent]:
@@ -162,7 +166,19 @@ class Told:
     entries: list[dict[str, Any]]
     summary: Summary | None = None
     left_out: bool = False
-    """Whether messages that are in no summary did not fit."""
+    """Whether messages that are in no summary did not fit, and a summary may tell all of them."""
+    turns: frozenset[str] = frozenset()
+    """The turns whose answers are among the entries."""
+
+
+def answered(messages: Iterable[SessionEvent]) -> frozenset[str]:
+    """The turns whose answers are among `messages`."""
+    return frozenset(event.key for event in messages if event.kind == "message.replied" and event.key)
+
+
+def without(messages: list[SessionEvent], turns: frozenset[str]) -> list[SessionEvent]:
+    """The `messages` before a turn, each with its answer, but no exchange of `turns`."""
+    return [event for pair in batched(messages, 2, strict=True) if pair[1].key not in turns for event in pair]
 
 
 def kept_summary(crud: "SessionCrud", session_id: str, events: list[SessionEvent]) -> Summary | None:
@@ -182,13 +198,19 @@ def newest_that_fit(  # noqa: PLR0913, PLR0917 - one conversation and its bound
     earlier: list[SessionEvent],
     room: int,
     summary: Summary | None = None,
+    untold: frozenset[str] = frozenset(),
 ) -> Told:
-    """The newest of the earlier messages that fit into `room` bytes of JSON, oldest first, after the `summary`."""
+    """The newest of the earlier messages that fit into `room` bytes of JSON, oldest first, after the `summary`.
+
+    Where the answer of an `untold` turn stood it says so.
+    """
     history: list[dict[str, Any]] = []
+    held: list[SessionEvent] = []
     remaining = room - (_size(summary.entry()) if summary is not None else 0)
     omitted = left_out = False
     for previous_event in reversed(_after(earlier, summary)):
-        entry = _entry(crud, session_id, events, previous_event)
+        answer_untold = previous_event.kind == "message.replied" and previous_event.key in untold
+        entry = dict(_UNTOLD) if answer_untold else _entry(crud, session_id, events, previous_event)
         if entry is None:
             omitted = True
             continue
@@ -197,12 +219,13 @@ def newest_that_fit(  # noqa: PLR0913, PLR0917 - one conversation and its bound
             omitted = left_out = True
             break
         history.insert(0, entry)
+        held.append(previous_event)
         remaining -= size
     if omitted:
         history.insert(0, {"role": "system", "text": "Some earlier conversation is omitted from this turn."})
     if summary is not None:
         history.insert(0, summary.entry())
-    return Told(history, summary, left_out)
+    return Told(history, summary, left_out and not untold, answered(held) - untold)
 
 
 def older_part(  # noqa: PLR0913, PLR0917 - one conversation and its bound
@@ -290,11 +313,13 @@ def _steps_before_the_end(reply: "SessionMessage", events: list[SessionEvent]) -
     It is data of its own beside the answer's text, never a sentence to the model: hz's names of the tools and how each
     ended. What a tool answered is not repeated here.
     """
-    if reply.ending is None or reply.turn_id is None:
+    # An hz that updated itself may still hold the message class from before an answer could end early (ADR 0180).
+    ending = getattr(reply, "ending", None)
+    if ending is None or reply.turn_id is None:
         return {}
     counted = Counter(steps_of(events, reply.turn_id))
     steps = [{"tool": name, "result": status, "times": times} for (name, status), times in counted.items()]
-    return {"ended_early": reply.ending, "steps_already_made": steps[:_MOST_TOOLS]} if steps else {}
+    return {"ended_early": ending, "steps_already_made": steps[:_MOST_TOOLS]} if steps else {}
 
 
 _KEPT = TypeAdapter(Summary)

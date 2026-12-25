@@ -73,6 +73,49 @@ export function pressedControl(target: EventTarget | null, key?: string): boolea
   return control !== null && !control.matches(NATIVE);
 }
 
+type KeyPress = Pick<
+  globalThis.KeyboardEvent,
+  "key" | "repeat" | "isComposing" | "altKey" | "ctrlKey" | "metaKey" | "shiftKey"
+>;
+
+/** Whether `shortcut`, one entry of `aria-keyshortcuts` ("A", "Shift+R"), is the key just pressed. */
+function namesKey(shortcut: string, event: KeyPress): boolean {
+  const names = shortcut.split("+");
+  const key = names.pop() ?? "";
+  const held = (name: string) => names.includes(name);
+  return (
+    key.toLowerCase() === event.key.toLowerCase() &&
+    held("Alt") === event.altKey &&
+    held("Control") === event.ctrlKey &&
+    held("Meta") === event.metaKey &&
+    // Some keyboards need Shift to type a sign at all ("?"), so only a letter says whether it was meant.
+    (held("Shift") === event.shiftKey || !/^\p{L}$/u.test(key))
+  );
+}
+
+/** Out of a person's reach: switched off, or not on show. */
+const outOfReach = (control: Element) =>
+  control.matches(':disabled, [aria-disabled="true"]') ||
+  control.closest('[hidden], [inert], [aria-hidden="true"]') !== null ||
+  control.checkVisibility?.() === false;
+
+/**
+ * The control whose own key (`aria-keyshortcuts`) the person pressed while the focus was in the view. Only one that is
+ * on show and switched on, and only if no other names the same key; never while typing or for a key that is held down.
+ * Enter and Space stay with the control that has the focus.
+ */
+export function namedControl(view: Element, target: EventTarget | null, event: KeyPress): Element | null {
+  if (event.repeat || event.isComposing || ["Enter", " "].includes(event.key)) return null;
+  if (!(target instanceof Element) || target.closest(TYPING)) return null;
+  const named = [...view.querySelectorAll("[aria-keyshortcuts]")].filter(
+    (control) =>
+      control.matches(CONTROL) &&
+      !outOfReach(control) &&
+      (control.getAttribute("aria-keyshortcuts") ?? "").split(/\s+/).some((shortcut) => namesKey(shortcut, event)),
+  );
+  return named.length === 1 ? (named[0] ?? null) : null;
+}
+
 /** The control a press landed on, for the toast to stand clear of. */
 const controlOf = (target: EventTarget | null) => (target instanceof Element ? target.closest(CONTROL) : null);
 
@@ -106,7 +149,11 @@ export function useGesture() {
   );
   const onKeyDownCapture = useCallback(
     (event: KeyboardEvent) => {
-      if (event.nativeEvent.isTrusted && pressedControl(event.target, event.key)) press(event.target);
+      if (!event.nativeEvent.isTrusted) return;
+      const pressed = pressedControl(event.target, event.key)
+        ? event.target
+        : namedControl(event.currentTarget, event.target, event.nativeEvent);
+      if (pressed) press(pressed);
     },
     [press],
   );

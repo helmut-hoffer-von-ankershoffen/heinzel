@@ -13,7 +13,6 @@ __lazy_modules__ = [
 ]
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
 from pathlib import Path
 
 from packaging.requirements import Requirement
@@ -21,18 +20,33 @@ from packaging.specifiers import SpecifierSet
 from packaging.utils import canonicalize_name
 from packaging.version import Version
 
+from heinzel import HeinzelError
 from heinzel.kernel import CorePin, Installation, ToolConstraintPolicy
 from heinzel.modules.system.updater._update_rules import Installed, Mode
+from heinzel.services.core._restart_first import RESTART_FIRST
 
 
-@dataclass
 class Held:
     """What one agreed install holds exactly, and the receipt policy to keep."""
 
-    exact: Mapping[str, str]
-    """The version each distribution must end at, by canonical name; empty when nothing is held."""
-    receipt: bytes
-    policy: ToolConstraintPolicy | None = None
+    def __init__(
+        self,
+        exact: Mapping[str, str],
+        receipt: bytes | None = None,
+        policy: ToolConstraintPolicy | None = None,
+        *older: object,
+    ) -> None:
+        """`exact` is the version each distribution must end at, by canonical name; empty when nothing is held.
+
+        Raises:
+            HeinzelError: In an older hz that has replaced its files: it gives no receipt, or also a copy to put back.
+                Its steps are not these; nothing is installed.
+        """
+        if receipt is None or older:
+            raise HeinzelError(RESTART_FIRST)
+        self.exact = exact
+        self.receipt = receipt
+        self.policy = policy
 
     def settle_guards(self, installation: Installation, modes: Mapping[str, Mode], selected: list[str]) -> list[str]:
         """Remove the guards used to install the agreed versions, or return the versions uv installed instead."""

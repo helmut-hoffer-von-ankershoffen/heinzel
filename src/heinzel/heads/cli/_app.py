@@ -18,6 +18,7 @@ from heinzel.heads import _desktop_kept
 from heinzel.heads import _desktop_messages as say
 from heinzel.heads._desktop_log import step
 from heinzel.heads._desktop_release import DesktopFlavor, platform_flavor
+from heinzel.heads._desktop_reopen import REOPEN_BEHIND
 from heinzel.heads.cli._app_closing import RESTART_DEFERRED, Closing
 from heinzel.heads.cli._progress import StepReporter
 from heinzel.heads.cli._render import message
@@ -516,14 +517,15 @@ def _check(location: Path, inspect: Callable[[Path], "SealReport"]) -> "SealRepo
 
 
 def _launch(location: Path) -> None:
-    """Launch the app in a logged step.
+    """Launch the app in a logged step; after a restart nobody saw begin (`REOPEN_BEHIND`), without bringing it forward.
 
     Raises:
         _RefusedError: If `open` fails.
     """
+    behind = ["-g"] if os.environ.get(REOPEN_BEHIND) == "1" else []
     with step("open", "launch", path=str(location)) as launched:
         result = subprocess.run(  # noqa: S603 - fixed system executable and the receipt-owned app path
-            ["/usr/bin/open", str(location)], check=False, capture_output=True, text=True, timeout=30
+            ["/usr/bin/open", *behind, str(location)], check=False, capture_output=True, text=True, timeout=30
         )
         if result.returncode:
             launched["returncode"] = result.returncode
@@ -737,7 +739,7 @@ def _register_update(app: typer.Typer, kernel: "_head_view.HeadKernel", output: 
             )
         except UpdateRestartDeferredError as exc:
             steps.close(complete=False)
-            for line in say.restart_deferred(20).lines():
+            for line in (exc.problem or say.restart_deferred()).lines():
                 error.print(line, markup=False)
             raise typer.Exit(RESTART_DEFERRED) from exc
         except (HeinzelError, OSError, SubprocessError, RuntimeError, ValueError) as exc:

@@ -73,6 +73,14 @@ def test_a_summary_is_written_once_and_kept_until_much_has_been_added(talk):
     assert notes["messages"] + len(newest) - 1 == 2 * 12
 
 
+def test_the_model_takes_the_turn_itself_after_its_summary(talk, monkeypatch):
+    reopened = []
+    monkeypatch.setattr(_turn_summary, "reopen", reopened.append)  # Claude Code refuses it after a request cut short
+    for number in range(6):
+        talk.turn(number)
+    assert len(reopened) == len(talk.summaries) == 1
+
+
 def test_the_next_summary_reads_the_last_one_and_only_what_came_after_it(talk):
     for number in range(12):
         talk.turn(number)

@@ -17,6 +17,9 @@ QUIT_SECONDS = 20.0
 """
 _QUIT_POLL_SECONDS = 0.5
 _QUIT_SCRIPT = ("on run argv", "tell application (item 1 of argv) to quit", "end run")
+"""osascript runs it. The Mac app knows the installer's quit by that sender and may refuse it (`staysOpen`)."""
+_REFUSED = b"(-128)"
+"""How osascript names the refusal, in every language: macOS answers "user cancelled" for an app that stays open."""
 
 
 def is_open(bundle: Path) -> bool:
@@ -47,22 +50,29 @@ def quit_app(  # noqa: PLR0913 - the seams a test replaces: the clock, the wait,
     wait: float = QUIT_SECONDS,
     clock: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], None] = time.sleep,
-    run: Callable[..., object] = subprocess.run,
+    run: Callable[..., "subprocess.CompletedProcess[bytes]"] = subprocess.run,
     running: Callable[[Path], bool] = is_open,
-) -> bool:
+) -> bool | None:
     """Ask the open app to quit with an Apple event and wait up to `wait` seconds; whether it is gone.
 
-    It never signals the process: an app that is still open after `wait` (an unsaved-changes dialog, a refusal, no
-    Automation permission) stays open and the caller defers. The path goes in as an argument, never into the script.
+    It never signals the process: an app that is still open after `wait` (an unsaved-changes dialog, no Automation
+    permission) stays open and the caller defers. The path goes in as an argument, never into the script.
+
+    None, at once, when the app refused: somebody uses it. Whoever quits it from then on does not do so for hz, so the
+    caller never opens it again.
     """
     if desktop_isolated():
         return False
     with step("install", "quit", path=str(bundle)) as result:
         command = ["/usr/bin/osascript", *(part for line in _QUIT_SCRIPT for part in ("-e", line)), str(bundle)]
         try:
-            run(command, check=False, capture_output=True, timeout=10)
+            answer = run(command, check=False, capture_output=True, timeout=10)
         except (OSError, subprocess.SubprocessError):
             result["asked"] = False
+        else:
+            if answer.returncode and _REFUSED in answer.stderr:
+                result["outcome"] = "refused"
+                return None
         deadline = clock() + wait
         while running(bundle):
             if clock() >= deadline:

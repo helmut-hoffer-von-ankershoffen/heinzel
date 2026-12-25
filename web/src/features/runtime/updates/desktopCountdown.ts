@@ -8,8 +8,11 @@ const KEY = "hz.update.desktopCountdown";
 const COUNTDOWN_MS = 30_000;
 /** A restart the server refused (a chat had just begun) is tried again after this; a cancelled one never is. */
 const RETRY_MS = 10 * 60_000;
-/** `deadline` null: no countdown any more, the button only; from `retry` on, a countdown may open again. */
-type Decision = { target: string; deadline: number | null; retry?: number; unanswered?: number };
+/**
+ * `deadline` null: no countdown any more, the button only; from `retry` on, a countdown may open again. `tried`: the
+ * countdown ended and the page asked for the restart itself, nobody cancelled it.
+ */
+type Decision = { target: string; deadline: number | null; retry?: number; tried?: boolean; unanswered?: number };
 /** How often a countdown starts over for a window that only came into view; someone who acts there gets it every time. */
 const UNANSWERED = 3;
 /** A look this long after the one before is the first after a sleep of the page. */
@@ -28,6 +31,12 @@ export function localMacClient(): string | null {
   const nativeMac =
     bridge.clientOS === "macOS" || (bridge.clientOS === undefined && typeof bridge.lifecycle === "function");
   return bridge.clientFlavor === "native" && nativeMac ? "native" : null;
+}
+
+/** Whether this page is in the native Mac app, whichever computer's workspace it is. */
+function inNativeMacApp(): boolean {
+  const bridge = (window as Window & { heinzelDesktop?: DesktopClient }).heinzelDesktop;
+  return bridge?.clientFlavor === "native" && bridge.clientOS === "macOS";
 }
 
 export function desktopRestartTarget(status: UpdateStatus | undefined): string | null {
@@ -76,7 +85,24 @@ let desktopSaid: DesktopUse = "unknown";
 /** Someone cancelled the restart for this version. */
 let cancelled = false;
 
-export type AppWord = "free" | "unknown" | "cancelled" | "typing" | "sound" | "text" | "draft" | "dialog" | "desktop";
+/** What of a page is in use, in one word; "free" when nothing is. */
+type PageWord = "free" | "typing" | "sound" | "text" | "draft" | "dialog";
+export type AppWord = PageWord | "unknown" | "cancelled" | "desktop";
+
+const pageWord = (): PageWord =>
+  pageUse() ?? (workOnScreen() ? "dialog" : null) ?? (reloadHeld() ? "draft" : null) ?? "free";
+
+/**
+ * The Mac app's question to the page in its window: what of it is in use? The app asks it before it restarts itself for
+ * an update while the window shows another computer. The page answers on the question itself, in the same moment, and
+ * can do nothing else with it: whether the app is old, and whether it restarts, only the app's own computer knows.
+ */
+const USE_QUESTION = "hz:app-use";
+
+function answerAppUse(event: Event): void {
+  const asked = (event as CustomEvent<{ use?: PageWord } | null>).detail;
+  if (asked) asked.use = pageWord();
+}
 
 /**
  * What of the app is in use, in one word for hz's log: why the app stays on its old version. "free" only on a fresh
@@ -85,8 +111,8 @@ export type AppWord = "free" | "unknown" | "cancelled" | "typing" | "sound" | "t
 export function appWord(): AppWord | null {
   if (localMacClient() === null) return null;
   if (cancelled) return "cancelled";
-  const used = pageUse() ?? (workOnScreen() ? "dialog" : null) ?? (reloadHeld() ? "draft" : null);
-  return used ?? (desktopSaid === "used" ? "desktop" : desktopSaid);
+  const used = pageWord();
+  return used !== "free" ? used : desktopSaid === "used" ? "desktop" : desktopSaid;
 }
 
 /** One countdown per app/backend pair, shared by same-origin windows and preserved across frontend reloads. */
@@ -97,8 +123,14 @@ export function useDesktopCountdown(target: string | null, enabled: boolean, idl
   const lookAtDesktop = useRef(() => {});
   const askDesktop = useRef(false);
   const arrivals = useRef<ReturnType<typeof watchArrivals> | null>(null);
-  const onMac = localMacClient() !== null;
-  useEffect(() => (onMac ? noticeTyping() : undefined), [onMac]);
+  const asked = inNativeMacApp();
+  const noticed = asked || localMacClient() !== null;
+  useEffect(() => (noticed ? noticeTyping() : undefined), [noticed]);
+  useEffect(() => {
+    if (!asked) return;
+    window.addEventListener(USE_QUESTION, answerAppUse);
+    return () => window.removeEventListener(USE_QUESTION, answerAppUse);
+  }, [asked]);
   useEffect(() => noticeHiding(), []);
   useEffect(() => {
     if (!target) return;
@@ -129,7 +161,7 @@ export function useDesktopCountdown(target: string | null, enabled: boolean, idl
       askDesktop.current = enabled && idle && decision?.deadline !== null && !held();
       lookAtDesktop.current();
       setManual(decision?.deadline === null);
-      cancelled = decision?.deadline === null && !decision.retry;
+      cancelled = decision?.deadline === null && !decision.retry && !decision.tried;
       if (!enabled || decision?.deadline === null) {
         if (decision && decision.deadline !== null) store(null);
         setSeconds(null);
@@ -178,7 +210,7 @@ export function useDesktopCountdown(target: string | null, enabled: boolean, idl
       const attempt = () => {
         if (!active || read(target)?.deadline !== deadline) return;
         if (desktopUse.current() !== "free" || held()) return;
-        store({ target, deadline: null });
+        store({ target, deadline: null, tried: true });
         setSeconds(null);
         setManual(true);
         restart();

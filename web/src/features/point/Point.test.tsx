@@ -5,6 +5,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { keys } from "@/api/keys";
 import { forgetDrafts } from "@/lib/keptDrafts";
 import { base } from "@/test/chat";
 import { expectAccessible, mockApi } from "@/test/render";
@@ -94,6 +95,30 @@ it("is offered nowhere while no tracker takes it", async () => {
   await userEvent.type(search, "suggest");
   expect(screen.queryByRole("option", { name: /Suggest a change|Your suggestions/, hidden: true })).toBeNull();
   expect(point().stage).toBe("off");
+});
+
+it.each([
+  ["counts once it can be offered", true, () => {}, "pick"],
+  ["is forgotten after another key", true, () => userEvent.keyboard("{Escape}"), "off"],
+  ["is forgotten after a click", true, () => userEvent.click(document.body), "off"],
+  ["starts nothing when it can't be offered", false, () => {}, "off"],
+] as const)("the shortcut pressed before the answer %s", async (_, ready, then, stage) => {
+  let answer = (_body: unknown) => {};
+  const asked = new Promise((resolve) => {
+    answer = resolve;
+  });
+  const { calls } = mockApi(
+    answers({ "/api/suggest/ready": () => asked, "/api/suggest/list": { suggestions: [], problem: null } }),
+  );
+  const { client } = renderAt("/");
+  await waitFor(() => expect(calls.some((call) => call.url.endsWith("/api/suggest/ready"))).toBe(true));
+  await userEvent.keyboard("{Control>}{Shift>}U{/Shift}{/Control}");
+  expect(point().stage).toBe("off");
+  await then();
+  answer({ ready, reason: ready ? null : "No tracker", tracker: "ACME Tracker", project: "ACME" });
+  await waitFor(() => expect(client.getQueryState(keys.suggest.ready)?.status).toBe("success"));
+  await act(async () => {});
+  expect(point().stage).toBe(stage);
 });
 
 it("starts from the footer, the search and the app's menu, and Escape ends it", async () => {

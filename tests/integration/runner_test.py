@@ -85,6 +85,10 @@ def test_the_matrix_shows_the_runner_and_its_hosts(make_kernel, tmp_path):
         "org calendar-selection → calendar:read": "optional: not connected: no adapter bound",
         "system.runner ask → agent-runner:read": "claude-code → api.anthropic.com",
         "system.runner.chat send → agent-runner:read": "claude-code → api.anthropic.com",
+        "tracker list → tracker:read": "optional: not connected: no adapter bound",
+        "tracker show → tracker:read": "optional: not connected: no adapter bound",
+        "tracker file → tracker:write": "optional: not connected: no adapter bound",
+        "tracker note → tracker:read,write": "optional: not connected: no adapter bound",
     }
     kernel = make_kernel(builtins=True, digest=digest(), config=command_config(tmp_path))
     assert hz(kernel, "system.info")[1]["sections"]["system.capability"] == {  # type: ignore[index]
@@ -99,6 +103,10 @@ def test_the_matrix_shows_the_runner_and_its_hosts(make_kernel, tmp_path):
         "org calendar-selection → calendar:read": "optional: not connected: no adapter bound",
         "system.runner ask → agent-runner:read": "command → unknown (configured)",
         "system.runner.chat send → agent-runner:read": "command → unknown (configured)",
+        "tracker list → tracker:read": "optional: not connected: no adapter bound",
+        "tracker show → tracker:read": "optional: not connected: no adapter bound",
+        "tracker file → tracker:write": "optional: not connected: no adapter bound",
+        "tracker note → tracker:read,write": "optional: not connected: no adapter bound",
     }
 
 
