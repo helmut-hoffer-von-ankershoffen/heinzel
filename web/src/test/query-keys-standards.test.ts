@@ -468,4 +468,18 @@ describe("query keys standard", () => {
     expect(Object.entries(NOT_CONVERTED).filter(([, { reason }]) => reason.trim().length < 10)).toEqual([]);
     expect(Object.keys(NOT_CONVERTED).filter((path) => path.startsWith("api/"))).toEqual([]);
   });
+
+  it("names no key twice: the later one would win, and whoever meant the other reads or stops the wrong thing", () => {
+    const file = ts.createSourceFile("keys.ts", readFileSync(join(SRC, "api/keys.ts"), "utf8"), ts.ScriptTarget.Latest);
+    const twice: string[] = [];
+    const visit = (node: ts.Node) => {
+      if (ts.isObjectLiteralExpression(node)) {
+        const names = node.properties.map((property) => property.name?.getText(file).replace(/["']/g, ""));
+        twice.push(...names.filter((name, at) => name !== undefined && names.indexOf(name) !== at).map(String));
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(file);
+    expect(twice).toEqual([]);
+  });
 });
