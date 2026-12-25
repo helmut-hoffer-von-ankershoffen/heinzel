@@ -15,7 +15,6 @@ from heinzel.testing import process_hang, scaled
 from tests._installed_plugins import Site
 
 pytestmark = [
-    pytest.mark.real_system,
     pytest.mark.integration,
     pytest.mark.skipif(sys.platform == "win32", reason="SIGINT as Ctrl-C sends it"),
 ]
