@@ -52,13 +52,18 @@ const watch = (page) =>
     look();
   });
 
-/** Forgets what was noted, before the next answer; `whole`: how many answers with that last line stand there already. */
-const anew = (page, whole) =>
-  page.evaluate((whole) => {
+/**
+ * Forgets what was noted, before the next answer. Answers with the same last line may stand there already, for both
+ * widths talk to one Heinzel: with this one there is one more, never two.
+ */
+const anew = (page) =>
+  page.evaluate(() => {
+    const lines = document.querySelectorAll('[aria-label="Chat"] [data-message-speaker="heinzel"] p');
+    const whole = [...lines].filter((line) => line.textContent === "That is all of it.").length + 1;
     Object.assign(window.seen, { boxes: [], page: [], frames: [], said: [], live: false, twice: false, whole });
-  }, whole);
+  });
 
-async function journey(page, width) {
+async function journey(page, width, spoken) {
   const picture = (name) =>
     pictures ? page.screenshot({ path: `${pictures}/${name}-${engine}-${width}.png` }) : Promise.resolve();
   const chat = page.getByRole("complementary", { name: "Chat" });
@@ -66,9 +71,15 @@ async function journey(page, width) {
   const send = chat.getByRole("button", { name: "Send", exact: true });
   const stop = chat.getByRole("button", { name: "Stop", exact: true });
   const growing = chat.locator("[data-streaming]");
-  const stands = (text) =>
-    chat.locator('[data-message-speaker="heinzel"]:not([data-streaming])').getByText(text).last();
   const patient = { timeout: scaled(60_000) };
+  const standing = (text) => chat.locator('[data-message-speaker="heinzel"]:not([data-streaming])').getByText(text);
+  /** Sends the question and gives the wait for its own answer, not for the same one from before. */
+  const ask = async (question, answer) => {
+    if (question) await composer.fill(question);
+    const before = await standing(answer).count();
+    await send.click();
+    return () => standing(answer).nth(before).waitFor(patient);
+  };
   const settled = async () => {
     await growing.waitFor({ state: "detached", ...patient });
     await page.waitForTimeout(400);
@@ -79,13 +90,14 @@ async function journey(page, width) {
   await openAppWithSetupClosed(page, url);
   await openOrCreateHeinzel(page, "Tell me all about the garden.");
   await watch(page);
-  await anew(page, 1);
-  await send.click();
+  if (spoken) await standing("I am here.").waitFor(patient); // its last answer at the width before
+  await anew(page);
+  const told = await ask(null, "That is all of it.");
   await growing.getByText("Here is what I know").waitFor(patient);
   await picture("first-words");
   await growing.getByText("Bed 4.").waitFor(patient);
   await picture("half");
-  await stands("That is all of it.").waitFor(patient);
+  await told();
   const along = await settled();
   await picture("whole");
   const frames = along.frames.filter((frame) => frame.growing);
@@ -110,9 +122,8 @@ async function journey(page, width) {
   assert.ok(!along.said.some((said) => said.includes("Bed ")), along.said.join(" | "));
 
   // Whoever scrolls up stays there, also when the final message takes the place of the growing one.
-  await anew(page, 2);
-  await composer.fill("The garden again, please.");
-  await send.click();
+  await anew(page);
+  const again = await ask("The garden again, please.", "That is all of it.");
   await growing.getByText("Bed 4.").waitFor(patient);
   const up = await chat.locator("[data-newest]").evaluate((end) => {
     end.parentElement.scrollBy(0, -200);
@@ -123,35 +134,33 @@ async function journey(page, width) {
   await page.evaluate(() => {
     window.seen.frames = [];
   });
+  await again();
   const stayed = await settled();
   await picture("above-whole");
   assert.ok(stayed.frames.some((frame) => frame.growing) && !stayed.frames.at(-1).growing);
   assert.deepEqual([...new Set(stayed.frames.map((frame) => frame.top))], [Math.round(up)], "nothing pulls them down");
 
   // An answer that is refused leaves the screen while the next one is written.
-  await composer.fill("Say it twice.");
-  await send.click();
+  const second = await ask("Say it twice.", "The second try is the one that counts.");
   await growing.getByText("A first try").waitFor(patient);
   await growing.getByText("The second try").waitFor(patient);
   assert.equal(await chat.getByText("A first try").count(), 0, "the refused words are gone");
-  await stands("The second try is the one that counts.").waitFor(patient);
+  await second();
   await settled();
   assert.equal(await chat.getByText("A first try").count(), 0);
 
   // A Stop keeps the words that were read, and says that they were broken off.
   const stops = chat.locator('[data-turn-ending="stopped"]');
   const stopped = await stops.count();
-  await composer.fill("Write me a poem.");
-  await send.click();
+  const broken = await ask("Write me a poem.", "The gate stands open, the apples are in");
   await growing.getByText("the apples are in").waitFor(patient);
   await stop.click();
   await stops.nth(stopped).waitFor(patient);
-  await stands("The gate stands open, the apples are in").waitFor(patient);
+  await broken();
   assert.equal(await stops.last().getByText("Stopped by you").count(), 1);
   await picture("stopped");
-  await composer.fill("Are you there?");
-  await send.click();
-  await stands("I am here.").waitFor(patient);
+  const here = await ask("Are you there?", "I am here.");
+  await here();
   return { said: along.said, moved: after - before, frames: frames.length };
 }
 
@@ -169,7 +178,7 @@ try {
     page = await context.newPage();
     const errors = [];
     page.on("pageerror", (error) => errors.push(String(error)));
-    found[width] = await journey(page, width);
+    found[width] = await journey(page, width, phone);
     assert.deepEqual(errors, []);
     await context.close();
   }
