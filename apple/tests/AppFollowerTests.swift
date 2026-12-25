@@ -3,6 +3,8 @@ import AppKit
 import Foundation
 
 @MainActor final class TestClock {
+    /// The Mac sleeps, so the app waits for nothing.
+    var asleep = false
     private(set) var now = Date(timeIntervalSince1970: 1_800_000_000)
     private var sleepers: [(id: UUID, due: Date, wake: CheckedContinuation<Void, any Error>)] = []
 
@@ -13,7 +15,7 @@ import Foundation
                 if Task.isCancelled { wake.resume(throwing: CancellationError()) } else { sleepers.append((id, due, wake)) }
             }
         } onCancel: {
-            Task { @MainActor in
+            MainActor.assumeIsolated {  // at once, so whoever is on the list is still waiting
                 guard let index = self.sleepers.firstIndex(where: { $0.id == id }) else { return }
                 self.sleepers.remove(at: index).wake.resume(throwing: CancellationError())
             }
@@ -32,7 +34,16 @@ import Foundation
         now = end
     }
 
-    func settle() async { for _ in 0..<60 { await Task.yield() } }
+    /// Until the app waits for this clock again, however long a busy Mac takes over that. The turns after it are for
+    /// what else the app does at once, such as a look after a visit.
+    func settle() async {
+        let end = ContinuousClock.now + .seconds(20)
+        while sleepers.isEmpty, !asleep {
+            AppFollowerTests.check(ContinuousClock.now < end, "the app does not wait for its next look")
+            await Task.yield()
+        }
+        for _ in 0..<60 { await Task.yield() }
+    }
 }
 
 /// An app in the background with another computer in its window, whose hz has just been updated, unless a test says else.
@@ -68,12 +79,17 @@ import Foundation
 
     func show(_ shown: Bool) { seen = shown; follower.windowsChanged() }
 
+    func setSleeping(_ sleeping: Bool) {
+        clock.asleep = sleeping
+        follower.setSleeping(sleeping)
+    }
+
     /// The Mac sleeps for so long, after the restart was accepted.
     func sleep(_ seconds: TimeInterval) async {
-        follower.setSleeping(true)
+        setSleeping(true)
         slept += seconds
         await clock.pass(seconds)
-        follower.setSleeping(false)
+        setSleeping(false)
     }
 
     /// Asked to quit, by hz's installer or by a person; whether the app ends.
@@ -96,6 +112,7 @@ import Foundation
         await asksWhenHidden()
         await sleeps()
         await staysWithoutAnAnswer()
+        await isWaitedFor()
         await restarts()
         await refusesTheInstallersQuit()
         knowsTheInstaller()
@@ -156,12 +173,12 @@ import Foundation
     @MainActor static func sleeps() async {
         let desk = Desk()
         await desk.clock.pass(60)
-        desk.follower.setSleeping(true)
+        desk.setSleeping(true)
         desk.show(true)
         desk.show(false)  // the screen goes dark
         await desk.clock.pass(8 * 3600)
         check(desk.questions.isEmpty && desk.restarts.isEmpty, "asked while the Mac slept: \(desk.times)")
-        desk.follower.setSleeping(false)
+        desk.setSleeping(false)
         await desk.clock.pass(119)
         check(desk.questions.isEmpty, "hz may be starting too")
         await desk.clock.pass(1)
@@ -174,6 +191,19 @@ import Foundation
         await desk.clock.pass(24 * 3600)
         check(desk.questions.count == 288 && desk.questions.allSatisfy { $0.word == nil }, "asked \(desk.questions.count) times")
         check(desk.looks == 0 && desk.restarts.isEmpty, "restarted on no answer")
+    }
+
+    /// On a busy Mac a look takes longer than any number of turns: the test's clock must not run on without the app.
+    @MainActor static func isWaitedFor() async {
+        let desk = Desk()
+        let answer = desk.follower.update
+        desk.follower.update = { word in
+            try? await Task.sleep(for: .milliseconds(20))
+            return await answer(word)
+        }
+        desk.hz = nil
+        await desk.clock.pass(3600)
+        check(desk.times == stride(from: 120, through: 3600, by: 300).map(TimeInterval.init), "asked at \(desk.times)")
     }
 
     @MainActor static func restarts() async {

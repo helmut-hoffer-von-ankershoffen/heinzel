@@ -198,18 +198,27 @@ try {
   const updateButton = page.getByRole("button", { name: `Update to ${updateVersion}`, exact: true });
   await updateButton.waitFor();
   await autoFactsRequested.promise;
-  const reloaded = page.waitForEvent("load", { timeout: 30_000 });
+  // Where a failure stood, in fixed words, and whether the button got the click: a press that hz lost and a press that
+  // never ended look the same otherwise, for both end without a reload.
+  let step = "";
+  let clicks = 0;
+  await page.exposeFunction("durableClicked", () => {
+    clicks++;
+  });
   try {
     const press = async () => {
+      step = "pointing at the button";
       await updateButton.hover();
       const before = await updateButton.boundingBox();
       assert.ok(before);
       await page.mouse.move(before.x + before.width / 2, before.y + before.height / 2);
       await updateButton.evaluate((button, explanation) => {
+        button.addEventListener("click", () => window.durableClicked());
         const geometry = () => {
           const { x, y, width, height } = button.getBoundingClientRect();
           return { x, y, width, height };
         };
+        window.durableButtonGeometry = geometry;
         window.durablePressGeometry = null;
         const observer = new MutationObserver(() => {
           if (!document.body.textContent.includes(explanation)) return;
@@ -224,26 +233,34 @@ try {
         });
         observer.observe(document.body, { subtree: true, childList: true, characterData: true });
       }, autoExplanation);
+      step = "holding the button until the late facts are shown";
       await page.mouse.down();
       publishAutoFacts.resolve();
       await page.getByText(autoExplanation, { exact: true }).waitFor();
       await page.waitForFunction(() => window.durablePressGeometry !== null);
-      const frames = await page.evaluate(() => window.durablePressGeometry);
+      // The version is an answer of its own. The footer makes room for it in a later frame, and its icons move.
+      step = "holding the button until the footer shows the version";
+      await page.locator('[data-footer-part="@version"]:not([data-footer-hidden]) button').waitFor();
+      const frames = await page.evaluate(async () => {
+        const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+        await frame();
+        await frame();
+        return { ...window.durablePressGeometry, version: window.durableButtonGeometry() };
+      });
       assert.equal(
         updateRequests.install,
         0,
         "Nothing may be installed before the click on the update button completes",
       );
-      await page.mouse.up();
       for (const [phase, bounds] of Object.entries(frames))
-        assert.deepEqual(
-          bounds,
-          before,
-          `Late automatic-update facts must not move the pressed action during ${phase}`,
-        );
+        assert.deepEqual(bounds, before, `Late facts must not move the pressed action during ${phase}`);
     };
-    // One click authorizes the plan, installs it and reloads after the verified restart.
-    await Promise.all([reloaded, press()]);
+    await press();
+    // One click authorizes the plan, installs it and reloads after the verified restart. The time for the reload
+    // counts from the release, so that a wait inside the press is never reported as a missing reload.
+    step = "waiting for the reload after the release";
+    await Promise.all([page.waitForEvent("load", { timeout: 30_000 }), page.mouse.up()]);
+    assert.equal(clicks, 1, "The button that was pressed must get the click");
   } catch (error) {
     // Fixed facts only: never emit composer text, session storage contents, tokens or arbitrary server errors.
     const state = await page.evaluate(() => {
@@ -267,7 +284,7 @@ try {
     });
     const composer = (await page.getByLabel(/^Message /).count()) > 0;
     console.error(
-      `DURABLE_UPDATE_STATE:${JSON.stringify({ ...state, composer, updated, restarted, requests: updateRequests })}`,
+      `DURABLE_UPDATE_STATE:${JSON.stringify({ step, clicks, ...state, composer, updated, restarted, requests: updateRequests })}`,
     );
     throw error;
   }
