@@ -69,9 +69,9 @@ function TitleWords({ title, compact }: { title: string; compact: boolean }) {
   const split = title.indexOf(": ") + 2;
   const plugin = split < 3 ? "" : title.slice(0, split);
   return (
-    <span className="flex h-[1lh] min-w-0 flex-row-reverse flex-wrap content-start justify-end overflow-clip">
+    <span className="flex h-[1lh] min-w-0 flex-row-reverse flex-wrap content-start overflow-clip">
       {plugin && <span className="order-2 whitespace-pre">{plugin}</span>}
-      <span className={cn("order-1 flex max-w-full items-center", compact ? "gap-1" : "gap-1.5")}>
+      <span className={cn("order-1 mr-auto flex max-w-full items-center", compact ? "gap-1" : "gap-1.5")}>
         <span className="truncate">{title.slice(plugin.length)}</span>
         <ChevronDown aria-hidden className={cn("size-4 shrink-0 text-icon", compact ? "size-3" : "max-sm:hidden")} />
       </span>

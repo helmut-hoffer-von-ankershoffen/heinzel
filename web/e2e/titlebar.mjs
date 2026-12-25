@@ -207,6 +207,7 @@ async function titleNames(browser) {
         const words = name.querySelector(".truncate") ?? name;
         return {
           text: name.textContent.trim(),
+          left: box.left - line.left,
           shown: box.top < line.bottom - 1,
           whole: words.scrollWidth <= words.clientWidth + 1 && box.left >= line.left - 1 && box.right <= line.right + 1,
         };
@@ -219,6 +220,7 @@ async function titleNames(browser) {
     await page.waitForTimeout(500);
     const seen = (await names()).filter((name) => name.shown);
     for (const name of seen) assert.ok(name.whole, `${width} px: "${name.text}" is cut: ${JSON.stringify(seen)}`);
+    assert.ok(Math.min(...seen.map((name) => name.left)) <= 1, `${width} px: the title starts at the left`);
     shown[width] = seen.map((name) => name.text);
     await page.screenshot({
       path: join(shots, `titlebar-names-${width}.png`),
