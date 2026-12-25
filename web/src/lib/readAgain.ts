@@ -83,7 +83,7 @@ async function read(client: QueryClient, by: By, asked: Set<Query>): Promise<voi
   // Abort reads still in flight first, so an older response can never land after the refetch and overwrite it.
   const predicate = (query: Query) => asked.has(query);
   await Promise.all([
-    client.cancelQueries({ queryKey: keys.org.calendars, predicate }),
+    client.cancelQueries({ queryKey: keys.org.everyWeek, predicate }),
     client.cancelQueries({ queryKey: keys.org.agenda, exact: true, predicate }),
   ]);
   // What no screen shows now is read again when one does.
