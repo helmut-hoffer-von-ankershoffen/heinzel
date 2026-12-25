@@ -19,6 +19,7 @@ from heinzel.kernel import CapabilityView, Progress
 from heinzel.modules.heinzel import _job_left, _job_runs
 from heinzel.modules.heinzel._data_rights import TurnDataRights
 from heinzel.modules.heinzel._job_journal import JobJournal
+from heinzel.modules.heinzel._job_language import language_line
 from heinzel.modules.heinzel._job_left import LeftRun, RunFile, born, folder_of, left_runs
 from heinzel.modules.heinzel._job_models import Access, HeinzelJob, JobRun, JobWhen, MayRead
 from heinzel.modules.heinzel._job_records import PAUSED, RESUMED
@@ -442,6 +443,20 @@ def test_the_service_has_one_entry_for_each_time_of_a_job(house):
     assert times() == [("every", "", timedelta(minutes=50))]
     house.job(when=JobWhen())
     assert times() == []
+
+
+@pytest.mark.parametrize(
+    ("task", "language"),
+    [
+        ("Read my new mail and all my calendars and say what matters today.", "English, the language of this sentence"),
+        ("Lies meine Mails und sag mir, was heute wichtig ist.", "German, the language of this sentence"),
+        ("Résume mes courriels.", "in the language of this sentence"),
+    ],
+)
+def test_a_run_is_told_by_name_in_which_language_to_report(task, language):
+    """Told only "the language of the job", about every third English job in Berlin was reported in German."""
+    assert language in language_line(task)
+    assert language_line(task).endswith(f"suggest: “{task}”")
 
 
 @pytest.mark.parametrize("zone", ["Europe/Berlin", "Asia/Kolkata", "Asia/Kathmandu"])

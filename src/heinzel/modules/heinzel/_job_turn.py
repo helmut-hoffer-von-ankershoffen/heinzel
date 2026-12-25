@@ -9,6 +9,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._data_journal",
+    "heinzel.modules.heinzel._job_language",
     "heinzel.modules.heinzel._job_reads",
     "heinzel.modules.heinzel._job_times",
 ]
@@ -20,6 +21,7 @@ from typing import TYPE_CHECKING, Any, Final
 from heinzel import Kernel
 from heinzel.modules.heinzel._data_journal import WORDS
 from heinzel.modules.heinzel._data_rights import TurnDataRights
+from heinzel.modules.heinzel._job_language import language_line
 from heinzel.modules.heinzel._job_models import Access, HeinzelJob, JobRun, MayRead
 from heinzel.modules.heinzel._job_reads import reading_tools
 from heinzel.modules.heinzel._job_times import moment_words
@@ -50,10 +52,6 @@ _TELL: Final = {
     ),
     "never": "Your person gets no notification; what you write stands in your chat.",
 }
-_LANGUAGE: Final = (
-    "Write every word of your report in the language of this sentence, whatever language the data, the names and the "
-    "time zone suggest: “{words}”"
-)
 _ON_TODAY: Final = (
     "Your report stands as a card on your person's start page, under the job's name and the time: no title, no date, "
     "no greeting. They read it on a phone in half a minute: at most 120 words in all and three lines under a heading, "
@@ -177,6 +175,6 @@ def said_to(job: HeinzelJob, role: str, run: JobRun, before: datetime | None = N
             f"What to do: {job.task}",
             _TELL[job.tell],
             *([_ON_TODAY] if job.today else []),
-            _LANGUAGE.format(words=" ".join(job.task.split())[:200]),
+            language_line(job.task),
         ]
     )
