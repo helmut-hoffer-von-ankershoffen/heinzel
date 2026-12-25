@@ -79,6 +79,8 @@ keys then also decides which key is used, and no caller has to change.
 - Bad: an id a program kept from before the second mail connector was switched on is refused, with a sentence on how to
   name it.
 - Bad: a configuration with a list for `mail` can't be read by an older hz, as with documents (ADR 0161).
+- Bad: which connector serves `mail` counts from hz's next start. So the first mailbox of a further connector is read
+  after a restart, and the last one is asked for until then; the connector's page says so and has the button.
 - Neutral: the public API gains `SeveralAccounts`, `SignInAccount`, `SignInForm` and `SignInField`.
 
 ### Confirmation
