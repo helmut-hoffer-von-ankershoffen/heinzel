@@ -148,6 +148,30 @@ try {
     await field.fill("");
     assert.equal(await tall(), small, `${width}: an empty box is small again`);
   }
+
+  // "Ask Helmi" on Today: a sentence on a line of its own, and one writes on below it, also when it is pressed again
+  // while the chat is linked already. The hidden chat takes the cursor within the press, in its whole height.
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const said of ["What should I do first?", "And after that?"]) {
+    await page.getByRole("link", { name: "Today", exact: true }).first().click();
+    await page.getByRole("button", { name: "Ask Helmi", exact: true }).first().click();
+    await page.waitForFunction(() => document.activeElement?.matches(".chat-panel-composer textarea"));
+    await page.keyboard.type(said);
+    const asked = await field.evaluate((node) => ({
+      last: node.value.split("\n").slice(-2),
+      inView: node.scrollTop + node.clientHeight >= node.scrollHeight - 2,
+    }));
+    assert.match(asked.last[0], /^On my Today page /, `${said}: the text says where it is from`);
+    assert.equal(asked.last[1], said, "typed on the line below it");
+    assert.ok(asked.inView, "the line one writes on is in view");
+    await page.waitForFunction(() => {
+      const bar = document.querySelector(".workspace-topbar").getBoundingClientRect();
+      const box = document.querySelector(".chat-panel-composer").getBoundingClientRect();
+      const tabs = document.querySelector(".workspace-tabs").getBoundingClientRect();
+      return Math.abs(tabs.top - bar.bottom) <= 2 && box.bottom <= innerHeight;
+    });
+  }
+  await field.fill("");
   await page.setViewportSize({ width: 1440, height: 900 });
 
   // Without AI access the message goes in but is not answered: the line under the bubble says so and offers Try again.

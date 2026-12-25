@@ -5,7 +5,7 @@ import { createRoot } from "react-dom/client";
 import { MemoryRouter, Route, Routes, useSearchParams } from "react-router";
 import { Providers, queryClient } from "../src/app/providers";
 import { DurableSession } from "../src/chat/DurableSession";
-import { MeetHeinzel } from "../src/chat/MeetHeinzel";
+import { FirstHeinzel } from "../src/chat/FirstHeinzel";
 import { TodayWidgets } from "../src/components/Contributions";
 import { HeinzelPage } from "../src/heinzel/HeinzelPage";
 import { useWaitingAsks, WaitingAsks } from "../src/heinzel/jobs/WaitingAsks";
@@ -40,9 +40,13 @@ const Chat = () => (
 );
 
 const Meet = () => (
-  <section aria-label="Your first Heinzel" className="mx-auto max-w-xl p-4">
+  <section aria-label="Your first Heinzel" className="mx-auto flex h-screen max-w-xl flex-col">
     <h1 className="sr-only">Your first Heinzel</h1>
-    <MeetHeinzel onCreated={(id) => document.documentElement.setAttribute("data-made", id)} />
+    <FirstHeinzel
+      boxBeside={false}
+      onClose={() => {}}
+      onCreated={(id) => document.documentElement.setAttribute("data-made", id)}
+    />
   </section>
 );
 

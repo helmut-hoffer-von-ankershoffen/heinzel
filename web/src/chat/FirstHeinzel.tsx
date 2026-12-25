@@ -49,7 +49,7 @@ export function FirstHeinzel({
         <Button
           type="button"
           variant="ghost"
-          className="min-h-11 self-start text-muted-foreground"
+          className="min-h-11 self-start px-0 text-muted-foreground"
           onClick={() => setChoosing(!choosing)}
         >
           {t(choosing ? "oneChat.sayInstead" : "oneChat.chooseFirst")}

@@ -20,6 +20,11 @@ type Stable<Tag extends "input" | "textarea" | "select", Element extends Field> 
 function useStableField<Element extends Field>(value: string | number, ref: RefObject<Element | null> | undefined) {
   const own = useRef<Element>(null);
   const field = ref ?? own;
+  // The browser owns the field from the start. One that nobody has typed in yet still follows its default value, which
+  // React writes on every render, and Chromium puts the cursor back to the start each time.
+  useLayoutEffect(() => {
+    if (field.current) field.current.value = String(field.current.value);
+  }, [field]);
   useLayoutEffect(() => {
     const element = field.current;
     if (element && element.value !== String(value)) element.value = String(value);
