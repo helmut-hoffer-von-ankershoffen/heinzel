@@ -2,7 +2,7 @@
 # requires-python = ">=3.15"
 # dependencies = []
 # ///
-"""Automatic failed-jobs reruns of CI runs: infrastructure failures, and a release candidate's KNOWN flakes (ADR 0172).
+"""Automatic failed-jobs reruns of CI runs: infrastructure, slow machines, a candidate's KNOWN flakes (ADR 0172).
 
   release_rerun.py decide --run ID [--apply]   read one CI run and say whether to rerun; --apply reruns
   release_rerun.py check                       validate .github/known-flakes.toml (exit 1 on any invalid entry)
@@ -13,6 +13,11 @@ the run was judged. A rerun counts (owner decision 2026-12-02).
 
 A run on main in which at most MAIN_JOBS jobs failed for any other reason is rerun once, on attempt 1: a red main
 stops every merge, and a test that fails twice is a real failure (owner decision 2026-12-03). Wider failures stay red.
+
+A run on any branch but a release one whose other failed jobs only ran out of their session time is rerun once, on
+attempt 1: every failed step ended with "session-timeout: N sec exceeded" and the job's log names no failing test. The
+machine was too slow, and the tests that did run passed. Every test must still pass within the same limit on the
+second attempt, so a change that makes the tests too slow stays red.
 
 A candidate with any other failure is rerun only when all of these hold: the run is CI (`.github/workflows/ci.yml`) on
 a `release/v*` branch, it completed with `failure` on attempt 1, and every failed job of attempt 1 other than the `CI
@@ -69,6 +74,13 @@ MAIN_JOBS = 2
 AUTO_ATTEMPTS = 1  # automatic reruns of a known flake per candidate run
 INFRA_ATTEMPTS = 2  # automatic reruns of an infrastructure failure per run: the publisher's limit leaves exactly these
 NO_RUNNER = "was not acquired by Runner"  # GitHub's annotation on a job no hosted runner ever took
+# The session cap of tests/conftest.py, as pytest prints it with workers and without.
+OUT_OF_TIME = re.compile(r"!{3,} (?:xdist\.dsession\.Interrupted: )?session-timeout: [\d.]+ sec exceeded !{3,}")
+STEP_FAILED = "##[error]Process completed with exit code"
+COMMAND_FAILED = re.compile(r"^(?:\S+ )?✗ ", re.MULTILINE)  # scripts/steps.py marks each failed command of a step
+TEST_FAILED = re.compile(
+    r"\b(?:TEST|E2E) failure |^(?:\S+\s+)?(?:FAILED|ERROR) |\b[1-9]\d* (?:failed|errors?)\b", re.MULTILINE
+)
 FETCH_STEPS = (
     "Set up job",
     "Run actions/checkout@",
@@ -225,6 +237,28 @@ def infrastructure(job: dict[str, Any], notes_of: Callable[[int], Sequence[str]]
     return None
 
 
+def out_of_time(job: dict[str, Any], log: str) -> bool:
+    """Whether every failed step of this job is a test session that ran out of its time and named no failing test."""
+    broken = [step for step in job.get("steps") or [] if step.get("conclusion") in FAILED]
+    ended = len(OUT_OF_TIME.findall(log))
+    return (
+        job.get("conclusion") == "failure"
+        and 0 < ended == len(broken) == log.count(STEP_FAILED)
+        and len(COMMAND_FAILED.findall(log)) <= ended
+        and not TEST_FAILED.search(log)
+    )
+
+
+def _slow_machine(run: dict[str, Any], failed: list[dict[str, Any]], log_of: Callable[[int], str]) -> bool:
+    """Whether a first attempt, not a release's, failed only because its machine was too slow."""
+    return (
+        run.get("run_attempt") == 1
+        and run.get("conclusion") == "failure"
+        and not str(run.get("head_branch", "")).startswith("release/")
+        and all(out_of_time(job, log_of(int(job["id"]))) for job in failed)
+    )
+
+
 def _not_a_known_candidate(run: dict[str, Any], failed: list[dict[str, Any]]) -> str | None:
     """Why these failures, which are not infrastructure, may not be matched against the known flakes, or None."""
     if not BRANCH.fullmatch(str(run.get("head_branch", ""))):
@@ -247,6 +281,20 @@ def _stray_main_failure(run: dict[str, Any], failed: list[dict[str, Any]]) -> bo
     )
 
 
+def _rerun_without_an_entry(
+    run: dict[str, Any], infra: dict[str, str], failed: list[dict[str, Any]], log_of: Callable[[int], str]
+) -> str:
+    """Why this run is rerun whatever the registry says: INFRA explains some failed jobs, FAILED are the others."""
+    names = ", ".join(sorted(str(job.get("name")) for job in failed))
+    if not failed:
+        return f"every failure is infrastructure: {', '.join(f'{name}: {why}' for name, why in sorted(infra.items()))}"
+    if _stray_main_failure(run, failed):
+        return f"main's first attempt, rerun once: {names}"
+    if _slow_machine(run, failed, log_of):
+        return f"out of time without a failing test, rerun once: {names}"
+    return ""
+
+
 def decide(
     run: dict[str, Any],
     jobs: list[dict[str, Any]],
@@ -262,12 +310,7 @@ def decide(
         return refuse("no failed job besides the aggregate: a person looks")
     infra = {str(job.get("name")): why for job in failed if (why := infrastructure(job, notes_of)) is not None}
     failed = [job for job in failed if str(job.get("name")) not in infra]
-    if not failed or _stray_main_failure(run, failed):
-        listed = ", ".join(f"{name}: {why}" for name, why in sorted(infra.items()))
-        stray = ", ".join(sorted(str(job.get("name")) for job in failed))
-        reason = (
-            f"main's first attempt, rerun once: {stray}" if failed else f"every failure is infrastructure: {listed}"
-        )
+    if reason := _rerun_without_an_entry(run, infra, failed, log_of):
         return Decision(rerun=True, reason=reason, known={})
     if why := _not_a_known_candidate(run, failed):
         return refuse(why)

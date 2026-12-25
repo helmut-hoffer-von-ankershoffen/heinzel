@@ -19,6 +19,7 @@ __lazy_modules__ = [
     "heinzel.modules.system._handover",
     "heinzel.modules.system._models",
     "heinzel.modules.system._service",
+    "heinzel.modules.system.updater",
     "heinzel.modules.system.updater._announced",
     "heinzel.modules.system.updater._download",
     "heinzel.modules.system.updater._plugin_releases",
@@ -61,6 +62,7 @@ from heinzel.modules.system._models import (
 )
 from heinzel.modules.system._service import RELEASE_TIMEOUT, RELEASE_WHEELS
 from heinzel.modules.system._trial_start import TrialStart
+from heinzel.modules.system.updater import _github_kept
 from heinzel.modules.system.updater._announced import (
     Announcement,
     ToolSnapshot,
@@ -640,9 +642,11 @@ class UpdateService(UpdateChannels):
     ) -> UpdatePlan:
         """What a confirmed update would change: hz itself, each plugin, and whether a desktop app comes along.
 
-        Only asks (the release source, PyPI, GitHub tags); nothing is installed. What can't be asked says so, and
-        moves nothing. Its `token` names exactly this plan, so an update can tell whether it still holds.
+        Only asks (the release source, PyPI, GitHub tags), and anew: a person wants to know now. Nothing is installed.
+        What can't be asked says so, and moves nothing. Its `token` names exactly this plan, so an update can tell
+        whether it still holds.
         """
+        _github_kept.ask_again()
         pins = self._installation.plugin_pins()
         with step(log, "update.plan", operation="system.update") as outcome:
             latest = self._looked_by_hand(current, channel)
