@@ -247,7 +247,7 @@ def _run(command: JobCommand, folder: str, day: date, limit: float, watch: Watch
     try:
         ended = _until_it_ends(process, began, limit, watch, command.says)
     except ChildProcessError:
-        note = "hz lost sight of it while it ran, so how it ended is not known."
+        note = "It ran, but how it ended is not known."
         return Ran(CommandAnswer(**said, outcome="failed", seconds=_since(began), note=note), "")
     outcome, note = _judged(command, ended, limit)
     heard = ended.printed.text()

@@ -151,7 +151,7 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Pause a job; it keeps your yes and runs at none of its times. | `hz heinzel pause-job` | — | — | `POST /api/heinzel/pause-job` | yes |  |
 | Let a paused job run again as you approved it; it needs no new yes. | `hz heinzel resume-job` | — | — | `POST /api/heinzel/resume-job` | yes |  |
 | Remove a job and take back your yes; its reports stay in the chat. | `hz heinzel remove-job` | — | — | `POST /api/heinzel/remove-job` | yes |  |
-| Try an approved job now. The app gets the run as it begins and asks `job-run` how it goes; a terminal waits. | `hz heinzel run-job-now` | — | — | `POST /api/heinzel/run-job-now` | yes |  |
+| Try an approved job now; the app then asks `job-run` how it goes, a terminal waits for the end. | `hz heinzel run-job-now` | — | — | `POST /api/heinzel/run-job-now` | yes |  |
 | List the latest runs of a job with their reports, without the commands' raw answers. | `hz heinzel job-runs` | — | — | `GET /api/heinzel/job-runs` |  |  |
 | Show one run with every command's raw answer, to check the report against. | `hz heinzel job-run` | — | — | `GET /api/heinzel/job-run` |  |  |
 | Choose which personal Heinzel speaks for your calendar: countdown, push and menu bar head. | `hz heinzel calendar-heinzel-choose` | — | — | `POST /api/heinzel/calendar-heinzel-choose` | yes | expert |

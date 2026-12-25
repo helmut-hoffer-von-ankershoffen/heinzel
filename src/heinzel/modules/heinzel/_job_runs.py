@@ -101,17 +101,12 @@ class JobRuns:
         moment = slot.astimezone(UTC).isoformat()
         run_id = f"run-{hashlib.sha256(f'{session}\0{job_id}\0{moment}'.encode()).hexdigest()[:40]}"
         run = JobRun(run_id=run_id, job_id=job_id, meant_for=slot.astimezone(UTC), started_at=now, outcome="running")
-        busy = self._journal.goes_on(session, job_id)
         try:
             job = self._journal.start_run(session, run, longest)
         except HeinzelError as exc:
             return JobInactive(reason=str(exc))
         if job is None:
-            return JobInactive(reason="this time of the job ran already")
-        if busy:
-            reason = "The run before it was still going."
-            self._journal.end_run(session, run.model_copy(update={"outcome": "skipped", "reason": reason}))
-            return {"run": run_id, "outcome": "skipped"}
+            return JobInactive(reason="this time of the job ran already, or the run before it still goes on")
         with short_lived_process():  # a question the turn asks goes to chat through a detached helper
             return {"run": run_id, "outcome": self._carry_out(session, job, run, self._ends()).outcome}
 
@@ -121,9 +116,6 @@ class JobRuns:
         Raises:
             HeinzelError: If the job may not run, or a run of it still goes on.
         """
-        if self._journal.goes_on(session, job_id):
-            msg = "This job is running already; wait for its report"
-            raise HeinzelError(msg)
         now = datetime.now(UTC)
         run = JobRun(run_id=f"run-{secrets.token_hex(20)}", job_id=job_id, started_at=now, outcome="running")
         job = self._journal.start_run(session, run, longest)
@@ -152,6 +144,21 @@ class JobRuns:
         began, rans = time.monotonic(), list[Ran]()
         notice = self._notice(session, run.run_id, job)
         file = RunFile(self._kernel.settings.state_dir, session, run.run_id)
+        outcome, why, report = "failed", "It was stopped", ""  # what stays when Ctrl-C ends it at a terminal
+
+        def finish() -> JobRun:
+            ended = run.model_copy(
+                update={
+                    "outcome": outcome,
+                    "reason": why,
+                    "report": report,
+                    "seconds": round(time.monotonic() - began, 1),
+                    "answers": [ran.answer for ran in rans],
+                }
+            )
+            self._finish(session, job, ended, notice)
+            return ended
+
         try:
             with file.held():
                 rans.extend(self._commands(job, run, file, ends))
@@ -162,18 +169,11 @@ class JobRuns:
             outcome, why, report = "failed", str(exc)[:600], ""
         except Exception as exc:  # noqa: BLE001 - a run always ends with a word to its person
             log_event(logger, "heinzel.job.broke", level=logging.ERROR, error=broke(exc))
-            outcome, why, report = "failed", "hz made a mistake; its log has more", ""
-        ended = run.model_copy(
-            update={
-                "outcome": outcome,
-                "reason": why,
-                "report": report,
-                "seconds": round(time.monotonic() - began, 1),
-                "answers": [ran.answer for ran in rans],
-            }
-        )
-        self._finish(session, job, ended, notice)
-        return ended
+            outcome, why, report = "failed", "Something in hz broke; its log has more", ""
+        except BaseException:
+            finish()
+            raise
+        return finish()
 
     def _commands(self, job: HeinzelJob, run: JobRun, file: RunFile, ends: Callable[[], bool]) -> list[Ran]:
         entries = [may for may in job.may if isinstance(may, MayCommands)]

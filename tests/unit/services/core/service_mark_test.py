@@ -8,6 +8,7 @@ import sys
 import pytest
 
 from heinzel.services.core._service_mark import FILE, VARIABLE, ServiceMark, handed_over
+from heinzel.testing import process_hang
 
 pytestmark = pytest.mark.unit
 
@@ -36,6 +37,7 @@ def child(folder, descriptor=None, **environment):
         capture_output=True,
         text=True,
         check=True,
+        timeout=process_hang(),
     )
     return done.stdout.split()
 

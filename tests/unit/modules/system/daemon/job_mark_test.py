@@ -76,7 +76,7 @@ def start(site):
 def until(met):
     deadline = time.monotonic() + process_hang()
     while not (found := met()) and time.monotonic() < deadline:
-        time.sleep(0.05)
+        time.sleep(scaled(0.05))
     return found
 
 

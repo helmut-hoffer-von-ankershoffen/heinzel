@@ -1818,8 +1818,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Try an approved job now. The app gets the run as it begins and asks `job-run` how it goes; a terminal waits.
-         * @description Try an approved job now. The app gets the run as it begins and asks `job-run` how it goes; a terminal waits.
+         * Try an approved job now; the app then asks `job-run` how it goes, a terminal waits for the end.
+         * @description Try an approved job now; the app then asks `job-run` how it goes, a terminal waits for the end.
          *
          *     Raises:
          *         HeinzelError: If it isn't you, or the job can't run now.
@@ -11950,6 +11950,11 @@ export interface components {
              */
             jobs?: components["schemas"]["JobView"][];
             /**
+             * Readable
+             * @description The kinds of data a job can read here now; a job that names another one is refused.
+             */
+            readable: ("work-items" | "mail" | "calendar" | "documents")[];
+            /**
              * Role
              * @description What it is there for, in plain words.
              * @default
@@ -13351,7 +13356,7 @@ export interface components {
              */
             folder: string;
             /**
-             * @description discriminator enum property added by openapi-typescript
+             * @description This entry runs commands. (enum property replaced by openapi-typescript)
              * @enum {string}
              */
             kind: "commands";
@@ -13368,7 +13373,7 @@ export interface components {
              */
             data: "work-items" | "mail" | "calendar" | "documents";
             /**
-             * @description discriminator enum property added by openapi-typescript
+             * @description This entry reads a kind of data. (enum property replaced by openapi-typescript)
              * @enum {string}
              */
             kind: "read";

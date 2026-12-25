@@ -85,23 +85,17 @@ judge before giving it, and hz can hold a Heinzel to it.
     group). Without that proof it leaves the process alone and says that too.
 12. **A job can move.** Role, look, jobs, notes and drafts are one document without approvals, sign-ins or keys. In
     another workspace every job waits for its yes again, for a folder and a program there are not the same ones.
-13. **No preview flag** (ADR 0115): without a yes nothing runs, and the yes is the switch.
-
-### Who thinks is no part of a job
-
-A job names what it may reach, never which model reads it or who pays. The same job runs on every AI access a chat with a
-Heinzel runs on: Claude Code with a subscription, and every plugin that brings models (ADR 0159).
-
-### Not yet
-
-A job that asks for mail or documents is refused with one plain sentence, and so is a yes to the last two:
-
-- *Mail*: no operation reads mail yet, so a job can't look at it and can't put an answer into the drafts of a mail
-  program. The text of an answer can stand in the report.
-- *Documents*: a search goes out to the service that holds them, and nothing may go out after the first read. A job that
-  gathers notes from documents needs a rule of its own for that.
-- *An amount for a run and for a month* on the card. Until then a run is held by its minutes and its 12 requests.
-- *Another Heinzel and a move* are stored and shown as questions, and a yes to them is refused.
+13. **Who thinks is no part of a job.** A job names what it may reach, never which model reads it or who pays. The same
+    job runs on every AI access a chat with a Heinzel runs on: Claude Code with a subscription, and every plugin that
+    brings models (ADR 0159).
+14. **Not yet.** A job that asks for mail or documents is refused with one plain sentence, and so is a yes to the last:
+    - *Mail*: no operation reads mail, so a job can't look at it, and can't put an answer into the drafts of a mail
+      program. The text of an answer can stand in the report.
+    - *Documents*: a search goes out to the service that holds them, and nothing may go out after the first read. A job
+      that gathers notes from documents needs a rule of its own for that.
+    - *An amount for a run and for a month* on the card. Until then a run is held by its minutes and its 12 requests.
+    - *Another Heinzel and a move* are stored and shown as questions.
+15. **No preview flag** (ADR 0115): without a yes nothing runs, and the yes is the switch.
 
 ### Consequences
 

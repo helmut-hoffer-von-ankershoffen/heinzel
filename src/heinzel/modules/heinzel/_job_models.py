@@ -90,7 +90,7 @@ class JobCommand(_Fixed):
 class MayCommands(_Fixed):
     """Run these commands in this folder before each turn; the Heinzel gets their answers, never a choice."""
 
-    kind: Literal["commands"] = "commands"
+    kind: Literal["commands"] = Field(default="commands", description="This entry runs commands.")
     folder: str = Field(
         min_length=2,
         max_length=1000,
@@ -103,7 +103,7 @@ class MayCommands(_Fixed):
 class MayRead(_Fixed):
     """Read one kind of the person's data in this job (ADR 0193)."""
 
-    kind: Literal["read"] = "read"
+    kind: Literal["read"] = Field(default="read", description="This entry reads a kind of data.")
     data: Literal["work-items", "mail", "calendar", "documents"] = Field(description="The kind of data.")
 
 
@@ -232,6 +232,9 @@ class HeinzelJobs(BaseModel):
     zone: str = Field(description="The time zone of the workspace, whose clock the times mean, e.g. Europe/Berlin.")
     home: str = Field(description="Your home folder in this workspace; a folder may start with `~/` for it.")
     service: bool = Field(description="Whether the background service runs; without it no job starts by itself.")
+    readable: list[Literal["work-items", "mail", "calendar", "documents"]] = Field(
+        description="The kinds of data a job can read here now; a job that names another one is refused."
+    )
     together_minutes: int = Field(
         description="How long all commands of one run may take together, in minutes; the same for every job."
     )

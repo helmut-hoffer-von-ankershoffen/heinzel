@@ -53,7 +53,7 @@ def gone(pid):
             os.kill(pid, 0)
         except ProcessLookupError:
             return True
-        time.sleep(0.02)
+        time.sleep(scaled(0.02))
     return False
 
 
@@ -75,7 +75,7 @@ def test_only_the_whole_words_today_and_yesterday_become_dates(folder):
 
 
 def test_it_gets_five_variables_no_input_and_no_open_file(folder, home, monkeypatch):
-    monkeypatch.setenv("HZ_SECRET", "private-input")
+    monkeypatch.setenv("ACME_SECRET", "private-input")
     monkeypatch.setenv("SSH_AUTH_SOCK", "/private-input")
     told = one(folder, JobCommand(says="All of it.", argv=["env"])).answer.output
     names = {line.partition("=")[0] for line in told.splitlines()}
@@ -240,7 +240,7 @@ def test_nothing_is_signalled_once_the_leader_is_not_ours_any_more(folder, monke
 
     answer = one(folder, shell("true")).answer
     assert (answer.outcome, signalled) == ("failed", [])
-    assert "lost sight" in answer.note
+    assert "not known" in answer.note
 
 
 def test_all_commands_together_have_a_limit(folder, monkeypatch):

@@ -24,6 +24,7 @@ from heinzel.modules.heinzel._job_runs import JobRuns, job_lets
 from heinzel.modules.heinzel._job_tools import JobTools
 from heinzel.modules.heinzel._session_models import MessageRequest
 from heinzel.modules.system.runner._snapshot import RunnerSnapshotService
+from heinzel.testing import scaled
 from tests.unit.modules.user_chat_plugin_test import Plugin, Settings, service
 from tests.unit.modules.user_chat_test import FixtureConfig, fake_claude, setup_chat
 
@@ -91,7 +92,7 @@ class House:
 
     def slot(self) -> datetime:
         """A time right after the yes."""
-        time.sleep(0.01)
+        time.sleep(scaled(0.01))
         return datetime.now(UTC)
 
     def due(self, slot: datetime | None = None):
@@ -256,6 +257,20 @@ def test_a_mistake_of_hz_ends_the_run_too_and_shows_none_of_its_words(house, mon
     assert "private/path" not in house.messages()[-1][1]
 
 
+def test_ctrl_c_at_the_terminal_ends_the_run_and_the_next_one_may_begin(house, monkeypatch):
+    house.job("print('fine')")
+
+    def stopped(*_args):
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patch:
+        patch.setattr(_job_runs, "run_commands", stopped)
+        with pytest.raises(KeyboardInterrupt):
+            house.runs.now(house.session, "blog", wait=True)
+    assert (house.last().outcome, house.last().reason) == ("failed", "It was stopped")
+    assert house.runs.now(house.session, "blog", wait=True).outcome == "done"
+
+
 def test_a_run_waits_while_the_heinzel_answers_and_then_gives_up(house, monkeypatch):
     monkeypatch.setattr(_job_runs, "BUSY", timedelta(seconds=0.2))
     house.job()
@@ -268,7 +283,8 @@ def test_the_next_time_is_skipped_while_a_run_goes_on(house):
     house.job()
     run = JobRun(run_id="run-1", job_id="blog", started_at=datetime.now(UTC), outcome="running")
     house.journal.start_run(house.session, run, _job_runs.longest)
-    assert house.due()["outcome"] == "skipped"
+    assert isinstance(house.due(), JobInactive)
+    assert (house.last().outcome, house.last().reason) == ("skipped", "The run before it was still going.")
     with house.user.local("web-session"), pytest.raises(HeinzelError, match="running already"):
         house.runs.now(house.session, "blog", wait=True)
 
@@ -278,9 +294,9 @@ def test_try_it_now_answers_at_once_in_the_app_and_waits_at_the_terminal(house):
     with house.user.local("web-session"):
         began = house.runs.now(house.session, "blog", wait=False)
         assert (began.outcome, began.meant_for) == ("running", None)
-        until = time.monotonic() + 30
+        until = time.monotonic() + scaled(30)
         while house.journal.run(house.session, began.run_id).outcome == "running" and time.monotonic() < until:
-            time.sleep(0.05)
+            time.sleep(scaled(0.05))
     assert house.last().outcome == "done"
     assert "tried at" in house.messages()[-2][1]
     with house.user.local("cli"):
@@ -359,7 +375,7 @@ def test_a_command_of_a_run_that_is_gone_is_ended_and_the_chat_says_so(house, sl
     house.job("print('fine')")
     cut_off(house, sleeper)
     assert house.runs.tidy() == 1
-    assert sleeper.wait(5) != 0
+    assert sleeper.wait(scaled(5)) != 0
     run = house.last()
     assert run.outcome == "failed"
     assert "hz was ended in the middle of it" in run.reason
