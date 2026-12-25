@@ -115,18 +115,47 @@ def next_start(hours: Hours, now: datetime) -> datetime | None:
     return datetime(day.year, day.month, day.day, hours.start, tzinfo=hours.zone)
 
 
-def decide(
-    settings: NotifySettings, hours: Hours, now: datetime, *, urgent: bool, recent: Sequence[Notice]
+def was_asked(notice: Notice) -> bool:
+    """Whether its person ordered it for its time; no notice of an older hz in memory says so."""
+    return getattr(notice, "asked", False) is True
+
+
+def within_rate(
+    settings: NotifySettings, notices: Sequence[Notice], waiting: list[Notice], now: datetime
+) -> list[Notice]:
+    """What of `waiting` may pop up now, oldest first: the rate limit counts what was shown in the last hour too.
+
+    What a person ordered for its time neither waits for the limit nor uses it up.
+    """
+    shown = sum(
+        1
+        for notice in notices
+        if notice.delivered_at is not None and now - RATE_WINDOW < notice.delivered_at <= now and not was_asked(notice)
+    )
+    room = [notice.id for notice in waiting if not was_asked(notice)][: max(0, settings.per_hour - shown)]
+    return [notice for notice in waiting if was_asked(notice) or notice.id in room]
+
+
+def decide(  # noqa: PLR0913 - what the rules look at
+    settings: NotifySettings,
+    hours: Hours,
+    now: datetime,
+    *,
+    urgent: bool,
+    recent: Sequence[Notice],
+    asked: bool = False,
 ) -> Decision:
     """Whether and when a new notice pops up.
 
     Quiet mode holds everything, urgent notices too: it is the switch a person flips to be left alone. The rate
     limit counts the pop-ups of the last hour. Outside working hours a notice that isn't urgent waits for the next
-    start of them instead of being lost.
+    start of them instead of being lost. One that was `asked` for its time comes then, whatever the hour and the rate.
     """
     if settings.quiet:
         return Decision(popup=False, held="quiet mode is on: hz system config set system.notify.quiet false", due=now)
-    popups = sum(1 for notice in recent if notice.popup and now - RATE_WINDOW < notice.at <= now)
+    if asked:
+        return Decision(popup=True, held=None, due=now)
+    popups = sum(1 for n in recent if n.popup and now - RATE_WINDOW < n.at <= now and not was_asked(n))
     if popups >= settings.per_hour:
         return Decision(
             popup=False,

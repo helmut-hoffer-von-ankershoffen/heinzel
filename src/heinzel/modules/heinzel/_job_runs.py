@@ -286,7 +286,7 @@ class JobRuns:
             text = ended.report
         if text:
             with contextlib.suppress(HeinzelError):  # the report in the chat is there all the same
-                notice.send(text, again=ended.outcome == "done")
+                notice.send(text, ordered=ended.outcome == "done")
 
     def _say_failure(self, session: str, job: HeinzelJob, ended: JobRun) -> None:
         """Answer the run's line in the chat with what went wrong, in hz's own words, unless it has an answer."""

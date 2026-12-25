@@ -246,60 +246,41 @@ tick run by launchd or systemd proves that. After `restart`, wait until `version
 
 ### 14. Give a Heinzel a job
 
-A job is work a Heinzel does for you at certain times, also when you are not there: "every weekday at 7, look at my
-calendar and remind me of one thing", or "every morning at 8, look whether my blog is well". Say it in the chat. The
-Heinzel asks for what it needs to know, and then a card shows the whole job: the task, the times, everything the job
-may do, and when it tells you. Nothing of it runs before you press Yes, and a changed job asks again.
+A job is work a Heinzel does for you at certain times, also when you are not there. Say it in any chat:
 
-A job may do one of two things:
+> Create a Heinzel that pushes a notification with the current time, once an hour.
 
-- **Read** your calendar or your work items, for this job only. Mail and documents can't be read in a job yet.
-- **Run commands**: exact programs with exact words in one folder of yours. hz runs them itself, without a shell, and
-  the Heinzel only reads what they answered. One that failed or took too long is *not known*, never good. All commands
-  of one run together take at most 30 minutes. They run with your rights, so allow only programs you would run
-  yourself, in a folder only you can change.
+A card shows the new Heinzel: its name and look, what it is there for, when it works, how it tells you, and what it may
+use. Whatever you did not say, the Heinzel chose, and says so. One press creates it, and its first run starts at once.
 
-A job has nothing but what its card names: no browser, no connected service, no other part of hz. A card that names
-nothing lets it think and write its report.
+A job is words and a time, so you change it by saying so in its chat, "make it every two hours", or on its page. That
+counts at once. While you are not there, a Heinzel changes nothing, not even its own job.
 
-Any spending, deleting for good and every email always wait for you, whatever you approved. hz can't see what a program
-does, so do not allow a command that does one of them.
+**What it may use** is a list of its own, and empty at first. A Heinzel asks when it needs more, and only your press in
+the app is a yes. Today it can be given your calendar and your work items to read. Mail, documents and a folder to work
+in follow. You can take all of it back at any time.
+
+Any spending, deleting for good and every email always wait for you, whatever it may use.
 
 Each run stands in the Heinzel's chat as one line with its time and the report below it. A failure stands there too. If
-your computer slept, the latest missed time runs once and says that it is late.
+your computer slept, the newest missed time runs once, late. A notification you ordered from every run comes at its
+time, also at night and at weekends; quiet mode holds it. If a Heinzel may use your data, its notification says only
+that there is something to read.
 
-From the CLI, with the job in a file:
-
-```json
-{
-  "job_id": "look-after-my-blog",
-  "title": "Look after my blog",
-  "task": "Say whether the blog is well, and what I should do if it is not.",
-  "when": {"times": ["08:00"]},
-  "may": [
-    {
-      "kind": "commands",
-      "folder": "~/blog",
-      "commands": [
-        {"says": "Whether the site answers", "argv": ["python3", "check.py", "{today}"], "reading": "200 is good."}
-      ]
-    }
-  ]
-}
-```
+From the CLI:
 
 ```bash
-hz heinzel ask-job <session-id> @job.json          # or - to read it from standard input
-hz heinzel answer-ask <session-id> <ask-id> <digest> yes   # only at your own terminal; the app has the card
-hz heinzel run-job-now <session-id> look-after-my-blog     # try it now
-hz heinzel jobs <session-id>                               # what stands, and the next times
-hz heinzel job-runs <session-id> look-after-my-blog        # the latest runs
-hz heinzel job-run <session-id> <run-id>                   # one run with every answer in full
-hz heinzel pause-job <session-id> look-after-my-blog       # resume-job shows the job and lets it go on
-hz heinzel remove-job <session-id> look-after-my-blog
+hz heinzel save-job <session-id> "Say what time it is now." --every-minutes 60 --tell every-time
+hz heinzel save-job <session-id> "Look at my day and remind me of one thing." --title "My morning" --at 07:00
+hz heinzel jobs <session-id>                    # its jobs with their ids and next times, and what it may use
+hz heinzel run-job-now <session-id> <job-id>    # and wait for the report
+hz heinzel job-runs <session-id> <job-id>       # the latest runs
+hz heinzel pause-job <session-id> <job-id>      # resume-job lets it go on, remove-job ends it
+hz heinzel take-access <session-id>             # take back all it may use
 ```
 
-Jobs need the background service (`hz system daemon install`). A new one counts within half a minute.
+Jobs need the background service (`hz system daemon install`). A new one counts within half a minute. Heinzels work
+through Claude Code or a plugin's models: while another AI is chosen in Settings, their jobs wait and say so.
 
 ### 15. Schedule a Heinzel that thinks
 
