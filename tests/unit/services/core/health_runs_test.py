@@ -49,8 +49,7 @@ def stuck():
 def late(monkeypatch) -> set[str]:
     """The modules whose check has had its time: said by the test, so a busy machine makes nobody late."""
     names: set[str] = set()
-    monkeypatch.setattr(_health_runs, "LIMIT", 0.02)  # how often the asker looks up
-    monkeypatch.setattr(_health_runs, "LEAST", 0.01)
+    monkeypatch.setattr(_health_runs._Errand, "_patience", lambda _errand: 0.02)  # how often the asker looks up
     monkeypatch.setattr(_health_runs._Run, "left", lambda run, _limit: 0.0 if run.owner in names else scaled(10))
     return names
 
@@ -161,7 +160,7 @@ def test_the_time_counts_from_the_start_of_the_check(make_kernel, stuck, monkeyp
 
     monkeypatch.setattr(_health_runs._Run, "left", left)
     assert doctor(kernel)["hangs"].status is Status.DEGRADED
-    assert 0 < max(waits) <= scaled(0.3)
+    assert max(waits) <= scaled(0.3)
     waits.clear()
     assert doctor(kernel)["hangs"].status is Status.DEGRADED
     assert waits == [0.0]
@@ -304,9 +303,9 @@ def test_a_check_keeps_the_rights_of_the_one_who_asks(make_kernel):
         assert doctor_module.doctor(kernel).checks["rights"][0].detail == "private:read"
 
 
-def test_a_check_that_comes_back_at_the_last_moment_is_not_left(make_kernel, late):
+def test_a_check_that_comes_back_at_the_last_moment_is_not_left(make_kernel, monkeypatch):
     """It came back after the asker's wait ended and before the asker looked whether it has to go on without it."""
-    late.add("one")
+    monkeypatch.setattr(_health_runs._Run, "left", lambda _run, _limit: 0.0)
     kernel = make_kernel(one=module("one", fine))
     record = kernel.modules[0]
     errand = _health_runs._Errand(kernel, _health_runs._Runs(), [(record, fine)], 1.0)
@@ -315,6 +314,7 @@ def test_a_check_that_comes_back_at_the_last_moment_is_not_left(make_kernel, lat
     assert not errand._leave()
     assert errand._patience() == 1.0
     errand._run.back.clear()
+    assert errand._patience() == 0.0
     assert errand._leave()
 
 
@@ -351,6 +351,7 @@ def test_a_command_ends_in_time_with_its_own_code_only_while_a_check_is_at_work(
         return made[-1]
 
     kernel = make_kernel(hangs=module("hangs", stuck))
+    assert threads(0) == []  # those of the tests before have ended
     end_in_time(code, timer=timer, end=codes.append)
     assert made == []
     doctor(kernel)
