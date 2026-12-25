@@ -20,7 +20,7 @@ from heinzel.spec._lets import OperationLet
 from heinzel.spec._private_data import DataKind, DataRights, contained
 
 if TYPE_CHECKING:
-    from heinzel.kernel._kernel import ModuleRecord
+    from heinzel import ModuleRecord
     from heinzel.modules.heinzel._direct_tools import TurnToolbox
 
 
