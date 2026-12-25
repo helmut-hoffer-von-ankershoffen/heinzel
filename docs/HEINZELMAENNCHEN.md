@@ -272,7 +272,8 @@ work in follow. You can take all of it back at any time. For a brief in the morn
 
 The card names what Helga will read, such as your mailbox and each calendar you have switched on, and says so when no
 mailbox is connected yet. The latest report stands on Today then, with its time. What was not read, such as one calendar
-of several, stands before it in hz's own words.
+of several or a second mailbox, stands before it in hz's own words. Other programs you connect over MCP get neither
+these reports nor `hz mail new`.
 
 Any spending, deleting for good and every email always wait for you, whatever it may use.
 

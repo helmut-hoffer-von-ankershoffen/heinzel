@@ -68,9 +68,10 @@ list is short, and the list is short enough to be read.
    the operations that read what the access names, and its one notice. It hears its role, its job and the time, and
    nothing of the chat or of the run before. That also keeps it cheap: an hourly run is one short request. When nothing
    here can read a kind it may use any more, the run fails and says so; "nothing needs you" would be a guess. hz itself
-   says before the report what was not read, such as one calendar of several, or the mail when the run never looked at
-   it, whatever the Heinzel says of it. These lines are plain text: a stranger names a shared calendar, and an open
-   comment in the report would hide what follows it. A run that read nothing of what it asked for has failed, and so has
+   says before the report what was not read, such as one calendar of several, a second mailbox that is connected, or
+   the mail when the run never looked at it, whatever the Heinzel says of it. A run that left out a whole kind is
+   `partly` done and not `done`; its notice is the ordinary one. These lines are plain text: a stranger names a shared
+   calendar, and an open comment in the report would hide what follows it. A run that read nothing of what it asked for has failed, and so has
    one whose report is a single stray word, after it was asked once more. The run hears when the report before it was
    made, and nothing else of it.
 8. **Three things always wait for the person**: any spending, from the first cent; deleting for good, while the Trash
@@ -83,7 +84,10 @@ list is short, and the list is short enough to be read.
    sent twice in a row. A Heinzel that may use private data keeps its words off the lock screen: the notice has the
    Heinzel's name and says only that there is something to read. A later chat hears a run as data, never as words of
    the person or of the Heinzel. If the job says so, its latest report stands on Today with its time; one that failed
-   since is said first, and several share one card. Agents don't get that card with the list of Today's cards.
+   since is said first, and several share one card. Agents get
+   neither that card nor the reports: over MCP a Heinzel's chat says that there was a run and nothing of what it says.
+   For the same reason `mail new` is no MCP tool: a person reads it at a terminal or in the app, and a Heinzel by its
+   own tools under the yes on the card.
 10. **The background service alone runs a due job**, and one run of a job at a time. A time runs at most once, also
     after a crash. If hz is ended in the middle of a run, the service says so in the chat within a minute.
 11. **Who thinks is no part of a job.** It runs on every AI access a chat with a Heinzel runs on (ADR 0159). While

@@ -435,8 +435,8 @@ class JobTools:
         self._journal.ask(self._session, job, by="heinzel", after_reading=True)
         return (
             "Your job is not changed yet: you read your person's data in this chat, so the change stands on a card "
-            "right below your answer and counts once they press Yes. Say so in one short sentence, with only what they "
-            "asked to change."
+            "right below your answer and counts once they press its button. Say so in one short sentence, with only "
+            "what they asked to change."
         )
 
     def _heard_a_stranger(self) -> bool:

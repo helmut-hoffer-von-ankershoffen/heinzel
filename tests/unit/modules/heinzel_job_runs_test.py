@@ -459,6 +459,29 @@ def test_every_hour_is_the_full_hour_of_the_workspace_s_clock(monkeypatch, zone)
     assert when_in_words(JobWhen(every_minutes=60)) == "every hour, on the hour, day and night"
 
 
+@pytest.mark.parametrize(
+    ("zone", "hour", "day"),
+    [
+        ("America/Denver", 6, 25),
+        ("America/Denver", 8, 26),
+        ("Europe/Berlin", 6, 25),
+        ("Asia/Tokyo", 6, 25),
+        ("Asia/Tokyo", 8, 26),
+    ],
+)
+def test_seven_o_clock_is_the_next_one_on_this_computer_s_clock(monkeypatch, zone, hour, day):
+    """West of Greenwich a day was left out: the clock of UTC was read as the one on the wall."""
+    monkeypatch.setenv("TZ", zone)
+    time.tzset()
+    now = datetime(2026, 12, 25, hour, 39, tzinfo=ZoneInfo(zone))
+    try:
+        due = next_time(JobWhen(times=["07:00"]), now.astimezone(UTC))
+    finally:
+        monkeypatch.undo()
+        time.tzset()
+    assert due == datetime(2026, 12, day, 7, 0, tzinfo=ZoneInfo(zone))
+
+
 # What a run leaves when hz is ended for good --------------------------------------------------------------------------
 
 

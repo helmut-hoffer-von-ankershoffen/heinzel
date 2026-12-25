@@ -9013,6 +9013,12 @@ export interface components {
              */
             calendars?: string[];
             /**
+             * Covers
+             * @description The days that were read; nothing here says what is on another day.
+             * @default
+             */
+            covers: string;
+            /**
              * Entries
              * @description The entries, soonest first.
              */
@@ -13014,6 +13020,12 @@ export interface components {
              * @description One for each job.
              */
             reports?: components["schemas"]["JobReport"][];
+            /**
+             * Service
+             * @description Whether the background service runs, so that the next one comes.
+             * @default true
+             */
+            service: boolean;
         };
         /**
          * JobRun
@@ -13032,10 +13044,10 @@ export interface components {
             meant_for?: string | null;
             /**
              * Outcome
-             * @description How it ended.
+             * @description How it ended; `partly` has a report, but it did not look at everything it was asked to.
              * @enum {string}
              */
-            outcome: "running" | "done" | "failed" | "skipped";
+            outcome: "running" | "done" | "partly" | "failed" | "skipped";
             /**
              * Read
              * @description The kinds of your data it read.
@@ -13043,7 +13055,7 @@ export interface components {
             read?: ("work-items" | "mail" | "calendar" | "documents")[];
             /**
              * Reason
-             * @description Why it failed or was skipped, in plain words.
+             * @description Why it failed, was skipped or is done only partly, in plain words.
              * @default
              */
             reason: string;
@@ -28932,7 +28944,7 @@ export interface operations {
     org_coming: {
         parameters: {
             query?: {
-                /** @description How many days, today included. */
+                /** @description How many days, today included; at least two are read. */
                 days?: number;
             };
             header?: never;

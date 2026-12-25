@@ -91,7 +91,7 @@ export function createdWords(
     return `${start} ${when ? t("jobs.new.next", { when }) : t("jobs.new.alone")}`;
   }
   const kind = view.job.tell === "every-time" ? "notice" : "report";
-  const first = t(last?.outcome === "done" ? `jobs.new.first.${kind}Done` : `jobs.new.first.${kind}`);
+  const first = t(last?.outcome === "done" || last?.outcome === "partly" ? `jobs.new.first.${kind}Done` : `jobs.new.first.${kind}`);
   return when
     ? t("jobs.new.created", { first, when })
     : `${t("jobs.new.justCreated")} ${first}. ${t("jobs.new.alone")}`;

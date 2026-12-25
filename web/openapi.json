@@ -5626,6 +5626,12 @@
             "title": "Calendars",
             "type": "array"
           },
+          "covers": {
+            "default": "",
+            "description": "The days that were read; nothing here says what is on another day.",
+            "title": "Covers",
+            "type": "string"
+          },
           "entries": {
             "description": "The entries, soonest first.",
             "items": {
@@ -12694,6 +12700,12 @@
             },
             "title": "Reports",
             "type": "array"
+          },
+          "service": {
+            "default": true,
+            "description": "Whether the background service runs, so that the next one comes.",
+            "title": "Service",
+            "type": "boolean"
           }
         },
         "title": "JobReports",
@@ -12722,10 +12734,11 @@
             "title": "Meant For"
           },
           "outcome": {
-            "description": "How it ended.",
+            "description": "How it ended; `partly` has a report, but it did not look at everything it was asked to.",
             "enum": [
               "running",
               "done",
+              "partly",
               "failed",
               "skipped"
             ],
@@ -12748,7 +12761,7 @@
           },
           "reason": {
             "default": "",
-            "description": "Why it failed or was skipped, in plain words.",
+            "description": "Why it failed, was skipped or is done only partly, in plain words.",
             "maxLength": 600,
             "title": "Reason",
             "type": "string"
@@ -38607,13 +38620,13 @@
         "operationId": "org_coming",
         "parameters": [
           {
-            "description": "How many days, today included.",
+            "description": "How many days, today included; at least two are read.",
             "in": "query",
             "name": "days",
             "required": false,
             "schema": {
               "default": 2,
-              "description": "How many days, today included.",
+              "description": "How many days, today included; at least two are read.",
               "title": "Days",
               "type": "integer"
             }

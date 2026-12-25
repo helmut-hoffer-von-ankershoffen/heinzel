@@ -31,7 +31,7 @@ export const firstLine = (report: string): string =>
 /** What a run says in one line: its report's first one, or why there is none. */
 export function runLine(run: JobRun): string {
   if (run.outcome === "running") return t("jobs.run.running");
-  if (run.outcome === "done") return firstLine(run.report) || t("jobs.run.noReport");
+  if (run.outcome === "done" || run.outcome === "partly") return firstLine(run.report) || t("jobs.run.noReport");
   return run.reason || t(`jobs.run.${run.outcome}`);
 }
 
@@ -40,6 +40,7 @@ function RunDetails({ run: { outcome, reason, report } }: { run: JobRun }) {
   return (
     <div className="flex min-w-0 flex-col gap-2 text-sm">
       {outcome === "running" && <p role="status">{t("jobs.run.running")}</p>}
+      {outcome === "partly" && <p className="text-warn [overflow-wrap:anywhere]">{reason}</p>}
       {(outcome === "failed" || outcome === "skipped") && (
         <p className="text-warn [overflow-wrap:anywhere]">{reason || t(`jobs.run.${outcome}`)}</p>
       )}
