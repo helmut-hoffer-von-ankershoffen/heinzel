@@ -15,16 +15,14 @@ import pytest
 from fastapi.testclient import TestClient
 
 from heinzel import Config, Settings
-from heinzel.heads import web
 from heinzel.heads.cli import _command
-from heinzel.heads.web import Devices
 from heinzel.heads.web._sign_ins import SignIns
 from heinzel.modules.ui.browser.cookie import _app_list, _grants
 from heinzel.modules.ui.browser.cookie._service import CookieImport
 from heinzel.services.core._cookie_bridge import CookieBridge
 from heinzel.services.core._private_control import private_socket_directory
 from heinzel.testing import process_hang
-from heinzel.testing.transports import CliHarness
+from heinzel.testing.transports import CliHarness, WebHarness
 from tests._fake_chrome import NOW
 from tests.unit.modules.ui_browser_cookie_test import App, connected, person, run
 
@@ -146,11 +144,10 @@ def test_a_person_at_a_terminal_is_asked_each_time_and_sees_no_grant(kernel, app
 
 
 @pytest.fixture
-def ask(kernel, tmp_path):
+def ask(kernel):
     """Ask hz's web server as `who`, with the sign-in that one has; the answer's status and text."""
-    devices = Devices(tmp_path / "web")
-    links = SignIns(TOKEN, devices)
-    server = web.build(kernel, port=8000, token=TOKEN, static=None, devices=devices, sign_ins=links)
+    web = WebHarness(kernel, token=TOKEN, port=8000, sign_ins=lambda devices: SignIns(TOKEN, devices))
+    server, devices, links = web.app, web.devices, web.sign_ins
     proxied = {"x-forwarded-for": "100.64.0.9", "x-forwarded-proto": "https"}
     here, far = TestClient(server, base_url=LOCAL), TestClient(server, base_url=f"https://{FAR}")
     known = {
@@ -199,7 +196,7 @@ def test_another_page_gets_nothing_from_the_press_for_the_first(ask, app, who, g
 
 @pytest.mark.parametrize("name", ["profiles", "preview"])
 def test_no_address_asks_for_a_list_so_none_holds_a_grant(kernel, app, name):
-    server = TestClient(web.build(kernel, port=8000, token=TOKEN, static=None), base_url=LOCAL)
+    server = WebHarness(kernel, token=TOKEN, port=8000).client()
     said = server.get(
         f"/api/ui/browser/cookie/{name}", params={"grant": FOREIGN}, headers={"authorization": f"Bearer {TOKEN}"}
     )
