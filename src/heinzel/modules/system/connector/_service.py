@@ -104,6 +104,8 @@ class ConnectorService:
         ]
         uses: list[ConnectorCapability] = []
         tools: list[Tool] = []
+        # What a built-in module's own setting names is in use too, whatever is bound (ADR 0141).
+        chosen = {(use.capability, use.adapter) for use in self._view.matrix() if use.setting and use.adapter}
         for let in adapters:
             spec = CAPABILITIES[let.capability]
             bound, how = self._view.binding(let.capability)
@@ -114,7 +116,7 @@ class ConnectorService:
                     title=spec.title or let.capability,
                     adapter=let.adapter,
                     modes=[mode for mode in MODES if mode in let.modes],
-                    used=let.adapter in serving,
+                    used=let.adapter in serving or (let.capability, let.adapter) in chosen,
                     bound=bound,
                     how=how,
                 )

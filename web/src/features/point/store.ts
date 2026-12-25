@@ -24,6 +24,8 @@ export type Draft = {
   unanswered: boolean;
 };
 export type Sent = components["schemas"]["Suggested"];
+/** Whether a suggestion can be sent, and where the page says it goes. */
+export type Goes = components["schemas"]["Readiness"];
 export type Point = {
   stage: "off" | "pick" | "write";
   draft: Draft | null;
