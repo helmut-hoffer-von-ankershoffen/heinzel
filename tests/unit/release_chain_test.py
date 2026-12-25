@@ -8,6 +8,7 @@ import subprocess
 import sys
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -1882,7 +1883,7 @@ def test_the_upload_of_an_rc_is_started_and_named_and_a_finals_is_awaited(tmp_pa
     )
     assert output.read_text() == f"run={used}\n"
     made = calls.read_text().splitlines()
-    assert any(call.endswith(f"scripts/release_chain.py run-succeeded --run {used}") for call in made) is watched
+    assert any(f"scripts/release_chain.py run-succeeded --run {used} --wait " in call for call in made) is watched
     assert sum(call.startswith("workflow run pypi.yml") for call in made) == (used == 42)
 
 
@@ -1904,7 +1905,7 @@ def test_a_run_github_does_not_show_yet_is_waited_for(monkeypatch, unread):
     sleeps = []
     monkeypatch.setattr(chain, "get", get)
     monkeypatch.setattr(chain.time, "sleep", sleeps.append)
-    assert chain.main(["run-succeeded", "--run", "42"]) == 0
+    assert chain.main(["run-succeeded", "--run", "42", "--wait", "60"]) == 0
     assert read == ["actions/runs/42"] * 4  # never its list of jobs, which comes later than the run itself
     assert sleeps == [chain.POLL] * 3
 
@@ -1913,7 +1914,7 @@ def test_a_run_github_does_not_show_yet_is_waited_for(monkeypatch, unread):
 def test_a_run_that_did_not_succeed_ends_the_wait_at_once(monkeypatch, capsys, conclusion):
     monkeypatch.setattr(chain, "get", lambda _path: {"status": "completed", "conclusion": conclusion})
     monkeypatch.setattr(chain.time, "sleep", lambda _s: pytest.fail("a run that ended is not waited for"))
-    assert chain.main(["run-succeeded", "--run", "42"]) == 1
+    assert chain.main(["run-succeeded", "--run", "42", "--wait", "60"]) == 1
     assert "/actions/runs/42" in capsys.readouterr().out
 
 
@@ -1922,6 +1923,47 @@ def test_a_run_that_is_never_shown_ends_the_wait_red(monkeypatch, capsys):
     monkeypatch.setattr(chain.time, "sleep", lambda _s: None)
     assert chain.main(["run-succeeded", "--run", "42", "--wait", "-1"]) == 1
     assert "timed out" in capsys.readouterr().out
+
+
+def _jobs(workflow: str) -> dict[str, Any]:
+    import yaml
+
+    return yaml.safe_load((ROOT / ".github/workflows" / workflow).read_text())["jobs"]
+
+
+def _waits(job: dict[str, Any]) -> list[int]:
+    """The seconds a job waits for each run it started."""
+    runs = "\n".join(step.get("run", "") for step in job.get("steps", ()))
+    return [int(wait) for wait in re.findall(r' run-succeeded --run "\$\w+" --wait (\d+)$', runs, re.MULTILINE)]
+
+
+def test_a_wait_for_a_run_is_as_long_as_the_run_may_take_and_ends_before_its_job():
+    """A good run is never called red for taking long: a release tag run took 32 minutes on 25 December.
+
+    The job itself would end without a word on which run it waited for.
+    """
+    workflows = [path.name for path in (ROOT / ".github/workflows").glob("*.yml")]
+    waits = {(name, key): _waits(job) for name in workflows for key, job in _jobs(name).items()}
+    assert {where for where, found in waits.items() if found} == {
+        ("release-chain.yml", "publish"),
+        ("release-tail.yml", "publish"),
+    }
+    texts = [(ROOT / ".github/workflows" / name).read_text() for name in workflows]
+    assert sum(map(len, waits.values())) == sum(text.count(" run-succeeded ") for text in texts)
+
+    # The whole Publish may take longer than the job that waits for it, so that job's own time is the limit: without
+    # its setup and the up to 6 minutes until the run is there.
+    (wait,) = waits["release-chain.yml", "publish"]
+    assert 8 <= _jobs("release-chain.yml")["publish"]["timeout-minutes"] - wait / 60 <= 12
+
+    upload = sum(job["timeout-minutes"] for job in _jobs("pypi.yml").values())  # one after the other
+    for wait in waits["release-tail.yml", "publish"]:  # a final's upload, and an rc's
+        assert upload < wait / 60 < _jobs("release-tail.yml")["publish"]["timeout-minutes"] / 2
+
+
+def test_nobody_waits_for_a_run_without_saying_how_long():
+    with pytest.raises(SystemExit):
+        chain.main(["run-succeeded", "--run", "42"])
 
 
 def test_no_workflow_watches_a_run_by_its_jobs():

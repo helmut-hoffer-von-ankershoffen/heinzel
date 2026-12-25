@@ -2698,7 +2698,8 @@ def parser() -> argparse.ArgumentParser:
             ("--wait", {"type": float, "default": 300}),
             ("--github-only", {"action": "store_true"}),
         ),
-        "run-succeeded": (("--run", {"required": True}), ("--wait", {"type": float, "default": 1800})),
+        # No default: how long a good run may take, only the workflow that waits for it knows.
+        "run-succeeded": (("--run", {"required": True}), ("--wait", {"type": float, "required": True})),
         "snapshot": (
             ("--version", {"required": True}),
             ("--wait", {"type": float, "default": 3600}),
