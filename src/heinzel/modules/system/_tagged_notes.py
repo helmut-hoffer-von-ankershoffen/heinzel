@@ -100,6 +100,7 @@ class Releases(Protocol):
 
     def latest(self, timeout: float) -> tuple[str, str | None]:
         """The newest version of the channel, and its page."""
+        ...
 
 
 def _versions(releases: Releases, installed: Version, timeout: float) -> dict[Version, datetime | None]:

@@ -71,6 +71,7 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("modules/ai/access/_mcp_stdio.py", "StdioMcp._take"): RUNTIME,
     ("modules/org/_attention_store.py", "_facts_of"): KEPT,
     ("modules/org/_reminder_service.py", "_recorded_executable"): PARSE_ONLY,
+    ("modules/system/_tagged_notes.py", "_kept"): CACHE,
     ("modules/system/bookmark/_service.py", "BookmarkService._favicon"): CACHE,
     ("modules/system/claude/_client.py", "_message"): RUNTIME,
     ("modules/system/daemon/_runtime.py", "tail"): SHOWN,
