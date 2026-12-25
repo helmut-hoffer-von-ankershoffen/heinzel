@@ -18385,7 +18385,7 @@ export interface components {
             updated_at: string;
             /**
              * Waiting Count
-             * @description Items open for the owner: open questions about jobs plus a pending check-in proposal.
+             * @description Items open for the owner: open questions about jobs plus a pending check-in proposal; write drafts of the removed preview are not counted.
              * @default 0
              */
             waiting_count: number;
