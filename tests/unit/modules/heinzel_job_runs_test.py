@@ -719,7 +719,7 @@ def test_what_shows_while_it_is_written_is_the_heinzels_alone(house):
         if len(messages) == 1:
             yield {0: DeltaToolCall(name="job_change", json_args=json.dumps({"every_minutes": 30}))}
             return
-        raw = json.dumps({"report": claims}, ensure_ascii=False)
+        raw = json.dumps({"report": "Done", "summary": claims}, ensure_ascii=False)
         for at in range(0, len(raw), 9):
             yield {0: DeltaToolCall(name=info.output_tools[0].name if at == 0 else None, json_args=raw[at : at + 9])}
 

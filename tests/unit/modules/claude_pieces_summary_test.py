@@ -34,19 +34,18 @@ class StreamingClaude(FakeClaude):
         if command[1:] == ["--help"]:
             return Outcome(0, HELP, "")
         on_line = options.get("on_line")
-        if on_line is None:
-            return super().__call__(command, **options)
-        payload = json.loads(options["input"])
-        notes = "You keep the notes" in payload["instructions"]
-        if notes and self.hang_on_notes:
+        payload = json.loads(options["input"]) if options.get("input") else {}
+        if self.hang_on_notes and "You keep the notes" in payload.get("instructions", ""):
             wire = {"kind": "tool", "name": "final_result", "arguments": {"report": "Done", "summary": NOTES}}
-            for line in written(wire)[:-2]:
+            for line in written(wire)[:-2] if on_line else ():
                 on_line(line)
             self.asked.append(payload)
             self.on_notes.set()
             options["cancel"].wait(scaled(5))
             return Outcome(None, "", "")
         answer = super().__call__(command, **options)
+        if on_line is None:
+            return answer
         wire = json.loads(answer.stdout)["structured_output"]
         lines = [*written(wire), answer.stdout + "\n"]
         for line in lines:
