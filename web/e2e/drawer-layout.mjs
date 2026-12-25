@@ -1,7 +1,8 @@
 // The phone navigation drawer's layout against a real isolated `hz ui` (tests/e2e/web_ui_test.py), never the live app.
 // The drawer is exactly the viewport high, only its navigation list scrolls (to the last item), the account row stays
 // pinned at the bottom, the page behind never scrolls, and the account menu opens above the row, inside the viewport,
-// scrolling itself when it is taller than the room. Mobile emulation in WebKit or Chromium, not a physical iPhone.
+// scrolling itself when it is taller than the room. Pulled to the left the drawer follows and closes, a short pull
+// springs back, and an upward one still scrolls the list. Mobile emulation in WebKit or Chromium, not a physical iPhone.
 // Usage: node e2e/drawer-layout.mjs URL SCREENSHOT_DIR [webkit|chromium]
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
@@ -70,6 +71,27 @@ const facts = (page) =>
       },
     };
   }, LAST);
+
+/** A pull from one point to another, then `held` before it is let go: a finger in Chromium, in WebKit the mouse. */
+async function pull(page, from, to, held = async () => {}) {
+  const steps = 12;
+  const at = (step) => ({ x: from.x + ((to.x - from.x) * step) / steps, y: from.y + ((to.y - from.y) * step) / steps });
+  if (engine === "chromium") {
+    const session = await page.context().newCDPSession(page);
+    const touch = (type, touchPoints) => session.send("Input.dispatchTouchEvent", { type, touchPoints });
+    await touch("touchStart", [at(0)]);
+    for (let step = 1; step <= steps; step += 1) await touch("touchMove", [at(step)]);
+    await held();
+    await touch("touchEnd", []);
+    await session.detach();
+  } else {
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(to.x, to.y, { steps });
+    await held();
+    await page.mouse.up();
+  }
+}
 
 const near = (actual, expected, label) =>
   assert.ok(Math.abs(actual - expected) <= 1, `${label}: ${actual} vs ${expected}`);
@@ -188,12 +210,56 @@ async function drive(viewport) {
       "last menu item reachable",
     );
     await page.screenshot({ path: join(shots, `drawer-${name}-menu.png`) });
+
+    // By hand: up it scrolls the list, a little to the left it springs back, further it follows and closes.
+    await page.keyboard.press("Escape");
+    await menu.waitFor({ state: "hidden" });
+    const list = await drawer.locator("nav").boundingBox();
+    const middle = { x: list.x + list.width * 0.8, y: list.y + list.height / 2 };
+    const isOpen = () => drawer.evaluate((element) => element.open);
+    const place = () => drawer.evaluate((element) => element.getBoundingClientRect().left);
+    // Chromium hands a finger's last move over with its next frame.
+    const follows = (left) =>
+      page.waitForFunction(
+        (wanted) =>
+          Math.abs(document.querySelector("dialog.mobile-navigation").getBoundingClientRect().left - wanted) <= 1,
+        left,
+        { timeout: 5000 },
+      );
+    if (engine === "chromium") {
+      await drawer.locator("nav").evaluate((element) => {
+        element.scrollTop = 0;
+      });
+      await pull(page, middle, { x: middle.x - 8, y: list.y + 10 });
+      await page.waitForFunction(() => document.querySelector("dialog.mobile-navigation nav").scrollTop > 20);
+      near(await place(), 0, "scrolling the list leaves the drawer in its place");
+    }
+    await pull(page, middle, { x: middle.x - 40, y: middle.y }, async () => {
+      await follows(-40);
+      await page.waitForTimeout(150); // it rests: no flick
+    });
+    await page.waitForFunction(() => {
+      const { style } = document.querySelector("dialog.mobile-navigation");
+      return style.transform === "" && style.transition === "";
+    });
+    near(await place(), 0, "a short pull springs back");
+    assert.equal(await isOpen(), true, "a short pull closes nothing");
+    const address = page.url();
+    await pull(page, middle, { x: middle.x - 180, y: middle.y + 6 }, async () => {
+      await follows(-180);
+      await page.screenshot({ path: join(shots, `drawer-${name}-pulled.png`) });
+    });
+    await page.waitForFunction(() => !document.querySelector("dialog.mobile-navigation").open);
+    assert.equal(page.url(), address, "a pull presses nothing it began on");
+    await page.getByRole("button", { name: "Open navigation", exact: true }).click();
+    near(await place(), 0, "opened again it stands in its place");
     result.cases.push({
       viewport,
       listScrolls: true,
       pinned: true,
       menuInside: true,
       menuScrolls: scrolls,
+      pulled: true,
       pageStill: true,
     });
   } finally {

@@ -15,6 +15,7 @@ import {
   Video,
 } from "lucide-react";
 import { type ReactNode, useEffect, useId, useState } from "react";
+import { afresh } from "@/api/afresh";
 import { readDeadline } from "@/api/deadline";
 import { keys } from "@/api/keys";
 import { ReadError, standing } from "@/api/standing";
@@ -85,7 +86,7 @@ export function useWeek(offset: number, enabled = true) {
         new Request(url, {
           signal: readDeadline(signal),
           cache: "no-store",
-          headers: { Authorization: `Bearer ${token() ?? ""}` },
+          headers: { Authorization: `Bearer ${token() ?? ""}`, ...afresh() },
         }),
       );
       if (!response.ok) throw new ReadError(response.status, t("calendar.unavailable"));

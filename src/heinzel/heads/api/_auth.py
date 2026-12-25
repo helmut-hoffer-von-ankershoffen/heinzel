@@ -24,6 +24,8 @@ from heinzel.heads._exposure import API_PRIVATE
 from heinzel.heads._kit import SessionKey
 from heinzel.kernel import CurrentUser, HeinzelError
 from heinzel.kernel._identity import LOCAL_PERMISSIONS, CallIdentity, Principal
+from heinzel.services.core._afresh import HEADER as AFRESH
+from heinzel.services.core._afresh import asking_afresh
 from heinzel.services.core._paired_devices import UNREADABLE, DevicesUnavailableError
 
 DIRECTORY_MODE = 0o700
@@ -152,7 +154,7 @@ def bind_auth(  # noqa: PLR0913 - the build options governing request authorizat
                 status_code=api.UNAUTHORIZED, content={"error": problem}, headers={"WWW-Authenticate": "Bearer"}
             )
         # Explicitly clear inherited identity for public REST, even if its server was started from a local call.
-        with user.using(identity):
+        with user.using(identity), asking_afresh(AFRESH in headers):
             response = await call_next(request)
         if token is not None or credentials is not None:
             response.headers["Cache-Control"] = "no-store"

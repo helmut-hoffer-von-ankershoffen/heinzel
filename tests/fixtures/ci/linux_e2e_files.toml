@@ -38,6 +38,8 @@ unmeasured = 30
 "tests/e2e/onboarding_team_name_test.py" = 41
 "tests/e2e/plugin_view_style_test.py" = 5
 "tests/e2e/private_skill_mobile_test.py" = 7
+# No run here has had it yet: 36 s on a Mac of 18 cores, times 69 / 49, as below.
+"tests/e2e/pull_refresh_test.py" = 50
 "tests/e2e/read_set_approval_prototype_test.py" = 17
 "tests/e2e/scheduled_connected_test.py" = 132
 "tests/e2e/scheduled_notification_review_test.py" = 71

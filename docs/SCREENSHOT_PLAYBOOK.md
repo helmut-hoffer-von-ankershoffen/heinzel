@@ -45,8 +45,7 @@ are the only guides. Add no new mascots.
   intentionally select a flat fallback; a screenshot of that fallback does not prove the globe rendered.
 - **Wait for every captioned contribution.** Readiness of one widget does not prove that the ticker, footer,
   sidebar or panel is populated. Match each claimed surface to its own visible content and renderer before
-  saving. An independent World Clock review caught missing lazy ticker/footer content after the main widget
-  was ready; the capture must wait for all the surfaces its caption promises.
+  saving.
 - **Clear accidental interaction states.** After necessary clicks, move the pointer to a neutral, noninteractive
   region. Check hover underlines, tooltips, focus rings and selected rows. Preserve a state only when it is part
   of the story; never remove legitimate keyboard focus from an accessibility demonstration.
@@ -60,9 +59,8 @@ are the only guides. Add no new mascots.
   the SDK version. Capture against the intended built app, not an unrelated development server.
 
 These choices belong in the editable scene plan and source-based story, so the next capture repeats them.
-For the plugin toolkit, consult `docs/SCREENSHOT_AUTHORING.md` in its owning checked-out repository and record the
-checkout revision. Verify that each command exists in the installed toolkit version before using it. Capture
-workflow changes can be under review independently of published gallery assets.
+The commands for plugins are in the
+[screenshot guide of heinzel-plugins](https://github.com/helmut-hoffer-von-ankershoffen/heinzel-plugins/blob/main/docs/SCREENSHOT_AUTHORING.md).
 
 ## Review privacy and usefulness
 
