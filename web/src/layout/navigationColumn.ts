@@ -8,22 +8,26 @@ import { navigationWidth, readNavigationWidth, writeNavigationWidth } from "@/li
 const ROOMY = 1024;
 /** What the person chose; without it the column is open where there is room. */
 const CHOICE = "hz.nav.open";
+/**
+ * The person's own fold. Not "false": earlier versions stored that for a window that got narrow as well, so it says
+ * nothing about the person. They read any other word as folded, so this one holds for them too.
+ */
+const FOLDED = "folded";
 /** Opened by the person in a narrow window: it stays open there after a reload. Any fold ends it. */
 const OPEN_IN_NARROW = "hz.nav.open.narrow";
 
-function read(key: string): boolean | null {
+function read(key: string): string | null {
   try {
-    const saved = localStorage.getItem(key);
-    return saved === null ? null : saved === "true";
+    return localStorage.getItem(key);
   } catch {
     return null;
   }
 }
 
-function write(key: string, value: boolean | null): void {
+function write(key: string, value: string | null): void {
   try {
     if (value === null) localStorage.removeItem(key);
-    else localStorage.setItem(key, String(value));
+    else localStorage.setItem(key, value);
   } catch {
     // Not remembered.
   }
@@ -32,8 +36,8 @@ function write(key: string, value: boolean | null): void {
 /** `held`: the window's width never folds it (the phone app, which has a drawer). */
 export function useNavigationOpen(held: boolean): [boolean, (change: (open: boolean) => boolean) => void] {
   const [column, setColumn] = useState(() => ({
-    chosen: read(CHOICE) ?? true,
-    folded: window.innerWidth < ROOMY && read(OPEN_IN_NARROW) !== true,
+    chosen: read(CHOICE) !== FOLDED,
+    folded: window.innerWidth < ROOMY && read(OPEN_IN_NARROW) !== "true",
   }));
   const open = column.chosen && !column.folded;
   const now = useRef(open);
@@ -56,8 +60,8 @@ export function useNavigationOpen(held: boolean): [boolean, (change: (open: bool
   const choose = useCallback((change: (open: boolean) => boolean) => {
     const next = change(now.current);
     now.current = next;
-    write(CHOICE, next);
-    write(OPEN_IN_NARROW, next && window.innerWidth < ROOMY ? true : null);
+    write(CHOICE, next ? "true" : FOLDED);
+    write(OPEN_IN_NARROW, next && window.innerWidth < ROOMY ? "true" : null);
     setColumn({ chosen: next, folded: false });
   }, []);
   return [open, choose];

@@ -58,6 +58,19 @@ describe("the left column in a window that changes its width", () => {
     expect(open()).toBe(true);
   });
 
+  it("opens in a wide window though an earlier version had stored the window's own fold like a choice", async () => {
+    localStorage.setItem("hz.nav.open", "false");
+    set(1440);
+    const { unmount } = renderAt("/doctor");
+    expect(open()).toBe(true);
+    // Folded by the person it stays folded, and an earlier version reads it as folded too.
+    await press("Collapse navigation");
+    expect(["true", "false", null]).not.toContain(localStorage.getItem("hz.nav.open"));
+    unmount();
+    renderAt("/doctor");
+    expect(open()).toBe(false);
+  });
+
   it("starts folded in a narrow window, whatever was chosen in a wide one, and opens when it gets wide", () => {
     localStorage.setItem("hz.nav.open", "true");
     set(900);
