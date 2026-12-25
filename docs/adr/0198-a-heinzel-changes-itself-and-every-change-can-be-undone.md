@@ -124,6 +124,6 @@ What a stranger wrote may ask for a change. What stops it, for each way in:
 ### Confirmation
 
 `tests/unit/modules/heinzel_change_test.py`, `heinzel_change_review_test.py`, `heinzel_change_again_test.py`,
-`heinzel_change_review3_test.py`, `heinzel_change_review4_test.py` and `heinzel_other_test.py` hold each point, with a test for each row of the table. One
-of them changes and undoes a job in any order and compares it with the changes that are not undone. Another fails when a
-job gets a field that the list of changes has no words for.
+`heinzel_change_review3_test.py`, `heinzel_change_review4_test.py` and `heinzel_other_test.py` hold each point, with a
+test for each row of the table. One of them changes and undoes a job in any order and compares it with the changes that
+are not undone. Another fails when a job gets a field that the list of changes has no words for.
