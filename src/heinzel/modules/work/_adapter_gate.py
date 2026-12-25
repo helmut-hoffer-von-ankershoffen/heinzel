@@ -10,6 +10,7 @@ __lazy_modules__ = ["heinzel.modules.work._names"]
 import contextlib
 import errno
 import ipaddress
+import re
 import socket
 import threading
 import time
@@ -30,9 +31,14 @@ clients that only hold on to a connection keep nobody out."""
 ROOM = 1.0
 """Seconds until the connection that has to go is gone."""
 TRIES = 20
+INTERNET = ipaddress.ip_network("2000::/3")
+"""Where all of the internet's IPv6 addresses are. Python calls some others global as well."""
 TRANSLATED = ipaddress.ip_network("64:ff9b::/96")
 """Addresses by which a network without IPv4 reaches it: the last four bytes are the real address (RFC 6052)."""
 REMEMBERED = 100
+METHODS = frozenset({"CONNECT", "GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "TRACE"})
+PLACE = re.compile(r"[a-zA-Z0-9._-]{1,253}(:[0-9]{1,5})?|\[[0-9a-fA-F:.]{2,45}\](:[0-9]{1,5})?")
+"""A host as it may be shown, with its port."""
 
 Dial = Callable[[str], socket.socket]
 
@@ -45,9 +51,9 @@ def dial(host: str) -> socket.socket:
     """
     for *_, place in socket.getaddrinfo(host, HTTPS, type=socket.SOCK_STREAM):
         address = ipaddress.ip_address(str(place[0]).partition("%")[0])
-        address = getattr(address, "ipv4_mapped", None) or address
         behind = ipaddress.IPv4Address(address.packed[-4:]) if address in TRANSLATED else address
-        if not (address.is_global and behind.is_global) or behind.is_multicast:
+        reachable = behind.version == 4 or behind in INTERNET  # noqa: PLR2004 - IPv4
+        if not (reachable and address.is_global and behind.is_global) or behind.is_multicast:
             continue
         with contextlib.suppress(OSError):
             return socket.create_connection((str(address), HTTPS), timeout=PATIENCE)
@@ -157,7 +163,7 @@ class Gate:
     def _note(self, asked: str) -> None:
         with self._lock:
             if len(self._refused) < REMEMBERED:
-                self._refused["".join(sign for sign in asked if sign.isprintable())[:300]] = None
+                self._refused[asked] = None
 
     def _connect(self, client: socket.socket, kept: list[socket.socket]) -> None:
         head, until = b"", time.monotonic() + PATIENCE
@@ -167,12 +173,12 @@ class Gate:
         request, _, rest = head.partition(b"\r\n\r\n")
         words = request.split(b"\r\n")[0].decode("latin-1").split(" ")
         if len(words) != 3 or words[0] != "CONNECT":  # noqa: PLR2004 - method, target, version
-            self._note(" ".join(words[:2]))
+            self._note(f"{words[0] if words[0] in METHODS else 'an odd request'} {_place((*words, '')[1])}".strip())
             _answer(client, "405 Only CONNECT")
             return
         host, _, port = words[1].lower().rpartition(":")
         if port != str(HTTPS) or host not in self._hosts:
-            self._note(words[1])
+            self._note(_place(words[1]) or "an odd address")
             _answer(client, "403 Not on the list")
             return
         try:
@@ -195,7 +201,7 @@ class Gate:
         """Whether the client asks the server for this very host."""
         name = server_name(hello)
         if name != host:
-            self._note(f"{name or 'an unnamed server'} behind {host}")
+            self._note(f"{_place(name) or 'an unnamed server'} behind {host}")
         return name == host
 
     def _pass_on(self, client: socket.socket, server: socket.socket, host: str, rest: bytes) -> None:
@@ -216,6 +222,12 @@ class Gate:
         client.settimeout(None)
         _pour(client, server)
         back.join()
+
+
+def _place(asked: str) -> str:
+    """The host of an address, and its port. The rest may hold a password or a token, and this is shown to a person."""
+    host = re.split(r"[/?#]", asked.partition("://")[2] or asked, maxsplit=1)[0].rpartition("@")[2]
+    return host if PLACE.fullmatch(host) else ""
 
 
 def _record(source: socket.socket, have: bytes = b"") -> tuple[bytes, bytes]:

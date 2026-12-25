@@ -111,6 +111,28 @@ def test_whatever_else_is_asked_is_refused_and_noted(gate, servers, request_, st
     assert gate.refused[0].isprintable()
 
 
+@pytest.mark.parametrize(
+    ("request_", "noted"),
+    [
+        ("GET http://user:made-up@evil.example:80/x?access_token=made-up HTTP/1.1", "GET evil.example:80"),
+        ("GET http://evil.example?made-up HTTP/1.1", "GET evil.example"),
+        ("POST http://evil.example#made-up@x HTTP/1.1", "POST evil.example"),
+        ("GET /made-up HTTP/1.1", "GET"),
+        ("made-up evil.example HTTP/1.1", "an odd request evil.example"),
+        ("CONNECT user:made-up@evil.example:443 HTTP/1.1", "evil.example:443"),
+        ("CONNECT evil.example:443/made-up HTTP/1.1", "evil.example:443"),
+        ("CONNECT [2606:4700::1]:443 HTTP/1.1", "[2606:4700::1]:443"),
+        ("CONNECT made\x1bup:443 HTTP/1.1", "an odd address"),
+        ("CONNECT made-up:made-up HTTP/1.1", "an odd address"),
+        ("made-up", "an odd request"),
+    ],
+)
+def test_of_what_it_refuses_the_gate_keeps_the_host_and_nothing_that_may_be_secret(gate, request_, noted):
+    with asked(gate, request_):
+        pass
+    assert gate.refused == (noted,)
+
+
 @pytest.mark.parametrize("together", [False, True])  # with the request, before the gate said yes
 @pytest.mark.parametrize(
     ("first", "noted"),
@@ -359,6 +381,18 @@ def test_a_closed_gate_ends_what_is_open_and_listens_no_more(servers):
     assert threading.active_count() <= before
 
 
+def test_a_client_that_was_let_in_just_before_the_gate_closed_gets_no_answer(gate, servers):
+    near, far = socket.socketpair()
+    gate.close()
+    gate._slots.acquire()
+    gate._waits_for(far)
+    with near:
+        near.sendall(f"CONNECT {LISTED}:443 HTTP/1.1\r\n\r\n".encode())
+        gate._serve(far)
+        assert near.recv(100) == b""
+    assert servers.asked == []
+
+
 def test_no_free_port_on_both_loopbacks_is_no_gate(monkeypatch):
     create = socket.create_server
 
@@ -386,6 +420,11 @@ def test_no_free_port_on_both_loopbacks_is_no_gate(monkeypatch):
             "224.0.0.251",
             "ff0e::1",
             "64:ff9b::10.0.0.5",
+            "::10.0.0.5",
+            "::ffff:0:10.0.0.5",
+            "fec0::1",
+            "5f00::1",
+            "2002:a00:5::1",
         ),
     ],
 )
@@ -402,9 +441,10 @@ def test_a_listed_name_that_leads_to_this_mac_or_its_network_is_not_followed(mon
         dial(LISTED)
 
 
-def test_a_listed_name_is_looked_up_once_and_the_address_is_used(monkeypatch):
+@pytest.mark.parametrize("address", ["1.1.1.1", "2606:4700:4700::1111", "64:ff9b::101:101"])
+def test_a_listed_name_is_looked_up_once_and_the_address_is_used(monkeypatch, address):
     near, far = socket.socketpair()
-    places = [("127.0.0.1", 443), ("1.1.1.1", 443)]
+    places = [("127.0.0.1", 443), (address, 443)]
     went: list[object] = []
 
     def connect(place: object, **_: object) -> socket.socket:
@@ -415,4 +455,4 @@ def test_a_listed_name_is_looked_up_once_and_the_address_is_used(monkeypatch):
     monkeypatch.setattr(gating.socket, "create_connection", connect)
     with near, far:
         assert dial(LISTED) is near
-    assert went == [("1.1.1.1", 443)]
+    assert went == [(address, 443)]
