@@ -37,7 +37,7 @@ from tests.unit.heads.desktop_previous_test import OLD, hz_app, mac, too_old
 pytestmark = pytest.mark.unit
 __all__ = ["local_installation", "mac"]
 START = datetime(2026, 12, 24, 8, tzinfo=UTC)
-TOO_NEW = "The Heinzelmännchen app needs macOS 15.0 or newer, this Mac runs 14.7.1."
+TOO_NEW = "The Heinzelmännchen app needs macOS 15.0 or newer."
 NOT_STARTED = "The new Heinzelmännchen app did not start on this Mac."
 ENDS = pytest.mark.parametrize("macos", [True, False], ids=["macOS is too old", "it did not start"])
 
@@ -213,22 +213,28 @@ def test_an_old_macos_is_told_once_and_truthfully(mac, server, monkeypatch, capl
     )
     assert not said.update_app  # a button could not help
     server.dismiss()
-    server._version = "99.0.0"  # the next hz, whose app needs the same macOS
-    assert [*server.looks(2)]
-    assert server.downloads == 2
-    assert server.status().message is None
+    for version in ("99.0.0", "99.1.0"):  # the next hz, whose app needs the same macOS
+        server._version = version
+        assert [*server.looks(2)]
+        assert server.downloads == 1
+        assert server.status().message is None
 
 
-def test_an_app_that_needed_a_newer_macos_comes_once_that_is_here(mac, server, monkeypatch):
+@pytest.mark.parametrize("here", ["14.8", "15.0", "15.1", "26.0"])
+@pytest.mark.parametrize("version", [__version__, "99.0.0"])
+def test_an_app_that_needed_a_newer_macos_comes_once_that_is_here(mac, server, monkeypatch, here, version):
     mac.open = False
     too_old(monkeypatch)
     assert [*server.looks(1)]
     assert not mac.native
-    newer = SimpleNamespace(mac_ver=lambda: ("15.1", ("", "", ""), "arm64"))
+    newer = SimpleNamespace(mac_ver=lambda: (here, ("", "", ""), "arm64"))
     monkeypatch.setattr(_desktop_bundle, "platform", newer)
     monkeypatch.setattr(_desktop_update_settled, "platform", newer)
+    server._version = version
     assert [*server.looks(1)]
-    assert mac.native
+    comes = here != "14.8"  # another macOS, and still too old
+    assert mac.native is comes
+    assert comes or server.downloads == 1
 
 
 def fail(mac, monkeypatch, *, macos: bool) -> str:

@@ -448,14 +448,15 @@ def _verify_bundle(bundle: Path, version: str, flavor: DesktopFlavor) -> None:
 def runs_here(bundle: Path, version: str, home: Path) -> None:
     """Refuse an app that needs a newer macOS than this Mac's, before the present one is closed or replaced.
 
-    It is noted for `version`: nothing tries it again by itself until this Mac has another macOS.
+    It is noted, and nothing tries this or a later version by itself until this Mac has that macOS.
 
     Raises:
         DesktopInstallationError: If this Mac's macOS is too old for it.
     """
     if (macos := newer_macos(bundle)) is not None:
-        reason = f"The Heinzelmännchen app needs macOS {macos[0]} or newer, this Mac runs {macos[1]}."
-        settle_desktop_update(home, version, reason, macos=macos[1])
+        needs = f"The Heinzelmännchen app needs macOS {macos[0]} or newer"
+        settle_desktop_update(home, version, f"{needs}.", macos=macos[0])  # this Mac's own may change meanwhile
+        reason = f"{needs}, this Mac runs {macos[1]}."
         raise DesktopInstallationError(reason, needs_macos(reason))
 
 

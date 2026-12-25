@@ -52,8 +52,9 @@ and authenticated host operations.
   opens it, the Electron app goes back with its record, and only a person or the next version tries again. One that
   was changed since, or is from before hz signed its apps, goes to the Trash instead. Nobody watches a start from Finder
   or the Dock; `hz app open` brings the old app back then. A Mac whose macOS is older than the Swift app needs (15) keeps
-  its Electron app, which gets no more updates; hz says so once and asks again only when macOS or the version changes.
-  `--flavor electron` on a Mac says that there is no such app any more.
+  its Electron app, which gets no more updates; hz says so once, downloads no later version only to refuse it, and brings
+  the app once the Mac runs that macOS; `hz app install` tries at any time. `--flavor electron` on a Mac says that there
+  is no such app any more.
 
 ### Consequences
 

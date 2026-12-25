@@ -1,7 +1,6 @@
 """Web update facts describe the running profile and frontend without checking the network or changing a pin."""
 
 import hashlib
-import platform
 import threading
 from datetime import UTC, datetime
 from pathlib import Path
@@ -585,11 +584,12 @@ def test_an_app_this_account_may_not_replace_is_never_restarted_on_its_own(make_
     assert app.post("/api/update-status/desktop?automatic=true", headers=AUTH).status_code == 409
 
 
-@pytest.mark.parametrize("macos", [None, platform.mac_ver()[0]], ids=["it did not start", "macOS is too old"])
+@pytest.mark.parametrize("macos", [None, "15.0"], ids=["it did not start", "macOS is too old"])
 def test_an_app_that_cannot_run_here_is_never_restarted_on_its_own(make_kernel, tmp_path, monkeypatch, macos):
     """The page offers the button only where it can help; the page of an older hz still asks, and hears why not."""
     _app_here(monkeypatch, "0.0.1", "native")
     monkeypatch.setattr(_updates.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(_updates.platform, "mac_ver", lambda: ("14.7.1", ("", "", ""), "arm64"))
     monkeypatch.setattr(Kernel, "fresh_settings", lambda self: self.settings)
     started = []
     monkeypatch.setattr(_updates.SYSTEM_RUNNER, "spawn", lambda command, **_kwargs: started.append(command))
