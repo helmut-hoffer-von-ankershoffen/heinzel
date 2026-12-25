@@ -16,8 +16,8 @@ from heinzel.modules.heinzel._job_models import HeinzelJob, JobWhen
 
 _BEFORE: Final = r"\b(?:at|it|um|auf)\s+"
 _AFTER: Final = (
-    r"(?=\s*(?:$|[!;]|\.(?!\d)|(?:now|again|in the (?:morning|afternoon|evening))\b"
-    r"|,?\s*(?:please|bitte|and|und|instead)\b))"
+    r"(?=\s*(?:$|[!;|]|\.(?!\d)|(?:now|again|in the (?:morning|afternoon|evening))\b"
+    r"|,?\s*(?:please|bitte|and|und|instead|but|aber)\b))"
 )
 """What stands around a number that is a clock time by itself: “make it 9”, “at 9, please”; not “at 9 people”, “5
 lines”, “at 6, now 8 people” or “what is on at 3?”."""
@@ -34,20 +34,21 @@ _NO: Final = re.compile(
 """“never make it 9”, “it isn't at 9”, “leave it”; a plain “No, make it 9” is no such word."""
 _TIME: Final = r"\d{1,2}(?:[:.]\d{2})?(?:\s*(?:am|pm|uhr|o.?clock)\b)?"
 _LEFT_OUT: Final = re.compile(
-    r"\b(?:instead of|rather than|(?:an)?statt|au(?:ß|ss)er|except|no|(?:any|every)\w*(?: time)? but)\s+"
+    r"\b(?:instead of|rather than|(?:an)?statt|au(?:ß|ss)er|except|without|ohne|no|(?:any|every)\w*(?: time)? but)\s+"
     rf"(?:(?:at|for|um)\s+)?{_TIME}(?:\s*(?:and|or|und|oder)\s+(?:(?:at|um)\s+)?{_TIME})*"
     rf"|\b{_TIME}\s+(?:was|were|war|waren|(?:is|ist)\s+(?:wrong|too|falsch|zu))\b",
     re.IGNORECASE,
 )
 """“08:00 instead of 06:30”, “anything but 06:30”, “no 06:30 please”, “06:30 was wrong”: only that one time is out."""
 _ASKS: Final = re.compile(
-    r"\b(?:(?:can|could|would|will) you|(?:kannst|könntest|würdest) du|please|bitte|make it|(?:what|how) about)\b",
+    r"\b(?:(?:can|could|would|will) you|(?:kannst|könntest|würdest) du|please|bitte|(?:what|how) about)\b"
+    r"|^\W*(?:(?:and|then|ok|okay)\W+)*make it\b",
     re.IGNORECASE,
 )
 _WHAT: Final = re.compile(
     r"\b(?:what(?! about)|when|where|who|why|how(?! about)|which|was|wann|wo|wer|warum|wie|welche\w*)\b", re.IGNORECASE
 )
-"""“Can you make it 06:30?” asks for a change; “What is on at 3 pm?” and “Is 3 pm free?” do not."""
+"""“Can you make it 06:30?” asks for a change; “What is on at 3 pm?” and “Did you make it 06:30?” do not."""
 _HOURS: Final = 12
 
 

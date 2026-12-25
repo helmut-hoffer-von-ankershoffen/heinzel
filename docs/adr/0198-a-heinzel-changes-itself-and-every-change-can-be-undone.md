@@ -79,15 +79,16 @@ all is well, and one press when it is not.
     "anything but 06:30"). An hour in a question counts only when it asks for a change ("can you make it 06:30?"), and a
     price is no time. A time that stands in a message and is not the wish can still move a job; it is in the list, with
     its Undo.
-11. **A wish about another Heinzel is a card, and it changes that one.** "Anton should only come every two hours", said to
-    Helga, made a second Anton, for she knew of none. Each chat now hears the names of the living Heinzels with the
-    titles and times of their jobs, and can read their tasks when it needs them. What it wants of another one stands on a
-    card where the person said it: how the job would be, how it is, one press. Pause, start again and retire are such
+11. **A wish about another Heinzel is a card, and it changes that one.** "Anton should only come every two hours", said
+    to Helga, made a second Anton, for she knew of none. Each chat now hears the names of the living Heinzels with the
+    titles and times of their jobs, and can read their tasks when it needs them. What it wants of another one stands on
+    a card where the person said it: how the job would be, how it is, one press. Pause, start again and retire are such
     cards as well, retire in red. Each job of the other one has a card of its own; a second wish about the same job goes
-    onto its card. The card has the name that Heinzel has today, whatever it was called when the wish was said. A press on
-    a card that no longer says what is there is refused and shows it anew. After the press the card says what was saved,
-    read from the list of the other Heinzel, with its Undo. A name that nobody or more than one has makes the Heinzel ask
-    back. In Anton's own chat it still happens at once.
+    onto its card. "Pause Anton" stands beside a card about one of his jobs; only retire takes the others away. The card
+    has the name that Heinzel has today, whatever it was called when the wish was said. A press on a card that no longer
+    says what is there is refused and shows it anew. After the press the card says what was saved, read from the list of
+    the other Heinzel, with its Undo. A name that nobody or more than one has makes the Heinzel ask back. In Anton's own
+    chat it still happens at once.
 
 What a stranger wrote may ask for a change. What stops it, for each way in:
 

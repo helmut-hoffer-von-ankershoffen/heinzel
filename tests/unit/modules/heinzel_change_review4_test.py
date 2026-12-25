@@ -5,6 +5,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
+from heinzel.modules.heinzel._about_itself import withheld
 from heinzel.modules.heinzel._asked_for import asks_for
 from heinzel.modules.heinzel._change_models import Author
 from heinzel.modules.heinzel._job_journal import JobJournal
@@ -180,3 +181,18 @@ def test_every_night_belongs_to_the_evening_it_began(days, first, last, every):
         found.append(slot)
     assert [each.astimezone(berlin) for each in found] == due
     assert len(crons(when)) <= len(clock_times(when)) * 2
+
+
+def test_the_words_a_person_wrote_themselves_are_theirs_again_after_an_undo(helga):  # noqa: F811
+    """Fifth review, F1: only what the read brought counts, not every word that comes back with it."""
+    helga.later += timedelta(minutes=6)
+    helga.saves(task="Weather, letters.")
+    after_reading(helga, task="Weather, letters, zorblax.")
+    helga.later += timedelta(minutes=6)
+    helga.saves(task="Only letters.")
+    helga.undo(helga.changes()[0])
+    assert "zorblax" in helga.job().task
+    helga.later += timedelta(minutes=6)
+    helga.saves(task="Letters.")
+    with helga.user.local("cli"):
+        assert withheld(helga.crud, helga.session) == frozenset()

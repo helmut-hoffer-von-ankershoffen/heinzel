@@ -492,6 +492,7 @@ class JobJournal:
             data["job_id"] = ask.job.job_id
         elif ask.other is not None:
             data |= {"job_id": ask.other.session_id, "their_job": ask.other.job_id}
+            data |= {"ends": True} if ask.other.state == "retire" else {}
         writer.append(ASKED if about in {"access", "heinzel"} else JOB_ASKED, key=ask.ask_id, data=data)
 
     def open_ask(self, session: str, ask_id: str, digest: str) -> HeinzelAsk:
