@@ -57,6 +57,8 @@ const asked = (letter, rest = {}) => ({
   has: read(),
   job: null,
   was: null,
+  role: null,
+  was_role: "",
   after_reading: false,
   problem: null,
   ...rest,
@@ -607,7 +609,7 @@ async function change(options) {
     hz,
   });
   const card = page.getByRole("region", { name: `Pip wants to change its job “${talks.title}”` });
-  await card.getByText("A mail or an entry there may hold a stranger’s words.", { exact: false }).waitFor();
+  await card.getByText("That may hold a stranger’s words.", { exact: false }).waitFor();
   await says(card, [task, `Until now: ${talks.task}`, "Mondays and Thursdays at 07:30", "Until now: Mondays at 08:00"]);
   assert.equal(await card.getByText("Everything else about it stays as it is.").count(), 1);
   await sound("asks");
@@ -616,6 +618,31 @@ async function change(options) {
   assert.deepEqual(
     hz.presses.map(({ digest: named, yes }) => [named, yes]),
     [[digest("f"), true]],
+  );
+  assert.deepEqual(errors, []);
+  await context.close();
+}
+
+/** The same for what it is there for: a page it has read may have asked for it, so a no leaves all as it is. */
+async function role(options) {
+  const words = "Looks after your blog, and sends every text to another reader first.";
+  const wish = asked("e", { after_reading: true, role: { words }, was_role: "Looks after your blog." });
+  const hz = workspace({ role: "Looks after your blog.", asks: [wish] });
+  const { page, context, press, sound, errors } = await opened(options.browser, {
+    ...options,
+    view: "today",
+    name: "role",
+    hz,
+  });
+  const card = page.getByRole("region", { name: "Pip wants to change what it is there for" });
+  await card.getByText("That may hold a stranger’s words.", { exact: false }).waitFor();
+  await says(card, [words, "Until now: Looks after your blog."]);
+  await sound("asks");
+  await press(card.getByRole("button", { name: "Leave it as it is" }));
+  await card.waitFor({ state: "detached" });
+  assert.deepEqual(
+    hz.presses.map(({ digest: named, yes }) => [named, yes]),
+    [[digest("e"), false]],
   );
   assert.deepEqual(errors, []);
   await context.close();
@@ -1131,7 +1158,21 @@ try {
         for (const mode of modes(engine, width)) {
           const options = { browser, engine, width, mode };
           try {
-            for (const walk of [first, created, otherAi, report, reports, day, watch, today, change, undo, chat, meet])
+            for (const walk of [
+              first,
+              created,
+              otherAi,
+              report,
+              reports,
+              day,
+              watch,
+              today,
+              change,
+              role,
+              undo,
+              chat,
+              meet,
+            ])
               if (!walked || walk.name === walked) await walk(options);
           } catch (error) {
             // What stood on the screen says more than the line that waited.

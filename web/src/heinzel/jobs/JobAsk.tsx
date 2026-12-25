@@ -1,5 +1,5 @@
-// The question about one of a Heinzel's own jobs (ADR 0194), which it asks once it has read private data: what would be
-// new, beside what stands today, word for word and never folded, because the yes covers the whole job.
+// The questions about a Heinzel's own words (ADR 0194, 0198), which it asks once it has read what a stranger may have
+// written: what would be new, beside what stands today, word for word and never folded, because the yes covers all of it.
 import { useId } from "react";
 import { t } from "@/i18n";
 import { QuestionCard, type QuestionProps } from "./QuestionCard";
@@ -55,6 +55,21 @@ export function JobAsk({ job, ...question }: QuestionProps & { job: HeinzelJob }
         />
       ))}
       {shown.length < PARTS.length && <p className="text-muted-foreground">{t("jobs.other.rest")}</p>}
+    </QuestionCard>
+  );
+}
+
+/** What it is there for, as it would be. */
+export function RoleAsk({ words, ...question }: QuestionProps & { words: string }) {
+  const was = question.ask.was_role;
+  return (
+    <QuestionCard
+      {...question}
+      asks={t("role.asks", { name: question.name })}
+      yes={t("jobs.other.yes")}
+      no={t("jobs.other.no")}
+    >
+      <Part label={t("changes.part.role")} now={lines(words)} before={was ? lines(was) : null} />
     </QuestionCard>
   );
 }

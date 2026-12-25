@@ -23,8 +23,10 @@ from heinzel.modules.heinzel._data_journal import (
     note,
     note_kept_in,
     note_read,
+    note_stranger,
     questions,
     standing,
+    turns_that_heard_a_stranger,
     turns_that_read,
 )
 from heinzel.modules.heinzel._session_protocol import SessionRepository
@@ -69,6 +71,7 @@ class TurnDataRights:
         self._session, self._turn, self._attended, self._in_chat = session, turn, attended, in_chat
         self._lock = threading.Lock()
         self._has_read = False
+        self._strangers = set[str]()
 
     def _events(self) -> list[SessionEvent]:
         with self._current.local_read(READS):
@@ -138,9 +141,32 @@ class TurnDataRights:
         )
 
     def heard(self, turns: frozenset[str]) -> None:
-        """Remember when one of the answers in the turn's history may repeat such data: then so may its own."""
-        if turns & turns_that_read(self._events()):
+        """Remember when one of the answers in the turn's history may repeat such data: then so may its own.
+
+        The same for one that may repeat what somebody outside wrote.
+        """
+        events = self._events()
+        if turns & turns_that_read(events):
             self.note_read("heard")
+        if turns & turns_that_heard_a_stranger(events):
+            self.note_stranger("heard")
+
+    def note_stranger(self, where: str) -> None:
+        """Remember that the turn heard words from outside, also for the turns that will hear its answer.
+
+        `where` is one of hz's own words, such as `page` or `plugin`: never a name. Nothing has to stay in for it.
+        """
+        with self._lock:
+            if where in self._strangers:
+                return
+            self._strangers.add(where)
+        with self._current.local_read(READS):
+            note_stranger(self._repository, self._session, self._turn, where)
+
+    def heard_a_stranger(self) -> bool:
+        """Whether words from outside are in this turn, which somebody else may have written."""
+        with self._lock:
+            return bool(self._strangers)
 
     def has_read(self) -> bool:
         """Whether this turn read or heard private data, which holds words somebody else may have written."""

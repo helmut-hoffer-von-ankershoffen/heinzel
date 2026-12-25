@@ -29,7 +29,15 @@ from pydantic import ValidationError
 
 from heinzel import HeinzelError, SessionEvent, SessionWriter
 from heinzel.modules.heinzel._change_models import MAX_WHY, THE_PERSON, Author
-from heinzel.modules.heinzel._job_models import Access, HeinzelAsk, HeinzelJob, JobRun, MayFolder, NewHeinzel
+from heinzel.modules.heinzel._job_models import (
+    Access,
+    HeinzelAsk,
+    HeinzelJob,
+    HeinzelRole,
+    JobRun,
+    MayFolder,
+    NewHeinzel,
+)
 from heinzel.modules.heinzel._job_records import (
     ANSWERED,
     ASKED,
@@ -57,12 +65,19 @@ MAX_JOBS: Final = 20
 MAX_OPEN: Final = 20
 
 
-def _about(asked: "Access | NewHeinzel | HeinzelJob") -> str:
-    """The field of a question that holds what is asked."""
-    return "access" if isinstance(asked, Access) else "job" if isinstance(asked, HeinzelJob) else "heinzel"
+type Asked = Access | NewHeinzel | HeinzelJob | HeinzelRole
+"""What one question can be about."""
+
+_ABOUT: Final[dict[type[BaseModel], str]] = {
+    Access: "access",
+    NewHeinzel: "heinzel",
+    HeinzelJob: "job",
+    HeinzelRole: "role",
+}
+"""The field of a question that holds what is asked."""
 
 
-def digest_of(asked: "Access | NewHeinzel | HeinzelJob | JsonValue") -> str:
+def digest_of(asked: "Asked | JsonValue") -> str:
     """What a press on this question must name, over every field of what is asked, or over the text as it is stored.
 
     A question that was stored is checked by its own text: a field that a later hz adds isn't in it, so what somebody
@@ -167,7 +182,7 @@ class JobJournal:
             msg = "A saved question of this Heinzel can't be read; take back what it may use and ask again"
             raise HeinzelError(msg) from None
         fields = cast("dict[str, JsonValue]", stored)
-        about = "access" if ask.access is not None else "job" if ask.job is not None else "heinzel"
+        about = next(name for name in _ABOUT.values() if getattr(ask, name) is not None)
         if (
             (ask.session_id, ask.ask_id) != (session, event.key)
             or not ask.digest == event.data.get("digest") == digest_of(fields.get(about))
@@ -199,22 +214,26 @@ class JobJournal:
         """Everything that stands now."""
         events = self._events(session)
         facts = facts_of(events)
-        access = self._access(session, facts)
+        access, role = self._access(session, facts), self._role(session, facts)
         return Standing(
-            role=self._role(session, facts),
+            role=role,
             jobs=[StandingJob(self._job(session, event), job in facts.paused) for job, event in facts.jobs.items()],
             access=access,
             asks=[
-                ask.model_copy(update={"has": access, "was": self._was(session, facts, ask)})
+                ask.model_copy(update=self._today(session, facts, ask, access, role))
                 for ask in (self._ask(session, event) for event in facts.open.values())
             ],
             retired=is_retired(events),
         )
 
-    def _was(self, session: str, facts: Facts, ask: HeinzelAsk) -> HeinzelJob | None:
-        """The job a question would change, as it stands now."""
+    def _today(self, session: str, facts: Facts, ask: HeinzelAsk, access: Access, role: str) -> dict[str, Any]:
+        """What a question would change, as it stands now: fields to show beside it, never stored with it."""
         saved = facts.jobs.get(ask.job.job_id) if ask.job is not None else None
-        return self._job(session, saved) if saved is not None else None
+        return {
+            "has": access,
+            "was": self._job(session, saved) if saved is not None else None,
+            "was_role": role if ask.role is not None else "",
+        }
 
     def access(self, session: str) -> Access:
         """All the Heinzel may use now, read afresh."""
@@ -310,13 +329,13 @@ class JobJournal:
     def ask(
         self,
         session: str,
-        asked: Access | NewHeinzel | HeinzelJob,
+        asked: Asked,
         *,
         by: str,
         why: str = "",
         after_reading: bool = False,
     ) -> HeinzelAsk:
-        """Store one question. One about access, or about the same job, replaces the one before.
+        """Store one question. One about access, the role, or the same job replaces the one before.
 
         The same question again is the same. `after_reading`: the Heinzel had private data before it, so its reason is
         left out: it could be a stranger's, and would stand beside hz's own words.
@@ -329,12 +348,14 @@ class JobJournal:
             asked = seen(placed(asked))  # what a link leads to is shown and approved, so it is looked at too
         elif isinstance(asked, NewHeinzel):
             asked = asked.model_copy(update={"access": seen(placed(asked.access))})
-        about = _about(asked)
+        about = _ABOUT[type(asked)]
         with self.crud.repository.control_writer(session) as writer:
             events = self._events(session)
             self._not_retired(events)
             now = self.standing(session)
-            if asked == now.access or asked in [each.job for each in now.jobs]:
+            if asked in [now.access, *(each.job for each in now.jobs)] or (
+                isinstance(asked, HeinzelRole) and asked.words == now.role
+            ):
                 msg = "This is so already"
                 raise HeinzelError(msg)
             if isinstance(asked, HeinzelJob) and asked.job_id not in {each.job.job_id for each in now.jobs}:
@@ -352,7 +373,7 @@ class JobJournal:
                     "asked_at": datetime.now(UTC),
                 }
             )
-            same = {"ask_id", "asked_at", "has", "was", "problem"}
+            same = {"ask_id", "asked_at", "has", "was", "was_role", "problem"}
             for open_ in now.asks:
                 if open_.model_dump(exclude=same) == ask.model_dump(exclude=same):
                     return open_
@@ -360,7 +381,7 @@ class JobJournal:
                 msg = f"This Heinzel waits for {MAX_OPEN} answers already; answer some of them first"
                 raise HeinzelError(msg)
             self._keep(writer, ask, about)
-            return ask.model_copy(update={"has": now.access, "was": self._was(session, facts_of(events), ask)})
+            return ask.model_copy(update=self._today(session, facts_of(events), ask, now.access, now.role))
 
     def _keep(self, writer: SessionWriter, ask: HeinzelAsk, about: str) -> None:
         body = immutable_body(writer, "job-ask", ask.model_dump(mode="json"), control=True)
@@ -387,8 +408,8 @@ class JobJournal:
     def answer(self, session: str, ask_id: str, digest: str, *, yes: bool) -> tuple[str, NewHeinzel] | None:
         """Keep a person's answer and do what it says; the Heinzel it made. The caller has checked who pressed.
 
-        A new Heinzel is made, and a job changed, before the yes is written down: if hz ends in between, the question is
-        still open. The next yes finds the same Heinzel and finishes it; a no retires what was begun.
+        A new Heinzel is made, and a job or the role changed, before the yes is written down: if hz ends in between, the
+        question is still open. The next yes finds the same Heinzel and finishes it; a no retires what was begun.
 
         Raises:
             HeinzelError: If the question is not open or has another text.
@@ -405,8 +426,11 @@ class JobJournal:
         made = self._make(ask_id, new) if yes and new is not None else None
         if new is not None and not yes:
             self._unmake(ask_id)
+        author = Author(ask.by, ask.why, asked=True, after_reading=ask.after_reading)
         if yes and ask.job is not None:
-            self.save(session, ask.job, Author(ask.by, ask.why, asked=True, after_reading=ask.after_reading))
+            self.save(session, ask.job, author)
+        if yes and ask.role is not None:
+            self.set_role(session, ask.role.words, author)
         with self.crud.repository.control_writer(session) as writer:
             self.open_ask(session, ask_id, digest)
             data: dict[str, JsonValue] = {"yes": yes, "digest": digest, "made": made, **self._who()}

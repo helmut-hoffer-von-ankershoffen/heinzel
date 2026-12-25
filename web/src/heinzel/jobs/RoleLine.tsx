@@ -8,8 +8,8 @@ import { t } from "@/i18n";
 import { reasonOf } from "./JobAsks";
 import { useSetRole } from "./queries";
 
-/** As long as a role may be: `MAX_ROLE` in `_job_journal.py`. */
-export const MAX_ROLE = 600;
+/** As long as a role may be: `MAX_ROLE` in `_job_models.py`. */
+export const MAX_ROLE = 2000;
 
 export function RoleLine({
   sessionId,

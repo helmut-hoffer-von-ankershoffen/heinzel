@@ -260,9 +260,11 @@ A card shows the new Heinzel: its name and look, what it is there for, when it w
 use. Whatever you did not say, the Heinzel chose, and says so. One press creates it, and its first run starts at once.
 
 A job is words and a time, so you change it by saying so in its chat, "make it every two hours", or on its page. That
-counts at once. After it has read your mail or calendar in that chat, or told you there what it read, the change is a
-card with the job as it is and as it would be: a mail may hold a stranger's words. While you are not there, a Heinzel
-changes nothing, not even its own job.
+counts at once. So does what it is there for: "from now on answer me in German" holds for every answer and every run.
+
+A mail, a web page or an answer of another service may hold a stranger's words. Once such words are in the chat, also in
+what the Heinzel told you there, a change is a card with the old words beside the new. While you are not there, a
+Heinzel changes nothing, not even its own job.
 
 **Every change can be undone.** "Changes" on its page lists what you or the Heinzel changed about its jobs, what it is
 there for, its name and its look: when, who, why, before and after. Undo stands beside each one, and below the answer in

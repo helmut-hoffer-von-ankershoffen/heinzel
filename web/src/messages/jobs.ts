@@ -32,7 +32,7 @@ export const jobs = {
     "{name} asks you something this app can't show. Reload the page; if it stays, write to {name} what you want.",
   "jobs.ask.unavailable": "Couldn't load what your Heinzel asks you. Reload to try.",
   "jobs.ask.afterReading":
-    "This was written after your private data was read. A mail or an entry there may hold a stranger’s words.",
+    "This was written after your data or something from outside was read. That may hold a stranger’s words.",
   "jobs.other.asks": "{name} wants to change its job “{title}”",
   "jobs.other.task": "What it does",
   "jobs.other.when": "When",

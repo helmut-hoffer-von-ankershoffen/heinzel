@@ -128,7 +128,7 @@ it("shows what would be new about a job beside what stands today, and warns afte
   const { calls, set } = hz(heinzelJobs({ asks: [change()] }), () => set(heinzelJobs()));
   show();
   const card = await screen.findByRole("region", { name: CHANGE });
-  expect(card).toHaveTextContent("A mail or an entry there may hold a stranger’s words.");
+  expect(card).toHaveTextContent("That may hold a stranger’s words.");
   const part = (name: string) => within(card).getByRole("region", { name });
   expect(part("What it does")).toHaveTextContent("Look at my calendar. Say when I have to leave.");
   expect(part("What it does")).toHaveTextContent(`Until now: ${morning().task}`);
@@ -154,6 +154,23 @@ it("shows the whole job when there is nothing to compare it with, with every cha
   expect(card).not.toHaveTextContent(/Until now|stays as it is/);
 });
 
+it("shows what it would be there for beside what it is there for today, and says that a yes counts", async () => {
+  const was_role = "Look after my blog.";
+  const role = { words: "Look after my blog.\nAlways answer in German." };
+  const asked = change({ job: null, was: null, role, was_role });
+  const { calls, set } = hz(heinzelJobs({ asks: [asked] }), () => set(heinzelJobs()));
+  show();
+  const card = await screen.findByRole("region", { name: "Pip wants to change what it is there for" });
+  expect(card).toHaveTextContent("That may hold a stranger’s words.");
+  expect(within(card).getByRole("region", { name: "What it is there for" })).toHaveTextContent(
+    "Look after my blog. Always answer in German.Until now: Look after my blog.",
+  );
+  await expectAccessible(card);
+  await userEvent.click(within(card).getByRole("button", { name: "Change it" }));
+  expect(await screen.findByText("Changed. It counts from now on.")).toBeVisible();
+  expect(posted(calls, "/heinzel/answer-ask")).toHaveLength(1);
+});
+
 it("puts a newer question about the same job in the older one's place, and lets its buttons rest", async () => {
   const newer = change({ ask_id: "ask-job-2", digest: "d".repeat(64), job: morning({ title: "My day" }) });
   const { set } = hz(heinzelJobs({ asks: [change()] }), () => {
@@ -174,7 +191,7 @@ it.each([
   hz(heinzelJobs({ asks: [asked] }), () => null);
   show();
   const card = await screen.findByRole("region", { name });
-  expect(card).toHaveTextContent("This was written after your private data was read.");
+  expect(card).toHaveTextContent("This was written after your data or something from outside was read.");
   expect(card).not.toHaveTextContent("says why");
 });
 

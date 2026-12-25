@@ -4,6 +4,8 @@ A Heinzel's run ends in a report nobody watched it write. That a calendar or the
 there also when the model forgets it, so hz keeps it apart from the answer: a read that failed, and what an answer says
 of itself in `problem`, `warnings`, `sources_note` and `left_out`. Only rights with `note_answer` hear of it.
 
+What a page, a plugin or an MCP server answered is noted too (`note_stranger`, ADR 0197): it may be a stranger's words.
+
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
@@ -32,6 +34,12 @@ def note_answer(rights: object, call: str, kinds: Iterable[DataKind], result: ob
     """Tell `rights` that `call` was answered, and what the answer says is missing from it."""
     if (note := getattr(rights, "note_answer", None)) is not None:
         note(call, tuple(kinds), list(_missing(result)), got=not getattr(result, "problem", None))
+
+
+def note_stranger(rights: object, where: str) -> None:
+    """Tell `rights` that the turn heard words from outside hz; rights older than this note hear nothing."""
+    if (note := getattr(rights, "note_stranger", None)) is not None:
+        note(where)
 
 
 def note_failure(rights: object, call: str, kinds: Iterable[DataKind], why: str) -> None:

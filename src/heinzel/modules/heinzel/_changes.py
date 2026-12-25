@@ -1,9 +1,9 @@
 """What changed about a Heinzel, read from the records that made it so, and Undo (ADR 0194).
 
-There is no second list of changes that could say something else than what counts: a job, a role, a name and a look each
-stand in a record of the control journal, and the record before it is what was there before. An Undo writes such a
-record too, with the old words in it, so it is a change like any other and can be undone. It brings back only what that
-change made different; later changes of the same words go with it, and the press must name each of them.
+There is no second list of changes that could say something else than what counts: a job, a role, a name and a
+look each stand in a record of the control journal, and the record before it is what was there before. An Undo writes
+such a record too, with the old words in it, so it is a change like any other and can be undone. It brings back only
+what that change made different; later changes of the same words go with it, and the press must name each of them.
 
 What a Heinzel may use is no part of this: its records are neither listed nor written here, so no Undo gives any of it
 back. A file of its own, which no published hz has loaded (ADR 0180).

@@ -52,21 +52,33 @@ all is well, and one press when it is not.
    after a read is not repeated to the Heinzel once it was taken back.
 6. **A chat hears how the Heinzel stands now**, before each answer: what it is there for, its jobs, and which of its own
    changes the person took back, one line each. Its history still holds the wish behind such a change: without that line
-   a Heinzel did it again, unasked, together with the next one.
+   a Heinzel did it again, unasked, together with the next one. It is paid for with every message, so it is short:
+   some 480 characters (about 120 tokens) with one job, 60 more for each other one, and 200 more while something is
+   taken back. The words of a job are in it only when somebody other than the chat wrote them after the talk began, and
+   then no more than 600 characters of them.
+7. **In its chat a Heinzel changes what it is there for as it changes a job**: at once, in the list, with Undo. The words
+   go into every answer and every run from then on. A new name or look stays a card, for it is what the person knows the
+   Heinzel by.
+8. **A run nobody watches changes nothing**, whether or not it has read anything.
 
 What a stranger wrote may ask for a change. What stops it, for each way in:
 
 | Way in | What stops it |
 | --- | --- |
-| A mail or a calendar entry a chat has read or heard asks for another job | The change waits on a card with the job as it is and as it would be, marked as written after a read. The Heinzel's reason is left out. |
-| The same, in a run nobody watches | A run has no tool that changes anything about a Heinzel. |
+| A mail, a calendar entry or a work item that a chat has read asks for another job or another role | The change waits on a card with the old words beside the new, marked as written after a read. The Heinzel's reason is left out: it may be the stranger's. |
+| A web page, a browser tab, a plugin or an MCP server says so | The same. The turn carries the mark of ADR 0197, set where the words come in. |
+| An earlier answer in the chat repeats such words | The same: the mark counts for each turn whose history holds such an answer, also behind a summary. |
+| A run nobody watches has read them | A run has no tool that changes anything about a Heinzel. |
+| A file in the chat | A chat takes none today. The operation that opens one sets the mark. |
 | Words that were undone | No agent can read the list of changes, and Undo needs the person. What the Heinzel hears of an Undo leaves out a change that was written after a read. |
-| A changed job wants more than before | A yes is bound to the access, which no change and no Undo touches. |
+| A changed job or role wants more than before | A yes is bound to the access, which no change and no Undo touches. |
 
 ### Consequences
 
 - Good, because a person can let a Heinzel change itself and look at it later.
 - Good, because an old word is never lost, and an Undo can't take away more than it says.
+- Bad, because after any web page in a chat a Heinzel changes itself there only through a card, also when the person
+  asked for the change in their own words. hz can't tell whose wish it is.
 - Bad, because old words stay in the journal until the Heinzel's data is deleted, also when they were wrong.
 
 ### Confirmation

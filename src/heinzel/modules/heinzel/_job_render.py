@@ -115,10 +115,13 @@ def _ask_lines(ask: HeinzelAsk) -> list[str]:
                 "  Today it is:",
                 *(f"  {line}" for line in [*_said("Its job:", ask.was.title), *_job_lines(ask.was)]),
             ]
+    elif ask.role is not None:
+        lines = _said(f"{who}: to be there for something else:", ask.role.words, "")
+        lines += _said("Today it is there for:", ask.was_role) if ask.was_role else []
     else:
         lines = [f"{who}: what it may use in its jobs", *_access_lines(ask.access or Access(), ask.has)]
     if ask.after_reading:
-        lines.append("  Written after it read your private data; a mail or an entry there may hold a stranger's words.")
+        lines.append("  Written after it read your data or something from outside; that may hold a stranger's words.")
     if ask.why:
         lines += _said("The reason, in its own words:", ask.why)
     if ask.problem:
@@ -211,7 +214,7 @@ def _who(change: HeinzelChange) -> str:
         return "You took a change back"
     if change.by == "person":
         return "You"
-    read = " after it had read your private data" if change.after_reading else ""
+    read = " after it had read your data or something from outside" if change.after_reading else ""
     return f"The Heinzel{read}{', with your yes' if change.asked else ''}"
 
 

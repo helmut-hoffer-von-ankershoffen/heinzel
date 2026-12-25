@@ -604,7 +604,7 @@ def test_what_does_not_fit_is_said_and_leaves_no_card(house, wrong, says):
 def test_a_heinzel_puts_its_report_on_today_when_its_person_says_so(house):
     tools = JobTools(house.crud, house.session, None)
     schemas = {each["name"]: each for each in tools.schemas()}
-    assert set(schemas) == {"heinzel_propose", "job_change", "job_list", "access_ask"}
+    assert set(schemas) == {"heinzel_propose", "job_change", "job_list", "role_change", "access_ask"}
     assert {name for name, each in schemas.items() if "today" in each["schema"]["properties"]} == {
         "heinzel_propose",
         "job_change",
@@ -671,6 +671,39 @@ def test_a_chat_hears_how_its_jobs_stand_now_and_not_only_what_was_said_of_them(
     assert "Say hello." not in now
     assert "taken_back" in told("fourth", ("job_change", {"task": "Say hello again."}))
     assert "taken_back" not in told("fifth")  # they asked for another change of it since
+
+
+def test_the_words_of_a_job_are_told_only_where_the_talk_may_have_said_others(house):
+    """They go out with every message: what the history says rightly is not paid for again."""
+    job = house.job()
+
+    def told(message: str, *steps) -> str:
+        house.crud.accept(house.session, MessageRequest(request_id=message, text="And now?"))
+        house.steps = list(steps)
+        asyncio.run(house.chat.answer(house.session, message))
+        return house.prompts[-1].partition("How you stand right now")[2]
+
+    chat(house)
+    now = told("first")
+    assert "every day at 08:00" in now  # its name and its times always
+    assert job.task not in now
+    told("second", ("job_change", {"task": "Say hello."}))
+    assert "Say hello." not in told("third")  # its own answer said so
+    with house.user.local("web-session"):
+        house.journal.save(house.session, job.model_copy(update={"task": "Say good night."}))
+    assert "Say good night." in told("fourth")
+    assert "Say good night." in told("fifth")  # and as long as the older words stand above
+
+
+def test_what_its_person_wants_from_now_on_reaches_every_answer_and_every_run(house):
+    house.job()
+    chat(house, ("role_change", {"role": "Looks after my blog. Always answers in German."}))
+    assert "What this Heinzel is there for is different now" in house.messages()[-1][1]
+    assert house.crud.snapshot(house.session).messages[-1].changed
+    chat_again(house)
+    assert "Always answers in German." in house.prompts[-1].partition("How you stand right now")[2]
+    house.due()
+    assert "What you are there for: Looks after my blog. Always answers in German." in house.prompts[-1]
 
 
 def test_hz_says_under_the_answer_what_it_changed_whatever_the_answer_says(house):

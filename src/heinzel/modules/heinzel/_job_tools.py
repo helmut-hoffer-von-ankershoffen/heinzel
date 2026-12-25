@@ -1,11 +1,11 @@
 """What a Heinzel can do about jobs in a turn: see its own, change one, suggest another Heinzel, tell (ADR 0194).
 
-In a chat its person watches it changes the words and times of its own jobs at once, and hz writes under its answer what
-is different. Not once the turn read or heard private data: a mail or a calendar entry holds a stranger's words, and
-those must not become the order of a job without the person. Then the change is a stored question too, and the card says
-in hz's words that it was written after reading. Another Heinzel, and anything it
-may use, is a stored question: only the person's press on its card is a yes. A run nobody watches has none of this; it
-may only send its one notification.
+In a chat its person watches it changes at once what it is there for and the words and times of its own jobs, and hz
+writes under its answer what is different. Not once the turn read or heard private data, or anything from outside: a
+mail, a calendar entry, a page and a tool's answer hold a stranger's words, and those must not become an order without
+the person. Then the change is a stored question too, and the card says in hz's words that it was written after reading.
+Another Heinzel, and anything it may use, is a stored question: only the person's press on its card is a yes. A run
+nobody watches has none of this; it may only send its one notification.
 
 A file of its own, which no published hz has loaded (ADR 0180).
 """
@@ -31,10 +31,12 @@ from heinzel import HeinzelError, Kernel
 from heinzel.modules.heinzel._change_models import MAX_WHY, Author
 from heinzel.modules.heinzel._job_journal import JobJournal, StandingJob
 from heinzel.modules.heinzel._job_models import (
+    MAX_ROLE,
     Access,
     ClockTime,
     DataWord,
     HeinzelJob,
+    HeinzelRole,
     JobWhen,
     MayFolder,
     MayRead,
@@ -142,6 +144,11 @@ class _Change(_Times):
     why: str = Field(default="", max_length=MAX_WHY)
 
 
+class _Role(_Words):
+    role: Annotated[str, Field(min_length=1, max_length=MAX_ROLE)]
+    why: str = Field(default="", max_length=MAX_WHY)
+
+
 class _Uses(_Words):
     reads: list[DataWord] = Field(default_factory=list[DataWord])
     folder: str = ""
@@ -219,30 +226,45 @@ def no_such_tool(offered: "Iterable[Mapping[str, object]]") -> str:
     return f"Nothing was done: there is no such tool. use_tool takes these: {names or 'none'}."
 
 
+def _quoted(text: str, start: int = 0) -> str:
+    said, more = text[start : start + _QUOTED].strip(), len(text) > start + _QUOTED
+    return f"“{'… ' if start else ''}{said}{' …' if more else ''}”"
+
+
+def _two(old: str, new: str) -> tuple[str, str]:
+    """Two texts as hz repeats them: from shortly before the first letter that differs.
+
+    So that a line added at the end of a long one is seen too.
+    """
+    old, new = (" ".join(each.split()) for each in (old, new))
+    at = next((n for n, (a, b) in enumerate(zip(old, new, strict=False)) if a != b), min(len(old), len(new)))
+    start = 0 if at < _QUOTED // 2 else max(old.rfind(" ", 0, at) + 1, at - _QUOTED // 2)
+    return _quoted(old, start), _quoted(new, start)
+
+
+def _other_role(old: str, new: str) -> str:
+    """What is different about what it is there for, in hz's words; empty when nothing is."""
+    if old == new:
+        return ""
+    was, now = _two(old, new)
+    return f"What this Heinzel is there for is different now: {now}." + (f" Before: {was}." if old else "")
+
+
 def _difference(before: StandingJob, now: StandingJob) -> str:
     """What is different about a job, old and new, in hz's words; empty when nothing is."""
-
-    def quoted(text: str, start: int = 0) -> str:
-        said, more = text[start : start + _QUOTED].strip(), len(text) > start + _QUOTED
-        return f"“{'… ' if start else ''}{said}{' …' if more else ''}”"
-
     old, new = before.job, now.job
-    tasks = [" ".join(each.task.split()) for each in (old, new)]
-    # From shortly before the first letter that differs, so that a line added at the end of a long task is seen too.
-    at = next((n for n, (a, b) in enumerate(zip(*tasks, strict=False)) if a != b), min(map(len, tasks)))
-    start = 0 if at < _QUOTED // 2 else max(tasks[0].rfind(" ", 0, at) + 1, at - _QUOTED // 2)
     lines = [
         f"- {what}: {is_now}. Before: {was}."
         for what, was, is_now in (
-            ("Name", quoted(old.title), quoted(new.title)),
+            ("Name", _quoted(old.title), _quoted(new.title)),
             ("Times", when_in_words(old.when), when_in_words(new.when)),
-            ("Task", *(quoted(each, start) for each in tasks)),
+            ("Task", *_two(old.task, new.task)),
             ("On Today", *("yes" if each.today else "no" for each in (old, new))),
             ("State", *("paused" if each.paused else "on" for each in (before, now))),
         )
         if was != is_now
     ]
-    return "\n".join([f"The job {quoted(old.title)} is different now:", "", *lines]) if lines else ""
+    return "\n".join([f"The job {_quoted(old.title)} is different now:", "", *lines]) if lines else ""
 
 
 class JobTools:
@@ -258,18 +280,23 @@ class JobTools:
         run: bool = False,
         rights: "TurnDataRights | None" = None,
         turn: str | None = None,
+        stranger: bool = False,
     ) -> None:
-        """`run`: this turn is a run of a job, which may send `notice` if there is one; `rights`: what a chat read."""
+        """`run`: this turn is a run of a job, which may send `notice` if there is one; `rights`: what a chat read.
+
+        `stranger`: the turn's history repeats words from outside, whatever its rights know of them.
+        """
         self._journal, self._session, self._kernel = JobJournal(crud), session, kernel
-        self._notice, self._run, self._rights, self._turn = notice, run, rights, turn
+        self._notice, self._run, self._rights, self._stranger, self._turn = notice, run, rights, stranger, turn
         self._changes: dict[str, tuple[StandingJob, StandingJob]] = {}
+        self._roles: tuple[str, str] | None = None
         self.unread = Unread()
 
     @property
     def names(self) -> frozenset[str]:
         """The tools this turn has."""
         if not self._run:
-            return frozenset({"job_list", "job_change", "heinzel_propose", "access_ask"})
+            return frozenset({"job_list", "job_change", "role_change", "heinzel_propose", "access_ask"})
         return frozenset({"job_tell"}) if self._notice is not None else frozenset()
 
     def schemas(self) -> "list[dict[str, JsonValue]]":
@@ -302,6 +329,11 @@ class JobTools:
             "paused": {"type": "boolean", "description": "true: it stops for now; false: it goes on."},
             "why": _WHY,
         }
+        works_by: JsonValue = {
+            "type": "string",
+            "maxLength": MAX_ROLE,
+            "description": "All of it, in your person's words: what you keep of it, and what is new.",
+        }
         return [
             _short(
                 "job_list", "Your own jobs, what you may use, the time now and the kinds of data you can ask for.", {}
@@ -311,6 +343,15 @@ class JobTools:
                 "Change the words or the times of one of your own jobs. Use it for every wish about your own work, "
                 "like “only from 8 to 22” or “write it shorter”. It counts at once. Name only what changes.",
                 change,
+            ),
+            _short(
+                "role_change",
+                "Change what you are there for: the words you work by, in every answer here and in every run of your "
+                "jobs. Use it when your person tells you how to be from now on, like “always answer in German”, "
+                "“be shorter” or “look after my garden too”; not for a wish about this one answer. What is about one "
+                "job is job_change. It counts at once.",
+                {"role": works_by, "why": _WHY},
+                ["role"],
             ),
             _short(
                 "heinzel_propose",
@@ -361,23 +402,28 @@ class JobTools:
             raise HeinzelError(msg)
         arguments = {key: value for key, value in arguments.items() if value is not None}  # models fill in all
         try:
-            match name.replace(":", "_"):
-                case "job_tell":
-                    return self._tell(_Notice.model_validate(arguments).text)
-                case "job_change":
-                    return self._change(_Change.model_validate(arguments), arguments)
-                case "heinzel_propose":
-                    return self._propose(_Propose.model_validate(arguments))
-                case "access_ask":
-                    return self._ask_access(_AskAccess.model_validate(arguments))
-                case _:
-                    return self._listed()
+            return self._do(name.replace(":", "_"), arguments)
         except ValidationError as exc:
             wrong = "; ".join(
                 f"{'.'.join(str(part) for part in error['loc'])}: {error['msg']}" for error in exc.errors()[:8]
             )
             msg = f"This does not fit: {wrong}"
             raise HeinzelError(msg) from None
+
+    def _do(self, name: str, arguments: "dict[str, JsonValue]") -> str:
+        match name:
+            case "job_tell":
+                return self._tell(_Notice.model_validate(arguments).text)
+            case "job_change":
+                return self._change(_Change.model_validate(arguments), arguments)
+            case "role_change":
+                return self._change_role(_Role.model_validate(arguments))
+            case "heinzel_propose":
+                return self._propose(_Propose.model_validate(arguments))
+            case "access_ask":
+                return self._ask_access(_AskAccess.model_validate(arguments))
+            case _:
+                return self._listed()
 
     def _tell(self, text: str) -> str:
         if self._notice is None:
@@ -418,27 +464,49 @@ class JobTools:
         """
         if change.paused is not None:
             msg = (
-                "you read or heard your person's private data in this chat, so here you can pause a job by itself, but "
+                f"you read or heard {self._read()} in this chat, so here you can pause a job by itself, but "
                 "not start one again; your person starts it on your page in the app"
             )
             raise HeinzelError(msg)
         self._journal.ask(self._session, job, by="heinzel", after_reading=True)
+        return self._waits("Your job is")
+
+    def _change_role(self, change: _Role) -> str:
+        before = self._journal.standing(self._session).role
+        if self._heard_a_stranger():
+            self._journal.ask(self._session, HeinzelRole(words=change.role), by="heinzel", after_reading=True)
+            return self._waits("What you are there for is")
+        self._journal.set_role(self._session, change.role, Author("heinzel", change.why, self._turn))
+        now = self._journal.standing(self._session).role
+        self._roles = (self._roles or (before, before))[0], now
+        return "Done, and it counts at once, also for this answer. Say in one short sentence what is different now."
+
+    def _read(self) -> str:
+        """Whose words this turn heard, for the model."""
+        return "your person's data" if self._read_data() else "something from outside"
+
+    def _waits(self, what: str) -> str:
         return (
-            "Your job is not changed yet: you read your person's data in this chat, so the change stands on a card "
-            "here and counts once they press Yes. Say so in one short sentence."
+            f"{what} not changed yet: you read {self._read()} in this chat, so the change stands on a "
+            "card here and counts once they press Yes. Say so in one short sentence."
         )
 
     def _heard_a_stranger(self) -> bool:
         """Whether words somebody else may have written are in this turn; an older hz in memory can't tell."""
+        heard = self._rights is not None and bool(getattr(self._rights, "heard_a_stranger", lambda: True)())
+        return self._stranger or heard or self._read_data()
+
+    def _read_data(self) -> bool:
         return self._rights is not None and bool(getattr(self._rights, "has_read", lambda: True)())
 
     def with_changes(self, text: str) -> str:
         """The turn's answer, and under it what hz has to say itself, whatever the answer says of it.
 
-        In a chat: what is different about the Heinzel's jobs. In a run: what could not be read.
+        In a chat: what is different about the Heinzel and its jobs. In a run: what could not be read.
         """
-        text = self.unread.under(text)
-        return "\n\n".join([text, *filter(None, (_difference(*change) for change in self._changes.values()))])
+        role = _other_role(*self._roles) if self._roles is not None else ""
+        said = [self.unread.under(text), role, *(_difference(*change) for change in self._changes.values())]
+        return "\n\n".join(filter(None, said))
 
     def _changed(self) -> None:
         """Tell the background service that a job is another one now."""

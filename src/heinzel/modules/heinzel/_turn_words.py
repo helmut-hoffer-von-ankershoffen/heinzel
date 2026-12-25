@@ -36,6 +36,7 @@ _SAID: Mapping[str, tuple[str, str]] = {
     "job:change": ("Changed one of its jobs", "Change one of its jobs"),
     "job:list": ("Looked at its jobs", "Look at its jobs"),
     "job:tell": ("Sent you a notice", "Send you a notice"),
+    "role:change": ("Changed what it is there for", "Change what it is there for"),
 }
 """A turn's own steps about jobs, as what it did and as what it did not. A record has the name with a colon, which every
 version reads; the model calls the tool `heinzel_propose`."""

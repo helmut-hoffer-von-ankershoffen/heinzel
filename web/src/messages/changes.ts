@@ -28,6 +28,8 @@ export const changes = {
   "changes.also.means": "This goes back to how it was before. Later changes of the same thing go with it:",
   "changes.also.yes": "Undo all of it",
   "changes.also.no": "Keep it",
+  "role.asks": "{name} wants to change what it is there for",
+  "role.done": "Changed. It counts from now on.",
   "changes.all": "Show all {count}",
   "changes.older": "Older changes are not shown here.",
 } as const;

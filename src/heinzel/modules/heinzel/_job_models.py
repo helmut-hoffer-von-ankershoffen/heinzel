@@ -8,7 +8,7 @@ from heinzel.modules.heinzel._session_models import HeinzelAppearance, RequestId
 from heinzel.spec._model import BaseModel
 
 MAX_TASK = 6000
-MAX_ROLE = 600
+MAX_ROLE = 2000
 
 MINUTES_APART = 5
 """How often a job runs at most, by an interval or by clock times."""
@@ -132,6 +132,12 @@ class NewHeinzel(_Fixed):
     access: Access = Field(default_factory=Access, description="What it may use; often nothing.")
 
 
+class HeinzelRole(_Fixed):
+    """What a Heinzel is there for: the words it works by, in its chat and in each of its runs."""
+
+    words: str = Field(min_length=1, max_length=MAX_ROLE, description="In plain words.")
+
+
 class HeinzelAsk(BaseModel):
     """One question to the person: a stored text and one press."""
 
@@ -149,10 +155,17 @@ class HeinzelAsk(BaseModel):
         "data; before, it changes the words and times of its job at once.",
     )
     was: HeinzelJob | None = Field(default=None, description="That job as it stands today, to show what is new.")
+    role: HeinzelRole | None = Field(
+        default=None,
+        description="What it would be there for after a yes. It asks for that, as for a job, once it has heard words "
+        "somebody else may have written.",
+    )
+    was_role: str = Field(default="", description="What it is there for today, to show what is new.")
     after_reading: bool = Field(
         default=False,
-        description="Whether the Heinzel had read or heard private data when it wrote this: a mail or a calendar entry "
-        "may hold a stranger's words, so say that beside the question. `why` is empty then.",
+        description="Whether the Heinzel had read or heard private data or something from outside when it wrote this: "
+        "a mail, a page or a tool's answer may hold a stranger's words, so say that beside the question. `why` is "
+        "empty then.",
     )
     digest: str = Field(pattern=r"^[a-f0-9]{64}$", description="What the press must name.")
     asked_at: AwareDatetime = Field(description="When it was asked.")
@@ -164,12 +177,12 @@ class HeinzelAsk(BaseModel):
 
     @model_validator(mode="after")
     def one_thing(self) -> "HeinzelAsk":
-        """Exactly one of access, a Heinzel or a job.
+        """Exactly one of the things a question can be about.
 
         Raises:
             ValueError: If it asks for nothing or for more than one thing.
         """
-        if [self.access, self.heinzel, self.job].count(None) != 2:  # noqa: PLR2004 - all but one
+        if [self.access, self.heinzel, self.job, self.role].count(None) != 3:  # noqa: PLR2004 - all but one
             msg = "A question asks for one thing"
             raise ValueError(msg)
         return self

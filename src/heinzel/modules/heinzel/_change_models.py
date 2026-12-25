@@ -28,7 +28,7 @@ class Author:
     asked: bool = False
     """The Heinzel wrote it, and the person pressed Yes on its card."""
     after_reading: bool = False
-    """The Heinzel had read or heard private data when it wrote it."""
+    """The Heinzel had read or heard private data or something from outside when it wrote it."""
     undoes: tuple[str, ...] = ()
     """The changes this one takes back."""
     birth: bool = False
@@ -71,8 +71,8 @@ class HeinzelChange(BaseModel):
     asked: bool = Field(default=False, description="Whether the person said yes to it on a card.")
     after_reading: bool = Field(
         default=False,
-        description="Whether the Heinzel had read or heard private data when it wrote this: a mail or a calendar entry "
-        "may hold a stranger's words.",
+        description="Whether the Heinzel had read or heard private data or something from outside when it wrote this: "
+        "a mail, a page or a tool's answer may hold a stranger's words.",
     )
     why: str = Field(default="", description="Why, in the Heinzel's own words; empty when nobody said.")
     turn_id: str | None = Field(default=None, description="The turn of its chat in which it happened.")

@@ -60,6 +60,8 @@ export const ask = (more: Partial<HeinzelAsk> = {}): HeinzelAsk => ({
   has: reads(),
   job: null,
   was: null,
+  role: null,
+  was_role: "",
   after_reading: false,
   problem: null,
   ...more,

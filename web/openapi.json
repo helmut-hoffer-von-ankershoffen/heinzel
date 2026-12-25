@@ -11146,7 +11146,7 @@
           },
           "after_reading": {
             "default": false,
-            "description": "Whether the Heinzel had read or heard private data when it wrote this: a mail or a calendar entry may hold a stranger's words, so say that beside the question. `why` is empty then.",
+            "description": "Whether the Heinzel had read or heard private data or something from outside when it wrote this: a mail, a page or a tool's answer may hold a stranger's words, so say that beside the question. `why` is empty then.",
             "title": "After Reading",
             "type": "boolean"
           },
@@ -11215,6 +11215,17 @@
             "description": "Why the other Heinzel could not work now, such as the chosen AI; null when it can.",
             "title": "Problem"
           },
+          "role": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HeinzelRole"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What it would be there for after a yes. It asks for that, as for a job, once it has heard words somebody else may have written."
+          },
           "session_id": {
             "description": "The Heinzel that asks, or that the person changes.",
             "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
@@ -11243,6 +11254,12 @@
             ],
             "description": "That job as it stands today, to show what is new."
           },
+          "was_role": {
+            "default": "",
+            "description": "What it is there for today, to show what is new.",
+            "title": "Was Role",
+            "type": "string"
+          },
           "why": {
             "default": "",
             "description": "The reason, in the Heinzel's own words.",
@@ -11266,7 +11283,7 @@
         "properties": {
           "after_reading": {
             "default": false,
-            "description": "Whether the Heinzel had read or heard private data when it wrote this: a mail or a calendar entry may hold a stranger's words.",
+            "description": "Whether the Heinzel had read or heard private data or something from outside when it wrote this: a mail, a page or a tool's answer may hold a stranger's words.",
             "title": "After Reading",
             "type": "boolean"
           },
@@ -11718,6 +11735,24 @@
           }
         },
         "title": "HeinzelLook",
+        "type": "object"
+      },
+      "HeinzelRole": {
+        "additionalProperties": false,
+        "description": "What a Heinzel is there for: the words it works by, in its chat and in each of its runs.",
+        "properties": {
+          "words": {
+            "description": "In plain words.",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Words",
+            "type": "string"
+          }
+        },
+        "required": [
+          "words"
+        ],
+        "title": "HeinzelRole",
         "type": "object"
       },
       "HeinzelSummary": {
@@ -15473,7 +15508,7 @@
           },
           "role": {
             "description": "What it is there for, in plain words.",
-            "maxLength": 600,
+            "maxLength": 2000,
             "minLength": 1,
             "title": "Role",
             "type": "string"
@@ -32082,7 +32117,7 @@
         "properties": {
           "role": {
             "description": "What it is there for, in plain words.",
-            "maxLength": 600,
+            "maxLength": 2000,
             "title": "Role",
             "type": "string"
           },

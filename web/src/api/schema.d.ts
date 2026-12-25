@@ -12142,7 +12142,7 @@ export interface components {
             access?: components["schemas"]["heinzel__modules__heinzel___job_models__Access"] | null;
             /**
              * After Reading
-             * @description Whether the Heinzel had read or heard private data when it wrote this: a mail or a calendar entry may hold a stranger's words, so say that beside the question. `why` is empty then.
+             * @description Whether the Heinzel had read or heard private data or something from outside when it wrote this: a mail, a page or a tool's answer may hold a stranger's words, so say that beside the question. `why` is empty then.
              * @default false
              */
             after_reading: boolean;
@@ -12179,6 +12179,8 @@ export interface components {
              * @description Why the other Heinzel could not work now, such as the chosen AI; null when it can.
              */
             problem?: string | null;
+            /** @description What it would be there for after a yes. It asks for that, as for a job, once it has heard words somebody else may have written. */
+            role?: components["schemas"]["HeinzelRole"] | null;
             /**
              * Session Id
              * @description The Heinzel that asks, or that the person changes.
@@ -12194,6 +12196,12 @@ export interface components {
             /** @description That job as it stands today, to show what is new. */
             was?: components["schemas"]["HeinzelJob"] | null;
             /**
+             * Was Role
+             * @description What it is there for today, to show what is new.
+             * @default
+             */
+            was_role: string;
+            /**
              * Why
              * @description The reason, in the Heinzel's own words.
              * @default
@@ -12207,7 +12215,7 @@ export interface components {
         HeinzelChange: {
             /**
              * After Reading
-             * @description Whether the Heinzel had read or heard private data when it wrote this: a mail or a calendar entry may hold a stranger's words.
+             * @description Whether the Heinzel had read or heard private data or something from outside when it wrote this: a mail, a page or a tool's answer may hold a stranger's words.
              * @default false
              */
             after_reading: boolean;
@@ -12470,6 +12478,17 @@ export interface components {
              * @description The colour of its shirt; none leaves it to the theme.
              */
             shirt?: ("green" | "blue" | "purple" | "red-brown" | "ochre" | "teal" | "slate" | "rose") | null;
+        };
+        /**
+         * HeinzelRole
+         * @description What a Heinzel is there for: the words it works by, in its chat and in each of its runs.
+         */
+        HeinzelRole: {
+            /**
+             * Words
+             * @description In plain words.
+             */
+            words: string;
         };
         /**
          * HeinzelSummary
@@ -24724,6 +24743,7 @@ export type SchemaHeinzelJob = components['schemas']['HeinzelJob'];
 export type SchemaHeinzelJobs = components['schemas']['HeinzelJobs'];
 export type SchemaHeinzelList = components['schemas']['HeinzelList'];
 export type SchemaHeinzelLook = components['schemas']['HeinzelLook'];
+export type SchemaHeinzelRole = components['schemas']['HeinzelRole'];
 export type SchemaHeinzelSummary = components['schemas']['HeinzelSummary'];
 export type SchemaHintProblem = components['schemas']['HintProblem'];
 export type SchemaHintView = components['schemas']['HintView'];

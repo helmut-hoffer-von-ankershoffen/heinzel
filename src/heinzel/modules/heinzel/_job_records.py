@@ -83,11 +83,8 @@ def apply(facts: Facts, event: SessionEvent) -> None:
 
 def _asked(facts: Facts, ask: str, event: SessionEvent) -> None:
     about, job = event.data.get("about"), event.data.get("job_id")
-    if about in {
-        "access",
-        "job",
-    }:  # it names all of the access, or the whole job, so it takes the place of the one before
-        _close(facts, about, job)
+    if isinstance(about, str) and about != "heinzel":
+        _close(facts, about, job)  # it names all of the access, the role or the job: it takes the older one's place
     facts.open[ask] = event
 
 
