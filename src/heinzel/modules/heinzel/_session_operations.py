@@ -390,14 +390,11 @@ class _SessionApprovalIssuer(ApprovalIssuer):
         if module == "heinzel" and operation in {"approve-connected-read", "approve-connected-read-set"}:
             return self._applied_set(arguments) if operation.endswith("-set") else self._applied_connected(arguments)
         if module == "heinzel" and operation == "approve-agent-schedule":
-            if self.kernel is None:
-                return False
-            return self.kernel.resolve(AutonomousSchedules).applied(*self._model_args(arguments))
+            schedules = None if self.kernel is None else self.kernel.resolve(AutonomousSchedules)
+            return schedules is not None and schedules.applied(*self._model_args(arguments))
         if module == "heinzel" and operation in {"accept-agent-contract", "approve-model-grant"}:
-            service = (
-                ContractReview(self.service) if operation == "accept-agent-contract" else ModelGrants(self.service)
-            )
-            return service.applied(*self._model_args(arguments))
+            approvals = ContractReview if operation == "accept-agent-contract" else ModelGrants
+            return approvals(self.service).applied(*self._model_args(arguments))
         return self.service.applied(module, operation, arguments)
 
 

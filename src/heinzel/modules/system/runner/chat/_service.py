@@ -56,7 +56,7 @@ from heinzel.kernel._logging import log_event
 from heinzel.kernel.ai._agent_writes import caller_or_none
 from heinzel.modules.system.runner.chat._models import ChatAction, ChatContext, ChatMessage, ChatSession, ChatSettings
 from heinzel.modules.system.runner.chat._policy import SettingNames, limited, refusal
-from heinzel.modules.system.runner.chat._retry import completed_retry, guard_check_in_retry
+from heinzel.modules.system.runner.chat._retry import completed_retry, guard_check_in_retry, recorded
 from heinzel.modules.system.runner.chat._store import MAX_MESSAGES, ChatStore, dumps, now
 
 log = logging.getLogger(__name__)
@@ -1096,21 +1096,7 @@ class ChatService:
                         )
                 if applied:
                     found.status = "done"
-                    found.result = (
-                        "The notification was queued; it was not repeated or confirmed shown."
-                        if found.operation == "queue-agent-notification"
-                        else "The exact schedule change is recorded. It was not run again."
-                        if found.operation == "schedule-control"
-                        else "The exact connected read approval is recorded. It was not run again."
-                        if found.operation in {"approve-connected-read", "approve-connected-read-set"}
-                        else "The exact agent schedule approval is recorded. It was not run again."
-                        if found.operation == "approve-agent-schedule"
-                        else "The exact contract acceptance is recorded. It was not run again."
-                        if found.operation == "accept-agent-contract"
-                        else "The reviewed document link acknowledgement is recorded."
-                        if found.operation == "share-draft-link"
-                        else "The exact model policy approval is recorded. It was not run again."
-                    )
+                    found.result = recorded(found.operation)
                 else:
                     found.status = "uncertain"
                     found.result = (
