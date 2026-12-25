@@ -159,7 +159,8 @@ respect the person's current installation without inventing publisher trust or e
   evidence. A fresh manager-bound tick records the local version, fingerprint and contribution inventory observed
   by that process; it does not attest every executed instruction or establish publisher trust.
 - Job dispatch holds the same nonblocking lifecycle lock as a package mutation, before the tick and session locks.
-  A pending mutation or concurrent lifecycle writer prevents dispatch; an already running tick prevents mutation.
+  A pending mutation or concurrent lifecycle writer prevents dispatch. A mutation waits for the jobs that run, for a
+  minute at most, and no further job starts beside them meanwhile (amended 25 Dec).
   A timed-out job thread retains the lock until it finishes or its process exits. Interpreter startup, pre-lock job
   compilation and independently detached external processes are outside this lock's guarantee.
 - A standard installer can hold a separate quiescence context through installation. On Darwin it requires a

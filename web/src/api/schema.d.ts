@@ -12239,6 +12239,11 @@ export interface components {
              */
             timeout_seconds: number;
             /**
+             * Tried
+             * @description When the background service last started it, or saw it end, even if that run left no receipt.
+             */
+            tried?: string | null;
+            /**
              * Trigger
              * @description What starts it: cron, every (an interval) or resident.
              * @default cron

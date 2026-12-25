@@ -58,6 +58,14 @@ def test_a_job_with_nothing_due_counts_once_its_slots_no_longer_go_by():
     assert found.line.startswith("no job has run for 4 minutes: ")
 
 
+def test_a_run_that_broke_off_without_a_receipt_was_a_run():
+    """The Pro, 25 Dec: weather:watch ended with an error as it began; two minutes on, a restart was advised."""
+    broke = job("weather:watch", every=300, ran=NOW - 8 * MINUTE, tried=NOW - 3 * MINUTE)
+    assert idle([broke], NOW, UTC, pending=False, alive=True) is None
+    held = broke.model_copy(update={"last_as_of": NOW - 20 * MINUTE, "tried": NOW - 15 * MINUTE})
+    assert idle([held], NOW, UTC, pending=False, alive=True).line.startswith("no job has run for 15 minutes: ")
+
+
 @pytest.mark.parametrize("ago", range(5))
 def test_slots_that_went_by_are_no_runs_while_a_due_job_is_held(ago):
     """Nothing starts for 22 minutes; the service still lets the slots of a job with nothing due go by."""

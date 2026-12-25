@@ -290,10 +290,17 @@ class ResidentService:
         }
 
     def with_passed(self, jobs: "list[JobInfo]", heartbeat: Mapping[str, object] | None = None) -> "list[JobInfo]":
-        """`jobs` with the newest slot of each that went by because nothing was due, from the service's heartbeat."""
+        """`jobs` with what only the service's heartbeat knows of each.
+
+        That is the newest slot that went by because nothing was due, and when the service last started it at all.
+        """
         view = resident_view(self._read_state("heartbeat.json") if heartbeat is None else heartbeat, self._clock())
-        passed = {task.id: task.passed.astimezone(self._zone) for task in view.tasks if task.passed is not None}
-        return [job.model_copy(update={"passed": passed[job.job]}) if job.job in passed else job for job in jobs]
+        known: dict[str, dict[str, datetime]] = {}
+        for task in view.tasks:
+            tried = max((at for at in (task.last, task.since) if at is not None), default=None)
+            seen = {"passed": task.passed, "tried": tried}
+            known[task.id] = {name: at.astimezone(self._zone) for name, at in seen.items() if at is not None}
+        return [job.model_copy(update=known[job.job]) if known.get(job.job) else job for job in jobs]
 
     # The supervisor ---------------------------------------------------------------------------------------------------
 

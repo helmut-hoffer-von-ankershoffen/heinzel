@@ -5,17 +5,18 @@ import json
 import shlex
 import stat
 import sys
+from contextlib import ExitStack
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from heinzel import HeinzelError, Progress
-from heinzel.kernel import Installation, host_maintenance_lock, private_write
+from heinzel.kernel import Installation, host_maintenance_lock, private_lock, private_write
 from heinzel.modules.system._recovery_boot import NAME
 from heinzel.modules.system.lifecycle._recovery_launcher import interpreter
 from heinzel.modules.system.lifecycle._service import WebService
-from heinzel.modules.system.updater import _busy, _recovery_staging
+from heinzel.modules.system.updater import _adapter_alone, _busy, _recovery_staging
 from heinzel.modules.system.updater._schedule_plan import failure_reason
 
 pytestmark = pytest.mark.unit
@@ -101,6 +102,54 @@ def test_update_holds_first_install_locks_even_without_a_registered_web_service(
         for path in paths:
             with path.open("rb+") as contender, pytest.raises(BlockingIOError):
                 fcntl.flock(contender, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+@pytest.mark.parametrize("name", ["host", "web"])
+def test_a_lock_that_another_change_holds_for_a_moment_is_waited_for(installed_launch, monkeypatch, name):
+    """The Air, 24 Dec: heinzel-sm was refused twice for a lock held for a moment, and tried six hours later."""
+    web, installation, _ = installed_launch
+    state = web.directory.parent
+    path = host_maintenance_lock(installation.prefix) if name == "host" else web.directory / "lifecycle.lock"
+    waits = []
+    with ExitStack() as other:
+        other.enter_context(private_lock(path))
+
+        def sleep(seconds: float) -> None:
+            waits.append(seconds)
+            if len(waits) == 3:
+                other.close()
+
+        monkeypatch.setattr(_adapter_alone.time, "sleep", sleep)
+        with _recovery_staging.supervised_recovery(installation, state / "auto-update", web.recovery_ready):
+            assert len(waits) == 3
+
+
+def test_a_lock_that_stays_busy_lets_the_update_try_again_in_minutes(installed_launch, monkeypatch):
+    web, installation, _ = installed_launch
+    state = web.directory.parent
+    monkeypatch.setattr(_adapter_alone, "LOCK_WAIT_SECONDS", 0.0)
+    with (
+        private_lock(web.directory / "lifecycle.lock"),
+        pytest.raises(_busy.InstallationBusyError, match="Another web integration change is in progress"),
+        _recovery_staging.supervised_recovery(installation, state / "auto-update", web.recovery_ready),
+    ):
+        pytest.fail("an update began beside another change")
+
+
+def test_a_lock_that_is_not_private_is_no_busy_lock(installed_launch):
+    web, installation, _ = installed_launch
+    state = web.directory.parent
+    path = web.directory / "lifecycle.lock"
+    for folder in (state, path.parent):
+        folder.mkdir(mode=0o700, exist_ok=True)
+    path.touch()
+    path.chmod(0o666)
+    with (
+        pytest.raises(HeinzelError, match="not owned and private") as refused,
+        _recovery_staging.supervised_recovery(installation, state / "auto-update", web.recovery_ready),
+    ):
+        pytest.fail("an update began with a lock that others may hold")
+    assert not isinstance(refused.value, _busy.InstallationBusyError)
 
 
 def test_insufficient_recovery_space_refuses_before_arming_any_update(installed_launch, monkeypatch):
