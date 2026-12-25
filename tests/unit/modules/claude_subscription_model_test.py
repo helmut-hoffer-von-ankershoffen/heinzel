@@ -166,11 +166,14 @@ def test_untrusted_or_stale_admission_and_version_refuse_before_prompt(tmp_path)
         assert not sentinel.exists()
 
 
-def test_closed_result_rejects_unknown_tool_or_extra_fields(tmp_path):
+def test_closed_result_rejects_what_names_no_tool_or_has_extra_fields(tmp_path):
     policy = admission()
     executable = fake_cli(tmp_path)
     for wire in (
-        {"kind": "tool", "name": "Bash", "arguments": {"command": "ignored"}, "text": None},
+        {"kind": "tool", "name": "rm -rf ~", "arguments": {"command": "ignored"}, "text": None},
+        {"kind": "tool", "name": "", "arguments": {}, "text": None},
+        {"kind": "tool", "name": "fixture:read", "arguments": None, "text": None},
+        {"kind": "tool", "name": "fixture:read", "arguments": {}, "text": "and more"},
         {"kind": "text", "name": None, "arguments": None, "text": "ok", "unexpected": "x"},
     ):
 
@@ -207,6 +210,66 @@ def _answering(wire, sent=None):
         )
 
     return fake
+
+
+CLOCK = {"name": "Tom", "title": "The time", "task": "Say what time it is.", "every_minutes": 60}
+
+
+@pytest.mark.parametrize("name", ["heinzel:propose", "Bash"])  # one the host may know, one it never does
+def test_a_tool_the_model_names_itself_is_that_same_call_of_use_tool(tmp_path, name):
+    policy = admission()
+    wire = {"kind": "tool", "name": name, "arguments": CLOCK, "text": None}
+    model = fixture_model(fake_cli(tmp_path), policy, FixtureVerifier(), lambda: policy, execute=_answering(wire))
+    prompt = [ModelRequest(parts=[UserPromptPart(content="private")])]
+    [part] = asyncio.run(model.request(prompt, None, parameters())).parts
+    assert (part.tool_name, part.args) == ("use_tool", {"name": name, "arguments": CLOCK})
+
+
+def test_a_slip_of_the_model_does_not_end_the_turn(tmp_path):
+    policy = admission(max_requests=4)
+    sent = []
+    wires = [
+        {"kind": "tool", "name": "clock_now", "arguments": {}, "text": None},  # no such tool, and no `use_tool`
+        {"kind": "tool", "name": "add", "arguments": {"one": "x"}, "text": None},
+        {"kind": "tool", "name": "add", "arguments": {"one": 1, "two": 2}, "text": None},
+        {"kind": "text", "name": None, "arguments": None, "text": "3"},
+    ]
+
+    def fake(command, **more):
+        return _answering(wires[len(sent)], sent)(command, **more)
+
+    agent = Agent(fixture_model(fake_cli(tmp_path), policy, FixtureVerifier(), lambda: policy, execute=fake), retries=2)
+    agent.tool_plain(add)
+    assert asyncio.run(agent.run("private")).output == "3"
+    heard = [request["messages"][-1]["parts"][0]["content"] for request in sent[1:]]
+    assert "Unknown tool name: 'clock_now'. Available tools: 'add'" in heard[0]
+    assert [each["loc"] for each in heard[1]] == [["one"], ["two"]]
+    assert heard[2] == "3"
+
+
+def test_an_answer_in_words_is_the_output_when_a_text_is_all_it_needs(tmp_path):
+    policy = admission()
+    wire = {"kind": "text", "name": None, "arguments": None, "text": "It is 13:00."}
+    report = {"type": "string", "maxLength": 20}
+
+    def parts(*required, limit=20):
+        fields = {"report": report | {"maxLength": limit}, "steps": {"type": "array"}}
+        schema = {"type": "object", "properties": fields, "required": list(required)}
+        output = ToolDefinition(name="final_result", kind="output", parameters_json_schema=schema)
+        asks = ModelRequestParameters(output_tools=[output], allow_text_output=False)
+        model = fixture_model(fake_cli(tmp_path), policy, FixtureVerifier(), lambda: policy, execute=_answering(wire))
+        prompt = [ModelRequest(parts=[UserPromptPart(content="private")])]
+        return asyncio.run(model.request(prompt, None, asks)).parts
+
+    [part] = parts("report")
+    assert (part.tool_name, part.args) == ("final_result", {"report": "It is 13:00."})
+    for other in (parts("report", limit=3), parts("steps"), parts("report", "steps"), parts()):
+        assert [part.content for part in other] == ["It is 13:00."]  # the engine asks for its output tool then
+
+
+def add(one: int, two: int) -> str:
+    """Add two numbers."""
+    return str(one + two)
 
 
 def test_an_omitted_name_only_ever_means_the_single_output_tool(tmp_path):

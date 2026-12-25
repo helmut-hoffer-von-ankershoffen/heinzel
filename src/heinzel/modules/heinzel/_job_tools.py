@@ -47,7 +47,11 @@ from heinzel.services.core import _jobs_changed
 from heinzel.spec._model import BaseModel
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Iterable, Mapping
+
+    from pydantic_ai import Tool
+
+    from heinzel.spec._private_data import DataKind
 
 _HATS: Final = ("red", "rust", "ochre", "green", "teal", "blue", "purple", "slate")
 _SHIRTS: Final = ("green", "blue", "purple", "red-brown", "ochre", "teal", "slate", "rose")
@@ -61,7 +65,7 @@ _TIMES: Final[dict[str, JsonValue]] = {
         "type": "integer",
         "minimum": 5,
         "maximum": 1440,
-        "description": "60: every full hour, day and night.",
+        "description": "60: every full hour, day and night; “every two hours” is 120. Leave out no hours yourself.",
     },
     "at": {
         "type": "array",
@@ -74,25 +78,34 @@ _TIMES: Final[dict[str, JsonValue]] = {
         "description": "With clock times; leave it out for every day.",
     },
 }
-_TITLE: Final[JsonValue] = {"type": "string", "maxLength": 80, "description": "A short name for the job."}
+_TITLE: Final[JsonValue] = {
+    "type": "string",
+    "maxLength": 80,
+    "description": "A short name for the job.",
+}
 _TASK: Final[JsonValue] = {
     "type": "string",
-    "description": "What to do in each run, in plain words to the Heinzel. A run hears only this and the time.",
+    "description": "What to do in each run, in your person's words. A run hears only this and the time. "
+    "hz sends the notification, so say what to find out or write, not that it must send something.",
 }
 _TELLS: Final[JsonValue] = {
     "type": "string",
     "enum": list(get_args(Tell)),
-    "description": "When it sends a notification. With every-time its text is the notification.",
+    "description": "When it sends a notification. With every-time its report is the notification.",
 }
-_ACCESS: Final[dict[str, JsonValue]] = {
-    "reads": {
-        "type": "array",
-        "items": {"type": "string", "enum": list(get_args(DataWord))},
-        "description": "Kinds of the person's data it must read by itself. Leave it out if it needs none.",
-    },
-    "folder": {"type": "string", "description": "Or one folder it works in by itself, as a full path."},
+_TODAY: Final[JsonValue] = {
+    "type": "boolean",
+    "description": "true if they speak of Today, a widget or their start page: its latest report stands there.",
 }
 _WHY: Final[JsonValue] = {"type": "string", "maxLength": 600, "description": "Why, in one sentence the person reads."}
+
+
+class _Described(BaseModel):
+    """One tool as the model sees it."""
+
+    name: str
+    description: str
+    takes: dict[str, JsonValue] = Field(validation_alias="schema")
 
 
 class _Words(BaseModel):
@@ -139,6 +152,7 @@ class _Propose(_Times, _Uses):
     title: str
     task: str
     tell: Tell = "needs-you"
+    today: bool = False
     look: dict[str, JsonValue] = Field(default_factory=dict[str, JsonValue])
     why: str = Field(default="", max_length=600)
 
@@ -156,6 +170,22 @@ def _short(
     return {"name": name, "description": description, "schema": schema}
 
 
+def _access(kinds: "frozenset[DataKind] | None") -> "dict[str, JsonValue]":
+    """How a tool asks for access: only for `kinds`, what can be read here, when hz can tell.
+
+    A folder is not offered: `refuse_unable` refuses it while no run can work in one.
+    """
+    every = list(get_args(DataWord))
+    here = every if kinds is None else [kind for kind in every if kind in kinds]
+    missing = [kind for kind in every if kind not in here]
+    if not here:
+        return {}
+    said = "Kinds of the person's data it must read by itself. Leave it out if it needs none."
+    if missing:
+        said += f" Nothing here can read {', '.join(missing)}: if they want that, say so in your answer."
+    return {"reads": {"type": "array", "items": {"type": "string", "enum": list(here)}, "description": said}}
+
+
 def look_for(name: str, said: "Mapping[str, JsonValue]") -> HeinzelAppearance:
     """A look for a new Heinzel: what was said, and colours picked by its name for the rest."""
     number = int(hashlib.sha256(name.casefold().encode()).hexdigest()[:8], 16)
@@ -169,6 +199,12 @@ def look_for(name: str, said: "Mapping[str, JsonValue]") -> HeinzelAppearance:
 def job_id_for(title: str) -> str:
     """The id of a new job, the same for the same name."""
     return f"job-{hashlib.sha256(title.strip().casefold().encode()).hexdigest()[:16]}"
+
+
+def no_such_tool(offered: "Iterable[Mapping[str, object]]") -> str:
+    """What the model hears when `use_tool` names something that is not there: the turn goes on, nothing was done."""
+    names = ", ".join(str(each["name"]) for each in offered)
+    return f"Nothing was done: there is no such tool. use_tool takes these: {names or 'none'}."
 
 
 class JobTools:
@@ -191,8 +227,8 @@ class JobTools:
     def names(self) -> frozenset[str]:
         """The tools this turn has."""
         if not self._run:
-            return frozenset({"job:list", "job:change", "heinzel:propose", "access:ask"})
-        return frozenset({"job:tell"}) if self._notice is not None else frozenset()
+            return frozenset({"job_list", "job_change", "heinzel_propose", "access_ask"})
+        return frozenset({"job_tell"}) if self._notice is not None else frozenset()
 
     def schemas(self) -> "list[dict[str, JsonValue]]":
         """How the model sees them."""
@@ -200,12 +236,21 @@ class JobTools:
             text: dict[str, JsonValue] = {
                 "text": {"type": "string", "maxLength": MAX_NOTICE, "description": "One or two plain sentences."}
             }
-            tell = _short("job:tell", "Send your person one notification; there is only one for each run.", text)
+            tell = _short("job_tell", "Send your person one notification; there is only one for each run.", text)
             return [tell] if self._notice is not None else []
-        name: JsonValue = {"type": "string", "description": "Its name; choose a short first name if nobody said one."}
-        role: JsonValue = {"type": "string", "maxLength": 600, "description": "What it is there for, in a sentence."}
+        name: JsonValue = {
+            "type": "string",
+            "description": "The name they gave it. If they gave none, an ordinary first name people have, each time "
+            "another one, never a word about the job.",
+        }
+        role: JsonValue = {
+            "type": "string",
+            "maxLength": 600,
+            "description": "What it is there for, in a sentence.",
+        }
         look: JsonValue = {"type": "object", "description": "Leave it out unless the person said how it looks."}
-        new = {"name": name, "role": role, "title": _TITLE, "task": _TASK, **_TIMES, "tell": _TELLS, "look": look}
+        job: dict[str, JsonValue] = {"title": _TITLE, "task": _TASK, **_TIMES, "tell": _TELLS, "today": _TODAY}
+        access = _access(readable(self._kernel) if self._kernel is not None else None)
         change: dict[str, JsonValue] = {
             "job_id": {"type": "string", "description": "Which one; leave it out if you have only one."},
             "title": _TITLE,
@@ -215,30 +260,47 @@ class JobTools:
         }
         return [
             _short(
-                "job:list", "Your own jobs, what you may use, the time now and the kinds of data you can ask for.", {}
+                "job_list", "Your own jobs, what you may use, the time now and the kinds of data you can ask for.", {}
             ),
             _short(
-                "job:change",
-                "Change the words or the times of one of your own jobs, as your person just said. It counts at once. "
-                "Name only what changes.",
+                "job_change",
+                "Change the words or the times of one of your own jobs. Use it for every wish about your own work, "
+                "like “only from 8 to 22” or “write it shorter”. It counts at once. Name only what changes.",
                 change,
             ),
             _short(
-                "heinzel:propose",
+                "heinzel_propose",
                 "Suggest another Heinzel: a helper with a name and one job it does by itself, at its times, also when "
                 "nobody is there. The person gets one card and one press; then it runs for the first time at once. "
-                "Use it when they ask for a Heinzel, or for something to happen again and again. Don't ask back: "
-                "choose what was not said, and the person sees it on the card.",
-                {**new, **_ACCESS, "why": _WHY},
+                "Use it when they ask for a Heinzel, or for something new to happen again and again; what is about "
+                "your own jobs is job_change. Don't ask back: choose what was not said, and they see it on the card. "
+                "Write every text in the language of your person's last message: English for an English one, wherever "
+                "they are.",
+                {"name": name, "role": role, **job, "look": look, **access, "why": _WHY},
                 ["name", "role", "title", "task"],
             ),
             _short(
-                "access:ask",
-                "Ask your person to let you read one more kind of their data by yourself, or work in a folder, in the "
-                "runs of your jobs.",
-                {**_ACCESS, "why": _WHY},
+                "access_ask",
+                "Ask your person to let you read one more kind of their data by yourself, in the runs of your jobs.",
+                {**access, "why": _WHY},
             ),
         ]
+
+    def tools(self, call: "Callable[[str, dict[str, JsonValue]], str]") -> "list[Tool[Any]]":
+        """These tools under their own names, each through `call`, which records it and then asks `dispatch`."""
+        from pydantic_ai import Tool  # noqa: PLC0415 - only a turn needs the engine
+
+        def one(name: str) -> "Callable[..., str]":
+            return lambda **arguments: call(name, arguments)
+
+        return [
+            Tool.from_schema(one(each.name), each.name, each.description, dict(each.takes), sequential=True)
+            for each in map(_Described.model_validate, self.schemas())
+        ]
+
+    def knows(self, name: str) -> bool:
+        """Whether it is one of `names`, also written like the other tools of a turn, `heinzel:propose`."""
+        return name.replace(":", "_") in self.names
 
     def dispatch(self, name: str, arguments: "dict[str, JsonValue]") -> str:
         """Do what one of `names` says.
@@ -246,19 +308,19 @@ class JobTools:
         Raises:
             HeinzelError: If the turn has no such tool, or it was refused; the text is for the model.
         """
-        if name not in self.names:
+        if not self.knows(name):
             msg = "This turn has no such tool"
             raise HeinzelError(msg)
         arguments = {key: value for key, value in arguments.items() if value is not None}  # models fill in all
         try:
-            match name:
-                case "job:tell":
+            match name.replace(":", "_"):
+                case "job_tell":
                     return self._tell(_Notice.model_validate(arguments).text)
-                case "job:change":
+                case "job_change":
                     return self._change(_Change.model_validate(arguments), arguments)
-                case "heinzel:propose":
+                case "heinzel_propose":
                     return self._propose(_Propose.model_validate(arguments))
-                case "access:ask":
+                case "access_ask":
                     return self._ask_access(_AskAccess.model_validate(arguments))
                 case _:
                     return self._listed()
@@ -279,7 +341,7 @@ class JobTools:
         jobs = {each.job.job_id: each.job for each in self._journal.standing(self._session).jobs}
         wanted = change.job_id or (next(iter(jobs)) if len(jobs) == 1 else "")
         if wanted not in jobs:
-            msg = "You have no such job; job:list names yours"
+            msg = "You have no such job; job_list names yours"
             raise HeinzelError(msg)
         fields: dict[str, Any] = {name: said[name] for name in ("title", "task") if name in said}
         if {"every_minutes", "at", "days"} & set(said):
@@ -303,7 +365,9 @@ class JobTools:
         if not when.times and when.every_minutes is None:
             msg = "Say when it runs: every_minutes, or at"
             raise HeinzelError(msg)
-        job = HeinzelJob(job_id=job_id_for(new.title), title=new.title, task=new.task, when=when, tell=new.tell)
+        job = HeinzelJob(
+            job_id=job_id_for(new.title), title=new.title, task=new.task, when=when, tell=new.tell, today=new.today
+        )
         access = Access(may=new.access())
         look = look_for(new.name, new.look)
         asked = NewHeinzel(name=new.name, role=new.role, appearance=look, jobs=[job], access=access)

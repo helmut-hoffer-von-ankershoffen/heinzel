@@ -13,7 +13,6 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_times",
 ]
 
-import json
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final
@@ -23,7 +22,7 @@ from heinzel.modules.heinzel._data_journal import WORDS
 from heinzel.modules.heinzel._data_rights import TurnDataRights
 from heinzel.modules.heinzel._job_models import Access, HeinzelJob, JobRun, MayRead
 from heinzel.modules.heinzel._job_reads import reading_tools
-from heinzel.modules.heinzel._job_times import zone_name
+from heinzel.modules.heinzel._job_times import moment_words
 from heinzel.modules.heinzel._turn_pace import TurnPace
 from heinzel.spec._private_data import DataKind
 
@@ -40,8 +39,11 @@ PACE: Final = TurnPace(
 LATE: Final = timedelta(minutes=5)
 """A run that starts later than this after its time says so."""
 _TELL: Final = {
-    "needs-you": "Send your person a notification with job:tell only when something needs them, not that all is well.",
-    "every-time": "Your person gets the text of `report` as a notification: at most two short sentences, nothing else.",
+    "needs-you": "Send your person a notification with job_tell only when something needs them, not that all is well.",
+    "every-time": (
+        "hz sends your `report` as a notification, so it is the text itself: one short sentence, two at most, such as "
+        "“It is 13:00.” No greeting, no “Here is”, no time zone unless the job asks for it."
+    ),
     "never": "Your person gets no notification; what you write stands in your chat.",
 }
 _RUN: Final = (
@@ -68,12 +70,10 @@ class JobTurn:
 
     @property
     def instructions(self) -> str:
-        """What holds for every run; a tool is named only when the run has it."""
+        """What holds for every run, and for one that reads."""
         parts = [_RUN]
         if self.reads:
             parts.append(_READING.format(what=" and their ".join(WORDS[kind] for kind in sorted(self.reads))))
-        if self.tools.names:
-            parts.append("use_tool takes these: " + json.dumps(self.tools.schemas(), ensure_ascii=False))
         return " ".join(parts)
 
     def rights(self, *turn: Any) -> "JobRights | None":  # noqa: ANN401 - the turn as `TurnDataRights` takes it
@@ -122,19 +122,15 @@ def line_of(job: HeinzelJob, run: JobRun) -> str:
     return f"{job.title}, {clock_words(meant_for)}{late}"
 
 
-def _moment(moment: datetime) -> str:
-    return f"{moment.astimezone():%A, %Y-%m-%d, %H:%M} ({zone_name()})"
-
-
 def _time(meant_for: datetime | None, began: datetime) -> str:
     if meant_for is None:
-        return f"It is {_moment(began)}. Your person has just asked for this run."
+        return f"It is {moment_words(began)}. Your person has just asked for this run."
     if began - meant_for > LATE:
         return (
-            f"It is {_moment(began)}. This run was meant for {_moment(meant_for)} and is late, because the computer "
-            "slept or was busy."
+            f"It is {moment_words(began)}. This run was meant for {moment_words(meant_for)} and is late, because the "
+            "computer slept or was busy."
         )
-    return f"It is {_moment(meant_for)}."
+    return f"It is {moment_words(meant_for)}."
 
 
 def said_to(job: HeinzelJob, role: str, run: JobRun) -> str:
