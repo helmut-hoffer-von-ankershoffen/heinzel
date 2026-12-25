@@ -94,6 +94,11 @@ class ModuleSettings(BaseSettings):
     """Fields that are the person's own decision: a project `hz.toml` never sets them, even if `allowed_in_project`
     names them too, and neither does a chat (ADR 0045). Core names every field of its own settings in one of the two."""
 
+    own_adapters: ClassVar[Mapping[str, str]] = {}
+    """The field that names the connector of a capability for this module alone, by capability, e.g. `{"tracker":
+    "tracker"}`. It serves whatever the module declares for that capability, whichever connector `[capabilities]`
+    binds, and nothing does while the field is empty. Built-in modules only (ADR 0141)."""
+
     @classmethod
     def user_only_fields(cls) -> frozenset[str]:
         """The fields a project `hz.toml` can't set: all that are not named as allowed."""

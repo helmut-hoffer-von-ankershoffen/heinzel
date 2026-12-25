@@ -26,6 +26,7 @@ from heinzel.services.core._capability_routing import (
     _wrap,  # pyright: ignore[reportPrivateUsage]
 )
 from heinzel.services.core._logging import log_event
+from heinzel.services.core._own_adapters import OwnAdapter
 from heinzel.services.core._user_features import users_feature_enabled
 from heinzel.services.install._receipt_pins import CORE_DISTRIBUTION
 from heinzel.spec._capability_bindings import (
@@ -40,6 +41,7 @@ from heinzel.spec._capability_bindings import (
 from heinzel.spec._capability_types import (
     CAPABILITIES,
     MODES,
+    NO_ADAPTER,
     Capability,
     Mode,
     Requirement,
@@ -80,6 +82,7 @@ class Capabilities:
         compiled: Callable[[], Iterable[Requester]] = list,
         settings_of: Callable[[type[ModuleSettings]], ModuleSettings] | None = None,
         feature_on: Callable[[str], bool] = users_feature_enabled,
+        own: Iterable[OwnAdapter] = (),
     ) -> None:
         """Hold what the kernel registered.
 
@@ -94,6 +97,7 @@ class Capabilities:
             settings_of: The effective settings of a class, e.g. `Kernel.resolve`, for hosts that settings decide;
                 such hosts are unknown without it.
             feature_on: Whether a preview feature is on now, for requirements that belong to one.
+            own: The connectors built-in modules' own settings name, in place of the bound ones (ADR 0141).
         """
         self.adapters: dict[tuple[str, str], list[Adapter]] = {}
         for adapter in adapters:
@@ -106,6 +110,7 @@ class Capabilities:
         self._build = build
         self._settings_of = settings_of
         self._feature_on = feature_on
+        self._own = {(chosen.module, chosen.capability): chosen for chosen in own}
         self._instances: dict[tuple[str, str], object] = {}
         # By adapter, not by name: two adapters may share a name (an ambiguous binding) and differ in hosts.
         self._hosts: dict[Adapter, tuple[tuple[str, ...], str | None]] = {}
@@ -118,7 +123,7 @@ class Capabilities:
     def adapter_for(self, requirement: Requirement) -> tuple[Adapter | None, str | None]:
         """The adapter that serves `requirement` (pinned or bound), and why it can't, if it can't."""
         name = requirement.adapter or self.bound(requirement.capability)
-        if name is None:
+        if name is None or name == NO_ADAPTER:
             return None, "no adapter bound"
         candidates = self.adapters.get((requirement.capability, name), [])
         if not candidates:
@@ -132,6 +137,37 @@ class Capabilities:
             return adapter, f"{name} serves only {serves}, not {','.join(m for m in MODES if m in missing)}"
         return adapter, None
 
+    def serving(self, module: str, requirement: Requirement) -> tuple[Adapter | None, str | None]:
+        """As `adapter_for`, for `module`: through the connector its own setting names, if it has one (ADR 0141)."""
+        own = self._own.get((module, requirement.capability))
+        if own is None:
+            return self.adapter_for(requirement)
+        pinned = own.pin(requirement)
+        adapter, problem = self.adapter_for(pinned)
+        if problem is None:
+            return adapter, None
+        name = None if pinned.adapter == NO_ADAPTER else pinned.adapter
+        found = self.adapters.get((requirement.capability, pinned.adapter or ""), [])
+        missing = requirement.modes - adapter.let.modes if adapter else frozenset[Mode]()
+        return adapter, own.problem(name, len(found), missing)
+
+    def _granted(self, requester: Requester, capability: str) -> tuple[Requirement | None, frozenset[Mode]]:
+        """What `requester` declared for `capability`, pinned to its module's own connector, and its modes."""
+        requirement, modes = requester.grant(capability)
+        own = self._own.get((requester.module, capability))
+        return (requirement if own is None or requirement is None else own.pin(requirement)), modes
+
+    def takers(self, module: str, capability: str) -> list[str]:
+        """The installed adapters that serve every mode `module` declares for `capability`, for it to choose from."""
+        modes = frozenset[Mode]().union(
+            *(r.modes for q in self.requesters if q.module == module for r in q.requires if r.capability == capability)
+        )
+        return [
+            name
+            for name in self.installed(capability)
+            if self.adapter_for(Requirement(capability, modes, name))[1] is None
+        ]
+
     def matrix(self) -> list[CapabilityUse]:
         """Who needs what, in which modes, through which adapter and hosts, and what is unmet.
 
@@ -143,7 +179,8 @@ class Capabilities:
             if requester.health_feature and not self._feature_on(requester.health_feature):
                 continue
             for requirement in requester.requires:
-                adapter, problem = self.adapter_for(requirement)
+                adapter, problem = self.serving(requester.module, requirement)
+                own = self._own.get((requester.module, requirement.capability))
                 use = CapabilityUse(
                     requester=requester.label,
                     kind=requester.kind,
@@ -153,18 +190,20 @@ class Capabilities:
                     adapter=adapter.let.adapter if adapter else None,
                     hosts=self.hosts_of(adapter)[0] if adapter else (),
                     problem=problem,
-                    optional=requester.optional or bool(requester.health_feature),
+                    optional=requester.optional or bool(requester.health_feature or requester.data),
                     health_on_demand=(
                         requester.health_on_demand and requirement in requester.requires and requirement.adapter is None
                     ),
+                    setting=own.setting if own else None,
+                    chosen=own.name() if own else None,
                 )
                 rows.append((requester, use))
         idle = _idle(rows)
         return [use for requester, use in rows if requester not in idle]
 
     def offered_only_when_served(self, label: str) -> bool:
-        """Whether the requester `label` belongs to a preview feature, which offers only what is served."""
-        return any(r.health_feature for r in self.requesters if r.label == label)
+        """Whether the requester `label` offers only what is served: of a preview feature, or for a kind of data."""
+        return any(r.health_feature or r.data for r in self.requesters if r.label == label)
 
     def hosts_of(self, adapter: Adapter) -> tuple[tuple[str, ...], str | None]:
         """The host names `adapter` reaches, and why they are unknown if its settings decide them and it failed.
@@ -387,7 +426,7 @@ class Capabilities:
                 f"health providers of a registered module can declare capabilities."
             )
             raise HeinzelError(msg)
-        requirement, modes = requester.grant(capability.name)
+        requirement, modes = self._granted(requester, capability.name)
         own = any(r.capability == capability.name for r in requester.requires)
         if requester.optional and own and requirement is not None and modes:
             wanted = Requirement(capability.name, modes, requirement.adapter)
@@ -409,7 +448,7 @@ class Capabilities:
         Raises:
             HeinzelError: If the requester didn't declare the capability, has no usable mode, or no adapter serves it.
         """
-        requirement, modes = requester.grant(capability.name)
+        requirement, modes = self._granted(requester, capability.name)
         if requirement is None:
             msg = (
                 f"{requester.label} asks for {capability.protocol.__name__} without declaring it; add "
@@ -562,6 +601,9 @@ class Capabilities:
 
     def _unmet(self, requester: Requester, wanted: Requirement, problem: str | None) -> str:
         """Why no adapter serves `wanted` for `requester`, ending with what to do."""
+        if (requester.module, wanted.capability) in self._own:
+            why = self.serving(requester.module, wanted)[1] or problem or ""
+            return f"{why[:1].upper()}{why[1:]}: {self.fix(wanted.capability, requester.module)}."
         return f"{requester.label} needs {wanted}: {problem}. {self.fix(wanted.capability)}"
 
     def _instance(self, adapter: Adapter, capability: Capability) -> object:
@@ -610,15 +652,22 @@ class Capabilities:
         """The names of the installed adapters of `capability`, sorted."""
         return sorted({adapter for (name, adapter) in self.adapters if name == capability})
 
-    def command(self, capability: str) -> str:
-        """The command line that serves `capability`: bind the first installed adapter, or find a plugin with one."""
+    def command(self, capability: str, module: str | None = None) -> str:
+        """The command line that serves `capability`: bind the first installed adapter, or find a plugin with one.
+
+        For a `module` whose own setting names its connector, the one that sets it (ADR 0141).
+        """
+        if module is not None and (own := self._own.get((module, capability))):
+            return own.command(self.takers(module, capability))
         installed = self.installed(capability)
         if not installed:
             return f"hz system plugin search --text {capability}"
         return f"hz system config set {CAPABILITIES_SECTION}.{capability.replace('-', '_')} {installed[0]}"
 
-    def fix(self, capability: str) -> str:
-        """What to do so that `capability` is served, ending with the command line that does it."""
+    def fix(self, capability: str, module: str | None = None) -> str:
+        """What to do so that `capability` is served, for `module`, ending with the command line that does it."""
+        if module is not None and (own := self._own.get((module, capability))):
+            return own.fix(self.takers(module, capability), self.bound(capability))
         installed = self.installed(capability)
         if not installed:
             return f"Find a plugin that provides {capability}: {self.command(capability)}"
@@ -686,25 +735,33 @@ class CapabilityView:
         return self._capabilities.unknown_bindings()
 
     def offered_only_when_served(self, requester: str) -> bool:
-        """Whether `requester` belongs to a preview feature: an adapter without the mode it needs is no finding."""
+        """Whether an adapter without the mode `requester` needs is no finding: for a preview, or a kind of data."""
         return self._capabilities.offered_only_when_served(requester)
 
-    def serves(self, requirement: Requirement) -> tuple[str | None, str | None]:
-        """The adapter that would serve `requirement` and why it can't, if it can't; builds no adapter."""
-        adapter, problem = self._capabilities.adapter_for(requirement)
+    def serves(self, requirement: Requirement, module: str | None = None) -> tuple[str | None, str | None]:
+        """The adapter that would serve `requirement` and why it can't, if it can't; builds no adapter.
+
+        With `module`, as the operations of that module get it: a built-in module's own setting may name the adapter
+        instead of the binding (ADR 0141).
+        """
+        adapter, problem = self._capabilities.serving(module or "", requirement)
         return (adapter.let.adapter if adapter else None), problem
 
     def installed(self, capability: str) -> list[str]:
         """The names of the installed adapters of `capability`, sorted."""
         return self._capabilities.installed(capability)
 
-    def command(self, capability: str) -> str:
-        """The command line that serves `capability`."""
-        return self._capabilities.command(capability)
+    def takers(self, module: str, capability: str) -> list[str]:
+        """The installed adapters that serve every mode `module` declares for `capability`, for it to choose from."""
+        return self._capabilities.takers(module, capability)
 
-    def fix(self, capability: str) -> str:
-        """What to do so that `capability` is served, ending with the command line that does it."""
-        return self._capabilities.fix(capability)
+    def command(self, capability: str, module: str | None = None) -> str:
+        """The command line that serves `capability`, for `module` if its own setting names its adapter."""
+        return self._capabilities.command(capability, module)
+
+    def fix(self, capability: str, module: str | None = None) -> str:
+        """What to do so that `capability` is served, for `module`, ending with the command line that does it."""
+        return self._capabilities.fix(capability, module)
 
 
 # The kernel path stays the home of every class and function (pickles, resident processes).

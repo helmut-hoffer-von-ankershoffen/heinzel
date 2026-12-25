@@ -193,6 +193,11 @@ class CapabilitySettings(ModuleSettings):
         """Whether a configuration file or variable sets `capability`, to an adapter or to `none`."""
         return capability.replace("-", "_") in self.model_fields_set
 
+    @classmethod
+    def unknown(cls, keys: Iterable[str]) -> list[str]:
+        """The `keys` of the `[capabilities]` table that name no capability, e.g. typos."""
+        return sorted(key for key in keys if key.replace("-", "_") not in cls.model_fields)
+
     def defaulted(self, capability: str) -> bool:
         """Whether `capability` would be bound by the core's default, because no configuration or variable sets it."""
         field = capability.replace("-", "_")
@@ -229,6 +234,10 @@ class Requester:
 
     inspects: tuple[Requirement, ...] = ()
     """Separate inventory authority, consulted only by adapter enumeration, never bound handle injection."""
+
+    data: str = ""
+    """Health-only metadata: the kind of the person's data an operation is for (ADR 0193). Who asks for it hears what
+    is missing, so a computer without the connector is no doctor finding."""
 
     @property
     def label(self) -> str:
@@ -267,7 +276,7 @@ class CapabilityUse:
     capability: str
     modes: tuple[Mode, ...]
     adapter: str | None
-    """The adapter that serves it: the pinned or bound one; None if none can."""
+    """The adapter that serves it: the pinned or bound one, or the one in `setting`; None if none can."""
     hosts: tuple[str, ...]
     """Hosts that adapter reaches, declared or read from its settings; empty if unknown, or none serves."""
     problem: str | None
@@ -276,6 +285,10 @@ class CapabilityUse:
     """Whether the requester does without it when it is unmet, so that is no doctor finding."""
     health_on_demand: bool = False
     """Whether this own unpinned requirement permits health-only explicit deferral."""
+    setting: str | None = None
+    """The module's own setting that names the adapter, e.g. `suggest.tracker`; None if the binding decides."""
+    chosen: str | None = None
+    """The adapter `setting` names, installed or not; None while it names none."""
 
 
 class Adapters[P](Mapping[str, P]):

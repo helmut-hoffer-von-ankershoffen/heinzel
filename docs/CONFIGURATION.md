@@ -155,7 +155,8 @@ does not inherit it.
 
 | Key | Environment variable | Default | Description |
 | --- | --- | --- | --- |
-| `project` | `HZ_SUGGEST__PROJECT` | `'heinzel'` | The project in your tracker that gets what you suggest about Heinzel, by the tracker's own name. |
+| `tracker` | `HZ_SUGGEST__TRACKER` | `None` | The connector that takes what you suggest about Heinzel. Your work tracker is used only if you choose it here; while none is chosen, you can't suggest a change. Never read from a project's hz.toml. |
+| `project` | `HZ_SUGGEST__PROJECT` | `'heinzel'` | The project in that tracker that gets what you suggest about Heinzel, by the tracker's own name. |
 
 ## `[system.agent]`
 
@@ -308,3 +309,9 @@ does not inherit it.
 | `repository` | `HZ_TEAM__REPOSITORY` | `None` | Your team repository's address, the invite others join with; empty for a team repository that exists only on this computer. Example: "https://github.com/example/team.git". Never read from a project's hz.toml. |
 | `checkout` | `HZ_TEAM__CHECKOUT` | `None` | The folder your team repository is checked out in; its workflows folder holds the team's contracts. Never read from a project's hz.toml. |
 | `layer` | `HZ_TEAM__LAYER` | `None` | The layer plugin your team uses, by module name, when your team repository names none or you want another. Example: "acme-payments". Never read from a project's hz.toml. |
+
+## `[tracker]`
+
+| Key | Environment variable | Default | Description |
+| --- | --- | --- | --- |
+| `projects` | `HZ_TRACKER__PROJECTS` | `['heinzel']` | The projects in your tracker that are read and filed into, by the tracker's own names; the first one gets a new work item that names none. |

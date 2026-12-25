@@ -31,6 +31,7 @@ $ hz [OPTIONS] COMMAND [ARGS]...
 * `suggest`: (expert) Suggest a change to Heinzel: it...
 * `system`: Inspect, configure, diagnose and update...
 * `team`: Your team&#x27;s repository: create one (`hz...
+* `tracker`: (expert) The work items in your own...
 * `ui`: Open the web workspace or manage its...
 
 ## `hz ai`
@@ -433,7 +434,7 @@ $ hz chat decline [OPTIONS] {session} {action}
 
 ### `hz chat heinzel-actions`
 
-Show what a Heinzel&#x27;s turns proposed, oldest chat first; each waits for your Confirm (ADR 0162).
+Show what a Heinzel&#x27;s turns proposed, oldest chat first; each waits for your yes (ADR 0162).
 
 **Usage**:
 
@@ -851,6 +852,7 @@ $ hz heinzel [OPTIONS] COMMAND [ARGS]...
 * `chat-turn-state`: Read the recorded turn state; unresolved...
 * `chat-turn-steps`: Show every step of one turn in plain...
 * `check`: (expert) Check contracts and list every...
+* `data-rights`: Show what this Heinzel may read of your...
 * `discover`: (expert) Find candidates for each...
 * `drafts`: List the drafts runs saved locally, newest...
 * `graph`: (expert) Show the workflow your contracts...
@@ -859,7 +861,7 @@ $ hz heinzel [OPTIONS] COMMAND [ARGS]...
 * `latest-scheduled-agent-proposal`: Read the current inert proposal for the...
 * `level`: Read this Heinzel&#x27;s intelligence level,...
 * `list`: List your Heinzelmännchen, one per...
-* `new`: Write a starter contract, or a playbook&#x27;s...
+* `new`: Write a starter contract into your...
 * `new-chat`: Create a durable personal Heinzel with an...
 * `personal-artifacts`: List local principal-submitted file...
 * `playbooks`: (expert) List the playbooks plugins...
@@ -885,6 +887,7 @@ $ hz heinzel [OPTIONS] COMMAND [ARGS]...
 * `skill-drafts`: List private draft references without file...
 * `start-release-workflow`: Create a named Heinzel from one prompt,...
 * `stop-chat-turn`: Stop the answer that is being written;...
+* `take-back-data`: Take back that this Heinzel may always...
 * `tool-activity`: Show owner-private host-observed tool...
 * `wake`: Wake a Heinzelmännchen now: fetch its...
 
@@ -1100,6 +1103,26 @@ $ hz heinzel check [OPTIONS]
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
 
+### `hz heinzel data-rights`
+
+Show what this Heinzel may read of your data, and what it asks you now.
+
+**Usage**:
+
+```console
+$ hz heinzel data-rights [OPTIONS] {session_id}
+```
+
+**Arguments**:
+
+* `session_id <str>`: [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
 ### `hz heinzel discover`
 
 (expert) Find candidates for each playbook&#x27;s artifact types through your bound capabilities; reads only.
@@ -1254,7 +1277,7 @@ $ hz heinzel list [OPTIONS]
 
 ### `hz heinzel new`
 
-Write a starter contract, or a playbook&#x27;s template (--template), into your contracts folder.
+Write a starter contract into your contracts folder, or the template of a playbook.
 
 **Usage**:
 
@@ -1809,6 +1832,27 @@ $ hz heinzel stop-chat-turn [OPTIONS] {session_id} {request_id}
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
 
+### `hz heinzel take-back-data`
+
+Take back that this Heinzel may always read a kind of your data; it ends for a running answer too.
+
+**Usage**:
+
+```console
+$ hz heinzel take-back-data [OPTIONS] {session_id} {kind}
+```
+
+**Arguments**:
+
+* `session_id <str>`: [required]
+* `kind <work-items|mail|calendar|documents>`: The kind of your data.  [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
 ### `hz heinzel tool-activity`
 
 Show owner-private host-observed tool decisions, without their arguments.
@@ -2267,7 +2311,7 @@ $ hz setup [OPTIONS] [MODULE]
 
 ## `hz suggest`
 
-(expert) Suggest a change to Heinzel: it becomes an issue in your own tracker.
+(expert) Suggest a change to Heinzel: it becomes an issue in the tracker you choose for it.
 
 **Usage**:
 
@@ -2286,7 +2330,7 @@ $ hz suggest [OPTIONS] COMMAND [ARGS]...
 
 ### `hz suggest list`
 
-(expert) Show what you suggested from this computer and how each one stands in your tracker now.
+(expert) Show what you suggested from this computer and how each one stands now in the tracker that got it.
 
 **Usage**:
 
@@ -2302,7 +2346,7 @@ $ hz suggest list [OPTIONS]
 
 ### `hz suggest send`
 
-(expert) File a suggestion about Heinzel as an issue in your tracker, with its place and a picture.
+(expert) File a suggestion about Heinzel as an issue in the tracker you chose, with its place and a picture.
 
 **Usage**:
 
@@ -2323,6 +2367,8 @@ $ hz suggest send [OPTIONS] {text}
 * `--window <str>`: The window&#x27;s size, e.g. `1440 x 900`.
 * `--theme <str>`: The app&#x27;s look, e.g. `dark`.
 * `--picture <str>`: A PNG or JPEG of at most 3 MB: the path of the file; the app sends it as base64.
+* `--to-tracker <str>`: Send it only if this is the tracker it goes to, e.g. `issues`.
+* `--to-project <str>`: Send it only if this is the project it goes to.
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
@@ -5313,7 +5359,7 @@ $ hz system ui [OPTIONS] COMMAND [ARGS]...
 * `save-on-click`: (expert) Turn saving on your click on or...
 * `saves-on-click`: (expert) List the plugin actions that may...
 * `select`: (expert) Choose which view a Today card...
-* `show`: (expert) Show a contribution in a slot of...
+* `show`: (expert) Put a contribution into a slot of...
 * `status`: (expert) List the status items modules add...
 * `views`: (expert) List active installed views,...
 * `waiting`: (expert) List how many things wait behind...
@@ -5467,7 +5513,7 @@ $ hz system ui select [OPTIONS] {item} {view}
 
 #### `hz system ui show`
 
-(expert) Show a contribution in a slot of the web app, such as the clock in the sidebar.
+(expert) Put a contribution into a slot of the web app, such as the clock into the sidebar.
 
 **Usage**:
 
@@ -5798,6 +5844,111 @@ Show your team: its repository, checkout and members, and what is wrong with the
 ```console
 $ hz team show [OPTIONS]
 ```
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+## `hz tracker`
+
+(expert) The work items in your own tracker: see, file and note them.
+
+**Usage**:
+
+```console
+$ hz tracker [OPTIONS] COMMAND [ARGS]...
+```
+
+**Options**:
+
+* `--help`: Show this message and exit.
+
+**Commands**:
+
+* `file`: (expert) File a work item in your tracker,...
+* `list`: (expert) Show your work items: what is...
+* `note`: (expert) Add a note to a work item in your...
+* `show`: (expert) Show one work item: how it...
+
+### `hz tracker file`
+
+(expert) File a work item in your tracker, in your name; it gets the label `from-hz` and its kind.
+
+**Usage**:
+
+```console
+$ hz tracker file [OPTIONS] {title}
+```
+
+**Arguments**:
+
+* `title <str>`: What it is about, in one line.  [required]
+
+**Options**:
+
+* `--text <str>`: What should happen, or what is broken and how to see it.
+* `--kind <task|wish|bug>`: A task, a wish, or a bug: something that is broken.  [default: task]
+* `--project <str>`: One of the projects in your settings; the first one if left out.
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz tracker list`
+
+(expert) Show your work items: what is open, who works on it and how it stands.
+
+**Usage**:
+
+```console
+$ hz tracker list [OPTIONS]
+```
+
+**Options**:
+
+* `--which <open|closed|all>`: Open ones, closed ones, or all.  [default: open]
+* `--project <str>`: One of the projects in your settings; left out, a read looks in all of them.
+* `--days <int>`: Only what changed within this many days.  [default: 90]
+* `--limit <int>`: At most this many, the one that changed last first.  [default: 50]
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz tracker note`
+
+(expert) Add a note to a work item in your tracker, in your name.
+
+**Usage**:
+
+```console
+$ hz tracker note [OPTIONS] {key} {text}
+```
+
+**Arguments**:
+
+* `key <str>`: The work item&#x27;s key, e.g. `APP-123`.  [required]
+* `text <str>`: What the note says.  [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz tracker show`
+
+(expert) Show one work item: how it stands, who works on it, and where to open it.
+
+**Usage**:
+
+```console
+$ hz tracker show [OPTIONS] {key}
+```
+
+**Arguments**:
+
+* `key <str>`: The work item&#x27;s key, e.g. `APP-123`.  [required]
 
 **Options**:
 

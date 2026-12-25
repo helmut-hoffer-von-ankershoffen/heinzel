@@ -14,7 +14,7 @@ from rich.console import Console
 from heinzel.heads import _desktop_installation as desktop
 from heinzel.heads import _desktop_messages as say
 from heinzel.heads import _desktop_seal as seal
-from heinzel.heads._desktop_lifecycle import REOPEN_BEHIND
+from heinzel.heads._desktop_reopen import REOPEN_BEHIND
 from heinzel.heads.cli import _app
 
 pytestmark = pytest.mark.unit

@@ -7,6 +7,7 @@ from pydantic import Field, JsonValue, StringConstraints
 
 from heinzel import ModuleSettings
 from heinzel.kernel import Billing, Effort
+from heinzel.modules.system.runner.chat._action_value import ActionValue
 from heinzel.spec._model import BaseModel
 
 ContextKind = Literal["route", "contract", "draft", "event", "text", "check-in", "heinzel"]
@@ -93,6 +94,14 @@ class ChatAction(BaseModel):
     module: str = Field(description="The operation's module, e.g. `system.config`.")
     operation: str = Field(description="The operation's name, e.g. `set`.")
     command: str = Field(description="The same as a command line: what the person confirms.")
+    does: str = Field(
+        default="",
+        description="What it would do, in plain words after `wants to`; empty when hz doesn't know the operation.",
+    )
+    more: str = Field(default="", description="What else the operation says about itself, e.g. that it costs money.")
+    values: list[ActionValue] = Field(
+        default_factory=list[ActionValue], description="Every value it would do it with, in full."
+    )
     arguments: dict[str, JsonValue] = Field(default_factory=dict, description="The arguments it runs with.")
     status: Literal["pending", "running", "done", "failed", "declined", "uncertain"] = Field(
         default="pending",

@@ -300,6 +300,10 @@ def test_system_info_json(app):
             "org calendar-selection → calendar:read": "optional: not connected: no adapter bound",
             "system.runner ask → agent-runner:read": "claude-code → api.anthropic.com",
             "system.runner.chat send → agent-runner:read": "claude-code → api.anthropic.com",
+            "tracker list → tracker:read": "optional: not connected: no adapter bound",
+            "tracker show → tracker:read": "optional: not connected: no adapter bound",
+            "tracker file → tracker:write": "optional: not connected: no adapter bound",
+            "tracker note → tracker:read,write": "optional: not connected: no adapter bound",
         },
     }
     assert {m["qualname"] for m in info["modules"]} >= {"system", "system.changelog", "system.plugin", "example.ping"}

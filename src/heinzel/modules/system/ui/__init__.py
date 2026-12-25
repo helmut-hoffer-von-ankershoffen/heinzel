@@ -258,7 +258,7 @@ def list_(service: UiService) -> list[ContributionInfo]:
 
 @module.operation(read_only=False, render=render_listing, heads=HEADS, agents="direct")
 def show(service: UiService, item: ItemId, slot: Slot = None) -> list[ContributionInfo]:
-    """Show a contribution in a slot of the web app, such as the clock in the sidebar.
+    """Put a contribution into a slot of the web app, such as the clock into the sidebar.
 
     Raises:
         HeinzelError: If no contribution has that id, or it can't show in that slot.

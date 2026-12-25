@@ -27,6 +27,7 @@ from packaging.version import InvalidVersion, Version
 from heinzel import HeinzelError, Progress
 from heinzel.heads._kept_versions import Kept, keep
 from heinzel.kernel import Installation, run_bounded_process, subprocess_environment
+from heinzel.services.install import _tool_links
 from heinzel.services.install._reinstall_advice import repair_command, tool_version
 
 ENTRYPOINTS = ("hz", "hz-install", "heinzel")
@@ -96,6 +97,7 @@ def _identities(target: ToolTarget) -> tuple[tuple[int, int], ...]:
 
     Raises:
         HeinzelError: If a destination is replaced, foreign or unresolved.
+        DeadCommandError: If a command of the installed tool leads nowhere.
     """
     identities: list[tuple[int, int]] = []
     for path in (target.store, target.binary):
@@ -107,7 +109,13 @@ def _identities(target: ToolTarget) -> tuple[tuple[int, int], ...]:
     for name in ENTRYPOINTS:
         path = target.binary / name
         if path.is_symlink() and not path.exists():
-            msg = "Repair unresolved Heinzel command symlinks before installing."
+            command = target.prefix / "bin" / name
+            if command.is_file():
+                raise _tool_links.DeadCommandError(path, command)
+            msg = (
+                f"{path} points to {path.readlink()}, which does not exist. Remove the link with "
+                f"`rm {shlex.quote(str(path))}`, then install hz again."
+            )
             raise HeinzelError(msg)
     return tuple(identities)
 

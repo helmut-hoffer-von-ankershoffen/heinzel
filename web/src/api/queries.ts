@@ -54,6 +54,39 @@ export const useSetHeinzelLevel = (sessionId: string) => {
     onError: () => client.invalidateQueries({ queryKey: keys.heinzel.level(sessionId) }),
   });
 };
+/**
+ * `hz heinzel data-rights`: what a Heinzel may read of your data, and what it asks you now (ADR 0193). A chat names its
+ * `newest` message: with another one the open questions are others.
+ */
+export const useDataRights = (sessionId: string, newest = "") =>
+  useQuery({
+    queryKey: keys.heinzel.dataRights.at(sessionId, newest),
+    queryFn: async () => {
+      const rights = await unwrap(api.GET("/heinzel/data-rights", { params: { query: { session_id: sessionId } } }));
+      if (rights.session_id !== sessionId) throw new Error("These answers belong to another Heinzel.");
+      return rights;
+    },
+    retry: false,
+  });
+export type DataAnswer = components["schemas"]["heinzel_answer_data_question_Input"]["answer"];
+/** Your press on a question's card; the answer names the message that goes on with it, once the last one is given. */
+export const useAnswerDataQuestion = (sessionId: string) => {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ question, answer }: { question: string; answer: DataAnswer }) =>
+      unwrap(api.POST("/heinzel/answer-data-question", { body: { session_id: sessionId, question, answer } })),
+    onSettled: () => client.invalidateQueries({ queryKey: keys.heinzel.dataRights.all(sessionId) }),
+  });
+};
+/** `hz heinzel take-back-data`: it ends for an answer that is being written, too. */
+export const useTakeBackData = (sessionId: string) => {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (kind: components["schemas"]["DataRight"]["kind"]) =>
+      unwrap(api.POST("/heinzel/take-back-data", { body: { session_id: sessionId, kind } })),
+    onSettled: () => client.invalidateQueries({ queryKey: keys.heinzel.dataRights.all(sessionId) }),
+  });
+};
 /** Whether the Heinzelmännchen play along: `hz system config set playful false` (Settings → General) turns them off. */
 export function usePlayful(): boolean {
   const config = useConfig();
@@ -177,6 +210,10 @@ export const useSetSetting = () => {
       await Promise.all([
         client.invalidateQueries({ queryKey: keys.system.config.show }),
         ...(variables.key.startsWith("org.") ? [client.invalidateQueries({ queryKey: keys.org.show })] : []),
+        // Another tracker chosen: "Suggest a change" is offered, or no longer, without waiting for the next look.
+        ...(variables.key.startsWith("suggest.")
+          ? [keys.suggest.ready, keys.suggest.list].map((queryKey) => client.invalidateQueries({ queryKey }))
+          : []),
       ]);
     },
   });

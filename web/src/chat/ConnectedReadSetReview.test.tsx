@@ -167,7 +167,7 @@ it("keeps a suggested set inert until a person reviews and confirms the exact se
   await user.click(await screen.findByRole("button", { name: "Review set access" }));
   expect(await screen.findByText("Review these sources")).toBeInTheDocument();
   expect(calls.some((call) => new URL(call.url).pathname.endsWith("/confirm"))).toBe(false);
-  await user.click(screen.getByRole("button", { name: /confirm/i }));
+  await user.click(screen.getByRole("button", { name: "Do it" }));
   expect(await screen.findByText(/Confirmation recorded/)).toBeInTheDocument();
   await user.click(await screen.findByRole("button", { name: "Revoke this set" }));
   expect(calls.some((call) => new URL(call.url).pathname.endsWith("/revoke-connected-read-set"))).toBe(true);
@@ -217,7 +217,7 @@ it.each(["done", "uncertain", "failed"])(
       </Providers>,
     );
     await showDetails();
-    await user.click(await screen.findByRole("button", { name: /confirm/i }));
+    await user.click(await screen.findByRole("button", { name: "Do it" }));
     expect(await screen.findByText(/decision outcome needs inspection/)).toBeInTheDocument();
     view.unmount();
     render(
@@ -227,9 +227,9 @@ it.each(["done", "uncertain", "failed"])(
     );
     await showDetails();
     expect(await screen.findByRole("button", { name: "Check decision outcome" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /confirm/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Do it" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Check decision outcome" }));
-    expect(screen.queryByRole("button", { name: /confirm/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Do it" })).not.toBeInTheDocument();
     expect(calls.some((call) => new URL(call.url).pathname.endsWith("/recover"))).toBe(false);
     status = "running";
     await user.click(screen.getByRole("button", { name: "Check decision outcome" }));
@@ -280,7 +280,7 @@ it("refuses a saved action whose reviewed account differs from the current revie
   );
   await showDetails();
   expect(await screen.findByText(/Sources ready for review/)).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: /confirm/i })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Do it" })).not.toBeInTheDocument();
   expect(calls.some((call) => new URL(call.url).pathname.endsWith("/confirm"))).toBe(false);
   sessionStorage.clear();
 });
@@ -328,12 +328,12 @@ it.each(["pending", "missing", "changed"])(
     });
     const user = userEvent.setup();
     const view = showSet();
-    await user.click(await screen.findByRole("button", { name: /confirm/i }));
+    await user.click(await screen.findByRole("button", { name: "Do it" }));
     expect(await screen.findByText(/decision outcome needs inspection/)).toBeInTheDocument();
     view.unmount();
     showSet();
     expect(await screen.findByText(/decision outcome needs inspection/)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /confirm/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Do it" })).not.toBeInTheDocument();
     expect(calls.filter((call) => new URL(call.url).pathname.endsWith("/confirm"))).toHaveLength(1);
   },
 );
@@ -390,7 +390,7 @@ it.each(["throw", "drop"])("does not send a decision when its recovery fence sto
   });
   const user = userEvent.setup();
   showSet();
-  await user.click(await screen.findByRole("button", { name: /confirm/i }));
+  await user.click(await screen.findByRole("button", { name: "Do it" }));
   expect(await screen.findByText(/could not be verified/)).toBeInTheDocument();
   expect(calls.some((call) => new URL(call.url).pathname.endsWith("/confirm"))).toBe(false);
 });
@@ -449,5 +449,5 @@ it("hides cached prior-owner data while the session owner is reverified", async 
   await pending;
   expect(await screen.findByRole("region", { name: "Sources for this chat" })).toBeInTheDocument();
   expect(screen.queryByText(/Account: account-0/)).not.toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: /confirm/i })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Do it" })).not.toBeInTheDocument();
 });

@@ -94,6 +94,33 @@ the operations of the installed version, so a later version that marks another o
 What a chat may not do, none of your operations may when a chat calls it, a read neither: set what a project's `hz.toml`
 may not, or install code.
 
+### Let a Heinzel ask for the person's data
+
+A private operation is unknown to every agent. Name the kind of data it reads, and the person's own Heinzel can ask for
+it in the chat with one question, once for each kind ([ADR 0193](adr/0193-a-heinzel-reads-a-kind-of-your-data-once-you-pressed-yes.md)):
+
+```python
+@module.operation(private=True, data="work-items", contained=True)
+def mine(service: Tickets) -> list[Ticket]:
+    """List the tickets assigned to you."""
+    return service.mine()
+```
+
+- `data` is `work-items`, `mail`, `calendar` or `documents`. An operation that requires one of the capabilities
+  `tracker`, `mail`, `calendar` or `documents`, itself or through its module, can only name that capability's kind. When
+  it names none, a Heinzel's turn goes by the capability all the same: hz asks before it runs, and proposes a write. The
+  conformance kit warns about such an operation. hz writes the question.
+- A write with a kind is always proposed, whatever its `agents=` says; the person confirms it on a card that shows every
+  value. Use plain parameter names, for they are what the card names. The card's sentence is the first line of the
+  docstring, so let it say what running it does; one that starts with "Show" or names a flag is not used as one. A
+  parameter that a setting decides when it is left out names that setting, so the card shows what it is:
+  `Field(json_schema_extra={"x-from-setting": "projects"})`, a field of your module's own settings.
+- `contained=True` says that no text of the arguments leaves hz, except a choice from what hz already holds. Say it only
+  when that is so: a search term or an address goes out. Without it hz refuses the call in a turn that nobody watches
+  once the Heinzel has read the person's data there or hears an answer that may repeat it.
+- What a read raises reaches the Heinzel as foreign words, like its result.
+- For the command line, MCP and other agents a kind changes nothing.
+
 ## Ask the person in words before a write
 
 The app asks before it runs a write from a button, a widget or a view's form. By default the dialog shows what the
@@ -402,14 +429,17 @@ the method may be left out. People see a plain "can't do that here" in the CLI, 
 #### A tracker that takes suggestions
 
 With the preview `point_at_it` on, people point at something in Heinzel and say what should be different (ADR 0141).
-Heinzel files that through your `tracker` adapter and tells them when it is done. Beside Send they read where it goes:
-your adapter's name as people write it, and the project. Your adapter needs:
+Heinzel files that through your `tracker` adapter and tells them when it is done, once they chose it for this:
+`hz system config set suggest.tracker acme`, or in Settings under "Suggest a change". The tracker bound in
+`[capabilities]` is for their work and gets no suggestion unless it is chosen there too. Beside Send they read where it
+goes: your adapter's name as people write it, and the project. Your adapter needs:
 
-- both modes, `read` and `write`; without `write` nobody is offered it
+- both modes, `read` and `write`; without either it is not among the choices
 - `create(project, title, body, reporter, labels, fields=...)`: `project` is the person's setting `suggest.project`, the
   labels are `from-hz` and `wish` or `bug`, and `fields` is `{"type": "feature"}` or `{"type": "bug"}`. An adapter that
   raises `NotSupportedError` for `fields` is asked again without them. Return the issue with a stable `key` and a `url`
-  people can open: a web address, or a path of your plugin's page such as `/plugins/acme`
+  people can open: a web address, or a path of your plugin's page such as `/plugins/acme`. `issues_updated` names the
+  same `url`: a suggestion that an older Heinzel sent is found again by it
 - `attach(key, name, data, media_type, actor)`: a PNG or JPEG of at most 3 MB. If it raises, the issue stays, and
   Heinzel adds a `note` that the picture is missing
 - `issues_updated(project, window)`: asked every ten minutes while a suggestion is open, and once a day for 14 days

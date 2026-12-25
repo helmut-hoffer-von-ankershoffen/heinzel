@@ -4,7 +4,8 @@
 cross-version tests use these manifests to check what a process can still import after updating in place.
 
 Updates start from 0.9.66 or later ([ADR 0180](../../../docs/adr/0180-updates-start-from-0-9-66-or-later.md)), so the update
-checks read the manifest of that release, and of 0.9.99rc33, the last one with the earlier names of the channel Dev.
+checks read the manifest of that release, of 0.9.98, which everybody on Stable has, of 0.9.99rc33, the last one with the
+earlier names of the channel Dev, and of 0.9.99rc62, a recent one whose app shows the cards of a chat.
 
 ## Core 0.9.66
 
@@ -15,7 +16,25 @@ checks read the manifest of that release, and of 0.9.99rc33, the last one with t
   homes produced identical text. Each ran outside the checkout with its own home, configuration, data, cache and
   state directories.
 - The manifest records 454 resident modules, 219 defining modules and 518 lazy imports. Compressed with
-  `gzip -n -9`, its SHA-256 is `6af992c69bf138f62eadf869bc68b2c4b77183534a4a97393f21ecdf40cf53af`.
+  `gzip -n -9`, its SHA-256 is `aed03cac3902a49280ddbd1b42ec85d82d9af74ee2af2e562dd21d11f4a05cbd`.
+
+## Core 0.9.98
+
+- PyPI wheel `heinzel-0.9.98-py3-none-any.whl` has SHA-256
+  `591fc22485fe474d243b9fca44f09122e3588eb88bd56fa70a414347819a8189`, as the
+  [PyPI release metadata](https://pypi.org/pypi/heinzel/0.9.98/json) says; uv installed it from there.
+- Two runs each of `record.py`, `record.py web` and `record.py daemon` with CPython 3.15, isolated uv environments and
+  fresh private homes produced identical text.
+- `0.9.98` records 489 resident modules, 247 defining modules and 535 lazy imports. Compressed with `gzip -n -9`, its
+  SHA-256 is `d0889e3bcd3336a245b0b50d816e45d908ba5579bd512ae6f98e9d75dbb338dd`.
+- `0.9.98-web`, the web server after a window opened, records 601 resident modules, 325 defining modules and 521 lazy
+  imports; its SHA-256 is `4606dbfd0e60bbf93eac1888e3887429020780d7213e86a47cdfebb2a256aeaa`.
+- `0.9.98-daemon`, the background service after its first job ended, records 525 resident modules, 273 defining modules
+  and 521 lazy imports; its SHA-256 is `7e049eeeca8adf1982f000459653fa863481d3742ba161dd8fb1a7833f09a7af`. What it
+  starts after an update comes from the new files; it goes on with the old ones itself, and so does a child that already
+  runs (the worker of the reminders for up to five minutes).
+- `record.py` loads the command line first, as `hz` does. Since this release the kernel alone no longer loads it, and
+  what a command never lacks would be reported.
 
 ## Core 0.9.99rc33
 
@@ -24,11 +43,23 @@ checks read the manifest of that release, and of 0.9.99rc33, the last one with t
   [PyPI release metadata](https://pypi.org/pypi/heinzel/0.9.99rc33/json) says; uv installed it from there.
 - Two runs of `record.py` with CPython 3.15, isolated uv environments and fresh private homes produced identical text.
 - The manifest records 524 resident modules, 272 defining modules and 591 lazy imports. Compressed with
-  `gzip -n -9`, its SHA-256 is `3849c3f9e91c70e096abef1b023d9040b838a90cb5a9d1a9768536d825917fce`.
+  `gzip -n -9`, its SHA-256 is `632f42358e5e8d89cb15e0791f48ef8b66133162f028373a3b334ea7c59716a7`.
 
 `0.9.99rc33-web` is the same release as the web server, recorded with `record.py web` after a window opened: what an
 update by another process replaces beneath it until it restarts. It records 652 resident modules, 358 defining
-modules and 585 lazy imports; its SHA-256 is `f4a3ccead051d69ce245303aed50fca536ab9a5f48d587b6e119bd7e1521e2e0`.
+modules and 585 lazy imports; its SHA-256 is `b24c05d29287391d79e82763be90eff763c12e9082640af571ed3d63dfe1d2d3`.
+
+## Core 0.9.99rc62
+
+- PyPI wheel `heinzel-0.9.99rc62-py3-none-any.whl` has SHA-256
+  `f12d5b9e3eeb89bc469d0cc9efbe64c3d0d2463fbff8f4b4dd908ba163cc74ed`, as the
+  [PyPI release metadata](https://pypi.org/pypi/heinzel/0.9.99rc62/json) says; uv installed it from there.
+- Two runs of `record.py` and two of `record.py web` with CPython 3.15, isolated uv environments and fresh private homes
+  each produced identical text.
+- `0.9.99rc62` records 547 resident modules, 296 defining modules and 664 lazy imports. Compressed with `gzip -n -9`,
+  its SHA-256 is `3042302f8b889043a1734e35d9fa70a67ddda6a519e6c00f676e4165bd71de8c`.
+- `0.9.99rc62-web` records 717 resident modules, 408 defining modules and 668 lazy imports; its SHA-256 is
+  `7d4e0b9ef66f69539f1b06d7f7930d52077f142f2e03b0f40dfaa71c5fe40041`.
 
 ## What an older hz can be asked for
 
@@ -36,3 +67,27 @@ The `takes` lines say what the methods of `heinzel.Module` accepted in that rele
 added on 24 December 2026, read by `record.py` from the same published wheels; the other lines stayed as they were.
 An hz that updates itself loads a new built-in module while its own `Module` is still in memory, so the module may
 pass a newer argument only where it is known.
+
+The `fields` lines name the fields of the pydantic models a resident module defines; `record.py` writes them, and the
+records of 0.9.66 and 0.9.99rc33 are without. A file which such an hz loads later reads a newer field of an older
+object with a default: `tests/unit/modules/older_message_test.py`.
+
+The `call` lines say how a resident module calls what it takes from a module that is not in memory yet: how many
+arguments it gives, and which by name. They were added on 25 December 2026, read by `record.py` from the same published
+wheels; the other lines stayed as they were. `tests/unit/older_process_test.py` holds today's signatures against them,
+so a new parameter without a default is found. It does not see calls of methods, calls with `*` or `**`, nor the other
+way round: a new file that gives an older function an argument it does not take. Look for those by hand.
+
+## What an older hz holds before it installs
+
+The `planned` lines name everything in the five files that `hz system update` loads for its plan, after the boot and
+before it installs: an older hz goes on with its own copy of them, and a new file may ask them only for these names.
+Where a file is in memory after the boot already, its `resident` line says the same.
+
+They were added on 25 December 2026, read by `record.py` from the same published wheels with CPython 3.15.1. For each
+release they name exactly what the file binds in the source of its tag. All other lines stayed as they were, although
+two records would differ in more if they were made again:
+
+- 0.9.66 and 0.9.99rc33 would get `fields` lines, as said above.
+- 0.9.99rc62 would name 19 more modules: `heinzel.kernel.session._presence_marks` and those of the command line, which
+  `record.py` loads first.

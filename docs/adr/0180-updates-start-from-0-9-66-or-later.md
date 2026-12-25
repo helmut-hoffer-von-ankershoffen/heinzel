@@ -51,6 +51,10 @@ Chosen option: **remove it**, because nothing left to upgrade can use it.
 - A running 0.9.66 process imports two names from the new files while it finishes its update: the module
   `lifecycle._historical_launcher` and `notify._store.recover`. Both stay importable and unused until updates no
   longer start from a release that imports them.
+- A web server or background service of 0.9.98 can go on for hours with its files replaced, while a meeting or work holds
+  its restart. Its manifests are read too, and it keeps working: new files ask only what it holds. `RESTART_FIRST` says
+  what has to wait for the restart: the meeting countdown, an update from a chosen source and the Mac app's cookie
+  import. `updater._plugin_attestation` stays importable and unused for it, like the two names above.
 - Updating from 0.9.66 or later, and talking to its servers and apps, stays supported.
 - Removing a reader never deletes what it read: such files stay where they are, unread.
 - Recovery of an update interrupted on a current release is unchanged.

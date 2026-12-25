@@ -402,6 +402,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/heinzel/answer-data-question": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Answer whether this Heinzel may read a kind of your data; only your own press in the app counts.
+         * @description Answer whether this Heinzel may read a kind of your data; only your own press in the app counts.
+         */
+        post: operations["heinzel_answer_data_question"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/heinzel/approve-agent-schedule": {
         parameters: {
             query?: never;
@@ -737,6 +757,26 @@ export interface paths {
          * @description Inspect the latest recorded connected-read state for this session.
          */
         get: operations["heinzel_connected_read_state"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/heinzel/data-rights": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show what this Heinzel may read of your data, and what it asks you now.
+         * @description Show what this Heinzel may read of your data, and what it asks you now.
+         */
+        get: operations["heinzel_data_rights"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1908,6 +1948,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/heinzel/take-back-data": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take back that this Heinzel may always read a kind of your data; it ends for a running answer too.
+         * @description Take back that this Heinzel may always read a kind of your data; it ends for a running answer too.
+         */
+        post: operations["heinzel_take_back_data"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/heinzel/tool-activity": {
         parameters: {
             query?: never;
@@ -2222,8 +2282,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Show what you suggested from this computer and how each one stands in your tracker now.
-         * @description Show what you suggested from this computer and how each one stands in your tracker now.
+         * Show what you suggested from this computer and how each one stands now in the tracker that got it.
+         * @description Show what you suggested from this computer and how each one stands now in the tracker that got it.
          */
         get: operations["suggest_list"];
         put?: never;
@@ -2264,11 +2324,12 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * File a suggestion about Heinzel as an issue in your tracker, with its place and a picture.
-         * @description File a suggestion about Heinzel as an issue in your tracker, with its place and a picture.
+         * File a suggestion about Heinzel as an issue in the tracker you chose, with its place and a picture.
+         * @description File a suggestion about Heinzel as an issue in the tracker you chose, with its place and a picture.
          *
          *     Raises:
-         *         HeinzelError: If the preview is off, the text or the picture can't be used, or the tracker refused the issue.
+         *         HeinzelError: If the preview is off, no tracker is chosen, it would go elsewhere than the page said, the text
+         *             or the picture can't be used, or the tracker refused the issue.
          */
         post: operations["suggest_send"];
         delete?: never;
@@ -4280,8 +4341,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Show what a Heinzel's turns proposed, oldest chat first; each waits for your Confirm (ADR 0162).
-         * @description Show what a Heinzel's turns proposed, oldest chat first; each waits for your Confirm (ADR 0162).
+         * Show what a Heinzel's turns proposed, oldest chat first; each waits for your yes (ADR 0162).
+         * @description Show what a Heinzel's turns proposed, oldest chat first; each waits for your yes (ADR 0162).
          *
          *     Raises:
          *         HeinzelError: If no owner is signed in.
@@ -5020,8 +5081,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Show a contribution in a slot of the web app, such as the clock in the sidebar.
-         * @description Show a contribution in a slot of the web app, such as the clock in the sidebar.
+         * Put a contribution into a slot of the web app, such as the clock into the sidebar.
+         * @description Put a contribution into a slot of the web app, such as the clock into the sidebar.
          *
          *     Raises:
          *         HeinzelError: If no contribution has that id, or it can't show in that slot.
@@ -5259,6 +5320,92 @@ export interface paths {
          * @description Show your team: its repository, checkout and members, and what is wrong with them.
          */
         get: operations["team_show"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tracker/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * File a work item in your tracker, in your name; it gets the label `from-hz` and its kind.
+         * @description File a work item in your tracker, in your name; it gets the label `from-hz` and its kind.
+         *
+         *     Raises:
+         *         HeinzelError: If your settings don't name the project, or the tracker refused it.
+         */
+        post: operations["tracker_file"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tracker/list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show your work items: what is open, who works on it and how it stands.
+         * @description Show your work items: what is open, who works on it and how it stands.
+         */
+        get: operations["tracker_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tracker/note": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add a note to a work item in your tracker, in your name.
+         * @description Add a note to a work item in your tracker, in your name.
+         *
+         *     Raises:
+         *         HeinzelError: If none of your projects has the work item, or the tracker refused the note.
+         */
+        post: operations["tracker_note"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tracker/show": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show one work item: how it stands, who works on it, and where to open it.
+         * @description Show one work item: how it stands, who works on it, and where to open it.
+         */
+        get: operations["tracker_show"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5836,6 +5983,28 @@ export interface components {
              * @description The turn that proposed this action.
              */
             turn_id: string;
+        };
+        /**
+         * ActionValue
+         * @description One value an action would run with, as a person reads it.
+         */
+        ActionValue: {
+            /**
+             * Name
+             * @description What it is, in plain words, e.g. `Title`.
+             */
+            name: string;
+            /**
+             * Own
+             * @description Whether `value` is hz's word for none: `empty` or `nothing`.
+             * @default false
+             */
+            own: boolean;
+            /**
+             * Value
+             * @description The value, in full; a character nobody sees is written out, e.g. `⟨U+202E⟩`.
+             */
+            value: string;
         };
         /**
          * ActivityBucket
@@ -7274,7 +7443,7 @@ export interface components {
         CapabilityUse: {
             /**
              * Adapter
-             * @description The adapter that serves it: the pinned or bound one; none if none can.
+             * @description The adapter that serves it: the pinned or bound one, or the one in `setting`; none if none can.
              */
             adapter: string | null;
             /**
@@ -7282,6 +7451,11 @@ export interface components {
              * @description The capability, e.g. `tracker`.
              */
             capability: string;
+            /**
+             * Chosen
+             * @description The adapter `setting` names, installed or not; none while it names none.
+             */
+            chosen?: string | null;
             /**
              * Health On Demand
              * @description Health-only explicit deferral; the execution requirement remains mandatory.
@@ -7325,6 +7499,11 @@ export interface components {
              * @description As declared, e.g. `documents:read` or `github:tracker:read`.
              */
             requirement: string;
+            /**
+             * Setting
+             * @description The requester's own setting that names the adapter, e.g. `suggest.tracker`; none if the binding decides.
+             */
+            setting?: string | null;
         };
         /**
          * CardWidget
@@ -7668,6 +7847,12 @@ export interface components {
              */
             decided?: string | null;
             /**
+             * Does
+             * @description What it would do, in plain words after `wants to`; empty when hz doesn't know the operation.
+             * @default
+             */
+            does: string;
+            /**
              * Id
              * @description The action's id in its session, e.g. `a1`.
              */
@@ -7683,6 +7868,12 @@ export interface components {
              * @description The operation's module, e.g. `system.config`.
              */
             module: string;
+            /**
+             * More
+             * @description What else the operation says about itself, e.g. that it costs money.
+             * @default
+             */
+            more: string;
             /**
              * Operation
              * @description The operation's name, e.g. `set`.
@@ -7712,6 +7903,11 @@ export interface components {
              * @description The tool the agent called, e.g. `system_config_set`.
              */
             tool: string;
+            /**
+             * Values
+             * @description Every value it would do it with, in full.
+             */
+            values?: components["schemas"]["ActionValue"][];
         };
         /**
          * ChatContext
@@ -9030,7 +9226,7 @@ export interface components {
             title: string;
             /**
              * Used
-             * @description Whether this adapter serves the capability now.
+             * @description Whether this adapter serves the capability now, for everything or for one module.
              */
             used: boolean;
         };
@@ -9646,6 +9842,111 @@ export interface components {
              * @default false
              */
             version_mismatch: boolean;
+        };
+        /**
+         * DataAnswered
+         * @description Your answer, and the message that carries it back into the conversation.
+         */
+        DataAnswered: {
+            /**
+             * Message
+             * @description What the message says, in hz's own words.
+             */
+            message: string | null;
+            /**
+             * Request Id
+             * @description The accepted message to have answered now; none while another question of that answer is open.
+             */
+            request_id: string | null;
+        };
+        /**
+         * DataMissed
+         * @description A kind of your data this Heinzel went without while nobody was there to ask.
+         */
+        DataMissed: {
+            /**
+             * At
+             * Format: date-time
+             * @description When it last went without, in UTC.
+             */
+            at: string;
+            /**
+             * Kind
+             * @description The kind of data.
+             * @enum {string}
+             */
+            kind: "work-items" | "mail" | "calendar" | "documents";
+        };
+        /**
+         * DataQuestion
+         * @description A question of this Heinzel that waits for your press.
+         */
+        DataQuestion: {
+            /**
+             * Id
+             * @description The question, as the answer names it.
+             */
+            id: string;
+            /**
+             * Kind
+             * @description The kind of data it wants to read.
+             * @enum {string}
+             */
+            kind: "work-items" | "mail" | "calendar" | "documents";
+        };
+        /**
+         * DataRight
+         * @description A kind of your data this Heinzel may always read.
+         */
+        DataRight: {
+            /**
+             * Kind
+             * @description The kind of data.
+             * @enum {string}
+             */
+            kind: "work-items" | "mail" | "calendar" | "documents";
+            /**
+             * Since
+             * Format: date-time
+             * @description When you pressed Always, in UTC.
+             */
+            since: string;
+        };
+        /**
+         * DataRights
+         * @description What this Heinzel may read of your data, what it asks for now, and what it went without.
+         */
+        DataRights: {
+            /**
+             * Ai
+             * @description The AI that gets what it reads; none when hz can't tell now.
+             */
+            ai: string | null;
+            /**
+             * Allowed
+             * @description What it may always read, until you take it back.
+             */
+            allowed: components["schemas"]["DataRight"][];
+            /**
+             * Kept In
+             * @description When it last went without a step outside hz while nobody was there, in UTC: it had read your data.
+             */
+            kept_in: string | null;
+            /**
+             * Missed
+             * @description What it went without while nobody was there, since your last word.
+             */
+            missed: components["schemas"]["DataMissed"][];
+            /**
+             * Questions
+             * @description What it asks you now, in the chat.
+             */
+            questions: components["schemas"]["DataQuestion"][];
+            /**
+             * Session Id
+             * @description The Heinzel.
+             */
+            session_id: string;
         };
         /**
          * DayLine
@@ -10627,6 +10928,11 @@ export interface components {
              * @description Its title.
              */
             title: string;
+            /**
+             * Unfollowed
+             * @description Why it is shown as it last stood and nobody looks after it: `moved`, it went to another tracker than the one chosen now; `older`, an older hz sent it and the tracker chosen now does not have it.
+             */
+            unfollowed?: ("moved" | "older") | null;
             /**
              * Url
              * @description Where you open it, as the tracker names it.
@@ -12623,7 +12929,7 @@ export interface components {
              */
             unanswered: number;
             /** @description Since when a calendar can't be read, so that no empty screen looks like a free day. */
-            unread?: components["schemas"]["Unread"] | null;
+            unread?: components["schemas"]["heinzel__services__core___attention_models__Unread"] | null;
             /**
              * V
              * @description The body's version.
@@ -15902,13 +16208,18 @@ export interface components {
          */
         Readiness: {
             /**
+             * Adapter
+             * @description The same by its name in `suggest.tracker`, for Send to say where the page said it goes.
+             */
+            adapter?: string | null;
+            /**
              * Project
              * @description The project there that gets it.
              */
             project?: string | null;
             /**
              * Ready
-             * @description The preview is on and a tracker takes new issues.
+             * @description The preview is on and the tracker you chose takes new issues.
              */
             ready: boolean;
             /**
@@ -15916,6 +16227,11 @@ export interface components {
              * @description What is missing; none when it is ready.
              */
             reason?: string | null;
+            /**
+             * Settings
+             * @description The page of Settings that puts it right, e.g. `suggest`; none if no page does.
+             */
+            settings?: string | null;
             /**
              * Tracker
              * @description Who takes it, by the name people see, e.g. `Issues`.
@@ -18890,7 +19206,7 @@ export interface components {
         SuggestionList: {
             /**
              * Problem
-             * @description Why the tracker could not be asked now, so this is how they stood before; else none.
+             * @description Why some are shown as they stood before, in whole sentences; none if all are new.
              */
             problem?: string | null;
             /**
@@ -20364,23 +20680,6 @@ export interface components {
             why: string;
         };
         /**
-         * Unread
-         * @description That a calendar can't be read now: its meetings are shown as they were known, and new ones are not seen.
-         */
-        Unread: {
-            /**
-             * Every
-             * @description Whether no calendar can be read, or only one of several.
-             * @default true
-             */
-            every: boolean;
-            /**
-             * Since
-             * @description When it was last read, in epoch seconds; null when it never was.
-             */
-            since: number | null;
-        };
-        /**
          * UpdatePlan
          * @description What `hz system update` would change, shown before a person agrees.
          */
@@ -21139,6 +21438,101 @@ export interface components {
             widget: components["schemas"]["CardWidget"] | components["schemas"]["ListWidget"] | components["schemas"]["MetricWidget"] | components["schemas"]["ProgressWidget"] | components["schemas"]["GraphicWidget"] | components["schemas"]["ChartWidget"];
         };
         /**
+         * WorkItem
+         * @description A work item as it stands in your tracker.
+         */
+        WorkItem: {
+            /**
+             * Assignee
+             * @description Who works on it; none if nobody is assigned.
+             */
+            assignee?: string | null;
+            /**
+             * Closed At
+             * @description When it was closed; none while it is open.
+             */
+            closed_at?: string | null;
+            /**
+             * Created At
+             * @description When it was created; none if not said.
+             */
+            created_at?: string | null;
+            /**
+             * Key
+             * @description Its key in your tracker, e.g. `APP-123`.
+             */
+            key: string;
+            /**
+             * Labels
+             * @description Its labels.
+             */
+            labels?: string[];
+            /**
+             * Project
+             * @description The project it is in, by the tracker's own name.
+             */
+            project: string;
+            /**
+             * Released In
+             * @description The first release with it, e.g. `1.4.0`; none yet.
+             */
+            released_in?: string | null;
+            /**
+             * Reporter
+             * @description Who asked for it; none if not said.
+             */
+            reporter?: string | null;
+            /**
+             * State
+             * @description Where it stands, in the tracker's own words, e.g. `In Progress`.
+             */
+            state: string;
+            /**
+             * Title
+             * @description Its title.
+             */
+            title: string;
+            /**
+             * Updated At
+             * Format: date-time
+             * @description When it last changed.
+             */
+            updated_at: string;
+            /**
+             * Url
+             * @description Where you open it, as the tracker names it.
+             */
+            url: string;
+        };
+        /**
+         * WorkItems
+         * @description What changed in your projects lately.
+         */
+        WorkItems: {
+            /**
+             * Items
+             * @description The work items, the one that changed last first.
+             */
+            items: components["schemas"]["WorkItem"][];
+            /**
+             * Left Out
+             * @description How many more there are than the list shows.
+             * @default 0
+             */
+            left_out: number;
+            /**
+             * Since
+             * Format: date-time
+             * @description What has not changed since then is not in the list.
+             */
+            since: string;
+            /**
+             * Unread
+             * @description The projects that could not be read, each with its reason.
+             */
+            unread?: components["schemas"]["heinzel__modules__tracker___models__Unread"][];
+        };
+        /**
          * WorkingLocation
          * @description Where the user works for a span of time: at home, in an office, or somewhere else they name.
          *
@@ -21393,6 +21787,39 @@ export interface components {
              */
             problem?: string | null;
         };
+        /**
+         * Unread
+         * @description A project the tracker gave nothing for, and why.
+         */
+        heinzel__modules__tracker___models__Unread: {
+            /**
+             * Problem
+             * @description What the tracker said.
+             */
+            problem: string;
+            /**
+             * Project
+             * @description The project, by the name your settings have.
+             */
+            project: string;
+        };
+        /**
+         * Unread
+         * @description That a calendar can't be read now: its meetings are shown as they were known, and new ones are not seen.
+         */
+        heinzel__services__core___attention_models__Unread: {
+            /**
+             * Every
+             * @description Whether no calendar can be read, or only one of several.
+             * @default true
+             */
+            every: boolean;
+            /**
+             * Since
+             * @description When it was last read, in epoch seconds; null when it never was.
+             */
+            since: number | null;
+        };
         /** heinzel_abandon_chat_turn_Input */
         heinzel_abandon_chat_turn_Input: {
             /**
@@ -21476,6 +21903,25 @@ export interface components {
              * @description A stable client request id; reuse it only for an exact retry.
              */
             request_id: string;
+            /**
+             * Session Id
+             * @description The stable personal session id returned by new-chat or sessions.
+             */
+            session_id: string;
+        };
+        /** heinzel_answer_data_question_Input */
+        heinzel_answer_data_question_Input: {
+            /**
+             * Answer
+             * @description `always` until you take it back, `once` for the next answer only, or `no`.
+             * @enum {string}
+             */
+            answer: "always" | "once" | "no";
+            /**
+             * Question
+             * @description The question you answer.
+             */
+            question: string;
             /**
              * Session Id
              * @description The stable personal session id returned by new-chat or sessions.
@@ -22233,6 +22679,20 @@ export interface components {
              */
             session_id: string;
         };
+        /** heinzel_take_back_data_Input */
+        heinzel_take_back_data_Input: {
+            /**
+             * Kind
+             * @description The kind of your data.
+             * @enum {string}
+             */
+            kind: "work-items" | "mail" | "calendar" | "documents";
+            /**
+             * Session Id
+             * @description The stable personal session id returned by new-chat or sessions.
+             */
+            session_id: string;
+        };
         /** org_attention_web_act_Input */
         org_attention_web_act_Input: {
             /**
@@ -22347,6 +22807,16 @@ export interface components {
              * @description The issue's title; your first sentence if left out.
              */
             title?: string | null;
+            /**
+             * To Project
+             * @description Send it only if this is the project it goes to.
+             */
+            to_project?: string | null;
+            /**
+             * To Tracker
+             * @description Send it only if this is the tracker it goes to, e.g. `issues`.
+             */
+            to_tracker?: string | null;
             /**
              * Window
              * @description The window's size, e.g. `1440 x 900`.
@@ -22505,6 +22975,45 @@ export interface components {
              */
             state: "on" | "off";
         };
+        /** tracker_file_Input */
+        tracker_file_Input: {
+            /**
+             * Kind
+             * @description A task, a wish, or a bug: something that is broken.
+             * @default task
+             * @enum {string}
+             */
+            kind: "task" | "wish" | "bug";
+            /**
+             * Project
+             * @description One of the projects in your settings; the first one if left out.
+             */
+            project?: string | null;
+            /**
+             * Text
+             * @description What should happen, or what is broken and how to see it.
+             * @default
+             */
+            text: string;
+            /**
+             * Title
+             * @description What it is about, in one line.
+             */
+            title: string;
+        };
+        /** tracker_note_Input */
+        tracker_note_Input: {
+            /**
+             * Key
+             * @description The work item's key, e.g. `APP-123`.
+             */
+            key: string;
+            /**
+             * Text
+             * @description What the note says.
+             */
+            text: string;
+        };
         /** ui_browser_cookie_import_Input */
         ui_browser_cookie_import_Input: {
             /**
@@ -22548,6 +23057,7 @@ export type SchemaAccessUse = components['schemas']['AccessUse'];
 export type SchemaActionEntry = components['schemas']['ActionEntry'];
 export type SchemaActionPreview = components['schemas']['ActionPreview'];
 export type SchemaActionProposal = components['schemas']['ActionProposal'];
+export type SchemaActionValue = components['schemas']['ActionValue'];
 export type SchemaActivityBucket = components['schemas']['ActivityBucket'];
 export type SchemaActivityOverview = components['schemas']['ActivityOverview'];
 export type SchemaActivityReport = components['schemas']['ActivityReport'];
@@ -22651,6 +23161,11 @@ export type SchemaCredentialInfo = components['schemas']['CredentialInfo'];
 export type SchemaCrossHistoryPage = components['schemas']['CrossHistoryPage'];
 export type SchemaCrossHistoryRequest = components['schemas']['CrossHistoryRequest'];
 export type SchemaDaemonStatus = components['schemas']['DaemonStatus'];
+export type SchemaDataAnswered = components['schemas']['DataAnswered'];
+export type SchemaDataMissed = components['schemas']['DataMissed'];
+export type SchemaDataQuestion = components['schemas']['DataQuestion'];
+export type SchemaDataRight = components['schemas']['DataRight'];
+export type SchemaDataRights = components['schemas']['DataRights'];
 export type SchemaDayLine = components['schemas']['DayLine'];
 export type SchemaDefaultView = components['schemas']['DefaultView'];
 export type SchemaDelivered = components['schemas']['Delivered'];
@@ -22950,7 +23465,6 @@ export type SchemaTurnLevel = components['schemas']['TurnLevel'];
 export type SchemaTurnStep = components['schemas']['TurnStep'];
 export type SchemaUninstalled = components['schemas']['Uninstalled'];
 export type SchemaUnmaintained = components['schemas']['Unmaintained'];
-export type SchemaUnread = components['schemas']['Unread'];
 export type SchemaUpdatePlan = components['schemas']['UpdatePlan'];
 export type SchemaUpdateResult = components['schemas']['UpdateResult'];
 export type SchemaUsageReport = components['schemas']['UsageReport'];
@@ -22970,6 +23484,8 @@ export type SchemaWeekLine = components['schemas']['WeekLine'];
 export type SchemaWidgetAction = components['schemas']['WidgetAction'];
 export type SchemaWidgetEntry = components['schemas']['WidgetEntry'];
 export type SchemaWidgetView = components['schemas']['WidgetView'];
+export type SchemaWorkItem = components['schemas']['WorkItem'];
+export type SchemaWorkItems = components['schemas']['WorkItems'];
 export type SchemaWorkingLocation = components['schemas']['WorkingLocation'];
 export type SchemaWorkspaceDaemonVersion = components['schemas']['WorkspaceDaemonVersion'];
 export type SchemaWorkspaceInstalledVersion = components['schemas']['WorkspaceInstalledVersion'];
@@ -22980,10 +23496,13 @@ export type SchemaAiAccessRemoveKeyInput = components['schemas']['ai_access_remo
 export type SchemaAiAccessSetKeyInput = components['schemas']['ai_access_set_key_Input'];
 export type SchemaHeinzelModulesGraphModelsWaiting = components['schemas']['heinzel__modules__graph___models__Waiting'];
 export type SchemaHeinzelModulesSystemUiModelsWaiting = components['schemas']['heinzel__modules__system__ui___models__Waiting'];
+export type SchemaHeinzelModulesTrackerModelsUnread = components['schemas']['heinzel__modules__tracker___models__Unread'];
+export type SchemaHeinzelServicesCoreAttentionModelsUnread = components['schemas']['heinzel__services__core___attention_models__Unread'];
 export type SchemaHeinzelAbandonChatTurnInput = components['schemas']['heinzel_abandon_chat_turn_Input'];
 export type SchemaHeinzelAcceptAgentContractInput = components['schemas']['heinzel_accept_agent_contract_Input'];
 export type SchemaHeinzelAmendScheduledAgentInput = components['schemas']['heinzel_amend_scheduled_agent_Input'];
 export type SchemaHeinzelAnswerChatInput = components['schemas']['heinzel_answer_chat_Input'];
+export type SchemaHeinzelAnswerDataQuestionInput = components['schemas']['heinzel_answer_data_question_Input'];
 export type SchemaHeinzelApproveAgentScheduleInput = components['schemas']['heinzel_approve_agent_schedule_Input'];
 export type SchemaHeinzelApproveConnectedReadInput = components['schemas']['heinzel_approve_connected_read_Input'];
 export type SchemaHeinzelApproveConnectedReadSetInput = components['schemas']['heinzel_approve_connected_read_set_Input'];
@@ -23022,6 +23541,7 @@ export type SchemaHeinzelSearchConversationInput = components['schemas']['heinze
 export type SchemaHeinzelSetLevelInput = components['schemas']['heinzel_set_level_Input'];
 export type SchemaHeinzelShareDraftLinkInput = components['schemas']['heinzel_share_draft_link_Input'];
 export type SchemaHeinzelStopChatTurnInput = components['schemas']['heinzel_stop_chat_turn_Input'];
+export type SchemaHeinzelTakeBackDataInput = components['schemas']['heinzel_take_back_data_Input'];
 export type SchemaOrgAttentionWebActInput = components['schemas']['org_attention_web_act_Input'];
 export type SchemaOrgCalendarAnswerInput = components['schemas']['org_calendar_answer_Input'];
 export type SchemaOrgCalendarChooseInput = components['schemas']['org_calendar_choose_Input'];
@@ -23040,6 +23560,8 @@ export type SchemaSystemRunnerChatProposeReleaseDraftShareInput = components['sc
 export type SchemaSystemStatePushInput = components['schemas']['system_state_push_Input'];
 export type SchemaSystemStateResetInput = components['schemas']['system_state_reset_Input'];
 export type SchemaSystemUiSaveOnClickInput = components['schemas']['system_ui_save_on_click_Input'];
+export type SchemaTrackerFileInput = components['schemas']['tracker_file_Input'];
+export type SchemaTrackerNoteInput = components['schemas']['tracker_note_Input'];
 export type SchemaUiBrowserCookieImportInput = components['schemas']['ui_browser_cookie_import_Input'];
 export type SchemaUiBrowserCookieRemoveInput = components['schemas']['ui_browser_cookie_remove_Input'];
 export type $defs = Record<string, never>;
@@ -23623,6 +24145,39 @@ export interface operations {
             };
         };
     };
+    heinzel_answer_data_question: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["heinzel_answer_data_question_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataAnswered"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     heinzel_approve_agent_schedule: {
         parameters: {
             query?: never;
@@ -24168,6 +24723,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ConnectedReadState"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_data_rights: {
+        parameters: {
+            query: {
+                session_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataRights"];
                 };
             };
             /** @description Validation Error */
@@ -26046,6 +26632,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UserTurnStop"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_take_back_data: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["heinzel_take_back_data_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */
@@ -30657,6 +31276,142 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TeamShow"];
+                };
+            };
+        };
+    };
+    tracker_file: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["tracker_file_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkItem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    tracker_list: {
+        parameters: {
+            query?: {
+                /** @description Open ones, closed ones, or all. */
+                which?: "open" | "closed" | "all";
+                /** @description One of the projects in your settings; left out, a read looks in all of them. */
+                project?: string | null;
+                /** @description Only what changed within this many days. */
+                days?: number;
+                /** @description At most this many, the one that changed last first. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkItems"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    tracker_note: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["tracker_note_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkItem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    tracker_show: {
+        parameters: {
+            query: {
+                /** @description The work item's key, e.g. `APP-123`. */
+                key: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkItem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
