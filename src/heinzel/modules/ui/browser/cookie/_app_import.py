@@ -6,8 +6,8 @@ signature, not to a Python interpreter), decrypts the chosen sites' cookies, wri
 counts and the ledger: names, domains and paths. An answer with any other field (a `value`), with a cookie outside the
 asked sites, or whose counts do not match its ledger is refused whole: no count of it is believed. The entries of it
 that name a cookie of an asked site are still kept (`AnswerRefusedError.named`), so a cookie the app did write is never
-left in the browser without its undo. Whoever takes the app's place on its bridge so learns site names only, which
-Chrome's cookie file shows anyway.
+left in the browser without its undo. Whoever takes the app's place on its bridge so learns only which sites the person
+chose, never a value.
 """
 
 __lazy_modules__ = ["heinzel.modules.ui.browser.cookie._models", "heinzel.modules.ui.browser.cookie._sites"]

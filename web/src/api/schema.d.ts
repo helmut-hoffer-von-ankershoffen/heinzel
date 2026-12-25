@@ -5461,15 +5461,15 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /**
-         * Show which sites a Chrome profile has cookies for, without reading any of them; nothing is imported.
-         * @description Show which sites a Chrome profile has cookies for, without reading any of them; nothing is imported.
-         *
-         *     macOS may ask you to allow it.
-         */
-        get: operations["ui_browser_cookie_preview"];
+        get?: never;
         put?: never;
-        post?: never;
+        /**
+         * Show which sites a Chrome profile has cookies for, never a cookie; nothing is imported.
+         * @description Show which sites a Chrome profile has cookies for, never a cookie; nothing is imported.
+         *
+         *     The Heinzel Mac app asks you first, in its own window. macOS may ask you too.
+         */
+        post: operations["ui_browser_cookie_preview"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5483,15 +5483,15 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        get?: never;
+        put?: never;
         /**
          * List the Chrome profiles on this Mac you can import sign-ins from.
          * @description List the Chrome profiles on this Mac you can import sign-ins from.
          *
-         *     macOS may ask you to allow it.
+         *     The Heinzel Mac app asks you first, in its own window. macOS may ask you too.
          */
-        get: operations["ui_browser_cookie_profiles"];
-        put?: never;
-        post?: never;
+        post: operations["ui_browser_cookie_profiles"];
         delete?: never;
         options?: never;
         head?: never;
@@ -8454,6 +8454,11 @@ export interface components {
              */
             desktop: boolean;
             /**
+             * Grant
+             * @description For the page that asked, never at a terminal: what it brings along to be shown more for five minutes.
+             */
+            grant?: string | null;
+            /**
              * Profiles
              * @description Chrome's profiles on this computer.
              * @default []
@@ -9555,6 +9560,11 @@ export interface components {
          * @description A dry run: the sites an import from this profile could bring in. Nothing was read from the Keychain.
          */
         CookieSites: {
+            /**
+             * Grant
+             * @description For the page that asked, never at a terminal: what it brings along to be shown more for five minutes.
+             */
+            grant?: string | null;
             /**
              * Profile
              * @description The Chrome profile.
@@ -23063,6 +23073,11 @@ export interface components {
         /** ui_browser_cookie_import_Input */
         ui_browser_cookie_import_Input: {
             /**
+             * Grant
+             * @description What an earlier answer to the same page said to bring along; a terminal has none.
+             */
+            grant?: string | null;
+            /**
              * Profile
              * @description Chrome's profile folder, such as Default or Profile 1.
              * @default Default
@@ -23073,6 +23088,28 @@ export interface components {
              * @description A site as the dry run lists it, such as example.org; repeat for each.
              */
             site: string[];
+        };
+        /** ui_browser_cookie_preview_Input */
+        ui_browser_cookie_preview_Input: {
+            /**
+             * Grant
+             * @description What an earlier answer to the same page said to bring along; a terminal has none.
+             */
+            grant?: string | null;
+            /**
+             * Profile
+             * @description Chrome's profile folder, such as Default or Profile 1.
+             * @default Default
+             */
+            profile: string;
+        };
+        /** ui_browser_cookie_profiles_Input */
+        ui_browser_cookie_profiles_Input: {
+            /**
+             * Grant
+             * @description What an earlier answer to the same page said to bring along; a terminal has none.
+             */
+            grant?: string | null;
         };
         /** ui_browser_cookie_remove_Input */
         ui_browser_cookie_remove_Input: {
@@ -23610,6 +23647,8 @@ export type SchemaSystemUiSaveOnClickInput = components['schemas']['system_ui_sa
 export type SchemaTrackerFileInput = components['schemas']['tracker_file_Input'];
 export type SchemaTrackerNoteInput = components['schemas']['tracker_note_Input'];
 export type SchemaUiBrowserCookieImportInput = components['schemas']['ui_browser_cookie_import_Input'];
+export type SchemaUiBrowserCookiePreviewInput = components['schemas']['ui_browser_cookie_preview_Input'];
+export type SchemaUiBrowserCookieProfilesInput = components['schemas']['ui_browser_cookie_profiles_Input'];
 export type SchemaUiBrowserCookieRemoveInput = components['schemas']['ui_browser_cookie_remove_Input'];
 export type $defs = Record<string, never>;
 export interface operations {
@@ -31518,15 +31557,16 @@ export interface operations {
     };
     ui_browser_cookie_preview: {
         parameters: {
-            query?: {
-                /** @description Chrome's profile folder, such as Default or Profile 1. */
-                profile?: string;
-            };
+            query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ui_browser_cookie_preview_Input"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -31555,7 +31595,11 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ui_browser_cookie_profiles_Input"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -31564,6 +31608,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ChromeProfiles"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

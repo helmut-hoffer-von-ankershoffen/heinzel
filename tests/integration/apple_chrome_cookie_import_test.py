@@ -3,8 +3,9 @@
 The Swift code decrypts what Python's fixture encrypted the way Chrome does, writes it, and answers Core names only;
 Core's own check (`app_import`) takes that answer. No real Chrome profile and no real Keychain item is read.
 
-The probe also runs the app's refusals (the grant bound to purpose, profile and sites and used once; the bridge taker
-with a fake dialog, Keychain and browser) and compares its site rules with Core's on the whole Public Suffix List.
+The probe also runs the app's refusals (the grant bound to purpose, profile and sites and used once; no list without the
+live grant of a press; the bridge taker with a fake dialog, Keychain and browser) and compares its site rules with
+Core's on the whole Public Suffix List. Chrome's database is read into memory: a sandbox ends the probe at any write.
 """
 
 import contextlib
@@ -25,11 +26,11 @@ from fastapi import FastAPI, WebSocket
 from heinzel.heads.web import _browser_bridge
 from heinzel.kernel import HeinzelError
 from heinzel.kernel._browser import BrowserBridge, BrowserCommand
-from heinzel.modules.ui.browser.cookie import _chrome, _sites
+from heinzel.modules.ui.browser.cookie import _sites
 from heinzel.modules.ui.browser.cookie._app_import import app_import
 from heinzel.modules.ui.browser.cookie._app_list import WHY_NOT, NoChromeError, app_profiles, app_sites
 from heinzel.testing import process_hang, scaled
-from tests._fake_chrome import EXPIRES, FUTURE, NOW, PASSWORD, ROWS, make_chrome
+from tests._fake_chrome import EXPIRES, FUTURE, NOW, PASSWORD, ROWS, SECRETS, make_chrome
 
 ROOT = Path(__file__).resolve().parents[2]
 pytestmark = [
@@ -40,7 +41,7 @@ pytestmark = [
 ]
 
 
-SOURCES = ("ChromeCookieImport.swift", "ChromeCookieList.swift", "ChromeCookieSites.swift", "ChromeCookieTaker.swift")
+SOURCES = tuple(f"ChromeCookie{name}.swift" for name in ("Database", "Import", "List", "Sites", "Taker"))
 LIST = ROOT / "src/heinzel/modules/ui/browser/cookie" / _sites.LIST
 
 
@@ -114,7 +115,7 @@ def _list(probe: Path, chrome: Path, profile: str = "Default") -> dict:
     return json.loads(_run(probe, "list", str(chrome), str(NOW), str(LIST), profile))
 
 
-def test_the_app_lists_what_core_takes_and_what_core_would_read_itself(probe: Path, tmp_path: Path) -> None:
+def test_the_app_lists_what_core_takes_and_no_cookie(probe: Path, tmp_path: Path) -> None:
     more = [
         ("a_b.example", "own", "secret-own-10", "/", FUTURE, 1, 1, 1, False),  # no site name: hz could not take it
         (".co.uk", "suffix", "secret-suffix-11", "/", FUTURE, 1, 1, 1, False),
@@ -122,18 +123,18 @@ def test_the_app_lists_what_core_takes_and_what_core_would_read_itself(probe: Pa
     ]
     chrome = make_chrome(tmp_path, rows=[*ROWS, *more])
     state = json.loads((chrome / "Local State").read_text())
-    named = {"Profile 1": "  Two\nlines  ", "Default": "", "Profile 9": "x" * 200}
+    named = {"Profile 1": "  Two\nlines\x9b2J\u202e\u2066  ", "Default": "", "Profile 9": "x" * 200}
     state["profile"]["info_cache"] = {folder: {"name": name} for folder, name in named.items()}
     (chrome / "Local State").write_text(json.dumps(state))
     answer = _list(probe, chrome)
     assert app_profiles(lambda *_: answer["profiles"]) == [
-        ("Default", "Default"), ("Profile 1", "Twolines"), ("Profile 9", "x" * 80),
+        ("Default", "Default"), ("Profile 1", "Twolines2J"), ("Profile 9", "x" * 80),
     ]  # fmt: skip
     counts, skipped = app_sites(lambda *_: answer["sites"], "Default")
     assert counts == {"example.org": 3, "example.co.uk": 1, "google.com": 1, "mybank.de": 1, "10.0.0.1": 1}
-    own, own_skipped = _chrome.sites(chrome / "Default", NOW)
-    assert (counts, skipped) == ({site: count for site, count in own.items() if "_" not in site}, own_skipped + 1)
+    assert skipped == 4  # expired, partitioned, one whose site has no name, one for a whole public suffix
     said = json.dumps(answer)
+    assert not [secret for secret in SECRETS if secret in said]
     assert not [
         text for _host, name, value, path, *_ in [*ROWS, *more] for text in (f'"{name}"', value) if text in said
     ]
@@ -174,7 +175,8 @@ def test_what_is_not_there_or_not_chromes_is_told_as_that(probe: Path, tmp_path:
     with pytest.raises(NoChromeError):
         app_profiles(lambda *_: nothing["profiles"])
     chrome = make_chrome(tmp_path)
-    assert _list(probe, chrome, "Profile 1")["sites"] == {"state": "missing"}
+    assert _list(probe, chrome, "Profile 1")["sites"] == {"state": "listed", "sites": [], "skipped": 0}  # never used
+    assert _list(probe, chrome, "Profile 9")["sites"] == {"state": "missing"}  # a folder Chrome does not list
     (chrome / "Default/Network/Cookies").write_bytes(b"no database")
     assert _list(probe, chrome)["sites"] == {"state": "unreadable"}
     (chrome / "Local State").write_text("[")
@@ -243,8 +245,132 @@ def test_a_linked_folder_and_a_value_without_its_host_are_no_cookies_of_chrome(p
     with pytest.raises(subprocess.CalledProcessError) as refused:
         _import(probe, chrome, ["example.org"])
     assert "noDatabase" in refused.value.stderr
-    with pytest.raises(HeinzelError, match="no cookies to import"):
-        _chrome.read(chrome / "Default")
+
+
+# --- Chrome's database is read, and written nowhere ---
+
+
+SEALED = (
+    "/usr/bin/sandbox-exec",
+    "-p",
+    # The loader itself opens /dev/dtracehelper and /dev/null; whoever writes anywhere else is ended there and then.
+    '(version 1)(allow default)(deny file-write* (with send-signal SIGKILL))(allow file-write* (subpath "/dev"))',
+)
+
+
+def _sealed(*command: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run([*SEALED, *command], capture_output=True, text=True, timeout=process_hang(), check=False)
+
+
+@pytest.mark.parametrize("logged", [False, True], ids=["at rest", "with a log"])
+def test_neither_a_list_nor_an_import_writes_a_file_anywhere(probe: Path, tmp_path: Path, logged: bool) -> None:
+    """A copy, however short and in whatever folder, would hand every program what macOS keeps from it."""
+    control = tmp_path / "control"
+    assert _sealed("/usr/bin/touch", str(control)).returncode != 0, "the sandbox lets a write through"
+    assert not control.exists()
+    chrome = make_chrome(tmp_path)
+    with contextlib.closing(sqlite3.connect(chrome / "Default/Network/Cookies")) as running:
+        if logged:
+            running.execute("PRAGMA journal_mode=WAL")
+            running.execute("UPDATE cookies SET path = '/' WHERE name = 'cart'")
+            running.commit()
+        listed = _sealed(str(probe), "list", str(chrome), str(NOW), str(LIST), "Default")
+        assert (listed.returncode, listed.stderr) == (0, "")
+        assert len(json.loads(listed.stdout)["sites"]["sites"]) == 4
+        brought = _sealed(
+            str(probe), "import", str(chrome), PASSWORD.decode(), str(NOW), str(LIST), json.dumps(["example.org"])
+        )
+    assert (brought.returncode, brought.stderr) == (0, "")
+    assert {cookie["name"] for cookie in json.loads(brought.stdout)["written"]["example.org"]} >= {"sid", "pref"}
+
+
+ADD = (
+    "INSERT INTO cookies (host_key, name, value, encrypted_value, path, expires_utc, has_expires, is_persistent, "
+    "top_frame_site_key) VALUES (?, ?, '', x'00', '/', ?, 1, 1, '')"
+)
+
+
+def _sites_of(probe: Path, chrome: Path) -> dict[str, int]:
+    return app_sites(lambda *_: _list(probe, chrome)["sites"], "Default")[0]
+
+
+def test_a_chrome_in_the_middle_of_a_write_is_told_as_busy_and_listed_a_moment_later(
+    probe: Path, tmp_path: Path
+) -> None:
+    chrome = make_chrome(tmp_path)
+    before = _sites_of(probe, chrome)
+    writer = sqlite3.connect(chrome / "Default/Network/Cookies", isolation_level=None)
+    with contextlib.closing(writer):
+        writer.execute("PRAGMA cache_size=1")  # so the unfinished pages are in the file already
+        writer.execute("BEGIN")
+        writer.executemany(ADD, [(f"s{number}.example", "n" * 200, FUTURE) for number in range(4000)])
+        assert _list(probe, chrome)["sites"] == {"state": "unreadable"}
+        writer.execute("ROLLBACK")
+        assert _sites_of(probe, chrome) == before
+        writer.execute("BEGIN")
+        writer.executemany(ADD, [(f"s{number}.example", "n" * 200, FUTURE) for number in range(4000)])
+        writer.execute("COMMIT")
+        assert len(_sites_of(probe, chrome)) == len(before) + 4000
+
+
+def test_sign_ins_that_are_only_in_the_log_so_far_are_listed(probe: Path, tmp_path: Path) -> None:
+    chrome = make_chrome(tmp_path)
+    before = _sites_of(probe, chrome)
+    file = chrome / "Default/Network/Cookies"
+    running, reader = (sqlite3.connect(file, isolation_level=None) for _ in range(2))
+    with contextlib.closing(reader), contextlib.closing(running):
+        running.execute("PRAGMA journal_mode=WAL")
+        running.execute(ADD, ("new.example", "n", FUTURE))
+        running.execute("DELETE FROM cookies WHERE name = 'session'")
+        assert b"new.example" not in file.read_bytes(), "the row is in the log alone"
+        now = {**before, "new.example": 1}
+        del now["mybank.de"]
+        assert _sites_of(probe, chrome) == now
+        running.execute("PRAGMA cache_size=1")
+        running.execute("BEGIN")  # what is in the log and not committed is not there yet
+        running.executemany(ADD, [(f"s{number}.example", "n" * 200, FUTURE) for number in range(400)])
+        assert _sites_of(probe, chrome) == now
+        running.execute("ROLLBACK")
+    assert _sites_of(probe, chrome) == now, "Chrome is closed, and its file still says that it had a log"
+
+
+@pytest.mark.parametrize("beside", ["Cookies-wal", "Cookies-journal", "Cookies"])
+def test_a_link_in_place_of_one_of_chromes_files_is_not_followed(probe: Path, tmp_path: Path, beside: str) -> None:
+    chrome = make_chrome(tmp_path)
+    place = chrome / "Default/Network" / beside
+    if place.exists():
+        place.rename(tmp_path / "elsewhere")
+    else:
+        (tmp_path / "elsewhere").write_bytes(b"x" * 100)
+    place.symlink_to(tmp_path / "elsewhere")
+    answer = _list(probe, chrome)["sites"]
+    nothing = {"state": "listed", "sites": [], "skipped": 0}
+    assert answer == (nothing if beside == "Cookies" else {"state": "unreadable"})
+
+
+def test_at_launch_only_the_copies_an_older_app_left_are_removed(probe: Path, tmp_path: Path) -> None:
+    temporary, other = tmp_path / "temporary", tmp_path / "other"
+    left = "chrome-cookies-0E984725-C51C-4BF4-9960-E1C80E27ABA0"
+    kept = [
+        "chrome-cookies-",
+        "chrome-cookies-mine",
+        "chrome-cookies-3e984725-c51c-4bf4-9960-e1c80e27aba0",
+        "chrome-cookies-0E984725-C51C-4BF4-9960-E1C80E27ABA0-2",
+        "my-chrome-cookies-0E984725-C51C-4BF4-9960-E1C80E27ABA0",
+        "hz-chrome-abc",
+    ]
+    for name in (left, *kept):
+        (temporary / name).mkdir(parents=True)
+        (temporary / name / "Cookies").write_text("made up")
+    other.mkdir()
+    (other / "Cookies").write_text("made up")
+    (temporary / left / "link").symlink_to(other)
+    linked, file = (f"chrome-cookies-{digit * 8}-C51C-4BF4-9960-E1C80E27ABA0" for digit in "12")
+    (temporary / linked).symlink_to(other)
+    (temporary / file).write_text("made up")
+    _run(probe, "clean", str(temporary))
+    assert {place.name for place in temporary.iterdir()} == {*kept, linked, file}
+    assert (other / "Cookies").read_text() == "made up"
 
 
 @contextlib.contextmanager

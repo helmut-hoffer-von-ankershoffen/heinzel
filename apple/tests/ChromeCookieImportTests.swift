@@ -6,6 +6,7 @@ import Foundation
 ///     probe sites LIST                         hosts on stdin, one a line -> {host: site or null}
 ///     probe import CHROME PASSWORD NOW LIST SITES_JSON   -> {written, answer}
 ///     probe list CHROME NOW LIST PROFILE                 -> {profiles, sites}, each as the app answers hz
+///     probe clean FOLDER                                 removes what an older app left in FOLDER
 ///     probe checks CHROME PASSWORD NOW LIST OLD_CHROME   -> "ok" after every refusal held
 @main
 struct ChromeCookieImportTests {
@@ -117,6 +118,7 @@ struct ChromeCookieImportTests {
             let list = try rules(arguments[4])
             let ask = { ChromeCookieList.answer($0, chrome: chrome, rules: list, now: now).wire }
             try emit(["profiles": ask(.profiles), "sites": ask(.sites(arguments[5]))])
+        case "clean": ChromeCookieDatabase.removeOldCopies(in: URL(filePath: arguments[2]))
         case "socket": try await socket(origin: URL(string: arguments[2])!, rules: rules(arguments[3]))
         case "checks":
             let chrome = URL(filePath: arguments[2]), password = Data(arguments[3].utf8)
@@ -124,10 +126,29 @@ struct ChromeCookieImportTests {
             try refusals(chrome: chrome, password: password, now: now, rules: list, old: URL(filePath: arguments[6]))
             try await taker(chrome: chrome, password: password, now: now, rules: list)
             try await lists(chrome: chrome, now: now, rules: list)
+            try busy(chrome: chrome)
             try pending(in: chrome.deletingLastPathComponent().appending(path: "pending"))
             print("ok")
         default: preconditionFailure("unknown mode")
         }
+    }
+
+    /// A Chrome that is writing gets one more try, and only one; every other refusal is final at once.
+    static func busy(chrome: URL) throws {
+        var tries = 0
+        func read(until: Int, _ refusal: ChromeCookieImport.Refusal) -> ChromeCookieImport.Refusal? {
+            tries = 0
+            do {
+                try ChromeCookieDatabase.with(profile: chrome.appending(path: "Default")) { _ in
+                    tries += 1
+                    if tries < until { throw refusal }
+                }
+                return nil
+            } catch { return error as? ChromeCookieImport.Refusal }
+        }
+        precondition(read(until: 2, .unreadableDatabase) == nil && tries == 2, "a busy Chrome got no second try")
+        precondition(read(until: 9, .unreadableDatabase) == .unreadableDatabase && tries == 2, "more than one more try")
+        precondition(read(until: 9, .blocked) == .blocked && tries == 1, "a refusal was tried again")
     }
 
     static func rules(_ path: String) throws -> ChromeCookieSites {
@@ -392,7 +413,7 @@ struct ChromeCookieImportTests {
         let gate = Gate(), seen = Seen()
         let effects = ChromeCookieTaker.Effects(
             ask: { dialog, _ in seen.ask(dialog) }, password: { seen.password(Data()) }, write: { _, _ in [] },
-            remove: { _ in 0 }, held: { _ in .init() }, claim: { {} }, now: { now }, released: { seen.released },
+            remove: { _ in 0 }, held: { _ in .init() }, claim: { {} }, now: { seen.now }, released: { seen.released },
             wait: { seconds in
                 precondition(seconds == ChromeCookieTaker.listDeadline)
                 while !gate.late, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(5)) }
@@ -400,68 +421,121 @@ struct ChromeCookieImportTests {
             loadPending: { [] }, savePending: { _ in true }, look: { gate.look($0) }
         )
         let taker = ChromeCookieTaker(rules: rules, chrome: chrome, effects: effects)
-        @Sendable func ask(_ command: String, _ profile: String? = nil, kind: String = "person", more: Bool = false) async -> String {
-            var args: [String: Any] = profile.map { ["profile": $0] } ?? [:]
-            if more { args["names"] = true }
+        seen.now = now
+        @Sendable func send(_ command: String, _ args: [String: Any], kind: String = "person") async -> [String: Any] {
             let frame: [String: Any] = [
                 "id": "1", "command": command, "args": args,
                 "agent": ["id": kind == "person" ? "person:cookie-import" : "heinzel:x", "name": "x", "kind": kind],
             ]
             let answer = await taker.answer(frame: try! JSONSerialization.data(withJSONObject: frame))!
             let out = try! JSONSerialization.jsonObject(with: answer) as! [String: Any]
-            let result = out["result"] as? [String: Any], error = out["error"] as? [String: Any]
-            return result?["state"] as? String ?? result.map { "\($0.keys.sorted())" } ?? error!["code"] as! String
+            return out["result"] as? [String: Any] ?? out["error"] as! [String: Any]
+        }
+        /// The state of a list, or the code of a refusal.
+        @Sendable func ask(
+            _ command: String, _ profile: String? = nil, grant: String?, kind: String = "person", more: Bool = false
+        ) async -> String {
+            var args: [String: Any] = profile.map { ["profile": $0] } ?? [:]
+            if let grant { args["grant"] = grant }
+            if more { args["names"] = true }
+            let said = await send(command, args, kind: kind)
+            return said["state"] as? String ?? said["code"] as? String ?? "\(said.keys.sorted())"
+        }
+        @Sendable func press(_ args: [String: Any] = ["purpose": "list", "seconds": 100]) async -> String? {
+            await send("cookies_consent", args)["grant"] as? String
         }
         func check(_ held: Bool, _ what: String) { precondition(held, what) }
 
-        // Nothing but a request for a list looks at Chrome, and that only for the person, in the released app.
-        for _ in 0..<3 { check(await ask("cookies_probe") == "[\"imports\", \"lists\"]", "the probe") }
+        // Without a press in this app's own window nobody gets a list, and nothing looks at Chrome.
+        for _ in 0..<3 { check(await ask("cookies_probe", grant: nil) == "[\"imports\", \"lists\"]", "the probe") }
         await taker.recover()
-        check(await ask("cookies_profiles", kind: "heinzel") == "invalid", "an agent got a list")
-        check(await ask("cookies_profiles", "Default") == "invalid", "a request for profiles with more in it")
-        for profile in [nil, "../Default", "Profile 0", ""] {
-            check(await ask("cookies_sites", profile) == "invalid", "a profile that is none")
-        }
-        check(await ask("cookies_sites", "Default", more: true) == "invalid", "a request for more than sites")
+        let foreign = String(repeating: "f", count: 43)
+        check(await ask("cookies_profiles", grant: nil) == "invalid", "profiles without a grant")
+        check(await ask("cookies_sites", "Default", grant: nil) == "invalid", "sites without a grant")
+        check(await ask("cookies_profiles", grant: foreign) == "ungranted", "profiles for a made-up grant")
+        check(await ask("cookies_sites", "Default", grant: foreign) == "ungranted", "sites for a made-up grant")
+        check(seen.dialogs.isEmpty, "a request for a list asked the person by itself")
+        seen.allow = false
+        check(await press() == nil && seen.dialogs == [ChromeCookieTaker.listDialog], "a Cancel gave a grant")
+        seen.allow = true
+        check(await send("cookies_consent", ["purpose": "list", "seconds": 100])["code"] as? String == "rate", "no pause after a Cancel")
+        seen.now = now.addingTimeInterval(ChromeCookieTaker.cooldown)
+        for args: [String: Any] in [
+            ["purpose": "list"], ["purpose": "list", "seconds": 101], ["purpose": "list", "seconds": 100, "profile": "Default"],
+            ["purpose": "list", "seconds": 100, "sites": [["site": "example.org", "cookies": 1, "kind": NSNull()]]],
+        ] { check(await send("cookies_consent", args)["code"] as? String == "invalid", "a question for a list with more in it") }
+        check(seen.dialogs.count == 1, "one of these brought a window up")
         seen.released = false
-        check(await ask("cookies_profiles") == "failed" && gate.looks == 0, "an unreleased build looked at Chrome")
+        check(await press() == nil && seen.dialogs.count == 1, "an unreleased build asked")
         seen.released = true
+        let grant = await press()!
+        check(seen.dialogs.last?.message == "Show the sites Chrome has sign-ins for?", "the question")
+        check(await ask("cookies_profiles", grant: foreign) == "ungranted", "a press served another caller")
+        check(await ask("cookies_profiles", grant: grant, kind: "heinzel") == "invalid", "an agent got a list")
+        check(await ask("cookies_profiles", "Default", grant: grant) == "invalid", "a request for profiles with more in it")
+        for profile in [nil, "../Default", "Profile 0", ""] {
+            check(await ask("cookies_sites", profile, grant: grant) == "invalid", "a profile that is none")
+        }
+        check(await ask("cookies_sites", "Default", grant: grant, more: true) == "invalid", "a request for more than sites")
+        seen.released = false
+        check(await ask("cookies_profiles", grant: grant) == "failed", "an unreleased build looked at Chrome")
+        seen.released = true
+        check(gate.looks == 0, "a refused request looked at Chrome")
 
-        check(await ask("cookies_profiles") == "listed", "the profiles")
-        check(await ask("cookies_sites", "Default") == "listed" && gate.looks == 2, "the sites")
-        check(await ask("cookies_sites", "Profile 9") == "missing", "a folder Chrome does not list")
-        check(await ask("cookies_sites", "Profile 1") == "missing", "a profile without cookies")
+        // A grant opens what its question named: no list for an import's or a removal's, nothing else for a list's.
+        let some: [[String: Any]] = [["site": "example.org", "cookies": 1, "kind": NSNull()]]
+        let importing = await press(["purpose": "import", "profile": "Default", "sites": some, "seconds": 100])!
+        check(await ask("cookies_profiles", grant: importing) == "ungranted", "an import's grant opened a list")
+        let removing = await press(["purpose": "remove", "sites": some, "seconds": 100])!
+        check(await ask("cookies_sites", "Default", grant: removing) == "ungranted", "a removal's grant opened a list")
+        let gone: [String: Any] = ["grant": grant, "cookies": [["url": "https://example.org/", "name": "n"]]]
+        check(await send("cookies_remove", gone)["code"] as? String == "invalid", "a list's grant removed a cookie")
+        let bring: [String: Any] = ["grant": grant, "profile": "Default", "sites": ["example.org"]]
+        check(await send("cookies_import", bring)["code"] as? String == "invalid" && seen.asked == 0, "a list's grant imported")
+
+        // The page's grant outlives the question about its import, and ends when hz ends it or after five minutes.
+        check(await ask("cookies_profiles", grant: grant) == "listed", "the profiles")
+        check(await ask("cookies_sites", "Default", grant: grant) == "listed" && gate.looks == 2, "the sites")
+        seen.now = seen.now.addingTimeInterval(ChromeCookieGrants.lifetime)
+        check(await ask("cookies_sites", "Default", grant: grant) == "ungranted" && gate.looks == 2, "a grant past its time")
+        let second = await press()!
+        _ = await send("cookies_end", ["grant": second])
+        check(await ask("cookies_profiles", grant: second) == "ungranted" && gate.looks == 2, "a grant that was ended")
+        let third = await press()!
+        let dialogs = seen.dialogs.count
+        check(await ask("cookies_sites", "Profile 9", grant: third) == "missing", "a folder Chrome does not list")
+        check(await ask("cookies_sites", "Profile 1", grant: third) == "listed", "a profile without cookies")
         let looks = gate.looks
 
         // macOS holds the read: hz hears so in time, the same request again does not start another read, and the probe
         // answers meanwhile. Once the person has allowed it, the next request reads anew.
         gate.closed = true
-        async let first = ask("cookies_profiles")
+        async let first = ask("cookies_profiles", grant: third)
         while gate.looks == looks { try await Task.sleep(for: .milliseconds(5)) }
-        check(await ask("cookies_probe") == "[\"imports\", \"lists\"]", "a probe waited for macOS")
+        check(await ask("cookies_probe", grant: nil) == "[\"imports\", \"lists\"]", "a probe waited for macOS")
         gate.late = true
         check(await first == "waiting", "a read that macOS holds was not told")
-        check(await ask("cookies_profiles") == "waiting" && gate.looks == looks + 1, "macOS was asked twice at once")
+        check(await ask("cookies_profiles", grant: third) == "waiting" && gate.looks == looks + 1, "macOS was asked twice at once")
         gate.late = false
-        async let next = ask("cookies_sites", "Default")  // another list waits for its turn
+        async let next = ask("cookies_sites", "Default", grant: third)  // another list waits for its turn
         try await Task.sleep(for: .milliseconds(50))
         check(gate.looks == looks + 1, "two reads at once")
         gate.open()
         check(await next == "listed" && gate.looks == looks + 2, "the read after the person's answer")
-        check(await ask("cookies_profiles") == "listed" && gate.looks == looks + 3, "an old answer was given again")
-        check(seen.asked == 0 && seen.dialogs.isEmpty, "a list asked for Chrome's key or showed a dialog")
+        check(await ask("cookies_profiles", grant: third) == "listed" && gate.looks == looks + 3, "an old answer was given again")
+        check(seen.asked == 0 && seen.dialogs.count == dialogs, "a list asked for Chrome's key or showed a dialog of its own")
 
         // macOS keeps the app out after the sites were listed: the import says so, and asks for no key.
         let closed = chrome.appending(path: "Default/Network").path
         guard geteuid() != 0 else { return }
         chmod(closed, 0)
         defer { chmod(closed, 0o755) }
-        check(await ask("cookies_sites", "Default") == "blocked", "a closed folder is a refusal")
+        check(await ask("cookies_sites", "Default", grant: third) == "blocked", "a closed folder is a refusal")
         let grants = ChromeCookieGrants()
-        let grant = grants.issue(purpose: .import, profile: "Default", sites: ["example.org"], now: now)
+        let granted = grants.issue(purpose: .import, profile: "Default", sites: ["example.org"], now: now)
         do {
             _ = try ChromeCookieImport.prepare(
-                ["grant": grant, "profile": "Default", "sites": ["example.org"]], grants: grants, rules: rules, chrome: chrome,
+                ["grant": granted, "profile": "Default", "sites": ["example.org"]], grants: grants, rules: rules, chrome: chrome,
                 password: { seen.password(Data()) }, now: now
             )
             preconditionFailure("an import read a closed folder")

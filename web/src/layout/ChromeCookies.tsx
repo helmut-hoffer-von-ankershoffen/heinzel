@@ -1,7 +1,9 @@
 // Settings > Browser > Sign-ins from Chrome (ADR 0173): the person's own import, one ticked site at a time, and the
 // undo per site. The API refuses everyone but the signed-in person; values never reach this page, only sites and counts.
-// A look at Chrome's data makes macOS ask the person, or tell them that it kept Heinzel out (ADR 0189). So opening this
-// page looks at nothing (`status`); only the import dialog, which the person opens, asks for profiles and sites, once.
+// Before any site is shown the Mac app asks the person in its own window, and macOS may ask too (ADR 0189). So opening
+// this page looks at nothing (`status`); only the import dialog, which the person opens, asks for profiles and sites,
+// once. The press gives this dialog a grant for five minutes. It stays in the dialog's memory and goes along in the body
+// of the next request: hz keeps none, so whoever asks without it brings the question up again.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, RefreshCw, Trash2, X } from "lucide-react";
 import { useId, useMemo, useRef, useState } from "react";
@@ -128,17 +130,30 @@ function ImportDialog({ onClose }: { onClose: (done?: string) => void }) {
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
   const [running, setRunning] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  const grant = useRef<string | null>(null);
   const listed = useQuery({
     ...ONCE,
     queryKey: keys.ui.browserCookies.profiles,
-    queryFn: () => unwrap(api.GET("/ui/browser/cookie/profiles")),
+    queryFn: async () => {
+      const { grant: given, ...found } = await unwrap(
+        api.POST("/ui/browser/cookie/profiles", { body: { grant: grant.current } }),
+      );
+      grant.current = given ?? null;
+      return found;
+    },
   });
   const profiles = listed.data?.profiles ?? [];
   const profile = picked ?? profiles[0]?.id ?? "";
   const preview = useQuery({
     ...ONCE,
     queryKey: keys.ui.browserCookies.preview(profile),
-    queryFn: () => unwrap(api.GET("/ui/browser/cookie/preview", { params: { query: { profile } } })),
+    queryFn: async () => {
+      const { grant: given, ...found } = await unwrap(
+        api.POST("/ui/browser/cookie/preview", { body: { profile, grant: grant.current } }),
+      );
+      grant.current = given ?? null;
+      return found;
+    },
     enabled: profile !== "",
   });
   const reading = listed.isFetching || preview.isFetching;
@@ -169,7 +184,9 @@ function ImportDialog({ onClose }: { onClose: (done?: string) => void }) {
     setFailure(null);
     try {
       const result = await unwrap(
-        api.POST("/ui/browser/cookie/import", { body: { profile, site: [...chosen].sort(compareCodeUnits) } }),
+        api.POST("/ui/browser/cookie/import", {
+          body: { profile, site: [...chosen].sort(compareCodeUnits), grant: grant.current },
+        }),
       );
       const count = result.imported ?? 0;
       const sites = (result.sites ?? []).length;
@@ -227,6 +244,7 @@ function ImportDialog({ onClose }: { onClose: (done?: string) => void }) {
               </select>
             </label>
           )}
+          {listed.data?.supported !== false && <p>{t("cookies.access")}</p>}
           {missing === null && (
             <>
               <p className="text-muted-foreground">{t("cookies.note")}</p>

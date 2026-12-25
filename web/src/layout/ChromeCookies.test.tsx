@@ -6,9 +6,12 @@ import { expectAccessible, mockApi } from "@/test/render";
 import { ChromeCookies } from "./ChromeCookies";
 
 const STATUS = { supported: true, desktop: true };
+/** What the press in the Mac app's window gave this dialog. */
+const GRANT = "g".repeat(43);
 const PROFILES = {
   supported: true,
   desktop: true,
+  grant: GRANT,
   profiles: [
     { id: "Default", name: "Person" },
     { id: "Profile 1", name: "Work" },
@@ -16,6 +19,7 @@ const PROFILES = {
 };
 const SITES = {
   profile: "Default",
+  grant: GRANT,
   skipped: 0,
   sites: [
     { site: "example.org", cookies: 3, category: null, imported: false },
@@ -60,6 +64,7 @@ it("lists the sites, ticks none, keeps sensitive ones out of Select all and impo
     ),
   ).toBeVisible();
   expect(within(dialog).getByText(/macOS asks for Chrome's key and names Heinzel/)).toBeVisible();
+  expect(within(dialog).getByText(/it can read all of Chrome's data until you switch that off again/)).toBeVisible();
   expect(within(dialog).getByText(/Access Control, and remove Python/)).toBeVisible();
   expect(within(dialog).getByText("Email")).toBeVisible();
   expect(within(dialog).getByText("Bank or payments")).toBeVisible();
@@ -77,7 +82,7 @@ it("lists the sites, ticks none, keeps sensitive ones out of Select all and impo
   expect(await screen.findByText("Imported 3 cookies for 1 site")).toBeVisible();
   expect(screen.queryByRole("dialog")).toBeNull();
   const call = api.calls.find((request) => new URL(request.url).pathname === "/api/ui/browser/cookie/import");
-  expect(await call?.json()).toEqual({ profile: "Default", site: ["example.org"] });
+  expect(await call?.json()).toEqual({ profile: "Default", site: ["example.org"], grant: GRANT });
   expect(await screen.findByText("1 site imported from Chrome")).toBeVisible();
 });
 
@@ -223,6 +228,88 @@ it("says in words that macOS keeps Heinzel out and where to allow it, and reads 
   expect(await within(dialog).findByText("example.org")).toBeVisible();
   expect(within(dialog).queryByRole("alert")).toBeNull();
   expect(within(dialog).getByRole("button", { name: "Import" })).toBeDisabled();
+});
+
+it("brings the grant of one press along in the body, keeps it nowhere and forgets it when the dialog closes", async () => {
+  let given = 0;
+  const later = "h".repeat(43);
+  let release = () => {};
+  const pressed = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const api = mockApi({
+    "/api/ui/browser/cookie/status": STATUS,
+    "/api/ui/browser/cookie/profiles": async () => {
+      await pressed;
+      given += 1;
+      return PROFILES;
+    },
+    "/api/ui/browser/cookie/imported": { sites: [] },
+    // The five minutes were over, so the person pressed once more: the newer grant goes along from here on.
+    "/api/ui/browser/cookie/preview": () => ({ ...SITES, grant: later }),
+    "/api/ui/browser/cookie/import": { status: 400, body: { error: "no" } },
+  });
+  const { client } = mount();
+  const open = await screen.findByRole("button", { name: "Import from Chrome…" });
+  fireEvent.click(open);
+  const dialog = await screen.findByRole("dialog");
+  expect(within(dialog).getByText(/The Heinzel app asks you first, in its own window: press Show there/)).toBeVisible();
+  release();
+  fireEvent.click(await within(dialog).findByRole("checkbox", { name: /example\.org/ }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Import" }));
+  await within(dialog).findByRole("alert");
+  const sent = async () =>
+    Promise.all(
+      api.calls
+        .filter((request) => request.method === "POST")
+        .map(async (request) => [
+          new URL(request.url).pathname.split("/").at(-1),
+          (await request.clone().json()).grant,
+        ]),
+    );
+  expect(await sent()).toEqual([
+    ["profiles", null],
+    ["preview", GRANT],
+    ["import", later],
+  ]);
+  const kept = [
+    JSON.stringify(
+      client
+        .getQueryCache()
+        .getAll()
+        .map((query) => query.state),
+    ),
+    ...api.calls.map((request) => request.url),
+    JSON.stringify({ ...localStorage }),
+    JSON.stringify({ ...sessionStorage }),
+    document.body.innerHTML,
+  ].join();
+  expect(kept).not.toContain(GRANT);
+  expect(kept).not.toContain(later);
+  fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  fireEvent.click(open);
+  await waitFor(() => expect(given).toBe(2));
+  expect((await sent()).filter(([name]) => name === "profiles")).toEqual([
+    ["profiles", null],
+    ["profiles", null],
+  ]);
+});
+
+it("shows no list when the person says no in the app's window, and asks anew on Try again only", async () => {
+  const no = "Nothing was shown: you did not allow it in the Heinzel Mac app's window.";
+  const api = mockApi({
+    "/api/ui/browser/cookie/status": STATUS,
+    "/api/ui/browser/cookie/profiles": { supported: true, desktop: true, reason: no, profiles: [], grant: null },
+    "/api/ui/browser/cookie/imported": { sites: [] },
+  });
+  mount();
+  fireEvent.click(await screen.findByRole("button", { name: "Import from Chrome…" }));
+  const dialog = await screen.findByRole("dialog");
+  expect(await within(dialog).findByRole("alert")).toHaveTextContent(no);
+  expect(within(dialog).queryByRole("checkbox")).toBeNull();
+  expect(looks(api)).toHaveLength(1);
+  fireEvent.click(within(dialog).getByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(looks(api)).toHaveLength(2));
 });
 
 it("says why the sites cannot be listed without a second read of its own", async () => {

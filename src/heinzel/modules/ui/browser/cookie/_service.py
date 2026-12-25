@@ -15,11 +15,12 @@ the granted sites, and the grant ends with the hand-over (`cookies_end`) or afte
 asks again. The grant comes from whoever holds that app's bridge, and a program running as the same macOS user can take
 the bridge while the app is not connected (`BridgeSlot`): it then learns site names, and no value.
 
-What happens: a dry run lists the profile's sites from hosts alone. The Mac app lists them (`_app_list`), because
-macOS 27 keeps every program out of Chrome's folder until the person allows it, and only the app has a name to allow.
-hz tries by itself only while no app that can list is connected, never after macOS kept the app out. A look at Chrome
-makes macOS ask the person or tell them, so it happens only when they asked for a list or an import; `status`, which a
-page may ask at any time, looks at nothing of Chrome's.
+What happens: a dry run lists the profile's sites from hosts alone. The Mac app lists them (`_app_list`), and hz never
+looks at Chrome's folder itself. Site names tell a lot about a person, and what the person allows macOS is the app, not
+every program that can reach hz. So the app shows a list only after a press in its own window, on every version of
+macOS, and only for the grant of that press. The grant goes back to the page that asked, in the answer to its request,
+and to nobody else; this process keeps, stores and logs none, and a terminal command ends its own when it is done.
+`status`, which a page may ask at any time, asks the person nothing and looks at nothing of Chrome's.
 
 An import is the app's too (`_app_import`): it asks macOS for Chrome's Safe Storage password (macOS shows its own
 prompt and names Heinzel), decrypts only the chosen sites' cookies and writes them into its own built-in browser. hz
@@ -34,7 +35,6 @@ this user can reach that socket, which is why the grant, not the socket, decides
 """
 
 __lazy_modules__ = [
-    "heinzel.modules.ui.browser.cookie",
     "heinzel.modules.ui.browser.cookie._app_import",
     "heinzel.modules.ui.browser.cookie._app_list",
     "heinzel.modules.ui.browser.cookie._grants",
@@ -63,7 +63,6 @@ from heinzel.kernel._browser_relay import relay
 from heinzel.kernel._logging import get_logger, log_event
 from heinzel.kernel._private_control import private_directory
 from heinzel.kernel.ai._agent_writes import caller_or_none
-from heinzel.modules.ui.browser.cookie import _chrome
 from heinzel.modules.ui.browser.cookie._app_import import (
     NOT_CONFIRMED,
     ONLY_MAC_APP,
@@ -72,11 +71,13 @@ from heinzel.modules.ui.browser.cookie._app_import import (
     app_import,
 )
 from heinzel.modules.ui.browser.cookie._app_list import (
+    NO_TERMINAL,
     OPEN_APP,
     UPDATE_APP,
+    Listing,
     NoChromeError,
     ProfilesRequest,
-    SitesRequest,
+    ShowRequest,
     app_profiles,
     app_sites,
 )
@@ -85,6 +86,7 @@ from heinzel.modules.ui.browser.cookie._grants import (
     GRANT_SECONDS,
     GRANT_TOKEN,
     NO_HAND_OVER,
+    WRONG_SHAPE,
     Grant,
     book_of,
     hosts,
@@ -129,7 +131,6 @@ LEDGER_LIMIT: Final = 4 * 1024 * 1024
 BATCH_BYTES: Final = 40 * 1024
 """One hand-over to an app: below the relay's 64 KiB request."""
 SITES_LIMIT: Final = 200
-CHROME_MAC: Final = Path("Library/Application Support/Google/Chrome")
 UNSUPPORTED: Final = {
     "win32": "On Windows, Chrome binds its cookie key to Chrome itself (app-bound encryption): no supported way in.",
     "linux": "On Linux, importing from Chrome is not built yet: hz reads Chrome's key only from the macOS Keychain.",
@@ -144,8 +145,7 @@ REMOVE_PYTHON: Final = (
 """What only the person can do: no program may change who is on the access list of Chrome's key (ADR 0189)."""
 
 Confirm = Callable[[list[str]], bool]
-App = Literal["lists", "imports"]
-"""What the connected Mac app can do: list and import, or only import, as before hz asked it for lists."""
+Tell = Callable[[], None]
 
 
 class _LedgerCookie(BaseModel):
@@ -229,8 +229,8 @@ def forward(kernel: Kernel, action: str, arguments: dict[str, JsonValue], *, app
 
     `app`: to the Mac app, the only one asked to list or import; else to the desktop app, which only removes what an
     older hz imported there. A consent goes to that app's dialog and its grant is kept; an import or a removal passes
-    only with the live grant of its purpose and only for the granted sites; the app checks the same again. A list needs
-    no grant: macOS asks the person about it, and it holds sites and counts alone.
+    only with the live grant of its purpose and only for the granted sites; the app checks the same again. The grant to
+    show lists is not kept here and not checked here: the app alone does, so nobody else can use it from this process.
 
     Raises:
         HeinzelError: If the request is not a cookie hand-over of the right shape, or the app's answer is not one.
@@ -239,7 +239,7 @@ def forward(kernel: Kernel, action: str, arguments: dict[str, JsonValue], *, app
     """
     request = parse(action, arguments)
     if not app and (
-        isinstance(request, ProfilesRequest | SitesRequest | ImportRequest)
+        isinstance(request, ShowRequest | ProfilesRequest | ImportRequest)
         or (isinstance(request, ConsentRequest) and request.purpose == "import")
     ):
         raise HeinzelError(ONLY_MAC_APP)
@@ -277,22 +277,14 @@ def current_system() -> str:
 class CookieImport:
     """The dry run, the import, the list and the per-site undo."""
 
-    def __init__(
-        self,
-        kernel: Kernel,
-        *,
-        chrome: Path | None = None,
-        system: str | None = None,
-        clock: Callable[[], float] = time.time,
-    ) -> None:
-        """List the sites of the Chrome folder `chrome`, the person's own by default."""
+    def __init__(self, kernel: Kernel, *, system: str | None = None, clock: Callable[[], float] = time.time) -> None:
+        """For this computer's `system`, as `sys.platform` names it."""
         self._kernel = kernel
-        self._chrome = chrome if chrome is not None else Path.home() / CHROME_MAC
         self._system = system or current_system()
         self._clock = clock
         self._lock = threading.Lock()
 
-    # --- reading Chrome ---
+    # --- what Chrome has, as the Mac app shows it ---
 
     def _refusal(self) -> str | None:
         if self._system == "darwin":
@@ -305,45 +297,90 @@ class CookieImport:
             raise HeinzelError(reason)
 
     def status(self) -> ChromeStatus:
-        """Whether an import is possible here; it looks at nothing of Chrome's, so macOS has nothing to ask or tell."""
+        """Whether an import is possible here; it asks the person nothing and looks at nothing of Chrome's."""
         require_person(self._kernel)
         reason = self._refusal()
         if reason is not None:
             return ChromeStatus(supported=False, reason=reason)
         return ChromeStatus(supported=True, desktop=self._connected(app=True))
 
-    def profiles(self) -> ChromeProfiles:
-        """Chrome's profiles here, or why there are none; the person asked, since macOS may now ask or tell them."""
-        require_person(self._kernel)
+    def profiles(self, grant: str | None = None, tell: Tell | None = None) -> ChromeProfiles:
+        """Chrome's profiles here, or why there are none. The app asks the person first, unless `grant` is still good.
+
+        `tell` says at a terminal that the app's window waits; without it nobody is there.
+
+        Raises:
+            HeinzelError: If a script on a terminal asks.
+        """
+        shown_to = self._viewer(tell)
         reason = self._refusal()
         if reason is not None:
             return ChromeProfiles(supported=False, reason=reason)
         app = self._app()
+        listing = self._listing(grant, shown_to, tell)
         try:
-            if app == "lists":
-                found = app_profiles(self._list)
-            else:
-                found = [(item.id, item.name) for item in self._own(app, partial(_chrome.profiles, self._chrome))]
+            found = app_profiles(self._able(app, listing))
         except HeinzelError as exc:
             return ChromeProfiles(
-                supported=not isinstance(exc, NoChromeError), reason=str(exc), desktop=app is not None
+                supported=not isinstance(exc, NoChromeError),
+                reason=str(exc),
+                desktop=app is not None,
+                grant=self._handed(listing, shown_to),
             )
         return ChromeProfiles(
             supported=True,
             profiles=[ChromeProfileInfo(id=folder, name=name) for folder, name in found],
-            desktop=app is not None,
+            desktop=True,
+            grant=self._handed(listing, shown_to),
         )
 
-    def _app(self) -> App | None:
-        """What the connected Mac app can do; None without one. The question is silent: it looks at nothing."""
+    def _viewer(self, tell: Tell | None) -> str:
+        """Who asks for a list: the person signed in to the web app, or at a terminal and there.
+
+        Raises:
+            HeinzelError: For anybody else, and for a script on a terminal, before the app is asked anything.
+        """
+        authentication = require_person(self._kernel)
+        if authentication == "cli" and tell is None:
+            raise HeinzelError(NO_TERMINAL)
+        return authentication
+
+    def _app(self) -> bool | None:
+        """Whether the connected Mac app can show lists; None without one. The question is silent."""
         try:
-            answer = self._send("cookies_probe", {}, app=True)
+            return self._send("cookies_probe", {}, app=True).get("lists") is True
         except HeinzelError:
             return None
-        return "lists" if answer.get("lists") is True else "imports"
+
+    @staticmethod
+    def _able(app: bool | None, listing: Listing) -> Listing:
+        """The listing, if the app can show one.
+
+        Raises:
+            BrowserError: If the Mac app is not open, or too old.
+        """
+        if not app:
+            raise BrowserError(OPEN_APP if app is None else UPDATE_APP, code="unavailable")
+        return listing
+
+    def _listing(self, grant: str | None, shown_to: str, tell: Tell | None = None) -> Listing:
+        """What this caller may be shown. A terminal brings no grant: it would stand in its history."""
+        return Listing(self._list, grant if shown_to == "web-session" else None, tell)
+
+    def _handed(self, listing: Listing, shown_to: str) -> str | None:
+        """The grant for the page that asked; a terminal's ends here, since its command is done."""
+        if shown_to == "web-session":
+            return listing.grant
+        self._drop(listing)
+        return None
+
+    def _drop(self, listing: Listing, brought: str | None = None) -> None:
+        """End a grant made here that nobody could bring again. The page still holds the one it brought."""
+        if listing.grant is not None and listing.grant != brought:
+            self._end(listing.grant, app=True)
 
     def _list(self, action: str, arguments: dict[str, JsonValue]) -> dict[str, JsonValue]:
-        """Ask the Mac app for a list.
+        """Ask the Mac app for a list, or for the person's press.
 
         Raises:
             HeinzelError: If it can't be asked. An older hz that holds the app's bridge has to restart first.
@@ -351,33 +388,26 @@ class CookieImport:
         try:
             return self._send(action, arguments, app=True)
         except HeinzelError as exc:
-            if str(exc) == NO_HAND_OVER:
+            if str(exc) in {NO_HAND_OVER, WRONG_SHAPE}:
                 raise HeinzelError(RESTART_FIRST) from None
             raise
 
-    @staticmethod
-    def _own[Found](app: App | None, read: Callable[[], Found]) -> Found:
-        """What hz reads of Chrome by itself, while no app that lists is connected.
+    def preview(self, profile: str, grant: str | None = None, tell: Tell | None = None) -> CookieSites:
+        """The dry run: the profile's sites with their cookie counts, read from hosts alone; no Keychain.
+
+        `grant` and `tell` as for `profiles`.
 
         Raises:
-            HeinzelError: What is missing, if macOS keeps hz out, and whatever else `read` refuses with.
+            HeinzelError: If the person did not allow it, macOS keeps the app out, or a script on a terminal asks.
         """
-        try:
-            return read()
-        except _chrome.BlockedError:
-            raise HeinzelError(OPEN_APP if app is None else UPDATE_APP) from None
-
-    def _sites(self, app: App | None, profile: str) -> tuple[dict[str, int], int]:
-        """The profile's sites with the cookies an import would bring, and how many cookies it never brings."""
-        if app == "lists":
-            return app_sites(self._list, profile)
-        return self._own(app, lambda: _chrome.sites(_chrome.profile_folder(self._chrome, profile), self._clock()))
-
-    def preview(self, profile: str) -> CookieSites:
-        """The dry run: the profile's sites with their cookie counts, read from hosts alone; no Keychain."""
-        require_person(self._kernel)
+        shown_to = self._viewer(tell)
         self._supported()
-        counts, skipped = self._sites(self._app(), profile)
+        listing = self._listing(grant, shown_to, tell)
+        try:
+            counts, skipped = app_sites(self._able(self._app(), listing), profile)
+        except HeinzelError:
+            self._drop(listing, grant)
+            raise
         imported = {*self._read_ledger(app=True), *self._read_ledger(app=False)}
         return CookieSites(
             profile=profile,
@@ -386,12 +416,17 @@ class CookieImport:
                 for site, count in sorted(counts.items())
             ],
             skipped=skipped,
+            grant=self._handed(listing, shown_to),
         )
 
     # --- the import ---
 
-    def import_sites(self, profile: str, sites: Iterable[str], confirm: Confirm | None = None) -> CookieImportResult:
+    def import_sites(
+        self, profile: str, sites: Iterable[str], confirm: Confirm | None = None, *, grant: str | None = None
+    ) -> CookieImportResult:
         """Have the Mac app import the chosen sites' cookies into its built-in browser.
+
+        It counts them first, for which the app asks the person as for any list, unless `grant` is still good.
 
         `confirm` asks the person at a terminal first, as a courtesy; the web app's own dialog is that question
         there. Neither decides: the Mac app's native dialog does, before it asks macOS for Chrome's key.
@@ -409,14 +444,18 @@ class CookieImport:
         if any(site_of(site) != site for site in chosen):
             msg = "Name each site as the dry run lists it, such as example.org."
             raise HeinzelError(msg)
-        # Before anything looks at Chrome: a script on a terminal gets no question of macOS to the person.
+        # Before the app is asked: a script on a terminal brings no window up.
         if authentication == "cli" and (confirm is None or not confirm(chosen)):
             msg = "Nothing was imported."
             raise HeinzelError(msg)
         app = self._app()
         if app is None:
             raise BrowserError(ONLY_MAC_APP, code="unavailable")
-        counts, _skipped = self._sites(app, profile)
+        listing = self._listing(grant, authentication)
+        try:
+            counts, _skipped = app_sites(self._able(app, listing), profile)
+        finally:
+            self._drop(listing, grant)
         missing = sorted(set(chosen) - set(counts))
         if missing:
             msg = f"This Chrome profile has no cookies to import for {', '.join(missing)}."
@@ -424,13 +463,13 @@ class CookieImport:
         # One dialog shows every site it grants, so a longer choice is asked in parts, each its own grant.
         parts: list[CookieImportResult] = []
         for part in _parts(chosen):
-            grant = self._consent(
+            given = self._consent(
                 "import", profile, {site: counts[site] for site in part}, done=sum(len(x.sites) for x in parts)
             )
             try:
-                parts.append(self._by_app(profile, part, grant))
+                parts.append(self._by_app(profile, part, given))
             finally:
-                self._end(grant, app=True)
+                self._end(given, app=True)
         result = CookieImportResult(
             profile=profile,
             sites=[item for each in parts for item in each.sites],

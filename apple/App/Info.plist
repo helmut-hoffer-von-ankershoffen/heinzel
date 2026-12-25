@@ -42,7 +42,7 @@
     <key>NSMicrophoneUsageDescription</key><string>Use your microphone when you enable audio input in the Heinzelmännchen workspace.</string>
     <key>NSAudioCaptureUsageDescription</key><string>Show sound playing on this Mac in the Heinzelmännchen visualizer.</string>
     <key>NSScreenCaptureUsageDescription</key><string>Use audio from apps included in your system sharing selection to animate the Heinzelmännchen visualizer.</string>
-    <key>NSAppDataUsageDescription</key><string>List the sites you are signed in to in Chrome, so that you can import those you choose.</string>
+    <key>NSAppDataUsageDescription</key><string>List the sites you are signed in to in Chrome, so that you can import those you choose. Heinzel can then read all of Chrome's data until you switch it off in System Settings.</string>
     <key>HeinzelSourceRevision</key><string>$(HEINZEL_SOURCE_REVISION)</string>
     <key>HeinzelWidgetGroup</key><string>$(HEINZEL_WIDGET_GROUP)</string>
     <key>HeinzelWidgetEnrollmentEnabled</key><string>$(HEINZEL_MAC_WIDGET_REFRESH)</string>

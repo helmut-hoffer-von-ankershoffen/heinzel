@@ -3,7 +3,7 @@
 Only you start it: in Settings > Browser of the web app, or on your own terminal; no Heinzel, MCP client, token or
 paired device can, and the operations are on no MCP head. A dry run lists the sites first. Every import and removal
 is then decided in the app's own dialog, which binds it to the sites shown there. The import is the Heinzel Mac app's
-alone (ADR 0189): it lists the sites once macOS lets it at Chrome's data, asks macOS for Chrome's Safe Storage password
+alone (ADR 0189): it asks you in its own window before it shows any site, asks macOS for Chrome's Safe Storage password
 in macOS's own dialog and writes the chosen sites' cookies, with Chrome's attributes, into its built-in browser.
 Heinzels and other agents that use the built-in browser can then act as you on those sites. hz reads no key and no
 value. Works on macOS with the Mac app open.
@@ -11,6 +11,8 @@ value. Works on macOS with the Mac app open.
 
 __lazy_modules__ = ["heinzel.modules.ui.browser.cookie._sites"]
 
+from collections.abc import Callable
+from functools import partial
 from typing import Annotated
 
 from pydantic import Field
@@ -20,6 +22,7 @@ from rich.text import Text
 
 from heinzel import Kernel, Module
 from heinzel.kernel import Prompter
+from heinzel.modules.ui.browser.cookie._app_list import GRANT
 from heinzel.modules.ui.browser.cookie._models import (
     ChromeProfiles,
     ChromeStatus,
@@ -40,6 +43,8 @@ def _service(kernel: Kernel) -> CookieImport:
 
 module.service(CookieImport, _service)
 
+ANSWER_THERE = "The Heinzel Mac app now asks you in its own window whether it may show Chrome's sites."
+
 PERSON = frozenset({"cli", "web"})
 """The terminal and the web app; never MCP, so no agent sees these as tools. The service refuses other callers."""
 
@@ -58,6 +63,19 @@ Sites = Annotated[
         max_length=200,
     ),
 ]
+
+Shown = Annotated[
+    str | None,
+    Field(
+        description="What an earlier answer to the same page said to bring along; a terminal has none.",
+        pattern=GRANT,
+        json_schema_extra={"hidden": True},
+    ),
+]
+"""The grant of a press in the app's window. In the body of a request only, never in an address or a history."""
+
+SHOW_LIMIT = 4096
+"""Bytes of a request for a list."""
 
 CATEGORY_WORDS = {"email": "email", "money": "bank or payments", "sign-in": "sign-in provider"}
 
@@ -104,26 +122,38 @@ def status(service: CookieImport) -> ChromeStatus:
     return service.status()
 
 
-@module.operation(heads=PERSON, private=True)
-def profiles(service: CookieImport) -> ChromeProfiles:
+def _told(prompter: Prompter) -> Callable[[], None] | None:
+    """How to tell the person at the terminal that the app's window waits; None where nobody is there."""
+    return partial(prompter.say, ANSWER_THERE) if prompter.interactive else None
+
+
+# Both bring the app's window up, so neither is a read that anything may repeat or run at once: `read_only` is false.
+@module.operation(heads=PERSON, private=True, read_only=False, agents="never", request_body_limit=SHOW_LIMIT)
+def profiles(service: CookieImport, prompter: Prompter, grant: Shown = None) -> ChromeProfiles:
     """List the Chrome profiles on this Mac you can import sign-ins from.
 
-    macOS may ask you to allow it.
+    The Heinzel Mac app asks you first, in its own window. macOS may ask you too.
     """
-    return service.profiles()
+    return service.profiles(grant, _told(prompter))
 
 
-@module.operation(heads=PERSON, private=True, render=render_sites)
-def preview(service: CookieImport, profile: Profile = "Default") -> CookieSites:
-    """Show which sites a Chrome profile has cookies for, without reading any of them; nothing is imported.
+@module.operation(
+    heads=PERSON, private=True, read_only=False, agents="never", request_body_limit=SHOW_LIMIT, render=render_sites
+)
+def preview(
+    service: CookieImport, prompter: Prompter, profile: Profile = "Default", grant: Shown = None
+) -> CookieSites:
+    """Show which sites a Chrome profile has cookies for, never a cookie; nothing is imported.
 
-    macOS may ask you to allow it.
+    The Heinzel Mac app asks you first, in its own window. macOS may ask you too.
     """
-    return service.preview(profile)
+    return service.preview(profile, grant, _told(prompter))
 
 
 @module.operation(name="import", heads=PERSON, private=True, read_only=False, agents="never")
-def import_(service: CookieImport, prompter: Prompter, site: Sites, profile: Profile = "Default") -> CookieImportResult:
+def import_(
+    service: CookieImport, prompter: Prompter, site: Sites, profile: Profile = "Default", grant: Shown = None
+) -> CookieImportResult:
     """Import the chosen sites' Chrome cookies into the Mac app's browser; it asks you first."""
 
     def confirm(chosen: list[str]) -> bool:
@@ -133,10 +163,13 @@ def import_(service: CookieImport, prompter: Prompter, site: Sites, profile: Pro
             f"Import Chrome's cookies for {len(chosen)} sites into the built-in browser: {consent_list(chosen)}."
         )
         prompter.say(f"You are then signed in there as in Chrome. {AGENTS_ACT}")
-        prompter.say(f"The Heinzel Mac app asks you once more in its own window. {REMOVE_PYTHON}")
+        prompter.say(
+            "The Heinzel Mac app asks you twice in its own window: whether it may look which sites Chrome has, "
+            f"then for the import. {REMOVE_PYTHON}"
+        )
         return prompter.confirm("Import them?", default=False)
 
-    return service.import_sites(profile, site, confirm)
+    return service.import_sites(profile, site, confirm, grant=grant)
 
 
 @module.operation(heads=PERSON, private=True, render=render_imported)

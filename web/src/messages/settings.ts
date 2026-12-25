@@ -287,7 +287,10 @@ export const settings = {
   "cookies.filter": "Filter sites",
   "cookies.selectAll": "Select all without a badge",
   "cookies.selected": "{selected} of {total} selected",
-  "cookies.loading": "Reading Chrome's sites… If macOS asks about Chrome's data, allow Heinzel.",
+  "cookies.loading":
+    "Waiting for Chrome's sites… The Heinzel app asks you first, in its own window: press Show there. If macOS asks about Chrome's data, allow Heinzel.",
+  "cookies.access":
+    "If you allow Heinzel in macOS, it can read all of Chrome's data until you switch that off again in System Settings, Privacy & Security, Files & Folders. You can do so after the import.",
   "cookies.noProfiles": "Chrome lists no profile to import from.",
   "cookies.again": "Try again",
   "cookies.empty": "This Chrome profile has no sites to import.",

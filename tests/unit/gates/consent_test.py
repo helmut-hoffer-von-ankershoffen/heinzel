@@ -174,6 +174,17 @@ def ask_forward(evidence, world):
     return _cookies.forward(SimpleNamespace(), evidence["action"], arguments, app=evidence["app"])
 
 
+def ask_listing(evidence, _world):
+    """A list for a caller whose own grant, if any, is not good: only the person's press opens it."""
+
+    def app(action, arguments):
+        if action == "cookies_consent":
+            return give(evidence["press"])
+        return {"passed": "on"} if arguments["grant"] == "g" * 43 else {"state": "ungranted"}
+
+    return _app_list.Listing(app, evidence["brought"])("cookies_profiles", {})
+
+
 def ask_person(evidence, world):
     world.patch.setattr(_cookies, "caller_or_none", lambda: evidence["caller"])
     return _cookies.require_person(SimpleNamespace(resolve=lambda _: signed_in(evidence["who"])))
@@ -292,16 +303,31 @@ APPROVALS = [
     Gate(
         function=_cookies.forward,
         ask=ask_forward,
-        good=lambda: Case(action="cookies_sites", arguments={"profile": "Default"}, app=True),
-        parts=[("action",), ("arguments",), ("arguments", "profile")],
+        good=lambda: Case(action="cookies_sites", arguments={"grant": "g" * 43, "profile": "Default"}, app=True),
+        parts=[("action",), ("arguments",), ("arguments", "profile"), ("arguments", "grant")],
         also={
             "the desktop app, which agents drive": (("app",), False),
             "a path instead of a profile": (("arguments", "profile"), "../Default"),
-            "more than sites and counts": (("arguments",), {"profile": "Default", "values": True}),
+            "no press in the app's window": (("arguments",), {"profile": "Default"}),
+            "more than sites and counts": (("arguments", "values"), True),
             "values handed in": (("action",), "cookies_set"),
         },
         refusal=HeinzelError,
         crash="an action is the relay's `tool`, which `BrowserRelay._serve` takes only as text",
+    ),
+    Gate(
+        function=_app_list.Listing.__call__,
+        ask=ask_listing,
+        good=lambda: Case(press={"allowed": True, "grant": "g" * 43}, brought=None),
+        parts=[("press",), ("press", "allowed"), ("press", "grant")],
+        also={
+            "the person says no": (("press",), {"allowed": False}),
+            "a grant beside a no": (("press", "allowed"), False),
+            "a grant that is none": (("press", "grant"), "yes"),
+            "a made-up grant, and a no": (("press",), {"allowed": False, "grant": "f" * 43}),
+            "no Mac app": (("press",), HeinzelError("no app")),
+        },
+        refusal=HeinzelError,
     ),
     Gate(
         function=_app_list.app_profiles,

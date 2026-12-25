@@ -8,8 +8,8 @@ import Foundation
 /// the person gave the profiles, sites and how many cookies each has: never a cookie's name, path or value, and it reads
 /// none from Chrome's file. Where there is no list, one word says why, and hz has the sentence for it.
 ///
-/// Only a request of hz makes it look, and hz asks only when the person opens the import: looking is what makes macOS
-/// ask them, or tell them that it kept Heinzel out.
+/// It looks only after the person pressed Show in this app's own window (`ChromeCookieTaker`): macOS lets this app at
+/// Chrome's data, not whoever asks it, so every request needs the grant of that press.
 enum ChromeCookieList {
     enum Question: Sendable, Equatable { case profiles, sites(String) }
 
@@ -25,7 +25,7 @@ enum ChromeCookieList {
         case blocked
         /// macOS has not answered yet: it may be asking the person right now.
         case waiting
-        /// No Chrome, no such profile, or a profile without cookies.
+        /// No Chrome, or no such profile.
         case missing
         case unreadable
 
@@ -57,7 +57,8 @@ enum ChromeCookieList {
             case .profiles: return .profiles(try profiles(in: chrome))
             case let .sites(profile):
                 guard try profiles(in: chrome).contains(where: { $0.id == profile }) else { return .missing }
-                return try sites(of: chrome.appending(path: profile), rules: rules, now: now)
+                do { return try sites(of: chrome.appending(path: profile), rules: rules, now: now) } catch
+                    ChromeCookieImport.Refusal.noDatabase { return .sites([:], skipped: 0) }  // a profile never used
             }
         } catch ChromeCookieImport.Refusal.blocked {
             return .blocked
@@ -71,12 +72,9 @@ enum ChromeCookieList {
     /// The profiles Chrome lists in its `Local State` that have a folder here: Default first, then by number.
     static func profiles(in chrome: URL) throws -> [Profile] {
         let state = chrome.appending(path: "Local State")
-        guard let file = try ChromeCookieImport.entry(at: state) else { throw ChromeCookieImport.Refusal.noDatabase }
-        guard file.st_mode & S_IFMT == S_IFREG, file.st_size <= localStateLimit else {
-            throw ChromeCookieImport.Refusal.unreadableDatabase
+        guard let data = try ChromeCookieDatabase.contents(of: state, limit: localStateLimit) else {
+            throw ChromeCookieImport.Refusal.noDatabase
         }
-        let data: Data
-        do { data = try Data(contentsOf: state) } catch { throw ChromeCookieImport.refusal(error) }
         let document = try JSONSerialization.jsonObject(with: data) as? [String: Any]
         let listed = (document?["profile"] as? [String: Any])?["info_cache"] as? [String: Any] ?? [:]
         let found = try listed.compactMap { id, info -> Profile? in
@@ -91,9 +89,15 @@ enum ChromeCookieList {
 
     private static func number(_ id: String) -> Int { Int(id.dropFirst(8)) ?? 0 }
 
-    /// The name the person gave a profile, as Core takes it: one line of at most 80 characters; nil for none.
+    /// The name the person gave a profile, as Core takes it: one line of at most 80 characters, without the characters a
+    /// terminal acts on or that turn the reading direction; nil for none.
     static func name(_ given: String) -> String? {
-        let line = given.unicodeScalars.filter { $0.value >= 0x20 && $0.value != 0x7f }
+        let line = given.unicodeScalars.filter {
+            switch $0.value {
+            case 0..<0x20, 0x7f...0x9f, 0x61c, 0x200e, 0x200f, 0x2028...0x202e, 0x2066...0x2069: false
+            default: true
+            }
+        }
         let trimmed = String(String.UnicodeScalarView(line)).trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : String(String.UnicodeScalarView(trimmed.unicodeScalars.prefix(nameLimit)))
     }

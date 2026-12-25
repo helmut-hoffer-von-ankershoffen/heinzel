@@ -1,7 +1,8 @@
 // The Chrome sign-in import end to end against a real `hz ui` (ADR 0173): Settings > Browser, the dry run's sites,
 // per-site ticks, Import, and Remove. The Mac app, which alone imports (ADR 0189), is a stand-in on the real bridge: it
-// lists the sites of a made-up profile, says yes to its dialog, answers names and keeps them in memory; no Chrome, no
-// Keychain. The first list is one that macOS blocked, as on a Mac where nobody has allowed Heinzel yet.
+// lists the sites of a made-up profile, says yes to its dialogs, answers names and keeps them in memory; no Chrome, no
+// Keychain. The first question about lists gets a Cancel, and the next list is one that macOS blocked, as on a Mac where
+// nobody has allowed Heinzel yet.
 // Usage: BRIDGE_TOKEN=... LEDGER='{"site": [...]}' LISTED='{"sites": [...]}' node e2e/chrome-cookies.mjs URL SCREENSHOT_DIR
 import assert from "node:assert/strict";
 import { createHmac, randomBytes } from "node:crypto";
@@ -24,13 +25,20 @@ const kept = new Set();
 const asked = [];
 const frames = [];
 const grant = "g".repeat(43);
+const shown = "s".repeat(43); // the grant of a press on Show: only with it are there lists
+let pressed = 0;
 let allowed = false;
+const list = (args, answer) => (args.grant === shown && pressed > 1 ? answer : { state: "ungranted" });
 const answers = {
   cookies_probe: () => ({ imports: true, lists: true }),
-  cookies_profiles: () =>
-    allowed ? { state: "listed", profiles: [{ id: "Default", name: "Person" }] } : { state: "blocked" },
-  cookies_sites: () => listed,
+  cookies_profiles: (args) =>
+    list(args, allowed ? { state: "listed", profiles: [{ id: "Default", name: "Person" }] } : { state: "blocked" }),
+  cookies_sites: (args) => list(args, listed),
   cookies_consent: (args) => {
+    if (args.purpose === "list") {
+      pressed += 1;
+      return pressed > 1 ? { allowed: true, grant: shown } : { allowed: false };
+    }
     asked.push(args);
     return { allowed: true, grant };
   },
@@ -83,6 +91,8 @@ try {
   const context = await browser.newContext({ serviceWorkers: "block", viewport: { width: 1280, height: 860 } });
   const page = await context.newPage();
   const bodies = [];
+  const addresses = [];
+  page.on("request", (request) => addresses.push(request.url()));
   page.on("response", async (response) => {
     if (new URL(response.url()).pathname.startsWith("/api/")) bodies.push(await response.text().catch(() => ""));
   });
@@ -96,6 +106,9 @@ try {
   result.onLoad = [...new Set(frames.map((frame) => JSON.parse(frame).command))];
   await section.getByRole("button", { name: "Import from Chrome…" }).click();
   const dialog = page.getByRole("dialog", { name: "Import sign-ins from Chrome" });
+  result.refused = await dialog.getByRole("alert").textContent();
+  await dialog.getByRole("button", { name: "Try again" }).click();
+  await dialog.getByRole("alert").getByText("System Settings").waitFor();
   result.blocked = await dialog.getByRole("alert").textContent();
   await page.screenshot({ path: join(shots, "chrome-import-blocked.png") });
   allowed = true;
@@ -130,6 +143,8 @@ try {
   await section.getByText("1 site imported from Chrome").waitFor();
   result.afterRemove = names();
   result.asked = asked;
+  result.pressed = pressed;
+  result.addressed = addresses.filter((at) => at.includes(shown) || at.includes("grant"));
   const html = await page.content();
   result.leaked = secrets.filter(
     (secret) => html.includes(secret) || [...bodies, ...frames].some((body) => body.includes(secret)),

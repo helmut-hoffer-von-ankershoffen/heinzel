@@ -44,6 +44,8 @@ class ChromeProfiles(BaseModel):
     """Chrome's profiles on this computer."""
     desktop: bool = False
     """Whether the Heinzel Mac app is connected, which alone imports; without it an import fails."""
+    grant: str | None = None
+    """For the page that asked, never at a terminal: what it brings along to be shown more for five minutes."""
 
 
 class CookieSite(BaseModel):
@@ -72,6 +74,8 @@ class CookieSites(BaseModel):
     """Its sites, by name."""
     skipped: int = 0
     """Cookies that are never imported: expired, or kept per embedding site (partitioned)."""
+    grant: str | None = None
+    """For the page that asked, never at a terminal: what it brings along to be shown more for five minutes."""
 
 
 class SiteImport(BaseModel):

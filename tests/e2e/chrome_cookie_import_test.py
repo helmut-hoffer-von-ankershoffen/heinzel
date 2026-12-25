@@ -17,7 +17,7 @@ import pytest
 from heinzel import Config
 from heinzel.heads import web
 from heinzel.kernel._browser import BrowserCommand
-from heinzel.modules.ui.browser.cookie._app_list import WHY_NOT
+from heinzel.modules.ui.browser.cookie._app_list import NOT_SHOWN, WHY_NOT
 from heinzel.modules.ui.browser.cookie._service import CookieImport
 from tests._fake_chrome import SECRETS
 from tests.e2e._browser_result import check_browser, require_browser, wait_browser
@@ -35,8 +35,7 @@ SITES = ["example.org", "example.co.uk"]
 def test_the_person_imports_ticked_chrome_sites_and_removes_one_in_settings(make_kernel, tmp_path, monkeypatch):
     settings = isolated(tmp_path, monkeypatch)
     kernel = make_kernel(builtins=True, settings_=settings, config=Config.load(tmp_path / "home"))
-    # hz has no Chrome folder here at all: whatever the page shows, the app listed.
-    kernel.bind(CookieImport, CookieImport(kernel, chrome=tmp_path / "Chrome", system="darwin"))
+    kernel.bind(CookieImport, CookieImport(kernel, system="darwin"))
     ledger = App().imports(SITES)["ledger"]
     sites = BrowserCommand(actor="cookie-import", kind="person", action="cookies_sites", arguments={})
     listed = json.dumps(App().listed(sites))
@@ -78,7 +77,10 @@ def test_the_person_imports_ticked_chrome_sites_and_removes_one_in_settings(make
         )
     result = json.loads(stdout.strip().splitlines()[-1])
     assert result["onLoad"] == ["cookies_probe"]  # a page that opens looks at nothing of Chrome's
+    assert result["refused"] == NOT_SHOWN  # the person's Cancel
     assert result["blocked"] == WHY_NOT["blocked"]
+    assert result["pressed"] == 2  # one Cancel, one Show: from there on its grant goes along, also to the import
+    assert result["addressed"] == []
     assert result["tickedAtStart"] == 0
     assert len(result["sites"]) == 4
     assert result["leaked"] == []
@@ -95,7 +97,7 @@ def test_the_person_imports_ticked_chrome_sites_and_removes_one_in_settings(make
         for path in folder.rglob("*")
         if path.is_file() and path.suffix != ".sqlite"
     )
-    assert not [secret for secret in SECRETS if secret in written]
+    assert not [secret for secret in [*SECRETS, "s" * 43] if secret in written]
     assert sorted(json.loads((settings.state_dir / "ui/browser-cookies-app.json").read_text())["sites"]) == [
         "example.co.uk"
     ]

@@ -6077,7 +6077,7 @@ $ hz ui browser cookie imported [OPTIONS]
 
 ##### `hz ui browser cookie preview`
 
-(expert) Show which sites a Chrome profile has cookies for, without reading any of them; nothing is imported.
+(expert) Show which sites a Chrome profile has cookies for, never a cookie; nothing is imported.
 
 **Usage**:
 
