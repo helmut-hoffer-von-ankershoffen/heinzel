@@ -71,7 +71,7 @@ whose service crashed, has its place back without being quit. The desktop app do
 Connected, the app answers `cookies_probe`, `cookies_profiles`, `cookies_sites`, `cookies_consent`, `cookies_import`,
 `cookies_ack`, `cookies_remove` and `cookies_end` for the agent `person:cookie-import`, and refuses every tab command and `cookies_set`.
 
-**Listing** (amended 2026-12-25). macOS 27 keeps every program out of Chrome's folder, also out of its `Local State`,
+**Listing.** macOS 27 keeps every program out of Chrome's folder, also out of its `Local State`,
 until the person allows that program in System Settings, Privacy & Security, Files & Folders. Apple's release notes say
 that such access is denied by default, that the person can manage it there, and that a process without a bundle
 identifier can't be given it. hz's service is a Python process without one, so it can never be allowed; the signed app
@@ -212,5 +212,7 @@ open, hz names it and removes nothing yet. An older hz never sees the new list.
   with a throwaway Chrome profile and a made-up cookie. A candidate that changes the import does not ship before that.
 
 ## More Information
+
+The app lists profiles and sites since the version after 0.9.99rc70; until then hz read them from Chrome's folder.
 
 Before 0.9.99 this was built behind the flag `app_cookie_import`, which a setting may still name and which does nothing.
