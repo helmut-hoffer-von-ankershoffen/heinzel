@@ -6,12 +6,14 @@ import type { HeinzelLook } from "@/components/heinzel";
 import { t } from "@/i18n";
 import { AccessAsk } from "./AccessAsk";
 import { AskBoundary, Unreadable } from "./AskBoundary";
+import { JobAsk } from "./JobAsk";
 import { CreatedHeinzel, NewHeinzelCard } from "./NewHeinzelCard";
 import { useAnswerAsk, useHeinzelJobs } from "./queries";
 import type { HeinzelAsk, HeinzelJobs, NewHeinzel } from "./types";
 
-/** One place on the screen for one matter: a newer question about access takes the older one's place, and says so. */
-const place = (ask: HeinzelAsk) => (ask.access ? "access" : ask.ask_id);
+/** One place on the screen for one matter: a newer question about access, or about the same job, takes the older one's
+ * place, and says so. */
+const place = (ask: HeinzelAsk) => (ask.access ? "access" : ask.job ? `job ${ask.job.job_id}` : ask.ask_id);
 
 /** hz's own sentence; for anything that is not hz's answer, words that fit every failure. */
 export const reasonOf = (error: unknown): string =>
@@ -19,7 +21,7 @@ export const reasonOf = (error: unknown): string =>
     ? `${error.message.replace(/[.!]?$/, "")}.`
     : t("jobs.noAnswer");
 
-type Said = { yes: boolean; heinzel: NewHeinzel | null; created: string | null };
+type Said = { yes: boolean; heinzel: NewHeinzel | null; job: boolean; created: string | null };
 type Refused = { place: string; digest: string; reason: string };
 
 type AsksProps = {
@@ -29,7 +31,7 @@ type AsksProps = {
   /** Whatever may have brought a new question, such as the newest message of the chat: read again when it changes. */
   refresh?: string;
   /** Only the questions about this: its page shows each beside what it changes. */
-  about?: "access" | "heinzel";
+  about?: "access" | "jobs";
 };
 
 /** Whatever a question holds, it never takes the chat around it away. */
@@ -54,7 +56,7 @@ function Asks({ sessionId, name, look, refresh = "", about }: AsksProps) {
   if (query.isError && !query.data) return <p role="alert">{t("jobs.ask.unavailable")}</p>;
   const jobs: HeinzelJobs | undefined = query.data;
   // What this app can't tell is said beside the jobs, not left out.
-  const kind = (ask: HeinzelAsk) => (ask.access ? "access" : "heinzel");
+  const kind = (ask: HeinzelAsk) => (ask.access ? "access" : "jobs");
   const open = (jobs?.asks ?? []).filter((ask) => ask.state === "open" && (!about || kind(ask) === about));
   const gone = refused && !open.some((ask) => place(ask) === refused.place);
   if (!jobs || (open.length === 0 && !said && !gone)) return null;
@@ -65,7 +67,7 @@ function Asks({ sessionId, name, look, refresh = "", about }: AsksProps) {
       { ask_id: ask.ask_id, digest, yes },
       {
         onSuccess: ({ created = null }) => {
-          setSaid({ yes, heinzel: ask.heinzel, created });
+          setSaid({ yes, heinzel: ask.heinzel, job: ask.job !== null, created });
           box.current?.focus(); // the pressed card goes away: the keyboard stays where it was
         },
         onError: (error) => setRefused({ place: place(ask), digest, reason: reasonOf(error) }),
@@ -82,7 +84,9 @@ function Asks({ sessionId, name, look, refresh = "", about }: AsksProps) {
       {gone && <p role="alert">{t("jobs.ask.closed")}</p>}
       {said && !(said.yes && said.heinzel) && (
         <p role="status" className="text-muted-foreground">
-          {said.yes ? t("jobs.may.done", { name }) : t(said.heinzel ? "jobs.new.no" : "jobs.done.no")}
+          {said.yes
+            ? t(said.job ? "jobs.other.done" : "jobs.may.done", { name })
+            : t(said.heinzel ? "jobs.new.no" : "jobs.done.no")}
         </p>
       )}
       {said?.heinzel && said.created && <CreatedHeinzel sessionId={said.created} heinzel={said.heinzel} />}
@@ -91,7 +95,6 @@ function Asks({ sessionId, name, look, refresh = "", about }: AsksProps) {
           {open.map((ask) => {
             const last = refused?.place === place(ask) ? refused : null;
             const card = {
-              home: jobs.home,
               // A refused text is not sent again before hz has said what stands now.
               busy: answer.isPending || (last !== null && query.isFetching),
               problem: last && last.digest === ask.digest ? last.reason : null,
@@ -99,12 +102,14 @@ function Asks({ sessionId, name, look, refresh = "", about }: AsksProps) {
             return (
               <li key={place(ask)}>
                 <AskBoundary of={ask.digest} name={name}>
-                  {!ask.heinzel && !ask.access && <Unreadable name={name} />}
+                  {!ask.heinzel && !ask.access && !ask.job && <Unreadable name={name} />}
                   {ask.heinzel && (
                     <NewHeinzelCard
                       {...card}
+                      home={jobs.home}
                       heinzel={ask.heinzel}
                       unable={ask.problem}
+                      afterReading={ask.after_reading}
                       onAnswer={(yes) => press(ask, yes, ask.digest)}
                     />
                   )}
@@ -113,6 +118,17 @@ function Asks({ sessionId, name, look, refresh = "", about }: AsksProps) {
                       {...card}
                       ask={ask}
                       access={ask.access}
+                      home={jobs.home}
+                      name={name}
+                      look={look}
+                      onAnswer={(yes, digest) => press(ask, yes, digest)}
+                    />
+                  )}
+                  {ask.job && (
+                    <JobAsk
+                      {...card}
+                      ask={ask}
+                      job={ask.job}
                       name={name}
                       look={look}
                       onAnswer={(yes, digest) => press(ask, yes, digest)}

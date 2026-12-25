@@ -275,7 +275,8 @@ under it in hz's own words.
 
 Any spending, deleting for good and every email always wait for you, whatever it may use.
 
-Each run stands in the Heinzel's chat as one line with its time and the report below it. A failure stands there too. If
+Each run stands in the Heinzel's chat as one line with its time and the report below it. A failure stands there too. The
+latest report can also stand on your Today page: say so, or switch it on in the job. Several jobs share one card there. If
 your computer slept, the newest missed time runs once, late. A notification you ordered from every run comes at its
 time, also at night and at weekends; quiet mode holds it. If a Heinzel may use your data, its notification says only
 that there is something to read.

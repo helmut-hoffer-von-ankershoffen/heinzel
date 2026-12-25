@@ -1,6 +1,8 @@
 // A widget that shows a whole text (`TextWidget`, ADR 0056): a Heinzel's report, or a post that waits for a yes. The
-// card is as high as the text needs, with nothing to scroll or unfold in it. A press on the picture and the name opens
-// the chat of the Heinzel that wrote it. The text is somebody's data: small Markdown, no picture, no HTML, no command.
+// card is as high as the text needs, with nothing to scroll in it; only a long report shows its start, and all of it on
+// a press. A press on the picture and the name opens the chat of the Heinzel that wrote it. The text is somebody's data:
+// small Markdown, no picture, no HTML, no command.
+import { type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";
 import type { components } from "@/api/schema";
 import { HeinzelAvatar } from "@/components/HeinzelAvatar";
 import { Prose } from "@/components/Prose";
@@ -9,6 +11,7 @@ import { momentWords } from "@/heinzel/jobs/when";
 import { appearanceLook } from "@/heinzel/look";
 import { t } from "@/i18n";
 import { useMinute } from "@/lib/minute";
+import { cn } from "@/lib/utils";
 
 export type WholeText = components["schemas"]["TextWidget"];
 
@@ -34,8 +37,75 @@ function Origin({ widget }: { widget: WholeText }) {
   );
 }
 
-export function TextCard({ widget, onOpen }: { widget: WholeText; onOpen: () => void }) {
+/** What stands at once, in rem (`max-h-96`): about a morning brief. A little more than that stands whole, too. */
+const FOLDED = 24;
+const A_LITTLE_MORE = 6;
+
+/** The start of a long text, and all of it on a press or once the keyboard goes into it. */
+function Fold({ active, children }: { active: boolean; children: ReactNode }) {
+  const id = useId();
+  const text = useRef<HTMLDivElement>(null);
+  const [long, setLong] = useState(false);
+  const [open, setOpen] = useState(false);
+  useLayoutEffect(() => {
+    const element = text.current;
+    if (!element) return;
+    const measure = () => {
+      const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+      setLong(element.offsetHeight > (FOLDED + A_LITTLE_MORE) * rem);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  // Beside another report that shows, it takes no more room than its start.
+  const folded = long && !(open && active);
+  return (
+    <>
+      <div
+        id={id}
+        data-folded={folded || undefined}
+        className={cn(
+          folded && "max-h-96 overflow-hidden [mask-image:linear-gradient(to_bottom,black_80%,transparent)]",
+        )}
+        onFocusCapture={() => setOpen(true)}
+      >
+        <div ref={text}>{children}</div>
+      </div>
+      {long && (
+        <Button
+          type="button"
+          variant="ghost"
+          data-pane-action
+          aria-expanded={open}
+          aria-controls={id}
+          onClick={() => setOpen(!open)}
+          className="mt-1 self-start px-0"
+        >
+          {t(open ? "contrib.text.less" : "contrib.text.all")}
+        </Button>
+      )}
+    </>
+  );
+}
+
+export function TextCard({
+  widget,
+  active = true,
+  onOpen,
+}: {
+  widget: WholeText;
+  /** False while another view of the card shows. */
+  active?: boolean;
+  onOpen: () => void;
+}) {
   const chat = chatOf(widget);
+  const text = (
+    <Prose small className="mt-2 text-sm">
+      {widget.text}
+    </Prose>
+  );
   return (
     <>
       <div data-widget-head="">
@@ -63,9 +133,14 @@ export function TextCard({ widget, onOpen }: { widget: WholeText; onOpen: () => 
           </div>
         </div>
       </div>
-      <Prose small className="mt-2 text-sm">
-        {widget.text}
-      </Prose>
+      {/* What a button answers for is always read whole. A newer report starts folded again. */}
+      {widget.actions?.length ? (
+        text
+      ) : (
+        <Fold key={widget.made_at?.at} active={active}>
+          {text}
+        </Fold>
+      )}
     </>
   );
 }
