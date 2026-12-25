@@ -357,11 +357,21 @@ def silent(monkeypatch: pytest.MonkeyPatch, answer: Callable[..., int]) -> None:
     monkeypatch.setattr(System, "__init__", without)
 
 
-@pytest.mark.parametrize("answer", [0, -1, 4, 10**7], ids=["empty", "error", "without hz", "cut off"])
+def cut_off(numbers: "marking.ctypes.Array[marking.ctypes.c_int]", size: int) -> int:
+    """As many as there is room for, hz among them."""
+    numbers[0] = os.getpid()
+    return size
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [lambda *_: 0, lambda *_: -1, lambda *_: 4, cut_off],
+    ids=["empty", "error", "without hz", "cut off"],
+)
 def test_a_list_that_says_nothing_never_says_that_all_have_ended(scene, started, answer):
     session, line = started(scene, STUBBORN)
     with pytest.MonkeyPatch.context() as patch:
-        silent(patch, lambda _, __, numbers, size: min(answer, size) if numbers else 0)
+        silent(patch, lambda _, __, numbers, size: answer(numbers, size) if numbers else 0)
         with pytest.raises(HeinzelError, match="does not say which processes run"):
             macos.marked(session.mark)
         with pytest.raises(HeinzelError, match="does not say which processes run"):
@@ -373,8 +383,8 @@ def test_a_list_that_says_nothing_never_says_that_all_have_ended(scene, started,
 
 
 def test_one_process_the_system_says_nothing_about_keeps_no_other_alive(scene, started):
-    session, line = started(scene, STUBBORN)
-    other, trouble = int(line.split()[0]), HeinzelError("odd")
+    session, _ = started(scene, STUBBORN)
+    other, trouble = macos.marked(session.mark)[0], HeinzelError("odd")  # the first it asks about
     with pytest.MonkeyPatch.context() as patch:
         life = System.life
 
