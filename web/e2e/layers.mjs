@@ -237,7 +237,7 @@ export async function verifyLayers(page, shots, screenshot) {
         ? page.waitForResponse((response) => {
             const url = new URL(response.url());
             return (
-              url.pathname === "/api/system/changelog" &&
+              url.pathname === "/api/system/changelog/news" &&
               url.searchParams.get("newer") === "false" &&
               response.request().method() === "GET"
             );

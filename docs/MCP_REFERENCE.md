@@ -2800,6 +2800,27 @@ Module `system.changelog`. Read-only. Result: `string \| list[ReleaseNotes]`.
 }
 ```
 
+## `system_changelog_news`
+
+Show what is new for you: for your version and the ones before it, at most eight plain sentences each.
+
+Module `system.changelog`. Read-only. Result: `list[PlainNotes] {version: string, day: string \| null, sentences: list[string]}`.
+
+```json
+{
+  "properties": {
+    "newer": {
+      "default": false,
+      "description": "Show what the newer releases of your update channel bring instead; asks PyPI and GitHub.",
+      "title": "Newer",
+      "type": "boolean"
+    }
+  },
+  "title": "system_changelog_newsArguments",
+  "type": "object"
+}
+```
+
 ## `system_changelog_released`
 
 Show the installed version's GitHub publication time or changelog date.

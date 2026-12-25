@@ -193,11 +193,14 @@ def makefile() -> str:
     text = text.replace("check with coverage, template, build", "check with coverage, build")
     text = text.replace("lint, architecture contracts and workflows", "lint and workflows")
     # Public product catalog and its browser suite are core website tooling, not plugin template dependencies.
-    text = text.replace(" docs-stage-apple-association docs-catalog docs-vendor docs-site-check", "").replace(
-        " design-check", ""
+    # "What's new" is a screen of hz: only Core's pull requests owe it a sentence (docs/dev/WHAT_IS_NEW.md).
+    text = (
+        text.replace(" docs-stage-apple-association docs-catalog docs-vendor docs-site-check", "")
+        .replace(" design-check", "")
+        .replace(" news-line ", " ", 1)
     )
     text = re.sub(
-        r"\n(docs-stage-apple-association|docs-catalog|docs-vendor|docs-site-check|design-check):.*?\n(?:\t.*\n)+",
+        r"\n(docs-stage-apple-association|docs-catalog|docs-vendor|docs-site-check|design-check|news-line):.*?\n(?:\t.*\n)+",
         "\n",
         text,
     )

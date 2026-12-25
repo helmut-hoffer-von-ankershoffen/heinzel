@@ -225,7 +225,7 @@ body {
   }
 }
 
-:focus-visible:not([data-focus-ring="parent"]) {
+:focus-visible:not([data-focus-ring="parent"], [data-focus-quiet]) {
   outline: 2px solid var(--color-ring);
   outline-offset: 2px;
 }

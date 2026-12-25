@@ -3070,7 +3070,25 @@ $ hz system changelog [OPTIONS] COMMAND [ARGS]...
 
 **Commands**:
 
+* `news`: (expert) Show what is new for you: for...
 * `released`: (expert) Show the installed version&#x27;s...
+
+#### `hz system changelog news`
+
+(expert) Show what is new for you: for your version and the ones before it, at most eight plain sentences each.
+
+**Usage**:
+
+```console
+$ hz system changelog news [OPTIONS]
+```
+
+**Options**:
+
+* `--newer / --no-newer`: Show what the newer releases of your update channel bring instead; asks PyPI and GitHub.  [default: no-newer]
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
 
 #### `hz system changelog released`
 

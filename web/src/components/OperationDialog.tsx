@@ -6,7 +6,7 @@ import { Check, CircleAlert, EyeOff, Loader2, Pause, Play, RotateCw, TriangleAle
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { daemonStatusKey } from "@/api/daemon";
-import { useExpert } from "@/api/queries";
+import { askDoctorAgain, useExpert } from "@/api/queries";
 import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { Progress } from "@/components/Progress";
 import { Button } from "@/components/ui/button";
@@ -349,12 +349,14 @@ export function OperationDialog() {
     if (primary && hidden) showProgress.current?.focus();
   }, [primary, hidden]);
   const quick = run.stage !== "idle" && QUICK.has(run.call.path);
-  const settled = () =>
-    Promise.all([
+  const settled = () => {
+    askDoctorAgain(client);
+    return Promise.all([
       client.invalidateQueries({ queryKey: ["ui"], refetchType: "all" }),
       client.invalidateQueries({ queryKey: daemonStatusKey, refetchType: "all" }),
       client.invalidateQueries({ queryKey: ["org", "calendar-reminders-status"], refetchType: "all" }),
     ]).then(() => undefined);
+  };
   const go = () => {
     if (getRun() === run) void startOperation(() => void settled());
   };

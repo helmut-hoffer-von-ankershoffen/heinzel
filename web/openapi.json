@@ -17413,6 +17413,42 @@
         "title": "PersonalArtifacts",
         "type": "object"
       },
+      "PlainNotes": {
+        "description": "What one version brings, in sentences a person understands.",
+        "properties": {
+          "day": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The day it was released; none if it isn't recorded.",
+            "title": "Day"
+          },
+          "sentences": {
+            "description": "What a person can do now and what works again, at most eight plain sentences; empty when its notes say nothing a person would notice.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Sentences",
+            "type": "array"
+          },
+          "version": {
+            "description": "The version.",
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "title": "PlainNotes",
+        "type": "object"
+      },
       "PlaybookDoc": {
         "description": "A playbook a module brings (ADR 0037).",
         "properties": {
@@ -40025,6 +40061,56 @@
           }
         },
         "summary": "Show the installed version's changelog as Markdown, or with `--newer` what newer releases bring.",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/system/changelog/news": {
+      "get": {
+        "description": "Show what is new for you: for your version and the ones before it, at most eight plain sentences each.\n\nThey are the sentences the pull requests were merged with, not a summary: nothing is asked and nothing is made up.\nWhat only a programmer needs, such as tests and builds, is left out; `hz system changelog` has every change.",
+        "operationId": "system_changelog_news",
+        "parameters": [
+          {
+            "description": "Show what the newer releases of your update channel bring instead; asks PyPI and GitHub.",
+            "in": "query",
+            "name": "newer",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Show what the newer releases of your update channel bring instead; asks PyPI and GitHub.",
+              "title": "Newer",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PlainNotes"
+                  },
+                  "title": "Response System Changelog News",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Show what is new for you: for your version and the ones before it, at most eight plain sentences each.",
         "tags": [
           "system"
         ]
