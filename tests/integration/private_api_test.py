@@ -6,6 +6,8 @@ import logging
 import subprocess
 import sys
 import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -17,17 +19,19 @@ from fastapi.testclient import TestClient
 from mcp import Client
 from typer.testing import CliRunner
 
-from heinzel import Config, CurrentUser, HeinzelError, Module, OperationLet, Principal, Settings
+from heinzel import Config, CurrentUser, HeinzelError, Module, OperationLet, Principal, Settings, asked_afresh
 from heinzel.heads import api, cli, mcp
 from heinzel.heads._exposure import API_PRIVATE, MCP_HTTP, exposed
 from heinzel.heads.api._auth import ApiBearer
 from heinzel.modules.system.plugin._service import PluginService
+from heinzel.services.core._afresh import HEADER
 from heinzel.testing import scaled
 
 pytestmark = pytest.mark.integration
 
 NOW = datetime(2026, 1, 1, tzinfo=UTC)
 BASE = "http://localhost"
+ASKED = {HEADER: "1"}
 
 
 def private_module(barrier=None):
@@ -392,3 +396,64 @@ def test_user_state_paths_are_anchored_to_home_not_the_current_project(tmp_path,
     api.serve(private=True)
     assert not (attacker_state / "api").exists()
     assert len(list((home / "relative-state" / "api").glob("*.json"))) == 1
+
+
+def _reader(kernel):
+    """Read one address as its owner, with these headers more."""
+    app, auth, _ = protected(kernel)
+    client = TestClient(app, base_url=BASE)
+    return lambda path, headers: client.get(path, headers={**auth, **headers}).json()
+
+
+@pytest.mark.parametrize(
+    ("headers", "afresh"),
+    [
+        (ASKED, True),
+        ({}, False),
+        # A browser adds this to every read it keeps nothing of, such as each poll of the calendar.
+        ({"Cache-Control": "no-cache", "Pragma": "no-cache"}, False),
+    ],
+)
+def test_an_operation_knows_that_a_person_asked_afresh(make_kernel, headers, afresh):
+    module = Module("diary", "A fixture source.")
+
+    @module.operation(private=True)
+    def show() -> dict[str, bool]:
+        """What the call was."""
+        return {"afresh": asked_afresh()}
+
+    kernel = make_kernel(diary=module)
+    assert _reader(kernel)("/diary/show", headers) == {"afresh": afresh}
+    assert not asked_afresh()
+    stranger = TestClient(protected(kernel)[0], base_url=BASE)
+    assert stranger.get("/diary/show", headers=headers).status_code == 401  # who asks afresh signs in like any reader
+
+
+def test_a_plugin_that_keeps_its_answer_reads_once_however_many_pull(make_kernel):
+    """The rule of docs/PLUGIN_AUTHORING.md in a made-up plugin that keeps an answer for 240 seconds."""
+    module = Module("cards", "A fixture source that keeps its answer.")
+    pulls = 5
+    lock, reads, here = threading.Lock(), [], threading.Semaphore(0)
+    kept: dict[str, float] = {}
+
+    @module.operation(private=True)
+    def show() -> dict[str, int]:
+        """The kept answer, or a new one."""
+        here.release()
+        with lock:
+            if not kept or time.monotonic() - kept["at"] >= 240 or asked_afresh(since=kept["at"]):
+                if reads:  # the read after the pulls: it ends when all of them wait for it
+                    assert all(here.acquire(timeout=scaled(10)) for _ in range(pulls))
+                reads.append(asked_afresh())
+                kept["at"] = time.monotonic()
+            return {"read": len(reads)}
+
+    read = _reader(make_kernel(cards=module))
+    assert [read("/cards/show", {}) for _ in range(3)] == [{"read": 1}] * 3
+    while here.acquire(blocking=False):
+        pass
+    with ThreadPoolExecutor(pulls) as fingers:
+        answers = list(fingers.map(lambda _: read("/cards/show", ASKED), range(pulls)))
+    assert answers == [{"read": 2}] * pulls
+    assert read("/cards/show", {}) == {"read": 2}
+    assert reads == [False, True]
