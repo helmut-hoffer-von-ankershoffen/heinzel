@@ -64,6 +64,7 @@ export const point = {
   "point.list": "Your suggestions",
   "point.list.open": "Open",
   "point.list.empty": "Nothing suggested yet.",
+  "point.list.settings": "Open Settings",
   "point.list.before": "This is how they stood before. Your tracker did not answer now: {problem}",
   "point.list.waits": "Not started yet",
   "point.list.works": "Being worked on",

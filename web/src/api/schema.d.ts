@@ -2222,8 +2222,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Show what you suggested from this computer and how each one stands in your tracker now.
-         * @description Show what you suggested from this computer and how each one stands in your tracker now.
+         * Show what you suggested from this computer and how each one stands now in the tracker that got it.
+         * @description Show what you suggested from this computer and how each one stands now in the tracker that got it.
          */
         get: operations["suggest_list"];
         put?: never;
@@ -2264,11 +2264,12 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * File a suggestion about Heinzel as an issue in your tracker, with its place and a picture.
-         * @description File a suggestion about Heinzel as an issue in your tracker, with its place and a picture.
+         * File a suggestion about Heinzel as an issue in the tracker you chose for it, with its place and a picture.
+         * @description File a suggestion about Heinzel as an issue in the tracker you chose for it, with its place and a picture.
          *
          *     Raises:
-         *         HeinzelError: If the preview is off, the text or the picture can't be used, or the tracker refused the issue.
+         *         HeinzelError: If the preview is off, no tracker is chosen, the text or the picture can't be used, or the
+         *             tracker refused the issue.
          */
         post: operations["suggest_send"];
         delete?: never;
@@ -7274,7 +7275,7 @@ export interface components {
         CapabilityUse: {
             /**
              * Adapter
-             * @description The adapter that serves it: the pinned or bound one; none if none can.
+             * @description The adapter that serves it: the pinned or bound one, or the one in `setting`; none if none can.
              */
             adapter: string | null;
             /**
@@ -7282,6 +7283,11 @@ export interface components {
              * @description The capability, e.g. `tracker`.
              */
             capability: string;
+            /**
+             * Chosen
+             * @description The adapter `setting` names, installed or not; none while it names none.
+             */
+            chosen?: string | null;
             /**
              * Health On Demand
              * @description Health-only explicit deferral; the execution requirement remains mandatory.
@@ -7325,6 +7331,11 @@ export interface components {
              * @description As declared, e.g. `documents:read` or `github:tracker:read`.
              */
             requirement: string;
+            /**
+             * Setting
+             * @description The requester's own setting that names the adapter, e.g. `suggest.tracker`; none if the binding decides.
+             */
+            setting?: string | null;
         };
         /**
          * CardWidget
@@ -15908,7 +15919,7 @@ export interface components {
             project?: string | null;
             /**
              * Ready
-             * @description The preview is on and a tracker takes new issues.
+             * @description The preview is on and the tracker you chose takes new issues.
              */
             ready: boolean;
             /**

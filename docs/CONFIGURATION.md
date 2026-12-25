@@ -155,7 +155,8 @@ does not inherit it.
 
 | Key | Environment variable | Default | Description |
 | --- | --- | --- | --- |
-| `project` | `HZ_SUGGEST__PROJECT` | `'heinzel'` | The project in your tracker that gets what you suggest about Heinzel, by the tracker's own name. |
+| `tracker` | `HZ_SUGGEST__TRACKER` | `None` | The connector that takes what you suggest about Heinzel. Your work tracker is used only if you choose it here; while none is chosen, you can't suggest a change. Never read from a project's hz.toml. |
+| `project` | `HZ_SUGGEST__PROJECT` | `'heinzel'` | The project in that tracker that gets what you suggest about Heinzel, by the tracker's own name. |
 
 ## `[system.agent]`
 

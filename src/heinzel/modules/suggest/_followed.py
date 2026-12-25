@@ -1,9 +1,10 @@
-"""What became of the suggestions you sent: a small list on this computer, read against your tracker.
+"""What became of the suggestions you sent: a small list on this computer, read against the tracker that got them.
 
 The list holds what was sent from here and how it stood at the last look. A look asks the tracker for what changed
-since the one before (`Tracker.issues_updated`). The background job looks at an open suggestion every time, at a closed
-one once a day for two weeks (it can be opened again, or get its release), and then no more. Whoever asks for the list
-sees a fresh look at all of these; only the job writes one down, so it alone tells you that something was closed, once.
+since the one before (`Tracker.issues_updated`), and only about what that tracker got. The background job looks at an
+open suggestion every time, at a closed one once a day for two weeks (it can be opened again, or get its release), and
+then no more. Whoever asks for the list sees a fresh look at all of these; only the job writes one down, so it alone
+tells you that something was closed, once.
 """
 
 __lazy_modules__ = ["heinzel.modules.suggest._service"]
@@ -45,6 +46,11 @@ _log = logging.getLogger("heinzel.suggest")
 class Kept(BaseModel):
     """One line of the list as it is written down."""
 
+    tracker: str | None = Field(
+        default=None,
+        description="The connector it was sent to, by its adapter name; none in a list from before this was written "
+        "down, which `suggest.tracker` then answers for.",
+    )
     project: str = Field(description="The project in the tracker it was sent to.")
     shown: Followed = Field(description="What people see of it.")
     looked_at: AwareDatetime | None = Field(
@@ -101,12 +107,12 @@ class Suggestions:
         finally:
             temporary.unlink(missing_ok=True)
 
-    def follow(self, project: str, issue: Issue, kind: Kind, now: datetime) -> bool:
+    def follow(self, tracker: str, project: str, issue: Issue, kind: Kind, now: datetime) -> bool:
         """Add the issue just filed; whether it could be written down. The issue is there either way."""
         shown = Followed(key=issue.key, title=issue.title, url=issue.url, kind=kind, sent_at=now, state=issue.state)
         try:
             with self._changed() as book:
-                book.sent = [*book.sent, Kept(project=project, shown=shown)][-KEPT:]
+                book.sent = [*book.sent, Kept(tracker=tracker, project=project, shown=shown)][-KEPT:]
         except (OSError, HeinzelError):
             log_event(_log, "suggest.follow.failed", level=logging.WARNING, exc_info=True)
             return False
@@ -133,11 +139,11 @@ class Suggestions:
         return told
 
 
-def _issue(kept: Kept) -> tuple[str, str]:
-    return kept.project, kept.shown.key
+def _issue(kept: Kept) -> tuple[str | None, str, str]:
+    return kept.tracker, kept.project, kept.shown.key
 
 
-def _by_issue(looked: Sequence[Kept]) -> dict[tuple[str, str], Kept]:
+def _by_issue(looked: Sequence[Kept]) -> dict[tuple[str | None, str, str], Kept]:
     return {_issue(kept): kept for kept in looked}
 
 
@@ -157,6 +163,11 @@ def followed(book: Book, now: datetime) -> list[Kept]:
 def waiting(book: Book, now: datetime) -> list[Kept]:
     """The suggestions the background job looks at now: every open one, and a closed one once a day for a while."""
     return [kept for kept in book.sent if (due := _next_look(kept, now)) is not None and due <= now]
+
+
+def sent_to(tracker: str, book: Book) -> Book:
+    """The part of the list that `tracker` is asked about: never what another one got."""
+    return Book(sent=[kept for kept in book.sent if kept.tracker in {None, tracker}])
 
 
 def next_look(book: Book, now: datetime) -> datetime | None:
@@ -241,6 +252,7 @@ __all__ = [
     "listed",
     "look",
     "next_look",
+    "sent_to",
     "tell_closed",
     "waiting",
 ]

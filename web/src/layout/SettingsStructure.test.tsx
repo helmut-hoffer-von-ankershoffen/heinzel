@@ -1080,6 +1080,7 @@ describe("Where settings live", () => {
       ["org", "you"],
       ["system.daemon", "daemon"],
       ["system.directory", "system"],
+      ["suggest", "system"],
     ] as const)
       expect(pageOf(section, nav.pages)?.id).toBe(page);
     expect(nav.connectors.map((entry) => entry.title)).toEqual(["GitHub"]);

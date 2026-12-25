@@ -3348,13 +3348,25 @@
                 "type": "null"
               }
             ],
-            "description": "The adapter that serves it: the pinned or bound one; none if none can.",
+            "description": "The adapter that serves it: the pinned or bound one, or the one in `setting`; none if none can.",
             "title": "Adapter"
           },
           "capability": {
             "description": "The capability, e.g. `tracker`.",
             "title": "Capability",
             "type": "string"
+          },
+          "chosen": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The adapter `setting` names, installed or not; none while it names none.",
+            "title": "Chosen"
           },
           "health_on_demand": {
             "default": false,
@@ -3419,6 +3431,18 @@
             "description": "As declared, e.g. `documents:read` or `github:tracker:read`.",
             "title": "Requirement",
             "type": "string"
+          },
+          "setting": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The requester's own setting that names the adapter, e.g. `suggest.tracker`; none if the binding decides.",
+            "title": "Setting"
           }
         },
         "required": [
@@ -18588,7 +18612,7 @@
             "title": "Project"
           },
           "ready": {
-            "description": "The preview is on and a tracker takes new issues.",
+            "description": "The preview is on and the tracker you chose takes new issues.",
             "title": "Ready",
             "type": "boolean"
           },
@@ -35407,7 +35431,7 @@
     },
     "/suggest/list": {
       "get": {
-        "description": "Show what you suggested from this computer and how each one stands in your tracker now.",
+        "description": "Show what you suggested from this computer and how each one stands now in the tracker that got it.",
         "operationId": "suggest_list",
         "responses": {
           "200": {
@@ -35421,7 +35445,7 @@
             "description": "Successful Response"
           }
         },
-        "summary": "Show what you suggested from this computer and how each one stands in your tracker now.",
+        "summary": "Show what you suggested from this computer and how each one stands now in the tracker that got it.",
         "tags": [
           "suggest"
         ]
@@ -35451,7 +35475,7 @@
     },
     "/suggest/send": {
       "post": {
-        "description": "File a suggestion about Heinzel as an issue in your tracker, with its place and a picture.\n\nRaises:\n    HeinzelError: If the preview is off, the text or the picture can't be used, or the tracker refused the issue.",
+        "description": "File a suggestion about Heinzel as an issue in the tracker you chose for it, with its place and a picture.\n\nRaises:\n    HeinzelError: If the preview is off, no tracker is chosen, the text or the picture can't be used, or the\n        tracker refused the issue.",
         "operationId": "suggest_send",
         "requestBody": {
           "content": {
@@ -35485,7 +35509,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "File a suggestion about Heinzel as an issue in your tracker, with its place and a picture.",
+        "summary": "File a suggestion about Heinzel as an issue in the tracker you chose for it, with its place and a picture.",
         "tags": [
           "suggest"
         ]

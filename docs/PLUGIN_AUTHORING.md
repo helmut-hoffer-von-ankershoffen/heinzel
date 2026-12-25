@@ -402,10 +402,12 @@ the method may be left out. People see a plain "can't do that here" in the CLI, 
 #### A tracker that takes suggestions
 
 With the preview `point_at_it` on, people point at something in Heinzel and say what should be different (ADR 0141).
-Heinzel files that through your `tracker` adapter and tells them when it is done. Beside Send they read where it goes:
-your adapter's name as people write it, and the project. Your adapter needs:
+Heinzel files that through your `tracker` adapter and tells them when it is done, once they chose it for this:
+`hz system config set suggest.tracker acme`, or in Settings under "Suggest a change". The tracker bound in
+`[capabilities]` is for their work and gets no suggestion unless it is chosen there too. Beside Send they read where it
+goes: your adapter's name as people write it, and the project. Your adapter needs:
 
-- both modes, `read` and `write`; without `write` nobody is offered it
+- both modes, `read` and `write`; without either it is not among the choices
 - `create(project, title, body, reporter, labels, fields=...)`: `project` is the person's setting `suggest.project`, the
   labels are `from-hz` and `wish` or `bug`, and `fields` is `{"type": "feature"}` or `{"type": "bug"}`. An adapter that
   raises `NotSupportedError` for `fields` is asked again without them. Return the issue with a stable `key` and a `url`

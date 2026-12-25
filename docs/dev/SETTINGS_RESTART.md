@@ -88,7 +88,8 @@ set of modules truly needs a restart.
 | `org.countdown.invitations` | no | Read again with every look at the countdown. |
 | `org.countdown.week_line` | no | Read again with every look at the countdown. |
 | `report.user` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
-| `suggest.project` | yes | Read once when the server starts, like every setting of a module without a reread. |
+| `suggest.tracker` | no | The kernel reads it again before every call and hands out that tracker (ADR 0141). |
+| `suggest.project` | no | The kernel reads it again before every call, so the next suggestion goes there. |
 | `system.agent.skill_dirs` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
 | `system.changelog.github_token` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
 | `system.credential.backend` | yes | The credential store is opened once, when the server starts. |

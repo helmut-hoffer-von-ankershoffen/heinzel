@@ -1,19 +1,24 @@
-"""Suggest a change through the heads (ADR 0141): the app and a terminal file the same issue in the tracker that is
-bound, in the owner's name; without the preview, a tracker or a person nothing is filed."""
+"""Suggest a change through the heads (ADR 0141): the app and a terminal file the same issue in the tracker that
+`suggest.tracker` names, in the owner's name; without the preview, that choice or a person nothing is filed. The tracker
+bound for the person's work is there in every test, and none may ask it for anything."""
 
 import base64
-from collections.abc import Callable
+import json
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import ClassVar
 
 import pytest
 from fastapi.testclient import TestClient
 
 from heinzel import Config, HeinzelError, Issue, JobInactive, Kernel, Module, NothingDue
 from heinzel.heads._exposure import exposed
-from heinzel.kernel import CurrentUser
-from heinzel.modules.suggest import BODY_LIMIT, FEATURE, progress
+from heinzel.kernel import CAPABILITIES, ConfigFile, CurrentUser
+from heinzel.modules import suggest
+from heinzel.modules.suggest import BODY_LIMIT, FEATURE, Suggestions, SuggestSettings, progress
 from heinzel.modules.system.capability._service import CapabilityService
+from heinzel.modules.system.config import ConfigService
 from heinzel.testing.heads import operate
 from heinzel.testing.transports import WebHarness
 from tests.integration.tracker_test import AcmeTracker, acme
@@ -26,18 +31,48 @@ PNG = b"\x89PNG\r\n\x1a\n" + b"made up"
 WISH = {"text": "Show the seconds. I count them.", "page": "Today", "element": "Clock", "theme": "dark"}
 
 
+class WorkTracker:
+    """The tracker the person's work is in, such as an employer's: it notes whoever builds it or asks it anything."""
+
+    asked: ClassVar[list[str]] = []
+
+    def __init__(self) -> None:
+        self.asked.append("built")
+
+
+def _noted(name: str) -> Callable[..., None]:
+    def method(_self: WorkTracker, *_: object, **__: object) -> None:
+        WorkTracker.asked.append(name)
+
+    return method
+
+
+for _name in CAPABILITIES["tracker"].methods:
+    setattr(WorkTracker, _name, _noted(_name))
+
+
+def work() -> Module:
+    module = Module("work", "The tracker of the person's work.")
+    module.provides("tracker", modes={"read", "write"}, hosts=["work.invalid"])(WorkTracker)
+    return module
+
+
 @pytest.fixture
-def booted(make_kernel, monkeypatch: pytest.MonkeyPatch) -> Callable[..., Kernel]:
+def booted(make_kernel, monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[..., Kernel]]:
+    """Boots with `work` bound for the person's work and `acme`, if installed, chosen for what they suggest."""
     AcmeTracker.reset()
+    WorkTracker.asked.clear()
     AcmeTracker.clock[0] = datetime.now(UTC)  # its made-up clock starts in the past, where no look asks
     monkeypatch.setenv("HZ_FEATURES", FEATURE)
 
-    def boot(tracker: Module | None = None, **data: object) -> Kernel:
-        bound = {"capabilities": {"tracker": "acme"}} if tracker else {}
-        extra = {"acme": tracker} if tracker else {}
-        return make_kernel(builtins=True, config=Config(files=(), data={**bound, **data}), **extra)
+    def boot(installed: Module | None = None, config: Config | None = None, /, **suggest: object) -> Kernel:
+        chosen = {"tracker": "acme"} if installed else {}
+        data = {"capabilities": {"tracker": "work"}, "suggest": {**chosen, **suggest}}
+        extra = {"acme": installed} if installed else {}
+        return make_kernel(builtins=True, config=config or Config(files=(), data=data), work=work(), **extra)
 
-    return boot
+    yield boot
+    assert WorkTracker.asked == [], "the tracker of the person's work was used for a suggestion"
 
 
 def client(kernel: Kernel) -> TestClient:
@@ -58,7 +93,7 @@ def notices(web: TestClient) -> list[dict[str, str]]:
 
 
 def test_the_app_files_a_wish_with_its_place_and_picture_in_the_owners_name(booted):
-    kernel = booted(acme(), suggest={"project": "ACME"})
+    kernel = booted(acme(), project="ACME")
     web = client(kernel)
     assert web.get("/api/suggest/ready", headers=AUTH).json() == {
         "ready": True,
@@ -124,17 +159,148 @@ def read_only() -> Module:
     return module
 
 
-@pytest.mark.parametrize("tracker", [None, read_only()], ids=["none", "read-only"])
-def test_without_a_tracker_that_writes_it_is_not_offered_and_doctor_has_no_finding(booted, tracker):
-    kernel = booted(tracker)
+def findings(kernel: Kernel) -> list[tuple[str, str, str]]:
+    """What doctor finds about suggestions: the check, what is wrong, and the command that puts it right."""
+    return [
+        (check.name, check.detail, check.action.command if check.action else "")
+        for check in kernel.resolve(CapabilityService).checks()
+        if check.status != "up" and "suggest" in f"{check.name} {check.detail}"
+    ]
+
+
+def refused(kernel: Kernel) -> str:
+    """Why nothing can be suggested: the app offers nothing, and it and a terminal refuse with the same sentence."""
     web = client(kernel)
-    assert web.get("/api/suggest/ready", headers=AUTH).json()["ready"] is False
-    assert web.post("/api/suggest/send", headers=AUTH, json=WISH).status_code == 400
+    ready = web.get("/api/suggest/ready", headers=AUTH).json()
+    assert (ready["ready"], ready["tracker"]) == (False, None)
+    answer = web.post("/api/suggest/send", headers=AUTH, json=WISH)
+    terminal = operate("cli", kernel, "suggest.send", text="Larger letters.")
+    assert (answer.status_code, answer.json()["error"]) == (400, ready["reason"])
+    assert terminal.status != 0
+    assert ready["reason"] in terminal.detail
     assert AcmeTracker.issues == {}
-    checks = operate("cli", kernel, "system.capability.list").payload
-    assert [use["requester"] for use in checks["uses"] if use["requester"] == "suggest send"] == ["suggest send"]
-    findings = kernel.resolve(CapabilityService).checks()
-    assert not [finding for finding in findings if "suggest" in finding.detail]
+    return ready["reason"]
+
+
+@pytest.mark.parametrize(
+    ("chosen", "fix"),
+    [
+        ({"tracker": ""}, "choose acme or work with `hz system config set suggest.tracker NAME`"),
+        ({"tracker": "none"}, "choose acme or work with `hz system config set suggest.tracker NAME`"),
+        ({}, "choose work with `hz system config set suggest.tracker work`"),
+    ],
+    ids=["empty", "none", "only-the-bound-one"],
+)
+def test_with_no_tracker_chosen_nothing_is_sent_and_the_bound_one_never_steps_in(booted, chosen, fix):
+    kernel = booted(acme() if chosen else None, **chosen)
+    assert refused(kernel) == f"No tracker is chosen for Suggest a change: {fix}."
+    assert client(kernel).get("/api/suggest/list", headers=AUTH).json() == {"suggestions": [], "problem": None}
+    assert isinstance(job(kernel), NothingDue)
+    [use] = [use for use in kernel.resolve(CapabilityService).uses() if use.requester == "suggest send"]
+    assert (use.adapter, use.hosts, use.setting, use.chosen) == (None, [], "suggest.tracker", None)
+    assert findings(kernel) == []
+
+
+@pytest.mark.parametrize(
+    ("installed", "why"),
+    [
+        (None, "`suggest.tracker` names acme, which is not installed"),
+        (read_only(), "`suggest.tracker` names acme, which can only be read"),
+    ],
+    ids=["not-installed", "read-only"],
+)
+def test_a_chosen_tracker_that_cannot_take_it_is_named_once_and_no_other_one_is_used(booted, installed, why):
+    kernel = booted(installed, tracker="acme")
+    command = "hz system config set suggest.tracker work"
+    assert refused(kernel) == f"{why}: choose work with `{command}`."
+    assert findings(kernel) == [("suggest.tracker", why, command)]
+
+
+def test_without_any_tracker_that_takes_issues_it_says_how_to_find_one(make_kernel, monkeypatch):
+    monkeypatch.setenv("HZ_FEATURES", FEATURE)
+    find = "`hz system plugin search --text tracker`"
+    assert refused(make_kernel(builtins=True, config=Config(files=(), data={}), acme=read_only())) == (
+        f"No tracker is chosen for Suggest a change: no installed tracker fits, so find a plugin with {find}."
+    )
+
+
+def test_the_matrix_and_doctor_see_the_tracker_that_gets_it(booted):
+    kernel = booted(acme())
+    uses = {use.requester: use for use in kernel.resolve(CapabilityService).uses() if use.setting}
+    assert {name: (use.adapter, use.hosts) for name, use in uses.items()} == dict.fromkeys(
+        ("suggest send", "suggest list", "suggest look"), ("acme", ["acme.invalid"])
+    )
+    assert findings(kernel) == []
+
+
+def test_settings_offers_the_trackers_that_take_issues_by_their_names(booted):
+    def offered(kernel: Kernel) -> dict[str, object]:
+        with kernel.resolve(CurrentUser).local("cli"):
+            settings = kernel.resolve(ConfigService).report(options=True).settings
+        [schema] = [s.json_schema for s in settings if (s.section, s.key) == ("suggest", "tracker")]
+        return (schema or {})["x-options"]
+
+    assert offered(booted(acme())) == {
+        "source": "values",
+        "values": ["acme", "work"],
+        "labels": {"acme": "ACME", "work": "Work"},
+        "free": False,
+    }
+    assert offered(booted(read_only()))["values"] == ["work"]
+
+
+def test_what_one_tracker_got_is_never_looked_up_in_another(booted):
+    client(booted(acme())).post("/api/suggest/send", headers=AUTH, json=WISH)
+    AcmeTracker().close("heinzel-1", "builder", "Another issue by the same key.")
+    other = Module("acme", "Another tracker with issues by the same keys.")
+    other.provides("tracker", modes={"read", "write"}, hosts=["other.invalid"], name="other")(AcmeTracker)
+    moved = booted(other, tracker="other")
+    assert states(client(moved)) == [("heinzel-1", "open", False)]
+    assert job(moved) == NothingDue(
+        result=JobInactive(reason="No suggestion is open."), unless=(moved.resolve(Suggestions).path,)
+    )
+    assert notices(client(moved)) == []
+    back = booted(acme())
+    assert states(client(back)) == [("heinzel-1", "closed", True)]
+    assert job(back) == {"told": 1}
+
+
+def test_a_list_from_before_trackers_were_written_down_is_read_and_asked_where_suggestions_go(booted):
+    kernel = booted(acme())
+    web = client(kernel)
+    web.post("/api/suggest/send", headers=AUTH, json=WISH)
+    file = kernel.resolve(Suggestions).path
+    book = json.loads(file.read_text(encoding="utf-8"))
+    assert book["sent"][0].pop("tracker") == "acme"
+    file.write_text(json.dumps(book), encoding="utf-8")
+    AcmeTracker().close("heinzel-1", "builder", "Shown now.")
+    assert states(web) == [("heinzel-1", "closed", True)]
+    assert job(kernel) == {"told": 1}
+
+
+def test_another_choice_counts_at_once_without_a_restart(booted, tmp_path: Path):
+    file = tmp_path / "config.toml"
+
+    def choose(text: str) -> None:
+        file.write_text(f'[capabilities]\ntracker = "work"\n[suggest]\n{text}\n', encoding="utf-8")
+
+    choose("")
+    files = (ConfigFile("user", file),)
+    kernel = booted(acme(), Config(files=files, data={}).reread())
+    web = client(kernel)
+
+    def ready() -> tuple[bool, str | None, str | None]:
+        answer = web.get("/api/suggest/ready", headers=AUTH).json()
+        return answer["ready"], answer["tracker"], answer["project"]
+
+    assert ready() == (False, None, None)
+    choose('tracker = "acme"\nproject = "ACME"')
+    assert ready() == (True, "ACME", "ACME")
+    assert web.post("/api/suggest/send", headers=AUTH, json=WISH).json()["key"] == "ACME-1"
+    choose('project = "ACME"')
+    assert ready() == (False, None, None)
+    assert web.post("/api/suggest/send", headers=AUTH, json=WISH).status_code == 400
+    assert list(AcmeTracker.issues) == ["ACME-1"]
 
 
 def test_a_stranger_and_a_foreign_page_file_nothing(booted):
@@ -222,12 +388,22 @@ def test_a_tracker_that_is_away_is_named_and_is_no_failed_job(booted, monkeypatc
 def test_without_the_preview_or_a_tracker_the_job_asks_nobody(booted, monkeypatch):
     client(booted(acme())).post("/api/suggest/send", headers=AUTH, json=WISH)
     without = booted()
-    assert job(without) == JobInactive(reason="No tracker can be asked.")
     listed = client(without).get("/api/suggest/list", headers=AUTH).json()
     assert [shown["key"] for shown in listed["suggestions"]] == ["heinzel-1"]
-    assert "No tracker" in listed["problem"]
+    assert listed["problem"].startswith("No tracker is chosen for Suggest a change: ")
+    assert job(without) == JobInactive(reason=listed["problem"])
     monkeypatch.setenv("HZ_FEATURES", "")
     assert isinstance(job(booted(acme())), NothingDue)
+
+
+def test_an_older_hz_that_updates_itself_files_nothing_until_it_is_restarted(booted, monkeypatch):
+    """Its kernel, still in memory, knows no tracker of a module's own: it hands out the one bound for the work."""
+    monkeypatch.setattr(suggest, "OWN_TRACKER", False)
+    monkeypatch.setattr(SuggestSettings, "own_adapters", {})
+    kernel = booted(acme())
+    assert refused(kernel) == "Heinzel was updated: restart it, then suggest a change."
+    assert set(WorkTracker.asked) == {"built"}  # by that kernel for `send`, which then asked it for nothing
+    WorkTracker.asked.clear()
 
 
 def test_no_agent_sees_it(booted):

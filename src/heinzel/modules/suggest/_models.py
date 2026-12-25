@@ -1,5 +1,6 @@
 """What a suggestion says, where it goes and what came of it."""
 
+from collections.abc import Mapping
 from typing import ClassVar, Literal
 
 from pydantic import AwareDatetime, ConfigDict, Field
@@ -14,16 +15,30 @@ TITLE_LENGTH = 80
 class SuggestSettings(ModuleSettings):
     """Where suggestions go (`[suggest]`, `HZ_SUGGEST__*`)."""
 
-    ignored_in_project: ClassVar[frozenset[str]] = frozenset({"project"})
+    section_title: ClassVar[str | None] = "Suggest a change"
+
+    ignored_in_project: ClassVar[frozenset[str]] = frozenset({"project", "tracker"})
     """A repository never says where the person's own words and pictures go."""
 
+    own_adapters: ClassVar[Mapping[str, str]] = {"tracker": "tracker"}
+    """What a person says about Heinzel goes to `tracker` below, never to the tracker their work is in."""
+
+    tracker: str | None = Field(
+        default=None,
+        max_length=200,
+        title="Tracker",
+        description="The connector that takes what you suggest about Heinzel. Your work tracker is used only if you "
+        "choose it here; while none is chosen, you can't suggest a change.",
+        json_schema_extra={"x-live": True, "x-options": {"source": "provider", "free": False}},
+    )
     project: str = Field(
         default="heinzel",
         min_length=1,
         max_length=200,
         pattern=r"^\S(?:.*\S)?$",
         title="Project",
-        description="The project in your tracker that gets what you suggest about Heinzel, by the tracker's own name.",
+        description="The project in that tracker that gets what you suggest about Heinzel, by the tracker's own name.",
+        json_schema_extra={"x-live": True},
     )
 
 
@@ -87,7 +102,7 @@ class SuggestionList(BaseModel):
 class Readiness(BaseModel):
     """Whether a suggestion can be sent now."""
 
-    ready: bool = Field(description="The preview is on and a tracker takes new issues.")
+    ready: bool = Field(description="The preview is on and the tracker you chose takes new issues.")
     reason: str | None = Field(default=None, description="What is missing; none when it is ready.")
     tracker: str | None = Field(default=None, description="Who takes it, by the name people see, e.g. `Issues`.")
     project: str | None = Field(default=None, description="The project there that gets it.")

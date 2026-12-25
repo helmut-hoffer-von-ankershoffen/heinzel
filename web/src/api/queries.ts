@@ -177,6 +177,8 @@ export const useSetSetting = () => {
       await Promise.all([
         client.invalidateQueries({ queryKey: keys.system.config.show }),
         ...(variables.key.startsWith("org.") ? [client.invalidateQueries({ queryKey: keys.org.show })] : []),
+        // Another tracker chosen: "Suggest a change" is offered, or no longer, without waiting for the next look.
+        ...(variables.key.startsWith("suggest.") ? [client.invalidateQueries({ queryKey: keys.suggest.ready })] : []),
       ]);
     },
   });

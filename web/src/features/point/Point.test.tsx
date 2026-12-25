@@ -96,6 +96,57 @@ it("is offered nowhere while no tracker takes it", async () => {
   expect(point().stage).toBe("off");
 });
 
+it("says in the list what to choose while nothing can be sent, and offers it as soon as a tracker is chosen", async () => {
+  const reason =
+    "No tracker is chosen for Suggest a change: choose issues with `hz system config set suggest.tracker issues`.";
+  let tracker: string | null = null;
+  const { calls } = mockApi(
+    answers({
+      "/api/suggest/ready": () =>
+        tracker ? { ready: true, tracker: "Issues", project: "heinzel" } : { ready: false, reason },
+      "/api/suggest/list": { suggestions: [item], problem: reason },
+      "/api/system/config/show": () => ({
+        files: [],
+        settings: [
+          {
+            section: "suggest",
+            key: "tracker",
+            value: tracker,
+            source: tracker ? "user" : "default",
+            env: "HZ_SUGGEST__TRACKER",
+            default: null,
+            description: "The connector that takes what you suggest.",
+            section_title: "Suggest a change",
+            json_schema: {
+              title: "Tracker",
+              anyOf: [{ type: "string" }, { type: "null" }],
+              "x-live": true,
+              "x-options": { source: "values", values: ["issues"], labels: { issues: "Issues" }, free: false },
+            },
+          },
+        ],
+      }),
+      "/api/system/config/set": () => {
+        tracker = "issues";
+        return "config.toml";
+      },
+    }),
+  );
+  const { router } = renderAt("/?panel=suggestions");
+  const list = await screen.findByRole("dialog", { name: "Your suggestions" });
+  expect(await within(list).findByRole("listitem")).toHaveTextContent(/^Larger letters/); // what was sent before stays
+  expect(within(list).getByRole("status").textContent).toBe(reason);
+  expect(within(list).queryByRole("button", { name: "Suggest a change" })).toBeNull();
+  await expectAccessible(list);
+
+  await userEvent.click(within(list).getByRole("link", { name: "Open Settings" }));
+  expect(router.state.location.search).toBe("?settings=suggest");
+  await userEvent.selectOptions(await screen.findByRole("combobox", { name: "Tracker" }), "Issues");
+  await screen.findByRole("button", { name: "Suggest a change", hidden: true }); // in the footer, without a restart
+  const saved = calls.find((call) => call.url.includes("/api/system/config/set"));
+  expect(saved?.url).toContain("key=suggest.tracker&value=issues");
+});
+
 it("starts from the footer, the search and the app's menu, and Escape ends it", async () => {
   mockApi(answers());
   renderAt("/");

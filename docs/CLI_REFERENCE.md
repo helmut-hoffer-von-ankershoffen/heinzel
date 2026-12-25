@@ -2266,7 +2266,7 @@ $ hz setup [OPTIONS] [MODULE]
 
 ## `hz suggest`
 
-(expert) Suggest a change to Heinzel: it becomes an issue in your own tracker.
+(expert) Suggest a change to Heinzel: it becomes an issue in the tracker you choose for it.
 
 **Usage**:
 
@@ -2285,7 +2285,7 @@ $ hz suggest [OPTIONS] COMMAND [ARGS]...
 
 ### `hz suggest list`
 
-(expert) Show what you suggested from this computer and how each one stands in your tracker now.
+(expert) Show what you suggested from this computer and how each one stands now in the tracker that got it.
 
 **Usage**:
 
@@ -2301,7 +2301,7 @@ $ hz suggest list [OPTIONS]
 
 ### `hz suggest send`
 
-(expert) File a suggestion about Heinzel as an issue in your tracker, with its place and a picture.
+(expert) File a suggestion about Heinzel as an issue in the tracker you chose for it, with its place and a picture.
 
 **Usage**:
 
