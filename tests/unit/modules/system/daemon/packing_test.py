@@ -239,6 +239,37 @@ def test_a_full_pack_is_followed_by_another_one(folder, receipts, monkeypatch):
     assert Ledger(folder).broken() == {}
 
 
+def test_a_round_reads_only_the_packs_it_goes_on_with_however_many_there_are(folder, tmp_path, monkeypatch):
+    write(folder, JOB, [NOW - timedelta(days=700) + timedelta(days=2) * n for n in range(350)])
+    receipts = RunReceipts(folder, tmp_path / run_receipts.FILE)
+    before = singles(folder)
+    pack_all(receipts, NOW - timedelta(days=9))
+    assert len(packs(folder)) == 24
+    receipt_packs._looked_at.cache_clear()  # each round is a process of its own
+    read, whole = set[Path](), Path.read_bytes
+    with monkeypatch.context() as watched:
+        watched.setattr(Path, "read_bytes", lambda path: (read.add(path), whole(path))[1])
+        assert packing.pack_some(receipts, NOW) == 5
+    assert {path.name[:7] for path in read if path.suffix == receipt_packs.SUFFIX} == {"2026-12"}
+    assert packed(folder) | singles(folder) == before
+    assert Ledger(folder).broken() == {}
+
+
+def test_the_last_pack_is_checked_as_a_whole_before_a_new_month_follows_it(folder, tmp_path):
+    write(folder, JOB, [datetime(2026, 11, 1, tzinfo=UTC) + timedelta(days=1) * n for n in range(50)])
+    receipts = RunReceipts(folder, tmp_path / run_receipts.FILE)
+    pack_all(receipts, datetime(2026, 12, 4, tzinfo=UTC))
+    [last], before = packs(folder), singles(folder)
+    data = last.read_bytes()
+    last.write_bytes(data.replace(b'"error":null', b'"error":true', 1))
+    receipt_packs._looked_at.cache_clear()
+    assert packing.pack_some(receipts, NOW) == 0
+    assert singles(folder) == before
+    last.write_bytes(data)
+    assert packing.pack_some(receipts, NOW) > 0
+    assert Ledger(folder).broken() == {}
+
+
 def test_receipts_written_while_the_clock_was_wrong_are_packed_too(folder, tmp_path, monkeypatch):
     monkeypatch.setattr(packing, "AT_ONCE", 10)
     times = [START + EVERY * n for n in range(20)]
@@ -528,8 +559,8 @@ def test_a_pack_that_changes_before_it_grows_is_found_by(change, folder, receipt
     path, real = packs(folder, JOB)[-1], packing.packs_of
     there = list[bytes]()
 
-    def changed_after_the_look(directory: Path, job: str) -> list[receipt_packs.Pack]:
-        found = real(directory, job)
+    def changed_after_the_look(directory: Path, job: str, *months: set[str]) -> list[receipt_packs.Pack]:
+        found = real(directory, job, *months)
         if job == JOB and not there:
             resealed(path, change)
             there.append(path.read_bytes())

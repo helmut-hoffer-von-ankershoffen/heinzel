@@ -234,8 +234,8 @@ class _Round:
             HeinzelError: If the job's packs are damaged.
             OSError: If the disk refuses.
         """
-        packs = packs_of(self.directory, job)
         months = {one.month for one in singles}
+        packs = packs_of(self.directory, job, months)
         packed = {one.receipt["id"] for pack in packs if pack.head.month in months for one in pack.receipts()}
         self._remove([one.file for one in singles if one.id in packed])
         tail = packs[-1] if packs else None

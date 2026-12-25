@@ -241,7 +241,9 @@ personal part.
     and counts a receipt it finds in both once. One hz packs at a time.
   - The job `system.daemon:pack-receipts` does it (decision 10), every three hours, once 500 files are old enough, at
     most 2,000 of them, and not within 15 minutes of the start of the service. It holds the index that a run needs for
-    its receipt only while it removes 50 files. A job's newest receipt always keeps its own file.
+    its receipt only while it removes 50 files. A job's newest receipt always keeps its own file. What a round costs
+    doesn't grow with the years: it checks as a whole only the packs of the months it packs and the job's last one, and
+    of the others reads the first line, which is enough to see that none is missing.
   - A damaged or missing pack stops its own job, as a damaged receipt does, and the job list says which file it is and
     what to do.
   - An hz that knows no packs takes packed receipts for lost ones and stops the jobs. It writes nothing then, and all is

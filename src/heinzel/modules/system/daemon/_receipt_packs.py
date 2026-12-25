@@ -9,6 +9,7 @@
 A look at all receipts checks a pack as a whole by its last line, and then every receipt in it by its own id and by the
 id of the one before it, as for receipts in files of their own. A lost pack shows because the next one, or the first
 receipt in a file of its own, names the last id of the one before it. What was found is kept until the file changes.
+The packing is a process of its own each time, so it checks only the packs it goes on with (`packs_of`).
 
 A single file goes only after its receipt is in a pack. So a reader takes the single files first and the packs after
 them, and a receipt it finds in both is one receipt.
@@ -18,7 +19,7 @@ import hashlib
 import json
 import os
 import stat
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -33,6 +34,8 @@ FOLDER = "packed"
 """The folder of the packs, in the folder of the receipts; an hz that knows no packs doesn't look into it."""
 SUFFIX = ".jsonl"
 FORMAT = 1
+LONGEST_HEAD = 4096
+"""No first line has more bytes: a job's name fits into a file name."""
 LARGEST = 64 * 1024 * 1024
 """No pack has more bytes, so a larger file isn't even read. It leaves room for one very large receipt (`_packing`)."""
 _CANONICAL = json.JSONEncoder(sort_keys=True, separators=(",", ":"), ensure_ascii=False)
@@ -136,19 +139,30 @@ def opened(path: Path, job: str) -> tuple[Head, list[bytes]]:
     if not stat.S_ISREG(found.st_mode) or found.st_size > LARGEST:
         raise HeinzelError(_damaged(path, job))
     data = path.read_bytes()
-    first = data.partition(b"\n")[0]
+    head = _head(data.partition(b"\n")[0], path, job)
+    end = len(data) - len(seal(b""))
+    lines = data[:end].split(b"\n")[1:-1]  # `splitlines` would also split at line ends within a receipt
+    if end <= 0 or data[end:] != seal(data[:end]) or head.count != len(lines):
+        raise HeinzelError(_damaged(path, job))
+    return head, lines
+
+
+def _head(first: bytes, path: Path, job: str) -> Head:
+    """The first line of the pack `path` of `job`.
+
+    Raises:
+        HeinzelError: If it is none, or of a newer hz; it says what to do.
+    """
     if _newer(first):
         msg = f"The packed receipts {path} of {job} are of a newer hz. Update hz with `hz system update`."
         raise HeinzelError(msg)
-    end = len(data) - len(seal(b""))
     try:
         head = Head.model_validate_json(first)
     except ValidationError:
         head = None
-    lines = data[:end].split(b"\n")[1:-1]  # `splitlines` would also split at line ends within a receipt
-    if head is None or end <= 0 or data[end:] != seal(data[:end]) or head.job != job or head.count != len(lines):
+    if head is None or head.job != job:
         raise HeinzelError(_damaged(path, job))
-    return head, lines
+    return head
 
 
 def proved(path: Path, job: str) -> tuple[Head, list[bytes]]:
@@ -198,8 +212,11 @@ def _damaged(path: Path, job: str) -> str:
     )
 
 
-def packs_of(directory: Path, job: str) -> list[Pack]:
+def packs_of(directory: Path, job: str, months: Collection[str] | None = None) -> list[Pack]:
     """The packs of `job` in the order of its chain; `directory` is the folder of the receipts.
+
+    With `months`, only the packs of these and the last one are checked as a whole, and of the others only the first
+    line is read: so what the packing costs doesn't grow with the years.
 
     Raises:
         HeinzelError: If one is damaged or missing, or can't be read now; it says what to do.
@@ -213,15 +230,8 @@ def packs_of(directory: Path, job: str) -> list[Pack]:
     except OSError as exc:
         raise HeinzelError(_unread(folder, job, exc)) from exc
     for path in paths:
-        try:
-            head, problem = _looked_at(str(path), job, signature(path.stat()))
-        except FileNotFoundError:
-            continue  # moved away just now: the chain says what is missing
-        except OSError as exc:
-            raise HeinzelError(_unread(path, job, exc)) from exc
-        if head is None:
-            raise HeinzelError(problem)
-        found.append(Pack(path, head))
+        if pack := _pack(path, job, whole=months is None or path.name[:7] in months):
+            found.append(pack)
     follows = {pack.head.prev: pack for pack in found}
     ordered: list[Pack] = []
     while (pack := follows.pop(ordered[-1].head.last if ordered else None, None)) is not None:
@@ -233,7 +243,34 @@ def packs_of(directory: Path, job: str) -> list[Pack]:
             f"receipts out of {directory} to start its chain again."
         )
         raise HeinzelError(msg)
+    if months is not None and ordered:
+        last = _pack(ordered.pop().path, job, whole=True)  # what is packed next names its last receipt
+        ordered += [last] if last else []
     return ordered
+
+
+def _pack(path: Path, job: str, *, whole: bool) -> Pack | None:
+    """One pack of `job`, checked as a `whole` or only by its first line; None if it was moved away just now.
+
+    Raises:
+        HeinzelError: If it is damaged, or can't be read now; it says what to do.
+    """
+    try:
+        found = path.stat()
+        if whole:
+            head, problem = _looked_at(str(path), job, signature(found))
+        elif stat.S_ISREG(found.st_mode):
+            with path.open("rb") as handle:
+                head, problem = _head(handle.readline(LONGEST_HEAD), path, job), ""
+        else:
+            head, problem = None, _damaged(path, job)
+    except FileNotFoundError:
+        return None  # the chain says what is missing
+    except OSError as exc:
+        raise HeinzelError(_unread(path, job, exc)) from exc
+    if head is None:
+        raise HeinzelError(problem)
+    return Pack(path, head)
 
 
 def _is_pack(name: str) -> bool:
