@@ -49,6 +49,7 @@ JITTER = 90
 """Seconds a scheduled push waits at most, at random, so a team's machines don't push at the same moment."""
 MAX_BACKOFF = timedelta(days=1)
 SILENT_AFTER = timedelta(days=2)
+UNSAVED = "Heinzel can't save to your own repository"
 """A personal state repository that hasn't taken a push for this long is a doctor finding."""
 UNATTENDED = frozenset({"system.daemon"})
 """Modules whose operations run without a person: the OS starts the daemon's ticks."""
@@ -304,12 +305,15 @@ class StateService:
         try:
             status = self.status()
         except (HeinzelError, OSError, Refused) as exc:
-            return [Check(name=name, status=Status.DOWN, detail=str(exc), fix=f"check {self.streams.root}")]
+            cause, fix = "Heinzel can't read what it saves to your own repository", f"check {self.streams.root}"
+            return [Check(name=name, status=Status.DOWN, detail=str(exc), fix=fix, cause=cause)]
         if status.branch is None:
             fix = "hz system config set report.user <handle>"
-            return [Check(name=name, status=Status.DEGRADED, detail="no handle names your branch", fix=fix)]
+            detail = "no handle names your branch"
+            return [Check(name=name, status=Status.DEGRADED, detail=detail, fix=fix, cause=UNSAVED)]
         if status.refused:
-            return [Check(name=name, status=Status.DOWN, detail=status.error or "refused", fix="hz system state reset")]
+            detail, fix = status.error or "refused", "hz system state reset"
+            return [Check(name=name, status=Status.DOWN, detail=detail, fix=fix, cause=UNSAVED)]
         since = status.last_push
         if since is None or (status.failures and self._clock() - since > SILENT_AFTER):
             detail = (
@@ -317,7 +321,8 @@ class StateService:
                 if since is None
                 else f"no push since {since:%Y-%m-%d}: {status.error}"
             )
-            return [Check(name=name, status=Status.DEGRADED, detail=detail, fix="hz system state push")]
+            fix = "hz system state push"
+            return [Check(name=name, status=Status.DEGRADED, detail=detail, fix=fix, cause=UNSAVED)]
         return [Check(name=name, status=Status.UP, detail=f"{status.branch} in {status.repository}")]
 
     # The push record -------------------------------------------------------------------------------------------------

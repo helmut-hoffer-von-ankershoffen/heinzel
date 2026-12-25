@@ -1,10 +1,9 @@
 # Shared managed-runtime authority
 
-The shared lifecycle authority records and verifies one desktop profile's managed runtime transitions. This base
-provides private Python primitives and a bounded local pipe adapter. It does not launch or install an Electron app,
-change the ordinary CLI entry point, download packages, register services or request OS permissions.
-[ADR 0078](adr/0078-native-desktop-uses-the-shared-lifecycle-and-daemon.md) describes the wider desktop design;
-the native caller, authenticated catalog/bootstrap, app packaging and background setup are follow-on work.
+The shared lifecycle authority records and verifies one desktop profile's managed runtime transitions
+(`LifecycleStore` in `src/heinzel/modules/system/lifecycle/_store.py`). It provides private Python primitives and a
+bounded local pipe adapter; it downloads no packages, registers no services and requests no OS permissions.
+[ADR 0078](adr/0078-native-desktop-uses-the-shared-lifecycle-and-daemon.md) describes the wider desktop design.
 
 ## Authority and admission
 
@@ -30,7 +29,7 @@ The lock order is lifecycle authority, writer barrier, then backend ownership. A
 generation and retains a shared OS writer descriptor for its whole execution. Inherited descriptors keep that
 lease alive until every owning process closes them. Native activation/uninstall requires an exclusive barrier and
 refuses while commands still run. The transition adapter does not claim an ordinary command lease, which avoids
-waiting on its own writer. Pre-kernel CLI forwarding and the actual broker are intentionally outside this base.
+waiting on its own writer.
 
 The private pipe adapter bounds its input and returns structured success or a fixed refusal, without reflecting
 rejected paths, tokens or child diagnostics. It is a same-owner local transport, not a public API or permission
@@ -46,16 +45,3 @@ Optional payload cleanup writes its exact checked inventory to a durable cleanup
 managed deployment/environment payloads whose bytes remain known. A changed, linked or foreign file is refused;
 interrupted cleanup can resume from its journal. Profile settings, credentials and saved work remain outside those
 trees. This is not Electron app removal, service unregistration or `uv tool uninstall`.
-
-## Verification and remaining delivery
-
-Focused unit/integration tests use private temporary inventories and real process/file locks. They cover stale
-plans, exact first-install admission, retained history, writer inheritance, refusal before deactivation, bounded
-pipe input, interrupted cleanup and retained user data. Fixtures are not signed releases or native OS proof.
-
-Before a production desktop release, subsequent changes must connect the native owner and per-window unsent-work
-safety, authenticate catalog/bootstrap inputs, preserve requested channel/ref/pin intent, enforce compatibility and
-schema-aware rollback, and verify complete install/update/uninstall on macOS and Linux. Signing/notarization,
-explicit existing-daemon/background consent, notification delivery and actual opt-in audio samples remain separate
-gates. [Production gates](DESKTOP_PRODUCTION_GATES.md) records the exact trust inputs and missing proofs. This base
-does not claim those workflows are shipped.

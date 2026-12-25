@@ -447,6 +447,8 @@ def _auth_status(executable: str, execute: Execute) -> tuple[Check, Billing | No
             status=Status.DEGRADED,
             detail=f"`claude auth status` didn't start: {exc}",
             fix=f"Reinstall Claude Code ({DOCS})",
+            cause="Claude Code doesn't start",
+            remedy="Install it again",
         ), None
     status: object = None
     method: object = None
@@ -468,6 +470,8 @@ def _auth_status(executable: str, execute: Execute) -> tuple[Check, Billing | No
             status=Status.DEGRADED,
             detail="Claude Code isn't logged in, so the chat and agent runs fail",
             fix=LOGIN,
+            cause="Claude Code isn't signed in, so the chat can't answer",
+            remedy="Sign in under Settings, AI",
         ), None
     return Check(
         name="claude-code login",

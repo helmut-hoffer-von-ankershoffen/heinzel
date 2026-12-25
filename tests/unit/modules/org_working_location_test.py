@@ -9,7 +9,8 @@ import pytest
 from heinzel import Config, Event, HeinzelError, Kernel, Module, ModuleRecord, Settings, WorkingLocation
 from heinzel.kernel import CapabilityView, Origin
 from heinzel.modules.org import calendar_working_location
-from heinzel.modules.org._agenda import CalendarWeek, location_editable
+from heinzel.modules.org._agenda import CalendarWeek, has_locations, location_editable
+from heinzel.modules.org._meeting_beside import editable as beside
 
 pytestmark = pytest.mark.unit
 
@@ -83,6 +84,28 @@ def test_only_a_writing_connector_that_declares_the_edit_is_editable(adapter: ty
     assert location_editable(found, "fixture") is editable
     assert location_editable(found, "other") is False
     assert location_editable(found, None) is False
+
+
+@pytest.mark.parametrize(
+    ("answer", "editable"), [(None, True), (True, True), (False, False), (HeinzelError("Google is away"), True)]
+)
+def test_an_account_that_cannot_have_a_place_is_never_offered_one(answer: object, editable: bool) -> None:
+    """A private Google account has none, and the person was offered to set one and then refused (bead ubtxg)."""
+
+    class Asked(Editing):
+        def has_working_locations(self) -> object:
+            if isinstance(answer, HeinzelError):
+                raise answer
+            return answer
+
+    calendar = Editing() if answer is None else Asked()
+    week = CalendarWeek(
+        since="2026-11-16T00:00:00Z",
+        until="2026-11-23T00:00:00Z",
+        adapter="fixture",
+        has_working_locations=has_locations(calendar),
+    )
+    assert beside(week, view(type(calendar), {"read", "write"})).working_location_editable is editable
 
 
 def test_the_week_says_not_editable_by_default() -> None:

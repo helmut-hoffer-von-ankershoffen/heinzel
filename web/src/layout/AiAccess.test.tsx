@@ -350,6 +350,7 @@ describe("AI access", () => {
     expect(within(dialog).getByRole("radio", { name: "Bridge Fast 2" })).toHaveAttribute("aria-checked", "true");
     const retired = within(dialog).getByRole("radio", { name: /^bridge-retired/ });
     expect(retired).toHaveTextContent("unavailable");
+    expect(within(dialog).getByText(/didn't answer when Example bridge or a test last checked/)).toBeVisible();
     expect(retired).toBeEnabled();
     await user.click(within(dialog).getByRole("radio", { name: "bridge-slow" }));
     expect(await within(dialog).findByText("Saved. Test it to see it answer.")).toBeInTheDocument();

@@ -31,6 +31,7 @@ unmeasured = 90
 "tests/e2e/footer_panes_mobile_test.py" = 22
 "tests/e2e/from_claude_switch_test.py" = 83
 "tests/e2e/generic_agent_chat_test.py" = 253
+"tests/e2e/grab_strips_test.py" = 8
 "tests/e2e/graphic_rows_test.py" = 71
 "tests/e2e/multi_documents_test.py" = 41
 "tests/e2e/onboarding_team_name_test.py" = 83
@@ -38,6 +39,8 @@ unmeasured = 90
 # here and there.
 "tests/e2e/point_test.py" = 42
 "tests/e2e/private_skill_mobile_test.py" = 50
+# Skipped on the hosted Mac: its lanes are at their share, and Linux runs both engines.
+"tests/e2e/pull_refresh_test.py" = 0
 "tests/e2e/read_set_approval_prototype_test.py" = 58
 "tests/e2e/scheduled_connected_test.py" = 236
 "tests/e2e/scheduled_notification_review_test.py" = 74

@@ -362,7 +362,6 @@ function PluginModelSetup({ option }: { option: SchemaAccessOption }) {
               aria-checked={chosen === model}
               data-model={model}
               disabled={save.isPending}
-              title={down ? t("aiAccess.models.unavailableNote", { title: option.title }) : model}
               onClick={() => void pick(model).catch(() => undefined)}
               className={cn(
                 "w-full justify-start text-ui-sm font-normal",
@@ -376,6 +375,9 @@ function PluginModelSetup({ option }: { option: SchemaAccessOption }) {
           );
         })}
       </div>
+      {models.some((model) => unavailable.has(model)) && (
+        <p className="text-sm text-muted-foreground">{t("aiAccess.models.unavailableNote", { title: option.title })}</p>
+      )}
       {save.error && <p className="text-sm text-bad">{save.error.message}</p>}
       {saved && !save.error && <p className="text-sm text-ok">{t("aiAccess.models.saved")}</p>}
       {check.data && <TestResult result={check.data} />}

@@ -34,6 +34,7 @@ $ hz [OPTIONS] COMMAND [ARGS]...
 * `team`: Your team&#x27;s repository: create one (`hz...
 * `tracker`: (expert) The work items in your own...
 * `ui`: Open the web workspace or manage its...
+* `work`: (expert) Let a Heinzel work in a folder...
 
 ## `hz ai`
 
@@ -3062,7 +3063,7 @@ $ hz system changelog [OPTIONS] COMMAND [ARGS]...
 
 **Options**:
 
-* `--newer / --no-newer`: Show what the releases newer than the installed version bring instead, newest first; asks GitHub, with GH_TOKEN or GITHUB_TOKEN if set. As JSON: a list of {version, date, notes, url}.  [default: no-newer]
+* `--newer / --no-newer`: Show what the newer releases of your update channel bring instead, newest first, at most ten; asks PyPI and GitHub. As JSON: a list of {version, date, notes, url}.  [default: no-newer]
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
@@ -6397,6 +6398,7 @@ $ hz ui browser cookie [OPTIONS] COMMAND [ARGS]...
 * `preview`: (expert) Show which sites a Chrome profile...
 * `profiles`: (expert) List the Chrome profiles on this...
 * `remove`: (expert) Take a site&#x27;s imported cookies...
+* `status`: (expert) Say whether sign-ins from Chrome...
 
 ##### `hz ui browser cookie import`
 
@@ -6437,7 +6439,7 @@ $ hz ui browser cookie imported [OPTIONS]
 
 ##### `hz ui browser cookie preview`
 
-(expert) Show which sites a Chrome profile has cookies for, without reading any of them; nothing is imported.
+(expert) Show which sites a Chrome profile has cookies for, never a cookie; nothing is imported.
 
 **Usage**:
 
@@ -6482,6 +6484,22 @@ $ hz ui browser cookie remove [OPTIONS]
 
 * `--site <list[str]>`: An imported site to take out again; repeat for each.
 * `--every / --no-every`: Remove the imported cookies of every site.  [default: no-every]
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+##### `hz ui browser cookie status`
+
+(expert) Say whether sign-ins from Chrome can be imported here, without looking at Chrome.
+
+**Usage**:
+
+```console
+$ hz ui browser cookie status [OPTIONS]
+```
+
+**Options**:
+
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
@@ -6582,6 +6600,40 @@ Remove only the owned web login service, preserving your data and paired devices
 
 ```console
 $ hz ui uninstall [OPTIONS]
+```
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+## `hz work`
+
+(expert) Let a Heinzel work in a folder you give it, inside a boundary (preview).
+
+**Usage**:
+
+```console
+$ hz work [OPTIONS] COMMAND [ARGS]...
+```
+
+**Options**:
+
+* `--help`: Show this message and exit.
+
+**Commands**:
+
+* `check`: (expert) Try on this Mac whether a program...
+
+### `hz work check`
+
+(expert) Try on this Mac whether a program inside hz&#x27;s boundary could get out; exits with 1 if it could.
+
+**Usage**:
+
+```console
+$ hz work check [OPTIONS]
 ```
 
 **Options**:

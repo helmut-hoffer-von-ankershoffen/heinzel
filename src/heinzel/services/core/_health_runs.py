@@ -19,6 +19,7 @@ from typing import Protocol
 from weakref import WeakKeyDictionary
 
 from heinzel.services.core._github_limit import clock
+from heinzel.services.core._headline import UNANSWERED
 from heinzel.services.core._logging import get_logger, log_event
 from heinzel.spec._health import Check, Status
 
@@ -249,7 +250,8 @@ def _remedy(record: _Record) -> str:
 
 def _exited(record: _Record) -> Check:
     detail, fix = f"The health check of {record.qualname} tried to end hz.", _remedy(record)
-    return Check(name="checks", status=Status.DOWN, detail=detail, fix=fix[0].upper() + fix[1:])
+    cause = f"Heinzel couldn't check {record.qualname.rpartition('.')[2]}"
+    return Check(name="checks", status=Status.DOWN, detail=detail, fix=fix[0].upper() + fix[1:], cause=cause)
 
 
 def _no_answer(record: _Record, since: float) -> Check:
@@ -258,7 +260,8 @@ def _no_answer(record: _Record, since: float) -> Check:
         status=Status.DEGRADED,
         detail=f"The health check of {record.qualname} did not answer in time (asked at {clock(since)}).",
         fix=f"Look again later. If it stays, restart hz, then {_remedy(record)}",
-        cause="A health check did not answer in time",
+        cause=UNANSWERED,
+        remedy="Look again later",
     )
 
 

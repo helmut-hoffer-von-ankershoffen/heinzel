@@ -33,7 +33,9 @@ from heinzel.modules.heinzel._job_records import (
     ANSWERED,
     ASKED,
     ENDED,
+    JOB_ASKED,
     PAUSED,
+    QUESTIONS,
     REMOVED,
     RESUMED,
     ROLE,
@@ -353,7 +355,7 @@ class JobJournal:
         data = {**body.model_dump(mode="json"), "about": about, "digest": ask.digest, **self._who()}
         if ask.job is not None:
             data["job_id"] = ask.job.job_id
-        writer.append(ASKED, key=ask.ask_id, data=data)
+        writer.append(ASKED if ask.job is None else JOB_ASKED, key=ask.ask_id, data=data)
 
     def open_ask(self, session: str, ask_id: str, digest: str) -> HeinzelAsk:
         """The question that waits under this id, exactly as the person saw it.
@@ -383,7 +385,7 @@ class JobJournal:
         self._not_retired(events)
         given = next((e for e in events if e.kind == ANSWERED and e.key == ask_id), None)
         if given is not None and given.data.get("yes") is yes and given.data.get("digest") == digest:
-            asked = next(e for e in events if e.kind == ASKED and e.key == ask_id)  # the same press after a lost reply
+            asked = next(e for e in events if e.kind in QUESTIONS and e.key == ask_id)  # the press after a lost reply
             made, new = given.data.get("made"), self._ask(session, asked).heinzel
             return (made, new) if isinstance(made, str) and new is not None else None
         ask = self.open_ask(session, ask_id, digest)
@@ -552,7 +554,8 @@ class JobJournal:
                 update={"outcome": "failed", "reason": "It was cut off when hz stopped, so its result is not known."}
             )
         try:
-            return JobRun.model_validate(self.crud.read_body(session, ended))
+            kept = JobRun.model_validate(self.crud.read_body(session, ended))
+            return kept.model_copy(update={"outcome": "partly"}) if ended.data.get("partly") else kept
         except (FileNotFoundError, ValidationError):
             gone = "The report of this run is not kept any more."
             return run.model_copy(update={"outcome": ended.data.get("outcome", "failed"), "reason": gone})
@@ -572,10 +575,15 @@ def _goes_on(events: Iterable[SessionEvent], job_id: str) -> bool:
 
 
 def _end(writer: SessionWriter, run: JobRun) -> None:
-    body = immutable_body(writer, "job-run", run.model_dump(mode="json"), control=True)
+    """Keep the end; `partly` is a word 0.9.99rc74 does not know, so for it the run is done and its report readable."""
+    partly = run.outcome == "partly"
+    kept = run.model_copy(update={"outcome": "done"}) if partly else run
+    body = immutable_body(writer, "job-run", kept.model_dump(mode="json"), control=True)
     data = {
         **body.model_dump(mode="json"),
         "job_id": run.job_id,
-        "outcome": "done" if run.outcome == "partly" else run.outcome,
+        "outcome": kept.outcome,
+        "read": cast("JsonValue", run.read),
+        **({"partly": True} if partly else {}),
     }
     writer.append(ENDED, key=run.run_id, data=data)

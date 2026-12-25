@@ -28,16 +28,24 @@ const DIAGNOSTIC_STATUS = {
   down: "connectors.diagnosticsDown",
 } as const;
 
-/** A sign-in hz can't run itself: its commands, shown when the person asks. They work on the computer hz runs on, so
- * another device only reads them and gets no button that would run them there (61x27). */
-function HostSignIn({ title, commands }: Readonly<{ title: string; commands: string[] }>) {
+const HOST_WORDS = {
+  signIn: { how: "connectors.signInHow", here: "connectors.signInTool", host: "connectors.signInHost" },
+  setUp: { how: "connectors.setUpHow", here: "connectors.setUpHere", host: "connectors.setUpHost" },
+} as const;
+
+/** What hz can't do itself, a sign-in or a setup: its commands, shown when the person asks. They work on the computer
+ * hz runs on, so another device only reads them and gets no button that would run them there (61x27). */
+function HostCommands({
+  what,
+  title,
+  commands,
+}: Readonly<{ what: keyof typeof HOST_WORDS; title: string; commands: string[] }>) {
+  const words = HOST_WORDS[what];
   const local = isLocalServer();
   return (
     <details className="mt-1">
-      <summary className="cursor-pointer">{t("connectors.signInHow", { title })}</summary>
-      <p className="mt-1 text-muted-foreground">
-        {t(local ? "connectors.signInTool" : "connectors.signInHost", { title })}
-      </p>
+      <summary className="cursor-pointer">{t(words.how, { title })}</summary>
+      <p className="mt-1 text-muted-foreground">{t(local ? words.here : words.host, { title })}</p>
       <ul className="mt-1 space-y-1">
         {commands.map((command) => (
           <li key={command}>
@@ -87,6 +95,9 @@ export function ConnectorsSection({ connectors, loading = false, open, settings,
     const providers = (report.data?.connectors ?? []).filter(
       (provider) => provider.distribution === open.plugin.distribution,
     );
+    // A connector says nothing about a sign-in when its tool has none, as with Issues: then it is only set up.
+    const signIns = providers.filter((provider) => provider.sign_in || provider.login);
+    const setUps = providers.filter((provider) => !signIns.includes(provider) && provider.connect.length > 0);
     return (
       <>
         <PluginsPending inline />
@@ -108,36 +119,46 @@ export function ConnectorsSection({ connectors, loading = false, open, settings,
           {" · "}
           {bound.length ? t("connectors.usedFor", { what: bound.join(", ") }) : t("connectors.unused")}
         </p>
-        <section className="mb-4 space-y-2 rounded-xl border border-border bg-card p-3 text-sm">
-          <h3 className="font-medium">{t("connectors.signIn")}</h3>
-          {providers.length === 0 ? (
-            <p className="text-muted-foreground">
-              {t(report.isPending ? "connectors.signInLoading" : "connectors.signInUnknown")}
-            </p>
-          ) : (
-            <ul className="space-y-2">
-              {providers.map(({ name, title, login, sign_in, connect }) => (
-                <li key={name}>
-                  {providers.length > 1 && <p className="font-medium">{title}</p>}
-                  <p>
-                    {t(
-                      login?.signed_in === true
-                        ? "connectors.signInStored"
-                        : login?.signed_in === false
-                          ? "connectors.signInMissing"
-                          : "connectors.signInUnknown",
+        {(providers.length === 0 || signIns.length > 0) && (
+          <section className="mb-4 space-y-2 rounded-xl border border-border bg-card p-3 text-sm">
+            <h3 className="font-medium">{t("connectors.signIn")}</h3>
+            {providers.length === 0 ? (
+              <p className="text-muted-foreground">
+                {t(report.isPending ? "connectors.signInLoading" : "connectors.signInUnknown")}
+              </p>
+            ) : (
+              <ul className="space-y-2">
+                {signIns.map(({ name, title, login, sign_in, connect }) => (
+                  <li key={name}>
+                    {providers.length > 1 && <p className="font-medium">{title}</p>}
+                    <p>
+                      {t(
+                        login?.signed_in === true
+                          ? "connectors.signInStored"
+                          : login?.signed_in === false
+                            ? "connectors.signInMissing"
+                            : "connectors.signInUnknown",
+                      )}
+                    </p>
+                    {login?.account && <p className="text-muted-foreground">{login.account}</p>}
+                    {sign_in && <ConnectorSignIn name={name} title={title} />}
+                    {!sign_in && login?.signed_in !== true && connect.length > 0 && (
+                      <HostCommands what="signIn" title={title} commands={connect} />
                     )}
-                  </p>
-                  {login?.account && <p className="text-muted-foreground">{login.account}</p>}
-                  {sign_in && <ConnectorSignIn name={name} title={title} />}
-                  {!sign_in && login?.signed_in !== true && connect.length > 0 && (
-                    <HostSignIn title={title} commands={connect} />
-                  )}
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        )}
+        {setUps.length > 0 && (
+          <section className="mb-4 space-y-2 rounded-xl border border-border bg-card p-3 text-sm">
+            <h3 className="font-medium">{t("connectors.setUp")}</h3>
+            {setUps.map(({ name, title, connect }) => (
+              <HostCommands key={name} what="setUp" title={title} commands={connect} />
+            ))}
+          </section>
+        )}
         <details
           className="mb-4 rounded-xl border border-border bg-card p-3 text-sm"
           onToggle={(event) => setDiagnosticsOpen(event.currentTarget.open)}

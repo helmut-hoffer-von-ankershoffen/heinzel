@@ -19,6 +19,7 @@ struct NowPlayingWiringTests {
             try await MainActor.run { try infoFacts() }
             try await webSource()
             try await albumSource()
+            try await pickedAlbumNames()
             try await quitWhilePlaying()
             print("PASS: Now Playing info, remote commands and transport snapshot follow the playing source")
         } catch {
@@ -64,7 +65,7 @@ struct NowPlayingWiringTests {
     static func playback(_ library: AlbumLibrary, defaults: UserDefaults? = nil,
                          publish: @escaping @MainActor (SoundscapeWidgetState) -> Void = { _ in }) -> SoundscapePlayback {
         let defaults = defaults ?? UserDefaults(suiteName: "example.now-playing.\(UUID().uuidString)")!
-        return SoundscapePlayback(library: library, defaults: defaults, player: AVQueuePlayer(), publish: publish)
+        return SoundscapePlayback(libraries: [library], defaults: defaults, player: AVQueuePlayer(), publish: publish)
     }
 
     @MainActor
@@ -116,7 +117,7 @@ struct NowPlayingWiringTests {
 
     /// One silent AAC track in an MPEG-4 file, journaled as a saved album track.
     @MainActor
-    static func savedLibrary() throws -> AlbumLibrary {
+    static func savedLibrary(_ picked: SoundscapeAlbum = .first) throws -> AlbumLibrary {
         let root = try scratch()
         let source = root.appending(path: "tone.m4a")
         let settings: [String: Any] = [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 44_100,
@@ -141,7 +142,7 @@ struct NowPlayingWiringTests {
         let journal: [String: Any] = [
             "phase": "ready",
             "album": [
-                "id": "dreaming-of-electric-snow",
+                "id": picked.id,
                 "cover": object(cover, "jpg", 10, nil),
                 "tracks": [["id": "example-track-1", "title": "Example Track 1", "position": 1,
                             "media": object(sha, "mp4", data.count, "video/mp4"),
@@ -149,7 +150,8 @@ struct NowPlayingWiringTests {
             ],
         ]
         try JSONSerialization.data(withJSONObject: journal).write(to: root.appending(path: "album.json"))
-        return AlbumLibrary(root: root, catalogURL: URL(string: "https://example.invalid/catalog.json")!, session: .shared)
+        return AlbumLibrary(root: root, catalogURL: URL(string: "https://example.invalid/catalog.json")!, session: .shared,
+                            album: picked)
     }
 
     @MainActor
@@ -176,8 +178,8 @@ struct NowPlayingWiringTests {
         try require(playback.nowPlayingSource == .album, "album source")
         let info = center.nowPlayingInfo
         try require(info?[MPMediaItemPropertyTitle] as? String == "Example Track 1", "album track title")
-        try require(info?[MPMediaItemPropertyArtist] as? String == SoundscapePlayback.albumArtist, "album artist")
-        try require(info?[MPMediaItemPropertyAlbumTitle] as? String == SoundscapePlayback.albumTitle, "album title")
+        try require(info?[MPMediaItemPropertyArtist] as? String == SoundscapeAlbum.artist, "album artist")
+        try require(info?[MPMediaItemPropertyAlbumTitle] as? String == SoundscapeAlbum.first.title, "album title")
         try require((info?[MPMediaItemPropertyPlaybackDuration] as? Double).map { abs($0 - 4) < 0.5 } == true, "duration")
         try require(info?[MPNowPlayingInfoPropertyElapsedPlaybackTime] is Double, "elapsed")
         try require(info?[MPNowPlayingInfoPropertyPlaybackRate] as? Double == 1, "album rate")
@@ -219,6 +221,27 @@ struct NowPlayingWiringTests {
         try require(playback.nowPlayingSource == .web, "released album hands over to the page's player")
         playback.publishWebNowPlaying(nil)
         try require(center.nowPlayingInfo == nil && playback.remoteCommandCount == 0, "cleared")
+        playback.teardown()
+    }
+
+    /// The system player and the widget name the album that plays, whichever it is.
+    @MainActor
+    static func pickedAlbumNames() async throws {
+        let libraries = try SoundscapeAlbum.all.map { try savedLibrary($0) }
+        try await wait("saved tracks verified") { libraries.allSatisfy { ((try? $0.savedTracks()) ?? []).count == 1 } }
+        var shown = SoundscapeWidgetState()
+        let playback = SoundscapePlayback(
+            libraries: libraries, defaults: UserDefaults(suiteName: "example.now-playing.\(UUID().uuidString)")!,
+            player: AVQueuePlayer(), publish: { shown = $0 })
+        try playback.setVolume(0)
+        for album in SoundscapeAlbum.all {
+            try await playback.playAlbum(album)
+            try await wait("\(album.id) advancing") { playback.isAdvancing }
+            playback.publishWidgetState()
+            let info = MPNowPlayingInfoCenter.default().nowPlayingInfo
+            try require(info?[MPMediaItemPropertyAlbumTitle] as? String == album.title, "system player names \(album.title)")
+            try require(shown.album == album, "widget names \(album.title)")
+        }
         playback.teardown()
     }
 

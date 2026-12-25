@@ -447,7 +447,7 @@ jobs:
               gh workflow run release-tag.yml -R "$GITHUB_REPOSITORY" --ref main -f sha="$SHA"
               run="$(created_after "$before" release-tag.yml -e workflow_dispatch)"
             fi
-            published || gh run watch "$run" -R "$GITHUB_REPOSITORY" --exit-status --interval 30 > /dev/null
+            published || uv run --no-project --frozen --no-build --python 3.15 python scripts/release_chain.py run-succeeded --run "$run" --wait 4800
           fi
           published || { echo "error: v$VERSION has no published release with its producer manifest" >&2; exit 1; }
           echo "ok   v$VERSION is published (not Latest until its acceptance marker)"

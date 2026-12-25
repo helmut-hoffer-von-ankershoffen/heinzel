@@ -19,6 +19,11 @@ browser, Electron, release acceptance) and its limits.
   run are CI jobs. The long jobs `macos-web` and `macos-supervised` also ask for `heinzel-mac-fast`, which the slower
   Air does not register, while the variable `MAC_FAST_LABEL` is `on`. Host labels such as `mini-pro` are for diagnostics
   only.
+- The hosts serve waiting jobs in this order: a release, main, batches, single pull requests, schedules. It is a head
+  start of up to 90 minutes, not a wall, so nobody waits for ever. GitHub gives a new machine any waiting job its labels
+  allow, so a job also names its urgency while the variable `MAC_ORDER_LABELS` is `on`: `heinzel-mac-batch`,
+  `heinzel-mac-pr` or `heinzel-mac-later` (a schedule); main and a release's pull request name none. A machine started
+  for main's job then lacks the other three. Set the variable only when every host registers them, or jobs wait for ever.
 - Jobs with signing or publishing secrets (`publish.yml`, `release-ios.yml`) run there only for a push or an owner
   dispatch on `main` or a `v*` tag of this repository, never for a pull request. The secrets stay in protected
   environments, the signing identity goes into a temporary keychain, and the VM is destroyed after the job.
@@ -28,6 +33,11 @@ browser, Electron, release acceptance) and its limits.
   `web-4`) and `macOS apps and CLI end-to-end` (`cli`, Notifier, Apple build, Electron). A job's `if` is the union of
   its parts, each step tests its own part, and a failed part does not stop the next. The matrices `setup`, `test`, `e2e`
   and `electron` are Linux only.
+- The `macos_specific` tests are unit and integration tests too, so when the whole Mac suite runs its sessions run them,
+  and the step of that name only launches the built Notifier (`MACOS_ONLY=e2e`). Otherwise it runs all of them.
+- A Mac job of an ordinary pull request ends at once, red, when a Linux test of its run has already failed
+  (`scripts/linux_refused.py`): the run is refused and its fix starts a new one. An outage does not count, and a Mac job
+  that somebody repeats by itself runs. `batch/*`, `release/*` and `integrate/*` pull requests and main run in full.
 - Job caps follow the measured p95 in `tests/fixtures/ci/macos_sessions.toml` (`tests/unit/ci_macos_budget_test.py`).
 
 ## What runs when
@@ -125,7 +135,8 @@ browser, Electron, release acceptance) and its limits.
   superseded candidates into drafts, so that installed versions, which read only the first page of the public list, find
   Stable there. A dispatch by hand is safe: it hides nothing while the page fits.
 - `release-rerun.yml`: reruns failed jobs: on any branch, on attempts 1 and 2, a job no runner took or a failed fetch; on
-  main, once, a stray failure of at most two jobs; on a release candidate, once, a known flake
+  any branch but a release one, once, a job whose test sessions ran out of their time and named no failing test: its
+  machine was too slow; on main, once, a stray failure of at most two jobs; on a release candidate, once, a known flake
   (`.github/known-flakes.toml`).
 - `release-control.yml`: the operator's surface of a release (status, hold, resume, retry, waive, abort, replace-tag), only
   for actors in `vars.RELEASE_OPERATORS`.
@@ -151,6 +162,9 @@ browser, Electron, release acceptance) and its limits.
   them again (`scripts/acceptance/stable_update.py`); beside it measures start, quiet CPU and memory of both versions
   on one Mac (`scripts/release_performance.py`). Its results, `stable-update.json` and `performance.json` on the
   candidate's release, are proofs of `promote.yml`. A dry run unless `apply` is set; no secret, and it refuses any Mac that is not thrown away.
+- `channel-proof.yml` (core only): on a clean Linux machine a published hz on Stable, a person who chooses Dev, and from
+  there only hz's own automatic updater, then the way back (`scripts/acceptance/channels.py`). After every release tail,
+  from the candidate before and from today's Stable. Red means that people who choose Dev get no update.
 - `accept-build.yml` (core only): the small acceptance of one build `X.Y.Z.devN`: Stable updates in place to its
   published wheel on Linux and macOS (`make test-upgrade`), then the build gets an `acceptance.json` with scope `build`,
   so hz and the channel file take it for Dev. `dev-build.yml` dispatches it.

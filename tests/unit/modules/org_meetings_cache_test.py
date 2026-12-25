@@ -1,6 +1,8 @@
 """The calendar reads of `GET /api/org/meetings` are kept and refreshed in the background (stale-while-revalidate)."""
 
 import threading
+import time
+from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import UTC, datetime
 
 import pytest
@@ -8,6 +10,7 @@ import pytest
 from heinzel import HeinzelError
 from heinzel.modules.org._agenda import Agenda
 from heinzel.modules.org._meetings_cache import FRESH, STALE_LIMIT, Loaders, MeetingsCache, read_all
+from heinzel.services.core._afresh import asking_afresh
 from heinzel.services.core._attention import CalendarEvents
 from heinzel.testing import scaled
 
@@ -77,6 +80,52 @@ def test_a_fresh_read_is_served_without_reading_again() -> None:
     assert cache.reads("k", loaders("second", calls=calls)).agenda.calendar == "first"
     assert calls == ["first"]
     assert cache.refreshing() is None
+
+
+def test_somebody_who_asks_afresh_waits_for_a_new_read_and_it_is_kept() -> None:
+    clock, calls = Clock(), []
+    cache = cached(clock)
+    cache.reads("k", loaders("first", calls=calls))
+    with asking_afresh(asked=True):
+        assert cache.reads("k", loaders("second", calls=calls)).agenda.calendar == "second"
+    assert cache.reads("k", loaders("third", calls=calls)).agenda.calendar == "second"
+    assert calls == ["first", "second"]
+
+
+def test_many_who_ask_afresh_at_once_share_one_read() -> None:
+    calls, gate = [], threading.Event()
+    cache = cached(Clock())
+    cache.reads("k", loaders("first"))
+
+    def ask(label: str) -> str | None:
+        with asking_afresh(asked=True):
+            return cache.reads("k", loaders(label, gate, calls)).agenda.calendar
+
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        first = pool.submit(ask, "second")
+        until = time.monotonic() + scaled(5)
+        while not calls and time.monotonic() < until:
+            time.sleep(scaled(0.001))
+        others = [pool.submit(ask, f"pull {number}") for number in range(4)]
+        assert not wait(others, timeout=scaled(0.05)).done  # they wait for the read that runs
+        gate.set()
+        assert {ask.result(scaled(5)) for ask in (first, *others)} == {"second"}
+    assert calls == ["second"]
+
+
+def test_a_failed_read_for_one_who_asks_afresh_is_told_and_the_next_one_reads_again() -> None:
+    cache = cached(Clock())
+    cache.reads("k", loaders("first"))
+
+    def broken() -> Agenda:
+        msg = "network down"
+        raise RuntimeError(msg)
+
+    down = Loaders(agenda=broken, week=lambda: None, events=None, speaker=lambda: None)
+    with asking_afresh(asked=True):
+        with pytest.raises(RuntimeError, match="network down"):
+            cache.reads("k", down)
+        assert cache.reads("k", loaders("second")).agenda.calendar == "second"
 
 
 def test_a_stale_read_is_served_at_once_while_one_background_read_replaces_it() -> None:

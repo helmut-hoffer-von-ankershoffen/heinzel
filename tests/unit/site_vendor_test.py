@@ -9,6 +9,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+import yaml
 
 from heinzel.testing import scaled
 from tests._git import TEMPLATE
@@ -108,6 +109,20 @@ def test_a_busy_host_is_asked_again_after_a_pause_and_named_at_the_end(tmp_path,
         vendor.fetch(data, tmp_path / "fetched", {}, (tmp_path / "nobody").as_uri())
     assert slept == list(vendor.PAUSES)
     assert capsys.readouterr().err.count("fictional-lab/plugins did not answer, again in") == len(vendor.PAUSES)
+
+
+def test_a_job_that_builds_the_site_copies_the_pictures_first():
+    """Else MkDocs asks for each picture by itself, once: a busy GitHub made a pull request red that way."""
+    builds = {}
+    for workflow in sorted((ROOT / ".github/workflows").glob("*.yml")):
+        for name, job in yaml.safe_load(workflow.read_text(encoding="utf-8"))["jobs"].items():
+            runs = [step.get("run", "") for step in job.get("steps", ())]
+            if any("make docs-site" in run for run in runs):
+                builds[f"{workflow.name}:{name}"] = runs
+    assert "ci.yml:site-tests" in builds
+    for name, runs in builds.items():
+        first = next(i for i, run in enumerate(runs) if "make docs-site" in run)
+        assert any("make docs-vendor" in run for run in runs[:first]), name
 
 
 def test_a_checkout_that_is_already_there_is_not_fetched(tmp_path, checkout):

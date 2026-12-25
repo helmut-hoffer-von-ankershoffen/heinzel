@@ -138,7 +138,12 @@ class DetailLine(_Data):
     secondary: Text | None = Field(default=None, description="Optional supporting text.")
     badge: Text | None = Field(default=None, description="Optional short designation shown beside the label.")
     tooltip: Body | None = Field(default=None, description="Optional accessible explanation.")
-    icon: Icon | None = Field(default=None, description="Optional semantic state icon.")
+    icon: Icon | None = Field(default=None, description="Optional semantic state icon, before the text in its tone.")
+    plugin_icon: PluginIconName | None = Field(default=None, description=OWN_ICON)
+    icon_src: str | None = Field(default=None, description=ICON_SRC)
+    effect: Effect | None = Field(
+        default=None, description="What a press on the line does, by keyboard too; without one the line only says it."
+    )
 
 
 @_published_data

@@ -48,6 +48,7 @@ import { ViewSlot } from "@/plugins/Views";
 import { InstallApp } from "@/pwa/InstallApp";
 import { registerDrawerSlot, registerSlot } from "@/sound/dock";
 import { SoundButton, usePlayToggle } from "@/sound/SoundControls";
+import { AccountName, roleName } from "./AccountName";
 import { Branding } from "./Branding";
 import { BellButton, useUnread } from "./NotificationCenter";
 import { CONTRACTS_SECTION, contractPath, railItems, sections, visibleSections } from "./navigation";
@@ -484,14 +485,6 @@ function ThemeLogo({ mark = false, className }: { mark?: boolean; className?: st
   return <Branding theme={useSelectedTheme()} dark={useDark()} mark={mark} className={className} />;
 }
 
-/** Short role labels, as in a chat app's account line; unknown roles show as they are. */
-const ROLE_SHORT: Record<string, string> = {
-  engineer: "IC",
-  "engineering-manager": "EM",
-  "product-manager": "PM",
-  "program-manager": "TPM",
-};
-
 /** The account at the bottom: the line with name and role, or in the rail just the avatar; both open the same menu. */
 function Footer({
   compact = false,
@@ -512,7 +505,6 @@ function Footer({
   const name = me?.name?.trim() || me?.handle || t("nav.profile");
   const shown = name.split(" ")[0];
   const initial = (me?.name?.trim() || me?.handle?.trim() || "?").slice(0, 1).toUpperCase();
-  const role = me?.role ? (ROLE_SHORT[me.role] ?? me.role.replaceAll("-", " ")) : undefined;
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -628,7 +620,7 @@ function Footer({
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={compact ? name : undefined}
-        title={[name, me?.role?.replaceAll("-", " ")].filter(Boolean).join(" · ")}
+        title={[name, me?.role && roleName(me.role).word].filter(Boolean).join(" · ")}
         className={cn(
           "flex min-w-0 items-center gap-2 rounded-lg text-left transition-colors hover:bg-accent/70",
           compact
@@ -643,11 +635,7 @@ function Footer({
           {initial}
         </span>
         {!compact && (
-          <>
-            <span className="truncate text-ui">{shown ?? t("nav.profile")}</span>
-            {role && room === "all" && <span className="shrink-0 text-ui-sm text-muted-foreground">· {role}</span>}
-            <ChevronDown aria-hidden className="size-3.5 shrink-0 text-icon" />
-          </>
+          <AccountName name={shown ?? t("nav.profile")} job={room === "all" ? (me?.role ?? undefined) : undefined} />
         )}
       </button>
       {!compact && <SoundButton closeNavigation={closeNavigation} />}

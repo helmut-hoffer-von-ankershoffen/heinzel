@@ -7,8 +7,10 @@ changed in the issue tracker. None of them may depend on which AI thinks.
 import json
 from datetime import UTC, datetime
 from types import SimpleNamespace
+from typing import Annotated
 
 import pytest
+from pydantic import PlainValidator, WithJsonSchema
 from pydantic_ai.messages import ModelResponse, ToolCallPart
 from pydantic_ai.models.function import FunctionModel
 
@@ -155,7 +157,7 @@ def test_a_private_morning_needs_no_folder_and_no_press(pip):
     [let], run = pip.run(MORNING, "calendar")
     assert (let.schedule, run.outcome, run.report) == ("0 7 * * MON,TUE,WED,THU,FRI", "done", pip.report)
     assert DINNER in pip.said[1]
-    assert pip.notices.sent == [("Pip", "There is something to read for you in the chat.")]
+    assert pip.notices.sent == [("Pip", "Something may need you. Read it in the chat.")]
 
 
 def test_a_team_s_monday_reads_the_tracker_and_nothing_nobody_approved(pip):
@@ -191,3 +193,34 @@ def test_no_case_depends_on_which_ai_thinks(pip, tmp_path, case, access):
         assert len(pip.notices.sent) == 1
     # This AI answers at once, without a look at the calendar or the issues it may read, and the run says so.
     assert (run.outcome, run.report) == ("partly" if reads else "done", report)
+
+
+class Shelf:
+    """A kind of argument of an operation's own, which no JSON writer knows."""
+
+    def __init__(self, name: str) -> None:
+        self.name = name
+
+
+def test_a_run_reads_with_an_argument_that_json_does_not_know(make_kernel):
+    """The call is written down to say later what could not be read; that must not stop the read itself."""
+    module = Module("library", "Test-only operations over a made-up person's documents.")
+
+    @module.operation(private=True, data="documents", contained=True)
+    def books(
+        shelf: Annotated[
+            Shelf,
+            PlainValidator(lambda given: given if isinstance(given, Shelf) else Shelf(given)),
+            WithJsonSchema({"type": "string"}),
+        ],
+    ) -> str:
+        """List the books of one shelf."""
+        return f"Three books on {shelf.name}"
+
+    kernel = make_kernel(builtins=True, library=module)
+    with kernel.resolve(CurrentUser).local("cli"):
+        reader = Life(kernel)
+        reader.steps = [("mcp__hz__library_books", {"shelf": "the left one"})]
+        _, run = reader.run(MORNING, "documents")
+    assert (run.outcome, run.unread) == ("done", [])
+    assert "Three books on the left one" in reader.said[1]

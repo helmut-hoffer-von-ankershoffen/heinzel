@@ -17,9 +17,11 @@ import { clearChatLink, isDurableSession, OPEN_CHAT, OPEN_NEW_CHAT, requestCompo
 import { keepPlace } from "@/lib/keyboardPlace";
 import { useOperationRun } from "@/lib/operationRun";
 import { OverlayTarget } from "@/lib/overlayTarget";
+import { PageReads } from "@/lib/pageReads";
 import { usePaneFocus } from "@/lib/paneFocus";
 import { followPanel } from "@/lib/panelFollow";
 import { anchorPress } from "@/lib/pressAnchor";
+import { pullAway } from "@/lib/pullAway";
 import { clampSidebar, readSidebarWidth, sidebarMax, writeSidebarWidth } from "@/lib/sidebarWidth";
 import { OPEN_TERMINAL } from "@/lib/terminal";
 import { useWidth } from "@/lib/useWidth";
@@ -47,7 +49,9 @@ import { CalendarPanel } from "./CalendarPanel";
 import { ChatPanel } from "./ChatPanel";
 import { InfoDialog, type Panel } from "./InfoDialog";
 import { NotificationPanel } from "./NotificationCenter";
+import { useNavigationOpen, useNavigationWidth } from "./navigationColumn";
 import { PhoneNavigation } from "./PhoneNavigation";
+import { PullSign } from "./PullSign";
 import { PHONE_WIDTH, tightTop, useBarButton } from "./phoneBar";
 import { SearchPalette } from "./SearchPalette";
 import { SettingsDialog } from "./SettingsDialog";
@@ -137,8 +141,8 @@ function Layout() {
   // Hold the rail's column until the setting is known: a late rail narrows the screen and moves a chat beside it below.
   const audioRail = showAudioVisualizer || config.isPending;
   const [mobile] = useState(nativeMobileWorkspace);
-  // Narrow windows start with the navigation as a rail, so the screen keeps its room.
-  const [navOpen, setNavOpen] = useRemembered("hz.nav.open", () => window.innerWidth >= 1024);
+  // In a narrow window the navigation is a rail, so the screen keeps its room.
+  const [navOpen, setNavOpen] = useNavigationOpen(mobile);
   // The desktop app's integrated title bar (macOS): its insets become CSS variables; a browser gets 0.
   const titlebar = useTitlebar();
   useLayoutEffect(
@@ -157,7 +161,7 @@ function Layout() {
   const views = useViews();
   const panelViews = useMemo(() => (views.data ?? []).filter((view) => view.slot === "panel"), [views.data]);
   const [retainedViews, setRetainedViews] = useState<string[]>([]);
-  // Getting narrower folds the navigation; getting wider leaves it as the person set it. The chat moves below instead.
+  // Getting narrower moves the chat below the page; the footer's own focus then stays with the page.
   // A phone also fires resize for the browser's toolbars and keyboard, at the same width; those change nothing here.
   useEffect(() => {
     let width = window.innerWidth;
@@ -165,13 +169,12 @@ function Layout() {
       const narrower = window.innerWidth < width;
       width = window.innerWidth;
       if (narrower && width < 1024) {
-        if (!mobile) setNavOpen(false);
         if (document.activeElement?.closest("footer")) setActivePanel("page");
       }
     };
     window.addEventListener("resize", fold);
     return () => window.removeEventListener("resize", fold);
-  }, [mobile, setNavOpen]);
+  }, []);
   const [searchOpen, setSearchOpen] = useState(false);
   useNoticeStream();
   usePushRegistration();
@@ -244,6 +247,13 @@ function Layout() {
   const youtubeDrawer = useYoutubeDrawer();
   // A 356px frame fits YouTube's 200px minimum height at 16:9. The sidebar border takes one more pixel.
   const wideNavigation = !mobile && navOpen && youtubeDock && windowWidth >= 640;
+  const navigation = useNavigationWidth({
+    rem,
+    room: windowWidth - (audioRail && !audioInBar ? 2.75 * rem : 0),
+    beside: (PANEL_REM + MAIN_REM) * rem,
+    player: wideNavigation,
+    fixedRow: titlebar.bar !== null,
+  });
   const beside = !compact && fitsBeside(areaWidth, rem);
   const navDrawer = useRef<HTMLDialogElement>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -280,6 +290,11 @@ function Layout() {
     () => (inlineDrawer ? document.body : (navDrawer.current ?? document.body)),
     [inlineDrawer],
   );
+  // A docked player lies beside the drawer, not in it, and would stay behind: that one is closed by its buttons.
+  useEffect(() => {
+    const drawer = navDrawer.current;
+    return drawer && drawerOpen && !inlineDrawer ? pullAway(drawer, closeNavigation) : undefined;
+  }, [drawerOpen, inlineDrawer, closeNavigation]);
   useEffect(() => {
     const request = (event: Event) => {
       if ((event as CustomEvent<boolean>).detail) openNavigation();
@@ -763,7 +778,7 @@ function Layout() {
   return (
     <div
       data-testid="app-shell"
-      style={{ "--nav-expanded-width": wideNavigation ? "357px" : "16rem" } as CSSProperties}
+      style={{ "--nav-expanded-width": `${navigation.width}px` } as CSSProperties}
       className="relative box-border flex h-[min(100dvh,var(--hz-layout-height,100dvh))] overflow-clip pt-[var(--hz-safe-area-top,env(safe-area-inset-top,0px))] pr-[var(--hz-safe-area-right,env(safe-area-inset-right,0px))] pb-[var(--hz-safe-area-bottom,env(safe-area-inset-bottom,0px))] pl-[var(--hz-safe-area-left,env(safe-area-inset-left,0px))]"
     >
       <a
@@ -815,11 +830,12 @@ function Layout() {
         <aside
           aria-label={t("nav.label")}
           className={cn(
-            "shrink-0 border-r border-border bg-sidebar transition-[width] duration-200",
+            "relative shrink-0 border-r border-border bg-sidebar transition-[width] duration-200 in-data-sidebar-resizing:transition-none",
             navOpen ? "w-(--nav-expanded-width)" : "w-14",
           )}
         >
           {sidebar}
+          {navOpen && <SidebarResizer edge="right" label={t("nav.resize")} {...navigation} />}
         </aside>
       )}
       <div ref={area} inert={inlineOpen} className="workspace-area relative flex min-w-0 flex-1 flex-col">
@@ -829,7 +845,7 @@ function Layout() {
           ref={scroller}
           className={cn(
             // Vertical only: a child wider than the column must never let the whole workspace pan sideways on a phone.
-            "workspace-scroll relative flex min-h-0 min-w-0 flex-1 overflow-x-clip",
+            "workspace-scroll relative flex min-h-0 min-w-0 flex-1 overflow-x-clip overscroll-y-contain",
             beside ? "flex-row" : flowingWorkspace ? "flex-col overflow-y-auto" : "flex-col",
           )}
         >
@@ -851,10 +867,12 @@ function Layout() {
               data-focus-ring="parent"
               className={cn(
                 "min-w-0 flex-1 overflow-x-clip outline-none bg-[linear-gradient(to_bottom,var(--color-main-tint),transparent_18rem),var(--theme-backdrop)]",
-                !flowingWorkspace && "min-h-0 overflow-y-auto",
+                !flowingWorkspace && "min-h-0 overflow-y-auto overscroll-y-contain",
               )}
             >
-              <Outlet context={{ calendarOpen, openCalendar } satisfies ShellContext} />
+              <PageReads>
+                <Outlet context={{ calendarOpen, openCalendar } satisfies ShellContext} />
+              </PageReads>
             </main>
             <div ref={besideFooter} hidden={!beside} className="shrink-0" />
           </div>
@@ -1012,6 +1030,10 @@ function Layout() {
             terminalOpen={terminalOpen && selectedPanel === "terminal"}
             onToggleTerminal={() => toggleTerminal(beside)}
           />,
+          headerHost,
+        )}
+        {createPortal(
+          <PullSign page={mainContent} box={flowingWorkspace ? scroller : mainContent} alone={compact} />,
           headerHost,
         )}
         {/* Moving the mounted controls preserves their state when the side panel moves below. */}

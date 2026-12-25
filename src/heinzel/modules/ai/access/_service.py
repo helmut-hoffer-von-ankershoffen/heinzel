@@ -83,6 +83,8 @@ CLIENTS = {"openai": "OpenAI", "anthropic": "Anthropic"}
 MODEL_API = "pydantic-ai"
 GATEWAY = "gateway"
 CHATGPT = "chatgpt"
+SECTION_IN_APP = "Settings, AI"
+"""Where the app offers what the commands here do."""
 
 
 def state(status: AccessStatus, last: LastTest | None) -> AccessState:
@@ -543,15 +545,36 @@ class AccessService:
         chosen = next((o for o in listing.options if o.in_use), None)
         if chosen is None:
             fix = listing.next[0] if listing.next else f"hz ai access use {DEFAULT}"
-            return [Check(name="ai access", status=Status.DEGRADED, detail=listing.note or "none in use", fix=fix)]
+            detail = listing.note or "none in use"
+            return [_problem(detail, fix, "The AI you chose isn't installed here", "Choose another one")]
         detail = f"{chosen.name}: {chosen.status}" + (f"; {chosen.detail}" if chosen.detail else "")
         if chosen.status in {"needs setup", "not signed in", "test failed", "error"}:
             fix = chosen.fix or f"hz ai access test --name {chosen.name}"
-            return [Check(name="ai access", status=Status.DEGRADED, detail=detail, fix=fix)]
+            return [_problem(detail, fix, *_in_words(chosen))]
         if listing.note:
             fix = listing.next[0] if listing.next else ""
-            return [Check(name="ai access", status=Status.DEGRADED, detail=listing.note, fix=fix)]
+            cause = f"The chat doesn't use the AI you chose, {chosen.title}"
+            return [_problem(listing.note, fix, cause, f"Choose {chosen.title} again")]
         return [Check(name="ai access", status=Status.UP, detail=detail)]
+
+
+def _in_words(chosen: AccessOption) -> tuple[str, str]:
+    """What is wrong with the AI in use and what the person does about it, without a command."""
+    title = chosen.title
+    match chosen.status:
+        case "not signed in":
+            return f"Your AI, {title}, isn't signed in", "Sign in"
+        case "needs setup":
+            return f"Your AI, {title}, isn't set up yet", chosen.needs or "Set it up"
+        case "test failed":
+            return f"Your AI, {title}, didn't answer when it was last tested", "Test it again"
+        case _:
+            return f"Your AI, {title}, doesn't say whether it is ready", "Test it"
+
+
+def _problem(detail: str, fix: str, cause: str, does: str) -> Check:
+    remedy = f"{does} under {SECTION_IN_APP}"
+    return Check(name="ai access", status=Status.DEGRADED, detail=detail, fix=fix, cause=cause, remedy=remedy)
 
 
 def _within(call: Callable[[], AccessTest], seconds: float) -> AccessTest | None:

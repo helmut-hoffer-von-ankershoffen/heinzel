@@ -366,3 +366,39 @@ def test_lane_b_summary_names_the_gate_and_its_steps(tmp_path):
     assert "Upgrade in place, published to candidate (gate)" in text
     assert "| B3 |" not in text
     assert "| B4 | NOT_RUN |" in text
+
+
+def test_only_the_last_of_two_servers_must_leave_nothing_behind(tmp_path, monkeypatch):
+    """The first one ends while the other still runs from the same folder, which is no fault."""
+    running = {"server-a": 41, "server-b": 42}
+
+    def listed(*_args, **_options):
+        return SimpleNamespace(stdout="\n".join(f"{tmp_path}/bin/python {name}" for name in running))
+
+    def no_group(_pid, _signal):
+        raise ProcessLookupError
+
+    clock = iter(range(0, 10_000, 5))
+    monkeypatch.setattr(scenario.HARNESS.subprocess, "run", listed)
+    monkeypatch.setattr(scenario.HARNESS.os, "killpg", no_group)
+    monkeypatch.setattr(scenario.HARNESS.time, "monotonic", lambda: next(clock))
+    monkeypatch.setattr(scenario.HARNESS.time, "sleep", lambda _seconds: None)
+    monkeypatch.setattr(scenario.HARNESS.socket, "create_connection", lambda *_a, **_o: (_ for _ in ()).throw(OSError))
+    case = SimpleNamespace(root=tmp_path)
+
+    class Server:
+        def __init__(self, label, ends=True):
+            self.label, self.ends, self.stopped = label, ends, False
+
+        def stop(self, others=False):
+            self.stopped = True
+            if self.ends:
+                del running[self.label]
+            scenario.HARNESS.Case.verify_cleanup(case, 1, running.get(self.label, 7), others)
+
+    first, last = Server("server-a"), Server("server-b")
+    assert scenario.stop_all(case, [first, last]) == {"stopped": ["server-a", "server-b"]}
+
+    running.update({"server-a": 41, "server-b": 42})
+    with pytest.raises(scenario.HARNESS.StepFailed, match="1 owned process"):
+        scenario.stop_all(case, [Server("server-a"), Server("server-b", ends=False)])

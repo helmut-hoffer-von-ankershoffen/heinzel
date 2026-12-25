@@ -18,7 +18,7 @@ __lazy_modules__ = ["heinzel.modules.system.updater._schedule_policy"]
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from functools import partial
 from typing import Protocol
 
@@ -151,7 +151,7 @@ def _what(version: str) -> str:
 
 
 def _at(moment: datetime) -> str:
-    return f"{moment.astimezone(UTC):%Y-%m-%d %H:%M} UTC"
+    return f"{moment.astimezone():%Y-%m-%d %H:%M %Z}"  # the time on this machine's own clock
 
 
 def early_core(  # noqa: PLR0913 - each fact the decision rests on, by keyword

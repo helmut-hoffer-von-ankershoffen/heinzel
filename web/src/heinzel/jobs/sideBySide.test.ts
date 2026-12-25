@@ -32,6 +32,11 @@ it("keeps every character, line breaks too", () => {
   expect(whole(sideBySide("Look at my mail.\n\n- first the school\n- then the rest", now)?.now)).toBe(now);
 });
 
+it("takes a text with very many spaces, as a model may write one", () => {
+  const both = sideBySide(TASK, `${TASK}${" ".repeat(100_000)}`);
+  expect([marked(both?.was), marked(both?.now), whole(both?.now)]).toEqual([[], [], TASK]);
+});
+
 it("marks nothing where the job is another one altogether", () => {
   expect(sideBySide(TASK, "Say what time it is, every hour, and nothing else at all, please.")).toBeNull();
 });

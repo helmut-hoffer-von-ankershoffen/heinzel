@@ -47,7 +47,7 @@ describe("TopBar title", () => {
     expect(await screen.findByText("Weather")).toBeInTheDocument();
   });
 
-  it("lets the plugin's name give way before the page's own name", () => {
+  it("lets the plugin's name go whole before the page's own name is cut", () => {
     const client = new QueryClient();
     client.setQueryData(
       ["ui", "views"],
@@ -68,10 +68,15 @@ describe("TopBar title", () => {
       </QueryClientProvider>,
     );
     const title = screen.getByRole("button", { name: "Heinzel Media: Drafts" });
-    const [plugin, page] = Array.from(title.querySelectorAll(".truncate"));
-    expect([plugin?.textContent, page?.textContent]).toEqual(["Heinzel Media:", " Drafts"]);
-    expect(plugin).toHaveClass("shrink-[999]");
-    expect(page).not.toHaveClass("shrink-[999]");
+    // jsdom lays nothing out; web/e2e/titlebar.mjs measures it. Read aloud, the plugin's name still comes first.
+    const row = title.firstElementChild;
+    const [plugin, page] = Array.from(row?.children ?? []);
+    expect([plugin?.textContent, page?.textContent]).toEqual(["Heinzel Media: ", "Drafts"]);
+    // The page's name is placed first, so the plugin's is the one that wraps to the second line, which is not shown.
+    expect(row).toHaveClass("flex-wrap", "h-[1lh]", "overflow-clip");
+    expect(plugin).toHaveClass("order-2", "whitespace-pre"); // the space after the colon stays
+    expect(page).toHaveClass("order-1", "max-w-full");
+    expect(page?.querySelector("svg")).not.toBeNull(); // the arrow stands right behind the name
   });
 });
 
@@ -340,7 +345,10 @@ describe("compact TopBar menus", () => {
     expect(idle).not.toHaveAttribute("aria-describedby");
     expect(idle).not.toHaveTextContent("Idle time zones");
     expect(shortcuts[4]).toBeDisabled();
-    expect(shortcuts[4]).toHaveAttribute("title", "Clock service offline");
+    // Why it does nothing is in words: a disabled button's tooltip reaches no finger and no keyboard.
+    expect(within(shortcuts[4] as HTMLElement).getByText("Clock service offline")).toBeVisible();
+    expect(shortcuts[4]).toHaveAccessibleDescription("Clock service offline");
+    expect(shortcuts[4]).not.toHaveAttribute("title");
     expect(tool.queryByRole("button", { name: "Hidden clock" })).not.toBeInTheDocument();
     expect(tool.queryByText(/Copy/)).not.toBeInTheDocument();
 
@@ -377,7 +385,11 @@ describe("compact TopBar menus", () => {
     const copyText = vi.spyOn(navigator.clipboard, "writeText");
     const title = screen.getByRole("button", { name: "Doctor" });
     await user.click(title);
-    const menu = screen.getByRole("menu", { name: "Doctor" });
+    // It holds things to do with this page, not other pages, and says so before and after it opens.
+    expect(title).toHaveAttribute("title", "Copy this page’s link or command");
+    const menu = screen.getByRole("menu", { name: "This page: Doctor" });
+    expect(within(menu).getByText("This page")).toBeVisible();
+    expect(within(menu).getByText("hz system doctor")).not.toHaveClass("truncate");
     const command = within(menu).getByRole("menuitem", { name: /Copy the hz command/ });
     const link = within(menu).getByRole("menuitem", { name: "Copy link to this screen" });
     expect(within(menu).getAllByRole("menuitem")).toEqual([command, link]);

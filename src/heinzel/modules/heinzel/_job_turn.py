@@ -121,10 +121,18 @@ class JobRights(TurnDataRights):
         self._kinds = kinds
         self._unread = unread
 
-    def note_answer(self, call: str, kinds: tuple[DataKind, ...], missing: list[str], *, got: bool) -> None:
-        """Keep what a read could not read, for the line under the report."""
+    def note_answer(
+        self,
+        call: str,
+        kinds: tuple[DataKind, ...],
+        missing: list[str],
+        *,
+        got: bool,
+        since: datetime | None = None,
+    ) -> None:
+        """Keep what a read could not read, and how far back it went, for the lines before the report."""
         if self._unread is not None:
-            self._unread.note(call, kinds, missing, got=got)
+            self._unread.note(call, kinds, missing, got=got, since=since)
 
     def holds(self, kind: DataKind) -> bool:
         """Whether the yes covers `kind`."""

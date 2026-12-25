@@ -283,6 +283,8 @@ class JobTools:
         self.unread = Unread()
         self.expected: frozenset[DataKind] = frozenset()
         """In a run: the kinds it is named for when it does not look at them."""
+        self.still: Callable[[], None] = lambda: None
+        """In a run: raises when it may not go on; asked once more before its answer stands anywhere."""
         self.not_asked: list[str] = []
         """In a run: the lines about connectors nobody asked."""
         self.report = ""
@@ -459,7 +461,11 @@ class JobTools:
 
         In a chat: what is different about the Heinzel's jobs. In a run: what was not read. It comes first because an
         open comment in the answer hides everything behind it.
+
+        Raises:
+            HeinzelError: If this is a run, and the person took back what it may use or stopped its job meanwhile.
         """
+        self.still()
         self.report = text
         said = [
             said_first(self.missing()),

@@ -35,7 +35,8 @@ def test_no_mac_job_collects_the_sessions_again():
         "macos-supervised": ["supervised", "web-2", "web-4"],
         "macos-apps": ["cli"],  # first, in the untouched environment, then the app builds
     }
-    assert JOBS["macos-apps"]["steps"][2]["run"] == "make test-e2e SUITE=cli"
+    first = next(step for step in JOBS["macos-apps"]["steps"] if step.get("run", "").startswith("make "))
+    assert first["run"] == "make test-e2e SUITE=cli"
 
 
 @pytest.mark.parametrize("job", E2E_JOBS)
@@ -56,10 +57,10 @@ def test_the_new_job_runs_exactly_when_the_web_job_runs():
     assert new["if"] == web["if"]
     assert new["runs-on"] == web["runs-on"]  # the same trust rule: fork pull requests stay off the VMs
     assert new["env"] == web["env"]
-    assert new["permissions"] == web["permissions"] == {"contents": "read"}
-    setup = [step.get("name") or step.get("uses") for step in web["steps"][:5]]
-    assert [step.get("name") or step.get("uses") for step in new["steps"][:5]] == setup
-    assert "steps.browsers.outcome == 'success'" in new["steps"][5]["if"]
+    assert new["permissions"] == web["permissions"] == {"actions": "read", "contents": "read"}
+    setup = [step.get("name") or step.get("uses") for step in web["steps"][:6]]
+    assert [step.get("name") or step.get("uses") for step in new["steps"][:6]] == setup
+    assert "steps.browsers.outcome == 'success'" in new["steps"][6]["if"]
 
 
 def test_ci_ok_requires_the_new_job_wherever_it_requires_the_web_job():

@@ -350,6 +350,8 @@ normale = "normale" # French, "école normale" in the team short-name vectors
 extend-ignore-re = [
   '\b[0-9a-f]{7,40}\b', # commit hashes in the changelog
   '\[!c\]o[n]fig', # the path glob `[!t]*[!c]onfig.ts` in scripts/release_policy.json (not a word)
+  '\|und\|i[s]t\||\|e[i]n\|eine\|', # the small German words by which a job's language is told (_job_language.py)
+  '"Lies meine Mails [^"]*"', # a job in German, in the test of that
 ]
 
 [tool.typos.files]
@@ -403,7 +405,7 @@ ignore_imports = [
 [[tool.importlinter.contracts]]
 name = "Every module could be a plugin: top-level modules don't import each other, they inject services by type"
 type = "independence"
-modules = ["heinzel.modules.ai", "heinzel.modules.graph", "heinzel.modules.org", "heinzel.modules.system", "heinzel.modules.telemetry", "heinzel.modules.heinzel"]
+modules = ["heinzel.modules.ai", "heinzel.modules.graph", "heinzel.modules.org", "heinzel.modules.system", "heinzel.modules.telemetry", "heinzel.modules.heinzel", "heinzel.modules.work"]
 
 [[tool.importlinter.contracts]]
 name = "Modules use only the kernel's public API, like plugins"
@@ -448,7 +450,7 @@ ignore_imports = [
 [[tool.importlinter.contracts]]
 name = "Contexts import the spec and the ports, not each other (contexts.toml)"
 type = "independence"
-modules = ["heinzel.modules.system.updater", "heinzel.modules.system.lifecycle", "heinzel.modules.system.client", "heinzel.modules.system.daemon", "heinzel.modules.system.plugin", "heinzel.modules.heinzel", "heinzel.modules.ai", "heinzel.modules.ui.browser"]
+modules = ["heinzel.modules.system.updater", "heinzel.modules.system.lifecycle", "heinzel.modules.system.client", "heinzel.modules.system.daemon", "heinzel.modules.system.plugin", "heinzel.modules.heinzel", "heinzel.modules.work", "heinzel.modules.ai", "heinzel.modules.ui.browser"]
 ignore_imports = [
     "heinzel.modules.system.updater._plugin_releases -> heinzel.modules.system.plugin._models",
     "heinzel.modules.system.updater._plugin_releases -> heinzel.modules.system.plugin._sources",

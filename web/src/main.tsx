@@ -6,6 +6,7 @@ import { adoptToken, deviceToken, followTokenLinks, sessionToken } from "@/api/t
 import { startWithoutKeptTheme } from "@/layout/keptTheme";
 import { MenuBarSurface, menuBarMode, menuBarSurface } from "@/layout/MenuBarCalendar";
 import { applyTheme, followSystem } from "@/layout/theme";
+import { grabStrips } from "@/lib/grabStrips";
 import { expireDrafts } from "@/lib/keptDrafts";
 import { focusPressedButtons } from "@/lib/pressFocus";
 import { captureInstallPrompt } from "@/pwa/install";
@@ -17,6 +18,7 @@ import "./index.css";
 // HTML's scripts are the frontend identity a verified update checks, and only hashed /assets/ files belong to it.
 import "../public/boot-retry.js";
 
+grabStrips(); // a card with several pages turns when the mouse pulls it
 focusPressedButtons(); // before any handler of the app: a pressed button has the focus in WebKit too
 expireDrafts(); // what was kept for longer than a day goes, whichever chat it was in
 

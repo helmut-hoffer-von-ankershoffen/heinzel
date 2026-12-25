@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import vm from "node:vm";
-import { album, albumIntent, verified, remoteURL, filmResponse, filmURL, installWorkspaceFilm, createAlbumTransport } from "../src/album-transport.js";
+import { albums, firstAlbum as album, albumIntent, verified, remoteURL, filmResponse, filmURL, installWorkspaceFilm, createAlbumTransport } from "../src/album-transport.js";
 
 test("catalog pins all 37 identities and the approved extended digest", () => {
   assert.equal(album.tracks.length, 37);
@@ -11,11 +11,31 @@ test("catalog pins all 37 identities and the approved extended digest", () => {
   assert.equal(album.tracks.find(t => t.id === "berlin-evening-extended").media.sha256,
     "306c4b7f00c9f89aa80b624f7dcaeace22c52a14ece3b3f7a1e9b107d6c0f126");
 });
+const [newest] = albums;
+test("the newest album comes first and every track belongs to one album", () => {
+  assert.deepEqual(albums.map(({ id, tracks }) => [id, tracks.length]),
+    [["stay-close-until-we-see-the-light", 14], ["dreaming-of-electric-snow", 37]]);
+  const ids = albums.flatMap(({ tracks }) => tracks.map(({ id }) => id));
+  assert.equal(new Set(ids).size, ids.length);
+  for (const { media, position } of newest.tracks) {
+    assert.match(remoteURL(media), /\/media\/sha256\/[a-f0-9]{64}\.mp4$/);
+    assert.equal(newest.tracks[position - 1].media, media);
+  }
+});
+test("the page is told the albums this app can play", async () => {
+  const preload = await readFile(new URL("../src/preload.cjs", import.meta.url), "utf8");
+  assert.deepEqual(JSON.parse(/albums: Object\.freeze\((\[[^\]]*\])\)/.exec(preload)[1]), albums.map(({ id }) => id));
+});
 test("only catalog selection and narrow intents cross the boundary", () => {
   assert.equal(albumIntent("select", { trackID: album.tracks[0].id }), "select");
   for (const [action, options] of [["select", { trackID: "../bad" }], ["play", { url: "file:///etc/passwd" }],
-    ["select", { trackID: album.tracks[0].id, url: "https://example.com" }], ["execute", {}], ["play", []]])
-    assert.throws(() => albumIntent(action, options));
+    ["select", { trackID: album.tracks[0].id, url: "https://example.com" }], ["execute", {}], ["play", []],
+    ["play", { albumID: "other" }], ["play", { albumID: undefined }], ["play", { trackID: album.tracks[0].id }],
+    ["select", { albumID: album.id }], ["select", { albumID: newest.id, trackID: album.tracks[0].id }],
+    ["next", { albumID: album.id }], ["toggle", { albumID: album.id }]])
+    assert.throws(() => albumIntent(action, options), JSON.stringify([action, options]));
+  assert.equal(albumIntent("play", { albumID: newest.id }), "play");
+  assert.equal(albumIntent("select", { albumID: newest.id, trackID: newest.tracks[0].id }), "select");
 });
 test("cache verification requires both exact bytes and digest", () => {
   const bytes = Buffer.from("verified fixture");
@@ -165,6 +185,70 @@ test("resume and same-track reselection preserve position; selecting another pla
 });
 
 
+test("picking an album plays it from its start, and a page that names none means the first album", async () => {
+  const f = transportFixture();
+  const picked = await f.transport.handle("play", { albumID: newest.id });
+  assert.equal(picked.media.albumID, newest.id);
+  assert.equal(picked.media.selectedTrackID, newest.tracks[0].id);
+  assert.deepEqual(picked.media.tracks.map(({ id }) => id), newest.tracks.map(({ id }) => id));
+  assert.equal(picked.total, 14);
+  assert.equal(picked.totalBytes, newest.tracks.reduce((sum, { media }) => sum + media.bytes, 0));
+  await f.transport.handle("next");
+  f.advance(30);
+  await f.transport.handle("pause");
+  // The same album again goes on where it was; the other one starts at its first track.
+  assert.equal((await f.transport.handle("play", { albumID: newest.id })).positionSeconds, 30);
+  const other = await f.transport.handle("play");
+  assert.equal(other.media.albumID, album.id);
+  assert.equal(other.media.selectedTrackID, album.tracks[0].id);
+  assert.equal(other.positionSeconds, 0);
+  assert.equal(other.total, 37);
+  await f.transport.handle("pause");
+});
+test("next and previous stay inside the album at both ends", async () => {
+  const f = transportFixture();
+  for (const each of albums) {
+    await f.transport.handle("play", { albumID: each.id });
+    const before = await f.transport.handle("previous");
+    assert.equal(before.media.albumID, each.id);
+    assert.equal(before.media.selectedTrackID, each.tracks.at(-1).id);
+    const after = await f.transport.handle("next");
+    assert.equal(after.media.albumID, each.id);
+    assert.equal(after.media.selectedTrackID, each.tracks[0].id);
+  }
+  await f.transport.handle("pause");
+});
+test("a track names its album, and a refused source is loaded again before it plays", async () => {
+  const f = transportFixture();
+  const chosen = await f.transport.handle("select", { trackID: newest.tracks[2].id });
+  assert.equal(chosen.media.albumID, newest.id);
+  const load = f.media.load;
+  f.media.load = () => { throw new Error("no source"); };
+  await assert.rejects(f.transport.handle("play", { albumID: album.id }), /no source/);
+  f.media.load = load;
+  const sources = f.calls.filter(action => action === "source").length;
+  assert.equal((await f.transport.handle("toggle")).media.albumID, album.id);
+  assert.equal(f.calls.filter(action => action === "source").length, sources + 1);
+  await f.transport.handle("pause");
+});
+test("each album keeps its own download: the other one neither stops nor shows it", async () => {
+  const waiting = new Map();
+  const f = transportFixture((url, { signal }) => new Promise((_resolve, reject) => {
+    waiting.set(url, reject);
+    signal.addEventListener("abort", () => reject(new Error("aborted")));
+  }));
+  await f.transport.handle("resumeDownload");
+  assert.equal(f.transport.snapshot().phase, "downloading");
+  const other = await f.transport.handle("play", { albumID: newest.id });
+  assert.equal(other.phase, "downloading");
+  while (waiting.size < 2) await new Promise(setImmediate); // the first album's own request is still open
+  const paused = await f.transport.handle("pauseDownload");
+  assert.equal(paused.phase, "paused");
+  await f.transport.handle("pausePlayback");
+  assert.equal((await f.transport.handle("play", { albumID: album.id })).phase, "downloading");
+  await f.transport.handle("cancelDownload");
+  await f.transport.handle("pause");
+});
 test("choosing another track while paused moves to it and starts it", async () => {
   const f = transportFixture();
   await f.transport.handle("play");

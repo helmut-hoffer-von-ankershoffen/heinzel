@@ -1112,13 +1112,14 @@ class Case:
             fail(f"{label}: announced an unexpected address; it was not contacted")
         return Session(self, process, label, base, token, port, allowed)
 
-    def verify_cleanup(self, port, pid):
+    def verify_cleanup(self, port, pid, others=False):
+        """Nothing of one server is left; of the whole case only when no other server of it still runs (`others`)."""
         deadline = time.monotonic() + 15
         while True:
             lines = subprocess.run(
                 ["/bin/ps", "-axo", "command="], capture_output=True, text=True, timeout=15, check=False
             ).stdout.splitlines()
-            leftovers = sum(str(self.root) in line for line in lines)
+            leftovers = 0 if others else sum(str(self.root) in line for line in lines)
             try:
                 with socket.create_connection(("127.0.0.1", port), timeout=1):
                     listening = True
@@ -1157,7 +1158,7 @@ class Session:
             error.close()
             return error.code, body
 
-    def stop(self):
+    def stop(self, others=False):
         if self.stopped:
             return None
         self.stopped = True
@@ -1171,7 +1172,7 @@ class Session:
         check(pending is None, f"{self.label}: the foreground app had exited before it was stopped ({pending})")
         status = self.process.status
         check(status in (0, 130, -2), f"{self.label}: foreground stopped with {status} (None: needed SIGKILL), {log}")
-        self.case.verify_cleanup(self.port, pid)
+        self.case.verify_cleanup(self.port, pid, others)
         return {"foreground_stop_status": status, "log": log}
 
 
@@ -2682,9 +2683,12 @@ def ui_remaining(deadline, limit):
 
 
 def account_trigger(browser):
-    """The real account-menu button for this case's explicitly supplied fictional identity."""
-    title = PROFILE_FIXTURE["HZ_ORG__NAME"] + " · " + PROFILE_FIXTURE["HZ_ORG__ROLE"]
-    selector = "button[aria-haspopup='menu'][title=" + json.dumps(title, ensure_ascii=False) + "]"
+    """The real account-menu button for this case's explicitly supplied fictional identity.
+
+    Its title is the person's whole name and then the role in hz's own words, which a version may put better.
+    """
+    title = PROFILE_FIXTURE["HZ_ORG__NAME"] + " · "
+    selector = "button[aria-haspopup='menu'][title^=" + json.dumps(title, ensure_ascii=False) + "]"
     candidate = browser.locate(selector, PROFILE_FIXTURE["HZ_ORG__NAME"].split()[0], False)
     return (
         "(()=>{const matches=[...document.querySelectorAll(" + json.dumps(selector) + ")]"

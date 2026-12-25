@@ -26,7 +26,7 @@ export const FOOTER_RELOCATED = "hz:footer-relocated";
 const MEASURED_ATTRIBUTES = ["data-state", "aria-expanded"];
 
 type Registered = { element: HTMLElement; host: HTMLElement; priority: number; pinned: boolean };
-type Layout = { measured: string[]; hidden: string[]; empty: string[]; wordless: boolean; width: number };
+type Layout = { measured: string[]; hidden: string[]; empty: string[]; worded: string[]; width: number };
 type Context = Layout & {
   thumb: boolean;
   register: (id: string, item: Registered) => () => void;
@@ -39,6 +39,8 @@ const FooterContext = createContext<Context | null>(null);
 const FooterVisibility = createContext(true);
 /** Whether an item stands in the list under More, where a word has room. */
 const InMore = createContext(false);
+/** The part an item stands in, so that its word asks for its own room. */
+const PartId = createContext("");
 export const useFooterVisibility = () => useContext(FooterVisibility);
 const targets = (element: HTMLElement) => [element, ...element.querySelectorAll("[data-footer-word]")];
 /** Opens the More list, when there is a footer to open it in; a no-op otherwise. */
@@ -72,7 +74,7 @@ export function FooterLayout({
   const lastFocused = useRef<string | null>(null);
   const [overflowOpen, setOverflowOpen] = useState(false);
   const [overflowTarget, setOverflowTarget] = useState<HTMLElement | null>(null);
-  const [layout, setLayout] = useState<Layout>({ measured: [], hidden: [], empty: [], wordless: false, width: 0 });
+  const [layout, setLayout] = useState<Layout>({ measured: [], hidden: [], empty: [], worded: [], width: 0 });
   const queue = useCallback(() => {
     if (pending.current !== null) return;
     pending.current = requestAnimationFrame(() => {
@@ -117,6 +119,7 @@ export function FooterLayout({
       const item = id ? registered.current.get(id) : null;
       if (!id || id === FOOTER_MORE || !item) return [];
       const state = item.element.querySelector<HTMLElement>("[data-state]")?.dataset.state;
+      const rank = item.priority + (state === "bad" ? 200 : state === "warn" ? 100 : 0);
       // What arrives late may not close what a person is reading: the item of an open pane goes first until the pane
       // closes. A footer of another width (a turned phone) is laid out anew and closes it.
       const reading =
@@ -128,27 +131,24 @@ export function FooterLayout({
           id,
           width: item.element.getBoundingClientRect().width,
           pinned: item.pinned,
-          priority: reading
-            ? Number.MAX_SAFE_INTEGER
-            : item.priority + (state === "bad" ? 200 : state === "warn" ? 100 : 0),
+          priority: reading ? Number.MAX_SAFE_INTEGER : rank,
+          rank,
         },
       ];
     });
-    // The one item that shows a word beside its icon while there is room (FooterWord).
-    const word = element.querySelector("[data-footer-word]") ?? overflowTarget?.querySelector("[data-footer-word]");
-    const worded = word?.closest<HTMLElement>("[data-footer-content]");
-    const wordWidth = word?.getBoundingClientRect().width ?? 0;
-    const wordShown = !!word && word.parentElement?.style.width !== "0px";
-    const iconWidth = (worded?.getBoundingClientRect().width ?? 0) - (wordShown ? wordWidth : 0);
-    const variants = footerWidths(
-      available,
-      measured,
-      gap,
-      worded?.dataset.footerContent
-        ? { id: worded.dataset.footerContent, expanded: iconWidth + wordWidth, compact: iconWidth }
-        : null,
-    );
-    const moreWidth = registered.current.get(FOOTER_MORE)?.element.getBoundingClientRect().width ?? 24;
+    // Names beside icons (FooterWord). Their order goes by what an item says, not by whether its pane is open: the bar
+    // must not move under the pointer that opened it.
+    const words = measured.flatMap(({ id, width, rank }) => {
+      const word = registered.current.get(id)?.element.querySelector<HTMLElement>("[data-footer-word]");
+      if (!word) return [];
+      const own = word.getBoundingClientRect().width;
+      const compact = width - (word.parentElement?.style.width === "0px" ? 0 : own);
+      const first = word.dataset.footerWord === "first";
+      return [{ id, compact, expanded: compact + own, rank: first ? Number.MAX_SAFE_INTEGER : rank }];
+    });
+    // A phone's bar is all icons, like the navigation beside it: no room for words, and none counted that still stand.
+    const variants = footerWidths(thumb ? 0 : available, measured, gap, words);
+    const moreWidth = registered.current.get(FOOTER_MORE)?.element.getBoundingClientRect().width ?? 32;
     const next = fitFooter(available, variants.items, gap, moreWidth);
     const measuredIds = measured.map((item) => item.id);
     const empty = variants.items.filter((item) => item.width <= 0).map((item) => item.id);
@@ -167,7 +167,7 @@ export function FooterLayout({
     setLayout((current) =>
       current.width === available &&
       current.measured.join("\0") === measuredIds.join("\0") &&
-      current.wordless === variants.wordless &&
+      current.worded.join("\0") === variants.worded.join("\0") &&
       current.hidden.join("\0") === next.hidden.join("\0") &&
       current.empty.join("\0") === empty.join("\0")
         ? current
@@ -175,7 +175,7 @@ export function FooterLayout({
             measured: measuredIds,
             hidden: next.hidden,
             empty,
-            wordless: variants.wordless,
+            worded: variants.worded,
             width: available,
           },
     );
@@ -292,11 +292,7 @@ export function FooterPart({
     return () => cancelAnimationFrame(frame);
   }, [host, inOverflow, overflowTarget, concealed]);
   useLayoutEffect(() => () => host.remove(), [host]);
-  const description =
-    label ??
-    content.current?.querySelector("button")?.getAttribute("aria-label") ??
-    content.current?.querySelector("button")?.textContent ??
-    id;
+  const description = label ?? nameOf(content.current?.querySelector("button")) ?? id;
   // Under More an item is one row, its name beside its icon, unless it shows that name itself.
   const named = inOverflow && !shows(content.current, description);
   return (
@@ -331,9 +327,11 @@ export function FooterPart({
             data-footer-content={id}
             className={cn("inline-flex w-max shrink-0 items-center text-ui", thumb && THUMB)}
           >
-            <InMore value={inOverflow}>
-              <FooterVisibility value={!concealed || inOverflow}>{children}</FooterVisibility>
-            </InMore>
+            <PartId value={id}>
+              <InMore value={inOverflow}>
+                <FooterVisibility value={!concealed || inOverflow}>{children}</FooterVisibility>
+              </InMore>
+            </PartId>
           </div>
           {named && <span className="min-w-0 break-words text-ui-sm">{description}</span>}
         </div>,
@@ -341,6 +339,13 @@ export function FooterPart({
       )}
     </>
   );
+}
+
+/** What a button is called, without the word beside its icon, which repeats it. */
+function nameOf(button: HTMLElement | null | undefined): string | null {
+  if (!button) return null;
+  const words = [...button.querySelectorAll("[data-footer-word]")].map((word) => word.textContent ?? "").join("");
+  return button.getAttribute("aria-label") ?? button.textContent?.slice(0, -words.length || undefined).trim() ?? null;
 }
 
 /** Whether an item says `name` for everyone to read; a text only for screen readers does not count. */
@@ -360,14 +365,25 @@ function pressBeside({ target, currentTarget }: ReactMouseEvent<HTMLElement>, it
   if (!another) button?.click();
 }
 
-/** The word beside an icon: it gives its room away before any item leaves the bar, and has it again under More. One
- *  item of the bar can have one. */
-export function FooterWord({ children }: { children: string }) {
+/**
+ * The name beside an icon, last in its button: it is there while the bar has room, and gone before any item has to leave
+ * it. `first`: the button does something and has no pane that says what, so it has its word before the others, and
+ * keeps it under More.
+ */
+export function FooterWord({ children, first = false }: { children: string; first?: boolean }) {
   const inMore = useContext(InMore);
-  const wordless = useFooterLayout().wordless && !inMore;
+  const id = useContext(PartId);
+  const layout = useContext(FooterContext);
+  // Outside a footer nothing measures the room; under More a row has its name beside it already.
+  if (!layout || (inMore && !first)) return null;
+  const wordless = !layout.worded.includes(id) && !inMore;
   return (
     <span aria-hidden className="overflow-hidden" style={wordless ? { width: 0 } : undefined}>
-      <span data-footer-word className="inline-block whitespace-pre pl-1.5 text-ui-sm font-normal">
+      {/* Not painted, but read: what stands before it is another word ("3 Heinzels"), as its spoken name has it. */}{" "}
+      <span
+        data-footer-word={first ? "first" : ""}
+        className="inline-block whitespace-pre pl-1.5 text-ui-sm font-normal"
+      >
         {children}
       </span>
     </span>
@@ -464,7 +480,7 @@ export function FooterMore() {
         aria-label={t("status.more")}
         title={t("status.more")}
         onClick={() => setOverflowOpen(!open)}
-        className="flex size-6 items-center justify-center rounded hover:bg-accent/60 hover:text-foreground"
+        className="flex size-8 items-center justify-center rounded hover:bg-accent/60 hover:text-foreground"
       >
         <Ellipsis aria-hidden className="size-4" />
       </button>

@@ -114,6 +114,8 @@ export const keys = {
     show: ["org", "show"],
     meetings: ["org", "meetings"],
     reminders: ["org", "calendar-reminders-status"],
+    /** The meetings of every week that was read, for a round over all of them. */
+    everyWeek: ["org", "calendar"],
     calendar: (offset: number) => ["org", "calendar", offset] as const,
     agenda: ["org", "agenda"],
     calendars: ["org", "calendars"],
@@ -185,7 +187,9 @@ export const keys = {
     browserCookies: {
       imported: ["ui", "browser", "cookie", "imported"],
       preview: (profile: string) => ["ui", "browser", "cookie", "preview", profile] as const,
+      previews: ["ui", "browser", "cookie", "preview"],
       profiles: ["ui", "browser", "cookie", "profiles"],
+      status: ["ui", "browser", "cookie", "status"],
     },
     navigation: ["ui", "navigation"],
     savesOnClick: ["ui", "saves-on-click"],

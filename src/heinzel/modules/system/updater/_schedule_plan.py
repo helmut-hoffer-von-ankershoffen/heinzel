@@ -23,8 +23,8 @@ DEV_CHECK_EVERY = timedelta(minutes=1)
 itself is found on PyPI (kept with its ETag, so an unchanged answer is a `304`) and github.com's download redirect
 (`_release_index`), its acceptance marker is one asset download; each plugin from the index is one GET of PyPI; a
 tagged plugin's tags come from an anonymous `git ls-remote`. Only a new release is asked further, through the
-person's `gh` login (`gh api --cache 10m`): its commit, its GitHub Release and, for an index plugin, that Release's
-files."""
+person's `gh` login, kept for ten minutes (`_gh_kept.gh_keeps`): its commit, its GitHub Release and, for an index
+plugin, that Release's files."""
 DEV_JITTER = timedelta(seconds=15)
 """At most this much is added to each check on Dev at random."""
 
@@ -747,7 +747,10 @@ def check_answer(
     """The next check, why there is none, and what is held, for `hz system update` (`Schedule.check_schedule`)."""
     holds: list[JsonValue] = [*calm, *plan.held_plugins]
     if plan.core_held is not None:
-        accepting = f"hz {shown_version(plan.core_held)} is not accepted yet: its release has not passed acceptance."
+        accepting = (
+            f"hz {shown_version(plan.core_held)} waits: it has not passed its acceptance tests yet; "
+            "it installs itself once it has."
+        )
         holds.insert(0, plan.core_held_reason or accepting)
     if reason is None and waiting:
         reason = "The web server has not scheduled its next check yet."

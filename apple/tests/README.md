@@ -40,9 +40,10 @@ from the repository root, use a new, nonexistent scratch directory:
 python3 apple/tests/run_soundscape_album.py --scratch "${TMPDIR:-/tmp}/soundscape-proof-$(uuidgen)"
 ```
 
-This command generates two tiny playable videos and PNG posters, compiles the current
-injected library/player with the CLI assertions, and runs muted probes. It selects
-`dreaming-of-electric-snow` using fictional `Example Track 1` / `Example Track 2` titles.
+This command generates two tiny playable, silent videos and PNG posters per album, compiles the current
+injected library/player with the CLI assertions, and runs muted probes. The first album is
+`dreaming-of-electric-snow`, the second `stay-close-until-we-see-the-light`, both with fictional
+`Example Track` titles.
 All generated media, source copies and SHA-256 pins, compile/probe logs and isolated
 HOME/cache directories stay in scratch. Each invocation uses a unique defaults suite;
 the shared-container lookup is shimmed to nil and widget publishing stays in memory.
@@ -51,7 +52,10 @@ track to exercise partial download controls.
 
 Coverage includes initial streaming Play and widget-style pause, durable cancellation,
 pre-manifest pause/cancel restoration, rapid download pause/resume, cold ready restoration,
-local decode, transport/repeat, Watch and persisted selection. Cold playback runs in a
+local decode, transport/repeat, Watch and persisted selection. The `albums` probes start from a device that
+used the first album before there were two (its files and a saved state without an album id): it stays as it was,
+the second album plays and saves beside it, Next and Previous stay inside each, a fresh process restores the picked
+one, a catalogue without the second says so, and each album keeps its own limit. Cold playback runs in a
 fresh process after the listener shuts down, using an ephemeral URLSession with no cache.
 `PASS` is written only after every probe exits successfully; failures retain their logs.
 This is a synthetic API proof, not installed app, widget extension or visual acceptance.

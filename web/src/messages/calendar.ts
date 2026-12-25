@@ -303,6 +303,7 @@ export const calendar = {
   "calendar.card.maybeAt": "Maybe \u00b7 {when}",
   "calendar.card.now_": "now",
   "calendar.card.then": "Then \u00b7 {time} \u00b7 {when}",
+  "calendar.card.thenDay": "Then \u00b7 {when}",
   "calendar.card.thenRight": "Then \u00b7 right after this",
   "calendar.card.thenOverlap": "Then \u00b7 starts in {span}, while this one runs",
   "calendar.card.nothing": "Nothing until the end of tomorrow.",

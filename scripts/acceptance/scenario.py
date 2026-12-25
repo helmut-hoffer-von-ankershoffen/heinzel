@@ -240,8 +240,11 @@ def start_servers(case, version):
     return servers, evidence
 
 
-def await_update(case, servers, target, deadline):
-    """B4: wait for the scheduled check, the countdown, the apply and both restarts; never ask for a check."""
+def await_update(case, servers, target, deadline, look=None):
+    """B4: wait for the scheduled check, the countdown, the apply and both restarts; never ask for a check.
+
+    `look` sees every answer of the updater and may end the wait.
+    """
     started = time.monotonic()
     seen = {server.label: [] for server in servers}
     last = {}
@@ -253,6 +256,8 @@ def await_update(case, servers, target, deadline):
             except (HARNESS.StepFailed, OSError, ValueError):
                 continue  # a restart in place keeps the socket; a request that meets it is asked again
             last[server.label] = status
+            if look:
+                look(status)
             phase = status.get("phase")
             if not seen[server.label] or seen[server.label][-1] != phase:
                 seen[server.label].append(phase)
@@ -336,9 +341,10 @@ def chat(session):
 def stop_all(case, servers):
     """Stop every owned server and prove cleanup; the first failure is kept, the rest are still stopped."""
     errors = []
+    running = [server for server in servers if not server.stopped]
     for server in servers:
         try:
-            server.stop()
+            server.stop(others=server in running[:-1])
         except HARNESS.StepFailed as error:
             errors.append(str(error))
     HARNESS.check(not errors, "; ".join(errors))

@@ -47,70 +47,43 @@ Only the latest release receives security fixes while the project is on 0.x; upd
 
 ## What Heinzelmännchen does on your machine
 
-- It runs with your user's rights and writes only to its configuration, data and cache directories (see
-  `hz system config show`) and to the uv tool environment it is installed in.
+- It runs with your user's rights. It writes to its configuration, data, cache, state and log directories (see
+  `hz system config show`), to the uv tool environment it is installed in, and installs the desktop app and the
+  background services you say yes to.
 - **Plugins run with the same rights.** Only add plugins you trust, from sources you trust; `hz system plugin list`
   shows where each one came from.
-- `hz` sends nothing about you anywhere: no telemetry, crash reports or usage pings. Its one request of its own is
-  the update check: at most once an hour, on a terminal and outside CI, one GET to updates.heinzel.team (our signed
-  file, which hz verifies), or without it to github.com and api.github.com, for the latest release, with only a `heinzel/<version>` User-Agent, no token and no identifier, in the background with a 2-second
-  timeout; `[hz] update_check = false` or `HZ_UPDATE_CHECK=false` turns it off
+- **No telemetry, crash reports or usage pings.** By itself a command makes one request, the update check: at most once
+  an hour it asks `github.com` for the latest release (on Beta and Dev `pypi.org` too, `api.github.com` as the
+  fallback), with a `heinzel/<version>` User-Agent and no token or identifier. It adds at most 2 seconds and never runs
+  in CI. `hz system config set hz.update_check false` or `HZ_UPDATE_CHECK=false` turns it off
   ([ADR 0031](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/blob/main/docs/adr/0031-update-check.md)).
-  Other network access happens when you install, update or add plugins (through uv), when you run
-  `hz system release` (the same request) or `hz system plugin search` (the same kind, plus your GitHub token if
-  you configured one), and when a plugin you installed calls a service.
+  Every other request, and what each host learns, is in the [privacy notice](https://heinzel.team/privacy/).
 - **The running web app installs updates by itself** unless you turn that off with
   `hz system config set hz.auto_update false`. It warns for 30 seconds first, and on Stable it waits 6 hours after a
   release of hz (24 for a plugin), so a broken or hijacked release can be withdrawn before it arrives.
-- **Sound in the web app is off until you press Play.** A stream soundscape (Claude FM or a plugin's)
-  plays in its host's own player; the default is YouTube's privacy-enhanced `youtube-nocookie.com`, named
-  in code, never by a plugin or a configuration file. Nothing of it loads before you press Play, and the page's CSP
-  admits YouTube's two fixed player origins only while a stream is the soundscape in effect (and, with the preview
-  described below, one media origin while tracks are). “Use YouTube sign-in”
-  switches to the regular `youtube.com` player and remembers this browser's choice. It can use your YouTube account
-  when the browser allows it; “Use private player” reverses the choice
-  ([ADR 0092](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/blob/main/docs/adr/0092-youtube-sign-in-is-an-explicit-player-choice.md)).
-  Once you press Play, YouTube receives
-  your IP address and the app's local address (`http://127.0.0.1:<port>`), and may keep storage in its frame. A
-  repository's `hz.toml` can't switch sound on
-  ([ADR 0058](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/blob/main/docs/adr/0058-soundscapes-are-data-a-plugin-ships-chosen-like-a-theme.md)).
-  A soundscape's tracks play in the page from a media host named in code, which a repository's `hz.toml` can't change:
-  `media.heinzel.team`, which the project plans to run on Cloudflare and which doesn't serve audio yet. The album
-  "Dreaming of Electric Snow" comes from `latent-heinzels.heinzel.team`, which may redirect to `latent-heinzels.com` or
-  `hard-felt.com`. Nothing of either loads before Play. From then
-  on the host sees your IP address, your browser and system (the desktop app adds its
-  name and version), your language, which tracks and byte ranges load and when, and any cookie that host or
-  `heinzel.team` had set. It gets no referrer and not the app's address. The page's CSP admits that one origin only
-  while such a soundscape is in effect
-  ([ADR 0166](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/blob/main/docs/adr/0166-soundscapes-may-play-native-tracks-from-an-allowlisted-media-host.md)).
-- `hz system serve mcp|api` listens on `127.0.0.1` unless you pass another `--host`; the servers have no
-  authentication, so don't expose them to a network you don't trust. The REST server answers only requests to
-  `localhost`, `127.0.0.1` or `[::1]` on its port (or names you list in `[hz] api_allowed_hosts`) and refuses
-  requests another site made, so a web page can't call it; `hz heinzel wake` and `hz system daemon tick` aren't
+- **Push notices to the iPhone, iPad and Mac apps are a preview, off by default** (`push_notices`). They go through the
+  project's relay, `push.heinzel.team`, to Apple. The relay sees the device's push token, a key of this installation,
+  the time and the size; the text is end-to-end encrypted
+  ([ADR 0176](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/blob/main/docs/adr/0176-push-notices-through-a-heinzel-relay-end-to-end-encrypted.md)).
+- **Sound in the web app is off until you press Play.** Nothing from YouTube or a music host loads before that, the
+  page's CSP admits only the player in use, and a repository's `hz.toml` can't switch sound on or name a host
+  ([ADR 0058](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/blob/main/docs/adr/0058-soundscapes-are-data-a-plugin-ships-chosen-like-a-theme.md),
+  [ADR 0166](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/blob/main/docs/adr/0166-soundscapes-may-play-native-tracks-from-an-allowlisted-media-host.md)).
+- `hz system serve api` has no authentication, so it listens on this computer only and refuses to start otherwise;
+  `--private` adds an expiring token. It answers only requests to `localhost`, `127.0.0.1` or `[::1]` on its port and
+  refuses requests another site made, so a web page can't call it. `hz heinzel wake` and `hz system daemon tick` aren't
   REST endpoints at all.
 - External commands (uv, git, copier, and vendor CLIs such as `gh` that adapters call) run without a shell, from
   argument lists, with timeouts. An adapter that calls a vendor CLI acts with that CLI's login, which may allow
   more than the adapter needs; the GitHub plugin only sends GET requests.
-- **Persistent web availability is an opt-in preview.** The `persistent_web` feature flag defaults off until OS
-  lifecycle acceptance is complete. Installation, attachment and service startup require it; inspection and owned
-  removal remain available when it is off. `hz ui install` installs a separate per-user launchd or systemd job;
-  its CLI-only `status`, `restart` and `uninstall` actions verify exact integration and loaded process ownership.
-  That record also binds configuration selectors and storage roots. The child receives those routes and a narrow
-  OS-session environment; terminal or manager credentials are not copied. Process-only behavior overrides must
-  be moved to the selected user configuration before installation.
-  It listens only on loopback and keeps the existing web authentication and origin checks. Its session credential
-  stays in memory; a bounded private local socket serves explicit local Open actions without writing a bearer to
-  state or OS logs. Paired devices retain their existing expiry and revocation. An external launcher refuses cold
-  startup while a durable installation mutation awaits completion or recovery, before importing the mutable tool
-  environment. These sampled checks also protect explicit supervised restarts; they are not an atomic writer fence.
-  This does not establish automatic repair or availability before login. Uninstall this service before removing
-  the uv tool; the uninstall skill propagates web-service removal failures instead of leaving it respawning.
-- **The daemon runs jobs unattended.** Once you run `hz system daemon install`, launchd or systemd start
-  `hz system daemon tick` every few minutes, at login too, and it runs the jobs your modules and plugins declare,
-  with your rights, without asking. Nothing is installed unless you run that command on the command line (it is
-  not an MCP tool or REST endpoint). `hz system daemon jobs` lists what would run; `hz system daemon pause` stops
-  all jobs until `resume`, meeting reminders too; a run under way may finish. `hz system daemon uninstall` removes
-  the launchd agent or systemd timer, and `disabled_modules` switches off a module's jobs. Receipts, state and logs
+- **The web server can start at login.** `hz ui install`, or your yes at the first start, installs one launchd or
+  systemd service of your user. It listens on loopback only, with the same sign-in and origin checks as `hz ui serve`,
+  and writes no session token to files or logs. `hz ui uninstall` removes it.
+- **The daemon runs jobs unattended.** Once you run `hz system daemon install`, or say yes at the first start or in
+  the web app, launchd or systemd keep one background process running from login on. It runs the jobs your modules and
+  plugins declare, with your rights, without asking. MCP and REST can't install it. `hz system daemon jobs` lists what
+  would run; `hz system daemon pause` stops all jobs until `resume`, meeting reminders too; a run under way may finish.
+  `hz system daemon uninstall` removes it, and `disabled_modules` switches off a module's jobs. Receipts, state and logs
   are readable only by you (0700/0600).
 - **MCP over HTTP takes a token per agent.** `hz system serve mcp --transport streamable-http` refuses every
   request without a bearer token made by `hz system serve mcp-token create --actor NAME --scope read|write` (CLI
@@ -123,6 +96,8 @@ Only the latest release receives security fixes while the project is on 0.x; upd
   keychain they are read from `HZ_CREDENTIAL_<SERVICE>_<NAME>` variables, and `hz system doctor` warns about it.
   Credentials are not isolated between plugins: every plugin runs in the same process with your rights and can read
   all of them, which is one more reason to add only plugins you trust.
+- If you configure a personal state repository, hz pushes your handle, a random machine id, its version, the kind of
+  system and the day it was seen to a branch of that repository. Without one nothing is pushed.
 
 ## How we keep the project secure
 
@@ -140,7 +115,7 @@ Only the latest release receives security fixes while the project is on 0.x; upd
 | | Credentials modules need live in the OS keychain behind one injected service, never in plaintext files; values never appear in output, logs or results, and the environment fallback is a doctor warning (ADR 0030) | `heinzel.Credentials`, `hz system credential`, `tests/integration/credential_test.py` |
 | | Confidential names (employers, customers, internal projects) are blocked in files, commit messages, branch names and pull request titles, against a private list kept outside the repository | `scripts/check_confidentiality.py`, hooks, CI, Publish |
 | | Commit emails made up from the machine's hostname (`name@Some-MacBook-Air.local`) are refused, so commits publish a mailbox or GitHub's noreply address, not a machine name | `check_confidentiality.py --identity` (pre-commit hook) |
-| Background jobs | Installed only from the CLI; jobs run with your rights, each with a timeout, and are listed, paused and removed with `hz system daemon jobs`, `pause` and `uninstall`; receipts, state and logs are private files written atomically; the configuration a project's `hz.toml` sets can't move them (ADR 0020) | `hz system daemon`, `tests/unit/modules/daemon_service_test.py` |
+| Background jobs | Installed only from the CLI or, after your confirmation, the web app; jobs run with your rights, each with a timeout, and are listed, paused and removed with `hz system daemon jobs`, `pause` and `uninstall`; receipts, state and logs are private files written atomically; the configuration a project's `hz.toml` sets can't move them (ADR 0020) | `hz system daemon`, `tests/unit/modules/daemon_service_test.py` |
 | Local servers | The REST head refuses requests whose Host isn't a loopback name on its port (DNS rebinding) and requests from another origin, with `403`; operations that spend money or act unattended aren't REST endpoints (ADR 0019) | `heinzel.heads.api`, `tests/integration/rest_security_test.py` |
 | Terminal output | The CLI prints values from configuration, plugins and contracts as plain text without control characters, so escape sequences (colours, OSC 8 links, OSC 52 clipboard writes, C1 controls) never reach your terminal; JSON escapes them | `heinzel.heads.cli._render`, `tests/integration/cli_plain_text_test.py` |
 | Workflow contracts | Contract files are data: the parser refuses aliases, tags, deep nesting, control characters and large files; one bad file is only that file's diagnostic; contracts read only what they declare, through adapters configuration binds, with a user-scope cost cap; drafts are published by nobody, and they and their records (the fetched inputs) are deleted after `[heinzel] retention_days` (90 by default) without following symbolic links, while receipts keep only their hashes (ADR 0021) | `hz heinzel check`, `hz heinzel prune`, `tests/unit/modules/heinzel_contracts_test.py`, `tests/unit/modules/heinzel_service_test.py`, `tests/unit/modules/heinzel_retention_test.py` |
@@ -163,11 +138,14 @@ Plugins created from the template inherit the same hooks, checks and release wor
 
 ## Cryptography
 
-Heinzelmännchen implements no cryptography of its own and calls only Python's standard library for it: `secrets` for
-every token and random identifier (256-bit session and device tokens for the local web app), `hashlib` SHA-256 for
-content digests and for storing device tokens (only their hash is kept, ADR 0046) and `hmac.compare_digest` to
-compare tokens in constant time. It stores no user passwords; credentials live in the OS keychain. Network access
-uses HTTPS through the standard TLS stack with certificate verification (Python's `ssl` defaults through `urllib`,
-and uv, git and the vendor CLIs), and the local servers listen on loopback (`127.0.0.1`) by default, without TLS.
+Heinzelmännchen implements no cryptography of its own.
 
-When you explicitly configure a personal state repository, hz pushes day-granular presence, version and OS-family metadata with your roster handle and a random machine id in its writer branch. Commit identity uses the handle and an `hz.invalid` address; dates are day-only. Nothing is pushed by default; team upload requires separate consent in a later slice.
+- Python's standard library: `secrets` for every token and random identifier (256-bit session and device tokens),
+  `hashlib` SHA-256 for digests and for storing tokens (only their hash is kept) and `hmac.compare_digest` to compare
+  them in constant time.
+- The [`cryptography`](https://cryptography.io) package: Ed25519 signatures (requests to the push relay, actions from
+  your phone, the channel file) and HPKE with X25519 (the text of push notices).
+- HTTPS with certificate verification for network access (Python's `ssl` defaults, uv, git and the vendor CLIs). The
+  local servers listen on loopback by default, without TLS.
+
+It stores no user passwords; credentials live in the OS keychain.

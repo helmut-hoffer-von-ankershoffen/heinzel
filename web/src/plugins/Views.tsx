@@ -5,6 +5,7 @@ import * as ReactDOM from "react-dom";
 import * as router from "react-router";
 import { useLocation } from "react-router";
 import { requestMenuAction } from "@/about/menu";
+import { afresh } from "@/api/afresh";
 import { api, type SchemaOperationCall, unwrap } from "@/api/client";
 import { readDeadline, timedOut } from "@/api/deadline";
 import { keys } from "@/api/keys";
@@ -36,6 +37,9 @@ import { ViewPlaceholder } from "./ViewPlaceholder";
 
 export type ViewEntry = {
   id: string;
+  /** Whose it is: the module that declares it, and the plugin that brings the module. */
+  module?: string;
+  plugin?: string | null;
   title: string;
   icon_src?: string | null;
   fallback: string;
@@ -208,7 +212,7 @@ export type ViewFactory = (sdk: ViewSDK) => React.ComponentType<ViewProps>;
 
 /** Only active provider projections are returned; query failure cannot resurrect an absent provider. */
 export function useViews() {
-  return useQuery({
+  const views = useQuery({
     queryKey: ["ui", "views"],
     queryFn: (): Promise<ViewEntry[]> => unwrap(api.GET("/system/ui/views")),
     refetchInterval: 60_000,
@@ -216,6 +220,11 @@ export function useViews() {
     refetchOnWindowFocus: "always",
     retry: false,
   });
+  const listed = views.data;
+  React.useEffect(() => {
+    if (listed) dropOldStylesheets(listed);
+  }, [listed]);
+  return views;
 }
 
 const factories = new Map<string, Promise<React.ComponentType<ViewProps>>>();
@@ -244,6 +253,21 @@ export function addStylesheet(href: string): Promise<void> {
   document.head.append(link);
   stylesheets.set(url, settled);
   return settled;
+}
+
+/**
+ * Take out the stylesheets no listed view has any more. An update gives a plugin's files new addresses, so its new
+ * sheet comes beside the old one, whose rules would go on until the page is loaded again.
+ */
+function dropOldStylesheets(listed: readonly ViewEntry[]): void {
+  const current = new Set(
+    listed.flatMap((entry) => (entry.styles ?? []).map((href) => new URL(href, window.location.origin).href)),
+  );
+  for (const link of document.head.querySelectorAll<HTMLLinkElement>("link[data-plugin-style]")) {
+    if (current.has(link.href)) continue;
+    link.remove();
+    stylesheets.delete(link.href);
+  }
 }
 
 /** All of a view's stylesheets, or the wait budget, whichever comes first; never rejects. */
@@ -335,7 +359,7 @@ export function InstalledView({
       // The server builds the source call from its owning module; factories receive values, never bearer tokens.
       const url = new URL(`/api${entry.source.path}`, window.location.origin);
       for (const [name, value] of Object.entries(entry.source.query)) url.searchParams.set(name, String(value));
-      const headers = { Authorization: `Bearer ${token() ?? ""}` };
+      const headers = { Authorization: `Bearer ${token() ?? ""}`, ...afresh() };
       const response = await fetch(new Request(url, { headers, signal: readDeadline(signal) }));
       if (!response.ok) throw new ReadError(response.status, "View source is unavailable");
       return response.json();

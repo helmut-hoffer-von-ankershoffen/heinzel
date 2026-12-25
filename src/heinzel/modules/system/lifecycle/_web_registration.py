@@ -19,9 +19,10 @@ from heinzel.modules.system.lifecycle._recovery_launcher import recover_config, 
 
 WEB_SERVICE_LABEL = "io.github.helmut-hoffer-von-ankershoffen.heinzel.web"
 MAX_PORT = 65535
-# launchd runs a "Background" job at a throttled priority; under load the web server stalled for tens of seconds.
-PROCESS_TYPE = "Standard"
-SUPERSEDED_PROCESS_TYPE = "Background"
+# A person waits for each answer, so launchd runs the web server like an app. It throttles the processor time and disk
+# access of the older kinds, strongly or lightly: on a busy Mac the server then did not answer for tens of seconds.
+PROCESS_TYPE = "Interactive"
+SUPERSEDED_PROCESS_TYPES = ("Background", "Standard")
 
 
 class WebRegistration:
@@ -114,8 +115,9 @@ class WebRegistration:
         )
 
     def outdated_content(self, value: dict[str, JsonValue]) -> bool:
-        """The unit of releases up to 0.9.73 (a throttled Background job): valid, but to be rewritten by migration."""
-        return self.platform == "darwin" and value.get("content") == self._content(SUPERSEDED_PROCESS_TYPE)
+        """An older release's unit (`SUPERSEDED_PROCESS_TYPES`): valid, but to be rewritten by migration."""
+        older = [self._content(kind) for kind in SUPERSEDED_PROCESS_TYPES]
+        return self.platform == "darwin" and value.get("content") in older
 
     def valid_record_value(self, value: dict[str, JsonValue]) -> bool:
         """Validate only exact tuples of the current grammar; this does not authorize files, a manager or effects."""

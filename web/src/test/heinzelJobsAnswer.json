@@ -8,9 +8,7 @@
         "title": "Look after the blog",
         "task": "Say whether the blog is well.",
         "when": {
-          "times": [
-            "07:25"
-          ],
+          "times": ["07:25"],
           "days": [],
           "every_minutes": null
         },
@@ -102,10 +100,7 @@
   "zone": "Europe/Berlin",
   "home": "/Users/ada",
   "service": false,
-  "readable": [
-    "calendar",
-    "work-items"
-  ],
+  "readable": ["calendar", "work-items"],
   "sources": [
     {
       "data": "work-items",

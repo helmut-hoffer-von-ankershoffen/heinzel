@@ -5,6 +5,7 @@
 // The types below are the generated answer (`SchemaMeetingCards`) with its optional lists filled in by `normalise`.
 import { type QueryClient, queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
+import { afresh } from "@/api/afresh";
 import type {
   SchemaAfter,
   SchemaChain,
@@ -29,6 +30,10 @@ import { conferenceLink, conferenceProvider } from "@/lib/conferenceLink";
 import { openLink } from "@/lib/openLink";
 
 /** One act of the row, as the server decided it: which, in which order, and which one is the filled button. */
+/** What the server says while no calendar is connected, which is no fault: there is one to connect. */
+export const notConnected = (problem: string | null | undefined): boolean =>
+  !!problem && /^No calendar connected/.test(problem);
+
 export type Choice = Required<SchemaChoice>;
 export type Act = Choice["act"];
 export type Answer = "accepted" | "declined" | "tentative" | "pending";
@@ -161,7 +166,7 @@ async function readMeetings(signal: AbortSignal): Promise<MeetingCards> {
       new Request(new URL("/api/org/meetings", window.location.origin), {
         signal: late.signal,
         cache: "no-store",
-        headers: { Authorization: `Bearer ${token() ?? ""}` },
+        headers: { Authorization: `Bearer ${token() ?? ""}`, ...afresh() },
       }),
     );
   } catch (error) {
@@ -353,7 +358,7 @@ function whenText(start: number, now: number, zone: string | null): string {
   return t("calendar.card.nextOn", { day: dateLabel(day), time });
 }
 
-/** The second card's label: "Then · 16:30 · in 52 min", "Then · right after this", "Then · starts in 5 min, while this one runs". */
+/** The second card's label: "Then · 16:30 · in 52 min", "Then · tomorrow 14:00", "Then · right after this", "Then · starts in 5 min, while this one runs". */
 export function thenLabel(card: MeetingCard, first: MeetingCard | null, now: number, cards: MeetingCards): Label {
   const start = Date.parse(card.event.start);
   if (card.relation === "back_to_back") return { text: t("calendar.card.thenRight"), tone: "warn" };
@@ -364,8 +369,11 @@ export function thenLabel(card: MeetingCard, first: MeetingCard | null, now: num
     };
   void first;
   const zone = cards.timezone ?? null;
+  const when = whenText(start, now, zone);
+  // Another day comes with its time ("tomorrow 14:00"); only "in 52 min" needs the clock beside it.
+  const today = dayKey(start, zone) === dayKey(now, zone);
   return {
-    text: t("calendar.card.then", { time: clock(start, zone), when: whenText(start, now, zone) }),
+    text: today ? t("calendar.card.then", { time: clock(start, zone), when }) : t("calendar.card.thenDay", { when }),
     tone: "ink",
   };
 }

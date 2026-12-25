@@ -301,6 +301,8 @@ def check_for(report: ActivityReport) -> Check:
         detail=f"{process_name(process)} uses {percent(window.cpu_percent)} of one core over {span(CHECK_WINDOW)}"
         + (f": {top}" if top else ""),
         fix="See what keeps it busy: hz system doctor activity",
+        cause="Heinzel keeps this computer busy",
+        remedy="Doctor shows with what",
     )
 
 

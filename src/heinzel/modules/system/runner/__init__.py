@@ -150,6 +150,8 @@ def claude_code_checks(settings: RunnerSettings) -> list[Check]:
                 detail=f"{settings.claude_executable} is not on PATH",
                 fix="Run `hz ai access list` to see other ways to reach an AI and `hz ai access use NAME` to pick one. "
                 f"Or install Claude Code ({CLAUDE_CODE_DOCS}), or bind the command runner: {BIND_COMMAND_RUNNER}",
+                cause="Claude Code isn't on this computer, or Heinzel can't find it",
+                remedy="Install it, or choose another AI under Settings, AI",
             )
         ]
     installed = Check(
@@ -162,7 +164,15 @@ def codex_checks(settings: RunnerSettings) -> list[Check]:
     """Codex is on PATH and signed in, as `codex login status` says; nothing spent."""
     found = CodexAccess(settings).status()
     status = Status.UP if found.installed and found.signed_in else Status.DEGRADED
-    return [Check(name="codex", status=status, detail=found.detail, fix=found.fix)]
+    if status is Status.UP:
+        return [Check(name="codex", status=status, detail=found.detail, fix=found.fix)]
+    cause = "Codex isn't on this computer, or Heinzel can't find it"
+    does = "Install it, or choose another AI"
+    if found.installed:  # it may also have given no answer in time
+        cause = "Codex isn't signed in" if found.signed_in is False else "Codex doesn't say whether it is signed in"
+        does = "Sign in" if found.signed_in is False else "Test it"
+    remedy = f"{does} under Settings, AI"
+    return [Check(name="codex", status=status, detail=found.detail, fix=found.fix, cause=cause, remedy=remedy)]
 
 
 CLI_CHECKS = {"claude-code": claude_code_checks, CODEX: codex_checks}
@@ -185,6 +195,7 @@ def runner(capabilities: CapabilityView, settings: RunnerSettings) -> list[Check
                     status=Status.DEGRADED,
                     detail="no command is configured" if not settings.command else f"{settings.command[0]} not found",
                     fix=f"Set the agent CLI's command line, e.g.: {SET_COMMAND}",
+                    cause="Heinzel can't find the AI program it should ask",
                 )
             ]
         if not settings.command_enforces_read_only:
@@ -194,6 +205,7 @@ def runner(capabilities: CapabilityView, settings: RunnerSettings) -> list[Check
                     status=Status.DEGRADED,
                     detail="it refuses to run: nothing records that the command restricts its agent to read-only tools",
                     fix=f"Configure the command's own read-only mode, then record that it does: {TRUST_COMMAND}",
+                    cause="Your own AI program is off: nobody said that it only reads",
                 )
             ]
         return [Check(name="command", status=Status.UP, detail=" ".join(settings.command))]
