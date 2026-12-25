@@ -7,7 +7,7 @@ import { journeyServer } from "./vite-server.mjs";
 
 const server = await journeyServer("grab-strips");
 await server.listen();
-const root = server.resolvedUrls.local[0];
+const root = server.resolvedUrls.local[0].replace(/\/$/, "");
 const result = { engines: [], strips: [], errors: [] };
 
 async function drive(page, where) {
@@ -105,7 +105,7 @@ async function drive(page, where) {
 async function tryOut(browser, name, where) {
   const page = await (await browser.newContext({ viewport: { width: 900, height: 700 } })).newPage();
   page.on("pageerror", (error) => result.errors.push(`${name}: ${error.message}`));
-  await page.goto(`${root}e2e/grab-strips.html`);
+  await page.goto(`${root}/e2e/grab-strips.html`);
   await page.locator("#plugin").waitFor();
   await drive(page, where);
   if (where === "core")
