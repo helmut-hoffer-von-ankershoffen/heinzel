@@ -10,7 +10,7 @@ import { authorityEpoch, subscribeAuthority } from "@/api/token";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/heinzel/page/ConfirmDialog";
 import { t } from "@/i18n";
-import { ConnectorSignIn } from "./ConnectorSignIn";
+import { ConnectorSignIn, forgetSignIn } from "./ConnectorSignIn";
 
 /** What is open: the name of an account to come, its sign-in, or one account's new name or sign-in. */
 type Open = { what: "name" } | { what: "signIn" | "rename"; account: string } | null;
@@ -89,9 +89,15 @@ export function ConnectorAccounts({ name, title }: Readonly<{ name: string; titl
               middleware: authorityMiddleware(epoch),
             }),
           ),
-    onSuccess: (done) => {
+    onSuccess: (done, { account }) => {
       setSaid(done.message ?? "");
       setOpen(null);
+      // Its sign-in here is over: another account of this name, even the same one again, has not signed in yet.
+      forgetSignIn(client, name, epoch, account);
+    },
+    // Also after a refusal: it may be gone from the list although its sign-in could not be deleted.
+    onSettled: () => {
+      setRemoving(null);
       for (const queryKey of [
         keys.system.connector.accesses,
         keys.system.connector.list,
@@ -101,7 +107,6 @@ export function ConnectorAccounts({ name, title }: Readonly<{ name: string; titl
       ])
         void client.invalidateQueries({ queryKey });
     },
-    onSettled: () => setRemoving(null),
   });
   const accounts = access.data?.accounts ?? [];
   if (!accounts.length) return null;
@@ -180,7 +185,11 @@ export function ConnectorAccounts({ name, title }: Readonly<{ name: string; titl
         ))}
       </ul>
       {said && <p role="status">{said}</p>}
-      {change.isError && <p role="alert">{t("connectors.accountFailed")}</p>}
+      {change.isError && (
+        <p role="alert" className="wrap-anywhere">
+          {change.error.message || t("connectors.accountFailed")}
+        </p>
+      )}
       {open?.what === "name" && (
         <NameForm
           taken={names}

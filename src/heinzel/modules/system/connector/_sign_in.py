@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, cast, override
 
-from heinzel import HeinzelError, Kernel, Prompter
+from heinzel import HeinzelError, Kernel, Prompter, clean_text
 from heinzel.kernel import (
     CAPABILITIES,
     FLOW_ENDED,
@@ -81,6 +81,11 @@ def wanted(statuses: list[GrantStatus], allow: frozenset[str]) -> frozenset[str]
         s.grant.id for s in statuses if s.state == "granted" or s.needed or (s.grant.default and s.state == "unknown")
     }
     return frozenset(keep | allow)
+
+
+def _said(exc: Exception) -> str:
+    """What a connector's error may say on a page: its own words only where they were written for people."""
+    return clean_text(str(exc)) if isinstance(exc, HeinzelError) else type(exc).__name__
 
 
 @dataclass(slots=True)
@@ -155,15 +160,15 @@ class SignIns(SignInsNow):
             raise HeinzelError(msg)
         return cast("SeveralAccounts", provider)
 
-    def _accounts(self, let: SignInLet) -> list[ConnectorAccount]:
-        """The accounts the connector reads; none when it has only one, or can't say."""
+    def _accounts(self, let: SignInLet) -> tuple[list[ConnectorAccount], str]:
+        """The accounts the connector reads, none when it has only one; and why it can't say, else empty."""
         try:
             provider = self._provider(let)
             if not callable(getattr(provider, "accounts", None)):
-                return []
-            return [ConnectorAccount.model_validate(each) for each in self._several(let, provider).accounts()]
-        except Exception:  # noqa: BLE001 - isolate plugins: its status, read beside this, says what is wrong
-            return []
+                return [], ""
+            return [ConnectorAccount.model_validate(each) for each in self._several(let, provider).accounts()], ""
+        except Exception as exc:  # noqa: BLE001 - isolate plugins; the person is told, not only shown no accounts
+            return [], f"Its accounts can't be listed: {_said(exc)}"
 
     def supported(self) -> frozenset[str]:
         """The connectors with a sign-in hz can run, by qualified name."""
@@ -206,6 +211,9 @@ class SignIns(SignInsNow):
         """
         let = self._let(name)
         status = self._status(let, live=live, account=account)
+        accounts, unlisted = self._accounts(let)
+        if unlisted and not status.problem:
+            status = status.model_copy(update={"problem": unlisted})
         asks = self._asks(name, let, status, account=account)
         return Access(
             name=name,
@@ -215,7 +223,7 @@ class SignIns(SignInsNow):
             remembered=not account and self._grants.of(name) is not None,
             computer=computer_name(),
             flow=self._latest(name, account),
-            accounts=self._accounts(let),
+            accounts=accounts,
             fields=self._fields(let, account),
         )
 
@@ -306,13 +314,9 @@ class SignIns(SignInsNow):
         )
         with self._lock:
             others = [r for r in self._flows.values() if r.flow.connector == name and r.flow.state not in FLOW_ENDED]
-            for other in others:
-                other.cancelled = True
-                other.stop.set()
             self._flows[running.flow.id] = running
             self._forget()
-        for other in others:  # its tool may hold the vendor's loopback callback port the new one needs
-            other.done.wait(_STOP_GRACE)
+        self._stop(others)  # its tool may hold the vendor's loopback callback port the new one needs
         progress = self._reporter(running, prompter if wait else None, show=show or wait)
         thread = threading.Thread(target=self._run, args=(running, let, provider, grants, progress), daemon=True)
         running.timer = threading.Timer(self.timeout, self._expire, args=(running,))
@@ -328,6 +332,27 @@ class SignIns(SignInsNow):
                 running.done.wait(_STOP_GRACE)
                 raise
         return self.flow(running.flow.id)
+
+    @staticmethod
+    def _stop(flows: "list[_Running]") -> None:
+        """Stop `flows` and wait for each to end: until then it may still write its sign-in."""
+        for each in flows:
+            each.cancelled = True
+            each.stop.set()
+        for each in flows:
+            each.done.wait(_STOP_GRACE)
+
+    def _stop_account(self, name: str, account: str) -> None:
+        """Stop the sign-in of `account` that still runs: it would bring back what is about to go, or its old name."""
+        with self._lock:
+            mine = [
+                each
+                for each in self._flows.values()
+                if each.flow.connector == name
+                and each.flow.account_name.casefold() == account.casefold()
+                and each.flow.state not in FLOW_ENDED
+            ]
+        self._stop(mine)
 
     def _reporter(
         self, running: _Running, prompter: Prompter | None, *, show: bool
@@ -508,7 +533,7 @@ class SignIns(SignInsNow):
             outcome = cast("SignInForm", provider).sign_in_with(given)
         except HeinzelError:
             raise
-        except Exception as exc:  # noqa: BLE001 - isolate plugins; their messages may repeat what was typed
+        except (Exception, SystemExit) as exc:  # noqa: BLE001 - isolate plugins; they may repeat what was typed
             msg = f"The sign-in failed ({type(exc).__name__})."
             raise HeinzelError(msg) from None
         if outcome.state != "succeeded":
@@ -522,6 +547,7 @@ class SignIns(SignInsNow):
             HeinzelError: If there is no such account, or another is called so.
         """
         let = self._let(name)
+        self._stop_account(name, account)
         self._several(let, self._provider(let)).rename_account(account, to)
         return self.access(name, title)
 
@@ -532,6 +558,7 @@ class SignIns(SignInsNow):
             HeinzelError: If there is no such sign-in or account, or its tool can't sign out.
         """
         let = self._let(name)
+        self._stop_account(name, account)
         message = self._provider(let, account).sign_out()
         if not account:
             self._grants.forget(name)

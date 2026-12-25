@@ -26,9 +26,10 @@ from heinzel.modules.system.connector._models import (
 from heinzel.modules.system.connector._sign_in import SignIns
 from heinzel.services.core._health_runs import HealthLook
 from heinzel.services.core._looks import Looks, reader
+from heinzel.spec._text import display_name
 
 PROBLEMS = (Status.DEGRADED, Status.DOWN)
-_BRANDS = {"brave": "Brave Search", "github": "GitHub", "gitlab": "GitLab", "imap": "Mailbox"}
+_BRANDS = {"brave": "Brave Search", "github": "GitHub", "gitlab": "GitLab", "imap": display_name("imap")}
 
 
 def title_of(name: str, summary: str) -> str:

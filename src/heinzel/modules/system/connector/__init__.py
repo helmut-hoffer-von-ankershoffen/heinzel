@@ -101,10 +101,13 @@ Show = Annotated[
     ),
 ]
 Flow = Annotated[str, Field(description="The sign-in, by the id `connect` returned.")]
-AccountName = Annotated[str, Field(max_length=100, description="One of its accounts, by the name you gave it.")]
+AccountName = Annotated[
+    str, Field(min_length=1, max_length=100, description="One of its accounts, by the name you gave it.")
+]
 Account = Annotated[
     str | None,
     Field(
+        min_length=1,  # an empty one would mean the connector's own
         max_length=100,
         description="One of its accounts, by the name you gave it, when it reads several; its own without.",
     ),
@@ -128,6 +131,7 @@ def connect(  # noqa: PLR0913, PLR0917 - its services and one parameter per choi
     account: Annotated[
         str | None,
         Field(
+            min_length=1,
             max_length=100,
             description="For another account beside its own: what you call it, such as Family; a new name adds one.",
         ),

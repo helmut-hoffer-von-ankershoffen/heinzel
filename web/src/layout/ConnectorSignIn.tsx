@@ -1,4 +1,4 @@
-import { useIsMutating, useMutation, useMutationState, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useIsMutating, useMutation, useMutationState, useQueryClient } from "@tanstack/react-query";
 import { ExternalLink } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { askAfresh } from "@/api/afresh";
@@ -20,6 +20,13 @@ const OUTCOME = {
   cancelled: "signIn.ended.cancelled",
   "timed-out": "signIn.ended.timedOut",
 } as const;
+
+/** Forget the sign-in this browser started for an account, so that it is not taken for the next one's of that name. */
+export function forgetSignIn(client: QueryClient, name: string, epoch: number, account: string) {
+  const cache = client.getMutationCache();
+  const mutationKey = keys.system.connector.connect(name, epoch, account);
+  for (const done of cache.findAll({ mutationKey, exact: true })) cache.remove(done);
+}
 
 type Props = Readonly<{
   name: string;
@@ -121,8 +128,9 @@ function SignIn({
       answered();
       setAgain(false);
     });
+    if (account) forgetSignIn(client, name, epoch, account); // its row says it from here on
     signedIn.current?.();
-  }, [state, id, title, who, client]);
+  }, [state, id, title, who, client, name, epoch, account]);
 
   const grants = access.data?.status.grants ?? [];
   const holdsOrNeeds = grants.some(

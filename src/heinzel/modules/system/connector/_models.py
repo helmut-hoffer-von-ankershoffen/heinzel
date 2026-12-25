@@ -2,7 +2,7 @@
 
 from typing import Literal
 
-from pydantic import AwareDatetime, ConfigDict, Field
+from pydantic import AwareDatetime, ConfigDict, Field, ValidationInfo, field_validator
 
 from heinzel import Check, Login
 from heinzel.kernel import FlowState, How, Mode, SignInProgress, SignInStatus
@@ -121,6 +121,12 @@ class ConnectorField(BaseModel):
     secret: bool = Field(default=False, description="Whether it is hidden and never shown again.")
     optional: bool = Field(default=False, description="Whether it may stay empty.")
     value: str = Field(default="", description="What is kept now; always empty for a secret.")
+
+    @field_validator("value")
+    @classmethod
+    def _never_a_secret(cls, value: str, info: ValidationInfo) -> str:
+        """A connector with a class of its own for its fields gets no kept secret onto a page or a terminal either."""
+        return "" if info.data.get("secret", True) else value
 
 
 class SignInFlow(BaseModel):

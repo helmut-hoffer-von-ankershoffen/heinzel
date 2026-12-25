@@ -47762,6 +47762,7 @@
             "anyOf": [
               {
                 "maxLength": 100,
+                "minLength": 1,
                 "type": "string"
               },
               {
@@ -47817,6 +47818,7 @@
             "anyOf": [
               {
                 "maxLength": 100,
+                "minLength": 1,
                 "type": "string"
               },
               {
@@ -47845,6 +47847,7 @@
             "anyOf": [
               {
                 "maxLength": 100,
+                "minLength": 1,
                 "type": "string"
               },
               {
@@ -47900,6 +47903,7 @@
           "account": {
             "description": "One of its accounts, by the name you gave it.",
             "maxLength": 100,
+            "minLength": 1,
             "title": "Account",
             "type": "string"
           },

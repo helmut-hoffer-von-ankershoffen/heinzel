@@ -216,3 +216,53 @@ it("leaves the sign-in to each account when a connector has none of its own", as
   await waitFor(() => expect(calls).toHaveLength(1));
   await waitFor(() => expect(container).toBeEmptyDOMElement());
 });
+
+const LEFT =
+  "Heinzel no longer reads Family, but could not delete its sign-in. Delete this folder: /made/up/state/google/3fa9c1.";
+
+it("says that a sign-in is still on this computer when it could not be deleted", async () => {
+  mockApi({
+    "/api/system/connector/access": access([FIRST, FAMILY]),
+    "/api/system/connector/disconnect": { status: 400, body: { error: LEFT } },
+  });
+  const { user } = show();
+  await user.click(await screen.findByRole("button", { name: "Remove Family" }));
+  await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Remove Family" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("could not delete its sign-in");
+});
+
+it("never says that an account is added again before anybody signed in", async () => {
+  let accounts: unknown[] = [FIRST];
+  const connects: number[] = [];
+  mockApi({
+    "/api/system/connector/access": () => access(accounts),
+    "/api/system/connector/connect": () => {
+      connects.push(connects.length + 1);
+      accounts = [FIRST, FAMILY];
+      return { id: `flow-${connects.length}`, state: "succeeded", progress: null };
+    },
+    "/api/system/connector/flow": () => ({ id: "flow-1", state: "succeeded", progress: null }),
+    "/api/system/connector/disconnect": () => {
+      accounts = [FIRST];
+      return access(accounts, { message: "Family is removed." });
+    },
+  });
+  const { user } = show();
+  const name = async () => {
+    await user.click(await screen.findByRole("button", { name: "Add another account" }));
+    await user.type(screen.getByRole("textbox", { name: "What do you call this account?" }), "Family{Enter}");
+  };
+  await name();
+  await user.click(await screen.findByRole("button", { name: "Sign in to Google with read and write access" }));
+  expect(await screen.findByText("Family is added.")).toBeVisible();
+  // The wrong account was chosen on Google's page: remove it, and add it again under the same name.
+  await user.click(await screen.findByRole("button", { name: "Remove Family" }));
+  await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Remove Family" }));
+  await screen.findByText("Family is removed.");
+  await waitFor(() => expect(screen.queryByText("family@example.com")).not.toBeInTheDocument());
+  await name();
+  await new Promise((done) => setTimeout(done, 300));
+  expect(connects).toEqual([1]);
+  expect(screen.queryByText("Family is added.")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Sign in to Google with read and write access" })).toBeVisible();
+});
