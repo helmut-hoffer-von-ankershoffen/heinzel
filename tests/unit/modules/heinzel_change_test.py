@@ -15,10 +15,11 @@ from heinzel.modules.heinzel._change_models import What
 from heinzel.modules.heinzel._changes import TOGETHER
 from heinzel.modules.heinzel._data_rights import TurnDataRights
 from heinzel.modules.heinzel._job_journal import MAX_JOBS, JobJournal
-from heinzel.modules.heinzel._job_models import Access, HeinzelJob, HeinzelRole, JobWhen, MayRead, NewHeinzel
+from heinzel.modules.heinzel._job_models import Access, HeinzelJob, JobWhen, MayRead, NewHeinzel
 from heinzel.modules.heinzel._job_records import ASKED, JOB_ASKED, SAVED, facts_of
 from heinzel.modules.heinzel._job_render import render_changes, render_jobs
 from heinzel.modules.heinzel._job_tools import JobTools, look_for
+from heinzel.modules.heinzel._other_models import HeinzelRole
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.services.session import _session_store
 

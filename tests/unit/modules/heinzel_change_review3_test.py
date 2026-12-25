@@ -16,9 +16,10 @@ from heinzel.modules.heinzel._about_itself import about_itself
 from heinzel.modules.heinzel._asked_for import asks_for
 from heinzel.modules.heinzel._change_models import Author
 from heinzel.modules.heinzel._job_journal import JobJournal
-from heinzel.modules.heinzel._job_models import HeinzelJob, HeinzelRole, JobWhen
+from heinzel.modules.heinzel._job_models import HeinzelJob, JobWhen
 from heinzel.modules.heinzel._job_times import next_time
 from heinzel.modules.heinzel._other_heinzels import Others
+from heinzel.modules.heinzel._other_models import HeinzelRole
 from tests.unit.modules.heinzel_change_review_test import after_reading
 from tests.unit.modules.heinzel_change_test import BRIEF, SHORTER, helga  # noqa: F401
 from tests.unit.modules.heinzel_job_cases_test import DINNER, HOURLY

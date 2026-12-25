@@ -17,6 +17,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_times",
     "heinzel.modules.heinzel._job_today",
     "heinzel.modules.heinzel._job_tools",
+    "heinzel.modules.heinzel._other_models",
     "heinzel.modules.heinzel._session_crud",
     "heinzel.modules.heinzel._user_chat",
 ]
@@ -34,7 +35,6 @@ from heinzel.kernel import PRIVATE_WRITE, DaemonAttestation
 from heinzel.modules.heinzel._job_journal import JobJournal, StandingJob
 from heinzel.modules.heinzel._job_left import FOLDER
 from heinzel.modules.heinzel._job_models import (
-    MAX_ROLE,
     MAX_TASK,
     Access,
     Answered,
@@ -55,6 +55,7 @@ from heinzel.modules.heinzel._job_sources import kinds_in, sources
 from heinzel.modules.heinzel._job_times import next_time, zone_name
 from heinzel.modules.heinzel._job_today import reports_for_today, today_card
 from heinzel.modules.heinzel._job_tools import job_id_for
+from heinzel.modules.heinzel._other_models import MAX_ROLE
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import RequestId, SessionId
 from heinzel.modules.heinzel._user_chat import UserChatService

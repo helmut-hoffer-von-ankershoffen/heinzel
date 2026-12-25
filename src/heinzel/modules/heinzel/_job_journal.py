@@ -9,8 +9,8 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._job_fields",
     "heinzel.modules.heinzel._job_records",
-    "heinzel.modules.heinzel._job_times",
     "heinzel.modules.heinzel._other_heinzels",
     "heinzel.modules.heinzel._session_bodies",
     "heinzel.modules.heinzel._session_crud",
@@ -31,17 +31,8 @@ from pydantic import ValidationError
 
 from heinzel import HeinzelError, SessionEvent, SessionWriter
 from heinzel.modules.heinzel._change_models import MAX_WHY, THE_PERSON, Author
-from heinzel.modules.heinzel._job_models import (
-    Access,
-    ChangedHeinzel,
-    HeinzelAsk,
-    HeinzelJob,
-    HeinzelRole,
-    JobRun,
-    MayFolder,
-    NewHeinzel,
-    OtherHeinzel,
-)
+from heinzel.modules.heinzel._job_fields import ChangedMeanwhileError, as_stored, different, still_as_seen
+from heinzel.modules.heinzel._job_models import Access, HeinzelAsk, HeinzelJob, JobRun, MayFolder, NewHeinzel
 from heinzel.modules.heinzel._job_records import (
     ANSWERED,
     ASKED,
@@ -59,8 +50,8 @@ from heinzel.modules.heinzel._job_records import (
     facts_of,
     outcome_of,
 )
-from heinzel.modules.heinzel._job_times import when_in_words
 from heinzel.modules.heinzel._other_heinzels import Others
+from heinzel.modules.heinzel._other_models import ChangedHeinzel, HeinzelRole, OtherHeinzel
 from heinzel.modules.heinzel._session_bodies import immutable_body
 from heinzel.modules.heinzel._session_crud import SessionCrud, is_retired
 from heinzel.spec._model import BaseModel
@@ -84,24 +75,6 @@ _ABOUT: Final[dict[type[BaseModel], str]] = {
     OtherHeinzel: "other",
 }
 """The field of a question that holds what is asked."""
-
-
-_LATER: Final = frozenset({"first", "last"})
-"""Fields of a job's times that came after a release: they are stored when they say something, and only then."""
-
-
-def as_stored(model: BaseModel) -> "JsonValue":
-    """`model` as the journal keeps it, so that an hz from before a field was there can still read all that is older.
-
-    It refuses a job with a field it doesn't know, and after an update that was taken back the jobs would be gone.
-    """
-
-    def known(value: "JsonValue") -> "JsonValue":
-        if isinstance(value, dict):
-            return {name: known(each) for name, each in value.items() if name not in _LATER or each is not None}
-        return [known(each) for each in value] if isinstance(value, list) else value
-
-    return known(model.model_dump(mode="json"))
 
 
 def digest_of(asked: "Asked | JsonValue") -> str:
@@ -161,35 +134,6 @@ class StandingJob:
     paused: bool
     saved: int = field(default=0, compare=False)
     """The record that holds its words: whoever changes it says which one they saw."""
-
-
-class ChangedMeanwhileError(HeinzelError):
-    """Words that were written over other ones than stand now; it says both, so that nothing is lost."""
-
-    def __init__(self, now: str, yours: str, what: str = "role") -> None:
-        """`what`: the field of the job, or `role`; whoever may not hear `now` is told without it."""
-        super().__init__(
-            f"Somebody changed this in the meantime, so yours is not saved. It is now: “{now}”. Yours: “{yours}”"
-        )
-        self.what = what
-
-
-def different(was: HeinzelJob, new: HeinzelJob) -> dict[str, Any]:
-    """The fields that are not the same, as they are in `new`."""
-    return {name: getattr(new, name) for name in HeinzelJob.model_fields if getattr(was, name) != getattr(new, name)}
-
-
-def _still_as_seen(now: HeinzelJob, saw: HeinzelJob, new: HeinzelJob) -> None:
-    """Refuse to write over what somebody else has just changed.
-
-    Raises:
-        ChangedMeanwhileError: If they did; it says both.
-    """
-    for name in HeinzelJob.model_fields:
-        there, wanted = getattr(now, name), getattr(new, name)
-        if there != wanted and there != getattr(saw, name):
-            words = (when_in_words(there), when_in_words(wanted)) if name == "when" else (str(there), str(wanted))
-            raise ChangedMeanwhileError(*words, name)
 
 
 @dataclass(frozen=True, slots=True)
@@ -444,7 +388,7 @@ class JobJournal:
             before = StandingJob(self._job(session, facts.jobs[job_id]), job_id in facts.paused)
             job = seen(HeinzelJob.model_validate(before.job.model_dump() | fields))
             if saw is not None:
-                _still_as_seen(before.job, saw, job)
+                still_as_seen(before.job, saw, job)
             now = StandingJob(job, before.paused if paused is None else paused)
             marks: dict[str, JsonValue] = {"job_id": job_id, **self.marks(writer, author)} if now != before else {}
             if job != before.job:

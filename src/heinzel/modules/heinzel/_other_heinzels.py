@@ -11,6 +11,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._about_itself",
     "heinzel.modules.heinzel._change_models",
     "heinzel.modules.heinzel._changes",
+    "heinzel.modules.heinzel._job_fields",
     "heinzel.modules.heinzel._job_journal",
     "heinzel.modules.heinzel._job_records",
     "heinzel.modules.heinzel._job_times",
@@ -28,17 +29,12 @@ from heinzel import HeinzelError
 from heinzel.modules.heinzel._about_itself import LEFT_OUT, withheld, without_words
 from heinzel.modules.heinzel._change_models import Author
 from heinzel.modules.heinzel._changes import Changes
-from heinzel.modules.heinzel._job_journal import JobJournal, StandingJob, different, digest_of
-from heinzel.modules.heinzel._job_models import (
-    ChangedHeinzel,
-    HeinzelAsk,
-    HeinzelJob,
-    JobWhen,
-    NewState,
-    OtherHeinzel,
-)
+from heinzel.modules.heinzel._job_fields import different
+from heinzel.modules.heinzel._job_journal import JobJournal, StandingJob, digest_of
+from heinzel.modules.heinzel._job_models import HeinzelAsk, HeinzelJob, JobWhen
 from heinzel.modules.heinzel._job_records import RESTORED
 from heinzel.modules.heinzel._job_times import when_in_words
+from heinzel.modules.heinzel._other_models import ChangedHeinzel, NewState, OtherHeinzel
 from heinzel.modules.heinzel._personal_profile import PersonalProfile
 from heinzel.modules.heinzel._session_crud import is_retired
 

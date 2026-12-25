@@ -32,11 +32,10 @@ from heinzel.modules.heinzel._job_models import (
     JobView,
     MayFolder,
     MayRead,
-    NewState,
-    OtherHeinzel,
 )
 from heinzel.modules.heinzel._job_times import when_in_words
 from heinzel.modules.heinzel._job_unread import HEAD
+from heinzel.modules.heinzel._other_models import NewState, OtherHeinzel
 
 if TYPE_CHECKING:  # an hz of before there were reports on Today loads this file and knows neither
     from heinzel.modules.heinzel._job_models import JobReport, JobReports

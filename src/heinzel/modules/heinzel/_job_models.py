@@ -5,11 +5,11 @@ from typing import Annotated, Literal
 from pydantic import AwareDatetime, ConfigDict, Field, StringConstraints, model_validator
 
 from heinzel.modules.heinzel._job_source import JobSource
+from heinzel.modules.heinzel._other_models import MAX_ROLE, ChangedHeinzel, HeinzelRole, OtherHeinzel
 from heinzel.modules.heinzel._session_models import HeinzelAppearance, RequestId, SessionId
 from heinzel.spec._model import BaseModel
 
 MAX_TASK = 6000
-MAX_ROLE = 2000
 
 MINUTES_APART = 5
 """How often a job runs at most, by an interval or by clock times."""
@@ -107,6 +107,9 @@ class HeinzelJob(_Fixed):
     today: bool = Field(default=False, description="Whether its latest report stands on Today.")
 
 
+OtherHeinzel.model_rebuild(_types_namespace={"HeinzelJob": HeinzelJob})  # its file can't import this one
+
+
 class MayRead(_Fixed):
     """Read one kind of the person's data (ADR 0193)."""
 
@@ -158,47 +161,6 @@ class NewHeinzel(_Fixed):
         min_length=1, max_length=5, description="Its jobs; each runs once as soon as the person says yes."
     )
     access: Access = Field(default_factory=Access, description="What it may use; often nothing.")
-
-
-class HeinzelRole(_Fixed):
-    """What a Heinzel is there for: the words it works by, in its chat and in each of its runs."""
-
-    words: str = Field(min_length=1, max_length=MAX_ROLE, description="In plain words.")
-
-
-NewState = Literal["pause", "resume", "retire"]
-
-
-class OtherHeinzel(BaseModel):
-    """A change of another Heinzel that its person said to this one."""
-
-    session_id: SessionId = Field(description="The Heinzel that would change.")
-    name: str = Field(description="Its name.")
-    job: HeinzelJob | None = Field(
-        default=None, description="Its job as it would be after a yes; null when only its state changes."
-    )
-    job_id: RequestId | None = Field(default=None, description="The one job it is about; null for all of them.")
-    several: bool = Field(default=False, description="Whether it has other jobs too, so the card says which one it is.")
-    state: NewState | None = Field(
-        default=None, description="Whether it pauses, goes on or is retired; null when that stays as it is."
-    )
-
-    @model_validator(mode="after")
-    def something(self) -> "OtherHeinzel":
-        """It changes something, and a retired Heinzel gets no new words.
-
-        Raises:
-            ValueError: If it changes nothing, or a job of a Heinzel that would be retired.
-        """
-        if self.job is None and self.state is None:
-            msg = "Say what would be different"
-            raise ValueError(msg)
-        if (self.state == "retire" and (self.job, self.job_id) != (None, None)) or (
-            self.job is not None and self.job.job_id != self.job_id
-        ):
-            msg = "It is about one job, or the whole Heinzel is retired"
-            raise ValueError(msg)
-        return self
 
 
 class HeinzelAsk(BaseModel):
@@ -317,17 +279,6 @@ class HeinzelJobs(BaseModel):
     sources: list[JobSource] = Field(
         default_factory=list[JobSource], description="Where each of these kinds comes from, and what is missing for it."
     )
-
-
-class ChangedHeinzel(BaseModel):
-    """Another Heinzel that a yes has changed."""
-
-    session_id: SessionId = Field(description="The one that changed.")
-    name: str = Field(description="Its name.")
-    changes: list[str] = Field(
-        default_factory=list[str], description="What changed about it, as `changes` names it, each with an Undo."
-    )
-    retired: bool = Field(default=False, description="Whether it is retired now; `restore` brings it back.")
 
 
 class Answered(HeinzelJobs):

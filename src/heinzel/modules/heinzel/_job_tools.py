@@ -13,6 +13,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel._about_itself",
     "heinzel.modules.heinzel._asked_for",
+    "heinzel.modules.heinzel._job_fields",
     "heinzel.modules.heinzel._job_journal",
     "heinzel.modules.heinzel._job_reads",
     "heinzel.modules.heinzel._job_sources",
@@ -36,19 +37,17 @@ from heinzel import HeinzelError, Kernel
 from heinzel.modules.heinzel._about_itself import LEFT_OUT, withheld, without_words
 from heinzel.modules.heinzel._asked_for import asks_for
 from heinzel.modules.heinzel._change_models import MAX_WHY, Author
-from heinzel.modules.heinzel._job_journal import ChangedMeanwhileError, JobJournal, StandingJob
+from heinzel.modules.heinzel._job_fields import ChangedMeanwhileError
+from heinzel.modules.heinzel._job_journal import JobJournal, StandingJob
 from heinzel.modules.heinzel._job_models import (
-    MAX_ROLE,
     Access,
     ClockTime,
     DataWord,
     HeinzelJob,
-    HeinzelRole,
     JobWhen,
     MayFolder,
     MayRead,
     NewHeinzel,
-    NewState,
     Tell,
     Weekday,
 )
@@ -58,6 +57,7 @@ from heinzel.modules.heinzel._job_sources import what_is_missing
 from heinzel.modules.heinzel._job_times import changed, next_time, when_in_words, zone_name
 from heinzel.modules.heinzel._job_unread import Unread, said_first, unmarked
 from heinzel.modules.heinzel._other_heinzels import Others
+from heinzel.modules.heinzel._other_models import MAX_ROLE, HeinzelRole, NewState
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import HeinzelAppearance, RequestId
 from heinzel.services.core import _jobs_changed

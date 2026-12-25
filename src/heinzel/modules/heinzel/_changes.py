@@ -12,6 +12,7 @@ back. A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._job_fields",
     "heinzel.modules.heinzel._job_journal",
     "heinzel.modules.heinzel._job_models",
     "heinzel.modules.heinzel._job_times",
@@ -38,7 +39,8 @@ from heinzel.modules.heinzel._change_models import (
     UndoOffer,
     What,
 )
-from heinzel.modules.heinzel._job_journal import MAX_JOBS, JobJournal, as_stored
+from heinzel.modules.heinzel._job_fields import as_stored
+from heinzel.modules.heinzel._job_journal import MAX_JOBS, JobJournal
 from heinzel.modules.heinzel._job_models import HeinzelJob
 from heinzel.modules.heinzel._job_records import PAUSED, REMOVED, RESUMED, ROLE, SAVED, Facts, apply
 from heinzel.modules.heinzel._job_times import when_in_words
