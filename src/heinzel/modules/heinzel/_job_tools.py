@@ -22,8 +22,10 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._session_crud",
 ]
 
+import contextlib
 import hashlib
 import json
+from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any, Final, get_args
@@ -34,7 +36,7 @@ from heinzel import HeinzelError, Kernel
 from heinzel.modules.heinzel._about_itself import LEFT_OUT, withheld, without_words
 from heinzel.modules.heinzel._asked_for import asks_for
 from heinzel.modules.heinzel._change_models import MAX_WHY, Author
-from heinzel.modules.heinzel._job_journal import JobJournal, StandingJob
+from heinzel.modules.heinzel._job_journal import ChangedMeanwhileError, JobJournal, StandingJob
 from heinzel.modules.heinzel._job_models import (
     MAX_ROLE,
     Access,
@@ -134,7 +136,9 @@ _TODAY: Final[JsonValue] = {
     "needs no notification, unless they want one too.",
 }
 _OTHER_WORDS: Final = 24_000
-"""How many letters of the other Heinzels' tasks one look at the jobs holds."""
+"""How many bytes of the other Heinzels' tasks one look at the jobs holds."""
+_ITS_WORDS: Final = frozenset({"title", "task", "role"})
+"""What of a Heinzel goes into its every answer in words a stranger may have written; no times, no yes and no."""
 _QUOTED: Final = 200
 """How much of a job's words hz repeats when it says what it changed."""
 _WHY: Final[JsonValue] = {"type": "string", "maxLength": 600, "description": "Why, in one sentence the person reads."}
@@ -271,7 +275,14 @@ def no_such_tool(offered: "Iterable[Mapping[str, object]]") -> str:
 
 def _quoted(text: str, start: int = 0) -> str:
     said, more = text[start : start + _QUOTED].strip(), len(text) > start + _QUOTED
+    if more and not text[start + _QUOTED].isspace():
+        said = said.rpartition(" ")[0] or said  # never half a word
     return f"“{'… ' if start else ''}{unmarked(said)}{' …' if more else ''}”"
+
+
+def _stop(quoted: str) -> str:
+    """`quoted` at the end of a sentence: with a full stop, unless the words in it have their own."""
+    return quoted if quoted.endswith((".”", "!”", "?”")) else f"{quoted}."
 
 
 def _two(old: str, new: str) -> tuple[str, str]:
@@ -290,14 +301,16 @@ def _other_role(old: str, new: str) -> str:
     if old == new:
         return ""
     was, now = _two(old, new)
-    return f"Saved. What this Heinzel is there for is different now: {now}." + (f" Before: {was}." if old else "")
+    return f"Saved. What this Heinzel is there for is different now: {_stop(now)}" + (
+        f" Before: {_stop(was)}" if old else ""
+    )
 
 
 def _difference(before: StandingJob, now: StandingJob) -> str:
     """What is different about a job, old and new, in hz's words; empty when nothing is."""
     old, new = before.job, now.job
     lines = [
-        f"- {what}: {is_now}. Before: {was}."
+        f"- {what}: {_stop(is_now)} Before: {_stop(was)}"
         for what, was, is_now in (
             ("Name", _quoted(old.title), _quoted(new.title)),
             ("Times", when_in_words(old.when), when_in_words(new.when)),
@@ -338,9 +351,9 @@ class JobTools:
         self._message, self._reads_now, self._saw_role = message, False, ""
         self._saw = {} if run else self._as_the_turn_began()
         words = frozenset[tuple[str, str]]() if run else withheld(crud, session)
-        self._hidden = words if not hears_all else frozenset[tuple[str, str]]()
+        self._hears_all, self._hidden = hears_all, words if not hears_all else frozenset[tuple[str, str]]()
         # Its own words go into every answer: those it wrote after it had read something are the stranger's again.
-        self._stranger = stranger or bool(words)
+        self._stranger = stranger or any(what in _ITS_WORDS for _, what in words)
         self._changes: dict[str, tuple[StandingJob, StandingJob]] = {}
         self._roles: tuple[str, str] | None = None
         self.unread = Unread()
@@ -554,7 +567,8 @@ class JobTools:
         why = "" if heard else change.why
         author = Author("heinzel", why, self._turn, after_reading=heard and not theirs)
         saw = self._saw.get(wanted, before.job)
-        before, now = self._journal.update(self._session, wanted, fields, author, paused=change.paused, saw=saw)
+        with self._refused_in_words_it_may_hear(wanted):
+            before, now = self._journal.update(self._session, wanted, fields, author, paused=change.paused, saw=saw)
         self._saw[wanted] = now.job
         before, now = (
             without_words(before, self._hidden),
@@ -568,6 +582,25 @@ class JobTools:
             f"Done, and it counts at once: “{job.title}” {stands}. Tell your person in one line what they asked to "
             "change, and nothing else."
         )
+
+    @contextlib.contextmanager
+    def _refused_in_words_it_may_hear(self, job: str) -> Iterator[None]:
+        """What stands now may have come from a card since this turn began, and hold what this chat may not hear.
+
+        Raises:
+            HeinzelError: Instead of those words.
+            ChangedMeanwhileError: With them, where they may be heard.
+        """
+        try:
+            yield
+        except ChangedMeanwhileError as refused:
+            if self._hears_all or (job, refused.what) not in withheld(self._journal.crud, self._session):
+                raise
+            msg = (
+                "Somebody changed this in the meantime, so yours is not saved. What stands there now is "
+                f"{LEFT_OUT}. Say so, and ask your person whether you shall write it anew"
+            )
+            raise HeinzelError(msg) from None
 
     def _ask_change(self, job: HeinzelJob, change: _Change) -> str:
         """Store a changed job as a question, for this turn has read what a stranger may have written.
@@ -587,7 +620,7 @@ class JobTools:
     def _change_other(self, change: _Other, said: "Mapping[str, JsonValue]") -> str:
         fields: dict[str, Any] = {name: said[name] for name in ("title", "task", "tell", "today") if name in said}
         times = change.when if set(_TIMES) & set(said) else None
-        ask = Others(self._journal, self._session).propose(
+        ask = Others(self._journal, self._session, hears_all=self._hears_all).propose(
             change.name, change.job, fields, times, change.state, after_reading=self._heard_a_stranger()
         )
         other, stands = ask.other, ""
@@ -607,7 +640,8 @@ class JobTools:
             self._journal.ask(self._session, HeinzelRole(words=change.role), by="heinzel", after_reading=True)
             return self._waits("What you are there for is")
         author = Author("heinzel", change.why, self._turn)
-        self._journal.set_role(self._session, change.role, author, saw=self._saw_role)
+        with self._refused_in_words_it_may_hear(""):
+            self._journal.set_role(self._session, change.role, author, saw=self._saw_role)
         now = self._saw_role = self._journal.standing(self._session).role
         self._roles = (self._roles or (before, before))[0], now
         return "Done, and it counts at once, also for this answer. Say in one short sentence what is different now."
@@ -705,7 +739,9 @@ class JobTools:
             "time_zone": zone_name(),
             "home_folder": str(Path.home()),
             "can_be_read": sorted(readable(self._kernel)) if self._kernel is not None else None,
-            "other_heinzels": Others(self._journal, self._session).as_heard(words=_OTHER_WORDS),
+            "other_heinzels": Others(self._journal, self._session, hears_all=self._hears_all).as_heard(
+                words=_OTHER_WORDS
+            ),
         }
         return json.dumps(said, ensure_ascii=False)
 

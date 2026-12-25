@@ -94,7 +94,7 @@ def _job(standing: StandingJob, *, changed: bool) -> dict[str, Any]:
 
 
 def withheld(crud: SessionCrud, session: str) -> frozenset[tuple[str, str]]:
-    """What was written after a read, as a job and its field, or an empty job and `role`.
+    """What was written after a read, as a job and its field, or an empty job and `role` or `name`.
 
     For a chat that may not hear what the Heinzel read (ADR 0193): these words may repeat it.
     """
@@ -119,7 +119,7 @@ def about_itself(crud: SessionCrud, session: str, room: int = ROOM, *, hears_all
         other = _other_words_than_it_may_have_said(crud.repository.control_read(session).events)
     except (HeinzelError, OSError, ValidationError):
         return None  # its page says what is damaged; the talk goes on
-    others = Others(JobJournal(crud), session).as_heard()
+    others = Others(JobJournal(crud), session, hears_all=hears_all).as_heard()
     if not (now.role or now.jobs or others):
         return None
     left = room // 4 - _size(_SAID) - _SPARE - (_size(_TAKEN) if taken else 0)

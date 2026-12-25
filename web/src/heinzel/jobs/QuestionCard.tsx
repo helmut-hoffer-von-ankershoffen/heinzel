@@ -16,6 +16,18 @@ export const AfterReading = () => (
   <p className="border-l-2 border-warn pl-3 [overflow-wrap:anywhere]">{t("jobs.ask.afterReading")}</p>
 );
 
+/** Whose card it is, by the face, and what it is about: the same before the press as after it. */
+export const CardHead = ({ id, look, children }: { id: string; look: HeinzelLook; children: ReactNode }) => (
+  <div className="flex items-center gap-3">
+    <HeinzelAvatar view="bust" {...look} className="size-10 shrink-0 overflow-hidden" />
+    <h3 id={id} className="min-w-0 flex-1 font-semibold [overflow-wrap:anywhere]">
+      {children}
+    </h3>
+  </div>
+);
+
+export const CARD = "flex min-w-0 flex-col gap-3 rounded-lg border bg-card p-4 text-sm";
+
 export type QuestionProps = {
   ask: HeinzelAsk;
   name: string;
@@ -66,17 +78,11 @@ export function QuestionCard({
     <section
       aria-labelledby={title}
       aria-describedby={text.changed ? note : undefined}
-      className={cn(
-        "flex min-w-0 flex-col gap-3 rounded-lg border bg-card p-4 text-sm",
-        final ? "border-bad" : "border-warn",
-      )}
+      className={cn(CARD, final ? "border-bad" : "border-warn")}
     >
-      <div className="flex items-center gap-3">
-        <HeinzelAvatar view="bust" {...look} className="size-10 shrink-0 overflow-hidden" />
-        <h3 id={title} className="min-w-0 flex-1 font-semibold [overflow-wrap:anywhere]">
-          {asks}
-        </h3>
-      </div>
+      <CardHead id={title} look={look}>
+        {asks}
+      </CardHead>
       {text.changed && (
         <p id={note} role="status" className="text-warn">
           {t("jobs.ask.changed")}

@@ -56,6 +56,10 @@ TOGETHER: Final = timedelta(minutes=5)
 """The app saves while a person types: what they write within this time of the last word is one change."""
 _JOB_KINDS: Final = frozenset({SAVED, PAUSED, RESUMED, REMOVED})
 _SHORT: Final = 120
+_LONG: Final = 4
+"""A word of so many letters is also found inside another one: “dinner” in “dinners”."""
+_WIDE: Final = "\u2e80"
+"""From here on a sign is a word or nearly one, as in Chinese or Japanese, and no blank stands between them."""
 
 type Thing = tuple[Literal["role", "profile", "job"], str]
 """What a record is about; a job with its id."""
@@ -175,6 +179,27 @@ def _steps(
 
 def _words(text: str) -> set[str]:
     return set(re.findall(r"\w+", text.casefold()))
+
+
+def _still_there(words: set[str], text: str) -> set[str]:
+    """Those of `words` that stand in `text`, also with a letter more or less.
+
+    A long word is still there as long as one half of it is: so in a language without spaces, or in a title of one
+    word, a sign put anywhere does not make it another text.
+    """
+    text = text.casefold()
+    now = _words(text)
+
+    def there(word: str) -> bool:
+        half = len(word) // 2
+        least = 2 if any(each >= _WIDE for each in word) else 5
+        return (
+            word in now
+            or (len(word) >= _LONG and word in text)
+            or (half >= least and (word[:half] in text or word[half:] in text))
+        )
+
+    return {word for word in words if there(word)}
 
 
 def _undone(steps: Sequence[_Step], more: Iterable[str] = ()) -> frozenset[str]:
@@ -374,14 +399,16 @@ class Changes:
         born = list[_Step]()
         steps, _ = _steps(self._crud.repository.control_read(self._session).events, born)
         left = dict[tuple[Thing, What], set[str]]()
-        for step in [*born, *steps]:
-            read = self._read(step)
+        # The name comes first, in a record of its own, so what was made with it says where it is from.
+        strange = any(step.marked("after_reading") for step in born)
+        for at, step in enumerate([*born, *steps]):
+            read, named = self._read(step), strange and at < len(born) and step.thing[0] == "profile"
             for what in _SHOWN if read.damaged else read.differs:
-                key, now = (step.thing, what), _words(read.after.get(what, _NOTHING)[1])
-                if step.marked("after_reading"):
-                    left[key] = left.get(key, set()) & now | (now - _words(read.before.get(what, _NOTHING)[1]) or now)
-                elif key in left:
-                    left[key] &= now
+                key, text = (step.thing, what), read.after.get(what, _NOTHING)[1]
+                left[key] = _still_there(left.get(key, set()), text)
+                if step.marked("after_reading") or (named and what == "name"):
+                    now = _words(text)
+                    left[key] |= now - _words(read.before.get(what, _NOTHING)[1]) or now
         return frozenset(key for key, words in left.items() if words)
 
     def _change(self, read: _Read, plan: "_Plan | str | None") -> HeinzelChange:

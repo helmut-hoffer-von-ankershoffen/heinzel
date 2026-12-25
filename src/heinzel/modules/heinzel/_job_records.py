@@ -84,12 +84,19 @@ def apply(facts: Facts, event: SessionEvent) -> None:
 def _asked(facts: Facts, ask: str, event: SessionEvent) -> None:
     about, job = event.data.get("about"), event.data.get("job_id")
     if isinstance(about, str) and about != "heinzel":
-        _close(facts, about, job)  # it names all of the access, the role or the job: it takes the older one's place
+        # It names all of the access, the role or the job: it takes the older one's place.
+        _close(facts, about, job, event.data.get("their_job"))
     facts.open[ask] = event
 
 
-def _close(facts: Facts, about: str, job: object) -> None:
-    for old in [k for k, e in facts.open.items() if (e.data.get("about"), e.data.get("job_id")) == (about, job)]:
+def _close(facts: Facts, about: str, job: object, theirs: object = None) -> None:
+    """`theirs`: about another Heinzel, the one job of it; a question about all of it and one about a job meet too."""
+    for old in [
+        ask
+        for ask, event in facts.open.items()
+        if (event.data.get("about"), event.data.get("job_id")) == (about, job)
+        and (theirs is None or event.data.get("their_job") in {None, theirs})
+    ]:
         del facts.open[old]
 
 

@@ -15552,6 +15552,12 @@ export interface components {
              */
             session_id: string;
             /**
+             * Several
+             * @description Whether it has other jobs too, so the card says which one it is.
+             * @default false
+             */
+            several: boolean;
+            /**
              * State
              * @description Whether it pauses, goes on or is retired; null when that stays as it is.
              */

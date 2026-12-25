@@ -111,6 +111,20 @@ const changed = (id, rest = {}) => ({
   ...rest,
 });
 
+const often = ({ every_minutes: every, first, last }) =>
+  `${every === 60 ? "every hour" : `every ${every / 60} hours`}${first ? ` from ${first} to ${last}` : ""}`;
+/** What a yes to a card about other times saves: made from that very question, so a wrong one is seen after the press. */
+const savedFrom = ({ was, other }) => {
+  const [before, after] = [often(was.when), often(other.job.when)];
+  return {
+    job_id: other.job.job_id,
+    title: other.job.title,
+    line: `“${other.job.title}”: runs ${after}`,
+    parts: [{ what: "when", was: before, now: after }],
+    undo: { also: [], result: [{ what: "when", was: after, now: before }] },
+  };
+};
+
 const NOT_YET = "hz can't do this yet; you can say no, or leave the question open";
 
 /** hz as the page sees it: one Heinzel, its jobs, and what a press does. */
@@ -292,8 +306,9 @@ function workspace({
       }
       if (press.yes && ask.other) {
         const { session_id, name, state: wanted } = ask.other;
-        now.changes = [changed("7", { by: "person", asked: true, why: "", turn_id: null })];
         const retired = wanted === "retire";
+        const mine = { by: "person", asked: true, why: "", turn_id: null };
+        if (!retired) now.changes = [changed("7", { ...mine, ...savedFrom(ask) })];
         return { ...state(), changed: { session_id, name, changes: retired ? [] : ["change-7"], retired } };
       }
       if (press.yes) now.access = ask.access;
@@ -324,7 +339,7 @@ function workspace({
     "/api/heinzel/restore": session,
     "/api/heinzel/changes": (_, query) => ({ session_id: query.get("session_id"), changes: now.changes, more: false }),
     // The press names every change that goes with it; that one and those are undone, and the Undo is a change itself.
-    "/api/heinzel/undo-change": ({ change_id, also, newest }) => {
+    "/api/heinzel/undo-change": ({ session_id, change_id, also, newest }) => {
       assert.equal(newest, now.changes[0].change_id, "and up to where the list went");
       const wanted = now.changes.find((one) => one.change_id === change_id);
       assert.deepEqual(
@@ -332,13 +347,21 @@ function workspace({
         wanted.undo.also.map((one) => one.change_id),
         "the press names what was shown",
       );
+      const [back] = wanted.undo.result;
       now.changes = [
-        changed(`${change_id}0`, { by: "person", why: "", turn_id: null, undoes: [change_id, ...also] }),
+        changed(`${change_id}0`, {
+          by: "person",
+          why: "",
+          turn_id: null,
+          line: `“${wanted.title}”: runs ${back.now}`,
+          parts: [back],
+          undoes: [change_id, ...also],
+        }),
         ...now.changes.map((one) =>
           [change_id, ...also].includes(one.change_id) ? { ...one, undone: true, undo: null } : one,
         ),
       ];
-      return { session_id: pip, changes: now.changes, more: false };
+      return { session_id, changes: now.changes, more: false };
     },
     "/api/heinzel/remove-job": () => {
       now.jobs = [];
@@ -360,12 +383,13 @@ function workspace({
 async function other(options) {
   const [job] = kuno.jobs;
   const slower = { ...job, when: { ...job.when, every_minutes: 120, first: "08:00", last: "22:00" } };
-  const about = { session_id: born, name: "Anton", job: null, job_id: null, state: null };
+  const about = { session_id: born, name: "Anton", job: null, job_id: null, several: false, state: null };
   const more = { look: kuno.appearance, touches: [job] };
+  const berta = { age: "grown", beard: "none", hat: "green", shirt: "rose", build: "slim", accessories: ["scarf"] };
   const hz = workspace({
     asks: [
       asked("d", { ...more, other: { ...about, job: slower, job_id: job.job_id }, was: job }),
-      asked("e", { ...more, other: { ...about, name: "Berta", session_id: pip, state: "retire" } }),
+      asked("e", { ...more, look: berta, other: { ...about, name: "Berta", session_id: pip, state: "retire" } }),
     ],
   });
   const { page, context, press, sound, errors } = await opened(options.browser, {
@@ -378,14 +402,35 @@ async function other(options) {
   await card.getByText("Until now: every hour, on the hour, day and night.").waitFor();
   await sound("asks", card);
   await sound("retires", page.getByRole("region", { name: "Retire Berta?" }));
+  const asks = await card.getByRole("heading").textContent();
   await press(card.getByRole("button", { name: "Change Anton" }));
-  await page.getByText("Saved", { exact: true }).waitFor();
-  await page.getByRole("button", { name: /^Undo/ }).waitFor();
+  // The card stays whole, with the times that were saved; they are the ones the pressed card named.
+  const done = page.getByRole("region", { name: /^Anton: / }).filter({ hasText: "Saved" });
+  await done.getByRole("button", { name: /^Undo/ }).waitFor();
+  assert.equal(await done.getByRole("heading").textContent(), asks, "saved is what the card said");
+  /** Undo and the way to the other one: one row, from the same left edge as the words above. */
+  const oneRow = async (part, name) => {
+    const boxes = [
+      part.getByRole("heading").locator(".."),
+      part.getByRole("button", { name: /^Undo/ }),
+      part.getByRole("link", { name }),
+    ].map((one) => one.boundingBox());
+    const [head, back, open] = await Promise.all(boxes);
+    assert.ok(Math.abs(back.x - head.x) < 1, `Undo begins at ${back.x}, the card's words at ${head.x}`);
+    assert.ok(Math.abs(back.y - open.y) < 1 && open.x > back.x, `${name} stands beside Undo`);
+    assert.ok(Math.abs(back.height - open.height) < 1, `both are as tall: ${back.height} and ${open.height}`);
+  };
+  await oneRow(done, "Open Anton");
   await sound("changed");
   await press(page.getByRole("button", { name: "Retire Berta" }));
-  await page.getByText("Berta is retired.").waitFor();
-  await press(page.getByRole("button", { name: "Undo", exact: true }));
-  await page.getByText("Berta is back. Its jobs stay paused until you start them.").waitFor();
+  const retired = page.getByRole("region", { name: "Berta is retired" });
+  await retired.waitFor();
+  await oneRow(retired, "Open Berta");
+  await sound("retired");
+  await press(retired.getByRole("button", { name: "Undo", exact: true }));
+  const back = page.getByRole("region", { name: "Berta is back" });
+  await back.getByText("Its jobs stay paused until you start them.").waitFor();
+  await sound("back", back);
   assert.deepEqual(errors, []);
   await context.close();
 }

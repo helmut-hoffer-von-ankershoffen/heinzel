@@ -10,11 +10,14 @@
         "when": {
           "times": ["07:25"],
           "days": [],
-          "every_minutes": null
+          "every_minutes": null,
+          "first": null,
+          "last": null
         },
         "tell": "needs-you",
         "today": false
       },
+      "saved": 2,
       "state": "on",
       "next_run": "2026-03-04T12:00:00Z",
       "last_run": null
@@ -49,7 +52,9 @@
             "when": {
               "times": [],
               "days": [],
-              "every_minutes": 60
+              "every_minutes": 60,
+              "first": null,
+              "last": null
             },
             "tell": "every-time",
             "today": false
@@ -61,8 +66,13 @@
       },
       "job": null,
       "was": null,
+      "role": null,
+      "was_role": "",
+      "other": null,
+      "look": null,
+      "touches": [],
       "after_reading": false,
-      "digest": "2856d750f542c95cd7baeb4af87d28b6069eccff0061d73623145468e7ed53f8",
+      "digest": "f426941dcb46a3d07229b756bcacf155d78bd4d4e462b58a891ab3c3c12d2855",
       "asked_at": "2026-03-04T12:00:00Z",
       "state": "open",
       "has": {
@@ -86,6 +96,11 @@
       "heinzel": null,
       "job": null,
       "was": null,
+      "role": null,
+      "was_role": "",
+      "other": null,
+      "look": null,
+      "touches": [],
       "after_reading": false,
       "digest": "1f55aa52f6da1d534742edbcba3b8ac3963c2aa0c0965887da74ade95dfe017c",
       "asked_at": "2026-03-04T12:00:00Z",

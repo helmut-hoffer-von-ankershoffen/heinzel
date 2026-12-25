@@ -178,6 +178,7 @@ class OtherHeinzel(BaseModel):
         default=None, description="Its job as it would be after a yes; null when only its state changes."
     )
     job_id: RequestId | None = Field(default=None, description="The one job it is about; null for all of them.")
+    several: bool = Field(default=False, description="Whether it has other jobs too, so the card says which one it is.")
     state: NewState | None = Field(
         default=None, description="Whether it pauses, goes on or is retired; null when that stays as it is."
     )

@@ -66,18 +66,24 @@ all is well, and one press when it is not.
 9. **When two change the same at once, nobody's words are lost.** The page and the Heinzel say which writing of a job
    they saw, and only what they made different from it counts. When both changed the same words, the later one is not
    saved: hz says that somebody changed this in the meantime, with both texts, and a second press puts it over the other.
+   A card is the same: when the words it asks for were changed since, a press on the old card is refused, and the new one
+   shows both.
 10. **After a stranger's words only a clock time the person wrote counts at once.** "Make it 06:30" moves the job when
     nothing else is different, every new time stands in the message this turn answers, a time that goes is named there or
     replaced by a named one, and the turn has read nothing itself. All words wait on the card, for hz compares letters
     and not the sense: "never forward my mail" holds every word of its opposite. How often a job runs, on which days,
-    whether it notifies and whether it stands on Today wait there too.
+    whether it notifies and whether it stands on Today wait there too. So does the time in a message that says no to
+    something ("never at 06:30", "leave it as it is"); an hour in a question ("what is on at 3?") and a price are no
+    time. A time that stands in a message and is not the wish can still move a job; it is in the list, with its Undo.
 11. **A wish about another Heinzel is a card, and it changes that one.** "Anton should only come every two hours", said to
     Helga, made a second Anton, for she knew of none. Each chat now hears the names of the living Heinzels with the
     titles and times of their jobs, and can read their tasks when it needs them. What it wants of another one stands on a
     card where the person said it: how the job would be, how it is, one press. Pause, start again and retire are such
-    cards as well, retire in red. A press on a card that no longer says what is there is refused and shows it anew. After
-    the press the change stands in the list of the other Heinzel, with its Undo. A name that nobody or more than one
-    has makes the Heinzel ask back. In Anton's own chat it still happens at once.
+    cards as well, retire in red. Each job of the other one has a card of its own; a second wish about the same job goes
+    onto its card. The card has the name that Heinzel has today, whatever it was called when the wish was said. A press on
+    a card that no longer says what is there is refused and shows it anew. After the press the card says what was saved,
+    read from the list of the other Heinzel, with its Undo. A name that nobody or more than one has makes the Heinzel ask
+    back. In Anton's own chat it still happens at once.
 
 What a stranger wrote may ask for a change. What stops it, for each way in:
 
@@ -87,10 +93,11 @@ What a stranger wrote may ask for a change. What stops it, for each way in:
 | A web page, a browser tab, a plugin or an MCP server says so | The same, in the chat of any Heinzel. The turn carries the mark of ADR 0197, set where the words come in. |
 | A read of a connected account that the person has approved for this chat | The same: the approval is for the read, not for what the text says. |
 | A text or a page shared from a phone, which arrives as the person's message (ADR 0183) | The same: it is marked as a stranger's, and point 10 does not hold for it. |
-| A link that opens a chat with a text and sends it (ADR 0170); anybody can write one | The same: the app sends it under an id of its own, and hz counts it as a stranger's words. The person's own Shortcut comes the same way, so its wish is a card too. |
-| Such words stood on the card of a new Heinzel, which now lives with them | The mark goes along: they are left out for an app that may not hear them, and every change that this Heinzel wants of itself waits on a card, for they stand in each of its answers. |
-| Such words stand in a job, and the person corrects a letter of them | The mark stays as long as one of the words it brought is left. |
-| Such words ask for a change of another Heinzel | It is a card in every case, and this one says that it was written after a read. |
+| A link that opens a chat with a text and sends it (ADR 0170); anybody can write one | The same: the app sends it under an id of its own, and hz counts it as a stranger's words. The person's own Shortcut comes the same way, so its wish is a card too. What is typed into the message box of the app is the person's. |
+| Such words stood on the card of a new Heinzel, which now lives with them | The mark goes along: they are left out for an app that may not hear them, and every change that this Heinzel wants of itself waits on a card, for they stand in each of its answers. That is so for a title, a task and what it is there for; times and a yes or no hold no words. |
+| Its name came from such words | An app that may not hear them is told that there is another Heinzel, not its name. |
+| Such words stand in a job, and the person corrects a letter of them | The mark stays as long as one of the words it brought is left, or half of a long one. |
+| Such words ask for a change of another Heinzel | It is a card in every case, and this one says that it was written after a read. A second wish that goes onto this card keeps the mark, whoever said it. |
 | The titles of the other Heinzels' jobs, which each chat hears | A title written after a read is left out of every other Heinzel's chat. |
 | An earlier answer in the chat repeats such words | The same: the mark counts for each turn whose history holds such an answer, also behind a summary. |
 | A run nobody watches has read them | A run has no tool that changes anything about a Heinzel. |
@@ -112,6 +119,7 @@ What a stranger wrote may ask for a change. What stops it, for each way in:
 
 ### Confirmation
 
-`tests/unit/modules/heinzel_change_test.py`, `heinzel_change_review_test.py`, `heinzel_change_again_test.py` and
-`heinzel_other_test.py` hold each point, with a test for each row of the table. One of them changes and undoes a job in any order and compares it with the changes that are not
-undone. Another fails when a job gets a field that the list of changes has no words for.
+`tests/unit/modules/heinzel_change_test.py`, `heinzel_change_review_test.py`, `heinzel_change_again_test.py`,
+`heinzel_change_review3_test.py` and `heinzel_other_test.py` hold each point, with a test for each row of the table. One
+of them changes and undoes a job in any order and compares it with the changes that are not undone. Another fails when a
+job gets a field that the list of changes has no words for.

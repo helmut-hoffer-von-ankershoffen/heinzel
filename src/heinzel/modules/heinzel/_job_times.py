@@ -36,18 +36,21 @@ def clock_times(when: JobWhen) -> list[str]:
     return [f"{at // 60 % 24:02}:{at % 60:02}" for at in every]
 
 
-def _between(when: JobWhen, days: str) -> dict[str, str]:
-    """As few cron expressions as say it: one for all hours with the same minutes, by the first time it means."""
-    hours: dict[str, list[str]] = {}
+def _between(when: JobWhen, first: str) -> dict[str, str]:
+    """As few cron expressions as say it: one for all hours with the same minutes, by the first time it means.
+
+    What comes after midnight belongs to the evening before: Friday from 22:00 to 02:00 ends on Saturday.
+    """
+    hours: dict[tuple[bool, str], list[str]] = {}
     for time in clock_times(when):
-        hours.setdefault(time[:2], []).append(time[3:])
-    alike: dict[tuple[str, ...], list[str]] = {}
-    for hour, minutes in hours.items():
-        alike.setdefault(tuple(sorted(minutes)), []).append(hour)
+        hours.setdefault((bool(when.days) and time < first, time[:2]), []).append(time[3:])
+    alike: dict[tuple[bool, tuple[str, ...]], list[str]] = {}
+    for (night, hour), minutes in hours.items():
+        alike.setdefault((night, tuple(sorted(minutes))), []).append(hour)
     return {
         f"{with_these[0]}:{minutes[0]}": f"{','.join(str(int(each)) for each in minutes)} "
-        f"{','.join(str(int(hour)) for hour in sorted(with_these))} * * {days}"
-        for minutes, with_these in alike.items()
+        f"{','.join(str(int(hour)) for hour in sorted(with_these))} * * {_days(when, later=night)}"
+        for (night, minutes), with_these in alike.items()
     }
 
 
@@ -58,7 +61,7 @@ def crons(when: JobWhen) -> dict[str, str]:
     Between two times of the day it begins at the first one.
     """
     if when.first is not None:
-        return _between(when, _days(when))
+        return _between(when, when.first)
     if (every := when.every_minutes) is not None:
         fits = {60: "0 * * * *", 1440: "0 0 * * *"}
         if 60 % every == 0:
@@ -70,8 +73,9 @@ def crons(when: JobWhen) -> dict[str, str]:
     return {time: f"{int(time[3:])} {int(time[:2])} * * {days}" for time in sorted(when.times)}
 
 
-def _days(when: JobWhen) -> str:
-    return ",".join(day.upper() for day in _WEEK if day in when.days) or "*"
+def _days(when: JobWhen, *, later: bool = False) -> str:
+    """The days of the week for a cron expression; `later`: the day after each of them."""
+    return ",".join(day.upper() for at, day in enumerate(_WEEK) if _WEEK[at - later] in when.days) or "*"
 
 
 def interval(when: JobWhen) -> timedelta | None:

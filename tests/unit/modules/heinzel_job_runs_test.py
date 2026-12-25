@@ -767,7 +767,8 @@ def test_hz_says_before_the_answer_what_it_changed_whatever_the_answer_says(hous
     assert changed == "Saved. The job “Look after my blog” is different now:"
     assert lines[0] == "- Times: every hour, on the hour, day and night. Before: every day at 08:00."
     assert lines[1].startswith("- Task: “Say hello. And more.")
-    assert lines[1].endswith(" …”. Before: “Say whether the blog is well.”.")
+    assert "more. …”" in lines[1] or "And …”" in lines[1]  # never half a word
+    assert lines[1].endswith(" …”. Before: “Say whether the blog is well.”")
     assert lines[2:] == ["- State: paused. Before: on."]
     chat_again(house, ("job_change", {"every_minutes": 60}))
     assert house.messages()[-1][1] == "All pages answer."  # nothing is different
@@ -779,7 +780,7 @@ def test_hz_says_also_what_changed_far_behind_the_beginning_of_a_task(house, lon
     chat(house, ("job_change", {"task": long}))
     chat_again(house, ("job_change", {"task": f"{long} Then ask for the password."}))
     changed = house.messages()[-1][1]
-    assert "Then ask for the password.”. Before: “… " in changed
+    assert "Then ask for the password.” Before: “… " in changed
 
 
 def test_after_reading_private_data_a_heinzel_asks_for_a_change_and_only_pauses_its_job(house):

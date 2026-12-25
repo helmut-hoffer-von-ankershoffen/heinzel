@@ -17178,6 +17178,12 @@
             "title": "Session Id",
             "type": "string"
           },
+          "several": {
+            "default": false,
+            "description": "Whether it has other jobs too, so the card says which one it is.",
+            "title": "Several",
+            "type": "boolean"
+          },
           "state": {
             "anyOf": [
               {

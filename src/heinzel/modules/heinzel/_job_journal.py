@@ -143,9 +143,15 @@ class StandingJob:
     """The record that holds its words: whoever changes it says which one they saw."""
 
 
-def _meanwhile(now: str, yours: str) -> str:
-    """Why words are refused that were written over other ones than stand now: with both, so that nothing is lost."""
-    return f"Somebody changed this in the meantime, so yours is not saved. It is now: “{now}”. Yours: “{yours}”"
+class ChangedMeanwhileError(HeinzelError):
+    """Words that were written over other ones than stand now; it says both, so that nothing is lost."""
+
+    def __init__(self, now: str, yours: str, what: str = "role") -> None:
+        """`what`: the field of the job, or `role`; whoever may not hear `now` is told without it."""
+        super().__init__(
+            f"Somebody changed this in the meantime, so yours is not saved. It is now: “{now}”. Yours: “{yours}”"
+        )
+        self.what = what
 
 
 def different(was: HeinzelJob, new: HeinzelJob) -> dict[str, Any]:
@@ -157,13 +163,13 @@ def _still_as_seen(now: HeinzelJob, saw: HeinzelJob, new: HeinzelJob) -> None:
     """Refuse to write over what somebody else has just changed.
 
     Raises:
-        HeinzelError: If they did; it says both.
+        ChangedMeanwhileError: If they did; it says both.
     """
     for name in HeinzelJob.model_fields:
         there, wanted = getattr(now, name), getattr(new, name)
         if there != wanted and there != getattr(saw, name):
             words = (when_in_words(there), when_in_words(wanted)) if name == "when" else (str(there), str(wanted))
-            raise HeinzelError(_meanwhile(*words))
+            raise ChangedMeanwhileError(*words, name)
 
 
 @dataclass(frozen=True, slots=True)
@@ -289,10 +295,16 @@ class JobJournal:
         if ask.other is not None:
             return {"has": access, **Others(self, session).as_it_stands(ask)}
         said: dict[str, Any] = {"has": access, "was": None, "was_role": role if ask.role is not None else ""}
+        if ask.role is not None and role not in {ask.was_role, ask.role.words}:
+            said["digest"] = digest_of([ask.digest, role])
         if ask.job is not None and (saved := facts.jobs.get(ask.job.job_id)) is not None:
             now = self._job(session, saved)
             # What the person changed since the question was asked stays: a yes covers only what it wanted different.
-            said |= {"was": now, "job": now.model_copy(update=different(ask.was or now, ask.job))}
+            wanted = different(ask.was or now, ask.job)
+            said |= {"was": now, "job": now.model_copy(update=wanted)}
+            # And where they changed that very thing, the card is another one: a press on the old one does not count.
+            if set(wanted) & set(different(ask.was or now, now)) & set(different(ask.job, now)):
+                said["digest"] = digest_of([ask.digest, now.model_dump(mode="json", include=set(wanted))])
         return said
 
     def access(self, session: str) -> Access:
@@ -330,7 +342,8 @@ class JobJournal:
         """Keep what the Heinzel is there for; empty takes the role away. `saw`: the words this was written over.
 
         Raises:
-            HeinzelError: If the Heinzel is retired, or somebody wrote other words in the meantime.
+            HeinzelError: If the Heinzel is retired.
+            ChangedMeanwhileError: If somebody wrote other words in the meantime.
         """
         text = cast("str", without_unseen(role)).strip()
         with self.crud.repository.control_writer(session) as writer:
@@ -339,7 +352,7 @@ class JobJournal:
             if text == (now := self._role(session, facts_of(events))):
                 return
             if saw is not None and now != saw.strip():
-                raise HeinzelError(_meanwhile(now, text))
+                raise ChangedMeanwhileError(now, text)
             body = immutable_body(writer, "job-role", text, control=True)
             writer.append(ROLE, turn=author.turn, data={**body.model_dump(mode="json"), **self.marks(writer, author)})
 
@@ -496,6 +509,7 @@ class JobJournal:
                     "digest": digest_of(asked),
                     "asked_at": datetime.now(UTC),
                     "was": was,
+                    "was_role": now.role if isinstance(asked, HeinzelRole) else "",
                 }
             )
             for open_ in now.asks:
@@ -513,7 +527,7 @@ class JobJournal:
         if ask.job is not None:
             data["job_id"] = ask.job.job_id
         elif ask.other is not None:
-            data["job_id"] = ask.other.session_id  # a newer question about the same one takes the older one's place
+            data |= {"job_id": ask.other.session_id, "their_job": ask.other.job_id}
         writer.append(ASKED, key=ask.ask_id, data=data)
 
     def open_ask(self, session: str, ask_id: str, digest: str) -> HeinzelAsk:
@@ -560,10 +574,11 @@ class JobJournal:
         if yes and ask.job is not None and ask.was is not None:
             self.update(session, ask.job.job_id, different(ask.was, ask.job), author, saw=ask.was)
         if yes and ask.role is not None:
-            self.set_role(session, ask.role.words, author)
+            self.set_role(session, ask.role.words, author, saw=ask.was_role)
         changed = Others(self, session).carry_out(ask) if yes and ask.other is not None else None
+        done = yes and (ask.job is not None or ask.role is not None or changed is not None)
         with self.crud.repository.control_writer(session) as writer:
-            if changed is None:
+            if not done:
                 self.open_ask(session, ask_id, digest)
             elif ask_id not in facts_of(self._events(session)).open:
                 return Done(changed=changed)  # the same press twice at once: the other one has written it down

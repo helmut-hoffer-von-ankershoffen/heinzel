@@ -140,3 +140,17 @@ def test_a_job_written_before_there_were_two_times_reads_the_same():
     old = {"times": [], "days": [], "every_minutes": 60}
     assert JobWhen.model_validate(old) == HOURLY
     assert digest_of(old) != digest_of(HOURLY)  # so a stored question is checked by its own text, not by the model's
+
+
+def test_what_comes_after_midnight_belongs_to_the_evening_before():
+    """“Fridays from 22 to 2” ends on Saturday; every day it is one table, as before."""
+    when = JobWhen(every_minutes=60, first="22:00", last="02:00", days=["fri", "sun"])
+    assert crons(when) == {"22:00": "0 22,23 * * FRI,SUN", "00:00": "0 0,1,2 * * MON,SAT"}
+    assert runs_a_week(when) == 10
+    monday = datetime(2027, 1, 4, 12, tzinfo=BERLIN)
+    slots = [slot.astimezone(BERLIN) for slot in times_between(when, monday, monday.replace(day=11))]
+    assert [f"{slot:%a %H}" for slot in slots] == [
+        *("Fri 22", "Fri 23", "Sat 00", "Sat 01", "Sat 02"),
+        *("Sun 22", "Sun 23", "Mon 00", "Mon 01", "Mon 02"),
+    ]
+    assert crons(when.model_copy(update={"days": []})) == {"22:00": "0 0,1,2,22,23 * * *"}

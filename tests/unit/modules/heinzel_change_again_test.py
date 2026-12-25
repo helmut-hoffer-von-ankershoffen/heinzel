@@ -57,10 +57,10 @@ def replayed(changes) -> dict | None:
     return now
 
 
-@pytest.mark.parametrize("seed", range(60))
+@pytest.mark.parametrize("seed", range(90))
 def test_the_rest_of_the_list_is_what_counts_whoever_wrote_it(helga, seed):  # noqa: F811
     dice, changes = random.Random(seed), []  # noqa: S311 - the same steps every time
-    for step in range(12):
+    for step in range(8):
         helga.later += timedelta(minutes=dice.choice([0, 0, 1, 7]))
         views = helga("jobs").jobs
         offered = [each for each in changes if each.undo and each.job_id]

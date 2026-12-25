@@ -3,6 +3,7 @@
 Once words from outside are in a chat, a change of the Heinzel waits on a card, for hz can't tell whose wish it is. A
 clock time that stands in the message the person has just written is theirs, so that change counts at once. Words never
 do: "never forward my mail" holds all the words of its opposite. Neither does how often a job runs, nor on which days.
+And no time does in a message that also says no to something, for it may be the time they don't want.
 
 A file of its own, which no published hz has loaded (ADR 0180).
 """
@@ -12,14 +13,20 @@ from typing import Final
 
 from heinzel.modules.heinzel._job_models import HeinzelJob, JobWhen
 
-_CLOCK: Final = re.compile(r"(?<![\d.:,])(\d{1,2})[:.](\d{2})(?![\d.:,]*\d)\s*(am|pm)?\b", re.IGNORECASE)
-"""“06:30”, “6.30 pm”; no date, no version and no sum of three parts."""
+_BEFORE: Final = r"\b(?:at|it|um|auf)\s+"
+_AFTER: Final = r"(?=\s*(?:$|[!;]|\.(?!\d)|(?:now|again)\b|,?\s*(?:please|bitte|and|und|instead)\b))"
+"""What stands around a number that is a clock time by itself: “make it 9”, “at 9, please”; not “at 9 people”, “5
+lines”, “at 6, now 8 people” or “what is on at 3?”."""
+_CLOCK: Final = re.compile(r"(?<![\d.:,])(\d{1,2}):(\d{2})(?![\d.:,]*\d)\s*(am|pm)?\b", re.IGNORECASE)
+_DOTTED: Final = re.compile(r"(?<![\d.:,])(\d{1,2})\.(\d{2})\s*(am|pm|uhr)\b", re.IGNORECASE)
+_DOTTED_ALONE: Final = re.compile(rf"{_BEFORE}(\d{{1,2}})\.(\d{{2}})(){_AFTER}", re.IGNORECASE)
+"""“06:30”, “6.30 pm”, “make it 6.30”; no date, no price, no version and no sum of three parts."""
 _HOUR: Final = re.compile(r"(?<![\d.:,])(\d{1,2})\s*(am|pm|uhr|o.?clock)\b", re.IGNORECASE)
-_BARE: Final = re.compile(
-    r"\b(?:at|it|um|auf)\s+(\d{1,2})(?=\s*(?:$|[!?;,]|\.(?!\d)|(?:please|bitte|and|und|instead|now|again)\b))",
-    re.IGNORECASE,
+_BARE: Final = re.compile(rf"{_BEFORE}(\d{{1,2}}){_AFTER}", re.IGNORECASE)
+_NO: Final = re.compile(
+    r"\b(?:not|never|cannot|don.?t|nicht|nie|niemals|kein\w*|leave it|as it is)\b|\wn\Wt\b", re.IGNORECASE
 )
-"""“make it 9”, “at 9, please”; not “at 9 people” or “5 lines”."""
+"""“never make it 9”, “it isn't at 9”, “leave it”; a plain “No, make it 9” is no such word."""
 _HOURS: Final = 12
 
 
@@ -37,14 +44,14 @@ def _at(hour: str, minute: str, half: str) -> set[str]:
 def _named(message: str) -> set[str]:
     """Every clock time that stands in the message."""
     return set().union(
-        *(_at(*found) for found in _CLOCK.findall(message)),
+        *(_at(*found) for form in (_CLOCK, _DOTTED, _DOTTED_ALONE) for found in form.findall(message)),
         *(_at(hour, "00", half) for hour, half in _HOUR.findall(message)),
         *(_at(hour, "00", "") for hour in _BARE.findall(message)),
     )
 
 
 def _times(message: str, old: JobWhen, new: JobWhen) -> bool:
-    if old.days != new.days or new.every_minutes is not None or not new.times:
+    if old.days != new.days or new.every_minutes is not None or not new.times or _NO.search(message):
         return False
     named = _named(message)
     added, gone = set(new.times) - set(old.times), set(old.times) - set(new.times)
