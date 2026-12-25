@@ -434,5 +434,6 @@ def unit_checks() -> list[Check]:
             status=Status.DEGRADED,
             detail=f"{shown} {reason}, so Heinzel leaves it alone",
             fix=f"Stop it with `{stop}` and delete {shown}; the background service then delivers reminders",
+            cause="There is a second service for meeting reminders",
         )
     ]

@@ -2860,9 +2860,10 @@ export interface paths {
          * Show the installed version's changelog as Markdown, or with `--newer` what newer releases bring.
          * @description Show the installed version's changelog as Markdown, or with `--newer` what newer releases bring.
          *
-         *     Only `--newer` uses the network: GETs to the GitHub releases API of the repository in the uv tool receipt (or the
-         *     default repository) with a `heinzel/<version>` User-Agent, a few pages at most, and the GitHub token
-         *     of the settings (GH_TOKEN, GITHUB_TOKEN) if one is set; unauthenticated otherwise.
+         *     Only `--newer` uses the network: GETs with a `heinzel/<version>` User-Agent to PyPI for the versions and to
+         *     `raw.githubusercontent.com` for the changelog at each release's tag. For another repository in the uv tool receipt,
+         *     or when those don't answer, to the GitHub releases API, a few pages at most, with the GitHub token of the settings
+         *     (GH_TOKEN, GITHUB_TOKEN) if one is set; unauthenticated otherwise.
          *
          *     Raises:
          *         HeinzelError: If the changelog is not part of this installation, or, with `--newer`, GitHub can't be asked.
@@ -7971,6 +7972,12 @@ export interface components {
              */
             beta?: string | null;
             /**
+             * Beta Is Stable
+             * @description Whether nothing is on Beta now, so that it takes Stable's release.
+             * @default false
+             */
+            beta_is_stable: boolean;
+            /**
              * Changed
              * @description Whether this call switched the channel.
              */
@@ -8538,8 +8545,13 @@ export interface components {
             /** @description The one action that fixes it, as data; left out if none. */
             action?: components["schemas"]["CheckAction"] | null;
             /**
+             * By Itself
+             * @description What Heinzel does about it by itself, as one plain sentence, so nobody has to act; only what the code really does, left out otherwise.
+             */
+            by_itself?: string | null;
+            /**
              * Cause
-             * @description The cause in a few words, e.g. `Nobody serves mail`, so heads group checks by cause; left out if none.
+             * @description The cause in a few plain words, e.g. `No connector is chosen for mail`, so heads group checks by cause; left out if none.
              */
             cause?: string | null;
             /**
@@ -8561,6 +8573,11 @@ export interface components {
              * @description What was checked.
              */
             name: string;
+            /**
+             * Remedy
+             * @description What the person does about it, as one plain sentence without a command, e.g. `Sign in under AI access in Settings`; left out if `fix` is one already.
+             */
+            remedy?: string | null;
             /** @description Outcome: up, degraded or down. */
             status: components["schemas"]["Status"];
         };
@@ -10181,6 +10198,12 @@ export interface components {
              * @description When the background repair (`hz system doctor heal`) last repaired it by itself.
              */
             repaired_at?: string | null;
+            /**
+             * Stalled
+             * @description Whether the loaded service has done nothing for too long: a restart helps.
+             * @default false
+             */
+            stalled: boolean;
             /** @description The resident supervisor, while its heartbeat is fresh. */
             supervisor?: components["schemas"]["Supervisor"] | null;
             /**
@@ -11873,6 +11896,28 @@ export interface components {
             share: number;
         };
         /**
+         * Headline
+         * @description The most important finding, for a person who is no programmer.
+         */
+        Headline: {
+            /**
+             * Calm
+             * @description Whether Heinzel mends all of it by itself and nothing is down: no cause for alarm.
+             * @default false
+             */
+            calm: boolean;
+            /**
+             * Detail
+             * @description Who does something about it and what, then how many more findings there are.
+             */
+            detail: string;
+            /**
+             * Title
+             * @description What is wrong, in plain words.
+             */
+            title: string;
+        };
+        /**
          * HealthReport
          * @description All health checks, and the overall status: DOWN beats DEGRADED beats UP.
          */
@@ -11884,6 +11929,8 @@ export interface components {
             checks: {
                 [key: string]: components["schemas"]["Check"][];
             };
+            /** @description The most important finding in plain words and who acts on it; none if all is up. */
+            headline?: components["schemas"]["Headline"] | null;
             /** @description Overall status: the worst of all checks. */
             status: components["schemas"]["Status"];
         };
@@ -16739,6 +16786,12 @@ export interface components {
          * @description Why the background service no longer runs a job, and what lets it run again.
          */
         Quarantine: {
+            /**
+             * Failed Again
+             * @description Whether it ran again since and that didn't work either.
+             * @default false
+             */
+            failed_again: boolean;
             /**
              * Lifted By
              * @description What lets it run again, with the command that does it now.
@@ -24225,6 +24278,7 @@ export type SchemaGuestGroups = components['schemas']['GuestGroups'];
 export type SchemaHttpValidationError = components['schemas']['HTTPValidationError'];
 export type SchemaHeadRefresh = components['schemas']['HeadRefresh'];
 export type SchemaHeadShare = components['schemas']['HeadShare'];
+export type SchemaHeadline = components['schemas']['Headline'];
 export type SchemaHealthReport = components['schemas']['HealthReport'];
 export type SchemaHeinzelAppearance = components['schemas']['HeinzelAppearance'];
 export type SchemaHeinzelAsk = components['schemas']['HeinzelAsk'];
@@ -28996,7 +29050,7 @@ export interface operations {
     system_changelog: {
         parameters: {
             query?: {
-                /** @description Show what the releases newer than the installed version bring instead, newest first; asks GitHub, with GH_TOKEN or GITHUB_TOKEN if set. As JSON: a list of {version, date, notes, url}. */
+                /** @description Show what the newer releases of your update channel bring instead, newest first, at most ten; asks PyPI and GitHub. As JSON: a list of {version, date, notes, url}. */
                 newer?: boolean;
             };
             header?: never;

@@ -95,6 +95,9 @@ describe("channel words", () => {
       "Beta today: couldn't check right now.",
       "Dev today: 0.9.99rc27.",
     ]);
+    expect(channelsToday({ beta: "0.9.98", dev: "0.9.99rc70", beta_is_stable: true })[0]).toBe(
+      "Beta today: nothing yet. It gets Stable's 0.9.98 until there is one.",
+    );
   });
 
   it("says a failed save in one plain sentence that nothing changed", () => {

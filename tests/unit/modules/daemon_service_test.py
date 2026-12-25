@@ -476,6 +476,9 @@ def test_a_freshly_installed_daemon_is_healthy_until_it_misses_ticks(make):
     checks = {c.name: c for c in service.health()}
     assert checks["last tick"].status is Status.DEGRADED
     assert checks["last tick"].detail == "no tick since installation"
+    assert service.status().stalled is True  # so the settings offer the restart the finding asks for
+    service.pause()
+    assert service.status().stalled is False
 
 
 def test_health_flags_a_unit_that_is_not_loaded(make, bin_dir):
@@ -499,7 +502,9 @@ def test_health_flags_a_daemon_that_stopped_ticking(make, jobs):
     service = make(jobs, clock=clock)
     service.install(timedelta(minutes=5))
     service.tick()
+    assert service.status().stalled is False
     clock.set(11)
+    assert service.status().stalled is True
     checks = {c.name: c for c in service.health()}
     assert checks["last tick"].status is Status.DEGRADED
     assert "no tick since" in checks["last tick"].detail

@@ -1138,6 +1138,9 @@ class Channels:
     def channel_statement(self, selected: str, to: str) -> str:
         return f"From {selected} to {to}."
 
+    def nothing_on_beta(self) -> bool:
+        return False
+
     def dev_today(self) -> tuple[str | None, bool]:
         return "0.9.98rc1", True
 

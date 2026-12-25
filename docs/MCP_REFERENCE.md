@@ -2383,7 +2383,7 @@ Module `system`. Changes state. Result: `KeptReport {kept: list[KeptPlugin], mes
 
 Show the update channel, or say what switching changes and, with `--yes`, switch.
 
-Module `system`. Changes state. Result: `ChannelReport {channel: string, changed: boolean, statement: string, dev: string \| null, beta: string \| null, dev_candidate: boolean, installed: string, installed_ahead: boolean, installed_candidate: boolean}`.
+Module `system`. Changes state. Result: `ChannelReport {channel: string, changed: boolean, statement: string, dev: string \| null, beta: string \| null, beta_is_stable: boolean, dev_candidate: boolean, installed: string, installed_ahead: boolean, installed_candidate: boolean}`.
 
 ```json
 {
@@ -2767,7 +2767,7 @@ Module `system.changelog`. Read-only. Result: `string \| list[ReleaseNotes]`.
   "properties": {
     "newer": {
       "default": false,
-      "description": "Show what the releases newer than the installed version bring instead, newest first; asks GitHub, with GH_TOKEN or GITHUB_TOKEN if set. As JSON: a list of {version, date, notes, url}.",
+      "description": "Show what the newer releases of your update channel bring instead, newest first, at most ten; asks PyPI and GitHub. As JSON: a list of {version, date, notes, url}.",
       "title": "Newer",
       "type": "boolean"
     }
@@ -3075,7 +3075,7 @@ Module `system.daemon`. Changes state. Result: `Restarted {restarted: boolean, v
 
 Check-ins need a resumed daemon with 5m ticks and a matching service version.
 
-Module `system.daemon`. Read-only. Result: `DaemonStatus {platform: string, installed: boolean, owned: boolean, loaded: boolean, paused: boolean, interval_minutes: integer \| null, executable: string \| null, last_tick: string \| null, last_tick_interval_minutes: integer \| null, jobs: integer, failing: list[string], alarming: list[string], version: string \| null, installed_version: string \| null, installed_at: string \| null, mode: string \| null, supervisor: Supervisor \| null, tasks: list[TaskInfo], keeping: list[Keeping], overdue: list[string], idle: string \| null, idle_fix: string \| null, version_mismatch: boolean, repaired_at: string \| null, blocked_page: string \| null}`.
+Module `system.daemon`. Read-only. Result: `DaemonStatus {platform: string, installed: boolean, owned: boolean, loaded: boolean, paused: boolean, interval_minutes: integer \| null, executable: string \| null, last_tick: string \| null, last_tick_interval_minutes: integer \| null, jobs: integer, failing: list[string], alarming: list[string], version: string \| null, installed_version: string \| null, installed_at: string \| null, mode: string \| null, supervisor: Supervisor \| null, tasks: list[TaskInfo], keeping: list[Keeping], overdue: list[string], idle: string \| null, idle_fix: string \| null, stalled: boolean, version_mismatch: boolean, repaired_at: string \| null, blocked_page: string \| null}`.
 
 ```json
 {
@@ -3211,7 +3211,7 @@ Module `system.daemon`. Read-only. Result: `list[JobInfo] {job: string, summary:
 
 Run every module's health checks; exits with 1 if anything is down.
 
-Module `system.doctor`. Read-only. Result: `HealthReport {status: Status, checks: dict[string, list[Check]]}`.
+Module `system.doctor`. Read-only. Result: `HealthReport {status: Status, checks: dict[string, list[Check]], headline: Headline \| null}`.
 
 ```json
 {

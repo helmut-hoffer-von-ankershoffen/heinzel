@@ -21,17 +21,17 @@ from heinzel.kernel._calendar_reminders import agenda_plan
 from heinzel.kernel._logging import get_logger, log_event
 from heinzel.modules.system.notify._channels import DaemonState
 from heinzel.modules.system.notify._resolve import DOCTOR_KEY, RELEASE_KEY, installed_version
+from heinzel.services.core._headline import Headline, headline
 from heinzel.services.install._channels import shown_version
 
 if TYPE_CHECKING:
     from heinzel.modules.system.notify._service import NotifyService
 
 logger = get_logger("system.notify")
-SHOWN_PROBLEMS = 3
 SAME_LOOK = 60.0
 """Seconds for which doctor's answer to the look also says which checks are up."""
-type Report = tuple[Status, list[str], set[str]]
-"""Doctor's status, the checks that aren't up and those that are."""
+type Report = tuple[Status, list[str], set[str], Headline | None]
+"""Doctor's status, the checks that aren't up, those that are, and what to say about the first; None if all are up."""
 type Asked = Callable[[], Report | None]
 
 
@@ -107,22 +107,14 @@ def _report(kernel: Kernel) -> Report | None:
     if found is None or not kernel.available(found.func):
         return None
     report = kernel.invoke(found)
-    problems = sorted(
-        f"{qualname}: {check.name}"
-        for qualname, checks in report.checks.items()
-        for check in checks
-        if check.status is not Status.UP and qualname != "system.notify"
-    )
-    up = {
-        f"{qualname}: {check.name}"
-        for qualname, checks in report.checks.items()
-        for check in checks
-        if check.status is Status.UP and qualname != "system.notify"
-    }
+    others = {qualname: checks for qualname, checks in report.checks.items() if qualname != "system.notify"}
+    named = [(f"{qualname}: {check.name}", check.status) for qualname, checks in others.items() for check in checks]
+    problems = sorted(name for name, status in named if status is not Status.UP)
+    up = {name for name, status in named if status is Status.UP}
     # A module whose checks failed or did not answer has the one finding `checks`. Once it answers, that is over,
     # though no check has that name.
-    up |= {f"{qualname}: checks" for qualname in report.checks if qualname != "system.notify"}
-    return report.status, problems, up - set(problems)
+    up |= {f"{qualname}: checks" for qualname in others}
+    return report.status, problems, up - set(problems), headline(others, leaves=True)
 
 
 def doctor_problems(kernel: Kernel, report: "Asked | None" = None) -> set[str] | None:
@@ -145,23 +137,25 @@ def doctor_problems(kernel: Kernel, report: "Asked | None" = None) -> set[str] |
 
 
 def _doctor(kernel: Kernel, notifications: Notifications, report: "Asked | None" = None) -> int:
-    """Run doctor and report what isn't up, resolving by itself once those checks are up again."""
+    """Run doctor and report what isn't up, resolving by itself once those checks are up again.
+
+    What Heinzel mends by itself is no reason to interrupt anybody: Today's card alone says it.
+    """
     found = report() if report is not None else _report(kernel)
     if found is None:
         return 0
-    status, problems, _ = found
-    if status is Status.UP or not problems:
+    status, problems, _, said = found
+    if status is Status.UP or said is None or said.calm:
         return 0
     down = status is Status.DOWN
     try:
         when: ResolveWhen | None = ResolveWhen(checks_up=problems)
     except ValueError:  # a check name a condition can't carry: the notice stays until it ages out
         when = None
-    more = "…" if len(problems) > SHOWN_PROBLEMS else ""
     notice = notifications.emit(
         NoticeKind.DOCTOR,
-        f"Heinzelmännchen is {'down' if down else 'degraded'}",
-        f"{len(problems)} check(s) need you: {', '.join(problems[:SHOWN_PROBLEMS])}{more}",
+        said.title,
+        said.detail,
         route="/doctor",
         command="hz system doctor",
         key=f"{DOCTOR_KEY}{status.value}:{'|'.join(problems)}",

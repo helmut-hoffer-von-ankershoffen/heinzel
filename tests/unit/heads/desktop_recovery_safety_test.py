@@ -7,6 +7,7 @@ from contextlib import contextmanager
 import pytest
 
 from heinzel.heads import _desktop_installation as desktop
+from heinzel.heads import _desktop_swap
 from heinzel.heads._desktop_unowned import Unowned
 
 pytestmark = pytest.mark.unit
@@ -182,14 +183,14 @@ def test_atomic_rename_uses_exclusive_or_swap_and_propagates_os_error(monkeypatc
 
     rename = Rename()
     library = type("Library", (), {"renamex_np": rename})()
-    monkeypatch.setattr(desktop.ctypes, "CDLL", lambda *_args, **_kwargs: library)
-    monkeypatch.setattr(desktop.ctypes, "get_errno", lambda: 17)
+    monkeypatch.setattr(_desktop_swap.ctypes, "CDLL", lambda *_args, **_kwargs: library)
+    monkeypatch.setattr(_desktop_swap.ctypes, "get_errno", lambda: 17)
     source, target = tmp_path / "source", tmp_path / "target"
     desktop._rename(source, target)
     desktop._rename(source, target, swap=True)
     assert calls == [
-        (os.fsencode(source), os.fsencode(target), desktop._RENAME_EXCL),
-        (os.fsencode(source), os.fsencode(target), desktop._RENAME_SWAP),
+        (os.fsencode(source), os.fsencode(target), _desktop_swap.RENAME_EXCL),
+        (os.fsencode(source), os.fsencode(target), _desktop_swap.RENAME_SWAP),
     ]
     rename.result = 1
     with pytest.raises(FileExistsError) as error:

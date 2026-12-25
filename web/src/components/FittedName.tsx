@@ -22,7 +22,7 @@ export function fitted(forms: readonly string[], room: number, width: (text: str
 
 let canvas: HTMLCanvasElement | null = null;
 /** How wide `text` is in the font of `element`; null where the page can't measure (tests without a canvas). */
-function measurer(element: HTMLElement): ((text: string) => number) | null {
+export function measurer(element: HTMLElement): ((text: string) => number) | null {
   canvas ??= document.createElement("canvas");
   let context: CanvasRenderingContext2D | null = null;
   try {
