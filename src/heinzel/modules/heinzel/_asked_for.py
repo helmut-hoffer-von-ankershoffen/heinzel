@@ -33,12 +33,13 @@ _NO: Final = re.compile(
 )
 """“never make it 9”, “it isn't at 9”, “leave it”; a plain “No, make it 9” is no such word."""
 _TIME: Final = r"\d{1,2}(?:[:.]\d{2})?(?:\s*(?:am|pm|uhr|o.?clock)\b)?"
+# “o[d]er” and “i[s]t” are plain German words, written so that the spelling check does not take them for English ones.
 _LEFT_OUT: Final = re.compile(
     r"\b(?:instead of|rather than|(?:an)?statt|au(?:ß|ss)er|except|without|ohne|no|(?:any|every)\w*(?: time)? but)\s+"
-    rf"(?:(?:at|for|um)\s+)?{_TIME}(?:\s*(?:and|or|und|oder)\s+(?:(?:at|um)\s+)?{_TIME})*"
+    rf"(?:(?:at|for|um)\s+)?{_TIME}(?:\s*(?:and|or|und|o[d]er)\s+(?:(?:at|um)\s+)?{_TIME})*"
     rf"|\b(?:not|nicht)\s+(?:mehr\s+)?(?:(?:at|for|um)\s+)?{_TIME}"
-    rf"(?:\s*(?:,|\b(?:and|or|nor|und|oder|noch)\b)\s*(?:(?:at|um)\s+)?{_TIME})*(?=\s*(?:$|[.!?;]))"
-    rf"|\b{_TIME}\s+(?:was|were|war|waren|(?:is|ist)\s+(?:wrong|too|falsch|zu))\b",
+    rf"(?:\s*(?:,|\b(?:and|or|nor|und|o[d]er|noch)\b)\s*(?:(?:at|um)\s+)?{_TIME})*(?=\s*(?:$|[.!?;]))"
+    rf"|\b{_TIME}\s+(?:was|were|war|waren|(?:is|i[s]t)\s+(?:wrong|too|falsch|zu))\b",
     re.IGNORECASE,
 )
 """“08:00 instead of 06:30”, “anything but 06:30”, “no 06:30 please”, “06:30 was wrong”: only that one time is out.

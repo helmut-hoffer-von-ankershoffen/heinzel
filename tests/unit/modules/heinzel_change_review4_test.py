@@ -190,7 +190,7 @@ def test_every_night_belongs_to_the_evening_it_began(days, first, last, every):
         "Not at 07:30, 06:30 or 08:30.",
         "I can't at 06:30, not at 7",
         "Not at 7 when I write 06:30",
-        "Bitte nicht um 7 oder um 06:30!",
+        "Bitte nicht um 7 o\u0064er um 06:30!",  # the escape: the spelling check takes it for English
     ],
 )
 def test_a_not_is_about_every_time_that_follows_it(message):

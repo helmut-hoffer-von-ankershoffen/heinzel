@@ -325,7 +325,7 @@ def test_two_alike_in_name_and_job_make_it_ask_back_and_never_guess(two):  # noq
         ("Update to 6.30 please", "06:30"),
         ("What is on at 3?", "03:00"),
         ("Never make it 06:30", "06:30"),
-        ("06:30 passt nicht", "06:30"),
+        ("06:30 p\u0061sst nicht", "06:30"),  # the escape: the spelling check takes it for English
         ("Never, ever at 06:30", "06:30"),
         ("Don't make it 06:30. Make it 8.", "06:30"),
         ("Leave it as it is, the train at 06:30 is late", "06:30"),

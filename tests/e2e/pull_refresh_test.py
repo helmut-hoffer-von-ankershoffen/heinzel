@@ -1,13 +1,17 @@
-"""One finger pulls a page down and hz reads it again, once (bead 6yhuf): Today, and a plugin's short and long page."""
+"""One finger pulls a page down and hz reads it again, once (bead 6yhuf): Today, and a plugin's short and long page.
+
+Also here, in the same lane: the (i) that says where a card's numbers come from."""
 
 import json
 import os
+import subprocess
 import sys
 from pathlib import Path
 
 import pytest
 
 from heinzel import Config, Module, Settings, asked_afresh
+from heinzel.testing import scaled
 from tests.e2e._browser_result import check_browser, require_browser, wait_browser
 from tests.e2e._mounted import MountedServer
 from tests.e2e._person import known_person
@@ -96,3 +100,34 @@ def test_a_pull_reads_the_page_again_exactly_once(make_kernel, tmp_path, monkeyp
     # one: the pull at its top.
     assert [asked for name, asked in reads if name == "long"] == [False, True]
     assert [asked for name, asked in reads if name == "short"] == [False, True, True, False, True, True]
+
+
+# Both engines run on Linux; the hosted Mac's browser lanes are at their share, and nothing here is a Mac's.
+@pytest.mark.skipif(sys.platform == "darwin" and "CI" in os.environ, reason="runs in the Linux browser lanes")
+@pytest.mark.timeout(900)
+def test_the_sign_stands_in_one_corner_and_opens_its_lines_everywhere():
+    """The (i) of a card, in both engines at three widths, light and dark."""
+    run = [sys.executable, str(ROOT / "scripts" / "web_build.py")]
+    subprocess.run(
+        [*run, "exec", "playwright-core", "install", "chromium", "webkit"],
+        cwd=ROOT,
+        capture_output=True,
+        check=True,
+        timeout=scaled(600),
+    )
+    shots = os.environ.get("HZ_SCREENSHOTS")
+    result = subprocess.run(
+        [*run, "exec", "node", "e2e/about-numbers.mjs", *([f"{shots}/about-numbers"] if shots else [])],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=scaled(300),
+    )
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout.strip().splitlines()[-1]) == [
+        {"browser": engine, "width": width, "mode": mode}
+        for engine in ("chromium", "webkit")
+        for width in ("1600", "900", "390")
+        for mode in ("light", "dark")
+    ]

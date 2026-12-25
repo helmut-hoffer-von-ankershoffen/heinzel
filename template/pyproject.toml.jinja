@@ -294,10 +294,6 @@ extend-ignore-re = [
   '\[!c\]o[n]fig', # the path glob `[!t]*[!c]onfig.ts` in scripts/release_policy.json (not a word)
   '\|und\|i[s]t\||\|e[i]n\|eine\|', # the small German words by which a job's language is told (_job_language.py)
   '"Lies meine Mails [^"]*"', # a job in German, in the test of that
-  '\|und\|o[d]er\b|\(\?:is\|i[s]t\)', # the German words by which a wish about times is told (_asked_for.py)
-  '\d o[d]er um \d|\d p[a]sst nicht', # such wishes, in the tests of that
-  '“S[i]e”', # the formal German "you" (_answer_words.py)
-  '\{count\}n[d]\b', # "2nd", as the web app writes it (web/src/messages/onboarding.ts)
 ]
 
 [tool.typos.files]
