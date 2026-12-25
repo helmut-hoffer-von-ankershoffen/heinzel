@@ -16,6 +16,7 @@ import ast
 import gzip
 import importlib
 import importlib.util
+import runpy
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -46,11 +47,6 @@ three also as the web server after a window opened, and Stable's as the backgrou
 files another process replaces, and they go on with what they hold until they restart."""
 DEFINING = VERSIONS  # recorded with their `define` lines
 UPDATER = "heinzel.modules.system.updater"
-LOADED_BY_THE_INSTALL = tuple(
-    f"{UPDATER}.{name}" for name in ("_announced", "_recovery_staging", "_unreadable", "_update_rules", "_update_steps")
-)
-"""What `hz system update` loads after the boot and before it installs, for its plan and its list of steps: the older
-files too. The manifests know only what the older hz takes from them, so a new file may ask them for nothing else."""
 # Packages the kernel move (KERNEL-HARNESS-056) fills: loading a moved resident class here
 # after a swap bypasses its compatibility facade. Helper and package loads alone are harmless.
 FACADE_ONLY = ("heinzel.spec", "heinzel.services")
@@ -123,7 +119,7 @@ def published(version: str) -> Published:
     assert header == f"version {version.partition('-')[0]}", f"record {version} again with record.py"
     for line in lines:
         kind, *rest = line.split(" ")
-        if kind == "resident":
+        if kind in {"resident", "planned"}:  # both are the older files by the time the new ones are there
             record.resident[rest[0]] = set(rest[1:])
         elif kind == "define":
             record.defines[rest[0]] = set(rest[1:])
@@ -137,9 +133,6 @@ def published(version: str) -> Published:
             )
         elif kind == "lazy" and not rest[0].startswith(TEST_HARNESS):
             record.lazy.append((rest[0], rest[1], rest[2].split(",") if len(rest) > 2 else []))
-    for _importer, target, names in record.lazy:
-        if target in LOADED_BY_THE_INSTALL:
-            record.resident.setdefault(target, set()).update(names)
     return record
 
 
@@ -430,6 +423,13 @@ def test_a_published_process_can_finish_its_update_on_the_current_tree(version: 
     new = {target: found for target, found in broken.items() if target not in excused}
     assert new == {}, "keep these imports light or keep the names; see heinzel.modules.system.updater"
     assert KNOWN_BROKEN[version] <= set(broken), "remove the entries that work now from KNOWN_BROKEN"
+
+
+@pytest.mark.parametrize("version", VERSIONS)
+def test_each_record_names_what_an_older_hz_loads_before_it_installs(version: str) -> None:
+    # Without these a new file that asks the older ones for something would seem to take it from the new ones.
+    recorder = runpy.run_path(str(MANIFESTS / "record.py"))
+    assert set(recorder["PLANNED"]) <= set(published(version).resident), f"record {version} again with record.py"
 
 
 @pytest.mark.parametrize("version", VERSIONS)
