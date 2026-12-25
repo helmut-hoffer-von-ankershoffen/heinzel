@@ -79,7 +79,7 @@ from heinzel.modules.system.updater._trial import ready_trial
 from heinzel.modules.system.updater._trial_check import update_trial_checks
 from heinzel.modules.system.updater._update import UpdateService
 from heinzel.services.install._bytecode import web_cache
-from heinzel.services.install._channels import CANDIDATE_CHANNELS
+from heinzel.services.install._channels import CANDIDATE_CHANNELS, shown_version
 from heinzel.services.install._compile_ahead import LISTS as COMPILE_LISTS
 from heinzel.services.install._own_wheel import OwnWheel
 from heinzel.services.install._passed import Named
@@ -379,9 +379,9 @@ def update(  # noqa: PLR0913 - the service, where to install from, and each answ
     `hz system config set hz.auto_update true`) run in the web server. About every 30 minutes it looks for the newest
     published stable release (not a draft or prerelease) and installs it once it is `auto_update_min_age_hours` old
     (plugins: `auto_update_plugin_min_age_hours`); this command installs that same release now, without the wait. On Dev
-    it looks every minute and a new release, prereleases included, installs at once, unless a minimum age is set by
-    hand. The output names the web server's next automatic check and each release it holds back, as the running server
-    says them.
+    it looks every minute and a new release, prereleases included, installs once it passed its tests, unless a minimum
+    age is set by hand. The output names the web server's next automatic check and each release it holds back, as the
+    running server says them.
 
     Each step shows as it runs, on stderr: the checklist on a terminal, a line per step otherwise. With `--json`
     stdout holds only the result and each step goes to stderr as one JSON object per line; with `2>&1` the steps are
@@ -408,7 +408,7 @@ def update(  # noqa: PLR0913 - the service, where to install from, and each answ
     if shown is not None and plan is not None and plan != shown.token:
         return _previewed(shown, PLAN_CHANGED, command)
     if named is not None and not yes and not _agreed_to(named, kernel):
-        return _unchanged("Nothing was changed.", shown)
+        return _unchanged(f"hz {shown_version(__version__)} stays; nothing was changed.", shown)
     result = service.update(
         source,
         channel=chosen,
@@ -487,7 +487,7 @@ def _agreed_to(named: Named, kernel: Kernel) -> bool:
 def _previewed(plan: UpdatePlan | None, message: str, command: str) -> UpdateResult:
     """The answer of an update that only showed its plan; `command` runs it."""
     said = message if plan is not None else f"{message} `--source` installs exactly what it names."
-    return _unchanged(said, plan).model_copy(update={"next": [command], "plan": plan, "previewed": True})
+    return _unchanged(said, plan).model_copy(update={"next": [command], "plan": plan})
 
 
 def _unchanged(message: str, plan: UpdatePlan | None) -> UpdateResult:
@@ -500,6 +500,7 @@ def _unchanged(message: str, plan: UpdatePlan | None) -> UpdateResult:
         updated=False,
         message=message,
         next=[],
+        previewed=True,
     )
 
 

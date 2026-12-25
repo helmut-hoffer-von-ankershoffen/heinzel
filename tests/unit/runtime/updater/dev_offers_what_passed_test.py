@@ -22,6 +22,7 @@ from heinzel.modules.system.updater._schedule_early import check_early_core
 from heinzel.modules.system.updater._schedule_plan import Plan
 from heinzel.modules.system.updater._update import UpdateService
 from heinzel.services.core._prompter import Prompter, ScriptedPrompter
+from heinzel.services.install._channels import shown_version
 from tests.fixtures.release_server import Release, ReleaseServer, digest
 from tests.unit.runtime.updater.system_update_test import (
     FakeUv,
@@ -104,6 +105,7 @@ def test_the_update_installs_the_newest_that_passed_with_its_own_digest_and_says
     result = service.update(current="0.9.99rc73", channel="dev")
     assert service.installed == [taken("0.9.99rc74")]
     assert result.message.splitlines() == ["Updated hz 0.9.99rc73 → 0.9.99rc74", FAILED]
+    assert FAILED in system.render_update(result).plain.splitlines()  # what the terminal shows
 
 
 def test_with_the_newest_that_passed_nothing_is_offered_and_the_reason_is_named(hz):
@@ -114,6 +116,9 @@ def test_with_the_newest_that_passed_nothing_is_offered_and_the_reason_is_named(
     result = service.update(current="0.9.99rc74", channel="dev")
     assert service.installed == []
     assert result.message.splitlines() == [plan.core, FAILED]
+    shown = system.render_update(result).plain.splitlines()
+    assert shown[0].endswith("newest release that passed its tests")
+    assert shown[1:] == [FAILED, "Everything is up to date."]
 
 
 def test_the_channel_names_what_it_gives_today_and_what_it_left_out(hz):
@@ -256,6 +261,7 @@ def test_a_version_that_failed_installs_by_its_number_after_a_yes_at_the_termina
     assert "0.9.99rc75 did not pass its tests. Install it all the same?" in "\n".join(person.transcript)
     assert service.installed == [taken("0.9.99rc75")]
     assert "0.9.99rc75 did not pass its tests" in result.message
+    assert "You asked for it by its number" in system.render_update(result).plain
 
 
 @pytest.mark.parametrize("answer", ["n", ""])
@@ -263,6 +269,7 @@ def test_anything_but_a_yes_leaves_it(hz, answer):
     service = hz("0.9.99rc74")
     result = command(service, "0.9.99rc75", prompter=ScriptedPrompter(answers=[answer]))
     assert (service.installed, result.updated) == ([], False)
+    assert system.render_update(result).plain == f"hz {shown_version(system.__version__)} stays; nothing was changed."
 
 
 def test_a_version_still_being_tested_says_so(hz, server):

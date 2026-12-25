@@ -5487,9 +5487,9 @@ export interface paths {
          *     `hz system config set hz.auto_update true`) run in the web server. About every 30 minutes it looks for the newest
          *     published stable release (not a draft or prerelease) and installs it once it is `auto_update_min_age_hours` old
          *     (plugins: `auto_update_plugin_min_age_hours`); this command installs that same release now, without the wait. On Dev
-         *     it looks every minute and a new release, prereleases included, installs at once, unless a minimum age is set by
-         *     hand. The output names the web server's next automatic check and each release it holds back, as the running server
-         *     says them.
+         *     it looks every minute and a new release, prereleases included, installs once it passed its tests, unless a minimum
+         *     age is set by hand. The output names the web server's next automatic check and each release it holds back, as the
+         *     running server says them.
          *
          *     Each step shows as it runs, on stderr: the checklist on a terminal, a line per step otherwise. With `--json`
          *     stdout holds only the result and each step goes to stderr as one JSON object per line; with `2>&1` the steps are
@@ -21625,6 +21625,11 @@ export interface components {
              */
             latest: string | null;
             /**
+             * Left Out
+             * @description What Beta or Dev has that is newer but did not pass its tests, or not yet; or what the tests said of the version asked for by its number. The message says it too.
+             */
+            left_out?: string | null;
+            /**
              * Message
              * @description What happened, or what the installation is pinned to and how to move it.
              */
@@ -21648,7 +21653,7 @@ export interface components {
             plugins?: components["schemas"]["PluginUpdate"][];
             /**
              * Previewed
-             * @description Whether this was only a preview (`--preview`, or a plan that changed since it was shown): nothing was changed.
+             * @description Whether this was only a preview (`--preview`, or a plan that changed since it was shown), or the person said no to a version that did not pass its tests: nothing was changed.
              * @default false
              */
             previewed: boolean;

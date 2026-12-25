@@ -345,6 +345,7 @@ class UpdateChannels(UpdateInstall):
                 updated=False,
                 message=message,
                 next=[],
+                left_out=said,
             )
             return self._with_plugins(same, pin, plugins, generation)
         self._note_own(newest.wheel)
@@ -361,7 +362,9 @@ class UpdateChannels(UpdateInstall):
         said = choice.said(newest.version)
         if named is not None and named.doubt is not None:
             said = f"{named.doubt} You asked for it by its number; the next one that passes its tests replaces it."
-        return result if said is None else result.model_copy(update={"message": f"{result.message}\n{said}"})
+        if said is None:
+            return result
+        return result.model_copy(update={"message": f"{result.message}\n{said}", "left_out": said})
 
     def _from_wheel(self, pin: CorePin, plugins: list[CorePin], current: str, generation: str | None) -> UpdateResult:
         """Move from Beta or Dev to stable once it is as new; until then hz stays, because nothing ever downgrades.

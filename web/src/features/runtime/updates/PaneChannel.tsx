@@ -22,22 +22,24 @@ export function PaneChannel({
   if (channel === null) return null;
   const stays = staysLine(channel, report.data);
   return (
-    <div data-pane-channel="" className="flex items-start justify-between gap-2">
-      <div className="min-w-0">
-        <p>{t("channel.pane", { channel: channelName(channel) })}</p>
-        {stays && <p className="text-muted-foreground">{stays}</p>}
-        {channelsToday(report.data).map((line) => (
-          <p key={line} className="text-xs text-muted-foreground">
-            {line}
-          </p>
-        ))}
-        {leftOutLines(leftOut === undefined ? report.data?.left_out : leftOut).map((line) => (
-          <p key={line} className="break-words text-muted-foreground">
-            {line}
-          </p>
-        ))}
+    <div data-pane-channel="">
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <p>{t("channel.pane", { channel: channelName(channel) })}</p>
+          {stays && <p className="text-muted-foreground">{stays}</p>}
+          {channelsToday(report.data).map((line) => (
+            <p key={line} className="text-xs text-muted-foreground">
+              {line}
+            </p>
+          ))}
+        </div>
+        {routed && <ChangeChannel />}
       </div>
-      {routed && <ChangeChannel />}
+      {leftOutLines(leftOut === undefined ? report.data?.left_out : leftOut).map((line) => (
+        <p key={line} className="mt-1 break-words">
+          {line}
+        </p>
+      ))}
     </div>
   );
 }

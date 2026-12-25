@@ -285,6 +285,11 @@ class UpdateResult(BaseModel):
     updated: bool = Field(description="Whether Heinzelmännchen was reinstalled.")
     message: str = Field(description="What happened, or what the installation is pinned to and how to move it.")
     next: list[str] = Field(description="Commands that would move the installation, when it was left pinned.")
+    left_out: str | None = Field(
+        default=None,
+        description="What Beta or Dev has that is newer but did not pass its tests, or not yet; or what the tests said "
+        "of the version asked for by its number. The message says it too.",
+    )
     plugins: list[PluginUpdate] = Field(
         default_factory=list[PluginUpdate],
         description="What happened to each installed plugin: upgraded together with hz, unchanged or failed. A plugin "
@@ -305,8 +310,8 @@ class UpdateResult(BaseModel):
     seconds: float | None = Field(default=None, description="How long the update took, in seconds.")
     previewed: bool = Field(
         default=False,
-        description="Whether this was only a preview (`--preview`, or a plan that changed since it was shown): nothing "
-        "was changed.",
+        description="Whether this was only a preview (`--preview`, or a plan that changed since it was shown), or the "
+        "person said no to a version that did not pass its tests: nothing was changed.",
     )
 
 

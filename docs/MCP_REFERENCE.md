@@ -2227,7 +2227,7 @@ Module `system`. Read-only. Result: `ReleaseCheck {current: string, latest: stri
 
 Update Heinzelmännchen, every plugin and the desktop app in one pass, without asking anything.
 
-Module `system`. Changes state. Result: `UpdateResult {before: string, after: string, latest: string \| null, pinned_to: string \| null, updated: boolean, message: string, next: list[string], plugins: list[PluginUpdate], automatic: AutomaticUpdates \| null, heads: list[HeadRefresh], plan: UpdatePlan \| null, seconds: number \| null, previewed: boolean}`.
+Module `system`. Changes state. Result: `UpdateResult {before: string, after: string, latest: string \| null, pinned_to: string \| null, updated: boolean, message: string, next: list[string], left_out: string \| null, plugins: list[PluginUpdate], automatic: AutomaticUpdates \| null, heads: list[HeadRefresh], plan: UpdatePlan \| null, seconds: number \| null, previewed: boolean}`.
 
 ```json
 {

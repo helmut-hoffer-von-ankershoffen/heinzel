@@ -113,6 +113,7 @@ def render_update(result: UpdateResult) -> RenderableType:
     lines = [f" {mark} {label:<{width}}{detail}".rstrip() for mark, label, detail in rows]
     if not result.updated and result.next:
         lines += result.message.splitlines()[1:]
+    lines += (getattr(result, "left_out", None) or "").splitlines()
     lines.append(_summary(result, warned=any(mark != CHECK for mark, _, _ in rows)))
     lines += [f"To update: {command}" for command in result.next]
     automatic = result.automatic
@@ -177,7 +178,9 @@ def _standing_word(result: "UpdateResult") -> str:
         ahead = result.latest is not None and Version(result.after) > Version(result.latest)
     except InvalidVersion:  # a local build
         ahead = False
-    return f"stays, newer than {result.latest}" if ahead else "newest release"
+    if ahead:
+        return f"stays, newer than {result.latest}"
+    return "newest release that passed its tests" if getattr(result, "left_out", None) else "newest release"
 
 
 def _plugin_word(update: "PluginUpdate") -> str:
@@ -315,7 +318,9 @@ def _automatic(automatic: "AutomaticUpdates") -> str:
         return f"Automatic updates follow Stable, Beta and Dev only; this installation follows {channel}."
     minutes = automatic.check_every_minutes
     often = "minute" if minutes == 1 else f"{minutes} minutes"
-    age = f"it is {automatic.core_min_age_hours} h old" if automatic.core_min_age_hours else "it is out"
+    age = "it is out" if channel == "stable" else "it passed its tests"
+    if automatic.core_min_age_hours:
+        age = f"it is {automatic.core_min_age_hours} h old"
     rule = (
         f"The web server checks about every {often} and installs the newest {release} once {age} "
         f"(plugins {automatic.plugin_min_age_hours} h). An update run by hand installs that same release now."
