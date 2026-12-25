@@ -1,5 +1,6 @@
-// Above the composer, before anybody types, and above its jobs, which wait: this hz uses an AI that Heinzels can't work through, and one press to where
-// that is changed. Where every message would fail, the person hears it first and not from the first failed one.
+// Above the composer, before anybody types, and above its jobs, which wait: this hz uses an AI that Heinzels can't work
+// through or that nobody signed in to, and one press to where that is changed. Where every message would fail, the
+// person hears it first and not from the first failed one.
 import { Settings } from "lucide-react";
 import { PaneAction, PaneActions } from "@/components/PaneActions";
 import type { WrongAi } from "@/heinzel/wrongAi";
@@ -22,7 +23,7 @@ export function WrongAiLine({
       {to && (
         <PaneActions>
           <PaneAction icon={Settings} to={to}>
-            {t("wrongAi.choose")}
+            {t(wrong.own ? "wrongAi.choose" : "wrongAi.settings")}
           </PaneAction>
         </PaneActions>
       )}

@@ -44,6 +44,7 @@ function option(name: string, fields: Partial<SchemaAccessOption> = {}): SchemaA
     setup: null,
     client: null,
     core_engine: false,
+    heinzels: false,
     ...fields,
   };
 }

@@ -6,17 +6,23 @@ import { mockApi } from "@/test/render";
 import { DurableSession } from "./DurableSession";
 
 const runs_as = { provider: null, model: "a", effort: null, level: null };
-const option = (name: string, title: string, core_engine = false) => ({ name, title, core_engine, models: [] });
+const option = (name: string, title: string, heinzels = true, status = "signed in") => ({
+  name,
+  title,
+  heinzels,
+  status,
+  models: [],
+});
 
 /** Pip's chat with the AI this hz uses, and the one set on Pip itself. */
 function chat({
   selected,
   provider = null,
-  works = false,
+  problem = null,
 }: {
   selected: string | null;
   provider?: string | null;
-  works?: boolean;
+  problem?: string | null;
 }) {
   const api = mockApi({
     "/api/heinzel/session": {
@@ -33,12 +39,17 @@ function chat({
       provider,
       model: null,
       profile_revision: 1,
-      runs_as: works ? runs_as : null,
-      problem: works ? null : "The selected AI access is not the supported Claude Code subscription",
+      runs_as: problem ? null : runs_as,
+      problem,
     },
     "/api/ai/access/list": {
       selected,
-      options: [option("claude-code", "Claude Code"), option("codex", "Codex"), option("acme", "Acme", true)],
+      options: [
+        option("claude-code", "Claude Code"),
+        option("codex", "Codex", false),
+        option("acme", "Acme"),
+        option("keyed", "Keyed", true, "not signed in"),
+      ],
       uses: [],
     },
   });
@@ -46,37 +57,34 @@ function chat({
   return api;
 }
 
+const settings = `/heinzel/${pip}?settings=ai`;
+const codex = "Heinzels can't work through Codex yet. Choose another AI in Settings, AI.";
+const own = "Heinzels can't work through Codex yet. Choose another AI on this Heinzel's page.";
+const none = "No AI is chosen yet. Choose one in Settings, AI.";
+const keyless = "Keyed has no key yet. Add one in Settings, AI.";
+
 it.each([
-  [
-    { selected: "codex" },
-    "Heinzels work through Claude Code for now. This hz uses Codex.",
-    `/heinzel/${pip}?settings=ai`,
-  ],
-  [
-    { selected: null },
-    "Heinzels work through Claude Code for now. This hz uses no AI yet.",
-    `/heinzel/${pip}?settings=ai`,
-  ],
-  [
-    { selected: "claude-code", provider: "codex" },
-    "Heinzels work through Claude Code for now. This Heinzel is set to Codex.",
-    `/heinzel/${pip}`,
-  ],
-])("says before anybody types that Heinzels can't work through this AI: %j", async (given, words, where) => {
+  [{ selected: "codex", problem: codex }, "Open Settings, AI", settings],
+  [{ selected: null, problem: none }, "Open Settings, AI", settings],
+  [{ selected: "claude-code", provider: "codex", problem: own }, "Choose another AI", `/heinzel/${pip}`],
+  [{ selected: "keyed", problem: keyless }, "Open Settings, AI", settings],
+  [{ selected: "claude-code", provider: "keyed", problem: keyless }, "Open Settings, AI", settings], // signed in to there
+  [{ selected: "gone", problem: codex }, "Open Settings, AI", settings], // its plugin was removed
+])("says before anybody types that no message can be answered: %j", async (given, press, where) => {
   chat(given);
-  expect(await screen.findByText(words)).toBeVisible();
-  expect(screen.getByRole("link", { name: "Choose Claude Code" })).toHaveAttribute("href", where);
+  expect(await screen.findByText(given.problem)).toBeVisible();
+  expect(screen.getByRole("link", { name: press })).toHaveAttribute("href", where);
   expect(screen.getByRole("textbox", { name: "Message Pip" })).toBeEnabled();
 });
 
 it.each([
-  { selected: "claude-code", works: true },
-  { selected: "acme", works: true },
-  { selected: "claude-code" }, // another reason, such as an exact model it can't be held to
+  { selected: "claude-code" },
   { selected: "acme" },
+  { selected: "claude-code", problem: "It can't be held to this exact model" }, // changed on its own page, said there
+  { selected: "acme", problem: "The model is gone" },
 ])("says nothing of it where that is not the reason: %j", async (given) => {
   const { calls } = chat(given);
   await screen.findByRole("textbox", { name: "Message Pip" });
   await waitFor(() => expect(calls.some(({ url }) => url.includes("/ai/access/list"))).toBe(true));
-  expect(screen.queryByText(/Heinzels work through/)).toBeNull();
+  expect(screen.queryByRole("link", { name: /Open Settings, AI|Choose another AI/ })).toBeNull();
 });

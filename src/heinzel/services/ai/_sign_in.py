@@ -9,6 +9,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 import contextvars
 import logging
 import threading
+import time
 from typing import TYPE_CHECKING, Annotated, Literal
 
 from pydantic import ConfigDict, Field, StringConstraints
@@ -65,6 +66,23 @@ def sign_in_of(source: AiModelsSource, timeout: float = LIST_TIMEOUT) -> ModelSi
     return found[0] if found else None
 
 
+_asked: dict[tuple[str, str], tuple[float, str | None]] = {}
+_FRESH = 10.0
+"""Seconds an answer holds for `signed_out`, which every look at a Heinzel's page asks."""
+
+
+def signed_out(source: AiModelsSource) -> str | None:
+    """Why the plugin's models can't be used now, in its own words; None when it is signed in or doesn't say."""
+    name = (source.name, source.version)
+    known = _asked.get(name)
+    if known is not None and time.monotonic() - known[0] < _FRESH:
+        return known[1]
+    said = sign_in_of(source)
+    problem = None if said is None or said.signed_in is not False else said.says or f"{source.name} is not signed in."
+    _asked[name] = (time.monotonic(), problem)
+    return problem
+
+
 def keep_key(source: AiModelsSource, key: str | None) -> None:
     """Hand the plugin the key a person typed, or with None have it forget the one it keeps.
 
@@ -82,4 +100,5 @@ def keep_key(source: AiModelsSource, key: str | None) -> None:
         log_event(logger, f"ai.models.{name}", level=logging.WARNING, option=source.name, error=broke(exc))
         msg = f"The key was not {'removed' if key is None else 'kept'}: the keychain or {source.distribution} refused"
         raise HeinzelError(msg) from None
+    _asked.pop((source.name, source.version), None)
     log_event(logger, f"ai.models.{name}", option=source.name)

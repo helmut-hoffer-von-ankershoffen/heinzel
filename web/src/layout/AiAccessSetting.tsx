@@ -159,6 +159,7 @@ function Option({ option, busy, testing, result, onSelect, onTest, onSetUp }: Op
         </span>
         <span id={detailId} className="block text-sm text-muted-foreground">
           {option.summary}
+          {option.heinzels === false && ` ${t("aiAccess.notForHeinzels")}`}
         </span>
         {result && <TestResult result={result} />}
       </button>

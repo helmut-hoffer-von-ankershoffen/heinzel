@@ -372,6 +372,7 @@ def test_an_answer_says_who_pays_and_what_it_costs(tmp_path, monkeypatch, says, 
         current, crud, session = setup_chat(current)
         replied = asyncio.run(service(crud, current, plugin, Settings(), usage).answer(session, "hello"))
     assert replied.message.billing == billing
+    assert usage[0].billing == billing
     assert usage[0].cost_usd == (None if dollars is None else pytest.approx(dollars))
 
 

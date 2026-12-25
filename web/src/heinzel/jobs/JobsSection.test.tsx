@@ -237,10 +237,10 @@ it("says once that nothing starts by itself without the background service", asy
 });
 
 it("says once that its jobs wait for an AI it can work through, and promises no next run", async () => {
-  const problem = "Heinzels work through Claude Code for now. This hz uses Codex.";
+  const problem = "Heinzels can't work through Codex yet. Choose another AI in Settings, AI.";
   show(heinzelJobs({ jobs: [view()], problem }));
   expect(await screen.findByText(problem)).toBeInTheDocument();
-  expect(screen.getByRole("link", { name: "Choose Claude Code" })).toHaveAttribute(
+  expect(screen.getByRole("link", { name: "Open Settings, AI" })).toHaveAttribute(
     "href",
     expect.stringMatching(/settings=ai$/),
   );

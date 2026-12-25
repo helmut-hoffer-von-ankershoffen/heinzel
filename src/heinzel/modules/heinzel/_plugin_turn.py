@@ -24,7 +24,7 @@ from pydantic_ai.messages import ModelResponse
 from pydantic_ai.settings import ModelSettings
 
 from heinzel import HeinzelError, UsageEntry
-from heinzel.kernel import ModelOffer, UsageCause
+from heinzel.kernel import Billing, ModelOffer, UsageCause
 from heinzel.kernel._logging import log_event
 from heinzel.kernel.ai._ai_models import PluginModelError, effort_settings, model_failure
 from heinzel.modules.heinzel._engine import TurnDeps
@@ -54,6 +54,8 @@ class PluginTurnGuard(AbstractCapability[TurnDeps]):
     cause: UsageCause = "chat"
     prices: str | None = None
     """The provider whose list prices hold for the model; None when the plugin names none."""
+    billing: Billing | None = None
+    """Whether a plan or an account pays, as the plugin says."""
     responses: int = field(default=0, init=False)
 
     def get_model_settings(self) -> ModelSettings:
@@ -103,6 +105,7 @@ class PluginTurnGuard(AbstractCapability[TurnDeps]):
             cache_read_tokens=usage.cache_read_tokens,
             cache_write_tokens=usage.cache_write_tokens,
             cost_usd=list_price(response, self.prices),
+            billing=self.billing,
         )
         try:
             self.record(entry)
@@ -120,6 +123,7 @@ def guard(  # noqa: PLR0913 - every part of the turn's policy, by keyword
     record: Callable[[UsageEntry], None],
     cause: UsageCause,
     prices: str | None = None,
+    billing: Billing | None = None,
 ) -> PluginTurnGuard:
     """The capability for one turn on `offer` through the AI access option `access`."""
-    return PluginTurnGuard(access, offer, effort_settings(offer, effort), verify, record, cause, prices)
+    return PluginTurnGuard(access, offer, effort_settings(offer, effort), verify, record, cause, prices, billing)

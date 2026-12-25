@@ -58,12 +58,13 @@ def level_view(chat: UserChatService, crud: SessionCrud, session_id: str) -> Lev
     problem: str | None = None
     try:
         plugin = chat.plugin_selected(session_id)
-        if plugin is not None and plugin.level is not None:
+        problem = chat.access_problem(session_id)
+        if plugin is not None and plugin.level is not None and problem is None:
             runs_as = LevelRunsAs(
                 provider=plugin.source.name, model=plugin.offer.id, effort=plugin.effort, level=plugin.level
             )
         elif plugin is None:
-            choice, problem = chat.claude_level(session_id), chat.access_problem(session_id)
+            choice = chat.claude_level(session_id)
             if choice is not None and problem is None:
                 runs_as = LevelRunsAs(
                     provider=intelligence.provider, model=choice.model, effort=None, level=choice.record

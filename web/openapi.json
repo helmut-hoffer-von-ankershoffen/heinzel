@@ -125,6 +125,12 @@
             "title": "Fix",
             "type": "string"
           },
+          "heinzels": {
+            "default": false,
+            "description": "Whether Heinzels can chat, use hz's tools and do their jobs through it.",
+            "title": "Heinzels",
+            "type": "boolean"
+          },
           "hosts": {
             "description": "Hosts it passes prompts to, when known.",
             "items": {
@@ -28228,7 +28234,7 @@
         "type": "object"
       },
       "UsageReport": {
-        "description": "Today's and this week's tokens and cost, and one period broken down by access, model, Heinzelmännchen, cause.",
+        "description": "Tokens and cost of today, the week and the month, and one period broken down by each dimension.",
         "properties": {
           "breakdowns": {
             "additionalProperties": {
@@ -28237,13 +28243,14 @@
               },
               "type": "array"
             },
-            "description": "The period's rows by access, model, Heinzelmännchen and cause, most tokens first.",
+            "description": "The period's rows by access, model, Heinzel, cause and job, most tokens first.",
             "propertyNames": {
               "enum": [
                 "access",
                 "model",
                 "heinzel",
-                "cause"
+                "cause",
+                "job"
               ]
             },
             "title": "Breakdowns",
@@ -28255,12 +28262,13 @@
             "type": "number"
           },
           "by": {
-            "description": "The breakdown the CLI shows; all four are in `breakdowns`.",
+            "description": "The breakdown the CLI shows; all of them are in `breakdowns`.",
             "enum": [
               "access",
               "model",
               "heinzel",
-              "cause"
+              "cause",
+              "job"
             ],
             "title": "By",
             "type": "string"
@@ -28271,15 +28279,20 @@
             "type": "string"
           },
           "level": {
-            "description": "Today's cost against the daily budget, 0 to 1 (capped), for a meter.",
+            "description": "What today is billed, without what a plan covers, against the daily budget, 0 to 1, for a meter.",
             "title": "Level",
             "type": "number"
           },
+          "month": {
+            "$ref": "#/components/schemas/UsageTotal",
+            "description": "Since the first of this month."
+          },
           "period": {
-            "description": "The period the breakdowns cover: `today` or `week` (the last seven days).",
+            "description": "The period the breakdowns cover: `today`, `week` (the last seven days) or `month` (since the 1st).",
             "enum": [
               "today",
-              "week"
+              "week",
+              "month"
             ],
             "title": "Period",
             "type": "string"
@@ -28308,6 +28321,7 @@
           "by",
           "today",
           "week",
+          "month",
           "budget_usd",
           "level",
           "tone",
@@ -28318,11 +28332,16 @@
         "type": "object"
       },
       "UsageRow": {
-        "description": "What one access option, model, Heinzelmännchen or cause spent in the period.",
+        "description": "What one access option, model, Heinzel, cause or job spent in the period.",
         "properties": {
           "cost_usd": {
-            "description": "What the runs that report a cost cost, in US dollars.",
+            "description": "What the runs that report a cost cost, or are worth on a plan, in US dollars.",
             "title": "Cost Usd",
+            "type": "number"
+          },
+          "covered_usd": {
+            "description": "The part of `cost_usd` that a subscription covers: nobody is billed for it.",
+            "title": "Covered Usd",
             "type": "number"
           },
           "input_tokens": {
@@ -28331,9 +28350,26 @@
             "type": "integer"
           },
           "key": {
-            "description": "The access option, model, Heinzelmännchen or cause; `unknown` when not reported.",
+            "description": "The access option, model or cause; for a Heinzel the id of its chat, for a job that id, `/` and the job's; `unknown` when not reported.",
             "title": "Key",
             "type": "string"
+          },
+          "name": {
+            "description": "What people call it: the latest name of the Heinzel or job, else the key.",
+            "title": "Name",
+            "type": "string"
+          },
+          "of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a job, the name of its Heinzel.",
+            "title": "Of"
           },
           "output_tokens": {
             "description": "Tokens produced.",
@@ -28341,7 +28377,7 @@
             "type": "integer"
           },
           "runs": {
-            "description": "Runs counted.",
+            "description": "Runs counted; all requests for one answer are one run.",
             "title": "Runs",
             "type": "integer"
           },
@@ -28351,18 +28387,20 @@
             "type": "integer"
           },
           "unpriced": {
-            "description": "Runs that reported no cost, so the cost is at least `cost_usd`.",
+            "description": "Requests that reported no cost, so the cost is at least `cost_usd`.",
             "title": "Unpriced",
             "type": "integer"
           }
         },
         "required": [
           "key",
+          "name",
           "runs",
           "tokens",
           "input_tokens",
           "output_tokens",
           "cost_usd",
+          "covered_usd",
           "unpriced"
         ],
         "title": "UsageRow",
@@ -28372,17 +28410,22 @@
         "description": "What a period spent in all.",
         "properties": {
           "cost_usd": {
-            "description": "What the priced runs cost, in US dollars.",
+            "description": "What the priced runs cost, or are worth on a plan, in US dollars.",
             "title": "Cost Usd",
             "type": "number"
           },
+          "covered_usd": {
+            "description": "The part of `cost_usd` that a subscription covers: nobody is billed for it.",
+            "title": "Covered Usd",
+            "type": "number"
+          },
           "runs": {
-            "description": "Runs counted.",
+            "description": "Runs counted; all requests for one answer are one run.",
             "title": "Runs",
             "type": "integer"
           },
           "since": {
-            "description": "The start of the period, in UTC: local midnight today, or seven days ago.",
+            "description": "The start of the period, in UTC: local midnight today, seven days ago, or the first of the month.",
             "format": "date-time",
             "title": "Since",
             "type": "string"
@@ -28393,7 +28436,7 @@
             "type": "integer"
           },
           "unpriced": {
-            "description": "Runs that reported no cost.",
+            "description": "Requests that reported no cost.",
             "title": "Unpriced",
             "type": "integer"
           }
@@ -28403,6 +28446,7 @@
           "runs",
           "tokens",
           "cost_usd",
+          "covered_usd",
           "unpriced"
         ],
         "title": "UsageTotal",
@@ -33150,7 +33194,7 @@
     },
     "/ai/access/set-plugin-key": {
       "post": {
-        "description": "Give a plugin's option the key you typed; the plugin keeps it in your keychain and it is never shown again.\n\nRaises:\n    HeinzelError: If nothing takes a key by that name, or it can't be kept; never with the key in the message.",
+        "description": "Give a plugin's option the key you typed, for its keychain; it is never shown again.\n\nRaises:\n    HeinzelError: If nothing takes a key by that name, or it can't be kept; never with the key in the message.",
         "operationId": "ai_access_set_plugin_key",
         "requestBody": {
           "content": {
@@ -33184,7 +33228,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Give a plugin's option the key you typed; the plugin keeps it in your keychain and it is never shown again.",
+        "summary": "Give a plugin's option the key you typed, for its keychain; it is never shown again.",
         "tags": [
           "ai"
         ]
@@ -33323,38 +33367,40 @@
     },
     "/ai/usage": {
       "get": {
-        "description": "Show the tokens and cost of AI runs today and this week, by access, model, Heinzelmännchen or cause.",
+        "description": "Show the tokens and cost of AI runs today, this week and this month, by model, Heinzel, job, cause or access.",
         "operationId": "ai_usage",
         "parameters": [
           {
-            "description": "`today` (since local midnight) or `week` (the last seven days).",
+            "description": "`today` (since local midnight), `week` (the last seven days) or `month` (since the 1st).",
             "in": "query",
             "name": "period",
             "required": false,
             "schema": {
               "default": "today",
-              "description": "`today` (since local midnight) or `week` (the last seven days).",
+              "description": "`today` (since local midnight), `week` (the last seven days) or `month` (since the 1st).",
               "enum": [
                 "today",
-                "week"
+                "week",
+                "month"
               ],
               "title": "Period",
               "type": "string"
             }
           },
           {
-            "description": "Break down by `access`, `model`, `heinzel` or `cause`.",
+            "description": "Break down by `access`, `model`, `heinzel`, `cause` or `job`.",
             "in": "query",
             "name": "by",
             "required": false,
             "schema": {
               "default": "model",
-              "description": "Break down by `access`, `model`, `heinzel` or `cause`.",
+              "description": "Break down by `access`, `model`, `heinzel`, `cause` or `job`.",
               "enum": [
                 "access",
                 "model",
                 "heinzel",
-                "cause"
+                "cause",
+                "job"
               ],
               "title": "By",
               "type": "string"
@@ -33383,7 +33429,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Show the tokens and cost of AI runs today and this week, by access, model, Heinzelmännchen or cause.",
+        "summary": "Show the tokens and cost of AI runs today, this week and this month, by model, Heinzel, job, cause or access.",
         "tags": [
           "ai"
         ]

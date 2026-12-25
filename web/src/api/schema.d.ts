@@ -145,8 +145,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Give a plugin's option the key you typed; the plugin keeps it in your keychain and it is never shown again.
-         * @description Give a plugin's option the key you typed; the plugin keeps it in your keychain and it is never shown again.
+         * Give a plugin's option the key you typed, for its keychain; it is never shown again.
+         * @description Give a plugin's option the key you typed, for its keychain; it is never shown again.
          *
          *     Raises:
          *         HeinzelError: If nothing takes a key by that name, or it can't be kept; never with the key in the message.
@@ -230,8 +230,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Show the tokens and cost of AI runs today and this week, by access, model, Heinzelmännchen or cause.
-         * @description Show the tokens and cost of AI runs today and this week, by access, model, Heinzelmännchen or cause.
+         * Show the tokens and cost of AI runs today, this week and this month, by model, Heinzel, job, cause or access.
+         * @description Show the tokens and cost of AI runs today, this week and this month, by model, Heinzel, job, cause or access.
          */
         get: operations["ai_usage"];
         put?: never;
@@ -5983,6 +5983,12 @@ export interface components {
              * @default
              */
             fix: string;
+            /**
+             * Heinzels
+             * @description Whether Heinzels can chat, use hz's tools and do their jobs through it.
+             * @default false
+             */
+            heinzels: boolean;
             /**
              * Hosts
              * @description Hosts it passes prompts to, when known.
@@ -22043,12 +22049,12 @@ export interface components {
         };
         /**
          * UsageReport
-         * @description Today's and this week's tokens and cost, and one period broken down by access, model, Heinzelmännchen, cause.
+         * @description Tokens and cost of today, the week and the month, and one period broken down by each dimension.
          */
         UsageReport: {
             /**
              * Breakdowns
-             * @description The period's rows by access, model, Heinzelmännchen and cause, most tokens first.
+             * @description The period's rows by access, model, Heinzel, cause and job, most tokens first.
              */
             breakdowns: {
                 [key: string]: components["schemas"]["UsageRow"][];
@@ -22060,10 +22066,10 @@ export interface components {
             budget_usd: number;
             /**
              * By
-             * @description The breakdown the CLI shows; all four are in `breakdowns`.
+             * @description The breakdown the CLI shows; all of them are in `breakdowns`.
              * @enum {string}
              */
-            by: "access" | "model" | "heinzel" | "cause";
+            by: "access" | "model" | "heinzel" | "cause" | "job";
             /**
              * Label
              * @description A short label for a status item, e.g. `182k tok`.
@@ -22071,15 +22077,17 @@ export interface components {
             label: string;
             /**
              * Level
-             * @description Today's cost against the daily budget, 0 to 1 (capped), for a meter.
+             * @description What today is billed, without what a plan covers, against the daily budget, 0 to 1, for a meter.
              */
             level: number;
+            /** @description Since the first of this month. */
+            month: components["schemas"]["UsageTotal"];
             /**
              * Period
-             * @description The period the breakdowns cover: `today` or `week` (the last seven days).
+             * @description The period the breakdowns cover: `today`, `week` (the last seven days) or `month` (since the 1st).
              * @enum {string}
              */
-            period: "today" | "week";
+            period: "today" | "week" | "month";
             /** @description Since local midnight. */
             today: components["schemas"]["UsageTotal"];
             /**
@@ -22093,14 +22101,19 @@ export interface components {
         };
         /**
          * UsageRow
-         * @description What one access option, model, Heinzelmännchen or cause spent in the period.
+         * @description What one access option, model, Heinzel, cause or job spent in the period.
          */
         UsageRow: {
             /**
              * Cost Usd
-             * @description What the runs that report a cost cost, in US dollars.
+             * @description What the runs that report a cost cost, or are worth on a plan, in US dollars.
              */
             cost_usd: number;
+            /**
+             * Covered Usd
+             * @description The part of `cost_usd` that a subscription covers: nobody is billed for it.
+             */
+            covered_usd: number;
             /**
              * Input Tokens
              * @description Tokens sent, without cache reads.
@@ -22108,9 +22121,19 @@ export interface components {
             input_tokens: number;
             /**
              * Key
-             * @description The access option, model, Heinzelmännchen or cause; `unknown` when not reported.
+             * @description The access option, model or cause; for a Heinzel the id of its chat, for a job that id, `/` and the job's; `unknown` when not reported.
              */
             key: string;
+            /**
+             * Name
+             * @description What people call it: the latest name of the Heinzel or job, else the key.
+             */
+            name: string;
+            /**
+             * Of
+             * @description For a job, the name of its Heinzel.
+             */
+            of?: string | null;
             /**
              * Output Tokens
              * @description Tokens produced.
@@ -22118,7 +22141,7 @@ export interface components {
             output_tokens: number;
             /**
              * Runs
-             * @description Runs counted.
+             * @description Runs counted; all requests for one answer are one run.
              */
             runs: number;
             /**
@@ -22128,7 +22151,7 @@ export interface components {
             tokens: number;
             /**
              * Unpriced
-             * @description Runs that reported no cost, so the cost is at least `cost_usd`.
+             * @description Requests that reported no cost, so the cost is at least `cost_usd`.
              */
             unpriced: number;
         };
@@ -22139,18 +22162,23 @@ export interface components {
         UsageTotal: {
             /**
              * Cost Usd
-             * @description What the priced runs cost, in US dollars.
+             * @description What the priced runs cost, or are worth on a plan, in US dollars.
              */
             cost_usd: number;
             /**
+             * Covered Usd
+             * @description The part of `cost_usd` that a subscription covers: nobody is billed for it.
+             */
+            covered_usd: number;
+            /**
              * Runs
-             * @description Runs counted.
+             * @description Runs counted; all requests for one answer are one run.
              */
             runs: number;
             /**
              * Since
              * Format: date-time
-             * @description The start of the period, in UTC: local midnight today, or seven days ago.
+             * @description The start of the period, in UTC: local midnight today, seven days ago, or the first of the month.
              */
             since: string;
             /**
@@ -22160,7 +22188,7 @@ export interface components {
             tokens: number;
             /**
              * Unpriced
-             * @description Runs that reported no cost.
+             * @description Requests that reported no cost.
              */
             unpriced: number;
         };
@@ -25354,10 +25382,10 @@ export interface operations {
     ai_usage: {
         parameters: {
             query?: {
-                /** @description `today` (since local midnight) or `week` (the last seven days). */
-                period?: "today" | "week";
-                /** @description Break down by `access`, `model`, `heinzel` or `cause`. */
-                by?: "access" | "model" | "heinzel" | "cause";
+                /** @description `today` (since local midnight), `week` (the last seven days) or `month` (since the 1st). */
+                period?: "today" | "week" | "month";
+                /** @description Break down by `access`, `model`, `heinzel`, `cause` or `job`. */
+                by?: "access" | "model" | "heinzel" | "cause" | "job";
             };
             header?: never;
             path?: never;

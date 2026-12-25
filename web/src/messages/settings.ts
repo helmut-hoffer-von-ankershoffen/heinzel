@@ -149,6 +149,7 @@ export const settings = {
   "aiAccess.title": "AI access",
   "aiAccess.intro": "Choose AI access. Settings below name the providers they affect.",
   "aiAccess.inUse": "In use",
+  "aiAccess.notForHeinzels": "Heinzels can't work through it yet.",
   "aiAccess.test": "Test",
   "aiAccess.testing": "Testing…",
   "aiAccess.testOne": "Test {title}; this may cost a little",

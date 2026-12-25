@@ -150,11 +150,60 @@ def test_the_heinzels_provider_overrides_the_configured_access(tmp_path):
         chat = chat_service(crud, current, Settings(access="claude-code"))
         plugin = chat.plugin_selected(session)
         set_level(crud, session, "lvl-2", provider="elsewhere")
-        with pytest.raises(HeinzelError, match="its AI provider elsewhere is neither the configured AI access"):
+        with pytest.raises(HeinzelError, match="can't work through elsewhere yet"):
             chat.plugin_selected(session)
     assert plugin is not None
     assert plugin.level is not None
     assert (plugin.source.name, plugin.offer.id, plugin.level.ran) == ("acme", "house-big", "high")
+
+
+def test_a_heinzel_works_on_claude_code_beside_another_configured_ai(tmp_path):
+    current = CurrentUser(tmp_path / "identity")
+    with current.local("cli"):
+        current, crud, session = setup_chat(current)
+        chat = chat_service(crud, current, Settings())
+        with pytest.raises(HeinzelError, match="Heinzels can't work through acme yet"):  # as Core alone sees it
+            chat.selected(session)
+        set_level(crud, session, "lvl-1", provider="claude-code", level="low")
+        assert chat.plugin_selected(session) is None
+        assert chat.access_problem(session) is None
+        assert chat.selected(session)[1].claude_executable == "claude"
+        level = chat.claude_level(session)
+        assert level is not None
+        assert level.record.ran == "low"
+        assert chat.access_problem() is None, "the others keep the configured one"
+        # The configured Claude Code still needs hz's agent runner to be Claude Code too; the Heinzel's own doesn't.
+        config = Settings(access="codex")
+        assert chat_service(crud, current, config).access_problem(session) is None
+        assert chat_service(crud, current, config).access_problem() == (
+            "Heinzels can't work through Codex yet. Choose another AI in Settings, AI."
+        )
+
+
+@dataclass
+class SignedOut(HousePlugin):
+    """A plugin that says how it is signed in."""
+
+    signed_in: object = False
+    asked: int = 0
+
+    def sign_in(self) -> object:
+        self.asked += 1
+        return {"signed_in": self.signed_in, "says": "Acme has no key yet. Add one in Settings, AI."}
+
+
+@pytest.mark.parametrize(("signed_in", "says"), [(False, "Acme has no key yet"), (True, None), (None, None), (7, None)])
+def test_a_heinzel_says_before_its_turn_that_nobody_signed_in(tmp_path, monkeypatch, signed_in, says):
+    monkeypatch.setattr("heinzel.services.ai._sign_in._asked", {})
+    current, plugin = CurrentUser(tmp_path / "identity"), SignedOut(signed_in=signed_in)
+    with current.local("cli"):
+        current, crud, session = setup_chat(current)
+        chat = chat_service(crud, current, Settings(), plugin)
+        problem = chat.access_problem(session)
+        assert problem is None if says is None else says in str(problem)
+        view = level_view(chat, crud, session)
+        assert (view.problem, view.runs_as is None) == (problem, says is not None)
+    assert plugin.asked == 1, "every look at the page asks; the plugin is asked once in a while"
 
 
 def test_a_level_change_during_a_turn_is_seen_without_calling_the_plugin(tmp_path):

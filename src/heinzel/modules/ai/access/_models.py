@@ -261,6 +261,9 @@ class AccessOption(BaseModel):
     key: Literal["kept", "missing"] | None = Field(
         default=None, description="Whether the API key a plugin's option takes is kept; none when it takes none."
     )
+    heinzels: bool = Field(
+        default=False, description="Whether Heinzels can chat, use hz's tools and do their jobs through it."
+    )
     core_engine: bool = Field(
         default=False, description="Whether hz's own engine runs chat, drafts and schedules on its models (a plugin's)."
     )

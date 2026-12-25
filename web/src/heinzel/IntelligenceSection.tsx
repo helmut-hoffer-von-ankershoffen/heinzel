@@ -91,10 +91,12 @@ export function IntelligenceSection({ sessionId }: { readonly sessionId: string 
   const configured = options.find((option) => option.name === selected);
   const providerName = view.provider ?? selected;
   const offer = options.find((option) => option.name === providerName);
-  // The configured AI access is the first row ("as set in Settings"), so it is not listed a second time unless pinned.
+  // Only what Heinzels can work through. The configured AI access is the first row ("as set in Settings"), so it is not
+  // listed a second time unless pinned.
   const providers = options.filter(
     (option) =>
-      option.name === view.provider || (option.name !== selected && (option.status !== "needs setup" || option.in_use)),
+      option.name === view.provider ||
+      (option.name !== selected && option.heinzels !== false && option.status !== "needs setup"),
   );
   const pending = save.isPending;
   const known = [view.model ?? "", ...options.flatMap((option) => option.models ?? [])];

@@ -91,6 +91,7 @@ export const jobs = {
   "jobs.place.off": ", but notifications are off in Settings",
   "jobs.place.quiet": ", kept silent while Quiet mode is on",
   "jobs.uses.plan": "Uses a little of your Claude plan",
+  "jobs.uses.planOf": "Uses a little of your plan, through {title}",
   "jobs.uses.api": "Uses {title}, billed by use",
   "jobs.uses.other": "Uses {title}",
   "jobs.access.mail": "Reads your mail",

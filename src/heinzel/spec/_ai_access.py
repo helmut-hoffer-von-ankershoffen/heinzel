@@ -67,6 +67,9 @@ class AccessStatus(BaseModel):
         description="Whether hz's own Pydantic AI engine runs chat, drafts and schedules on its models (a plugin's "
         "`ai-models`, ADR 0159), so no agent runner is involved.",
     )
+    heinzels: bool = Field(
+        default=False, description="Whether Heinzels can chat, use hz's tools and do their jobs through it."
+    )
     unavailable_models: list[str] = Field(
         default_factory=list[str],
         description="Models in `models` that didn't answer when last probed: shown marked unavailable, still pickable.",

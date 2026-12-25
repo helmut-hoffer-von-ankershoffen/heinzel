@@ -258,7 +258,7 @@ def test_a_failure_says_so_in_the_chat_and_in_a_notice(house):
     assert house.notices.sent == [("Look after my blog", said)]
 
 
-CODEX = "Heinzels work through Claude Code for now. This hz uses Codex. Choose Claude Code in Settings, AI."
+CODEX = "Heinzels can't work through Codex yet. Choose another AI in Settings, AI."
 
 
 @pytest.mark.parametrize("tell", ["every-time", "needs-you"])

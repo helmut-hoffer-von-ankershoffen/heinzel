@@ -2,8 +2,8 @@
 
 On Claude Code this invokes only the installed user-selected CLI with its documented restricted flags. On a plugin's
 `ai-models` option hz's engine runs the model the plugin built, checking before each request that the choice holds.
-Host tools are denied by default, except for bounded private proposal operations. Subscription and plugin model
-usage remains unpriced: tokens are recorded, with no dollar cost.
+Host tools are denied by default, except for bounded private proposal operations. Claude Code's usage is recorded in
+tokens alone; a plugin's also in dollars where the plugin says whose list prices hold.
 """
 
 __lazy_modules__ = [
@@ -26,6 +26,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._turn_pace",
     "heinzel.modules.heinzel._turn_progress",
     "heinzel.modules.heinzel._turn_stop",
+    "heinzel.services.ai._sign_in",
 ]
 
 import asyncio
@@ -49,7 +50,7 @@ from heinzel.kernel import ProcessOutcome as Outcome
 from heinzel.kernel import run_bounded_process as run_bounded
 from heinzel.kernel.ai._agent_writes import caller_or_none
 from heinzel.kernel.ai._ai_models import PluginModelChoice, build_model, choose, list_offers
-from heinzel.modules.heinzel._chat_access import no_chat_access
+from heinzel.modules.heinzel._chat_access import CLAUDE_CODE, no_chat_access
 from heinzel.modules.heinzel._claude_verifier import ClaudeVerifier
 from heinzel.modules.heinzel._connected_grants import ConnectedReadGrants
 from heinzel.modules.heinzel._connected_read_set_approvals import ConnectedReadSetApprovals
@@ -84,6 +85,7 @@ from heinzel.modules.heinzel._user_chat_models import (
     UserTurnState,
     UserTurnStop,
 )
+from heinzel.services.ai._sign_in import signed_out
 
 if TYPE_CHECKING:
     from pydantic_ai.capabilities import AbstractCapability
@@ -211,13 +213,15 @@ class UserChatService:
         return held if intelligence is None else (*held, intelligence)
 
     def access_problem(self, session: str | None = None) -> str | None:
-        """Why no turn can start on the chosen AI access, read from the settings alone; None when one can."""
+        """Why no turn can start on the chosen AI access, without calling a model; None when one can."""
         try:
-            if self._plugin_held(session) is None:
-                self.selected()
+            held = self._plugin_held(session)
+            if held is None or self._models is None:
+                self.selected(session)
+                return None
+            return signed_out(self._models.source(str(held[0])))
         except HeinzelError as exc:
             return str(exc)
-        return None
 
     def _intelligence(self, session: str | None) -> HeinzelIntelligence | None:
         """The Heinzel's intelligence, which chooses its model (ADR 0158); None without a Heinzel."""
@@ -229,17 +233,15 @@ class UserChatService:
         """The AI access a turn runs on: the Heinzel's provider when it has one, else the configured one.
 
         Raises:
-            HeinzelError: If the Heinzel's provider is neither the configured AI access nor a plugin's models.
+            HeinzelError: If Heinzels can't work through the Heinzel's own provider.
         """
         configured = config.settings(CapabilitySettings, "capabilities").ai_access
         if intelligence is None or intelligence.provider is None or intelligence.provider == configured:
             return configured
-        if self._models is None or not self._models.offers(intelligence.provider):
-            msg = (
-                f"Couldn't start this Heinzel's turn: its AI provider {intelligence.provider} is neither the "
-                "configured AI access nor an installed plugin's models; pick another on the Heinzel's page"
-            )
-            raise HeinzelError(msg)
+        if intelligence.provider != CLAUDE_CODE and (
+            self._models is None or not self._models.offers(intelligence.provider)
+        ):
+            raise HeinzelError(no_chat_access(intelligence.provider, None, own=True))
         return intelligence.provider
 
     def claude_level(self, session: str) -> LevelChoice | None:
@@ -257,7 +259,7 @@ class UserChatService:
 
         config = self._load()
         provider = self._access(config, intelligence)
-        if provider != "claude-code":  # not Claude Code: its levels don't apply, and `selected` refuses the turn
+        if provider != CLAUDE_CODE:  # not Claude Code: its levels don't apply, and `selected` refuses the turn
             return None
         return resolve(provider, intelligence.level, LEVEL_MODELS, [], exact=intelligence.model)
 
@@ -274,7 +276,7 @@ class UserChatService:
         if plugin is not None:
             return plugin.terms()
         level = self.claude_level(session) if session is not None else None
-        limits, runner = self.selected()
+        limits, runner = self.selected(session)
         path = self.which(runner.claude_executable)
         if path is None:
             msg = "The selected Claude Code executable is unavailable"
@@ -289,13 +291,21 @@ class UserChatService:
             **({"level_model": level.model} if level is not None and level.model is not None else {}),
         }
 
-    def selected(self) -> tuple[HeinzelSettings, RunnerSnapshot]:
+    def selected(self, session: str | None = None) -> tuple[HeinzelSettings, RunnerSnapshot]:
+        """The limits and the Claude Code settings a turn runs on; with a `session`, the Heinzel's own AI counts.
+
+        Raises:
+            HeinzelError: If the turn's AI isn't Claude Code, or its settings don't hold for a subscription.
+        """
         config = self._load()
         choices = config.settings(CapabilitySettings, "capabilities")
+        access = self._access(config, self._intelligence(session))
+        # The runner is the configured access' own choice: a Heinzel that names Claude Code itself doesn't need it.
+        runs = choices.agent_runner if access == choices.ai_access else access
         runner = self._runner_settings.snapshot(config)
         limits = config.settings(HeinzelSettings, "heinzel")
-        if choices.ai_access != "claude-code" or choices.agent_runner != "claude-code":
-            raise HeinzelError(no_chat_access(choices.ai_access, choices.agent_runner))
+        if access != CLAUDE_CODE or runs != CLAUDE_CODE:
+            raise HeinzelError(no_chat_access(access, runs))
         if limits.subscription_budget_mode != "plan-unknown":
             msg = "Claude subscription usage has unknown dollar cost and cannot enforce the configured USD caps"
             raise HeinzelError(msg)
@@ -563,7 +573,7 @@ class UserChatService:
         """
         intelligence = await asyncio.to_thread(self._intelligence, session)
         level = await asyncio.to_thread(self.claude_level, session)
-        initial, runner = self.selected()
+        initial, runner = await asyncio.to_thread(self.selected, session)
         found = self.which(runner.claude_executable)
         if found is None:
             msg = "The selected Claude Code executable is unavailable"
@@ -587,7 +597,7 @@ class UserChatService:
 
         def unchanged() -> bool:
             verify()
-            current, selected = self.selected()
+            current, selected = self.selected(session)
             resolved = self.which(selected.claude_executable)
             return (
                 current.subscription_budget_mode == initial.subscription_budget_mode  # no other setting is about access
@@ -608,7 +618,7 @@ class UserChatService:
             execute=self._execute,
         )
         binding = BackendBinding(
-            backend="claude-code",
+            backend=CLAUDE_CODE,
             mode="cli-model",
             revision=1,
             model=level.model if level is not None else None,
@@ -650,6 +660,7 @@ class UserChatService:
             record=self._usage or (lambda _entry: None),
             cause=cause,
             prices=plugin.source.prices,
+            billing=plugin.source.billing,
         )
         binding = BackendBinding(
             backend=plugin.source.name,

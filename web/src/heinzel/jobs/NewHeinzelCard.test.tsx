@@ -159,9 +159,11 @@ it.each([
 });
 
 it("says that it can't work yet instead of what it would use", async () => {
-  show(kuno, {}, "Heinzels work through Claude Code for now. This hz uses Codex.");
+  show(kuno, {}, "Heinzels can't work through Codex yet. Choose another AI in Settings, AI.");
   await screen.findByText(/on this Mac$/);
-  expect(facts()).toContain("It can't work yet. Heinzels work through Claude Code for now. This hz uses Codex.");
+  expect(facts()).toContain(
+    "It can't work yet. Heinzels can't work through Codex yet. Choose another AI in Settings, AI.",
+  );
   expect(screen.queryByText(/Claude plan/)).toBeNull();
   expect(screen.getByRole("button", { name: "Create Kuno" })).toBeEnabled();
 });
