@@ -17,6 +17,7 @@
 "integration/ai_plugin_models_test.py" = 2.1
 "integration/api_input_schema_test.py" = 0.1
 "integration/apple_activity_catalog_test.py" = 0.1
+"integration/apple_app_follower_test.py" = 0.1
 "integration/apple_attention_test.py" = 0.6
 "integration/apple_audio_samples_test.py" = 0.1
 "integration/apple_browser_clear_test.py" = 0.1
@@ -268,6 +269,7 @@
 "integration/ai_plugin_models_test.py" = 2.1
 "integration/api_input_schema_test.py" = 0.1
 "integration/apple_activity_catalog_test.py" = 14.0
+"integration/apple_app_follower_test.py" = 3.5
 "integration/apple_attention_test.py" = 11.4
 "integration/apple_audio_samples_test.py" = 0.9
 "integration/apple_browser_clear_test.py" = 6.5

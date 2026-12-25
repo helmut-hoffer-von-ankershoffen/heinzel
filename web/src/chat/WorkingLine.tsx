@@ -127,8 +127,9 @@ export function StepsTaken({
   return (
     <div data-steps-taken="" className="min-w-0 text-xs text-muted-foreground">
       <Fold summary={<span>{typeof seconds === "number" ? `${count} · ${clock(seconds)}` : count}</span>}>
-        <StepList sessionId={sessionId} turnId={turnId} />
-        {children}
+        <StepList sessionId={sessionId} turnId={turnId}>
+          {children}
+        </StepList>
       </Fold>
     </div>
   );
@@ -156,7 +157,18 @@ const ENDED: Partial<Record<SchemaTurnStep["status"], MessageKey>> = {
   dropped: "chat.steps.dropped",
 };
 
-function StepList({ sessionId, turnId, step }: { sessionId: string; turnId: string; step?: number }) {
+function StepList({
+  sessionId,
+  turnId,
+  step,
+  children,
+}: {
+  sessionId: string;
+  turnId: string;
+  step?: number;
+  /** Comes with the steps, never before them: they would push it away from under a finger. */
+  children?: ReactNode;
+}) {
   const steps = useQuery({
     queryKey: keys.heinzel.chatTurnSteps(sessionId, turnId, step),
     queryFn: async () => {
@@ -177,30 +189,36 @@ function StepList({ sessionId, turnId, step }: { sessionId: string; turnId: stri
   }, [read]);
   if (steps.isError)
     return (
-      <p role="alert" className="text-xs">
-        {t("chat.steps.unread")}
-      </p>
+      <>
+        <p role="alert" className="text-xs">
+          {t("chat.steps.unread")}
+        </p>
+        {children}
+      </>
     );
   return (
-    <section
-      ref={list}
-      aria-label={t("chat.steps.list")}
-      // biome-ignore lint/a11y/noNoninteractiveTabindex: a long list scrolls in here, by the keyboard as well
-      tabIndex={0}
-      className="max-h-60 overflow-y-auto rounded border border-border px-2 py-1 text-xs"
-    >
-      <ol>
-        {(steps.data?.items ?? []).map((item) => {
-          const ended = ENDED[item.status];
-          return (
-            <li key={item.step} data-step={item.status} className="flex min-w-0 gap-2 py-0.5">
-              <span className="w-5 shrink-0 text-right tabular-nums">{item.step}</span>
-              <span className="min-w-0 flex-1 break-words text-foreground">{item.title}</span>
-              <span className="shrink-0 tabular-nums">{ended ? t(ended) : clock(Math.round(item.seconds ?? 0))}</span>
-            </li>
-          );
-        })}
-      </ol>
-    </section>
+    <>
+      <section
+        ref={list}
+        aria-label={t("chat.steps.list")}
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: a long list scrolls in here, by the keyboard as well
+        tabIndex={0}
+        className="max-h-60 overflow-y-auto rounded border border-border px-2 py-1 text-xs"
+      >
+        <ol>
+          {(steps.data?.items ?? []).map((item) => {
+            const ended = ENDED[item.status];
+            return (
+              <li key={item.step} data-step={item.status} className="flex min-w-0 gap-2 py-0.5">
+                <span className="w-5 shrink-0 text-right tabular-nums">{item.step}</span>
+                <span className="min-w-0 flex-1 break-words text-foreground">{item.title}</span>
+                <span className="shrink-0 tabular-nums">{ended ? t(ended) : clock(Math.round(item.seconds ?? 0))}</span>
+              </li>
+            );
+          })}
+        </ol>
+      </section>
+      {read && children}
+    </>
   );
 }

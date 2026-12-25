@@ -9,6 +9,9 @@ relative to its own working directory under `[run] relative_files`, such as `hei
 then fails with "No source for code" and names no process. This reads every unmerged data file, prints each one
 holding such files with what it holds, and exits 1 when any does, so the log says which data file to look at.
 
+A test that stops a child process can stop it while coverage writes that child's data file. Nothing can be read from
+such a file, and `coverage combine` passes over it, so it is named here and stops nothing.
+
 Usage: uv run --script scripts/coverage_strays.py [DIRECTORY]   (default: the checkout root)
 """
 
@@ -16,6 +19,7 @@ import sys
 from pathlib import Path
 
 from coverage import CoverageData
+from coverage.exceptions import DataError
 
 ROOT = Path(__file__).resolve().parents[1]
 SHOWN = 20
@@ -40,7 +44,11 @@ def main(argv: list[str]) -> int:
     for data_file in sorted(directory.glob(".coverage*")):
         if not data_file.is_file():
             continue
-        names = strays(data_file)
+        try:
+            names = strays(data_file)
+        except DataError:
+            print(f"{data_file.name}: unfinished, its process was stopped while it wrote; left out", file=sys.stderr)
+            continue
         if not names:
             continue
         found += 1
