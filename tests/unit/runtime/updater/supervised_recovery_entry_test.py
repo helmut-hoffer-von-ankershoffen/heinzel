@@ -140,7 +140,8 @@ def test_a_lock_that_is_not_private_is_no_busy_lock(installed_launch):
     web, installation, _ = installed_launch
     state = web.directory.parent
     path = web.directory / "lifecycle.lock"
-    path.parent.mkdir(mode=0o700)
+    for folder in (state, path.parent):
+        folder.mkdir(mode=0o700, exist_ok=True)
     path.touch()
     path.chmod(0o666)
     with (
