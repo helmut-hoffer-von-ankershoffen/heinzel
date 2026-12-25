@@ -160,7 +160,7 @@ def test_a_yes_to_another_text_is_refused(through, asked):
 
 def test_the_approved_job_goes_on_until_its_change_is_approved(through, asked):
     answer(through, asked)
-    more = JOB.model_copy(update={"may": [*JOB.may, MayRead(data="work-items")]})
+    more = JOB.model_copy(update={"may": [*JOB.may, *JOB.may]})
     ask = through("ask-job", job=more)
     [job] = through("jobs").jobs
     assert (job.job, job.state, ask.approved, job.open_ask) == (JOB, "on", JOB, ask)
@@ -356,4 +356,10 @@ def test_a_program_with_a_folder_is_refused_when_it_is_asked(through):
     command = LOOK.model_copy(update={"argv": ["/usr/local/bin/blog", "status"]})
     job = JOB.model_copy(update={"may": [MayCommands(folder="/Users/pip/blog", commands=[command])]})
     with pytest.raises(HeinzelError, match="without a folder"):
+        through("ask-job", job=job)
+
+
+def test_a_job_with_commands_and_your_data_is_refused_for_its_run_could_not_read_them(through):
+    job = JOB.model_copy(update={"may": [*JOB.may, MayRead(data="work-items")]})
+    with pytest.raises(HeinzelError, match="two jobs"):
         through("ask-job", job=job)

@@ -23,6 +23,8 @@ REMOVED: Final = "job.removed"
 STARTED: Final = "job.started"
 """A run began. Its key is the run, so one time of one job can begin only once, also after a crash."""
 ENDED: Final = "job.ended"
+TOLD: Final = "job.told"
+"""The notice of a run, by the run's key; `held` when the run before had said the same."""
 RETIRED: Final = "heinzel.retired"
 RESTORED: Final = "heinzel.restored"
 
@@ -38,6 +40,8 @@ class Facts:
     approved: dict[str, SessionEvent] = field(default_factory=dict[str, SessionEvent])
     """The asked record of each approved job, by job id."""
     paused: set[str] = field(default_factory=set[str])
+    since: dict[str, datetime] = field(default_factory=dict[str, datetime])
+    """Since when each approved job may run: the latest yes, or the end of its latest pause."""
     open: dict[str, SessionEvent] = field(default_factory=dict[str, SessionEvent])
     """The asked record of each question that waits, by ask id."""
     order: dict[str, None] = field(default_factory=dict[str, None])
@@ -64,7 +68,7 @@ def facts_of(events: Iterable[SessionEvent]) -> Facts:  # noqa: C901, PLR0912 - 
                 continue
             yes = data.get("yes") is True and data.get("origin") in PRESSES
             if yes and data.get("digest") == asked.data.get("digest"):
-                facts.approved[job] = asked
+                facts.approved[job], facts.since[job] = asked, event.ts
             elif job not in facts.approved:
                 facts.order.pop(job, None)
         elif not isinstance(job, str):
@@ -73,9 +77,11 @@ def facts_of(events: Iterable[SessionEvent]) -> Facts:  # noqa: C901, PLR0912 - 
             facts.paused.add(job)
         elif event.kind == RESUMED:
             facts.paused.discard(job)
+            facts.since[job] = event.ts
         elif event.kind == REMOVED:
             _close(facts, job)
             facts.approved.pop(job, None)
+            facts.since.pop(job, None)
             facts.paused.discard(job)
             facts.order.pop(job, None)
     return facts

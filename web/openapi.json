@@ -36197,7 +36197,7 @@
     },
     "/heinzel/run-job-now": {
       "post": {
-        "description": "Try an approved job now; the answer is the run as it begins, `job-run` shows how it goes on.\n\nRaises:\n    HeinzelError: If it isn't you, or the job can't run now.",
+        "description": "Try an approved job now. The app gets the run as it begins and asks `job-run` how it goes; a terminal waits.\n\nRaises:\n    HeinzelError: If it isn't you, or the job can't run now.",
         "operationId": "heinzel_run_job_now",
         "requestBody": {
           "content": {
@@ -36231,7 +36231,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Try an approved job now; the answer is the run as it begins, `job-run` shows how it goes on.",
+        "summary": "Try an approved job now. The app gets the run as it begins and asks `job-run` how it goes; a terminal waits.",
         "tags": [
           "heinzel"
         ]

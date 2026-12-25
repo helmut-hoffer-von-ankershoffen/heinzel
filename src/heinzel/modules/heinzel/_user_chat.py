@@ -88,6 +88,7 @@ if TYPE_CHECKING:
     from pydantic_ai.models import Model
 
     from heinzel.modules.heinzel._engine import TurnDeps
+    from heinzel.modules.heinzel._job_turn import JobTurn
     from heinzel.modules.heinzel._plugin_turn import PluginTurnGuard
     from heinzel.modules.heinzel._self_chat_questions import QuestionRelay
 
@@ -381,13 +382,14 @@ class UserChatService:
         pace: TurnPace | None = None,
         reads_data: bool = False,
         in_chat: bool = False,
+        job: "JobTurn | None" = None,
     ) -> UserChatAnswer:
         """Run one accepted message of `session` as a turn; `attended` when the person sent it and watches.
 
         With a `pace` the turn ends with an answer whatever stopped its work (`_long_turn.py`). Only a turn whose answer
         stays in this conversation says `reads_data`: any other is offered nothing of the person's data and hears
         nothing of what was read before, for its answer may leave hz (ADR 0193). `in_chat`: the person wrote it in
-        their connected chat, so they are there, but not at the app.
+        their connected chat, so they are there, but not at the app. `job`: it is a run of a job (ADR 0194).
 
         Raises:
             HeinzelError: If the turn may not run, or a recorded state forbids running it again.
@@ -460,7 +462,9 @@ class UserChatService:
         )
         rights = (
             TurnDataRights(self.current, self._crud.repository, session, turn, attended=attended, in_chat=in_chat)
-            if reads_data
+            if reads_data and job is None
+            else job.rights(self.current, self._crud.repository, session, turn)
+            if job is not None
             else None
         )
         toolbox, diagnostics = await prepare_toolbox(
@@ -493,6 +497,7 @@ class UserChatService:
             pace=pace,
             work=TurnWork(ends, step_teller(emit, self.titles, turn)),
             rights=rights,
+            job=job,
         )
         if self.questions is not None and any(
             e.kind == QUESTION_ASKED and e.key == f"question-{turn}"
