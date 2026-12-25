@@ -7,10 +7,14 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._data_journal",
     "heinzel.modules.heinzel._job_journal",
+    "heinzel.modules.heinzel._job_known",
     "heinzel.modules.heinzel._job_left",
     "heinzel.modules.heinzel._job_notice",
+    "heinzel.modules.heinzel._job_reads",
     "heinzel.modules.heinzel._job_records",
+    "heinzel.modules.heinzel._job_sources",
     "heinzel.modules.heinzel._job_times",
     "heinzel.modules.heinzel._job_tools",
     "heinzel.modules.heinzel._job_turn",
@@ -19,6 +23,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._session_crud",
     "heinzel.modules.heinzel._turn_activity",
     "heinzel.modules.heinzel._turn_stop",
+    "heinzel.modules.heinzel._turn_words",
 ]
 
 import asyncio
@@ -37,22 +42,28 @@ from pydantic import JsonValue
 
 from heinzel import CatchUp, CurrentUser, HeinzelError, JobInactive, JobLet, Kernel, Notifications
 from heinzel.kernel import Progress
+from heinzel.modules.heinzel._data_journal import WORDS
 from heinzel.modules.heinzel._job_journal import JobJournal
+from heinzel.modules.heinzel._job_known import Reports
 from heinzel.modules.heinzel._job_left import RunFile, left_runs
 from heinzel.modules.heinzel._job_models import Access, HeinzelJob, JobRun
 from heinzel.modules.heinzel._job_notice import RunNotice
+from heinzel.modules.heinzel._job_reads import readable
 from heinzel.modules.heinzel._job_records import facts_of
+from heinzel.modules.heinzel._job_sources import not_asked
 from heinzel.modules.heinzel._job_times import crons, interval
 from heinzel.modules.heinzel._job_tools import JobTools
-from heinzel.modules.heinzel._job_turn import PACE, REQUESTS, JobTurn, kinds_of, line_of, said_to
+from heinzel.modules.heinzel._job_turn import PACE, REQUESTS, JobTurn, clock_words, kinds_of, line_of, said_to
 from heinzel.modules.heinzel._self_chat_questions import short_lived_process
 from heinzel.modules.heinzel._session_bodies import immutable_body
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import MessageRequest, SessionMessage
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 from heinzel.modules.heinzel._turn_stop import process_ends
+from heinzel.modules.heinzel._turn_words import reason_of
 from heinzel.services.core._error_kind import broke
 from heinzel.services.core._logging import log_event
+from heinzel.spec._private_data import DataKind
 
 if TYPE_CHECKING:
     from heinzel.modules.heinzel._user_chat import UserChatService
@@ -66,6 +77,18 @@ MARGIN: Final = timedelta(minutes=2)
 EARLY: Final = timedelta(seconds=1)
 LONGEST: Final = timedelta(minutes=5) + BUSY + MARGIN
 """How long a run may take in all; the five minutes are `PACE`'s."""
+
+
+def _not_done(message: SessionMessage, tools: JobTools) -> str:
+    """Why a run that came to its end did not do its job; empty when it did."""
+    if message.ending is not None:
+        why = reason_of(message.ending, PACE, "the AI gave no answer that hz could use")
+        return f"The Heinzel did not finish its report: {why}."
+    if nothing := tools.unread.nothing():
+        return nothing
+    from heinzel.modules.heinzel._job_report import is_stray  # noqa: PLC0415 - the engine is loaded by the run itself
+
+    return f"The Heinzel wrote only “{tools.report.strip()}”, which is no report." if is_stray(tools.report) else ""
 
 
 class JobRuns:
@@ -157,6 +180,7 @@ class JobRuns:
         began, notice = time.monotonic(), self._notice(session, run.run_id, job)
         file = RunFile(self._kernel.settings.state_dir, session, run.run_id)
         outcome, why, report = "failed", "It was stopped", ""  # what stays when Ctrl-C ends it at a terminal
+        unread, read = list[str](), list[DataKind]()
 
         def finish() -> JobRun:
             ended = run.model_copy(
@@ -164,6 +188,8 @@ class JobRuns:
                     "outcome": outcome,
                     "reason": why,
                     "report": report,
+                    "unread": unread,
+                    "read": read,
                     "seconds": round(time.monotonic() - began, 1),
                 }
             )
@@ -172,9 +198,16 @@ class JobRuns:
 
         try:
             with file.held():
-                message = asyncio.run(self._turn(session, job, run, self._journal.access(session), notice, ends))
-            why = "" if message.ending is None else "The Heinzel did not finish its report."
-            outcome, report = "failed" if why else "done", message.text
+                access = self._journal.access(session)
+                tools = JobTools(
+                    self._crud, session, self._kernel, notice if job.tell == "needs-you" else None, run=True
+                )
+                message = asyncio.run(self._turn(session, job, run, access, tools, ends))
+            report, unread, read = tools.report, tools.missing(), tools.unread.read()
+            why = _not_done(message, tools)
+            outcome = "failed" if why else "done"
+            if not why and (left := tools.unread.left_out(tools.expected)):
+                outcome, why = "partly", left
         except HeinzelError as exc:
             outcome, why, report = "failed", str(exc)[:600], ""
         except Exception as exc:  # noqa: BLE001 - a run always ends with a word to its person
@@ -191,18 +224,27 @@ class JobRuns:
         job: HeinzelJob,
         run: JobRun,
         access: Access,
-        notice: RunNotice,
+        tools: JobTools,
         ends: Callable[[], bool],
     ) -> SessionMessage:
-        """One turn of the Heinzel; it waits while the Heinzel answers its person.
+        """One turn of the Heinzel with `tools`; it waits while the Heinzel answers its person.
 
         Raises:
             HeinzelError: If the turn can't run.
         """
         if problem := self._chat.access_problem(session):
             raise HeinzelError(problem)
-        tools = JobTools(self._crud, session, self._kernel, notice if job.tell == "needs-you" else None, run=True)
-        turn = JobTurn(said_to(job, self._journal.standing(session).role, run), tools, kinds_of(access))
+        standing, before = self._journal.standing(session), Reports(self._crud, session, job.job_id)
+        turn = JobTurn(said_to(job, standing.role, run, before.last), tools, kinds_of(access))
+        if "mail" in turn.reads:
+            tools.unread.back_to = {"mail": before.known_until("mail", run.started_at)}
+        alone = len(standing.jobs) == 1  # else the yes may be for another job, and this one says what it used to read
+        tools.not_asked = not_asked(self._kernel, turn.reads)
+        tools.expected = turn.reads if alone else turn.reads & before.usual()
+        if gone := turn.reads - readable(self._kernel):
+            what = " and your ".join(WORDS[kind] for kind in sorted(gone))
+            msg = f"Nothing here can read your {what} any more, so it did not look; bring that back, or take it out"
+            raise HeinzelError(msg)
 
         def verify() -> None:
             self._journal.may_run(session, job.job_id)
@@ -210,6 +252,8 @@ class JobRuns:
             if any(may not in now for may in access.may):
                 msg = "You took back what this Heinzel may use while it ran"
                 raise HeinzelError(msg)
+
+        tools.still = verify
 
         def prepare() -> None:
             # Only now: a line in the chat that waits for its report would keep the person's own messages waiting.
@@ -276,14 +320,15 @@ class JobRuns:
             self._say_failure(session, job, ended)
         if job.tell == "never" or notice.used:
             return
-        text = ""
+        text, outside, at = "", "", clock_words(ended.meant_for or ended.started_at)
         if ended.outcome == "failed":
             text = f"This run did not get done: {ended.reason}"
+            outside = f"The run of {at} did not get done. The chat says why."
         elif job.tell == "every-time":
-            text = ended.report
+            text, outside = ended.report, f"The report of {at} is in the chat."
         if text:
             with contextlib.suppress(HeinzelError):  # the report in the chat is there all the same
-                notice.send(text, ordered=ended.outcome == "done")
+                notice.send(text, ordered=ended.outcome != "failed", outside=outside)
 
     def _say_failure(self, session: str, job: HeinzelJob, ended: JobRun) -> None:
         """Answer the run's line in the chat with what went wrong, in hz's own words, unless it has an answer."""

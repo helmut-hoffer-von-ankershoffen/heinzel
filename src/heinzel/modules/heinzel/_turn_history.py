@@ -30,6 +30,9 @@ if TYPE_CHECKING:
 
 SUMMARY = "interactive.summary"
 """The event that keeps one summary, or says that it failed; older versions pass over it."""
+RUN_BEGAN = "run_of_your_job"
+RUN_WROTE = "report_of_that_run"
+"""What a later turn is told a job's run is, instead of the person's words and its own."""
 _MOST_READ = 96_000
 """How many bytes of older conversation one summary reads at most; the newest of it, when there is more."""
 _MOST_TOOLS = 40
@@ -293,7 +296,20 @@ def _entry(
     item = crud.read_message(session_id, event)
     if item.status == "expired":
         return None
-    return {"role": item.role, "text": item.text, **_steps_before_the_end(item, events)}
+    # Nobody said these: what a run nobody watched was told and wrote is data, and may hold a stranger's words.
+    role = (
+        {"user": RUN_BEGAN, "assistant": RUN_WROTE}.get(item.role, item.role) if _of_a_run(event, events) else item.role
+    )
+    return {"role": role, "text": item.text, **_steps_before_the_end(item, events)}
+
+
+def _of_a_run(event: SessionEvent, events: list[SessionEvent]) -> bool:
+    """Whether the message is the line of a job's run, or its report."""
+    request: object = (event.key or "").removeprefix("message-")
+    if event.kind != "message.accepted":  # a report, by the start of its turn
+        begun = (e for e in events if e.kind == "interactive.started" and e.key == event.key)
+        request = next((e.data.get("message_id") for e in begun), None)
+    return any(each.kind == "job.started" and each.key == request for each in events)
 
 
 def characters_in(room: int, sample: Iterable[str]) -> int:

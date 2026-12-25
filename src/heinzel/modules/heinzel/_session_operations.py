@@ -188,9 +188,8 @@ class _SessionApprovalIssuer(ApprovalIssuer):
             msg = "Connected read-set review is unavailable"
             raise HeinzelError(msg)
         current = self.kernel.resolve(CurrentUser)
-        sets = ConnectedReadSets(self.service, current)
         grants = ConnectedReadGrants(self.service, current, self.kernel)
-        return ConnectedReadSetApprovals(ConnectedReadSetReviews(sets, grants))
+        return ConnectedReadSetApprovals(ConnectedReadSetReviews(ConnectedReadSets(self.service, current), grants))
 
     def _draft_host(self) -> DraftWorkflowPublication:
         if self.kernel is None:
@@ -382,7 +381,8 @@ class _SessionApprovalIssuer(ApprovalIssuer):
         return self._applied_existing(module, operation, arguments)
 
     def decline(self, module: str, operation: str, arguments: dict[str, JsonValue]) -> None:
-        self.service.decline(module, operation, arguments)
+        kernel = self.kernel if operation == "approve-agent-schedule" else None
+        (self.service if kernel is None else kernel.resolve(AutonomousSchedules)).decline(module, operation, arguments)
 
     def _applied_existing(self, module: str, operation: str, arguments: dict[str, JsonValue]) -> bool:
         if module == "heinzel" and operation == "queue-agent-notification":

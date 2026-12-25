@@ -13,7 +13,7 @@ from pydantic import Field
 from heinzel import HeinzelError
 
 
-@module.operation(read_only=True)  # read_only=False when it changes state
+@module.operation(read_only=False, agents="direct")  # a write; a read needs neither
 def archive(
     service: ReportService,  # injected by type, hidden from every head; injected parameters come first
     name: Annotated[str, Field(description="Which report to archive.")],  # no default -> CLI argument
@@ -26,6 +26,8 @@ def archive(
 ## Rules
 
 - The docstring is mandatory; its first line is the summary in every head.
+- A write says what an agent's call does: `agents="direct"`, `"approve"` (sending, deleting, paying, publishing,
+  installing) or `"never"`.
 - Injected parameters (services, settings, `Kernel`) come first, then arguments, then options with defaults.
 - `Field` constraints (`ge=1`, `pattern=...`) are validated by the kernel for every head.
 - Return pydantic models (or lists of them, or `str`); never print. Add `render=` only for a better human view.

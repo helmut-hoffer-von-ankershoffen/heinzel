@@ -2,11 +2,11 @@
 [lines]
 "src/heinzel/conformance.py" = 817
 "src/heinzel/heads/_desktop_installation.py" = 1123
-"src/heinzel/kernel/__init__.py" = 930
+"src/heinzel/kernel/__init__.py" = 920
 "src/heinzel/kernel/_kernel.py" = 965
 "src/heinzel/modules/heinzel/_connected_grants.py" = 917
 "src/heinzel/modules/heinzel/_service.py" = 1524
-"src/heinzel/modules/heinzel/_session_crud.py" = 1837
+"src/heinzel/modules/heinzel/_session_crud.py" = 1833
 "src/heinzel/modules/heinzel/_session_operations.py" = 1103
 "src/heinzel/modules/system/daemon/_service.py" = 1584
 "src/heinzel/modules/system/lifecycle/_service.py" = 1106
