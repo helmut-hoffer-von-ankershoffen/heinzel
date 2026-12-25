@@ -265,6 +265,14 @@ def test_an_answer_in_the_json_of_the_output_is_read_as_that(tmp_path):
     assert _turn(tmp_path, [written]) == ("It is 13:00.", [])
 
 
+@pytest.mark.parametrize(
+    "text", ['{"beds": 3}\nThat is how the file looks.', '{"beds": 3}', '{"report": "x", "more": 1}']
+)
+def test_an_answer_that_begins_with_a_json_example_is_refused_once_and_then_stands(tmp_path, text):
+    said, heard = _turn(tmp_path, [{"kind": "text", "name": None, "arguments": None, "text": text}])
+    assert (said, len(heard)) == (text, 1)
+
+
 def test_an_answer_too_long_for_a_report_goes_back_to_the_model(tmp_path):
     long = {"kind": "text", "name": None, "arguments": None, "text": "x" * 2001}
     said, heard = _turn(tmp_path, [long, _report("Shorter")])
