@@ -1,29 +1,47 @@
-"""Verify uv's tool directories before an install changes them: real folders, and no tool link to nothing."""
+"""Verify uv's tool directories before an install changes them: real folders, and no command of hz linked to nothing."""
 
 import os
-import re
+import shlex
 from collections.abc import Mapping
 from pathlib import Path
 
 from heinzel.spec._errors import HeinzelError
 
-# `uv python install` links these names; `uv tool install` never writes them.
-_INTERPRETER_LINK = re.compile(r"(python|pypy|graalpy)(\d+(\.\d+)*)?[dt]?")
+COMMANDS = frozenset({"heinzel", "hz", "hz-install"})
+"""The commands an install of hz writes into uv's executable directory (`project.scripts`).
+
+uv replaces a dead link that stands in the way of a command without a word. A new command of hz therefore needs a look
+at its name before the update that brings it.
+"""
+
+
+class DeadCommandError(HeinzelError):
+    """A command of this install of hz is a link to something hz can't find.
+
+    It may have been the person who pointed it elsewhere, at a disk that is not plugged in now, so the message says
+    where it leads.
+    """
+
+    def __init__(self, link: Path, command: Path) -> None:
+        """Name `link` and where it leads, and the line that points it at `command` again."""
+        self.happened = f"{link} points to {link.readlink()}, which hz can't find"
+        self.mend = f"ln -sfn {shlex.quote(str(command))} {shlex.quote(str(link))}"
+        super().__init__(f"{self.happened}. Point it at hz again with `{self.mend}`, then try again.")
 
 
 def refuse_unresolved_links(directory: Path, owned: Mapping[str, tuple[int, int, str]] | None) -> None:
-    """Refuse when uv's executable directory holds a symlink to nothing, naming each one and how to fix it.
+    """Refuse when a command of hz in uv's executable directory is a symlink to nothing, naming it and the fix.
 
-    A broken interpreter link (`python3.13`) does not count: no tool install writes that name. Any other broken link
-    does, also a foreign one, because uv replaces it unnoticed when the new version has a command of its name.
+    The directory is shared: other tools, and the person, keep links there too. One of those that leads nowhere is not
+    hz's to judge, and it once held every update of a Mac for hours. An install of hz never writes its name.
 
     Raises:
-        HeinzelError: If a symlink in `directory` does not resolve and is not one this update owns.
+        HeinzelError: If such a symlink in `directory` does not resolve and is not one this update owns.
     """
     broken: list[str] = []
     with os.scandir(directory) as entries:
         for entry in entries:
-            if not entry.is_symlink() or _INTERPRETER_LINK.fullmatch(entry.name):
+            if entry.name not in COMMANDS or not entry.is_symlink():
                 continue
             try:
                 entry.stat(follow_symlinks=True)
@@ -36,8 +54,7 @@ def refuse_unresolved_links(directory: Path, owned: Mapping[str, tuple[int, int,
         names = "; ".join(sorted(broken))
         detail = (
             f"Repair unresolved uv executable symlinks before updating: {names}. Each points to a file that no "
-            "longer exists. Reinstall the tool that owns it with `uv tool install --force NAME`, or remove the link "
-            "with `rm PATH` when no installed tool needs it."
+            "longer exists. Remove the link with `rm PATH`, then try again."
         )
         raise HeinzelError(detail)
 

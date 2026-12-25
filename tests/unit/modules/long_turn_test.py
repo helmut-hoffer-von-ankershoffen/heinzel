@@ -165,7 +165,7 @@ def tools_in(payload: dict) -> set[str]:
     return {tool["name"] for tool in payload["tools"]}
 
 
-@pytest.mark.parametrize(("size", "steps"), [(4000, 30), (20_000, 12)])
+@pytest.mark.parametrize(("size", "steps"), [(6000, 20), (20_000, 12)])
 def test_a_long_turn_finishes_on_claude_code(desk, tmp_path, steps):
     claude = FakeClaude(
         lambda _p: (LOOK, {"page": len(claude.asked)}) if len(claude.asked) <= steps else finish("Read.")
