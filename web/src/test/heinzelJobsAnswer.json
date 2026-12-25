@@ -36,7 +36,7 @@
         "role": "Tells you the time every hour.",
         "appearance": {
           "age": "grown",
-          "beard": null,
+          "beard": "none",
           "hat": "green",
           "shirt": "red-brown",
           "build": "regular",
@@ -61,7 +61,10 @@
           "may": []
         }
       },
-      "digest": "f713a56017c6447d8ca1ffd7ab86c2affbccd873b8435f587b9350b07cf936fd",
+      "job": null,
+      "was": null,
+      "after_reading": false,
+      "digest": "829f91bcb6f93ff9f8ad40350bb96e626e187234ae95ee73eef94fff25f059f6",
       "asked_at": "2026-03-04T12:00:00Z",
       "state": "open",
       "has": {
@@ -83,6 +86,9 @@
         ]
       },
       "heinzel": null,
+      "job": null,
+      "was": null,
+      "after_reading": false,
       "digest": "1f55aa52f6da1d534742edbcba3b8ac3963c2aa0c0965887da74ade95dfe017c",
       "asked_at": "2026-03-04T12:00:00Z",
       "state": "open",
@@ -102,5 +108,25 @@
     "went_on": 0
   },
   "service": false,
-  "readable": ["calendar", "work-items"]
+  "readable": ["calendar", "work-items"],
+  "sources": [
+    {
+      "data": "work-items",
+      "provider": null,
+      "others": [],
+      "problem": "Nothing is connected yet for your issues. Connect it in Settings."
+    },
+    {
+      "data": "mail",
+      "provider": null,
+      "others": [],
+      "problem": "No mailbox is connected yet. Connect one in Settings."
+    },
+    {
+      "data": "calendar",
+      "provider": null,
+      "others": [],
+      "problem": "No calendar is connected yet. Connect one in Settings."
+    }
+  ]
 }

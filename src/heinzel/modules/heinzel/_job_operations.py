@@ -10,10 +10,13 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_journal",
     "heinzel.modules.heinzel._job_left",
     "heinzel.modules.heinzel._job_limit",
+    "heinzel.modules.heinzel._job_reader",
     "heinzel.modules.heinzel._job_reads",
     "heinzel.modules.heinzel._job_records",
     "heinzel.modules.heinzel._job_runs",
+    "heinzel.modules.heinzel._job_sources",
     "heinzel.modules.heinzel._job_times",
+    "heinzel.modules.heinzel._job_today",
     "heinzel.modules.heinzel._job_tools",
     "heinzel.modules.heinzel._session_crud",
     "heinzel.modules.heinzel._user_chat",
@@ -27,7 +30,7 @@ from typing import Annotated, Any, Final
 from pydantic import Field, JsonValue, ValidationError
 from rich.console import RenderableType
 
-from heinzel import CurrentUser, HeinzelError, Kernel, Module, NothingDue
+from heinzel import CurrentUser, HeinzelError, Kernel, Module, NothingDue, TextWidget, WidgetViews
 from heinzel.kernel import PRIVATE_WRITE, DaemonAttestation
 from heinzel.kernel.ai._agent_writes import caller_or_none
 from heinzel.modules.heinzel._job_journal import JobJournal, StandingJob
@@ -42,16 +45,20 @@ from heinzel.modules.heinzel._job_models import (
     HeinzelAsk,
     HeinzelJob,
     HeinzelJobs,
+    JobReports,
     JobRun,
     JobView,
     JobWhen,
     Tell,
     Thinking,
 )
+from heinzel.modules.heinzel._job_reader import is_the_owner
 from heinzel.modules.heinzel._job_reads import readable, refuse_unable
 from heinzel.modules.heinzel._job_records import PAUSED, PRESSES, REMOVED, RESUMED
 from heinzel.modules.heinzel._job_runs import JobRuns
+from heinzel.modules.heinzel._job_sources import kinds_in, sources
 from heinzel.modules.heinzel._job_times import next_time, zone_name
+from heinzel.modules.heinzel._job_today import reports_for_today, today_card
 from heinzel.modules.heinzel._job_tools import job_id_for
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import RequestId, SessionId
@@ -62,6 +69,8 @@ Identity = Annotated[SessionId, Field(description="The stable personal session i
 JobId = Annotated[RequestId, Field(description="The job, as `jobs` names it.")]
 HEADS: Final = frozenset({"cli", "web", "api-private"})
 """Not MCP: an outside agent has no jobs to give a Heinzel."""
+TODAY_ORDER: Final = 10
+"""A report the person asked for stands above what hz shows by itself."""
 
 
 def _owner(current: CurrentUser) -> str:
@@ -89,6 +98,19 @@ def _pressed(current: CurrentUser) -> None:
     """
     if _owner(current) not in PRESSES:
         msg = "Only a press on the card in the app is a yes; a terminal, a script, a token or a message is none"
+        raise HeinzelError(msg)
+
+
+def _reads_reports(current: CurrentUser) -> None:
+    """Keep reports from agents: one may hold what a Heinzel read of the person's data, or a stranger's words.
+
+    No agent has this operation as a tool, but the list of Today's cards is one, and it runs this for its card.
+
+    Raises:
+        HeinzelError: If anybody but the person asks.
+    """
+    if not is_the_owner(current):
+        msg = "Only you see the reports of your Heinzels' jobs, in the app or at a terminal"
         raise HeinzelError(msg)
 
 
@@ -143,7 +165,8 @@ def jobs_view(crud: SessionCrud, kernel: Kernel, session: str) -> HeinzelJobs:
         home=str(Path.home()),
         limit=limit,
         service=_service_runs(kernel),
-        readable=sorted(readable(kernel)),
+        readable=sorted(can := readable(kernel)),
+        sources=sources(kernel, can | kinds_in(now.access)),
     )
 
 
@@ -357,6 +380,21 @@ def _register_access(module: Module) -> None:
 
 
 def _register_runs(module: Module) -> None:
+    @module.operation(private=True, heads=HEADS, audience="everyday", render=_render("render_reports"))
+    def job_reports(service: SessionCrud, kernel: Kernel, current: CurrentUser) -> JobReports:
+        """Show the latest reports of the jobs that stand on Today.
+
+        Raises:
+            HeinzelError: If an agent asks.
+        """
+        _reads_reports(current)
+        return reports_for_today(service, lambda: _service_runs(kernel))
+
+    @module.widget(source="job-reports", name="job-reports", order=TODAY_ORDER, refresh="1m")
+    def job_reports_card(result: JobReports) -> TextWidget | WidgetViews | None:
+        """The reports that stand on Today."""
+        return today_card(result)
+
     @module.job(schedule="* * * * *", name="job-runs-left", timeout="1m")
     def job_runs_left(kernel: Kernel, runs: JobRuns) -> NothingDue | JsonValue:
         """Say so in a Heinzel's chat when hz was ended in the middle of a run, and end the command it left."""

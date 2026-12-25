@@ -1422,6 +1422,14 @@
             "title": "Unanswered",
             "type": "integer"
           },
+          "warnings": {
+            "description": "Selected calendars that could not be read, while others were.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          },
           "web_label": {
             "anyOf": [
               {
@@ -1775,6 +1783,14 @@
             "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
             "title": "Session Id",
             "type": "string"
+          },
+          "sources": {
+            "description": "Where each of these kinds comes from, and what is missing for it.",
+            "items": {
+              "$ref": "#/components/schemas/JobSource"
+            },
+            "title": "Sources",
+            "type": "array"
           },
           "zone": {
             "description": "The time zone of the workspace, whose clock the times mean, e.g. Europe/Berlin.",
@@ -3119,6 +3135,53 @@
           }
         },
         "title": "CalendarWeekSelection",
+        "type": "object"
+      },
+      "Calendars": {
+        "description": "The calendars hz reads for you, by name.",
+        "properties": {
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why their names are not known; none when they are.",
+            "title": "Problem"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The connector they come from; null when there is none.",
+            "title": "Provider"
+          },
+          "read": {
+            "description": "The calendars that are read.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Read",
+            "type": "array"
+          },
+          "switched_off": {
+            "description": "The calendars you have switched off; they are not read.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Switched Off",
+            "type": "array"
+          }
+        },
+        "title": "Calendars",
         "type": "object"
       },
       "CallerActivity": {
@@ -5555,6 +5618,168 @@
           "dark"
         ],
         "title": "ColourDoc",
+        "type": "object"
+      },
+      "Coming": {
+        "description": "The entries of all calendars you have switched on, soonest first.",
+        "properties": {
+          "calendars": {
+            "description": "The calendars that were asked.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Calendars",
+            "type": "array"
+          },
+          "covers": {
+            "default": "",
+            "description": "The days that were read; nothing here says what is on another day.",
+            "title": "Covers",
+            "type": "string"
+          },
+          "entries": {
+            "description": "The entries, soonest first.",
+            "items": {
+              "$ref": "#/components/schemas/ComingEntry"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "left_out": {
+            "default": 0,
+            "description": "How many of the latest entries had no room in this answer.",
+            "title": "Left Out",
+            "type": "integer"
+          },
+          "now": {
+            "description": "When they were read, in your time zone.",
+            "format": "date-time",
+            "title": "Now",
+            "type": "string"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why nothing was read; none when it was.",
+            "title": "Problem"
+          },
+          "sources_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why only the main calendar was read; none when all of them were.",
+            "title": "Sources Note"
+          },
+          "switched_off": {
+            "default": 0,
+            "description": "How many calendars you have switched off; they were not asked.",
+            "title": "Switched Off",
+            "type": "integer"
+          },
+          "until": {
+            "description": "The end of the last day.",
+            "format": "date-time",
+            "title": "Until",
+            "type": "string"
+          },
+          "warnings": {
+            "description": "Calendars that could not be read, while others were.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "now",
+          "until"
+        ],
+        "title": "Coming",
+        "type": "object"
+      },
+      "ComingEntry": {
+        "description": "One entry of a calendar.",
+        "properties": {
+          "all_day": {
+            "default": false,
+            "description": "Whether it lasts all day.",
+            "title": "All Day",
+            "type": "boolean"
+          },
+          "answer": {
+            "default": "",
+            "description": "Your answer to the invitation, or `pending`; empty for none.",
+            "title": "Answer",
+            "type": "string"
+          },
+          "calendar": {
+            "default": "",
+            "description": "The calendar it stands in; empty when there is only one.",
+            "title": "Calendar",
+            "type": "string"
+          },
+          "end": {
+            "description": "When it ends; the next midnight for one that lasts all day.",
+            "format": "date-time",
+            "title": "End",
+            "type": "string"
+          },
+          "kind": {
+            "default": "default",
+            "description": "What it is, such as a focus time, a birthday or a task.",
+            "title": "Kind",
+            "type": "string"
+          },
+          "notes": {
+            "default": "",
+            "description": "The beginning of its notes.",
+            "title": "Notes",
+            "type": "string"
+          },
+          "people": {
+            "description": "Who is invited, by name; a few at most.",
+            "items": {
+              "type": "string"
+            },
+            "title": "People",
+            "type": "array"
+          },
+          "start": {
+            "description": "When it starts, in your time zone.",
+            "format": "date-time",
+            "title": "Start",
+            "type": "string"
+          },
+          "title": {
+            "description": "Its title.",
+            "title": "Title",
+            "type": "string"
+          },
+          "where": {
+            "default": "",
+            "description": "Its place.",
+            "title": "Where",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start",
+          "end",
+          "title"
+        ],
+        "title": "ComingEntry",
         "type": "object"
       },
       "CompiledContract": {
@@ -10973,6 +11198,12 @@
             ],
             "description": "All this Heinzel may use after a yes, not only what is new."
           },
+          "after_reading": {
+            "default": false,
+            "description": "Whether the Heinzel had read or heard private data when it wrote this: a mail or a calendar entry may hold a stranger's words, so say that beside the question. `why` is empty then.",
+            "title": "After Reading",
+            "type": "boolean"
+          },
           "ask_id": {
             "description": "This question.",
             "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
@@ -11015,6 +11246,17 @@
             ],
             "description": "Another Heinzel."
           },
+          "job": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HeinzelJob"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "One of its own jobs as it would be after a yes. A Heinzel asks for that once it has read private data; before, it changes the words and times of its job at once."
+          },
           "problem": {
             "anyOf": [
               {
@@ -11043,6 +11285,17 @@
             ],
             "title": "State",
             "type": "string"
+          },
+          "was": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HeinzelJob"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "That job as it stands today, to show what is new."
           },
           "why": {
             "default": "",
@@ -11208,6 +11461,14 @@
             "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
             "title": "Session Id",
             "type": "string"
+          },
+          "sources": {
+            "description": "Where each of these kinds comes from, and what is missing for it.",
+            "items": {
+              "$ref": "#/components/schemas/JobSource"
+            },
+            "title": "Sources",
+            "type": "array"
           },
           "zone": {
             "description": "The time zone of the workspace, whose clock the times mean, e.g. Europe/Berlin.",
@@ -12398,6 +12659,132 @@
         "title": "JobInfo",
         "type": "object"
       },
+      "JobReport": {
+        "description": "The latest report of one job.",
+        "properties": {
+          "appearance": {
+            "$ref": "#/components/schemas/HeinzelAppearance",
+            "description": "Its look."
+          },
+          "failed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When that newer run was meant for, or began.",
+            "title": "Failed At"
+          },
+          "job_id": {
+            "description": "The job.",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
+            "title": "Job Id",
+            "type": "string"
+          },
+          "made_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When that report was done.",
+            "title": "Made At"
+          },
+          "name": {
+            "description": "Its name.",
+            "title": "Name",
+            "type": "string"
+          },
+          "next_run": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the job runs next.",
+            "title": "Next Run"
+          },
+          "problem": {
+            "default": "",
+            "description": "Why a newer run did not get done; empty when none failed since.",
+            "title": "Problem",
+            "type": "string"
+          },
+          "report": {
+            "default": "",
+            "description": "The latest report; empty before the first one is done.",
+            "title": "Report",
+            "type": "string"
+          },
+          "running": {
+            "default": false,
+            "description": "Whether its Heinzel is writing a report now.",
+            "title": "Running",
+            "type": "boolean"
+          },
+          "session_id": {
+            "description": "The Heinzel that wrote it.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "title": {
+            "description": "The job's name.",
+            "title": "Title",
+            "type": "string"
+          },
+          "unread": {
+            "description": "What that run could not read or did not look at, in hz's own words.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Unread",
+            "type": "array"
+          }
+        },
+        "required": [
+          "session_id",
+          "name",
+          "appearance",
+          "job_id",
+          "title"
+        ],
+        "title": "JobReport",
+        "type": "object"
+      },
+      "JobReports": {
+        "description": "What stands on Today, the newest report first.",
+        "properties": {
+          "reports": {
+            "description": "One for each job.",
+            "items": {
+              "$ref": "#/components/schemas/JobReport"
+            },
+            "title": "Reports",
+            "type": "array"
+          },
+          "service": {
+            "default": true,
+            "description": "Whether the background service runs, so that the next one comes.",
+            "title": "Service",
+            "type": "boolean"
+          }
+        },
+        "title": "JobReports",
+        "type": "object"
+      },
       "JobRun": {
         "description": "One run of a job.",
         "properties": {
@@ -12433,26 +12820,41 @@
             "title": "Meant For"
           },
           "outcome": {
-            "description": "How it ended.",
+            "description": "How it ended; `partly` has a report, but it did not look at everything it was asked to.",
             "enum": [
               "running",
               "done",
+              "partly",
               "failed",
               "skipped"
             ],
             "title": "Outcome",
             "type": "string"
           },
+          "read": {
+            "description": "The kinds of your data it read.",
+            "items": {
+              "enum": [
+                "work-items",
+                "mail",
+                "calendar",
+                "documents"
+              ],
+              "type": "string"
+            },
+            "title": "Read",
+            "type": "array"
+          },
           "reason": {
             "default": "",
-            "description": "Why it failed or was skipped, in plain words.",
+            "description": "Why it failed, was skipped or is done only partly, in plain words.",
             "maxLength": 600,
             "title": "Reason",
             "type": "string"
           },
           "report": {
             "default": "",
-            "description": "The Heinzel's report.",
+            "description": "The Heinzel's report, in its own words.",
             "title": "Report",
             "type": "string"
           },
@@ -12478,6 +12880,14 @@
             "format": "date-time",
             "title": "Started At",
             "type": "string"
+          },
+          "unread": {
+            "description": "What this run could not read or did not look at: plain lines in hz's own words, to show before the report and never as Markdown.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Unread",
+            "type": "array"
           }
         },
         "required": [
@@ -12487,6 +12897,53 @@
           "outcome"
         ],
         "title": "JobRun",
+        "type": "object"
+      },
+      "JobSource": {
+        "description": "Where one kind of data comes from, as far as hz knows without asking the service.",
+        "properties": {
+          "data": {
+            "description": "The kind of data.",
+            "enum": [
+              "work-items",
+              "mail",
+              "calendar",
+              "documents"
+            ],
+            "title": "Data",
+            "type": "string"
+          },
+          "others": {
+            "description": "Other connectors installed here for it, which are not read.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Others",
+            "type": "array"
+          },
+          "problem": {
+            "default": "",
+            "description": "Why it can't be read now and what to do, in one line; empty when nothing is missing.",
+            "title": "Problem",
+            "type": "string"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The connector it is read from; null when there is none.",
+            "title": "Provider"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "JobSource",
         "type": "object"
       },
       "JobView": {
@@ -13581,6 +14038,76 @@
           "title"
         ],
         "title": "LongRun",
+        "type": "object"
+      },
+      "MailLine": {
+        "description": "One mail.",
+        "properties": {
+          "beginning": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its first words, without what it quotes; none if it was not opened.",
+            "title": "Beginning"
+          },
+          "mailing_list": {
+            "default": false,
+            "description": "Whether it came through a mailing list or a newsletter.",
+            "title": "Mailing List",
+            "type": "boolean"
+          },
+          "others": {
+            "default": 0,
+            "description": "How many it went to besides one: 0 is a mail to you alone.",
+            "title": "Others",
+            "type": "integer"
+          },
+          "received_at": {
+            "description": "When it came.",
+            "format": "date-time",
+            "title": "Received At",
+            "type": "string"
+          },
+          "sender": {
+            "description": "Who wrote: the name they chose, and where the mail comes from. Never the address.",
+            "title": "Sender",
+            "type": "string"
+          },
+          "subject": {
+            "description": "Its subject; empty if it has none.",
+            "title": "Subject",
+            "type": "string"
+          },
+          "unread": {
+            "description": "Whether you have not opened it yet.",
+            "title": "Unread",
+            "type": "boolean"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where you open it; none if it has no web address.",
+            "title": "Url"
+          }
+        },
+        "required": [
+          "sender",
+          "subject",
+          "received_at",
+          "unread"
+        ],
+        "title": "MailLine",
         "type": "object"
       },
       "ManualInstall": {
@@ -14978,6 +15505,51 @@
           "jobs"
         ],
         "title": "NewHeinzel",
+        "type": "object"
+      },
+      "NewMail": {
+        "description": "What came into your inbox.",
+        "properties": {
+          "left_out": {
+            "default": 0,
+            "description": "How many more came than the list shows.",
+            "title": "Left Out",
+            "type": "integer"
+          },
+          "mails": {
+            "description": "The mails, the newest first.",
+            "items": {
+              "$ref": "#/components/schemas/MailLine"
+            },
+            "title": "Mails",
+            "type": "array"
+          },
+          "since": {
+            "description": "What came before is not in the list.",
+            "format": "date-time",
+            "title": "Since",
+            "type": "string"
+          },
+          "unread": {
+            "default": 0,
+            "description": "How many of all that came you have not opened yet.",
+            "title": "Unread",
+            "type": "integer"
+          },
+          "warnings": {
+            "description": "What could not be read, a sentence each; say it when you report.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "since",
+          "mails"
+        ],
+        "title": "NewMail",
         "type": "object"
       },
       "Node": {
@@ -25401,6 +25973,17 @@
             ],
             "description": "When the text was made; the card says it in words."
           },
+          "notes": {
+            "description": "Plain lines before the text, never read as Markdown and never folded away: what to know about the text, such as what it is missing.",
+            "items": {
+              "maxLength": 800,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 16,
+            "title": "Notes",
+            "type": "array"
+          },
           "size": {
             "anyOf": [
               {
@@ -25419,9 +26002,9 @@
             "title": "Size"
           },
           "text": {
-            "description": "Up to 4,000 characters of small Markdown: paragraphs, bold, lists and links. Pictures and HTML are left out.",
+            "default": "",
+            "description": "Up to 4,000 characters of small Markdown: paragraphs, bold, lists and links. Pictures and HTML are left out. It may be empty when `notes` say why.",
             "maxLength": 4000,
-            "minLength": 1,
             "title": "Text",
             "type": "string"
           },
@@ -25434,8 +26017,7 @@
           }
         },
         "required": [
-          "title",
-          "text"
+          "title"
         ],
         "title": "TextWidget",
         "type": "object"
@@ -34682,6 +35264,28 @@
         ]
       }
     },
+    "/heinzel/job-reports": {
+      "get": {
+        "description": "Show the latest reports of the jobs that stand on Today.\n\nRaises:\n    HeinzelError: If an agent asks.",
+        "operationId": "heinzel_job_reports",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobReports"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Show the latest reports of the jobs that stand on Today.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
     "/heinzel/job-run": {
       "get": {
         "description": "Show one run with its report.",
@@ -37923,6 +38527,52 @@
         ]
       }
     },
+    "/mail/new": {
+      "get": {
+        "description": "Show what came into your inbox lately: who wrote, about what, if you read it, and how it begins.",
+        "operationId": "mail_new",
+        "parameters": [
+          {
+            "description": "How far back to look, in hours, at most three days.",
+            "in": "query",
+            "name": "hours",
+            "required": false,
+            "schema": {
+              "default": 24,
+              "description": "How far back to look, in hours, at most three days.",
+              "title": "Hours",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NewMail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Show what came into your inbox lately: who wrote, about what, if you read it, and how it begins.",
+        "tags": [
+          "mail"
+        ]
+      }
+    },
     "/org/agenda": {
       "get": {
         "description": "Show the meeting you are in now and your next one, from your selected calendars (all by default).",
@@ -38277,6 +38927,74 @@
           }
         },
         "summary": "Set where you work on one day: at home, in an office or at a place you name.",
+        "tags": [
+          "org"
+        ]
+      }
+    },
+    "/org/calendars": {
+      "get": {
+        "description": "List the calendars hz reads for you, by name, and the ones you have switched off.",
+        "operationId": "org_calendars",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Calendars"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List the calendars hz reads for you, by name, and the ones you have switched off.",
+        "tags": [
+          "org"
+        ]
+      }
+    },
+    "/org/coming": {
+      "get": {
+        "description": "Show what is coming up in all your calendars, today and the next days, and what could not be read.",
+        "operationId": "org_coming",
+        "parameters": [
+          {
+            "description": "How many days, today included; at least two are read.",
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 2,
+              "description": "How many days, today included; at least two are read.",
+              "title": "Days",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Coming"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Show what is coming up in all your calendars, today and the next days, and what could not be read.",
         "tags": [
           "org"
         ]

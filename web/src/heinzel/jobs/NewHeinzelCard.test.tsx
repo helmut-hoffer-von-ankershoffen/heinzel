@@ -3,10 +3,10 @@ import userEvent from "@testing-library/user-event";
 import { expect, it } from "vitest";
 import { posted, renderPage } from "@/test/heinzelPage";
 import { heinzelJobs, helga, job, kuno, pip, reads, run, suggest, view } from "@/test/jobs";
-import { mockApi } from "@/test/render";
+import { expectAccessible, mockApi } from "@/test/render";
 import { JobAsks } from "./JobAsks";
-import { NewHeinzelCard } from "./NewHeinzelCard";
-import type { HeinzelJobs, NewHeinzel } from "./types";
+import { CreatedHeinzel, NewHeinzelCard } from "./NewHeinzelCard";
+import type { HeinzelJobs, NewHeinzel, Source } from "./types";
 
 const born = "hz-01ARZ3NDEKTSV4RRFFQ69G5FBB";
 const facts = () => screen.getAllByRole("listitem").map((item) => item.textContent);
@@ -45,7 +45,7 @@ it("answers before the press: when, where, what it needs, what it uses, and how 
     "A notification each time, on this Mac",
     "Needs no access to anything of yours",
     "Uses a little of your Claude plan",
-    "Pause or retire Kuno at any time",
+    "Change, pause or retire Kuno at any time",
   ]);
   expect(screen.getAllByRole("button").map((button) => button.textContent)).toEqual(["Create Kuno", "Not now"]);
   expect(screen.queryByRole("textbox")).toBeNull();
@@ -59,9 +59,10 @@ it("names the job with its time, the Today page, and that it only reads", async 
     "Shows its report on your Today page",
     "Reads your mail",
     "Reads your calendars",
-    "Only reads: nothing is sent, changed or deleted",
+    "Only reads, changes and deletes nothing",
+    "The text of your mail and your calendars goes to Claude to be read",
     "Uses a little of your Claude plan",
-    "Pause or retire Helga at any time",
+    "Change, pause or retire Helga at any time",
   ]);
 });
 
@@ -69,6 +70,50 @@ it("says how hard it thinks only when the person spoke of it", async () => {
   show({ ...kuno, jobs: kuno.jobs.map((job) => ({ ...job, thinking: "thorough" as const })) });
   await screen.findByText("Uses a little of your Claude plan");
   expect(facts()).toContain("Thinks thoroughly each time, which uses the most");
+});
+
+const calendars = (more: object) => ({ provider: "larch", read: [], switched_off: [], problem: "", ...more });
+const from = (data: "mail" | "calendar", more: Partial<Source> = {}): Source => ({
+  data,
+  provider: "larch-mail",
+  others: [],
+  problem: "",
+  ...more,
+});
+const showFrom = (sources: Source[], more: object = {}) => {
+  mockApi({ ...thisHz(), "/api/org/calendars": calendars(more) });
+  renderPage(<NewHeinzelCard heinzel={helga} sources={sources} busy={false} onAnswer={() => undefined} />);
+};
+it.each([
+  ["all of them", { read: ["Ada", "Family", "Chess club"] }, "Reads your calendars: Ada, Family and Chess club"],
+  [
+    "one switched off",
+    { read: ["Ada", "Chess club"], switched_off: ["Family"] },
+    "Reads your calendars: Ada and Chess club. Switched off, so not read: Family",
+  ],
+  ["a long list", { read: "ABCDEFGH".split("") }, "Reads your calendars: A, B, C, D, E and 3 more"],
+  ["a connector that lists none", {}, "Reads your calendars"],
+])("names the calendars, so the family's is seen or missed: %s", async (_, more, words) => {
+  showFrom([], more);
+  await waitFor(() => expect(facts()).toContain(words));
+});
+
+it("says where it reads from, and who is connected too but not read", async () => {
+  showFrom([from("mail", { others: ["github", "spare-mail"] }), from("calendar", { provider: "larch-days" })]);
+  expect(await screen.findByText("Reads your mail: Larch Mail. Not read: GitHub and Spare Mail")).toBeVisible();
+  // Until the names are there, and where there are none: who gives them.
+  expect(screen.getByText("Reads your calendars: Larch Days")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Open Settings" })).toBeNull();
+});
+
+it("says before the press what can't be read here yet, with the way to mend it", async () => {
+  const none = "No mailbox is connected yet. Connect one in Settings.";
+  showFrom([from("mail", { provider: "", problem: none }), from("calendar")], { read: ["Ada"] });
+  expect(await screen.findByText("Reads your calendars: Ada")).toBeVisible();
+  expect(facts()).toEqual(expect.arrayContaining(["Reads your mail", none]));
+  expect(screen.getByRole("button", { name: "Create Helga" })).toBeEnabled();
+  await userEvent.click(screen.getByRole("button", { name: "Open Settings" }));
+  await expectAccessible(document.body);
 });
 
 it("promises nothing about reading alone where a Heinzel works in a folder", () => {
@@ -166,7 +211,8 @@ it("creates it with one press, then says what comes, and where it is changed or 
     ),
   ).toBeVisible();
   expect(screen.queryByRole("button", { name: "Create Kuno" })).toBeNull();
-  expect(screen.getByText("Change its time, pause it or retire it there.")).toBeVisible();
+  expect(screen.getByText("You can change, pause or retire Kuno at any time.")).toBeVisible();
+  expect(screen.getAllByRole("link").map((link) => link.textContent)).toEqual(["Open Kuno"]);
   expect(screen.getByRole("link", { name: "Open Kuno" })).toHaveAttribute("href", `/heinzel/${born}`);
   const [press] = posted(calls, "/heinzel/answer-ask");
   expect(await press?.json()).toEqual({
@@ -175,6 +221,16 @@ it("creates it with one press, then says what comes, and where it is changed or 
     digest: "a".repeat(64),
     yes: true,
   });
+});
+
+it("leads to Today where the report will stand", () => {
+  mockApi({ "/api/heinzel/jobs": heinzelJobs({ session_id: born }) });
+  renderPage(<CreatedHeinzel sessionId={born} heinzel={helga} />);
+  const links = screen.getAllByRole("link").map((link) => [link.textContent, link.getAttribute("href")]);
+  expect(links).toEqual([
+    ["Open Today", "/"],
+    ["Open Helga", `/heinzel/${born}`],
+  ]);
 });
 
 it("creates nobody on Not now", async () => {

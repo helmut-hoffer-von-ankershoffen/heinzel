@@ -293,11 +293,27 @@ def _main(outputs: list[ToolDefinition]) -> str | None:
     return needed[0] if field.get("type") == "string" else None
 
 
+def _written_out(text: str) -> dict[str, Any]:
+    """The JSON object `text` is; empty when it is anything else."""
+    if not text.lstrip().startswith("{"):
+        return {}
+    try:
+        found: object = json.loads(text)
+    except ValueError:
+        return {}
+    return cast("dict[str, Any]", found) if isinstance(found, dict) else {}
+
+
 def _said(text: str, outputs: list[ToolDefinition]) -> TextPart | ToolCallPart:
     """An answer in words where the turn wants its output tool: the same as naming that tool with these words.
 
     So it is when there is one such tool and a text is all it needs. Else the engine tells the model what it wants.
+    Sometimes the text is that tool's arguments, written out as JSON: then it is the call with these.
     """
+    if len(outputs) == 1 and (whole := _written_out(text)):
+        schema = outputs[0].parameters_json_schema
+        if set(schema.get("required", [])) <= whole.keys() <= set(schema.get("properties", {})):
+            return ToolCallPart(outputs[0].name, whole)
     field = _main(outputs)
     if field is not None:
         limit = outputs[0].parameters_json_schema["properties"][field].get("maxLength", len(text))
@@ -311,7 +327,7 @@ def _filled(
 ) -> tuple[dict[str, JsonValue] | None, str | None]:
     """An answer's arguments and text, where the text of a delivered output has gone to its field in the arguments.
 
-    One that fills the field in both places stays as it is: hz can't know which of them the person should read.
+    One that fills the field itself stays as it is; the text beside it is a sentence about the report.
     """
     field = _main(outputs)
     if text and arguments and field is not None and name == outputs[0].name and field not in arguments:
@@ -532,8 +548,11 @@ class ClaudeSubscriptionModel(Model):
             # The smallest model says `text` when it fills in the output, for its answer is a text.
             delivers = wire.kind == "tool" or name in {tool.name for tool in outputs}
             arguments, text = _filled(name, wire.arguments, wire.text, outputs)
-            if delivers and name is not None and arguments is not None and text is None:
-                parts = [_called(name, arguments, names)]
+            if delivers and name is not None and (arguments or text is None):
+                # Without arguments it is the call with none, as from a form that came back empty: the tool or the
+                # engine says what is missing, and the model is asked again. A sentence beside a call that has them,
+                # such as "The report is in the field.", is for nobody.
+                parts = [_called(name, arguments or {}, names)]
             elif text and not arguments and _in_words(wire.kind, wire.name, outputs):
                 parts = [TextPart(text) if asked.allow_text_output else _said(text, outputs)]
             else:

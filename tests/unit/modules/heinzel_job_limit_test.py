@@ -148,13 +148,13 @@ def test_a_person_says_it_in_a_sentence_and_hz_says_what_changed(dear):
     dear.job(tell="never")
     tools = JobTools(dear.crud, dear.session, None)
     assert "$2.50 a day" in tools.dispatch("day_limit", {"usd": 2.5})
-    assert tools.with_changes("Done.").endswith("Its jobs may use in a day: $2.50. Before: $1.00.")
+    assert tools.with_changes("Done.") == "Its jobs may use in a day: $2.50. Before: $1.00.\n\nDone."
     set_limit(dear.crud, dear.session, 0.5)
     dear.due()
     again = JobTools(dear.crud, dear.session, None)
     assert "paused until tomorrow" in again.dispatch("day_limit", {"usd": 0.4})
     assert "run at their times" in again.dispatch("day_limit", {"go_on": True})
-    assert again.with_changes("Done.").endswith("Before: $0.50. Its jobs go on today.")
+    assert "Before: $0.50. Its jobs go on today." in again.with_changes("Done.")
     assert "no limit" in again.dispatch("day_limit", {"usd": 0})
     assert limit_of(dear.crud, dear.session).usd is None
     with pytest.raises(HeinzelError, match="usd"):

@@ -4,6 +4,7 @@ from typing import Annotated, Literal
 
 from pydantic import AwareDatetime, ConfigDict, Field, StringConstraints, model_validator
 
+from heinzel.modules.heinzel._job_source import JobSource
 from heinzel.modules.heinzel._session_models import HeinzelAppearance, RequestId, SessionId
 from heinzel.spec._model import BaseModel
 
@@ -148,6 +149,17 @@ class HeinzelAsk(BaseModel):
         default=None, description="All this Heinzel may use after a yes, not only what is new."
     )
     heinzel: NewHeinzel | None = Field(default=None, description="Another Heinzel.")
+    job: HeinzelJob | None = Field(
+        default=None,
+        description="One of its own jobs as it would be after a yes. A Heinzel asks for that once it has read private "
+        "data; before, it changes the words and times of its job at once.",
+    )
+    was: HeinzelJob | None = Field(default=None, description="That job as it stands today, to show what is new.")
+    after_reading: bool = Field(
+        default=False,
+        description="Whether the Heinzel had read or heard private data when it wrote this: a mail or a calendar entry "
+        "may hold a stranger's words, so say that beside the question. `why` is empty then.",
+    )
     digest: str = Field(pattern=r"^[a-f0-9]{64}$", description="What the press must name.")
     asked_at: AwareDatetime = Field(description="When it was asked.")
     state: Literal["open", "yes", "no"] = Field(default="open", description="How it stands.")
@@ -158,12 +170,12 @@ class HeinzelAsk(BaseModel):
 
     @model_validator(mode="after")
     def one_thing(self) -> "HeinzelAsk":
-        """Exactly one of access or a Heinzel.
+        """Exactly one of access, a Heinzel or a job.
 
         Raises:
-            ValueError: If it asks for nothing or for both.
+            ValueError: If it asks for nothing or for more than one thing.
         """
-        if (self.access is None) == (self.heinzel is None):
+        if [self.access, self.heinzel, self.job].count(None) != 2:  # noqa: PLR2004 - all but one
             msg = "A question asks for one thing"
             raise ValueError(msg)
         return self
@@ -179,9 +191,19 @@ class JobRun(BaseModel):
     )
     started_at: AwareDatetime = Field(description="When it began.")
     seconds: float | None = Field(default=None, description="How long it took; null while it runs.")
-    outcome: Literal["running", "done", "failed", "skipped"] = Field(description="How it ended.")
-    reason: str = Field(default="", max_length=600, description="Why it failed or was skipped, in plain words.")
-    report: str = Field(default="", description="The Heinzel's report.")
+    outcome: Literal["running", "done", "partly", "failed", "skipped"] = Field(
+        description="How it ended; `partly` has a report, but it did not look at everything it was asked to."
+    )
+    reason: str = Field(
+        default="", max_length=600, description="Why it failed, was skipped or is done only partly, in plain words."
+    )
+    report: str = Field(default="", description="The Heinzel's report, in its own words.")
+    unread: list[str] = Field(
+        default_factory=list[str],
+        description="What this run could not read or did not look at: plain lines in hz's own words, to show before "
+        "the report and never as Markdown.",
+    )
+    read: list[DataWord] = Field(default_factory=list[DataWord], description="The kinds of your data it read.")
     cost_usd: float | None = Field(
         default=None,
         description="What it cost in US dollars, on a plan what it is worth at list prices; null when not known.",
@@ -226,9 +248,38 @@ class HeinzelJobs(BaseModel):
     readable: list[DataWord] = Field(
         description="The kinds of data a Heinzel can read here now; asking for another one is refused."
     )
+    sources: list[JobSource] = Field(
+        default_factory=list[JobSource], description="Where each of these kinds comes from, and what is missing for it."
+    )
 
 
 class Answered(HeinzelJobs):
     """How the Heinzel stands after an answer, and which one was made by it."""
 
     created: SessionId | None = Field(default=None, description="The Heinzel a yes has made; null otherwise.")
+
+
+class JobReport(BaseModel):
+    """The latest report of one job."""
+
+    session_id: SessionId = Field(description="The Heinzel that wrote it.")
+    name: str = Field(description="Its name.")
+    appearance: HeinzelAppearance = Field(description="Its look.")
+    job_id: RequestId = Field(description="The job.")
+    title: str = Field(description="The job's name.")
+    report: str = Field(default="", description="The latest report; empty before the first one is done.")
+    unread: list[str] = Field(
+        default_factory=list[str], description="What that run could not read or did not look at, in hz's own words."
+    )
+    running: bool = Field(default=False, description="Whether its Heinzel is writing a report now.")
+    made_at: AwareDatetime | None = Field(default=None, description="When that report was done.")
+    problem: str = Field(default="", description="Why a newer run did not get done; empty when none failed since.")
+    failed_at: AwareDatetime | None = Field(default=None, description="When that newer run was meant for, or began.")
+    next_run: AwareDatetime | None = Field(default=None, description="When the job runs next.")
+
+
+class JobReports(BaseModel):
+    """What stands on Today, the newest report first."""
+
+    reports: list[JobReport] = Field(default_factory=list[JobReport], description="One for each job.")
+    service: bool = Field(default=True, description="Whether the background service runs, so that the next one comes.")

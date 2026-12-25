@@ -233,9 +233,12 @@ data.
 
 - Amendment, 2026-12-25: a seventh shape, `TextWidget`, for a text that must be read whole: up to 4,000 characters of
   small Markdown, when it was made, the Heinzel that wrote it (name, look and chat, never a picture's address) and up
-  to three buttons. Its limits are the chat's or tighter: no pictures, no HTML, no code block that runs. It is a new
+  to three buttons. Its limits are the chat's or tighter: no pictures, no HTML, no code block that runs, no link into
+  the app (one with `#chat=` would write to a Heinzel in the person's name), and beside every other link its host, for
+  the report may quote a stranger's mail. It is a new
   kind, because a longer `body` would have changed every card. An app that doesn't know a kind draws an empty card, so
   on the wire `system.ui` sends a `CardWidget` with the title, the first 280 characters without their marks and the
   same buttons, and the text itself in `whole`, which only the host sets. The same holds inside `WidgetViews`. The
   Mac's own widgets read no Today widget; the workspace gallery reads only the computer's graphic and calls any other
-  kind unsupported.
+  kind unsupported. A long text without buttons shows its start and unfolds on a press, so one report never pushes the
+  rest of Today away; a text with buttons is never folded, since a yes covers all of it.
