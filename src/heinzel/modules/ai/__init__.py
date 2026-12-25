@@ -38,30 +38,43 @@ module.service(UsageLedger)
 module.service(UsageLog, UsageLedger)  # runs record through the protocol; nothing imports this module
 
 
+PERIODS: dict[Period, str] = {"today": "Today", "week": "Last 7 days", "month": "This month"}
+
+
+def _billed(total: UsageTotal | UsageRow) -> float:
+    return max(0.0, total.cost_usd - total.covered_usd)
+
+
 def _money(total: UsageTotal | UsageRow) -> str:
-    return f"${total.cost_usd:.2f}" + ("+" if total.unpriced else "")
+    """What was billed, and beside it, marked, what a plan covers."""
+    billed, more = _billed(total), "+" if total.unpriced else ""
+    parts = [f"${billed:.2f}{more}"] if billed or not total.covered_usd else []
+    return " and ".join([*parts, *([f"~${total.covered_usd:.2f}"] if total.covered_usd else [])])
 
 
 def render(result: UsageReport) -> RenderableType:
-    """Today and this week, today against the daily budget, and the period by the chosen dimension."""
+    """Today, this week and this month, today against the daily budget, and the period by the chosen dimension."""
+    of = f" of ${result.budget_usd:.2f}" if _billed(result.today) or not result.today.covered_usd else ""
     head = Text(
-        f"Today {result.today.tokens:,} tokens · {_money(result.today)} of ${result.budget_usd:.2f} · "
-        f"this week {result.week.tokens:,} tokens · {_money(result.week)}",
+        f"Today {result.today.tokens:,} tokens · {_money(result.today)}{of} · "
+        f"this week {result.week.tokens:,} tokens · {_money(result.week)} · this month {_money(result.month)}",
         style={"ok": "green", "warn": "yellow", "over": "red"}[result.tone],
     )
+    rows = result.breakdowns[result.by]
     table = Table(box=None, pad_edge=False)
     for column in (result.by.title(), "Runs", "Tokens", "In", "Out", "Cost"):
         table.add_column(column, justify="left" if column == result.by.title() else "right")
-    for row in result.breakdowns[result.by]:
+    for row in rows:
+        name = f"{row.name} ({row.of})" if row.of else row.name
         table.add_row(
-            row.key, str(row.runs), f"{row.tokens:,}", f"{row.input_tokens:,}", f"{row.output_tokens:,}", _money(row)
+            name, str(row.runs), f"{row.tokens:,}", f"{row.input_tokens:,}", f"{row.output_tokens:,}", _money(row)
         )
-    parts: list[RenderableType] = [
-        head,
-        Text(f"{'Today' if result.period == 'today' else 'Last 7 days'} by {result.by}:"),
-    ]
-    parts.append(table if result.breakdowns[result.by] else Text("  nothing recorded"))
-    if result.today.unpriced or result.week.unpriced:
+    parts: list[RenderableType] = [head, Text(f"{PERIODS[result.period]} by {result.by}:")]
+    parts.append(table if rows else Text("  nothing recorded"))
+    totals = (result.today, result.week, result.month)
+    if any(total.covered_usd for total in totals):
+        parts.append(Text("~ your plan covers it: what it would be worth at list prices.", style="dim"))
+    if any(total.unpriced for total in totals):
         parts.append(Text("+ some runs reported no cost, so the cost is at least what is shown.", style="dim"))
     return Group(*parts)
 
@@ -73,11 +86,14 @@ def usage(
     ledger: UsageLedger,
     settings: AiSettings,
     period: Annotated[
-        Period, Field(description="`today` (since local midnight) or `week` (the last seven days).")
+        Period,
+        Field(description="`today` (since local midnight), `week` (the last seven days) or `month` (since the 1st)."),
     ] = "today",
-    by: Annotated[Dimension, Field(description="Break down by `access`, `model`, `heinzel` or `cause`.")] = "model",
+    by: Annotated[
+        Dimension, Field(description="Break down by `access`, `model`, `heinzel`, `cause` or `job`.")
+    ] = "model",
 ) -> UsageReport:
-    """Show the tokens and cost of AI runs today and this week, by access, model, Heinzelmännchen or cause."""
+    """Show the tokens and cost of AI runs today, this week and this month, by model, Heinzel, job, cause or access."""
     return report(ledger, settings, period, by)
 
 

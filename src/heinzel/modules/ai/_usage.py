@@ -1,7 +1,8 @@
 """What runs spent: a local ledger of tokens and cost per run, and the reports `hz ai usage` and the footer read.
 
-One JSON line per run in `<state_dir>/ai/usage.jsonl`, readable by this user only: counts, ids and the cause, never
-prompt or answer text. Lines older than KEEP are dropped when the file grows past LIMIT bytes.
+One JSON line per run or request in `<state_dir>/ai/usage.jsonl`, readable by this user only: counts, ids, the cause,
+and the names of the Heinzel and its job, never prompt or answer text. Lines older than KEEP are dropped when the file
+grows past LIMIT bytes.
 """
 
 __lazy_modules__ = [
@@ -33,9 +34,9 @@ logger = logging.getLogger(__name__)
 FILE = "usage.jsonl"
 KEEP = timedelta(days=60)
 LIMIT = 4 * 1024 * 1024
-Period = Literal["today", "week"]
-Dimension = Literal["access", "model", "heinzel", "cause"]
-DIMENSIONS: tuple[Dimension, ...] = ("access", "model", "heinzel", "cause")
+Period = Literal["today", "week", "month"]
+Dimension = Literal["access", "model", "heinzel", "cause", "job"]
+DIMENSIONS: tuple[Dimension, ...] = ("access", "model", "heinzel", "cause", "job")
 
 
 class AiSettings(ModuleSettings):
@@ -47,7 +48,8 @@ class AiSettings(ModuleSettings):
         allow_inf_nan=False,
         title="Daily AI budget",
         description="What you mean to spend on AI a day, in US dollars: the footer's meter fills against it and turns "
-        "amber at 75% and red at 100%. Nothing is stopped by it; each run keeps its own cap.",
+        "amber at 75% and red at 100%. What a subscription covers doesn't count. Nothing is stopped by it; each run "
+        "keeps its own cap.",
         json_schema_extra={"x-unit": "usd"},
     )
 
@@ -55,40 +57,58 @@ class AiSettings(ModuleSettings):
 
 
 class UsageRow(BaseModel):
-    """What one access option, model, Heinzelmännchen or cause spent in the period."""
+    """What one access option, model, Heinzel, cause or job spent in the period."""
 
-    key: str = Field(description="The access option, model, Heinzelmännchen or cause; `unknown` when not reported.")
-    runs: int = Field(description="Runs counted.")
+    key: str = Field(
+        description="The access option, model or cause; for a Heinzel the id of its chat, for a job that id, `/` and "
+        "the job's; `unknown` when not reported."
+    )
+    name: str = Field(description="What people call it: the latest name of the Heinzel or job, else the key.")
+    of: str | None = Field(default=None, description="For a job, the name of its Heinzel.")
+    runs: int = Field(description="Runs counted; all requests for one answer are one run.")
     tokens: int = Field(description="Every token moved, cache reads and writes included.")
     input_tokens: int = Field(description="Tokens sent, without cache reads.")
     output_tokens: int = Field(description="Tokens produced.")
-    cost_usd: float = Field(description="What the runs that report a cost cost, in US dollars.")
-    unpriced: int = Field(description="Runs that reported no cost, so the cost is at least `cost_usd`.")
+    cost_usd: float = Field(description="What the runs that report a cost cost, or are worth on a plan, in US dollars.")
+    covered_usd: float = Field(
+        description="The part of `cost_usd` that a subscription covers: nobody is billed for it."
+    )
+    unpriced: int = Field(description="Requests that reported no cost, so the cost is at least `cost_usd`.")
 
 
 class UsageTotal(BaseModel):
     """What a period spent in all."""
 
-    since: datetime = Field(description="The start of the period, in UTC: local midnight today, or seven days ago.")
-    runs: int = Field(description="Runs counted.")
+    since: datetime = Field(
+        description="The start of the period, in UTC: local midnight today, seven days ago, or the first of the month."
+    )
+    runs: int = Field(description="Runs counted; all requests for one answer are one run.")
     tokens: int = Field(description="Every token moved.")
-    cost_usd: float = Field(description="What the priced runs cost, in US dollars.")
-    unpriced: int = Field(description="Runs that reported no cost.")
+    cost_usd: float = Field(description="What the priced runs cost, or are worth on a plan, in US dollars.")
+    covered_usd: float = Field(
+        description="The part of `cost_usd` that a subscription covers: nobody is billed for it."
+    )
+    unpriced: int = Field(description="Requests that reported no cost.")
 
 
 class UsageReport(BaseModel):
-    """Today's and this week's tokens and cost, and one period broken down by access, model, Heinzelmännchen, cause."""
+    """Tokens and cost of today, the week and the month, and one period broken down by each dimension."""
 
-    period: Period = Field(description="The period the breakdowns cover: `today` or `week` (the last seven days).")
-    by: Dimension = Field(description="The breakdown the CLI shows; all four are in `breakdowns`.")
+    period: Period = Field(
+        description="The period the breakdowns cover: `today`, `week` (the last seven days) or `month` (since the 1st)."
+    )
+    by: Dimension = Field(description="The breakdown the CLI shows; all of them are in `breakdowns`.")
     today: UsageTotal = Field(description="Since local midnight.")
     week: UsageTotal = Field(description="The last seven days.")
+    month: UsageTotal = Field(description="Since the first of this month.")
     budget_usd: float = Field(description="`[ai] daily_budget_usd`, what today's meter fills against.")
-    level: float = Field(description="Today's cost against the daily budget, 0 to 1 (capped), for a meter.")
+    level: float = Field(
+        description="What today is billed, without what a plan covers, against the daily budget, 0 to 1, for a meter."
+    )
     tone: Literal["ok", "warn", "over"] = Field(description="`ok` below 75% of the budget, `warn` to 100%, `over`.")
     label: str = Field(description="A short label for a status item, e.g. `182k tok`.")
     breakdowns: dict[Dimension, list[UsageRow]] = Field(
-        description="The period's rows by access, model, Heinzelmännchen and cause, most tokens first."
+        description="The period's rows by access, model, Heinzel, cause and job, most tokens first."
     )
 
 
@@ -122,7 +142,7 @@ class UsageLedger(UsageLog):
             if entry.access is None:
                 entry = entry.model_copy(update={"access": self._access()})
             self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-            line = entry.model_dump_json() + "\n"
+            line = _line(entry) + "\n"
             with self._exclusive():  # a lock file of its own: the cut replaces the file itself
                 descriptor = os.open(self.path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
                 with os.fdopen(descriptor, "a", encoding="utf-8") as file:
@@ -149,7 +169,7 @@ class UsageLedger(UsageLog):
         cutoff = datetime.now(UTC) - KEEP
         # The newest lines within KEEP, and never more than half the limit, so a busy ledger isn't rewritten each run.
         text = read_text(self.path, "The AI cost file")  # unreadable: no cut now, the file only grows until it is
-        kept = [e.model_dump_json() for e in self._parsed(text or "") if e.at >= cutoff]
+        kept = [_line(e) for e in self._parsed(text or "") if e.at >= cutoff]
         kept += self._foreign(text or "")
         while kept and sum(len(line) + 1 for line in kept) > LIMIT // 2:
             kept = kept[len(kept) // 4 or 1 :]
@@ -196,8 +216,33 @@ class UsageLedger(UsageLog):
         return found
 
 
+def _line(entry: UsageEntry) -> str:
+    """The entry without what it doesn't say: a Heinzel that works every hour writes many of them."""
+    return entry.model_dump_json(exclude_defaults=True)
+
+
 def _key(entry: UsageEntry, dimension: Dimension) -> str:
-    return getattr(entry, dimension) or "unknown"
+    """A Heinzel is told by its chat, for it can be renamed; its jobs too, for two Heinzels can have the same one."""
+    key: str = getattr(entry, dimension) or "unknown"
+    if entry.session is None or dimension not in {"heinzel", "job"}:
+        return key
+    return entry.session if dimension == "heinzel" else f"{entry.session}/{key}"
+
+
+def _name(entry: UsageEntry, dimension: Dimension) -> str:
+    return (entry.job_title if dimension == "job" else getattr(entry, dimension)) or _key(entry, dimension)
+
+
+def _runs(entries: Iterable[UsageEntry]) -> int:
+    return len({e.turn or id(e) for e in entries})
+
+
+def _dollars(entries: Iterable[UsageEntry]) -> float:
+    return round(sum(e.cost_usd or 0.0 for e in entries), 6)
+
+
+def _covered(entries: Iterable[UsageEntry]) -> float:
+    return _dollars(e for e in entries if e.billing == "plan")
 
 
 def total(entries: Iterable[UsageEntry], since: datetime) -> UsageTotal:
@@ -205,26 +250,31 @@ def total(entries: Iterable[UsageEntry], since: datetime) -> UsageTotal:
     chosen = [e for e in entries if e.at >= since]
     return UsageTotal(
         since=since,
-        runs=len(chosen),
+        runs=_runs(chosen),
         tokens=sum(e.tokens for e in chosen),
-        cost_usd=round(sum(e.cost_usd or 0.0 for e in chosen), 6),
+        cost_usd=_dollars(chosen),
+        covered_usd=_covered(chosen),
         unpriced=sum(1 for e in chosen if e.cost_usd is None),
     )
 
 
 def breakdown(entries: Iterable[UsageEntry], dimension: Dimension) -> list[UsageRow]:
-    """`entries` summed by `dimension`, most tokens first."""
+    """`entries` summed by `dimension`, most tokens first; what was no run of a job isn't in that breakdown."""
     groups: dict[str, list[UsageEntry]] = defaultdict(list)
     for entry in entries:
-        groups[_key(entry, dimension)].append(entry)
+        if dimension != "job" or entry.job:
+            groups[_key(entry, dimension)].append(entry)
     rows = [
         UsageRow(
             key=key,
-            runs=len(group),
+            name=_name(group[-1], dimension),
+            of=group[-1].heinzel if dimension == "job" else None,
+            runs=_runs(group),
             tokens=sum(e.tokens for e in group),
             input_tokens=sum(e.input_tokens for e in group),
             output_tokens=sum(e.output_tokens for e in group),
-            cost_usd=round(sum(e.cost_usd or 0.0 for e in group), 6),
+            cost_usd=_dollars(group),
+            covered_usd=_covered(group),
             unpriced=sum(1 for e in group if e.cost_usd is None),
         )
         for key, group in groups.items()
@@ -238,22 +288,28 @@ def midnight(now: datetime) -> datetime:
     return local.replace(hour=0, minute=0, second=0, microsecond=0).astimezone(UTC)
 
 
+def first_of_month(now: datetime) -> datetime:
+    """Local midnight of the first day of `now`'s month, in UTC."""
+    return midnight(now.astimezone().replace(day=1))
+
+
 def report(
     ledger: UsageLedger, settings: AiSettings, period: Period, by: Dimension, now: datetime | None = None
 ) -> UsageReport:
-    """Today's and this week's totals, the period's breakdowns, and today's level against the daily budget."""
+    """The totals of each period, the chosen one's breakdowns, and today's level against the daily budget."""
     now = now or datetime.now(UTC)
-    week_start = now - timedelta(days=7)
-    entries = ledger.entries(since=min(week_start, midnight(now)))
-    today, week = total(entries, midnight(now)), total(entries, week_start)
-    chosen = [e for e in entries if e.at >= (today.since if period == "today" else week.since)]
-    ratio = today.cost_usd / settings.daily_budget_usd
+    starts = {"today": midnight(now), "week": now - timedelta(days=7), "month": first_of_month(now)}
+    entries = ledger.entries(since=min(starts.values()))
+    today, week, month = (total(entries, start) for start in starts.values())
+    chosen = [e for e in entries if e.at >= starts[period]]
+    ratio = (today.cost_usd - today.covered_usd) / settings.daily_budget_usd
     tone: Literal["ok", "warn", "over"] = "over" if ratio >= 1 else "warn" if ratio >= 0.75 else "ok"  # noqa: PLR2004
     return UsageReport(
         period=period,
         by=by,
         today=today,
         week=week,
+        month=month,
         budget_usd=settings.daily_budget_usd,
         level=min(ratio, 1.0),
         tone=tone,

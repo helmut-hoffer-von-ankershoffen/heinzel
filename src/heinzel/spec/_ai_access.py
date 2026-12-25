@@ -121,7 +121,18 @@ class UsageEntry(BaseModel):
     access: str | None = Field(default=None, description="The AI access option it went through, e.g. `claude-code`.")
     runner: str | None = Field(default=None, description="The agent runner that ran it, e.g. `claude-code`.")
     model: str | None = Field(default=None, description="The model that answered, when reported.")
-    heinzel: str | None = Field(default=None, description="The Heinzelmännchen it ran for, e.g. `release-notes`.")
+    billing: Billing | None = Field(
+        default=None,
+        description="`plan`: a subscription covers it, and the cost says what it is worth at list prices; `api`: "
+        "billed per token; none when the option can't tell.",
+    )
+    heinzel: str | None = Field(
+        default=None, description="Whom it ran for: a Heinzel's name, or a Heinzelmännchen like `release-notes`."
+    )
+    session: str | None = Field(default=None, description="The Heinzel's chat it ran in, by its id.")
+    turn: str | None = Field(default=None, description="The answer it was for; several requests make one answer.")
+    job: str | None = Field(default=None, description="The Heinzel's job it was a run of, by its id.")
+    job_title: str | None = Field(default=None, description="That job's name at the time.")
     input_tokens: int = Field(default=0, ge=0, description="Tokens sent, without cache reads.")
     output_tokens: int = Field(default=0, ge=0, description="Tokens produced.")
     cache_read_tokens: int = Field(default=0, ge=0, description="Input tokens read from the prompt cache.")
