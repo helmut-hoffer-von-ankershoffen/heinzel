@@ -9,6 +9,7 @@ with a fake dialog, Keychain and browser) and compares its site rules with Core'
 
 import contextlib
 import json
+import os
 import socket
 import sqlite3
 import subprocess
@@ -26,8 +27,9 @@ from heinzel.kernel import HeinzelError
 from heinzel.kernel._browser import BrowserBridge, BrowserCommand
 from heinzel.modules.ui.browser.cookie import _chrome, _sites
 from heinzel.modules.ui.browser.cookie._app_import import app_import
+from heinzel.modules.ui.browser.cookie._app_list import WHY_NOT, NoChromeError, app_profiles, app_sites
 from heinzel.testing import process_hang, scaled
-from tests._fake_chrome import EXPIRES, FUTURE, NOW, PASSWORD, make_chrome
+from tests._fake_chrome import EXPIRES, FUTURE, NOW, PASSWORD, ROWS, make_chrome
 
 ROOT = Path(__file__).resolve().parents[2]
 pytestmark = [
@@ -38,7 +40,7 @@ pytestmark = [
 ]
 
 
-SOURCES = ("ChromeCookieImport.swift", "ChromeCookieSites.swift", "ChromeCookieTaker.swift")
+SOURCES = ("ChromeCookieImport.swift", "ChromeCookieList.swift", "ChromeCookieSites.swift", "ChromeCookieTaker.swift")
 LIST = ROOT / "src/heinzel/modules/ui/browser/cookie" / _sites.LIST
 
 
@@ -106,6 +108,77 @@ def test_the_app_decrypts_chrome_cookies_and_answers_core_names_only(probe: Path
         "example.co.uk": (1, 0),
     }
     assert {entry.name for items in entries.values() for entry in items} == {"sid", "__Host-token", "cart"}
+
+
+def _list(probe: Path, chrome: Path, profile: str = "Default") -> dict:
+    return json.loads(_run(probe, "list", str(chrome), str(NOW), str(LIST), profile))
+
+
+def test_the_app_lists_what_core_takes_and_what_core_would_read_itself(probe: Path, tmp_path: Path) -> None:
+    more = [
+        ("a_b.example", "own", "secret-own-10", "/", FUTURE, 1, 1, 1, False),  # no site name: hz could not take it
+        (".co.uk", "suffix", "secret-suffix-11", "/", FUTURE, 1, 1, 1, False),
+        ("10.0.0.1", "box", "secret-box-12", "/", FUTURE, 1, 1, 1, False),
+    ]
+    chrome = make_chrome(tmp_path, rows=[*ROWS, *more])
+    state = json.loads((chrome / "Local State").read_text())
+    named = {"Profile 1": "  Two\nlines  ", "Default": "", "Profile 9": "x" * 200}
+    state["profile"]["info_cache"] = {folder: {"name": name} for folder, name in named.items()}
+    (chrome / "Local State").write_text(json.dumps(state))
+    answer = _list(probe, chrome)
+    assert app_profiles(lambda *_: answer["profiles"]) == [
+        ("Default", "Default"), ("Profile 1", "Twolines"), ("Profile 9", "x" * 80),
+    ]  # fmt: skip
+    counts, skipped = app_sites(lambda *_: answer["sites"], "Default")
+    assert counts == {"example.org": 3, "example.co.uk": 1, "google.com": 1, "mybank.de": 1, "10.0.0.1": 1}
+    own, own_skipped = _chrome.sites(chrome / "Default", NOW)
+    assert (counts, skipped) == ({site: count for site, count in own.items() if "_" not in site}, own_skipped + 1)
+    said = json.dumps(answer)
+    assert not [
+        text for _host, name, value, path, *_ in [*ROWS, *more] for text in (f'"{name}"', value) if text in said
+    ]
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="nothing is closed to root")
+@pytest.mark.parametrize(
+    ("closed", "profiles"),
+    [
+        ("", False),
+        ("Local State", False),
+        ("Default", True),
+        ("Default/Network", True),
+        ("Default/Network/Cookies", True),
+    ],
+)
+def test_a_refusal_is_told_as_one_and_never_as_a_missing_chrome(
+    probe: Path, tmp_path: Path, closed: str, profiles: bool
+) -> None:
+    chrome = make_chrome(tmp_path)
+    place = chrome / closed
+    mode = place.stat().st_mode
+    place.chmod(0)
+    try:
+        answer = _list(probe, chrome)
+    finally:
+        place.chmod(mode)
+    assert answer["sites"] == {"state": "blocked"}
+    assert answer["profiles"]["state"] == ("listed" if profiles else "blocked")
+    with pytest.raises(HeinzelError) as refused:
+        app_sites(lambda *_: answer["sites"], "Default")
+    assert str(refused.value) == WHY_NOT["blocked"]
+
+
+def test_what_is_not_there_or_not_chromes_is_told_as_that(probe: Path, tmp_path: Path) -> None:
+    nothing = _list(probe, tmp_path / "nothing")
+    assert nothing == {"profiles": {"state": "missing"}, "sites": {"state": "missing"}}
+    with pytest.raises(NoChromeError):
+        app_profiles(lambda *_: nothing["profiles"])
+    chrome = make_chrome(tmp_path)
+    assert _list(probe, chrome, "Profile 1")["sites"] == {"state": "missing"}
+    (chrome / "Default/Network/Cookies").write_bytes(b"no database")
+    assert _list(probe, chrome)["sites"] == {"state": "unreadable"}
+    (chrome / "Local State").write_text("[")
+    assert _list(probe, chrome)["profiles"] == {"state": "unreadable"}
 
 
 def test_the_app_writes_only_what_core_can_name_and_nothing_of_another_owner(probe: Path, tmp_path: Path) -> None:
@@ -266,6 +339,6 @@ def test_the_app_and_hz_prove_to_each_other_that_they_know_the_token(probe: Path
         assert slots.register(f"cookies:{token}") is True
         assert _went(app) == "open"
         command = BrowserCommand(actor="cookie-import", kind="person", action="cookies_probe", arguments={})
-        assert cookies.request(command) == {"imports": True}
+        assert cookies.request(command) == {"imports": True, "lists": False}  # this build is not the released one
         assert _went(app) == "left"
         _until(lambda: not cookies.available and not slots.cookies.connected)  # so the next attach finds the place free

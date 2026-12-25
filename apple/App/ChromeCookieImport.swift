@@ -38,6 +38,8 @@ enum ChromeCookieImport {
     enum Refusal: Error, Equatable {
         case malformed, notGranted, badProfile, badSite, keychainMissing, keychainDenied, keychain(OSStatus)
         case noDatabase, unreadableDatabase, oldDatabase
+        /// macOS keeps this app out of Chrome's data until the person allows it.
+        case blocked
     }
 
     struct Request: Equatable, Sendable {
@@ -258,26 +260,68 @@ enum ChromeCookieImport {
 
     // MARK: Chrome's database
 
+    /// What is at `url`, a link not followed; nil for nothing. A look that macOS does not allow is a refusal of its own,
+    /// never taken for a missing file.
+    static func entry(at url: URL) throws -> stat? {
+        var found = stat()
+        guard lstat(url.path, &found) != 0 else { return found }
+        switch errno {
+        case ENOENT, ENOTDIR: return nil
+        case EPERM, EACCES: throw Refusal.blocked
+        default: throw Refusal.unreadableDatabase
+        }
+    }
+
+    /// Why a read of Chrome's data failed: macOS did not allow it, or anything else.
+    static func refusal(_ error: Error) -> Refusal {
+        if let known = error as? Refusal { return known }
+        var next: NSError? = error as NSError
+        while let error = next {
+            if error.domain == NSPOSIXErrorDomain, [EPERM, EACCES].contains(Int32(error.code)) { return .blocked }
+            if error.domain == NSCocoaErrorDomain,
+               [NSFileReadNoPermissionError, NSFileWriteNoPermissionError].contains(error.code) { return .blocked }
+            next = error.userInfo[NSUnderlyingErrorKey] as? NSError
+        }
+        return .unreadableDatabase
+    }
+
+    /// Whose each cookie of the profile is and until when, for the list of sites: no name and no value is read.
+    static func hosts(profile folder: URL) throws -> [(host: String, expires: Double?, partitioned: Bool)] {
+        do {
+            return try withCopy(of: folder) { database in
+                let columns = "host_key, expires_utc, has_expires, is_persistent, top_frame_site_key"
+                return try query(database, "SELECT \(columns) FROM cookies").compactMap { item in
+                    guard let host = item[0].text else { return nil }
+                    let expires = expiry(item[1], has: item[2], persistent: item[3])
+                    return (host, expires, !(item[4].text ?? "").isEmpty)
+                }
+            }
+        } catch { throw refusal(error) }
+    }
+
+    /// Unix seconds; nil for a cookie that ends with the browser session.
+    private static func expiry(_ raw: Cell, has: Cell, persistent: Cell) -> Double? {
+        guard (has.integer ?? 0) != 0, (persistent.integer ?? 0) != 0, let raw = raw.integer, raw > 0 else { return nil }
+        return Double(raw) / 1_000_000 - windowsEpoch
+    }
+
     /// The profile's cookie database, copied with its journal into a folder only the person can enter, read
     /// read-only there and deleted afterwards: a running Chrome is neither locked nor changed. Only rows of `sites`.
     static func read(
         profile folder: URL, sites: [String], rules: ChromeCookieSites
     ) throws -> (version: Int, rows: [(site: String, row: Row)]) {
-        do { return try readCopy(profile: folder, sites: sites, rules: rules) } catch let refusal as Refusal {
-            throw refusal
-        } catch { throw Refusal.unreadableDatabase }
+        do {
+            return try withCopy(of: folder) { try rows(in: $0, sites: sites, rules: rules) }
+        } catch { throw refusal(error) }
     }
 
-    private static func readCopy(
-        profile folder: URL, sites: [String], rules: ChromeCookieSites
-    ) throws -> (version: Int, rows: [(site: String, row: Row)]) {
+    /// Do `work` on a private copy of the profile's cookie database, which is gone afterwards.
+    private static func withCopy<Found>(of folder: URL, _ work: (OpaquePointer?) throws -> Found) throws -> Found {
         let manager = FileManager.default
-        guard let source = [folder.appending(path: "Network/Cookies"), folder.appending(path: "Cookies")].first(where: {
+        guard let source = try [folder.appending(path: "Network/Cookies"), folder.appending(path: "Cookies")].first(where: {
             // Neither the file nor the folder it is in may be a link to somewhere else.
-            let folder = try? $0.deletingLastPathComponent().resourceValues(forKeys: [.isSymbolicLinkKey])
-            return folder?.isSymbolicLink == false && (try? $0.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])).map {
-                $0.isRegularFile == true && $0.isSymbolicLink != true
-            } ?? false
+            try entry(at: $0.deletingLastPathComponent()).map { $0.st_mode & S_IFMT } == S_IFDIR
+                && entry(at: $0).map { $0.st_mode & S_IFMT } == S_IFREG
         }) else { throw Refusal.noDatabase }
         let directory = manager.temporaryDirectory.appending(path: "chrome-cookies-\(UUID().uuidString)")
         try manager.createDirectory(at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
@@ -296,17 +340,21 @@ enum ChromeCookieImport {
             throw Refusal.unreadableDatabase
         }
         defer { sqlite3_close(database) }
+        return try work(database)
+    }
+
+    private static func rows(
+        in database: OpaquePointer?, sites: [String], rules: ChromeCookieSites
+    ) throws -> (version: Int, rows: [(site: String, row: Row)]) {
         let version = Int(try query(database, "SELECT value FROM meta WHERE key = 'version'").first?[0].text ?? "0") ?? 0
         let columns = "host_key, name, path, expires_utc, is_secure, is_httponly, samesite, has_expires, is_persistent, "
             + "top_frame_site_key, value, encrypted_value"
         let chosen = Set(sites)
         let rows = try query(database, "SELECT \(columns) FROM cookies").compactMap { item -> (site: String, row: Row)? in
             guard let host = item[0].text, let site = rules.site(of: host), chosen.contains(site) else { return nil }
-            let persistent = (item[7].integer ?? 0) != 0 && (item[8].integer ?? 0) != 0
-            let raw = item[3].integer ?? 0
             return (site, Row(
                 host: host, name: item[1].text ?? "", path: item[2].text.flatMap { $0.isEmpty ? nil : $0 } ?? "/",
-                expires: persistent && raw > 0 ? Double(raw) / 1_000_000 - windowsEpoch : nil,
+                expires: expiry(item[3], has: item[7], persistent: item[8]),
                 secure: (item[4].integer ?? 0) != 0, httpOnly: (item[5].integer ?? 0) != 0,
                 sameSite: Int(item[6].integer ?? -1), partitioned: !(item[9].text ?? "").isEmpty,
                 value: item[10].text ?? "", encrypted: item[11].blob ?? Data()
@@ -409,9 +457,7 @@ enum ChromeCookieImport {
             throw Refusal.notGranted
         }
         let folder = chrome.appending(path: request.profile)
-        guard (try? folder.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else {
-            throw Refusal.badProfile
-        }
+        guard try entry(at: folder).map({ $0.st_mode & S_IFMT }) == S_IFDIR else { throw Refusal.badProfile }
         let outcome = try decrypt(profile: folder, sites: request.sites, rules: rules, password: password, now: now)
         return (request, outcome)
     }
