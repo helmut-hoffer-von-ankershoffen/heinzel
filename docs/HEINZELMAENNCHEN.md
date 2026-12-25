@@ -260,11 +260,18 @@ A card shows the new Heinzel: its name and look, what it is there for, when it w
 use. Whatever you did not say, the Heinzel chose, and says so. One press creates it, and its first run starts at once.
 
 A job is words and a time, so you change it by saying so in its chat, "make it every two hours", or on its page. That
-counts at once. While you are not there, a Heinzel changes nothing, not even its own job.
+counts at once. After it has read your mail or calendar in that chat, or told you there what it read, the change is a
+card with the job as it is and as it would be: a mail may hold a stranger's words. While you are not there, a Heinzel
+changes nothing, not even its own job.
 
 **What it may use** is a list of its own, and empty at first. A Heinzel asks when it needs more, and only your press in
-the app is a yes. Today it can be given your calendar and your work items to read. Mail, documents and a folder to work
-in follow. You can take all of it back at any time.
+the app is a yes. It can be given your calendars, your new mail and your work items to read. Documents and a folder to
+work in follow. You can take all of it back at any time. For a brief in the morning, say:
+
+> Create a Heinzel named Helga who reads my new mail and all my calendars every morning and shows a summary on Today.
+
+The latest report stands on Today then, with its time. What could not be read, such as one calendar of several, stands
+under it in hz's own words.
 
 Any spending, deleting for good and every email always wait for you, whatever it may use.
 
@@ -277,7 +284,8 @@ From the CLI:
 
 ```bash
 hz heinzel save-job <session-id> "Say what time it is now." --every-minutes 60 --tell every-time
-hz heinzel save-job <session-id> "Look at my day and remind me of one thing." --title "My morning" --at 07:00
+hz heinzel save-job <session-id> "Look at my day and remind me of one thing." --title "My morning" --at 07:00 --today
+hz heinzel job-reports                          # the reports that stand on Today
 hz heinzel jobs <session-id>                    # its jobs with their ids and next times, and what it may use
 hz heinzel run-job-now <session-id> <job-id>    # and wait for the report
 hz heinzel job-runs <session-id> <job-id>       # the latest runs
@@ -425,4 +433,4 @@ not expose them. A failed check-in notice is retried twice within its tick, then
 - The team sink and team scope with leases.
 - Waking a contract on any change but a tracker issue's.
 - An always-on runner.
-- Mail and documents in a job, an amount of money for its runs, and a Heinzel that makes another one or moves.
+- Documents in a job, an amount of money for its runs, and a Heinzel that makes another one or moves.
