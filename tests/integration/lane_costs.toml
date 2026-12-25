@@ -203,6 +203,7 @@
 "integration/startup_imports_test.py" = 3.7
 "integration/startup_render_imports_test.py" = 1.8
 "integration/state_test.py" = 38.7
+"integration/suggest_own_tracker_test.py" = 6.8
 "integration/suggest_test.py" = 5.2
 "integration/supervised_update_recovery_test.py" = 9.7
 "integration/system_announced_trial_test.py" = 0.4
@@ -455,6 +456,7 @@
 "integration/startup_imports_test.py" = 3.7
 "integration/startup_render_imports_test.py" = 1.8
 "integration/state_test.py" = 38.7
+"integration/suggest_own_tracker_test.py" = 6.8
 "integration/suggest_test.py" = 5.2
 "integration/supervised_update_recovery_test.py" = 9.7
 "integration/system_announced_trial_test.py" = 0.4
