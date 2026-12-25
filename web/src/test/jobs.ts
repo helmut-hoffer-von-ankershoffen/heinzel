@@ -1,0 +1,84 @@
+// Made-up jobs for the tests and the browser fixture: Pip looks after a blog. Nothing here is a real person's.
+import type { HeinzelAsk, HeinzelJob, HeinzelJobs, JobCommand, JobRun, JobView } from "@/heinzel/jobs/types";
+
+export const pip = "hz-01ARZ3NDEKTSV4RRFFQ69G5FAV";
+
+export const command = (says: string, argv: string[], more: Partial<JobCommand> = {}): JobCommand => ({
+  says,
+  argv,
+  reading: "",
+  timeout_seconds: 60,
+  codes: [0],
+  keep: [],
+  ...more,
+});
+
+export const blogCommands: JobCommand[] = [
+  command("Whether the page answers", ["curl", "--silent", "--head", "https://blog.example/"], {
+    reading: "HTTP/2 200 is good. Anything else is not.",
+  }),
+  command("What was written since yesterday", ["git", "log", "--oneline", "--since", "{yesterday} 00:00"]),
+  command("Links that lead nowhere", ["bin/check-links", "--json"], { codes: [0, 1], keep: ["broken", "checked"] }),
+];
+
+export const job = (more: Partial<HeinzelJob> = {}): HeinzelJob => ({
+  job_id: "job-blog-0001",
+  title: "Look after the blog",
+  task: "Look whether the blog is well: the page answers, no link is dead, and the last text went out. Say what needs me.",
+  when: { times: ["00:25", "07:25"], days: [], every_minutes: null },
+  may: [{ kind: "commands", folder: "/Users/ada/blog", commands: blogCommands }],
+  tell: "needs-you",
+  minutes: 5,
+  ...more,
+});
+
+export const ask = (more: Partial<HeinzelAsk> = {}): HeinzelAsk => ({
+  ask_id: "ask-blog-0001",
+  session_id: pip,
+  by: "heinzel",
+  why: "You asked me twice this week whether the blog is up. I can look before you wake up.",
+  job: job(),
+  heinzel: null,
+  move: null,
+  takes_over: null,
+  digest: "a".repeat(64),
+  asked_at: "2026-03-04T19:00:00Z",
+  state: "open",
+  answered_at: null,
+  approved: null,
+  ...more,
+});
+
+export const run = (more: Partial<JobRun> = {}): JobRun => ({
+  run_id: "run-blog-0001",
+  job_id: "job-blog-0001",
+  meant_for: "2026-03-04T06:25:00Z",
+  started_at: "2026-03-04T06:25:04Z",
+  seconds: 38,
+  outcome: "done",
+  reason: "",
+  report: "The blog is well. The page answers, and all 212 links work.\n\nThe last text went out yesterday evening.",
+  answers: [],
+  ...more,
+});
+
+export const view = (more: Partial<JobView> = {}): JobView => ({
+  job: job(),
+  state: "on",
+  problem: "",
+  next_run: "2026-03-04T23:25:00Z",
+  last_run: run(),
+  open_ask: null,
+  ...more,
+});
+
+export const heinzelJobs = (more: Partial<HeinzelJobs> = {}): HeinzelJobs => ({
+  session_id: pip,
+  role: "Pip looks after my blog and tells me when something needs me.",
+  jobs: [],
+  asks: [],
+  service: true,
+  zone: "Europe/Berlin",
+  home: "/Users/ada",
+  ...more,
+});

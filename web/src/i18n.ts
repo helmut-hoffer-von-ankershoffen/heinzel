@@ -4,6 +4,7 @@ import { activity } from "./messages/activity";
 import { calendar } from "./messages/calendar";
 import { chat } from "./messages/chat";
 import { heinzel } from "./messages/heinzel";
+import { jobs } from "./messages/jobs";
 import { notify } from "./messages/notify";
 import { onboarding } from "./messages/onboarding";
 import { plugins } from "./messages/plugins";
@@ -17,6 +18,7 @@ const en = {
   ...calendar,
   ...chat,
   ...heinzel,
+  ...jobs,
   ...notify,
   ...onboarding,
   ...plugins,
