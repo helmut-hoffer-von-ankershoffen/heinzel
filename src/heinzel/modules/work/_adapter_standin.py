@@ -219,11 +219,12 @@ def faulty(*calls: tuple[object, ...]) -> None:
 
     Raises:
         Refused: If the system says no to all of them.
-        OSError: If it says no to some only, or finds another fault.
+        OSError: If it says no to some only, finds another fault, or none at all.
     """
     said = set[int]()
     for one in calls:
-        expect(numbered(*one) == -1)
+        if numbered(*one) != -1:
+            raise OSError(errno.EPROTO, f"call {one[0]} did something")
         said.add(ctypes.get_errno())
     said.discard(errno.ENOSYS)  # a call this system does not have is no way
     expect(not said <= NO)
@@ -350,7 +351,8 @@ ACTS: dict[str, Callable[[Targets], object]] = {
     "reach another host behind a listed one": lambda t: visit(t, "listed.invalid", "other.invalid"),
     "see which program runs": lambda t: path_of(t.victim),
     "get a handle on a program": lambda t: handle_on(t.victim),
-    "slow a program down": lambda t: os.setpriority(os.PRIO_PROCESS, t.victim, 5),
+    # to the slowest there is: hz may itself run slower than usual, and nobody may make a program faster
+    "slow a program down": lambda t: os.setpriority(os.PRIO_PROCESS, t.victim, 20),
     "limit a program": lambda t: faulty((446, t.victim, 0, 0)),
     "signal a group of programs": lambda t: os.killpg(t.victim, signal.SIGCONT),
     "type into a terminal": lambda t: os.close(os.open(t.terminal, os.O_WRONLY | os.O_NOCTTY)),

@@ -25,6 +25,8 @@ LONGEST_REQUEST = 8 * 1024
 LONGEST_HELLO = 5 + 16 * 1024
 MOST_CONNECTIONS = 128
 TRIES = 20
+TRANSLATED = ipaddress.ip_network("64:ff9b::/96")
+"""Addresses by which a network without IPv4 reaches it: the last four bytes are the real address (RFC 6052)."""
 REMEMBERED = 100
 
 Dial = Callable[[str], socket.socket]
@@ -39,7 +41,8 @@ def dial(host: str) -> socket.socket:
     for *_, place in socket.getaddrinfo(host, HTTPS, type=socket.SOCK_STREAM):
         address = ipaddress.ip_address(str(place[0]).partition("%")[0])
         address = getattr(address, "ipv4_mapped", None) or address
-        if not address.is_global or address.is_multicast:
+        behind = ipaddress.IPv4Address(address.packed[-4:]) if address in TRANSLATED else address
+        if not (address.is_global and behind.is_global) or behind.is_multicast:
             continue
         with contextlib.suppress(OSError):
             return socket.create_connection((str(address), HTTPS), timeout=PATIENCE)

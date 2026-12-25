@@ -17,7 +17,7 @@ from heinzel.services.core._user_features import users_feature_enabled
 FEATURE = "work_sessions"
 OFF = (
     "Work sessions are a preview and switched off. Add them to your features: "
-    f"`hz system config set features '[\"{FEATURE}\"]'`."
+    f"`hz system config set hz.features '[\"{FEATURE}\"]'`."
 )
 
 module = Module("work", "Let a Heinzel work in a folder you give it, inside a boundary (preview).")

@@ -65,7 +65,7 @@ def test_without_the_flag_nothing_is_tried(hz, tried, monkeypatch):
     monkeypatch.delenv("HZ_FEATURES")
     result = hz("work", "check")
     assert result.exit_code == 1
-    assert "hz system config set features" in (cli_error_message(result) or "")
+    assert "hz system config set hz.features" in (cli_error_message(result) or "")
     assert tried.scenes == 0
 
 

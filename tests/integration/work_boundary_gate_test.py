@@ -186,6 +186,7 @@ def test_no_free_port_on_both_loopbacks_is_no_gate(monkeypatch):
             "::ffff:10.0.0.5",
             "224.0.0.251",
             "ff0e::1",
+            "64:ff9b::10.0.0.5",
         ),
     ],
 )
