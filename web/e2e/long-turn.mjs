@@ -36,6 +36,16 @@ async function accessible(page, selector) {
   assert.deepEqual(violations, [], `axe in ${selector}`);
 }
 
+/** The page above the phone's chat grows in the very moment of the next press, as the Doctor's live figures can. */
+const growsWithThePress = (page) =>
+  page.evaluate(() => {
+    const rule = document.createElement("style");
+    rule.textContent = ":root[data-test-grown] main#content::after { content: ''; display: block; height: 12.25px }";
+    document.head.append(rule);
+    const grow = () => document.documentElement.setAttribute("data-test-grown", "");
+    window.addEventListener("pointerdown", grow, { capture: true, once: true });
+  });
+
 /** Watches every frame of the running answer: what the line says, whether it jumps, and what stands beside it. */
 const watch = (page) =>
   page.evaluate(() => {
@@ -106,10 +116,14 @@ async function journey(page, width) {
   await send.click({ trial: true }); // in sight and at rest: the phone's panel slides in
   const place = await send.boundingBox();
   const asked = Date.now();
+  await growsWithThePress(page);
   await send.click();
   await stop.waitFor();
   assert.equal(await send.count(), 0, "Stop stands in the place of Send");
-  assert.deepEqual(await stop.boundingBox(), place, "nothing jumps when Send becomes Stop");
+  const { y, ...rest } = await stop.boundingBox();
+  assert.deepEqual({ ...rest, y: place.y }, place, "Stop is as large as Send");
+  // A page is scrolled by whole pixels, so a part of one may be left over.
+  assert.ok(Math.abs(y - place.y) < 1, `nothing jumps when Send becomes Stop: ${place.y} became ${y}`);
   await page.waitForTimeout(step * 8);
   await picture("running");
   for (const colorScheme of ["dark", "light"]) {

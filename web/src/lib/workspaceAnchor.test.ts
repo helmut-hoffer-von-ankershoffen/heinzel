@@ -172,6 +172,28 @@ it.each(["Page interaction", "scroll away", "removed control", "closed workspace
   },
 );
 
+it("keeps its place when the page has grown at the very moment of the next press", () => {
+  const view = layout();
+  view.button.focus();
+  view.grow(12);
+  // No notification has come yet: the press must not take the grown page for the place it had.
+  view.button.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+  expect(view.scroller.scrollTop).toBe(412);
+  resized();
+  expect(view.scroller.scrollTop).toBe(412);
+  view.dispose();
+});
+
+it("leaves a scroll under way alone when a press meets a page that has grown", () => {
+  const view = layout();
+  view.button.focus();
+  view.grow(12);
+  view.scroller.scrollTop = 350; // its scroll event has not come yet
+  view.button.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+  expect(view.scroller.scrollTop).toBe(350);
+  view.dispose();
+});
+
 it("does not compensate twice when the browser already anchored the scroll", () => {
   const view = layout();
   view.button.dispatchEvent(new Event("pointerdown", { bubbles: true }));
