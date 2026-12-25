@@ -133,6 +133,20 @@ def test_the_model_never_writes_the_line(desk):  # noqa: F811
     assert (step.title, step.status) == ("Ask for a tool that is not there", "denied")
 
 
+def test_the_window_hears_which_turn_it_is_before_anything_else():
+    heard, writes = [], False
+    tell = _turn_progress.step_teller(lambda name, data: heard.append((name, data)), Titles(None), "turn-1")
+    assert heard == [("turn", {"turn": "turn-1"})]
+    tell(1, "", writes)
+    assert [name for name, _ in heard] == ["turn", "step"]
+
+    def gone(_name, _data):
+        raise BrokenPipeError
+
+    _turn_progress.step_teller(gone, Titles(None), "turn-1")(1, "", writes)  # nobody looks any more: it goes on
+    assert _turn_progress.step_teller(None, Titles(None), "turn-1") is None
+
+
 def test_the_time_never_runs_backwards(desk):  # noqa: F811
     desk.respond = lambda _messages, info: say(info, "Done.")
     desk.ask("long")

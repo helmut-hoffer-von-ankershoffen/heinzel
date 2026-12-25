@@ -213,11 +213,12 @@ function speakerOf(message: { role: string; origin?: string | null }): Speaker {
   return message.role === "user" ? "you" : "system";
 }
 
-/** Whether the list already has the answer to this message, so that it never stands there twice. */
-function replied(messages: { id: string; role: string }[] | undefined, request: string): boolean {
-  const asked = messages?.findIndex((message) => message.id === request) ?? -1;
-  return asked >= 0 && Boolean(messages?.slice(asked).some((message) => message.role === "assistant"));
-}
+/**
+ * Whether the list already has the answer of this turn, so that it never stands there twice. Only that one counts: the
+ * report of a job, or the answer to an earlier message, can come behind the question while its own is still written.
+ */
+const replied = (messages: { role: string; turn_id?: string | null }[] | undefined, turn: string | null): boolean =>
+  turn !== null && Boolean(messages?.some((message) => message.role === "assistant" && message.turn_id === turn));
 
 /** The words above a row: the Heinzel by its name, the others by what they are. */
 function speakerLabel(speaker: Speaker, heinzelName: string, role: string): string {
@@ -1599,7 +1600,7 @@ function DurableSessionView({
           <div className="flex min-w-0 gap-2 text-sm">
             <HeinzelAvatar view="bust" {...look} state="thinking" className="mt-1 size-6 shrink-0 overflow-hidden" />
             <div className="min-w-0 flex-1">
-              {partial !== null && !replied(query.data?.messages, partial.requestId) && (
+              {partial !== null && !replied(query.data?.messages, live?.turn ?? null) && (
                 <div
                   data-message-speaker="heinzel"
                   data-streaming=""

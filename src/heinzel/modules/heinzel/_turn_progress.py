@@ -123,9 +123,14 @@ class Titles:
 
 
 def step_teller(emit: Emit | None, titles: Titles, turn: str) -> Callable[[int, str, bool], None] | None:
-    """Relays each step to the window that waits for the answer; what it shows after a reload is read back."""
+    """Relays each step to the window that waits for the answer; what it shows after a reload is read back.
+
+    Which turn it is comes first, before any word: by that the window knows the finished answer from another one.
+    """
     if emit is None:
         return None
+    with contextlib.suppress(Exception):
+        emit("turn", {"turn": turn})
 
     def tell(step: int, name: str, writes: bool) -> None:
         with contextlib.suppress(Exception):  # nobody looks any more: the turn goes on
