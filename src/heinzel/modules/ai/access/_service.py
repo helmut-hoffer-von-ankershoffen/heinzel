@@ -123,9 +123,11 @@ def setup_of(name: str, status: AccessStatus) -> tuple[Setup | None, str]:  # no
     return None, ""
 
 
-def _payer(option: AiAccess) -> Billing | None:
-    """Who pays for an answer through `option`, as it says itself; None when it doesn't."""
-    status = _isolated("", "status", option.status)
+def _payer(name: str, option: AiAccess, cost_usd: float | None) -> Billing | None:
+    """Who pays `cost_usd` for an answer through option `name`; None when it has no price or the option doesn't say."""
+    if cost_usd is None:  # nothing to pay, so the option isn't asked: its status may start a program
+        return None
+    status = _isolated(name, "status", lambda: option.status())  # noqa: PLW0108 - a broken option may have none
     return None if isinstance(status, str) else status.billing
 
 
@@ -398,7 +400,7 @@ class AccessService:
                 input_tokens=result.input_tokens or 0,
                 output_tokens=result.output_tokens or 0,
                 cost_usd=result.cost_usd,
-                billing=_payer(options[name]),
+                billing=_payer(name, options[name], result.cost_usd),
             )
         )
         return AccessTestReport(name=name, **result.model_dump())
@@ -495,7 +497,7 @@ class AccessService:
                     input_tokens=result.input_tokens or 0,
                     output_tokens=result.output_tokens or 0,
                     cost_usd=result.cost_usd,
-                    billing=_payer(option),
+                    billing=_payer(name, option, result.cost_usd),
                 )
             )
         outcome: Outcome = "skipped" if result.skipped else "answered" if result.ok else "unanswered"
