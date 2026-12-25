@@ -1,46 +1,34 @@
 {
   "components": {
     "schemas": {
-      "Access": {
-        "description": "A connector's sign-in as its own provider sees it: account, grants, and what can be done (ADR 0136).",
+      "Access-Input": {
+        "additionalProperties": false,
+        "description": "All a Heinzel may use, in every one of its jobs: what the person's yes is bound to.",
         "properties": {
-          "flow": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/SignInFlow"
+          "may": {
+            "description": "Each thing it may use.",
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "folder": "#/components/schemas/MayFolder",
+                  "read": "#/components/schemas/MayRead"
+                },
+                "propertyName": "kind"
               },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Its sign-in running now or ended last; none."
-          },
-          "message": {
-            "default": "",
-            "description": "What the request did, such as signing out; empty if nothing.",
-            "title": "Message",
-            "type": "string"
-          },
-          "name": {
-            "description": "Qualified name of the module, as `hz system connector list` names it.",
-            "title": "Name",
-            "type": "string"
-          },
-          "status": {
-            "$ref": "#/components/schemas/SignInStatus",
-            "description": "Who is signed in, which grants hold, and whether the tool can run."
-          },
-          "title": {
-            "description": "Its name for people, e.g. `Google`.",
-            "title": "Title",
-            "type": "string"
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/MayFolder"
+                },
+                {
+                  "$ref": "#/components/schemas/MayRead"
+                }
+              ]
+            },
+            "maxItems": 8,
+            "title": "May",
+            "type": "array"
           }
         },
-        "required": [
-          "name",
-          "title",
-          "status"
-        ],
         "title": "Access",
         "type": "object"
       },
@@ -1698,6 +1686,107 @@
           }
         },
         "title": "AgentWrites",
+        "type": "object"
+      },
+      "Answered": {
+        "description": "How the Heinzel stands after an answer, and which one was made by it.",
+        "properties": {
+          "access": {
+            "$ref": "#/components/schemas/heinzel__modules__heinzel___job_models__Access",
+            "description": "What it may use, as the person approved it."
+          },
+          "asks": {
+            "description": "Its open questions, oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/HeinzelAsk"
+            },
+            "title": "Asks",
+            "type": "array"
+          },
+          "created": {
+            "anyOf": [
+              {
+                "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The Heinzel a yes has made; null otherwise.",
+            "title": "Created"
+          },
+          "home": {
+            "description": "Your home folder in this workspace; a folder may start with `~/` for it.",
+            "title": "Home",
+            "type": "string"
+          },
+          "jobs": {
+            "description": "Its jobs, oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/JobView"
+            },
+            "title": "Jobs",
+            "type": "array"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why this Heinzel can't work now, such as the chosen AI; its jobs wait until then.",
+            "title": "Problem"
+          },
+          "readable": {
+            "description": "The kinds of data a Heinzel can read here now; asking for another one is refused.",
+            "items": {
+              "enum": [
+                "work-items",
+                "mail",
+                "calendar",
+                "documents"
+              ],
+              "type": "string"
+            },
+            "title": "Readable",
+            "type": "array"
+          },
+          "role": {
+            "default": "",
+            "description": "What it is there for, in plain words.",
+            "title": "Role",
+            "type": "string"
+          },
+          "service": {
+            "description": "Whether the background service runs; without it no job starts by itself.",
+            "title": "Service",
+            "type": "boolean"
+          },
+          "session_id": {
+            "description": "The Heinzel.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "zone": {
+            "description": "The time zone of the workspace, whose clock the times mean, e.g. Europe/Berlin.",
+            "title": "Zone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "access",
+          "zone",
+          "home",
+          "service",
+          "readable"
+        ],
+        "title": "Answered",
         "type": "object"
       },
       "AssetTypeDoc": {
@@ -5450,77 +5539,6 @@
           "dark"
         ],
         "title": "ColourDoc",
-        "type": "object"
-      },
-      "CommandAnswer": {
-        "description": "What one command said in one run, kept as it was.",
-        "properties": {
-          "command": {
-            "description": "The command as one line, for reading.",
-            "title": "Command",
-            "type": "string"
-          },
-          "cut": {
-            "default": false,
-            "description": "Whether the output was cut.",
-            "title": "Cut",
-            "type": "boolean"
-          },
-          "exit_code": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The program's exit code.",
-            "title": "Exit Code"
-          },
-          "note": {
-            "default": "",
-            "description": "What hz says about it, in plain words: why it is not known, what was cut, or what is missing.",
-            "title": "Note",
-            "type": "string"
-          },
-          "outcome": {
-            "description": "Only `answered` is an answer; everything else means: not known.",
-            "enum": [
-              "answered",
-              "failed",
-              "timed-out",
-              "missing",
-              "not-run"
-            ],
-            "title": "Outcome",
-            "type": "string"
-          },
-          "output": {
-            "default": "",
-            "description": "What it printed, cut at a limit.",
-            "title": "Output",
-            "type": "string"
-          },
-          "says": {
-            "description": "What the command is for.",
-            "title": "Says",
-            "type": "string"
-          },
-          "seconds": {
-            "default": 0,
-            "description": "How long it took.",
-            "minimum": 0.0,
-            "title": "Seconds",
-            "type": "number"
-          }
-        },
-        "required": [
-          "says",
-          "command",
-          "outcome"
-        ],
-        "title": "CommandAnswer",
         "type": "object"
       },
       "CompiledContract": {
@@ -10881,29 +10899,16 @@
       "HeinzelAsk": {
         "description": "One question to the person: a stored text and one press.",
         "properties": {
-          "answered_at": {
+          "access": {
             "anyOf": [
               {
-                "format": "date-time",
-                "type": "string"
+                "$ref": "#/components/schemas/heinzel__modules__heinzel___job_models__Access"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "When it was answered.",
-            "title": "Answered At"
-          },
-          "approved": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/HeinzelJob"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The job as it is approved today; null for a new one. hz fills it in."
+            "description": "All this Heinzel may use after a yes, not only what is new."
           },
           "ask_id": {
             "description": "This question.",
@@ -10932,6 +10937,10 @@
             "title": "Digest",
             "type": "string"
           },
+          "has": {
+            "$ref": "#/components/schemas/heinzel__modules__heinzel___job_models__Access",
+            "description": "What it may use today, to show what is new."
+          },
           "heinzel": {
             "anyOf": [
               {
@@ -10943,27 +10952,17 @@
             ],
             "description": "Another Heinzel."
           },
-          "job": {
+          "problem": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/HeinzelJob"
+                "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "A new job, or a changed one."
-          },
-          "move": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Move"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "A move."
+            "description": "Why the other Heinzel could not work now, such as the chosen AI; null when it can.",
+            "title": "Problem"
           },
           "session_id": {
             "description": "The Heinzel that asks, or that the person changes.",
@@ -10977,26 +10976,14 @@
             "enum": [
               "open",
               "yes",
-              "no",
-              "replaced"
+              "no"
             ],
             "title": "State",
             "type": "string"
           },
-          "takes_over": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/TakesOver"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The old task a job would take over."
-          },
           "why": {
             "default": "",
-            "description": "The Heinzel's reason, in its own words.",
+            "description": "The reason, in the Heinzel's own words.",
             "maxLength": 600,
             "title": "Why",
             "type": "string"
@@ -11014,44 +11001,13 @@
       },
       "HeinzelJob": {
         "additionalProperties": false,
-        "description": "What the person agrees to with one yes: every word of it counts.",
+        "description": "What a Heinzel does for its person: a prompt in plain words, and a time.",
         "properties": {
           "job_id": {
             "description": "Stays the same when the job changes.",
             "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
             "title": "Job Id",
             "type": "string"
-          },
-          "may": {
-            "description": "All it may do without asking.",
-            "items": {
-              "discriminator": {
-                "mapping": {
-                  "commands": "#/components/schemas/MayCommands",
-                  "read": "#/components/schemas/MayRead"
-                },
-                "propertyName": "kind"
-              },
-              "oneOf": [
-                {
-                  "$ref": "#/components/schemas/MayCommands"
-                },
-                {
-                  "$ref": "#/components/schemas/MayRead"
-                }
-              ]
-            },
-            "maxItems": 20,
-            "title": "May",
-            "type": "array"
-          },
-          "minutes": {
-            "default": 5,
-            "description": "Longest turn, after commands.",
-            "maximum": 10.0,
-            "minimum": 1.0,
-            "title": "Minutes",
-            "type": "integer"
           },
           "task": {
             "description": "What to do, in plain words.",
@@ -11062,7 +11018,7 @@
           },
           "tell": {
             "default": "needs-you",
-            "description": "When it sends a notice; the report is in the chat every time.",
+            "description": "When it sends a notification; the report is in the chat every time.",
             "enum": [
               "needs-you",
               "every-time",
@@ -11078,6 +11034,12 @@
             "title": "Title",
             "type": "string"
           },
+          "today": {
+            "default": false,
+            "description": "Whether its latest report stands on Today.",
+            "title": "Today",
+            "type": "boolean"
+          },
           "when": {
             "$ref": "#/components/schemas/JobWhen",
             "description": "When it runs."
@@ -11092,8 +11054,12 @@
         "type": "object"
       },
       "HeinzelJobs": {
-        "description": "A Heinzel's role, its jobs and what it waits for.",
+        "description": "What a Heinzel is there for, its jobs, what it may use and what it asks.",
         "properties": {
+          "access": {
+            "$ref": "#/components/schemas/heinzel__modules__heinzel___job_models__Access",
+            "description": "What it may use, as the person approved it."
+          },
           "asks": {
             "description": "Its open questions, oldest first.",
             "items": {
@@ -11115,8 +11081,20 @@
             "title": "Jobs",
             "type": "array"
           },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why this Heinzel can't work now, such as the chosen AI; its jobs wait until then.",
+            "title": "Problem"
+          },
           "readable": {
-            "description": "The kinds of data a job can read here now; a job that names another one is refused.",
+            "description": "The kinds of data a Heinzel can read here now; asking for another one is refused.",
             "items": {
               "enum": [
                 "work-items",
@@ -11146,11 +11124,6 @@
             "title": "Session Id",
             "type": "string"
           },
-          "together_minutes": {
-            "description": "How long all commands of one run may take together, in minutes; the same for every job.",
-            "title": "Together Minutes",
-            "type": "integer"
-          },
           "zone": {
             "description": "The time zone of the workspace, whose clock the times mean, e.g. Europe/Berlin.",
             "title": "Zone",
@@ -11159,11 +11132,11 @@
         },
         "required": [
           "session_id",
+          "access",
           "zone",
           "home",
           "service",
-          "readable",
-          "together_minutes"
+          "readable"
         ],
         "title": "HeinzelJobs",
         "type": "object"
@@ -12015,76 +11988,6 @@
         "title": "ItemNotificationPolicy",
         "type": "object"
       },
-      "JobCommand": {
-        "additionalProperties": false,
-        "description": "One exact command, the same words every time.",
-        "properties": {
-          "argv": {
-            "description": "The program and its words; no shell. The whole words `{today}` and `{yesterday}` become the date, YYYY-MM-DD; every other word stays as it is.",
-            "items": {
-              "maxLength": 500,
-              "minLength": 1,
-              "pattern": "^[^\\x00-\\x1f\\x7f]+$",
-              "type": "string"
-            },
-            "maxItems": 40,
-            "minItems": 1,
-            "title": "Argv",
-            "type": "array"
-          },
-          "codes": {
-            "description": "The exit codes that count as an answer; with any other one the answer is not known.",
-            "items": {
-              "maximum": 255.0,
-              "minimum": 0.0,
-              "type": "integer"
-            },
-            "maxItems": 8,
-            "minItems": 1,
-            "title": "Codes",
-            "type": "array"
-          },
-          "keep": {
-            "description": "When the answer is JSON: the keys the Heinzel hears, like `stale` or `due.items`; empty means all of it. The whole answer stays with the run.",
-            "items": {
-              "maxLength": 200,
-              "pattern": "^[^.\\x00-\\x1f\\x7f]+(?:\\.[^.\\x00-\\x1f\\x7f]+)*$",
-              "type": "string"
-            },
-            "maxItems": 20,
-            "title": "Keep",
-            "type": "array"
-          },
-          "reading": {
-            "default": "",
-            "description": "How to read the answer: what is good, what is bad, what is a known wait.",
-            "maxLength": 800,
-            "title": "Reading",
-            "type": "string"
-          },
-          "says": {
-            "description": "What its answer tells, in a few plain words.",
-            "maxLength": 120,
-            "minLength": 1,
-            "title": "Says",
-            "type": "string"
-          },
-          "timeout_seconds": {
-            "default": 60,
-            "description": "Longest run.",
-            "maximum": 600.0,
-            "minimum": 1.0,
-            "title": "Timeout Seconds",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "says",
-          "argv"
-        ],
-        "title": "JobCommand",
-        "type": "object"
-      },
       "JobDoc": {
         "description": "A job the daemon runs for the module (ADR 0020).",
         "properties": {
@@ -12292,14 +12195,6 @@
       "JobRun": {
         "description": "One run of a job.",
         "properties": {
-          "answers": {
-            "description": "What the commands said.",
-            "items": {
-              "$ref": "#/components/schemas/CommandAnswer"
-            },
-            "title": "Answers",
-            "type": "array"
-          },
           "job_id": {
             "description": "The job.",
             "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
@@ -12316,7 +12211,7 @@
                 "type": "null"
               }
             ],
-            "description": "The time it was due; null for Try it now.",
+            "description": "The time it was due; null for the first one after a yes and for Try it now.",
             "title": "Meant For"
           },
           "outcome": {
@@ -12381,7 +12276,7 @@
         "properties": {
           "job": {
             "$ref": "#/components/schemas/HeinzelJob",
-            "description": "The approved job; before the first yes, the one that waits."
+            "description": "The job."
           },
           "last_run": {
             "anyOf": [
@@ -12392,7 +12287,7 @@
                 "type": "null"
               }
             ],
-            "description": "The latest run, without the commands' answers."
+            "description": "The latest run."
           },
           "next_run": {
             "anyOf": [
@@ -12407,27 +12302,9 @@
             "description": "When it runs next.",
             "title": "Next Run"
           },
-          "open_ask": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/HeinzelAsk"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "A question about this job that waits."
-          },
-          "problem": {
-            "default": "",
-            "description": "Why it can't run now, in plain words; empty when it can.",
-            "title": "Problem",
-            "type": "string"
-          },
           "state": {
-            "description": "Waiting for a yes, on, or paused by the person.",
+            "description": "Whether its times count.",
             "enum": [
-              "waiting",
               "on",
               "paused"
             ],
@@ -13508,20 +13385,10 @@
         "title": "ManualInstall",
         "type": "object"
       },
-      "MayCommands": {
+      "MayFolder": {
         "additionalProperties": false,
-        "description": "Run these commands in this folder before each turn; the Heinzel gets their answers, never a choice.",
+        "description": "Work in one folder by itself, with the person's rights: files, any command, the network.",
         "properties": {
-          "commands": {
-            "description": "In this order.",
-            "items": {
-              "$ref": "#/components/schemas/JobCommand"
-            },
-            "maxItems": 40,
-            "minItems": 1,
-            "title": "Commands",
-            "type": "array"
-          },
           "folder": {
             "description": "The folder, as a full path; `~/` is your home folder, and hz keeps the real path it leads to.",
             "maxLength": 1000,
@@ -13531,23 +13398,22 @@
             "type": "string"
           },
           "kind": {
-            "const": "commands",
-            "default": "commands",
-            "description": "This entry runs commands.",
+            "const": "folder",
+            "default": "folder",
+            "description": "This entry works in a folder.",
             "title": "Kind",
             "type": "string"
           }
         },
         "required": [
-          "folder",
-          "commands"
+          "folder"
         ],
-        "title": "MayCommands",
+        "title": "MayFolder",
         "type": "object"
       },
       "MayRead": {
         "additionalProperties": false,
-        "description": "Read one kind of the person's data in this job (ADR 0193).",
+        "description": "Read one kind of the person's data (ADR 0193).",
         "properties": {
           "data": {
             "description": "The kind of data.",
@@ -14588,24 +14454,6 @@
         "title": "ModuleInfo",
         "type": "object"
       },
-      "Move": {
-        "additionalProperties": false,
-        "description": "A move to another workspace of the person.",
-        "properties": {
-          "workspace": {
-            "description": "The name of the workspace it would move to.",
-            "maxLength": 200,
-            "minLength": 1,
-            "title": "Workspace",
-            "type": "string"
-          }
-        },
-        "required": [
-          "workspace"
-        ],
-        "title": "Move",
-        "type": "object"
-      },
       "MovedTo": {
         "description": "When an invitation is now.",
         "properties": {
@@ -14869,25 +14717,23 @@
       },
       "NewHeinzel": {
         "additionalProperties": false,
-        "description": "Another Heinzel that is suggested; its jobs come with it and are part of the same yes.",
+        "description": "Another Heinzel that is suggested: who it is, its jobs and what it may use, for one yes.",
         "properties": {
+          "access": {
+            "$ref": "#/components/schemas/heinzel__modules__heinzel___job_models__Access",
+            "description": "What it may use; often nothing."
+          },
           "appearance": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/HeinzelAppearance"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Its look; null lets hz pick one."
+            "$ref": "#/components/schemas/HeinzelAppearance",
+            "description": "The look it will have; hz picks what nobody chose."
           },
           "jobs": {
-            "description": "Its first jobs.",
+            "description": "Its jobs; each runs once as soon as the person says yes.",
             "items": {
               "$ref": "#/components/schemas/HeinzelJob"
             },
-            "maxItems": 10,
+            "maxItems": 5,
+            "minItems": 1,
             "title": "Jobs",
             "type": "array"
           },
@@ -14908,7 +14754,9 @@
         },
         "required": [
           "name",
-          "role"
+          "role",
+          "appearance",
+          "jobs"
         ],
         "title": "NewHeinzel",
         "type": "object"
@@ -24904,38 +24752,6 @@
         "title": "SystemInfo",
         "type": "object"
       },
-      "TakesOver": {
-        "additionalProperties": false,
-        "description": "Something else does this task today; hz never switches that off itself.",
-        "properties": {
-          "beside": {
-            "default": true,
-            "description": "Both run for now; false: the person switches the old one off.",
-            "title": "Beside",
-            "type": "boolean"
-          },
-          "what": {
-            "description": "The old task, as the person knows it.",
-            "maxLength": 200,
-            "minLength": 1,
-            "title": "What",
-            "type": "string"
-          },
-          "where": {
-            "description": "Where it runs today.",
-            "maxLength": 200,
-            "minLength": 1,
-            "title": "Where",
-            "type": "string"
-          }
-        },
-        "required": [
-          "what",
-          "where"
-        ],
-        "title": "TakesOver",
-        "type": "object"
-      },
       "TaskInfo": {
         "description": "One task of the resident background service, from its heartbeat.",
         "properties": {
@@ -29433,6 +29249,80 @@
         "title": "Waiting",
         "type": "object"
       },
+      "heinzel__modules__heinzel___job_models__Access": {
+        "additionalProperties": false,
+        "description": "All a Heinzel may use, in every one of its jobs: what the person's yes is bound to.",
+        "properties": {
+          "may": {
+            "description": "Each thing it may use.",
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "folder": "#/components/schemas/MayFolder",
+                  "read": "#/components/schemas/MayRead"
+                },
+                "propertyName": "kind"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/MayFolder"
+                },
+                {
+                  "$ref": "#/components/schemas/MayRead"
+                }
+              ]
+            },
+            "maxItems": 8,
+            "title": "May",
+            "type": "array"
+          }
+        },
+        "title": "Access",
+        "type": "object"
+      },
+      "heinzel__modules__system__connector___models__Access": {
+        "description": "A connector's sign-in as its own provider sees it: account, grants, and what can be done (ADR 0136).",
+        "properties": {
+          "flow": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SignInFlow"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its sign-in running now or ended last; none."
+          },
+          "message": {
+            "default": "",
+            "description": "What the request did, such as signing out; empty if nothing.",
+            "title": "Message",
+            "type": "string"
+          },
+          "name": {
+            "description": "Qualified name of the module, as `hz system connector list` names it.",
+            "title": "Name",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/SignInStatus",
+            "description": "Who is signed in, which grants hold, and whether the tool can run."
+          },
+          "title": {
+            "description": "Its name for people, e.g. `Google`.",
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "title",
+          "status"
+        ],
+        "title": "Access",
+        "type": "object"
+      },
       "heinzel__modules__system__ui___models__Waiting": {
         "description": "How many things wait for the person behind one sidebar entry, counted from what its plugin keeps.",
         "properties": {
@@ -29673,7 +29563,7 @@
             "type": "string"
           },
           "yes": {
-            "description": "Yes, it may do exactly this; or no.",
+            "description": "Yes, exactly this; or no.",
             "title": "Yes",
             "type": "boolean"
           }
@@ -29892,43 +29782,25 @@
         "title": "heinzel_approve_model_grant_Input",
         "type": "object"
       },
-      "heinzel_ask_job_Input": {
+      "heinzel_ask_access_Input": {
         "additionalProperties": false,
         "properties": {
-          "job": {
-            "$ref": "#/components/schemas/HeinzelJob",
-            "description": "The whole job, new or changed; the same job_id changes it."
+          "access": {
+            "$ref": "#/components/schemas/Access-Input",
+            "description": "All it may use then, not only what is new."
           },
           "session_id": {
             "description": "The stable personal session id returned by new-chat or sessions.",
             "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
             "title": "Session Id",
             "type": "string"
-          },
-          "takes_over": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/TakesOver"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "What does this task today, if something does."
-          },
-          "why": {
-            "default": "",
-            "description": "Why, in a sentence or two.",
-            "maxLength": 600,
-            "title": "Why",
-            "type": "string"
           }
         },
         "required": [
           "session_id",
-          "job"
+          "access"
         ],
-        "title": "heinzel_ask_job_Input",
+        "title": "heinzel_ask_access_Input",
         "type": "object"
       },
       "heinzel_associate_artifact_Input": {
@@ -31009,6 +30881,105 @@
         "title": "heinzel_run_job_now_Input",
         "type": "object"
       },
+      "heinzel_save_job_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Or clock times, like 07:00.",
+            "title": "At"
+          },
+          "days": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With clock times, like mon; empty: every day.",
+            "title": "Days"
+          },
+          "every_minutes": {
+            "anyOf": [
+              {
+                "maximum": 1440.0,
+                "minimum": 5.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Every so many minutes; 60 is every full hour.",
+            "title": "Every Minutes"
+          },
+          "job_id": {
+            "default": "",
+            "description": "The job this replaces; empty: a new one.",
+            "maxLength": 128,
+            "title": "Job Id",
+            "type": "string"
+          },
+          "session_id": {
+            "description": "The stable personal session id returned by new-chat or sessions.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "task": {
+            "description": "What to do, in plain words.",
+            "maxLength": 6000,
+            "minLength": 1,
+            "title": "Task",
+            "type": "string"
+          },
+          "tell": {
+            "default": "needs-you",
+            "description": "When it sends a notification.",
+            "enum": [
+              "needs-you",
+              "every-time",
+              "never"
+            ],
+            "title": "Tell",
+            "type": "string"
+          },
+          "title": {
+            "default": "",
+            "description": "Its name; empty: the first words of the task.",
+            "maxLength": 80,
+            "title": "Title",
+            "type": "string"
+          },
+          "today": {
+            "default": false,
+            "description": "Whether its latest report stands on Today.",
+            "title": "Today",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "session_id",
+          "task"
+        ],
+        "title": "heinzel_save_job_Input",
+        "type": "object"
+      },
       "heinzel_schedule_control_Input": {
         "additionalProperties": false,
         "properties": {
@@ -31265,6 +31236,22 @@
           "request_id"
         ],
         "title": "heinzel_stop_chat_turn_Input",
+        "type": "object"
+      },
+      "heinzel_take_access_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "session_id": {
+            "description": "The stable personal session id returned by new-chat or sessions.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id"
+        ],
+        "title": "heinzel_take_access_Input",
         "type": "object"
       },
       "heinzel_take_back_data_Input": {
@@ -32908,7 +32895,7 @@
     },
     "/heinzel/answer-ask": {
       "post": {
-        "description": "Answer a Heinzel's question; only your own press in the app or your word at a terminal counts.\n\nRaises:\n    HeinzelError: If it isn't you, the question is closed or changed, or you don't confirm at the terminal.",
+        "description": "Answer a Heinzel's question with a press in the app; a new Heinzel starts at once.\n\nRaises:\n    HeinzelError: If it isn't you in the app, or the question is closed or changed.",
         "operationId": "heinzel_answer_ask",
         "requestBody": {
           "content": {
@@ -32925,7 +32912,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HeinzelJobs"
+                  "$ref": "#/components/schemas/Answered"
                 }
               }
             },
@@ -32942,7 +32929,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Answer a Heinzel's question; only your own press in the app or your word at a terminal counts.",
+        "summary": "Answer a Heinzel's question with a press in the app; a new Heinzel starts at once.",
         "tags": [
           "heinzel"
         ]
@@ -33208,15 +33195,15 @@
         ]
       }
     },
-    "/heinzel/ask-job": {
+    "/heinzel/ask-access": {
       "post": {
-        "description": "Ask for a new or a changed job; nothing of it runs before a person says yes to it.",
-        "operationId": "heinzel_ask_job",
+        "description": "Ask for what a Heinzel may use in its jobs; it counts after your press in the app.",
+        "operationId": "heinzel_ask_access",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/heinzel_ask_job_Input"
+                "$ref": "#/components/schemas/heinzel_ask_access_Input"
               }
             }
           },
@@ -33244,7 +33231,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Ask for a new or a changed job; nothing of it runs before a person says yes to it.",
+        "summary": "Ask for what a Heinzel may use in its jobs; it counts after your press in the app.",
         "tags": [
           "heinzel"
         ]
@@ -34136,7 +34123,7 @@
     },
     "/heinzel/job-run": {
       "get": {
-        "description": "Show one run with every command's raw answer, to check the report against.",
+        "description": "Show one run with its report.",
         "operationId": "heinzel_job_run",
         "parameters": [
           {
@@ -34180,7 +34167,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Show one run with every command's raw answer, to check the report against.",
+        "summary": "Show one run with its report.",
         "tags": [
           "heinzel"
         ]
@@ -34188,7 +34175,7 @@
     },
     "/heinzel/job-runs": {
       "get": {
-        "description": "List the latest runs of a job with their reports, without the commands' raw answers.",
+        "description": "List the latest runs of a job with their reports.",
         "operationId": "heinzel_job_runs",
         "parameters": [
           {
@@ -34248,7 +34235,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "List the latest runs of a job with their reports, without the commands' raw answers.",
+        "summary": "List the latest runs of a job with their reports.",
         "tags": [
           "heinzel"
         ]
@@ -34256,7 +34243,7 @@
     },
     "/heinzel/jobs": {
       "get": {
-        "description": "Show a Heinzel's role, its jobs with their times, and what it asks you now.",
+        "description": "Show a Heinzel's jobs with their times, what it may use, and what it asks you now.",
         "operationId": "heinzel_jobs",
         "parameters": [
           {
@@ -34291,7 +34278,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Show a Heinzel's role, its jobs with their times, and what it asks you now.",
+        "summary": "Show a Heinzel's jobs with their times, what it may use, and what it asks you now.",
         "tags": [
           "heinzel"
         ]
@@ -34999,7 +34986,7 @@
     },
     "/heinzel/pause-job": {
       "post": {
-        "description": "Pause a job; it keeps your yes and runs at none of its times.",
+        "description": "Pause a job; it runs at none of its times until you let it go on.",
         "operationId": "heinzel_pause_job",
         "requestBody": {
           "content": {
@@ -35033,7 +35020,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Pause a job; it keeps your yes and runs at none of its times.",
+        "summary": "Pause a job; it runs at none of its times until you let it go on.",
         "tags": [
           "heinzel"
         ]
@@ -35839,7 +35826,7 @@
     },
     "/heinzel/remove-job": {
       "post": {
-        "description": "Remove a job and take back your yes; its reports stay in the chat.",
+        "description": "Remove a job; its reports stay in the chat.",
         "operationId": "heinzel_remove_job",
         "requestBody": {
           "content": {
@@ -35873,7 +35860,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Remove a job and take back your yes; its reports stay in the chat.",
+        "summary": "Remove a job; its reports stay in the chat.",
         "tags": [
           "heinzel"
         ]
@@ -35965,7 +35952,7 @@
     },
     "/heinzel/resume-job": {
       "post": {
-        "description": "Let a paused job run again as you approved it; it needs no new yes.",
+        "description": "Let a paused job run again at its times.",
         "operationId": "heinzel_resume_job",
         "requestBody": {
           "content": {
@@ -35999,7 +35986,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Let a paused job run again as you approved it; it needs no new yes.",
+        "summary": "Let a paused job run again at its times.",
         "tags": [
           "heinzel"
         ]
@@ -36220,7 +36207,7 @@
     },
     "/heinzel/run-job-now": {
       "post": {
-        "description": "Try an approved job now; the app then asks `job-run` how it goes, a terminal waits for the end.\n\nRaises:\n    HeinzelError: If it isn't you, or the job can't run now.",
+        "description": "Run a job now; the app then asks `job-run` how it goes, a terminal waits for the end.\n\nRaises:\n    HeinzelError: If it isn't you, or the job can't run now.",
         "operationId": "heinzel_run_job_now",
         "requestBody": {
           "content": {
@@ -36254,7 +36241,49 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Try an approved job now; the app then asks `job-run` how it goes, a terminal waits for the end.",
+        "summary": "Run a job now; the app then asks `job-run` how it goes, a terminal waits for the end.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/save-job": {
+      "post": {
+        "description": "Give a Heinzel a job, or write one anew; it counts at once.\n\nRaises:\n    HeinzelError: If it isn't you, or the times don't fit together.",
+        "operationId": "heinzel_save_job",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_save_job_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HeinzelJobs"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Give a Heinzel a job, or write one anew; it counts at once.",
         "tags": [
           "heinzel"
         ]
@@ -36644,7 +36673,7 @@
     },
     "/heinzel/set-role": {
       "post": {
-        "description": "Say what a Heinzel is there for; a role alone lets it do nothing.",
+        "description": "Say what a Heinzel is there for; it hears that in every run.",
         "operationId": "heinzel_set_role",
         "requestBody": {
           "content": {
@@ -36678,7 +36707,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Say what a Heinzel is there for; a role alone lets it do nothing.",
+        "summary": "Say what a Heinzel is there for; it hears that in every run.",
         "tags": [
           "heinzel"
         ]
@@ -37047,6 +37076,48 @@
           }
         },
         "summary": "Stop the answer that is being written; what it has done stays, a change that has begun is finished.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/take-access": {
+      "post": {
+        "description": "Take back all a Heinzel may use; its jobs go on without it.",
+        "operationId": "heinzel_take_access",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_take_access_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HeinzelJobs"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Take back all a Heinzel may use; its jobs go on without it.",
         "tags": [
           "heinzel"
         ]
@@ -39236,7 +39307,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Access"
+                  "$ref": "#/components/schemas/heinzel__modules__system__connector___models__Access"
                 }
               }
             },
@@ -39362,7 +39433,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Access"
+                  "$ref": "#/components/schemas/heinzel__modules__system__connector___models__Access"
                 }
               }
             },

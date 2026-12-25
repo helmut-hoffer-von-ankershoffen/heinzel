@@ -392,11 +392,11 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Answer a Heinzel's question; only your own press in the app or your word at a terminal counts.
-         * @description Answer a Heinzel's question; only your own press in the app or your word at a terminal counts.
+         * Answer a Heinzel's question with a press in the app; a new Heinzel starts at once.
+         * @description Answer a Heinzel's question with a press in the app; a new Heinzel starts at once.
          *
          *     Raises:
-         *         HeinzelError: If it isn't you, the question is closed or changed, or you don't confirm at the terminal.
+         *         HeinzelError: If it isn't you in the app, or the question is closed or changed.
          */
         post: operations["heinzel_answer_ask"];
         delete?: never;
@@ -525,7 +525,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/heinzel/ask-job": {
+    "/heinzel/ask-access": {
         parameters: {
             query?: never;
             header?: never;
@@ -535,10 +535,10 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Ask for a new or a changed job; nothing of it runs before a person says yes to it.
-         * @description Ask for a new or a changed job; nothing of it runs before a person says yes to it.
+         * Ask for what a Heinzel may use in its jobs; it counts after your press in the app.
+         * @description Ask for what a Heinzel may use in its jobs; it counts after your press in the app.
          */
-        post: operations["heinzel_ask_job"];
+        post: operations["heinzel_ask_access"];
         delete?: never;
         options?: never;
         head?: never;
@@ -916,8 +916,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Show one run with every command's raw answer, to check the report against.
-         * @description Show one run with every command's raw answer, to check the report against.
+         * Show one run with its report.
+         * @description Show one run with its report.
          */
         get: operations["heinzel_job_run"];
         put?: never;
@@ -936,8 +936,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List the latest runs of a job with their reports, without the commands' raw answers.
-         * @description List the latest runs of a job with their reports, without the commands' raw answers.
+         * List the latest runs of a job with their reports.
+         * @description List the latest runs of a job with their reports.
          */
         get: operations["heinzel_job_runs"];
         put?: never;
@@ -956,8 +956,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Show a Heinzel's role, its jobs with their times, and what it asks you now.
-         * @description Show a Heinzel's role, its jobs with their times, and what it asks you now.
+         * Show a Heinzel's jobs with their times, what it may use, and what it asks you now.
+         * @description Show a Heinzel's jobs with their times, what it may use, and what it asks you now.
          */
         get: operations["heinzel_jobs"];
         put?: never;
@@ -1238,8 +1238,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Pause a job; it keeps your yes and runs at none of its times.
-         * @description Pause a job; it keeps your yes and runs at none of its times.
+         * Pause a job; it runs at none of its times until you let it go on.
+         * @description Pause a job; it runs at none of its times until you let it go on.
          */
         post: operations["heinzel_pause_job"];
         delete?: never;
@@ -1638,8 +1638,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Remove a job and take back your yes; its reports stay in the chat.
-         * @description Remove a job and take back your yes; its reports stay in the chat.
+         * Remove a job; its reports stay in the chat.
+         * @description Remove a job; its reports stay in the chat.
          */
         post: operations["heinzel_remove_job"];
         delete?: never;
@@ -1698,8 +1698,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Let a paused job run again as you approved it; it needs no new yes.
-         * @description Let a paused job run again as you approved it; it needs no new yes.
+         * Let a paused job run again at its times.
+         * @description Let a paused job run again at its times.
          */
         post: operations["heinzel_resume_job"];
         delete?: never;
@@ -1818,13 +1818,36 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Try an approved job now; the app then asks `job-run` how it goes, a terminal waits for the end.
-         * @description Try an approved job now; the app then asks `job-run` how it goes, a terminal waits for the end.
+         * Run a job now; the app then asks `job-run` how it goes, a terminal waits for the end.
+         * @description Run a job now; the app then asks `job-run` how it goes, a terminal waits for the end.
          *
          *     Raises:
          *         HeinzelError: If it isn't you, or the job can't run now.
          */
         post: operations["heinzel_run_job_now"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/heinzel/save-job": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Give a Heinzel a job, or write one anew; it counts at once.
+         * @description Give a Heinzel a job, or write one anew; it counts at once.
+         *
+         *     Raises:
+         *         HeinzelError: If it isn't you, or the times don't fit together.
+         */
+        post: operations["heinzel_save_job"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2004,8 +2027,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Say what a Heinzel is there for; a role alone lets it do nothing.
-         * @description Say what a Heinzel is there for; a role alone lets it do nothing.
+         * Say what a Heinzel is there for; it hears that in every run.
+         * @description Say what a Heinzel is there for; it hears that in every run.
          */
         post: operations["heinzel_set_role"];
         delete?: never;
@@ -2148,6 +2171,26 @@ export interface paths {
          * @description Stop the answer that is being written; what it has done stays, a change that has begun is finished.
          */
         post: operations["heinzel_stop_chat_turn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/heinzel/take-access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take back all a Heinzel may use; its jobs go on without it.
+         * @description Take back all a Heinzel may use; its jobs go on without it.
+         */
+        post: operations["heinzel_take_access"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5743,29 +5786,14 @@ export interface components {
     schemas: {
         /**
          * Access
-         * @description A connector's sign-in as its own provider sees it: account, grants, and what can be done (ADR 0136).
+         * @description All a Heinzel may use, in every one of its jobs: what the person's yes is bound to.
          */
-        Access: {
-            /** @description Its sign-in running now or ended last; none. */
-            flow?: components["schemas"]["SignInFlow"] | null;
+        "Access-Input": {
             /**
-             * Message
-             * @description What the request did, such as signing out; empty if nothing.
-             * @default
+             * May
+             * @description Each thing it may use.
              */
-            message: string;
-            /**
-             * Name
-             * @description Qualified name of the module, as `hz system connector list` names it.
-             */
-            name: string;
-            /** @description Who is signed in, which grants hold, and whether the tool can run. */
-            status: components["schemas"]["SignInStatus"];
-            /**
-             * Title
-             * @description Its name for people, e.g. `Google`.
-             */
-            title: string;
+            may?: (components["schemas"]["MayFolder"] | components["schemas"]["MayRead"])[];
         };
         /**
          * AccessList
@@ -6669,6 +6697,65 @@ export interface components {
              * @description The entries asked for, latest first.
              */
             writes?: components["schemas"]["AgentWrite"][];
+        };
+        /**
+         * Answered
+         * @description How the Heinzel stands after an answer, and which one was made by it.
+         */
+        Answered: {
+            /** @description What it may use, as the person approved it. */
+            access: components["schemas"]["heinzel__modules__heinzel___job_models__Access"];
+            /**
+             * Asks
+             * @description Its open questions, oldest first.
+             */
+            asks?: components["schemas"]["HeinzelAsk"][];
+            /**
+             * Created
+             * @description The Heinzel a yes has made; null otherwise.
+             */
+            created?: string | null;
+            /**
+             * Home
+             * @description Your home folder in this workspace; a folder may start with `~/` for it.
+             */
+            home: string;
+            /**
+             * Jobs
+             * @description Its jobs, oldest first.
+             */
+            jobs?: components["schemas"]["JobView"][];
+            /**
+             * Problem
+             * @description Why this Heinzel can't work now, such as the chosen AI; its jobs wait until then.
+             */
+            problem?: string | null;
+            /**
+             * Readable
+             * @description The kinds of data a Heinzel can read here now; asking for another one is refused.
+             */
+            readable: ("work-items" | "mail" | "calendar" | "documents")[];
+            /**
+             * Role
+             * @description What it is there for, in plain words.
+             * @default
+             */
+            role: string;
+            /**
+             * Service
+             * @description Whether the background service runs; without it no job starts by itself.
+             */
+            service: boolean;
+            /**
+             * Session Id
+             * @description The Heinzel.
+             */
+            session_id: string;
+            /**
+             * Zone
+             * @description The time zone of the workspace, whose clock the times mean, e.g. Europe/Berlin.
+             */
+            zone: string;
         };
         /**
          * AssetTypeDoc
@@ -8793,57 +8880,6 @@ export interface components {
              * @description The token, e.g. `primary` (`--color-primary`).
              */
             token: string;
-        };
-        /**
-         * CommandAnswer
-         * @description What one command said in one run, kept as it was.
-         */
-        CommandAnswer: {
-            /**
-             * Command
-             * @description The command as one line, for reading.
-             */
-            command: string;
-            /**
-             * Cut
-             * @description Whether the output was cut.
-             * @default false
-             */
-            cut: boolean;
-            /**
-             * Exit Code
-             * @description The program's exit code.
-             */
-            exit_code?: number | null;
-            /**
-             * Note
-             * @description What hz says about it, in plain words: why it is not known, what was cut, or what is missing.
-             * @default
-             */
-            note: string;
-            /**
-             * Outcome
-             * @description Only `answered` is an answer; everything else means: not known.
-             * @enum {string}
-             */
-            outcome: "answered" | "failed" | "timed-out" | "missing" | "not-run";
-            /**
-             * Output
-             * @description What it printed, cut at a limit.
-             * @default
-             */
-            output: string;
-            /**
-             * Says
-             * @description What the command is for.
-             */
-            says: string;
-            /**
-             * Seconds
-             * @description How long it took.
-             * @default 0
-             */
-            seconds: number;
         };
         /**
          * CompiledContract
@@ -11832,13 +11868,8 @@ export interface components {
          * @description One question to the person: a stored text and one press.
          */
         HeinzelAsk: {
-            /**
-             * Answered At
-             * @description When it was answered.
-             */
-            answered_at?: string | null;
-            /** @description The job as it is approved today; null for a new one. hz fills it in. */
-            approved?: components["schemas"]["HeinzelJob"] | null;
+            /** @description All this Heinzel may use after a yes, not only what is new. */
+            access?: components["schemas"]["heinzel__modules__heinzel___job_models__Access"] | null;
             /**
              * Ask Id
              * @description This question.
@@ -11861,12 +11892,15 @@ export interface components {
              * @description What the press must name.
              */
             digest: string;
+            /** @description What it may use today, to show what is new. */
+            has?: components["schemas"]["heinzel__modules__heinzel___job_models__Access"];
             /** @description Another Heinzel. */
             heinzel?: components["schemas"]["NewHeinzel"] | null;
-            /** @description A new job, or a changed one. */
-            job?: components["schemas"]["HeinzelJob"] | null;
-            /** @description A move. */
-            move?: components["schemas"]["Move"] | null;
+            /**
+             * Problem
+             * @description Why the other Heinzel could not work now, such as the chosen AI; null when it can.
+             */
+            problem?: string | null;
             /**
              * Session Id
              * @description The Heinzel that asks, or that the person changes.
@@ -11878,19 +11912,17 @@ export interface components {
              * @default open
              * @enum {string}
              */
-            state: "open" | "yes" | "no" | "replaced";
-            /** @description The old task a job would take over. */
-            takes_over?: components["schemas"]["TakesOver"] | null;
+            state: "open" | "yes" | "no";
             /**
              * Why
-             * @description The Heinzel's reason, in its own words.
+             * @description The reason, in the Heinzel's own words.
              * @default
              */
             why: string;
         };
         /**
          * HeinzelJob
-         * @description What the person agrees to with one yes: every word of it counts.
+         * @description What a Heinzel does for its person: a prompt in plain words, and a time.
          */
         HeinzelJob: {
             /**
@@ -11899,24 +11931,13 @@ export interface components {
              */
             job_id: string;
             /**
-             * May
-             * @description All it may do without asking.
-             */
-            may?: (components["schemas"]["MayCommands"] | components["schemas"]["MayRead"])[];
-            /**
-             * Minutes
-             * @description Longest turn, after commands.
-             * @default 5
-             */
-            minutes: number;
-            /**
              * Task
              * @description What to do, in plain words.
              */
             task: string;
             /**
              * Tell
-             * @description When it sends a notice; the report is in the chat every time.
+             * @description When it sends a notification; the report is in the chat every time.
              * @default needs-you
              * @enum {string}
              */
@@ -11926,14 +11947,22 @@ export interface components {
              * @description A short name for the job.
              */
             title: string;
+            /**
+             * Today
+             * @description Whether its latest report stands on Today.
+             * @default false
+             */
+            today: boolean;
             /** @description When it runs. */
             when?: components["schemas"]["JobWhen"];
         };
         /**
          * HeinzelJobs
-         * @description A Heinzel's role, its jobs and what it waits for.
+         * @description What a Heinzel is there for, its jobs, what it may use and what it asks.
          */
         HeinzelJobs: {
+            /** @description What it may use, as the person approved it. */
+            access: components["schemas"]["heinzel__modules__heinzel___job_models__Access"];
             /**
              * Asks
              * @description Its open questions, oldest first.
@@ -11950,8 +11979,13 @@ export interface components {
              */
             jobs?: components["schemas"]["JobView"][];
             /**
+             * Problem
+             * @description Why this Heinzel can't work now, such as the chosen AI; its jobs wait until then.
+             */
+            problem?: string | null;
+            /**
              * Readable
-             * @description The kinds of data a job can read here now; a job that names another one is refused.
+             * @description The kinds of data a Heinzel can read here now; asking for another one is refused.
              */
             readable: ("work-items" | "mail" | "calendar" | "documents")[];
             /**
@@ -11970,11 +12004,6 @@ export interface components {
              * @description The Heinzel.
              */
             session_id: string;
-            /**
-             * Together Minutes
-             * @description How long all commands of one run may take together, in minutes; the same for every job.
-             */
-            together_minutes: number;
             /**
              * Zone
              * @description The time zone of the workspace, whose clock the times mean, e.g. Europe/Berlin.
@@ -12490,44 +12519,6 @@ export interface components {
             disclosure: "Only current-turn items count; deduplication is scoped to the approved source and contract.";
         };
         /**
-         * JobCommand
-         * @description One exact command, the same words every time.
-         */
-        JobCommand: {
-            /**
-             * Argv
-             * @description The program and its words; no shell. The whole words `{today}` and `{yesterday}` become the date, YYYY-MM-DD; every other word stays as it is.
-             */
-            argv: string[];
-            /**
-             * Codes
-             * @description The exit codes that count as an answer; with any other one the answer is not known.
-             */
-            codes?: number[];
-            /**
-             * Keep
-             * @description When the answer is JSON: the keys the Heinzel hears, like `stale` or `due.items`; empty means all of it. The whole answer stays with the run.
-             */
-            keep?: string[];
-            /**
-             * Reading
-             * @description How to read the answer: what is good, what is bad, what is a known wait.
-             * @default
-             */
-            reading: string;
-            /**
-             * Says
-             * @description What its answer tells, in a few plain words.
-             */
-            says: string;
-            /**
-             * Timeout Seconds
-             * @description Longest run.
-             * @default 60
-             */
-            timeout_seconds: number;
-        };
-        /**
          * JobDoc
          * @description A job the daemon runs for the module (ADR 0020).
          */
@@ -12653,18 +12644,13 @@ export interface components {
          */
         JobRun: {
             /**
-             * Answers
-             * @description What the commands said.
-             */
-            answers?: components["schemas"]["CommandAnswer"][];
-            /**
              * Job Id
              * @description The job.
              */
             job_id: string;
             /**
              * Meant For
-             * @description The time it was due; null for Try it now.
+             * @description The time it was due; null for the first one after a yes and for Try it now.
              */
             meant_for?: string | null;
             /**
@@ -12707,29 +12693,21 @@ export interface components {
          * @description A job as it stands.
          */
         JobView: {
-            /** @description The approved job; before the first yes, the one that waits. */
+            /** @description The job. */
             job: components["schemas"]["HeinzelJob"];
-            /** @description The latest run, without the commands' answers. */
+            /** @description The latest run. */
             last_run?: components["schemas"]["JobRun"] | null;
             /**
              * Next Run
              * @description When it runs next.
              */
             next_run?: string | null;
-            /** @description A question about this job that waits. */
-            open_ask?: components["schemas"]["HeinzelAsk"] | null;
-            /**
-             * Problem
-             * @description Why it can't run now, in plain words; empty when it can.
-             * @default
-             */
-            problem: string;
             /**
              * State
-             * @description Waiting for a yes, on, or paused by the person.
+             * @description Whether its times count.
              * @enum {string}
              */
-            state: "waiting" | "on" | "paused";
+            state: "on" | "paused";
         };
         /**
          * JobWhen
@@ -13341,29 +13319,24 @@ export interface components {
             url: string;
         };
         /**
-         * MayCommands
-         * @description Run these commands in this folder before each turn; the Heinzel gets their answers, never a choice.
+         * MayFolder
+         * @description Work in one folder by itself, with the person's rights: files, any command, the network.
          */
-        MayCommands: {
-            /**
-             * Commands
-             * @description In this order.
-             */
-            commands: components["schemas"]["JobCommand"][];
+        MayFolder: {
             /**
              * Folder
              * @description The folder, as a full path; `~/` is your home folder, and hz keeps the real path it leads to.
              */
             folder: string;
             /**
-             * @description This entry runs commands. (enum property replaced by openapi-typescript)
+             * @description This entry works in a folder. (enum property replaced by openapi-typescript)
              * @enum {string}
              */
-            kind: "commands";
+            kind: "folder";
         };
         /**
          * MayRead
-         * @description Read one kind of the person's data in this job (ADR 0193).
+         * @description Read one kind of the person's data (ADR 0193).
          */
         MayRead: {
             /**
@@ -13912,17 +13885,6 @@ export interface components {
             version: string;
         };
         /**
-         * Move
-         * @description A move to another workspace of the person.
-         */
-        Move: {
-            /**
-             * Workspace
-             * @description The name of the workspace it would move to.
-             */
-            workspace: string;
-        };
-        /**
          * MovedTo
          * @description When an invitation is now.
          */
@@ -14038,16 +14000,18 @@ export interface components {
         };
         /**
          * NewHeinzel
-         * @description Another Heinzel that is suggested; its jobs come with it and are part of the same yes.
+         * @description Another Heinzel that is suggested: who it is, its jobs and what it may use, for one yes.
          */
         NewHeinzel: {
-            /** @description Its look; null lets hz pick one. */
-            appearance?: components["schemas"]["HeinzelAppearance"] | null;
+            /** @description What it may use; often nothing. */
+            access?: components["schemas"]["heinzel__modules__heinzel___job_models__Access"];
+            /** @description The look it will have; hz picks what nobody chose. */
+            appearance: components["schemas"]["HeinzelAppearance"];
             /**
              * Jobs
-             * @description Its first jobs.
+             * @description Its jobs; each runs once as soon as the person says yes.
              */
-            jobs?: components["schemas"]["HeinzelJob"][];
+            jobs: components["schemas"]["HeinzelJob"][];
             /**
              * Name
              * @description Its name.
@@ -19983,28 +19947,6 @@ export interface components {
             version: string;
         };
         /**
-         * TakesOver
-         * @description Something else does this task today; hz never switches that off itself.
-         */
-        TakesOver: {
-            /**
-             * Beside
-             * @description Both run for now; false: the person switches the old one off.
-             * @default true
-             */
-            beside: boolean;
-            /**
-             * What
-             * @description The old task, as the person knows it.
-             */
-            what: string;
-            /**
-             * Where
-             * @description Where it runs today.
-             */
-            where: string;
-        };
-        /**
          * TaskInfo
          * @description One task of the resident background service, from its heartbeat.
          */
@@ -22449,6 +22391,43 @@ export interface components {
             summary: string;
         };
         /**
+         * Access
+         * @description All a Heinzel may use, in every one of its jobs: what the person's yes is bound to.
+         */
+        heinzel__modules__heinzel___job_models__Access: {
+            /**
+             * May
+             * @description Each thing it may use.
+             */
+            may?: (components["schemas"]["MayFolder"] | components["schemas"]["MayRead"])[];
+        };
+        /**
+         * Access
+         * @description A connector's sign-in as its own provider sees it: account, grants, and what can be done (ADR 0136).
+         */
+        heinzel__modules__system__connector___models__Access: {
+            /** @description Its sign-in running now or ended last; none. */
+            flow?: components["schemas"]["SignInFlow"] | null;
+            /**
+             * Message
+             * @description What the request did, such as signing out; empty if nothing.
+             * @default
+             */
+            message: string;
+            /**
+             * Name
+             * @description Qualified name of the module, as `hz system connector list` names it.
+             */
+            name: string;
+            /** @description Who is signed in, which grants hold, and whether the tool can run. */
+            status: components["schemas"]["SignInStatus"];
+            /**
+             * Title
+             * @description Its name for people, e.g. `Google`.
+             */
+            title: string;
+        };
+        /**
          * Waiting
          * @description How many things wait for the person behind one sidebar entry, counted from what its plugin keeps.
          */
@@ -22597,7 +22576,7 @@ export interface components {
             session_id: string;
             /**
              * Yes
-             * @description Yes, it may do exactly this; or no.
+             * @description Yes, exactly this; or no.
              */
             yes: boolean;
         };
@@ -22721,23 +22700,15 @@ export interface components {
              */
             session_id: string;
         };
-        /** heinzel_ask_job_Input */
-        heinzel_ask_job_Input: {
-            /** @description The whole job, new or changed; the same job_id changes it. */
-            job: components["schemas"]["HeinzelJob"];
+        /** heinzel_ask_access_Input */
+        heinzel_ask_access_Input: {
+            /** @description All it may use then, not only what is new. */
+            access: components["schemas"]["Access-Input"];
             /**
              * Session Id
              * @description The stable personal session id returned by new-chat or sessions.
              */
             session_id: string;
-            /** @description What does this task today, if something does. */
-            takes_over?: components["schemas"]["TakesOver"] | null;
-            /**
-             * Why
-             * @description Why, in a sentence or two.
-             * @default
-             */
-            why: string;
         };
         /** heinzel_associate_artifact_Input */
         heinzel_associate_artifact_Input: {
@@ -23335,6 +23306,59 @@ export interface components {
              */
             session_id: string;
         };
+        /** heinzel_save_job_Input */
+        heinzel_save_job_Input: {
+            /**
+             * At
+             * @description Or clock times, like 07:00.
+             */
+            at?: string[] | null;
+            /**
+             * Days
+             * @description With clock times, like mon; empty: every day.
+             */
+            days?: string[] | null;
+            /**
+             * Every Minutes
+             * @description Every so many minutes; 60 is every full hour.
+             */
+            every_minutes?: number | null;
+            /**
+             * Job Id
+             * @description The job this replaces; empty: a new one.
+             * @default
+             */
+            job_id: string;
+            /**
+             * Session Id
+             * @description The stable personal session id returned by new-chat or sessions.
+             */
+            session_id: string;
+            /**
+             * Task
+             * @description What to do, in plain words.
+             */
+            task: string;
+            /**
+             * Tell
+             * @description When it sends a notification.
+             * @default needs-you
+             * @enum {string}
+             */
+            tell: "needs-you" | "every-time" | "never";
+            /**
+             * Title
+             * @description Its name; empty: the first words of the task.
+             * @default
+             */
+            title: string;
+            /**
+             * Today
+             * @description Whether its latest report stands on Today.
+             * @default false
+             */
+            today: boolean;
+        };
         /** heinzel_schedule_control_Input */
         heinzel_schedule_control_Input: {
             /**
@@ -23461,6 +23485,14 @@ export interface components {
              * @description A stable client request id; reuse it only for an exact retry.
              */
             request_id: string;
+            /**
+             * Session Id
+             * @description The stable personal session id returned by new-chat or sessions.
+             */
+            session_id: string;
+        };
+        /** heinzel_take_access_Input */
+        heinzel_take_access_Input: {
             /**
              * Session Id
              * @description The stable personal session id returned by new-chat or sessions.
@@ -23837,7 +23869,7 @@ export interface components {
     headers: never;
     pathItems: never;
 }
-export type SchemaAccess = components['schemas']['Access'];
+export type SchemaAccessInput = components['schemas']['Access-Input'];
 export type SchemaAccessList = components['schemas']['AccessList'];
 export type SchemaAccessOption = components['schemas']['AccessOption'];
 export type SchemaAccessTestReport = components['schemas']['AccessTestReport'];
@@ -23858,6 +23890,7 @@ export type SchemaAgenda = components['schemas']['Agenda'];
 export type SchemaAgentResult = components['schemas']['AgentResult'];
 export type SchemaAgentWrite = components['schemas']['AgentWrite'];
 export type SchemaAgentWrites = components['schemas']['AgentWrites'];
+export type SchemaAnswered = components['schemas']['Answered'];
 export type SchemaAssetTypeDoc = components['schemas']['AssetTypeDoc'];
 export type SchemaAssetView = components['schemas']['AssetView'];
 export type SchemaAttachmentRef = components['schemas']['AttachmentRef'];
@@ -23918,7 +23951,6 @@ export type SchemaClaudeSummary = components['schemas']['ClaudeSummary'];
 export type SchemaClickAction = components['schemas']['ClickAction'];
 export type SchemaClickSaving = components['schemas']['ClickSaving'];
 export type SchemaColourDoc = components['schemas']['ColourDoc'];
-export type SchemaCommandAnswer = components['schemas']['CommandAnswer'];
 export type SchemaCompiledContract = components['schemas']['CompiledContract'];
 export type SchemaComputeBreakdown = components['schemas']['ComputeBreakdown'];
 export type SchemaComputeFamily = components['schemas']['ComputeFamily'];
@@ -24020,7 +24052,6 @@ export type SchemaInstalledPlugin = components['schemas']['InstalledPlugin'];
 export type SchemaInstalledSkill = components['schemas']['InstalledSkill'];
 export type SchemaInvitee = components['schemas']['Invitee'];
 export type SchemaItemNotificationPolicy = components['schemas']['ItemNotificationPolicy'];
-export type SchemaJobCommand = components['schemas']['JobCommand'];
 export type SchemaJobDoc = components['schemas']['JobDoc'];
 export type SchemaJobInfo = components['schemas']['JobInfo'];
 export type SchemaJobRun = components['schemas']['JobRun'];
@@ -24050,7 +24081,7 @@ export type SchemaLogLine = components['schemas']['LogLine'];
 export type SchemaLogin = components['schemas']['Login'];
 export type SchemaLongRun = components['schemas']['LongRun'];
 export type SchemaManualInstall = components['schemas']['ManualInstall'];
-export type SchemaMayCommands = components['schemas']['MayCommands'];
+export type SchemaMayFolder = components['schemas']['MayFolder'];
 export type SchemaMayRead = components['schemas']['MayRead'];
 export type SchemaMeasurements = components['schemas']['Measurements'];
 export type SchemaMeetingCard = components['schemas']['MeetingCard'];
@@ -24065,7 +24096,6 @@ export type SchemaModelPolicyReview = components['schemas']['ModelPolicyReview']
 export type SchemaModelTestResult = components['schemas']['ModelTestResult'];
 export type SchemaModuleDoc = components['schemas']['ModuleDoc'];
 export type SchemaModuleInfo = components['schemas']['ModuleInfo'];
-export type SchemaMove = components['schemas']['Move'];
 export type SchemaMovedTo = components['schemas']['MovedTo'];
 export type SchemaNavEntry = components['schemas']['NavEntry'];
 export type SchemaNavSettings = components['schemas']['NavSettings'];
@@ -24232,7 +24262,6 @@ export type SchemaSuggestedTrigger = components['schemas']['SuggestedTrigger'];
 export type SchemaSuggestionList = components['schemas']['SuggestionList'];
 export type SchemaSupervisor = components['schemas']['Supervisor'];
 export type SchemaSystemInfo = components['schemas']['SystemInfo'];
-export type SchemaTakesOver = components['schemas']['TakesOver'];
 export type SchemaTaskInfo = components['schemas']['TaskInfo'];
 export type SchemaTeamGraphDocument = components['schemas']['TeamGraphDocument'];
 export type SchemaTeamShow = components['schemas']['TeamShow'];
@@ -24297,6 +24326,8 @@ export type SchemaWorkspaceWebVersion = components['schemas']['WorkspaceWebVersi
 export type SchemaAiAccessRemoveKeyInput = components['schemas']['ai_access_remove_key_Input'];
 export type SchemaAiAccessSetKeyInput = components['schemas']['ai_access_set_key_Input'];
 export type SchemaHeinzelModulesGraphModelsWaiting = components['schemas']['heinzel__modules__graph___models__Waiting'];
+export type SchemaHeinzelModulesHeinzelJobModelsAccess = components['schemas']['heinzel__modules__heinzel___job_models__Access'];
+export type SchemaHeinzelModulesSystemConnectorModelsAccess = components['schemas']['heinzel__modules__system__connector___models__Access'];
 export type SchemaHeinzelModulesSystemUiModelsWaiting = components['schemas']['heinzel__modules__system__ui___models__Waiting'];
 export type SchemaHeinzelModulesTrackerModelsUnread = components['schemas']['heinzel__modules__tracker___models__Unread'];
 export type SchemaHeinzelServicesCoreAttentionModelsUnread = components['schemas']['heinzel__services__core___attention_models__Unread'];
@@ -24310,7 +24341,7 @@ export type SchemaHeinzelApproveAgentScheduleInput = components['schemas']['hein
 export type SchemaHeinzelApproveConnectedReadInput = components['schemas']['heinzel_approve_connected_read_Input'];
 export type SchemaHeinzelApproveConnectedReadSetInput = components['schemas']['heinzel_approve_connected_read_set_Input'];
 export type SchemaHeinzelApproveModelGrantInput = components['schemas']['heinzel_approve_model_grant_Input'];
-export type SchemaHeinzelAskJobInput = components['schemas']['heinzel_ask_job_Input'];
+export type SchemaHeinzelAskAccessInput = components['schemas']['heinzel_ask_access_Input'];
 export type SchemaHeinzelAssociateArtifactInput = components['schemas']['heinzel_associate_artifact_Input'];
 export type SchemaHeinzelCalendarHeinzelChooseInput = components['schemas']['heinzel_calendar_heinzel_choose_Input'];
 export type SchemaHeinzelChatInput = components['schemas']['heinzel_chat_Input'];
@@ -24343,6 +24374,7 @@ export type SchemaHeinzelRevokeConnectedReadInput = components['schemas']['heinz
 export type SchemaHeinzelRevokeConnectedReadSetInput = components['schemas']['heinzel_revoke_connected_read_set_Input'];
 export type SchemaHeinzelRevokeReleaseWorkflowInput = components['schemas']['heinzel_revoke_release_workflow_Input'];
 export type SchemaHeinzelRunJobNowInput = components['schemas']['heinzel_run_job_now_Input'];
+export type SchemaHeinzelSaveJobInput = components['schemas']['heinzel_save_job_Input'];
 export type SchemaHeinzelScheduleControlInput = components['schemas']['heinzel_schedule_control_Input'];
 export type SchemaHeinzelSearchAgentConversationsInput = components['schemas']['heinzel_search_agent_conversations_Input'];
 export type SchemaHeinzelSearchConversationInput = components['schemas']['heinzel_search_conversation_Input'];
@@ -24350,6 +24382,7 @@ export type SchemaHeinzelSetLevelInput = components['schemas']['heinzel_set_leve
 export type SchemaHeinzelSetRoleInput = components['schemas']['heinzel_set_role_Input'];
 export type SchemaHeinzelShareDraftLinkInput = components['schemas']['heinzel_share_draft_link_Input'];
 export type SchemaHeinzelStopChatTurnInput = components['schemas']['heinzel_stop_chat_turn_Input'];
+export type SchemaHeinzelTakeAccessInput = components['schemas']['heinzel_take_access_Input'];
 export type SchemaHeinzelTakeBackDataInput = components['schemas']['heinzel_take_back_data_Input'];
 export type SchemaOrgAttentionWebActInput = components['schemas']['org_attention_web_act_Input'];
 export type SchemaOrgCalendarAnswerInput = components['schemas']['org_calendar_answer_Input'];
@@ -24940,7 +24973,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HeinzelJobs"];
+                    "application/json": components["schemas"]["Answered"];
                 };
             };
             /** @description Validation Error */
@@ -25152,7 +25185,7 @@ export interface operations {
             };
         };
     };
-    heinzel_ask_job: {
+    heinzel_ask_access: {
         parameters: {
             query?: never;
             header?: never;
@@ -25161,7 +25194,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["heinzel_ask_job_Input"];
+                "application/json": components["schemas"]["heinzel_ask_access_Input"];
             };
         };
         responses: {
@@ -27263,6 +27296,39 @@ export interface operations {
             };
         };
     };
+    heinzel_save_job: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["heinzel_save_job_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HeinzelJobs"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     heinzel_schedule_control: {
         parameters: {
             query?: never;
@@ -27769,6 +27835,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UserTurnStop"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_take_access: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["heinzel_take_access_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HeinzelJobs"];
                 };
             };
             /** @description Validation Error */
@@ -29195,7 +29294,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Access"];
+                    "application/json": components["schemas"]["heinzel__modules__system__connector___models__Access"];
                 };
             };
             /** @description Validation Error */
@@ -29294,7 +29393,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Access"];
+                    "application/json": components["schemas"]["heinzel__modules__system__connector___models__Access"];
                 };
             };
             /** @description Validation Error */

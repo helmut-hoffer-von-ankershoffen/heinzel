@@ -23,6 +23,7 @@ from heinzel.kernel.ai._ai_models import PluginModelChoice
 from heinzel.modules.heinzel._autonomous_schedule import model_binding_fingerprint
 from heinzel.modules.heinzel._models import HeinzelSettings
 from heinzel.modules.heinzel._user_chat import UserChatService
+from heinzel.modules.system.runner._models import RunnerSettings
 from heinzel.modules.system.runner._snapshot import RunnerSnapshotService
 from tests.unit.modules.user_chat_test import setup_chat
 
@@ -88,6 +89,8 @@ class Settings:
             return HeinzelSettings(subscription_budget_mode=self.mode)
         if cls is PluginModelChoice:
             return PluginModelChoice(plugin_model=self.model, plugin_effort=self.effort)
+        if cls is RunnerSettings:
+            return RunnerSettings()
         msg = f"Unexpected settings {cls.__name__}"
         raise AssertionError(msg)
 

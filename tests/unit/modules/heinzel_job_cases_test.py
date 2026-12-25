@@ -1,7 +1,7 @@
-"""Three lives a job must fit, each from the yes to the report, with made-up data (ADR 0194).
+"""Three lives a job must fit, each from its time to the report, with made-up data (ADR 0194).
 
-A: a watch over a project, with commands. B: a private life, with the calendar and no command. C: leading a team, with
-what changed in the issue tracker. None of them may depend on which AI thinks.
+A: the time, once an hour, which reads nothing. B: a private life, with the calendar. C: leading a team, with what
+changed in the issue tracker. None of them may depend on which AI thinks.
 """
 
 import json
@@ -16,8 +16,8 @@ from heinzel import CallIdentity, CurrentUser, HeinzelError, Module, Notificatio
 from heinzel.kernel import Progress
 from heinzel.modules.ai.dummy import DummyModels
 from heinzel.modules.heinzel._job_journal import JobJournal
-from heinzel.modules.heinzel._job_models import HeinzelJob, JobCommand, JobWhen, MayCommands, MayRead
-from heinzel.modules.heinzel._job_reads import readable
+from heinzel.modules.heinzel._job_models import Access, HeinzelJob, JobWhen, MayRead
+from heinzel.modules.heinzel._job_reads import readable, refuse_unable
 from heinzel.modules.heinzel._job_runs import JobRuns, job_lets
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._user_chat import UserChatService
@@ -75,14 +75,15 @@ class Life:
         answer = {"report": "Done", "summary": self.report}
         return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, answer)])
 
-    def run(self, job: HeinzelJob, *, plugin: object = None, config: object = None):
-        """Ask through the operation's own check, say yes, and let the service run it at its time."""
-        from heinzel.modules.heinzel._job_reads import refuse_unreadable
-
-        refuse_unreadable(self.kernel, job)
+    def run(self, job: HeinzelJob, *reads: str, plugin: object = None, config: object = None):
+        """Give the job, say yes to what it reads, and let the service run it at its time."""
+        access = Access(may=[MayRead(data=kind) for kind in reads])
+        refuse_unable(self.kernel, access)
         with self.user.local("web-session"):
-            ask = self.journal.ask(self.session, job, by="person")
-            self.journal.answer(self.session, ask.ask_id, ask.digest, yes=True)
+            self.journal.save(self.session, job)
+            if reads:
+                ask = self.journal.ask(self.session, access, by="person")
+                self.journal.answer(self.session, ask.ask_id, ask.digest, yes=True)
         thinks = plugin or Plugin(lambda name: FunctionModel(self.model, model_name=name))
         chat = UserChatService(
             self.crud,
@@ -118,102 +119,77 @@ def pip(make_kernel):
         yield Life(kernel)
 
 
-def watch(folder) -> HeinzelJob:
-    look = [
-        JobCommand(
-            says="Whether the shop answers", argv=["python3", "-c", "print('shop: 200')"], reading="200 is good."
-        ),
-        JobCommand(
-            says="Orders that wait", argv=["python3", "-c", "print('orders waiting: 12')"], reading="Over 10 is bad."
-        ),
-    ]
-    return HeinzelJob(
-        job_id="watch-the-shop",
-        title="Watch the shop",
-        task="Judge the answers. Report only what is wrong.",
-        when=JobWhen(times=["07:25"]),
-        may=[MayCommands(folder=str(folder), commands=look)],
-        minutes=1,
-    )
-
-
+HOURLY = HeinzelJob(
+    job_id="the-time",
+    title="The time",
+    task="Say what time it is now.",
+    when=JobWhen(every_minutes=60),
+    tell="every-time",
+)
 MORNING = HeinzelJob(
     job_id="my-morning",
     title="My morning",
     task="Look at my day, write what I could answer Ada, and remind me of one thing.",
     when=JobWhen(days=list(WORKDAYS), times=["07:00"]),
-    may=[MayRead(data="calendar")],
-    minutes=1,
 )
 MONDAY = HeinzelJob(
     job_id="one-to-ones",
     title="Prepare the one-to-ones",
     task="Collect what changed for each person and prepare the week's talks.",
     when=JobWhen(days=["mon"], times=["06:30"]),
-    may=[MayRead(data="work-items")],
-    minutes=1,
 )
 
 
-@pytest.fixture
-def shop(tmp_path):
-    folder = tmp_path / "shop"
-    folder.mkdir()
-    return folder
+def test_the_time_goes_out_once_an_hour_and_the_run_is_offered_no_tool(pip):
+    pip.report = "It is 13:00."
+    [let], run = pip.run(HOURLY)
+    assert (let.schedule, run.outcome, run.report) == ("0 * * * *", "done", pip.report)
+    assert pip.notices.sent == [("The time", "It is 13:00.")]
+    assert pip.offered == set()
 
 
-def test_a_watch_over_a_project_judges_fixed_commands_and_tells_what_is_wrong(pip, shop):
-    pip.steps = [("use_tool", {"name": "job:tell", "arguments": {"text": "12 orders wait in the shop."}})]
-    pip.report = "12 orders wait. The shop answers."
-    [let], run = pip.run(watch(shop))
-    assert (let.schedule, run.outcome, run.report) == ("25 7 * * *", "done", pip.report)
-    assert "orders waiting: 12" in pip.said[0]
-    assert pip.notices.sent == [("Watch the shop", "12 orders wait in the shop.")]
-    assert not any("life" in name for name in pip.offered), "a run with commands reads none of the person's data"
-
-
-def test_a_private_morning_needs_no_command_no_folder_and_no_press(pip):
+def test_a_private_morning_needs_no_folder_and_no_press(pip):
     pip.steps = [
         ("mcp__hz__life_day", {}),
         ("use_tool", {"name": "job:tell", "arguments": {"text": "Take the book for Ada."}}),
     ]
     pip.report = "Dinner at 19:00. You could answer Ada: “I'll be there, with the book.”"
-    [let], run = pip.run(MORNING)
+    [let], run = pip.run(MORNING, "calendar")
     assert (let.schedule, run.outcome, run.report) == ("0 7 * * MON,TUE,WED,THU,FRI", "done", pip.report)
     assert DINNER in pip.said[1]
-    assert pip.notices.sent == [("My morning", "Take the book for Ada.")]
+    assert pip.notices.sent == [("My morning", "There is something to read for you in the chat.")]
 
 
-def test_a_team_s_monday_reads_the_tracker_and_nothing_the_job_does_not_name(pip):
+def test_a_team_s_monday_reads_the_tracker_and_nothing_nobody_approved(pip):
     pip.steps = [("mcp__hz__life_week", {}), ("mcp__hz__life_day", {})]
     pip.report = "Bo: closed the payroll export. Kim: opened the new front page."
-    [let], run = pip.run(MONDAY)
+    [let], run = pip.run(MONDAY, "work-items")
     assert (let.schedule, run.outcome, run.report) == ("30 6 * * MON", "done", pip.report)
     assert CHANGED[0] in pip.said[1]
-    assert "Unknown tool name: 'mcp__hz__life_day'" in pip.said[2]  # the card is the list of its tools
+    assert "Unknown tool name: 'mcp__hz__life_day'" in pip.said[2]  # what was approved is the list of its tools
     assert not {"mcp__hz__life_day", "mcp__hz__system_bookmark_add"} & pip.offered
     assert DINNER not in str(pip.said)
 
 
 @pytest.mark.parametrize("kind", ["mail", "documents"])
-def test_what_a_job_can_not_read_yet_is_said_when_it_is_asked_for(pip, kind):
+def test_what_a_heinzel_can_not_read_yet_is_said_when_it_is_asked_for(pip, kind):
     assert {"calendar", "work-items"} <= readable(pip.kernel)
-    with pytest.raises(HeinzelError, match=f"can't read your {kind} yet"):
-        pip.run(MORNING.model_copy(update={"may": [MayRead(data="calendar"), MayRead(data=kind)]}))
+    with pytest.raises(HeinzelError, match=f"can't read your {kind} by itself yet"):
+        pip.run(MORNING, "calendar", kind)
     assert pip.journal.standing(pip.session).asks == []
 
 
-@pytest.mark.parametrize("case", ["watch", "morning", "monday"])
+@pytest.mark.parametrize("case", ["hourly", "morning", "monday"])
 @pytest.mark.parametrize("access", ["dummy", "claude-code"])
-def test_no_case_depends_on_which_ai_thinks(pip, shop, tmp_path, case, access):
-    job = {"watch": watch(shop), "morning": MORNING, "monday": MONDAY}[case]
+def test_no_case_depends_on_which_ai_thinks(pip, tmp_path, case, access):
+    job, *reads = {"hourly": [HOURLY], "morning": [MORNING, "calendar"], "monday": [MONDAY, "work-items"]}[case]
     if access == "dummy":
-        _, run = pip.run(job, plugin=DummyModels())
+        _, run = pip.run(job, *reads, plugin=DummyModels())
         report = "42"
     else:
-        executable = fake_claude(tmp_path, tool="job:tell", arguments={"text": "Look at this."})
-        _, run = pip.run(job, config=FixtureConfig(executable))
+        tells = {"tool": "job:tell", "arguments": {"text": "Look at this."}} if job.tell == "needs-you" else {}
+        _, run = pip.run(job, *reads, config=FixtureConfig(fake_claude(tmp_path, **tells)))
         report = "A real recorded reply"
-        assert pip.notices.sent == [(job.title, "Look at this.")]
         assert job.task in json.dumps(json.loads((tmp_path / "prompt-input").read_text(encoding="utf-8")))
+        assert len(pip.notices.sent) == 1
     assert (run.outcome, run.report) == ("done", report)

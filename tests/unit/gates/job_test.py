@@ -9,68 +9,75 @@ from heinzel import SessionEvent
 from heinzel.kernel import HeinzelError
 from heinzel.modules.heinzel import _direct_tools, _job_operations
 from heinzel.modules.heinzel._job_journal import JobJournal, digest_of
-from heinzel.modules.heinzel._job_models import HeinzelAsk, HeinzelJob, JobWhen, MayRead
-from heinzel.modules.heinzel._job_reads import reading_tools, refuse_unreadable
-from heinzel.modules.heinzel._job_records import ANSWERED, ASKED, PAUSED, REMOVED, RETIRED
+from heinzel.modules.heinzel._job_models import Access, HeinzelAsk, HeinzelJob, JobWhen, MayRead
+from heinzel.modules.heinzel._job_reads import reading_tools, refuse_unable
+from heinzel.modules.heinzel._job_records import ANSWERED, ASKED, PAUSED, REMOVED, RETIRED, SAVED, TAKEN
 from heinzel.modules.heinzel._job_runs import JobRuns
 from heinzel.modules.heinzel._job_turn import JobRights
 from tests._fail_closed import Case, Gate, assert_fails_closed, give, ids, inner
 
 pytestmark = pytest.mark.unit
 
-JOB = HeinzelJob(
-    job_id="blog", title="Blog", task="Look.", when=JobWhen(times=["08:00"]), may=[MayRead(data="calendar")]
-)
-OTHER = JOB.model_copy(update={"task": "Look, and change it."})
+JOB = HeinzelJob(job_id="blog", title="Blog", task="Look.", when=JobWhen(times=["08:00"]))
+CALENDAR, MAIL = (Access(may=[MayRead(data=kind)]) for kind in ("calendar", "mail"))
 WRITES = frozenset({"private:read", "private:write"})
 PIP = "hz-" + "0" * 26
 NOW = datetime(2026, 12, 25, tzinfo=UTC)
-ASK = HeinzelAsk(ask_id="ask-1", session_id=PIP, by="person", asked_at=NOW, job=JOB, digest=digest_of(JOB))
+ASK = HeinzelAsk(ask_id="ask-1", session_id=PIP, by="person", asked_at=NOW, access=CALENDAR, digest=digest_of(CALENDAR))
 
 
 def event(seq, kind, key, **data):
-    return SessionEvent.model_construct(seq=seq, ts=NOW, kind=kind, key=key, turn=None, data={"job_id": "blog", **data})
+    return SessionEvent.model_construct(seq=seq, ts=NOW, kind=kind, key=key, turn=None, data=data)
 
 
-def ask_approved(evidence, _world):
-    """The journal of one Heinzel with one question and one answer."""
-    answer = evidence["answer"]
-    events = [
-        event(1, ASKED, "ask-1", digest=ASK.digest),
-        SessionEvent.model_construct(seq=2, ts=NOW, kind=ANSWERED, key="ask-1", turn=None, data=answer),
-        *([event(3, evidence["then"], "later")] if evidence["then"] else []),
-    ]
-    crud = SimpleNamespace(
-        repository=SimpleNamespace(control_read=lambda _: give(evidence["journal"]) or SimpleNamespace(events=events)),
-        read_body=lambda *_: give(evidence["asked"]),
+def journal_of(events, broken, body) -> JobJournal:
+    """The journal of one Heinzel."""
+    return JobJournal(
+        SimpleNamespace(
+            repository=SimpleNamespace(control_read=lambda _: give(broken) or SimpleNamespace(events=events)),
+            read_body=lambda *_: give(body),
+        )
     )
-    assert JobJournal(crud).approved(PIP, "blog") == JOB
+
+
+def ask_access(evidence, _world):
+    """What a Heinzel may use, by one question and one answer."""
+    events = [
+        event(1, ASKED, "ask-1", digest=ASK.digest, about="access"),
+        event(2, ANSWERED, "ask-1", **evidence["answer"]),
+        *([event(3, evidence["then"], None)] if evidence["then"] else []),
+    ]
+    return journal_of(events, evidence["journal"], evidence["asked"]).access(PIP).may != []
+
+
+def ask_may_run(evidence, _world):
+    """The journal of one Heinzel with one job."""
+    events = [
+        event(1, SAVED, None, job_id="blog", new_times=True),
+        *([event(2, evidence["then"], None, job_id="blog")] if evidence["then"] else []),
+    ]
+    assert journal_of(events, evidence["journal"], evidence["saved"]).may_run(PIP, "blog") == JOB
     return "passed"
 
 
 def ask_run(evidence, _world):
     """Asked again before every request of a run."""
-    now = {"'the same'": JOB, "'another'": OTHER}.get(repr(evidence["approved"]), evidence["approved"])
-    service = SimpleNamespace(_journal=SimpleNamespace(approved=lambda *_: give(now)))
-    inner(JobRuns._turn, "verify", self=service, session=PIP, job=JOB)()
+    journal = SimpleNamespace(
+        may_run=lambda *_: give(evidence["job"]), access=lambda _: SimpleNamespace(may=give(evidence["may"]))
+    )
+    inner(JobRuns._turn, "verify", self=SimpleNamespace(_journal=journal), session=PIP, job=JOB, access=CALENDAR)()
     return "passed"
 
 
-def ask_unreadable(evidence, _world):
+def ask_unable(evidence, _world):
     operation = SimpleNamespace(requires=(), **{name: evidence[name] for name in ("data", "read_only", "contained")})
     record = SimpleNamespace(module=SimpleNamespace(lets=[]))
-    refuse_unreadable(SimpleNamespace(lets=lambda _: give(evidence["kernel"]) or [(record, operation)]), JOB)
+    refuse_unable(SimpleNamespace(lets=lambda _: give(evidence["kernel"]) or [(record, operation)]), CALENDAR)
     return "passed"
-
-
-def ask_still_approved(evidence, _world):
-    """Asked again before every command of a run."""
-    now = {"'the same'": JOB, "'another'": OTHER}.get(repr(evidence["approved"]), evidence["approved"])
-    return JobRuns._holds(SimpleNamespace(_journal=SimpleNamespace(approved=lambda *_: give(now))), PIP, JOB)
 
 
 def ask_tool(evidence, world):
-    """Whether one operation of hz is among the tools of a run whose card names the calendar alone."""
+    """Whether one operation of hz is among the tools of a run that may read the calendar alone."""
     operation = SimpleNamespace(
         name="day", requires=(), **{name: evidence[name] for name in ("data", "read_only", "contained")}
     )
@@ -98,50 +105,65 @@ def ask_press(evidence, world):
         permissions=evidence["permissions"],
     )
     current = SimpleNamespace(context=lambda: give(context), owner=lambda: owner)
-    _job_operations._pressed(current, SimpleNamespace(provides=lambda _: False))
+    _job_operations._pressed(current)
     return "passed"
 
 
 GATES = [
     Gate(
-        function=JobJournal.approved,
-        ask=ask_approved,
+        function=JobJournal.access,
+        ask=ask_access,
         good=lambda: Case(
             answer={"yes": True, "digest": ASK.digest, "origin": "web-session"},
             then=None,
             journal=None,
             asked=ASK.model_dump(mode="json"),
         ),
-        parts=[("answer", "yes"), ("answer", "digest"), ("answer", "origin"), ("asked",), ("asked", "job")],
+        parts=[("answer", "yes"), ("answer", "digest"), ("answer", "origin"), ("asked",), ("asked", "access")],
         also={
             "they said no": (("answer", "yes"), False),
-            "a yes to another text": (("answer", "digest"), digest_of(OTHER)),
-            "another text was put in its place": (("asked", "job"), OTHER.model_dump(mode="json")),
+            "a yes to another text": (("answer", "digest"), digest_of(MAIL)),
+            "another text was put in its place": (("asked", "access"), MAIL.model_dump(mode="json")),
+            "it was taken back": (("then",), TAKEN),
+            "the journal can't be read": (("journal",), HeinzelError("needs repair")),
+        }
+        | {
+            f"a yes by {way}": (("answer", "origin"), way)
+            for way in ("cli", "api-bearer", "mcp-stdio", "daemon", "self-chat")
+        },
+        refusal=HeinzelError,
+        refused=lambda may: may is False,
+        crash="a run that can't read what it may use has not begun: nothing catches it and goes on",
+    ),
+    Gate(
+        function=JobJournal.may_run,
+        ask=ask_may_run,
+        good=lambda: Case(then=None, journal=None, saved=JOB.model_dump(mode="json")),
+        parts=[("saved",)],
+        also={
             "it was paused": (("then",), PAUSED),
             "it was removed": (("then",), REMOVED),
             "the Heinzel is retired": (("then",), RETIRED),
             "the journal can't be read": (("journal",), HeinzelError("needs repair")),
-        }
-        | {
-            f"a yes by {way}": (("answer", "origin"), way) for way in ("api-bearer", "mcp-stdio", "daemon", "self-chat")
         },
         refusal=HeinzelError,
-        crash="a run that can't read what was approved has not begun: nothing catches it and goes on",
+        crash="a run whose job can't be read has not begun: nothing catches it and goes on",
     ),
     Gate(
         function=inner(JobRuns._turn, "verify"),
         ask=ask_run,
-        good=lambda: Case(approved="the same"),
-        parts=[("approved",)],
+        good=lambda: Case(job=JOB, may=CALENDAR.may),
+        parts=[],
         also={
-            "another text is approved": (("approved",), "another"),
-            "it was paused": (("approved",), HeinzelError("paused")),
+            "it was paused": (("job",), HeinzelError("paused")),
+            "what it may use was taken back": (("may",), []),
+            "it may use something else now": (("may",), MAIL.may),
         },
         refusal=HeinzelError,
     ),
     Gate(
-        function=refuse_unreadable,
-        ask=ask_unreadable,
+        function=refuse_unable,
+        ask=ask_unable,
         good=lambda: Case(data="calendar", read_only=True, contained=True, kernel=None),
         parts=[("data",), ("contained",)],
         also={
@@ -153,17 +175,6 @@ GATES = [
         crash="the kind is a word of an installed module, checked when the module is loaded",
     ),
     Gate(
-        function=JobRuns._holds,
-        ask=ask_still_approved,
-        good=lambda: Case(approved="the same"),
-        parts=[("approved",)],
-        also={
-            "another text is approved": (("approved",), "another"),
-            "it was taken back": (("approved",), HeinzelError("not approved")),
-        },
-        refused=lambda holds: holds is False,
-    ),
-    Gate(
         function=reading_tools,
         ask=ask_tool,
         good=lambda: Case(data="calendar", read_only=True, contained=True, ours=True, kinds={"calendar"}),
@@ -173,8 +184,8 @@ GATES = [
             "it says nothing about what leaves hz": (("contained",), None),
             "it reads another kind": (("data",), "mail"),
             "a tool that is no operation of hz": (("ours",), False),
-            "the card names no kind": (("kinds",), set()),
-            "the card names another kind": (("kinds",), {"mail"}),
+            "nothing was approved": (("kinds",), set()),
+            "another kind was approved": (("kinds",), {"mail"}),
         },
         refused=lambda offered: offered is False,
         crash="what an operation says of itself is checked when its module is loaded",

@@ -43,7 +43,7 @@ open({str(marker)!r},'a').write('x')
 time.sleep({10.0 if pause is True else float(pause)!r})
 payload=json.load(sys.stdin)
 open({str(directory / "prompt-input")!r},'w').write(json.dumps(payload))
-if len(payload['messages']) == 1:
+if len(payload['messages']) == 1 and any(t['name'] == 'use_tool' for t in payload['tools']):
  wire={{'kind':'tool','name':'use_tool','arguments':{{'name':{tool!r},'arguments':{arguments!r}}},'text':None}}
 else:
  name=[t['name'] for t in payload['tools'] if t['name'] != 'use_tool'][-1]

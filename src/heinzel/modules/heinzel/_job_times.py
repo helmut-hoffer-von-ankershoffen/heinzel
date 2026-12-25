@@ -20,14 +20,24 @@ _EPOCH: Final = datetime(1970, 1, 1, tzinfo=UTC)
 
 
 def crons(when: JobWhen) -> dict[str, str]:
-    """One cron expression for each clock time, by that time."""
+    """One cron expression for each clock time, by that time; `every` for an interval that fits into hour or day.
+
+    So every 60 minutes is on the full hour of the workspace's clock, also where that is not the full hour elsewhere.
+    """
+    if (every := when.every_minutes) is not None:
+        fits = {60: "0 * * * *", 1440: "0 0 * * *"}
+        if 60 % every == 0:
+            fits.setdefault(every, f"*/{every} * * * *")
+        elif every % 60 == 0 and 1440 % every == 0:
+            fits.setdefault(every, f"0 */{every // 60} * * *")
+        return {"every": fits[every]} if every in fits else {}
     days = ",".join(day.upper() for day in _WEEK if day in when.days) or "*"
     return {time: f"{int(time[3:])} {int(time[:2])} * * {days}" for time in sorted(when.times)}
 
 
 def interval(when: JobWhen) -> timedelta | None:
-    """The time between two runs, for a job that runs every so many minutes."""
-    return timedelta(minutes=when.every_minutes) if when.every_minutes is not None else None
+    """The time between two runs, for an interval that no clock divides evenly, like every 45 minutes."""
+    return timedelta(minutes=when.every_minutes) if when.every_minutes is not None and not crons(when) else None
 
 
 def next_time(when: JobWhen, now: datetime) -> datetime | None:
@@ -41,7 +51,12 @@ def next_time(when: JobWhen, now: datetime) -> datetime | None:
 def when_in_words(when: JobWhen) -> str:
     """The times as a person says them, for the terminal and for the Heinzel."""
     if when.every_minutes is not None:
-        return f"every {when.every_minutes} minutes"
+        if when.every_minutes == 24 * 60:
+            return "every day at 00:00"
+        hours, rest = divmod(when.every_minutes, 60)
+        if rest:
+            return f"every {when.every_minutes} minutes"
+        return "every hour, on the hour" if hours == 1 else f"every {hours} hours, on the hour"
     if not when.times:
         return "only when asked"
     days = ", ".join(day.capitalize() for day in _WEEK if day in when.days) or "every day"
