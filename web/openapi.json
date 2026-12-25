@@ -8220,6 +8220,12 @@
       "DayLimit": {
         "description": "How much the jobs of a Heinzel may use in one day, and how today stands.",
         "properties": {
+          "counted_usd": {
+            "default": 0.0,
+            "description": "The part of it that counts against the limit: what they used since the person let them go on.",
+            "title": "Counted Usd",
+            "type": "number"
+          },
           "unpriced": {
             "default": false,
             "description": "Whether hz knows no price for the AI that did the latest run: then the limit can't hold the jobs.",

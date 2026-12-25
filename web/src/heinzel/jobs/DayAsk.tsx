@@ -5,6 +5,14 @@ import { dollars } from "./DayLimit";
 import { QuestionCard, type QuestionProps } from "./QuestionCard";
 import type { DayAsk as Asked, HeinzelJobs } from "./types";
 
+/** What one yes allows today, added up: what is left of the asked amount, and what that makes with what was used. */
+function today({ go_on, no_limit, usd }: Asked, limit: HeinzelJobs["limit"]) {
+  const most = usd ?? limit.usd;
+  if (no_limit || most === null) return t("jobs.day.unlimited");
+  const more = go_on ? most : Math.max(0, most - limit.counted_usd);
+  return t("jobs.day.today", { more: dollars(more), all: dollars(limit.used_usd + more) });
+}
+
 export function DayAsk({ day, limit, ...question }: QuestionProps & { day: Asked; limit: HeinzelJobs["limit"] }) {
   const now = limit.usd === null ? t("jobs.limit.none") : t("jobs.limit.upTo", { usd: dollars(limit.usd) });
   const more = day.no_limit
@@ -18,11 +26,8 @@ export function DayAsk({ day, limit, ...question }: QuestionProps & { day: Asked
       no={t("jobs.other.no")}
     >
       {more && <p>{t("jobs.day.more", { more, now })}</p>}
-      {day.go_on && (
-        <p>
-          {t("jobs.day.goOn", { used: dollars(limit.used_usd), more: limit.usd === null ? "" : dollars(limit.usd) })}
-        </p>
-      )}
+      {limit.until !== null && <p>{t("jobs.day.paused", { used: dollars(limit.used_usd) })}</p>}
+      <p>{today(day, limit)}</p>
       <p className="text-muted-foreground">{t("jobs.day.means")}</p>
     </QuestionCard>
   );

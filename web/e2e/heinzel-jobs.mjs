@@ -108,7 +108,7 @@ function workspace({
   widgets = [],
 } = {}) {
   const none = () => ({ session_id: pip, items: [], next_cursor: null });
-  const limit = { usd: 1, used_usd: 0.12, until: null, went_on: 0, unpriced: false };
+  const limit = { usd: 1, used_usd: 0.12, counted_usd: 0.12, until: null, went_on: 0, unpriced: false };
   const now = { limit, jobs, asks, access, role, service, runs: jobs.length ? [run("run-1")] : [], saved: [] };
   const problem =
     ai === "claude-code"
@@ -297,11 +297,11 @@ function workspace({
     },
     "/api/heinzel/limit-jobs": ({ usd }) => {
       const most = usd === "none" ? null : Number(usd);
-      now.limit = { ...now.limit, usd: most, until: most !== null && now.limit.used_usd >= most ? at(9) : null };
+      now.limit = { ...now.limit, usd: most, until: most !== null && now.limit.counted_usd >= most ? at(9) : null };
       return state();
     },
     "/api/heinzel/go-on": () => {
-      now.limit = { ...now.limit, until: null, went_on: now.limit.went_on + 1 };
+      now.limit = { ...now.limit, counted_usd: 0, until: null, went_on: now.limit.went_on + 1 };
       return state();
     },
     "/api/heinzel/pause-job": () => {
@@ -547,7 +547,7 @@ async function watch(options) {
 /** Its jobs have used up their day: what that means, the one press that goes on, and how much it may be. */
 async function held(options) {
   const hz = workspace({ jobs: [{ job: talks, state: "on", next_run: at(9), last_run: run("run-1") }] });
-  hz.now.limit = { ...hz.now.limit, used_usd: 1.024, until: at(9) };
+  hz.now.limit = { ...hz.now.limit, used_usd: 1.024, counted_usd: 1.024, until: at(9) };
   const { page, context, press, sound, errors } = await opened(options.browser, { ...options, view: "held", hz });
   const why = "Paused until tomorrow: its jobs used about $1.02 today at list prices, and their limit is $1.00 a day.";
   await page.getByText(why).waitFor();
@@ -574,7 +574,11 @@ async function held(options) {
   });
   const chat = await opened(options.browser, { ...options, view: "held", name: "held-ask", hz: said });
   const card = chat.page.getByRole("region", { name: "Pip asks for another limit" });
-  await says(card, ["Up to $8.00. Until now: Up to $1.00.", "On a plan that is no bill"]);
+  await says(card, [
+    "Up to $8.00. Until now: Up to $1.00.",
+    "up to $7.88 more today: about $8.00",
+    "On a plan that is no bill",
+  ]);
   await chat.sound("asks", card);
   await chat.press(card.getByRole("button", { name: "Allow" }));
   await chat.page.getByText("Done. It counts at once.").waitFor();

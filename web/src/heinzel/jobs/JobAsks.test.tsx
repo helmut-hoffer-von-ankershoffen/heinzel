@@ -153,8 +153,19 @@ it("names another level of a job, for the yes covers it too", async () => {
 const wish = (day: Partial<NonNullable<HeinzelAsk["day"]>>) =>
   ask({ access: null, why: "", day: { usd: null, no_limit: false, go_on: false, ...day } });
 
+const standing = (limit: Partial<HeinzelJobs["limit"]> = {}) => ({
+  usd: 1,
+  used_usd: 0.2,
+  counted_usd: 0.2,
+  until: null,
+  went_on: 0,
+  unpriced: false,
+  ...limit,
+});
+const paused = { used_usd: 1.02, counted_usd: 1.02, until: "2026-03-05T00:00:00+01:00" };
+
 it("raises the limit of a day only after a press, with what holds until then", async () => {
-  const start = heinzelJobs({ asks: [wish({ usd: 5 })] });
+  const start = heinzelJobs({ asks: [wish({ usd: 5 })], limit: standing() });
   const { calls, set } = hz(start, () => set(heinzelJobs()));
   show();
   const card = await screen.findByRole("region", { name: "Pip asks for another limit" });
@@ -167,20 +178,38 @@ it("raises the limit of a day only after a press, with what holds until then", a
   expect(await press?.json()).toMatchObject({ digest: "a".repeat(64), yes: true });
 });
 
+it.each<[string, Parameters<typeof wish>[0], Parameters<typeof standing>[0], string]>([
+  ["more a day", { usd: 5 }, {}, "up to $4.80 more today: about $5.00 today in all"],
+  ["more a day while paused", { usd: 5 }, paused, "up to $3.98 more today: about $5.00 today in all"],
+  ["to go on", { go_on: true }, paused, "up to $1.00 more today: about $2.02 today in all"],
+  ["both", { go_on: true, usd: 5 }, paused, "up to $5.00 more today: about $6.02 today in all"],
+  ["more, after a press", { usd: 5 }, { used_usd: 1.9, counted_usd: 0.7 }, "up to $4.30 more today: about $6.20"],
+  ["less than was used", { usd: 0.5 }, paused, "up to $0.00 more today: about $1.02 today in all"],
+  ["no limit", { no_limit: true }, {}, "there is no limit, today included"],
+  ["no limit, and to go on", { no_limit: true, go_on: true }, paused, "there is no limit, today included"],
+])("adds up what one yes allows today: %s", async (_name, day, limit, allowed) => {
+  hz(heinzelJobs({ asks: [wish(day)], limit: standing(limit) }), () => heinzelJobs());
+  show();
+  const card = await screen.findByRole("region", { name: /^Pip asks (for another limit|to go on today)$/ });
+  expect(card).toHaveTextContent(allowed);
+  expect(card.textContent?.match(/today (in all|included)/g)).toHaveLength(1);
+  if (day.no_limit) expect(card).not.toHaveTextContent(/up to \$/);
+});
+
 it("lets paused jobs go on today after a press", async () => {
-  const limit = { usd: 1, used_usd: 1.02, until: "2026-03-05T00:00:00+01:00", went_on: 0, unpriced: false };
-  hz(heinzelJobs({ asks: [wish({ go_on: true })], limit }), () => heinzelJobs());
+  hz(heinzelJobs({ asks: [wish({ go_on: true })], limit: standing(paused) }), () => heinzelJobs());
   show();
   const card = await screen.findByRole("region", { name: "Pip asks to go on today" });
-  expect(card).toHaveTextContent("Its jobs used about $1.02 today and are paused. They go on, for up to $1.00 more.");
+  expect(card).toHaveTextContent("Its jobs used about $1.02 today and are paused.");
   expect(within(card).getByRole("button", { name: "Go on today" })).toBeEnabled();
 });
 
-it("says that no limit is asked for", async () => {
-  hz(heinzelJobs({ asks: [wish({ no_limit: true })] }), () => heinzelJobs());
+it("does not call jobs paused that are not, on a card of yesterday", async () => {
+  const limit = standing({ used_usd: 0, counted_usd: 0 });
+  hz(heinzelJobs({ asks: [wish({ go_on: true, usd: 5 })], limit }), () => heinzelJobs());
   show();
   const card = await screen.findByRole("region", { name: "Pip asks for another limit" });
-  expect(card).toHaveTextContent("What its jobs may use in a day: No limit. Until now: Up to $1.00.");
+  expect(card).not.toHaveTextContent("paused");
 });
 
 it("marks what is new and what fell out of a long task", async () => {

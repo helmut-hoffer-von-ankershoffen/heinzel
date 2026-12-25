@@ -138,9 +138,12 @@ def _ask_lines(ask: HeinzelAsk) -> list[str]:
 
 def _day_words(day: DayAsk) -> str:
     """What a Heinzel asks about the limit of its jobs."""
-    more = "no limit for its jobs any more" if day.no_limit else ""
-    more = more or (f"its jobs may use {dollars(day.usd)} a day" if day.usd is not None else "")
-    return " and ".join(filter(None, [more, "its jobs go on today, for as much once more" if day.go_on else ""]))
+    if day.no_limit:
+        return "no limit for its jobs any more, today included"
+    if day.usd is None:
+        return "its jobs go on today, for as much as the limit of a day once more"
+    more = f"its jobs may use {dollars(day.usd)} a day"
+    return f"{more}, and today up to {dollars(day.usd)} on top of what they have used" if day.go_on else more
 
 
 def render_ask(ask: HeinzelAsk) -> RenderableType:

@@ -112,7 +112,12 @@ def day_limit(events: Iterable[SessionEvent], now: datetime | None = None) -> Da
         used, since = used + cost, since + cost
     held = limit is not None and round(since, 6) >= limit
     return DayLimit(
-        usd=limit, used_usd=round(used, 6), until=until if held else None, went_on=went_on, unpriced=unpriced
+        usd=limit,
+        used_usd=round(used, 6),
+        counted_usd=round(since, 6),
+        until=until if held else None,
+        went_on=went_on,
+        unpriced=unpriced,
     )
 
 

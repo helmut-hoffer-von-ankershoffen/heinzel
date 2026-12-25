@@ -10646,6 +10646,12 @@ export interface components {
          */
         DayLimit: {
             /**
+             * Counted Usd
+             * @description The part of it that counts against the limit: what they used since the person let them go on.
+             * @default 0
+             */
+            counted_usd: number;
+            /**
              * Unpriced
              * @description Whether hz knows no price for the AI that did the latest run: then the limit can't hold the jobs.
              * @default false

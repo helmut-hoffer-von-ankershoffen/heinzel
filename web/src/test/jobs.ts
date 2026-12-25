@@ -135,7 +135,7 @@ export const heinzelJobs = (more: Partial<HeinzelJobs> = {}): HeinzelJobs => ({
   access: reads(),
   asks: [],
   problem: null,
-  limit: { usd: 1, used_usd: 0.12, until: null, went_on: 0, unpriced: false },
+  limit: { usd: 1, used_usd: 0.12, counted_usd: 0.12, until: null, went_on: 0, unpriced: false },
   service: true,
   zone: "Europe/Berlin",
   home: "/Users/ada",

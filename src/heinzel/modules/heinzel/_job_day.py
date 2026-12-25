@@ -19,6 +19,10 @@ class DayLimit(BaseModel):
 
     usd: float | None = Field(description="In US dollars, on a plan at list prices; null: no limit.")
     used_usd: float = Field(description="What today's runs have used so far.")
+    counted_usd: float = Field(
+        default=0.0,
+        description="The part of it that counts against the limit: what they used since the person let them go on.",
+    )
     until: AwareDatetime | None = Field(
         default=None, description="When the jobs go on by themselves, if they have used up their day; null otherwise."
     )
