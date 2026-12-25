@@ -200,7 +200,7 @@ def test_a_check_somebody_else_started_is_waited_for_and_then_asked_again(make_k
     threading.Thread(target=ask, args=(first,), daemon=True).start()
     assert stuck.began.acquire(timeout=scaled(10))
     threading.Thread(target=ask, args=(second,), daemon=True).start()
-    assert not stuck.began.acquire(timeout=0.1)  # not beside the first
+    assert not stuck.began.acquire(timeout=scaled(0.1))  # not beside the first
     stuck.go.set()
     assert (first.result(scaled(10)), second.result(scaled(10)), stuck.count) == (FINE, FINE, 2)
 
