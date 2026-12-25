@@ -319,7 +319,10 @@ class JobTools:
         from pydantic_ai import Tool  # noqa: PLC0415 - only a turn needs the engine
 
         def one(name: str) -> "Callable[..., str]":
-            return lambda **arguments: call(name, arguments)
+            def called(**arguments: JsonValue) -> str:
+                return call(name, arguments)
+
+            return called
 
         return [
             Tool.from_schema(one(each.name), each.name, each.description, dict(each.takes), sequential=True)

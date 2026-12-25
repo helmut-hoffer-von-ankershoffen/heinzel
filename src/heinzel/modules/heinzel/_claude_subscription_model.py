@@ -20,7 +20,7 @@ import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol, cast
 
 from pydantic import JsonValue
 from pydantic_ai._instrumentation import get_instructions
@@ -171,12 +171,12 @@ async def _admit(
 
 def _what_was_wrong(part: SystemPromptPart | UserPromptPart | ToolReturnPart | RetryFeedbackPart) -> bool:
     """Whether the engine tells the model here, as a list, what did not fit in its last call; it holds no picture."""
-    return (
-        isinstance(part, (ToolReturnPart, RetryFeedbackPart))
-        and getattr(part, "retry", None) is not None
-        and isinstance(part.content, list)
-        and all(isinstance(each, dict) and {"type", "loc", "msg"} <= set(each) for each in part.content)
-    )
+    if not isinstance(part, (ToolReturnPart, RetryFeedbackPart)) or getattr(part, "retry", None) is None:
+        return False
+    wrong: object = part.content
+    if not isinstance(wrong, list):
+        return False
+    return all(isinstance(each, dict) and {"type", "loc", "msg"} <= each.keys() for each in cast("list[object]", wrong))
 
 
 def _said(text: str, outputs: list[ToolDefinition]) -> TextPart | ToolCallPart:
@@ -187,7 +187,7 @@ def _said(text: str, outputs: list[ToolDefinition]) -> TextPart | ToolCallPart:
     if len(outputs) == 1:
         schema = outputs[0].parameters_json_schema
         needed, fields = schema.get("required", []), schema.get("properties", {})
-        field = fields.get(needed[0], {}) if len(needed) == 1 else {}
+        field: dict[str, Any] = fields.get(needed[0], {}) if len(needed) == 1 else {}
         if field.get("type") == "string" and len(text) <= field.get("maxLength", len(text)):
             return ToolCallPart(outputs[0].name, {needed[0]: text})
     return TextPart(text)
