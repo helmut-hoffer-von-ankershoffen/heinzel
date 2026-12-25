@@ -6,7 +6,7 @@ import { HeinzelAvatar } from "@/components/HeinzelAvatar";
 import { ACCESSORIES, AGES, BEARDS, BUILDS, HATS, headTop, SHIRTS, viewBox } from "@/components/heinzel";
 import { Button } from "@/components/ui/button";
 import { appearanceLook } from "@/heinzel/look";
-import { AGE_LABEL, BEARD_LABEL, BUILD_LABEL, Swatches } from "@/heinzel/PersonalHeinzels";
+import { AGE_LABEL, BEARD_LABEL, BUILD_LABEL, Swatches } from "@/heinzel/NewHeinzelDraft";
 import type { Look } from "@/heinzel/surprise";
 import { type MessageKey, t } from "@/i18n";
 import { cn } from "@/lib/utils";

@@ -1,118 +1,132 @@
 import { screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
 import { everyday, heinzelmaennchen, shell } from "@/test/fixtures";
+import { heinzelJobs, view } from "@/test/jobs";
 import { expectAccessible, mockApi } from "@/test/render";
 import { renderAt } from "@/test/renderApp";
 
 describe("Heinzelmännchen", () => {
-  it("lists each Heinzelmännchen with its contract, owner, state and runs", async () => {
-    mockApi(shell);
-    renderAt("/heinzel");
-    const table = within(await screen.findByRole("table"));
-    const row = table.getByRole("link", { name: "Weekly digest" }).closest("tr") as HTMLElement;
-    expect(within(row).getByText("weekly-digest.prose.md")).toBeInTheDocument();
-    expect(within(row).getByText("You")).toBeInTheDocument();
-    expect(within(row).getByText("scheduled")).toBeInTheDocument();
-    expect(within(row).getByText("hz heinzel drafts --name me:weekly-digest")).toBeInTheDocument();
-    const team = table.getByRole("link", { name: "Team report" }).closest("tr") as HTMLElement;
-    expect(within(team).getByText("Team")).toBeInTheDocument();
-    expect(within(team).getByText("blocked")).toBeInTheDocument();
-    expect(within(team).getByText("never")).toBeInTheDocument();
-    expect(within(team).getByText("when you wake it")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Heinzelmännchen" })).toBeInTheDocument();
-  });
+  const row = async (name: RegExp) =>
+    within(await screen.findByRole("region", { name: "Your Heinzels" })).findByRole("link", { name });
+  const stopped = "since 2026-12-17 10:00: exited with 1";
 
-  it("says why a quarantined Heinzelmännchen has no next run", async () => {
+  it("lists those that keep to a file with what each does next, as rows that open their page", async () => {
     const [first] = heinzelmaennchen.heinzelmaennchen;
-    const quarantine = "quarantined since 2026-12-17 10:00: exited with 1";
-    const stopped = { ...first, next_run: null, quarantine };
-    mockApi({ ...shell, "/api/heinzel/list": { ...heinzelmaennchen, heinzelmaennchen: [stopped] } });
-    renderAt("/heinzel");
-    expect(await screen.findByText(`none, ${quarantine}`)).toBeInTheDocument();
-    expect(screen.queryByText("when you wake it")).not.toBeInTheDocument();
-  });
-
-  it("is accessible", async () => {
-    mockApi(shell);
+    const away = { ...first, name: "away", title: "Stopped digest", next_run: null, quarantine: stopped };
+    const list = [...heinzelmaennchen.heinzelmaennchen, away];
+    mockApi({ ...shell, "/api/heinzel/list": { ...heinzelmaennchen, heinzelmaennchen: list } });
     const { container } = renderAt("/heinzel");
-    await screen.findByRole("table");
+    const digest = await row(/^Weekly digest/);
+    expect(digest).toHaveTextContent(/Next (on|tomorrow|yesterday|at)/);
+    expect(digest).toHaveAttribute("href", "/contracts/me%3Aweekly-digest");
+    expect(digest).toHaveAttribute("data-nav-row");
+    expect(digest.querySelectorAll("svg[aria-hidden]").length).toBeGreaterThan(0);
+    expect(await row(/^Team report/)).toHaveTextContent("Your team's · Can't run yet");
+    expect(await row(/^Stopped digest/)).toHaveTextContent(`Stopped, ${stopped}`);
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
     await expectAccessible(container);
   });
 
-  it("links a Heinzelmännchen to its contract's page", async () => {
-    mockApi(shell);
-    renderAt("/heinzel");
-    const link = within(await screen.findByRole("table")).getByRole("link", { name: "Weekly digest" });
-    expect(link.getAttribute("href")).toBe("/contracts/me%3Aweekly-digest");
-    // A navigation row with a chevron, never the look of a text link.
-    expect(link).toHaveAttribute("data-nav-row");
-    expect(link.className).not.toMatch(/underline/);
-    expect(link.querySelector("svg[aria-hidden]")).not.toBeNull();
-  });
-
-  it("says how to start one when there is none", async () => {
-    mockApi({
-      ...shell,
-      "/api/heinzel/list": {
-        ...heinzelmaennchen,
-        heinzelmaennchen: [],
-        next: [{ command: "hz heinzel new my-first-heinzel", why: "a starter contract" }],
-      },
+  it("says of each Heinzel what it does next", async () => {
+    const id = (last: string) => `hz-01ARZ3NDEKTSV4RRFFQ69G5FA${last}`;
+    const one = (last: string, name: string, more: object = {}) => ({
+      session_id: id(last),
+      name,
+      state: "awake",
+      activity: "idle",
+      ...more,
     });
-    renderAt("/heinzel");
-    expect(await screen.findByText("hz heinzel new my-first-heinzel")).toBeInTheDocument();
-  });
-
-  it("doesn't say there is none while personal Heinzels are listed", async () => {
+    const at = (time: string) => `2026-12-25T${time}:00+01:00`;
+    const answers: Record<string, object> = {
+      [id("A")]: { jobs: [view({ next_run: at("15:00") }), view({ next_run: at("13:00") })] },
+      [id("B")]: { jobs: [view({ state: "paused", next_run: null })] },
+      [id("C")]: { jobs: [] },
+      [id("D")]: { jobs: [view({ next_run: at("13:00") })], service: false },
+      [id("E")]: { jobs: [view({ next_run: at("13:00") })] },
+      [id("F")]: { jobs: [] },
+    };
     mockApi({
       ...shell,
-      "/api/heinzel/list": {
-        ...heinzelmaennchen,
-        heinzelmaennchen: [],
-        next: [{ command: "hz heinzel new my-first-heinzel", why: "a starter contract" }],
-      },
+      "/api/heinzel/list": { ...heinzelmaennchen, heinzelmaennchen: [] },
       "/api/heinzel/sessions": {
-        sessions: [{ session_id: "hz-01ARZ3NDEKTSV4RRFFQ69G5FAV", name: "Alpha", state: "proposed" }],
+        sessions: [
+          one("A", "Kuno"),
+          one("B", "Berta"),
+          one("C", "Carl"),
+          one("D", "Dora"),
+          one("E", "Emil", { activity: "waiting_for_you" }),
+          one("F", "Fee", { activity: "waiting_for_you" }),
+        ],
+      },
+      "/api/heinzel/jobs": (request: Request) => {
+        const session = new URL(request.url).searchParams.get("session_id") ?? "";
+        return heinzelJobs({ session_id: session, zone: "Europe/Berlin", ...answers[session] });
       },
     });
-    renderAt("/heinzel");
-    expect(await screen.findByRole("radio", { name: /^Alpha/ })).toBeInTheDocument();
-    expect(screen.queryByText("No Heinzelmännchen yet. Start one:")).not.toBeInTheDocument();
-    expect(screen.queryByText("hz heinzel new my-first-heinzel")).not.toBeInTheDocument();
+    vi.useFakeTimers({ now: new Date(at("12:30")), toFake: ["Date"] });
+    try {
+      renderAt("/heinzel");
+      expect(await screen.findByRole("link", { name: "Kuno Next at 13:00" })).toHaveAttribute(
+        "href",
+        `/heinzel/${id("A")}`,
+      );
+      expect(await screen.findByRole("link", { name: "Berta Paused" })).toBeInTheDocument();
+      expect(await screen.findByRole("link", { name: "Carl Has no job yet" })).toBeInTheDocument();
+      expect(await screen.findByRole("link", { name: "Dora Doesn't start by itself yet" })).toBeInTheDocument();
+      expect(await screen.findByRole("link", { name: "Emil Waiting for you · Next at 13:00" })).toBeInTheDocument();
+      expect(await screen.findByRole("link", { name: "Fee Waiting for you" })).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
-  it("says how to start one while keeping retired personal Heinzels visible", async () => {
-    mockApi({
-      ...shell,
-      "/api/heinzel/list": {
-        ...heinzelmaennchen,
-        heinzelmaennchen: [],
-        next: [{ command: "hz heinzel new my-first-heinzel", why: "a starter contract" }],
-      },
-      "/api/heinzel/sessions": {
-        sessions: [{ session_id: "hz-01ARZ3NDEKTSV4RRFFQ69G5FAV", name: "Alpha", state: "retired" }],
-      },
-    });
-    renderAt("/heinzel");
-    const retired = within(await screen.findByRole("radio", { name: /^Alpha/ }));
-    expect(retired.getByText("Retired")).toBeInTheDocument();
-    expect(await screen.findByText("No Heinzelmännchen yet. Start one:")).toBeInTheDocument();
-    expect(screen.getByText("hz heinzel new my-first-heinzel")).toBeInTheDocument();
+  const none = {
+    ...shell,
+    "/api/heinzel/list": {
+      ...heinzelmaennchen,
+      heinzelmaennchen: [],
+      next: [{ command: "hz heinzel new my-first-heinzel", why: "a starter contract" }],
+    },
+    "/api/heinzel/sessions": { sessions: [] },
+  };
+  const box = { name: "Say what you want done." };
+  const alpha = { session_id: "hz-01ARZ3NDEKTSV4RRFFQ69G5FAV", name: "Alpha", state: "proposed" };
+
+  it("shows a message box when there is nobody to talk to, and nothing else to choose", async () => {
+    mockApi(none);
+    const { container } = renderAt("/heinzel");
+    expect(await screen.findByRole("textbox", box)).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Your Heinzels" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "New Heinzel" })).not.toBeInTheDocument();
+    const page = container.querySelector("main") as HTMLElement;
+    expect(page.textContent).not.toMatch(/contract|hz heinzel|personal Heinzel/i);
+    await expectAccessible(container);
   });
 
-  it("doesn't flash the empty line while the personal Heinzels are still loading", async () => {
-    const { calls } = mockApi({
-      ...shell,
-      "/api/heinzel/list": {
-        ...heinzelmaennchen,
-        heinzelmaennchen: [],
-        next: [{ command: "hz heinzel new my-first-heinzel", why: "a starter contract" }],
-      },
-      "/api/heinzel/sessions": () => new Promise<never>(() => {}),
-    });
+  it("keeps the message box above the list, for the one you talk to, and offers a new one", async () => {
+    mockApi({ ...none, "/api/heinzel/sessions": { sessions: [alpha] } });
+    renderAt("/heinzel");
+    expect(await row(/^Alpha/)).toBeInTheDocument();
+    expect(screen.getByRole("textbox", box)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Send to Alpha" })).toBeDisabled();
+    expect(screen.queryByText(/^For example/)).not.toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole("button", { name: "New Heinzel" }));
+    expect(screen.getByRole("form", { name: "Your new Heinzel" })).toBeInTheDocument();
+  });
+
+  it("shows the message box above the retired Heinzels", async () => {
+    mockApi({ ...none, "/api/heinzel/sessions": { sessions: [{ ...alpha, state: "retired" }] } });
+    renderAt("/heinzel");
+    expect(await screen.findByRole("link", { name: "Alpha Retired" })).toBeInTheDocument();
+    expect(screen.getByText(/^For example/)).toBeInTheDocument();
+  });
+
+  it("doesn't flash the message box while the personal Heinzels are still loading", async () => {
+    const { calls } = mockApi({ ...none, "/api/heinzel/sessions": () => new Promise<never>(() => {}) });
     renderAt("/heinzel");
     await waitFor(() => expect(calls.some((call) => new URL(call.url).pathname === "/api/heinzel/list")).toBe(true));
-    await expect(screen.findByText("hz heinzel new my-first-heinzel", {}, { timeout: 500 })).rejects.toThrow();
+    await expect(screen.findByRole("textbox", box, { timeout: 500 })).rejects.toThrow();
   });
 
   it("is in the navigation for everyone, the rail included", async () => {

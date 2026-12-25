@@ -98,7 +98,6 @@ const EDGES: Record<string, { count: number; reason: string }> = {
     reason: "the top edge of each earlier contract version in the history list",
   },
   "../chat/DurableSession.tsx": { count: 1, reason: "the composer form's top edge under the conversation" },
-  "../heinzel/PersonalHeinzels.tsx": { count: 1, reason: "the identity form's top edge under the Heinzel summary" },
   "../layout/Shell.tsx": { count: 1, reason: "the workspace panel's top edge against the page" },
   "../layout/ThemePreviews.tsx": { count: 1, reason: "the theme card's caption edge under its miniature" },
   "../sound/PlayerCard.tsx": { count: 1, reason: "the docked player card's top edge above the account row" },

@@ -1,45 +1,20 @@
 // Meet your first Heinzelmännchen (ADR 0157, canvas boards 17, 17b and 18): a name, the figure with its look
 // editor (click a part, or use the list "Everything you can change"), Surprise me with Undo, and what it is there for.
 // Used by the chat's first start and by the onboarding step 7: one first start, not two.
-// The request id is kept until hz confirms, so a lost answer recovers the same Heinzel instead of making a second.
 import { useQueryClient } from "@tanstack/react-query";
 import { Shuffle, Undo2 } from "lucide-react";
 import { type FormEvent, useId, useRef, useState } from "react";
-import { api, problem, unwrap } from "@/api/client";
+import { api, unwrap } from "@/api/client";
+import { keys } from "@/api/keys";
 import { Button } from "@/components/ui/button";
 import { MAX_ROLE } from "@/heinzel/jobs/RoleLine";
 import { LookFigure, LookParts, type PartId } from "@/heinzel/LookEditor";
 import { MISSIONS } from "@/heinzel/missions";
 import { type Meeting, START_LOOK, SUGGESTED_NAMES, surprise } from "@/heinzel/surprise";
 import { t } from "@/i18n";
-import { isDurableSession, useComposerFocus } from "@/lib/chatIntent";
+import { useComposerFocus } from "@/lib/chatIntent";
 import { rememberHeinzel } from "./defaultHeinzel";
-
-const REQUEST = "hz.chat.first-heinzel";
-
-/** The request id for this name and look: kept until hz confirms, so a retry recovers the same Heinzel. */
-function requestId(key: string): string {
-  try {
-    const stored: unknown = JSON.parse(localStorage.getItem(REQUEST) ?? "null");
-    if (stored && typeof stored === "object" && "id" in stored && "name" in stored && typeof stored.id === "string") {
-      if (stored.name === key) return stored.id;
-    }
-    const fresh = crypto.randomUUID();
-    localStorage.setItem(REQUEST, JSON.stringify({ id: fresh, name: key }));
-    return fresh;
-  } catch {
-    return crypto.randomUUID();
-  }
-}
-
-/** Forget the first-start request: hz confirmed it, or the list already shows a Heinzel. */
-export function settleFirstHeinzel() {
-  try {
-    localStorage.removeItem(REQUEST);
-  } catch {
-    // Nothing to forget without storage.
-  }
-}
+import { makeFirstHeinzel, settleFirstHeinzel } from "./startRequest";
 
 export function MeetHeinzel({ onCreated }: { onCreated: (sessionId: string) => void }) {
   const client = useQueryClient();
@@ -84,7 +59,7 @@ export function MeetHeinzel({ onCreated }: { onCreated: (sessionId: string) => v
   };
   /** The list shows it only now: what it is there for is saved, or the person goes on without. */
   const finish = async (sessionId: string) => {
-    await client.invalidateQueries({ queryKey: ["heinzel", "sessions"] });
+    await client.invalidateQueries({ queryKey: keys.heinzel.sessions });
     onCreated(sessionId);
   };
   const saveRole = async (sessionId: string): Promise<boolean> => {
@@ -108,20 +83,15 @@ export function MeetHeinzel({ onCreated }: { onCreated: (sessionId: string) => v
         else setFailed(true);
         return;
       }
-      const { data, error, response } = await api.POST("/heinzel/new-chat", {
-        body: { request_id: requestId(`${shown}|${JSON.stringify(look)}`), name: shown, appearance: look },
-      });
-      if (!response.ok || !data) throw problem(response.status, error);
-      if (!isDurableSession(data.session_id)) throw new Error("Invalid creation acknowledgement");
+      const sessionId = await makeFirstHeinzel(client, shown, look);
       settleFirstHeinzel();
-      rememberHeinzel(data.session_id);
-      client.setQueryData(["heinzel", "session", data.session_id], data);
-      if (await saveRole(data.session_id)) await finish(data.session_id);
-      else setMade(data.session_id);
+      rememberHeinzel(sessionId);
+      if (await saveRole(sessionId)) await finish(sessionId);
+      else setMade(sessionId);
     } catch {
       setFailed(true);
       // A lost answer may still have made the Heinzel: the panel opens it as soon as the list shows it.
-      void client.invalidateQueries({ queryKey: ["heinzel", "sessions"] });
+      void client.invalidateQueries({ queryKey: keys.heinzel.sessions });
     } finally {
       creating.current = false;
       setBusy(false);

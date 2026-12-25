@@ -1,8 +1,8 @@
-// Mount the real page of a Heinzel, what waits on Today (`?view=today`), its chat (`?view=chat`) or the first meeting
-// (`?view=meet`), with production styles; `?mode=dark` turns
-// dark mode on before the first paint. The page answers no API itself: the journey script fulfils every request.
+// Mount the real page of a Heinzel, what waits on Today (`?view=today`), its chat (`?view=chat`), the first meeting
+// (`?view=meet`) or the page of all of them (`?view=list`), with production styles; `?mode=dark` turns dark mode on
+// before the first paint. The page answers no API itself: the journey script fulfils every request.
 import { createRoot } from "react-dom/client";
-import { MemoryRouter, Route, Routes } from "react-router";
+import { MemoryRouter, Route, Routes, useSearchParams } from "react-router";
 import { Providers, queryClient } from "../src/app/providers";
 import { DurableSession } from "../src/chat/DurableSession";
 import { MeetHeinzel } from "../src/chat/MeetHeinzel";
@@ -10,6 +10,7 @@ import { TodayWidgets } from "../src/components/Contributions";
 import { HeinzelPage } from "../src/heinzel/HeinzelPage";
 import { useWaitingAsks, WaitingAsks } from "../src/heinzel/jobs/WaitingAsks";
 import { ThemeTokens } from "../src/layout/ThemeTokens";
+import { Heinzelmaennchen } from "../src/pages/Heinzelmaennchen";
 import "../src/index.css";
 
 sessionStorage.setItem("hz.token", "fixture-session");
@@ -45,7 +46,27 @@ const Meet = () => (
   </section>
 );
 
-const VIEWS: Record<string, string> = { today: "/", chat: "/heinzel", meet: "/meet" };
+/** All of them, and the chat beside the page; on a phone it stands instead of it, as low as the app's Chat tab is. */
+function List() {
+  const chat = useSearchParams()[0].get("chat");
+  return (
+    <div className="flex">
+      <div className={chat ? "hidden min-w-0 flex-1 sm:block" : "min-w-0 flex-1"}>
+        <Heinzelmaennchen />
+      </div>
+      {chat && (
+        <section
+          aria-label="Chat"
+          className="flex h-[31rem] w-full flex-col border-border sm:h-screen sm:w-96 sm:border-l"
+        >
+          <DurableSession sessionId={chat} onClose={() => {}} />
+        </section>
+      )}
+    </div>
+  );
+}
+
+const VIEWS: Record<string, string> = { today: "/", chat: "/heinzel", meet: "/meet", list: "/list" };
 
 const root = document.getElementById("root");
 if (!root) throw new Error("Missing fixture root");
@@ -60,6 +81,7 @@ createRoot(root).render(
           <Route path="/" element={<Today />} />
           <Route path="/heinzel" element={<Chat />} />
           <Route path="/meet" element={<Meet />} />
+          <Route path="/list" element={<List />} />
           <Route path="/heinzel/:id" element={<HeinzelPage />} />
         </Routes>
       </div>

@@ -48,6 +48,7 @@ import { ToolEvents } from "@/chat/ToolEvents";
 import { inputComparison, TOOL_LOG_ALL, ToolLog } from "@/chat/ToolLog";
 import { StopSaid, TurnEnding } from "@/chat/TurnEnding";
 import { UncertainTurnRecovery, useTurnAction, useTurnState } from "@/chat/UncertainTurnRecovery";
+import { useCardInView } from "@/chat/useCardInView";
 import { StepsTaken, type Work, WorkingLine, workAfter, workOf } from "@/chat/WorkingLine";
 import { WrongAiLine } from "@/chat/WrongAiLine";
 import { NotFresh } from "@/components/common";
@@ -425,6 +426,7 @@ function DurableSessionView({
       listEnd.current?.shown();
     }
   }, [newestKey, sending, searchJump, historyCursors.length, query.isPlaceholderData]);
+  const cards = useCardInView(sessionId, list, newest, newestKey);
   const activity = useQuery({
     queryKey: ["heinzel", "tool-activity", sessionId, activityLimit],
     queryFn: async () => {
@@ -1636,7 +1638,9 @@ function DurableSessionView({
           busy={busy || pending !== null}
           onGoOn={(request) => void send({ ...request, accepted: true })}
         />
-        <JobAsks sessionId={sessionId} name={heinzelName} look={look} refresh={newestKey} />
+        <div ref={cards} className="empty:hidden">
+          <JobAsks sessionId={sessionId} name={heinzelName} look={look} refresh={newestKey} />
+        </div>
         <HeinzelActions sessionId={sessionId} name={query.data?.name} refresh={newestKey} />
         {pendingAgentActions.length > 0 && (
           <ol className="space-y-2">

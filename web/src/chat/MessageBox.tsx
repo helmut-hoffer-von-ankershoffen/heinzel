@@ -1,0 +1,108 @@
+// The message box on the page of the Heinzels: say what you want done, and it goes to the Heinzel you talked to last.
+// With none yet, the first message makes one: hz picks a name and a look, and its chat opens and sends the words.
+// Nothing to choose first, no command to copy.
+import { useQueryClient } from "@tanstack/react-query";
+import { SendHorizontal } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
+import { useSearchParams } from "react-router";
+import { keys } from "@/api/keys";
+import { StableTextarea } from "@/components/StableInput";
+import { Button } from "@/components/ui/button";
+import { registerReloadHold } from "@/features/runtime/updates/work";
+import { START_LOOK, SUGGESTED_NAMES } from "@/heinzel/surprise";
+import { t } from "@/i18n";
+import { clearChatLink, OPEN_CHAT, requestComposerFocus } from "@/lib/chatIntent";
+import { rememberHeinzel } from "./defaultHeinzel";
+import { COMPOSER_LENGTH, queueDurableSend } from "./durableDraft";
+import { makeFirstHeinzel, settleFirstHeinzel } from "./startRequest";
+
+export function MessageBox({ to }: { to: { session_id: string; name: string } | null }) {
+  const client = useQueryClient();
+  const [, setParams] = useSearchParams();
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const sending = useRef(false);
+  const field = useId();
+  // Words nobody has sent yet hold off the reload an automatic update needs.
+  useEffect(() => registerReloadHold(() => text.trim() !== ""), [text]);
+
+  const send = async () => {
+    const message = text.trim();
+    if (!message || sending.current) return;
+    sending.current = true;
+    setBusy(true);
+    setFailed(false);
+    try {
+      const sessionId = to?.session_id ?? (await makeFirstHeinzel(client, SUGGESTED_NAMES[0], START_LOOK));
+      // The first one's request stays open until its chat has the words, so sending again never makes a second.
+      if (queueDurableSend(sessionId, message) === "failed") throw new Error("The message could not be kept.");
+      settleFirstHeinzel();
+      rememberHeinzel(sessionId);
+      setText("");
+      setParams((current) => {
+        const next = new URLSearchParams(current);
+        clearChatLink(next);
+        next.set("chat", sessionId);
+        return next;
+      });
+      window.dispatchEvent(new Event(OPEN_CHAT));
+      requestComposerFocus();
+      if (!to) void client.invalidateQueries({ queryKey: keys.heinzel.sessions });
+    } catch {
+      setFailed(true);
+    } finally {
+      sending.current = false;
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form
+      className="flex max-w-2xl flex-col gap-3"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void send();
+      }}
+    >
+      <label htmlFor={field} className="text-xl font-semibold">
+        {t("messageBox.label")}
+      </label>
+      <StableTextarea
+        id={field}
+        aria-describedby={to ? undefined : `${field}-help`}
+        value={text}
+        maxLength={COMPOSER_LENGTH}
+        rows={3}
+        readOnly={busy}
+        onValue={setText}
+        onKeyDown={(event) => {
+          // Enter sends, as in every chat of the app; Shift+Enter starts a new line.
+          if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+          event.preventDefault();
+          void send();
+        }}
+        className="w-full rounded-lg border border-border bg-card p-3 text-base"
+      />
+      {!to && (
+        <p id={`${field}-help`} className="text-sm text-muted-foreground">
+          {t("messageBox.help")}
+        </p>
+      )}
+      {failed && (
+        <p role="alert" className="text-sm">
+          {t("messageBox.failed")}
+        </p>
+      )}
+      <Button
+        type="submit"
+        variant="solid"
+        disabled={busy || !text.trim()}
+        className="h-auto min-h-11 max-w-full self-start whitespace-normal text-left"
+      >
+        <SendHorizontal aria-hidden />
+        {to ? t("messageBox.sendTo", { name: to.name }) : t("messageBox.send")}
+      </Button>
+    </form>
+  );
+}

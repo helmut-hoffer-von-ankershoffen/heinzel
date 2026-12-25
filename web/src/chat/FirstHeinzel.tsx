@@ -3,9 +3,7 @@
 import { PanelRightClose } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
-import { MeetHeinzel, settleFirstHeinzel } from "./MeetHeinzel";
-
-export { settleFirstHeinzel };
+import { MeetHeinzel } from "./MeetHeinzel";
 
 export function FirstHeinzel({ onCreated, onClose }: { onCreated: (sessionId: string) => void; onClose: () => void }) {
   return (
