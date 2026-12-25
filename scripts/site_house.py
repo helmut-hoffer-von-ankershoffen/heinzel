@@ -39,7 +39,7 @@ ROOMS: tuple[Room, ...] = (
     Room(
         "day",
         "With you all day",
-        "hz reminds you of the next meeting, answers what you ask and drafts what is due. For that it reads mail, "
+        "It reminds you of the next meeting, answers what you ask and drafts what is due. For that it reads mail, "
         "calendar, chat, code and tickets, with your logins.",
         "A connector is a plugin that serves a capability, such as mail or a tracker. The credentials hz keeps for you "
         "are in your system's keychain.",
