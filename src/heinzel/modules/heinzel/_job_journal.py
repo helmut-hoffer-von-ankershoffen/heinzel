@@ -554,7 +554,8 @@ class JobJournal:
                 update={"outcome": "failed", "reason": "It was cut off when hz stopped, so its result is not known."}
             )
         try:
-            return JobRun.model_validate(self.crud.read_body(session, ended))
+            kept = JobRun.model_validate(self.crud.read_body(session, ended))
+            return kept.model_copy(update={"outcome": "partly"}) if ended.data.get("partly") else kept
         except (FileNotFoundError, ValidationError):
             gone = "The report of this run is not kept any more."
             return run.model_copy(update={"outcome": ended.data.get("outcome", "failed"), "reason": gone})
@@ -574,10 +575,15 @@ def _goes_on(events: Iterable[SessionEvent], job_id: str) -> bool:
 
 
 def _end(writer: SessionWriter, run: JobRun) -> None:
-    body = immutable_body(writer, "job-run", run.model_dump(mode="json"), control=True)
+    """Keep the end; `partly` is a word 0.9.99rc74 does not know, so for it the run is done and its report readable."""
+    partly = run.outcome == "partly"
+    kept = run.model_copy(update={"outcome": "done"}) if partly else run
+    body = immutable_body(writer, "job-run", kept.model_dump(mode="json"), control=True)
     data = {
         **body.model_dump(mode="json"),
         "job_id": run.job_id,
-        "outcome": "done" if run.outcome == "partly" else run.outcome,
+        "outcome": kept.outcome,
+        "read": cast("JsonValue", run.read),
+        **({"partly": True} if partly else {}),
     }
     writer.append(ENDED, key=run.run_id, data=data)

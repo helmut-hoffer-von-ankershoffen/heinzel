@@ -2,6 +2,7 @@
 
 import asyncio
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -234,7 +235,8 @@ def test_a_run_whose_access_can_not_be_read_ends_all_the_same(house, monkeypatch
     assert house.due(slot)["outcome"] == "failed"
     assert (house.last().outcome, house.last().reason) == ("failed", "A saved question of this Heinzel can't be read")
     [(title, body)] = house.notices.sent
-    assert (title, body) == ("New Heinzel", "There is something to read for you in the chat.")
+    assert title == "New Heinzel"
+    assert re.fullmatch(r"The run of \d\d:\d\d did not get done\. The chat says why\.", body)
 
 
 # What a run left behind ----------------------------------------------------------------------------------------------

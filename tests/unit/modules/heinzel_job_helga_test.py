@@ -22,6 +22,7 @@ from heinzel import (
 from heinzel.heads._exposure import exposed
 from heinzel.heads.mcp import tool
 from heinzel.kernel import CAPABILITIES
+from heinzel.modules.heinzel import _job_operations
 from heinzel.modules.heinzel._job_models import HeinzelJob, JobWhen
 from heinzel.modules.heinzel._job_operations import jobs_view
 from heinzel.modules.heinzel._job_reader import KEPT
@@ -123,7 +124,8 @@ def world():
 
 
 @pytest.fixture
-def helga(make_kernel, world):
+def helga(make_kernel, world, monkeypatch):
+    monkeypatch.setattr(_job_operations, "_service_runs", lambda _kernel: True)
     bound = Config(
         files=(), data={"capabilities": {"mail": "post"}}
     )  # a mailbox is read only once the person has chosen it
@@ -132,6 +134,11 @@ def helga(make_kernel, world):
         made = Life(kernel)
         made.steps, made.report = list(READS), SAID
         yield made
+
+
+def waits(run):
+    """What the notice of a run that read private data says."""
+    return f"The report of {(run.meant_for or run.started_at).astimezone():%H:%M} is in the chat."
 
 
 def brief(helga):
@@ -152,7 +159,7 @@ def test_the_brief_reads_all_mail_and_every_calendar_that_is_on(helga):
     shown = card(helga)
     assert isinstance(shown, TextWidget)
     assert (shown.title, shown.text, shown.heinzel.name) == ("Morning brief", SAID, "Pip")
-    assert helga.notices.sent == [("Pip", "There is something to read for you in the chat.")]
+    assert helga.notices.sent == [("Pip", waits(run))]
 
 
 def test_the_report_names_what_could_not_be_read_whatever_the_heinzel_says(helga, world):
@@ -231,7 +238,7 @@ def test_what_the_run_did_not_look_at_is_named(helga, steps, never):
     assert run.unread == [f"Your {kind}: this run did not look at it." for kind in never]
     assert (run.outcome, run.reason) == ("partly", f"It did not look at your {' and your '.join(never)}.")
     assert card(helga).notes[1:] == run.unread
-    assert helga.notices.sent == [("Pip", "There is something to read for you in the chat.")]
+    assert helga.notices.sent == [("Pip", waits(run))]
 
 
 def test_a_second_job_is_measured_by_what_it_used_to_read(helga):
