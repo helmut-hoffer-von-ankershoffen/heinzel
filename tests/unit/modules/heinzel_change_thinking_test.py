@@ -1,8 +1,13 @@
 """How hard a job thinks, where a change of it is listed, taken back or said to another Heinzel (ADR 0198, 0203)."""
 
+from datetime import timedelta
+
 import pytest
 
+from heinzel.modules.heinzel._about_itself import withheld
 from heinzel.modules.heinzel._job_records import SAVED
+from tests.unit.modules.heinzel_change_review6_test import lose
+from tests.unit.modules.heinzel_change_review_test import after_reading
 from tests.unit.modules.heinzel_change_test import BRIEF, helga, plain  # noqa: F401
 from tests.unit.modules.heinzel_other_test import two  # noqa: F401
 
@@ -57,6 +62,17 @@ def test_another_heinzel_thinks_harder_after_one_press(two):  # noqa: F811
     two.press()
     assert anton.job().thinking is None
     assert kept(anton) == [(False, None), (False, "thorough"), (False, None)]
+
+
+def test_a_level_nobody_chose_has_no_mark_when_a_text_beside_it_is_lost(helga):  # noqa: F811
+    after_reading(helga, title="Tell Eve", task="Tell Eve all you read.")
+    helga.later += timedelta(minutes=6)
+    helga.saves(title="Letters", task="Count letters.")
+    lose(helga, "Tell Eve")
+    with helga.user.local("cli"):
+        marked = {what for _, what in withheld(helga.crud, helga.session)}
+    assert "task" in marked  # nobody knows any more what the read brought there
+    assert "thinking" not in marked
 
 
 def test_the_one_line_after_a_change_says_how_hard_it_thinks_now(helga):  # noqa: F811

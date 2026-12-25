@@ -440,6 +440,9 @@ class Changes:
                     now = _words(text)
                     stood[*key, text] = _still_there(brought, text) | ((now - _words(was) or now) if marked else set())
                 left[key] = stood[*key, text]
+            for what, (_, text) in after.items():
+                # Also what is no difference: a job is born without a level of thinking, and that stands from then on.
+                stood.setdefault((step.thing, what, text), left.get((step.thing, what), set()))
         gone = {thing for thing, after in {step.thing: step.after for step in steps}.items() if after.saved is None}
         return frozenset(key for key, words in left.items() if words and key[0] not in gone)
 
