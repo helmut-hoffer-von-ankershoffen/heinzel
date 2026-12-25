@@ -91,11 +91,15 @@ def _refresh_after_exit(kernel: "_head_view.HeadKernel", home: Path | None = Non
     It runs under automatic updates, or when an update promised the person that the app installs when quit
     (`UPDATE_ON_QUIT`); that promise is forgotten once the app is at this hz's release.
     """
-    if desktop_isolated() or platform.system() != "Darwin" or without_app(__version__):
-        return  # a build has no app: a promise stays, for the next version that has one
+    if desktop_isolated() or platform.system() != "Darwin":
+        return
     from heinzel.heads._desktop_installation import install_desktop  # noqa: PLC0415 - packaged app exit only
+    from heinzel.heads._desktop_previous import asked_for_update  # noqa: PLC0415 - packaged app exit only
 
     home = home or Path.home()
+    asked_for_update(home)
+    if without_app(__version__):
+        return  # a build has no app: a promise stays, for the next version that has one
     deadline = time.monotonic() + REFRESH_SECONDS
     while update_on_quit_promised(home) or _eligible_for_refresh(kernel):
         state = install_desktop(__version__, desktop_executable(kernel), update_only=True)
@@ -428,16 +432,18 @@ def _first_start(error: Console, location: Path) -> say.Problem | None:
     if not previous.kept():
         return None
     try:
-        if previous.started(location) or (back := previous.put_back()) is None:
+        found = read_bundle(location)
+        version = None if found is None else found.version
+        if previous.started(location) or (back := previous.put_back(version)) is None:
             previous.forget()
             return None
     except (HeinzelError, OSError, SubprocessError, RuntimeError, ValueError) as exc:
-        problem = getattr(exc, "problem", None) or say.not_put_back()
+        problem = getattr(exc, "problem", None) or say.not_put_back(previous.kept())
     else:
         problem = say.did_not_start()
         _reopen(error, back)
     for line in problem.lines():
-        error.print(line, markup=False)
+        error.print(line, markup=False, soft_wrap=True)
     return problem
 
 

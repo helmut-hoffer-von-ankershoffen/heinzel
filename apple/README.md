@@ -307,10 +307,11 @@ keep the present app when a download fails that check; it needs no network. A lo
 seal (`codesign --sign -`, no identity), because Apple silicon refuses to run arm64 code without a valid signature.
 
 An Electron app is replaced by this app at the next install or update, in the same folder, whether Heinzel installed it or
-you did. Heinzel keeps the replaced app until it has seen this one run or installs the next version; a copy you had
-downloaded yourself goes to the Trash then. When Heinzel opens this app for the first time and it does not start, Heinzel
-puts the old app back, and tries that version again only when you ask for it. Nobody watches a start from Finder or the
-Dock: if this app does not start there, run `hz app open`, which tries it once more and brings the old app back.
+you did. Heinzel keeps the replaced app until this one ran, however many versions come in between, and then moves it to
+the Trash; it deletes none. When Heinzel opens this app for the first time and it does not start, Heinzel puts the old
+app back, and tries that version again only when you ask for it. An old app that was changed since, or is from before
+Heinzel signed its apps, can't go back: it goes to the Trash, and Heinzel says so. Nobody watches a start from Finder or
+the Dock: if this app does not start there, run `hz app open`, which tries it once more and brings the old app back.
 
 The app needs macOS 15. On an older macOS the present app stays as it is, Heinzel says so once, and Heinzel in the browser
 goes on being updated.

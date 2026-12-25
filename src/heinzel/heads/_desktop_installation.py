@@ -880,7 +880,7 @@ def _install_steps(  # noqa: PLR0913, PLR0917 - the options of install_desktop, 
         if not known and (settled := desktop_update_settled(home, version)) is not None:
             problem = say.Problem(settled.reason, "To try it again, run hz app install.")
             raise DesktopInstallationError(settled.reason, problem)
-    elif existing is not None and theirs.taken is None:
+    elif existing is not None and theirs.taken is None and previous.place(config) is None:  # it goes back to its place
         with step("install", "migrate", path=str(bundle)) as result:
             bundle = _migrate(bundle, config)
             result["path"] = str(bundle)
@@ -970,8 +970,8 @@ def _install_release(  # noqa: PLR0913, PLR0917 - the transaction needs each of 
         candidate.rename(staging / BUNDLE_NAME)
         with reporter.phase(say.WRITE_RECEIPT):
             record = write_record(staging, files, version, executable, native=True)
-        if existing and (taken or existing.flavor == "electron"):
-            previous.set_aside(existing, staging, config, trial=version, theirs=taken)
+        if existing and (taken or existing.flavor == "electron" or previous.came_back(existing, config)):
+            previous.set_aside(existing, staging, config)
         if (
             existing and closing is not None and not closing(bundle)
         ):  # as late as possible: all that can fail before did
@@ -981,7 +981,6 @@ def _install_release(  # noqa: PLR0913, PLR0917 - the transaction needs each of 
         result = _install_candidate(bundle, config, staging, files, existing, reporter, guard=guard)
         if result != "deferred":
             forget_settled_update(home)
-            previous.tried(version, config)
         if committed is not None and result in {"updated", "installed", "installed-pending"}:
             committed(record)
         return result
@@ -1055,6 +1054,8 @@ def uninstall_desktop(
     with step("uninstall", "run") as result, _locked_config(home, reporter) as config:
         removed = _uninstall_steps(home, config, notes, reporter)
         previous.drop(config)
+        if (left := previous.place(config)) is not None:
+            notes.append(say.not_trashed(left))
         result.update({"outcome": "removed" if removed else "absent", "path": str(removed) if removed else None})
         return removed
 

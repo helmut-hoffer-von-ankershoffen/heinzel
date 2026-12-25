@@ -1,8 +1,8 @@
 """An app here that hz has no record of: one from a download, of an older hz, or replaced by its own updater.
 
 `hz app install` takes over a genuine one: it is replaced where it is, like hz's own app, and kept like that one until
-the new app was seen to run (`_desktop_previous`). Whatever else is in the way goes to the Trash, where the person can
-take it back. Both wait until the new app is here, checked, and known to run on this Mac.
+the new app was seen to run (`_desktop_previous`). Whatever else is in the way goes to the Trash at once, where the
+person can take it back. Both wait until the new app is here, checked, and known to run on this Mac.
 """
 
 import os

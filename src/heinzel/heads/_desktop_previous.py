@@ -3,11 +3,13 @@
 hz makes only the native app for the Mac, so a Mac with the Electron app gets the native one in its place, whether hz
 installed the old one or the person did. Should the new one not start here, no release could bring the old one back.
 So the old app stays beside it, in the hidden folder the installer swapped it into and without the `.app` that would
-let macOS open it. It goes once the new app ran for `STEADY_SECONDS` or the next version came, or back to its place.
+let macOS open it. It goes back to its place if the new one does not start. Once that ran for `STEADY_SECONDS` or asked
+for its update as it quit, the old one goes to the Trash, however many versions came in between. hz deletes none.
 
 A note names that folder, and it is written before anything moves. The app itself says the rest: as long as it is in
-the folder it is kept, and once it is in its place again the note goes (`tidy`). Both ways are the installer's one
-journalled swap, so a kill or a full disk at any moment leaves the old app in its place or in the noted folder.
+the folder it is kept. Both ways are the installer's one journalled swap, so a kill or a full disk at any moment leaves
+the old app in its place or in the noted folder. The note stays when the app is back: it is that one app's mark, so
+that the next version keeps it again, also a native one that the person had downloaded.
 
 The installer calls `set_aside`, `tidy`, `seen` and `drop` with its lock held; the others take that lock.
 """
@@ -16,8 +18,10 @@ import shutil
 import time
 from contextlib import suppress
 from pathlib import Path
+from subprocess import SubprocessError
 from typing import Literal
 
+import psutil
 from pydantic import BaseModel, ConfigDict, Field
 
 from heinzel import HeinzelError
@@ -26,6 +30,7 @@ from heinzel.heads import _desktop_messages as say
 from heinzel.heads._desktop_archive import BUNDLE_NAME
 from heinzel.heads._desktop_receipt import Receipt
 from heinzel.heads._desktop_report import SILENT
+from heinzel.heads._desktop_seal import ForeignAppError
 from heinzel.heads._desktop_sync import sync_directory
 from heinzel.heads._desktop_unowned import to_trash
 from heinzel.kernel import private_read, private_write
@@ -41,7 +46,7 @@ _POLL_SECONDS = 0.25
 
 
 class _Previous(BaseModel):
-    """The replaced app and its record, where it is kept, and for which version of the native app."""
+    """The replaced app and its record, and where it is kept."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
 
@@ -49,21 +54,23 @@ class _Previous(BaseModel):
     folder: str = Field(pattern=r"^\.heinzel-desktop-[a-z0-9_]{8}$")
     applications: str
     record: Receipt
-    trial: str
-    """The version that has yet to start here."""
-    theirs: bool
-    """Whether the person installed it, not hz: it goes to the Trash in the end and is never deleted."""
 
     @property
     def app(self) -> Path | None:
         """The old app in its folder, under its own name while the installer moves it; None once it is not there."""
         for name in (_KEPT, BUNDLE_NAME):
             app = Path(self.applications) / self.folder / name
-            with suppress(FileNotFoundError):
-                info = app.lstat()
-                if (info.st_ino, getattr(info, "st_birthtime_ns", None)) == (self.record.inode, self.record.birth_time):
-                    return app
+            if self.is_at(app):
+                return app
         return None
+
+    def is_at(self, app: Path) -> bool:
+        """Whether the old app itself, not only one like it, is at `app`."""
+        try:
+            info = app.lstat()
+        except FileNotFoundError:
+            return False
+        return (info.st_ino, getattr(info, "st_birthtime_ns", None)) == (self.record.inode, self.record.birth_time)
 
 
 def _config(home: Path | None) -> Path:
@@ -78,27 +85,23 @@ def _read(config: Path) -> _Previous | None:
         return None
 
 
-def set_aside(record: Receipt, staging: Path, config: Path, *, trial: str, theirs: bool) -> None:
-    """Note that the app of `record` is kept in `staging` once the one of version `trial` is in its place.
+def set_aside(record: Receipt, staging: Path, config: Path) -> None:
+    """Note that the app of `record` is kept in `staging` once the native one is in its place.
 
     Raises:
         HeinzelError: If that can't be noted, or an app kept before can't go. Nothing is replaced then.
         OSError: If the disk refuses the note.
     """
-    drop(config)
-    if kept(config.parent.parent):
+    if place(config) is not None and drop(config) is None:
         msg = "The app kept before could not be moved to the Trash."
         raise HeinzelError(msg)
-    note = _Previous(folder=staging.name, applications=str(staging.parent), record=record, trial=trial, theirs=theirs)
+    note = _Previous(folder=staging.name, applications=str(staging.parent), record=record)
     private_write(config / RECORD, note.model_dump_json())
 
 
 def tidy(config: Path) -> Path | None:
-    """The folder that keeps the old app, with nothing else in it; a note whose app is not in its folder goes."""
-    if (note := _read(config)) is None:
-        return None
-    if (app := note.app) is None:
-        (config / RECORD).unlink()
+    """The folder that keeps the old app, with nothing else in it; None while none is kept."""
+    if (app := place(config)) is None:
         return None
     for left in [path for path in app.parent.iterdir() if path != app]:
         if left.is_dir() and not left.is_symlink():
@@ -111,29 +114,35 @@ def tidy(config: Path) -> Path | None:
     return app.parent
 
 
-def drop(config: Path) -> None:
-    """Delete the kept app, or move the person's own to the Trash; where that is refused, it stays kept."""
-    if (note := _read(config)) is not None and (app := note.app) is not None:
-        if note.theirs:
-            try:
-                to_trash(app, config.parent.parent)
-            except OSError:
-                return
+def drop(config: Path) -> Path | None:
+    """Move the kept app to the Trash and say where it is there; None if there is none, or macOS refused: it stays."""
+    trashed = None
+    if (app := place(config)) is not None:
+        try:
+            trashed = to_trash(app, config.parent.parent)
+        except OSError:
+            return None
         shutil.rmtree(app.parent, ignore_errors=True)
     with suppress(OSError):
         (config / RECORD).unlink()
+    return trashed
 
 
-def tried(version: str, config: Path) -> None:
-    """Version `version` came: an app that was kept for the one before goes."""
-    if (note := _read(config)) is not None and note.trial != version:
-        drop(config)
+def came_back(record: Receipt, config: Path) -> bool:
+    """Whether the app of `record` was kept or about to be before, and is in its place again."""
+    note = _read(config)
+    return note is not None and (note.record.inode, note.record.birth_time) == (record.inode, record.birth_time)
 
 
-def kept(home: Path | None = None) -> bool:
-    """Whether a replaced app waits for the first start of the new one."""
-    note = _read(_config(home))
-    return note is not None and note.app is not None
+def place(config: Path) -> Path | None:
+    """Where the replaced app is kept; None while none is."""
+    note = _read(config)
+    return None if note is None else note.app
+
+
+def kept(home: Path | None = None) -> Path | None:
+    """Where a replaced app waits for the first start of the new one; None while none does."""
+    return place(_config(home))
 
 
 def started(bundle: Path, *, wait: float = START_SECONDS) -> bool:
@@ -159,6 +168,21 @@ def seen(bundle: Path, config: Path) -> None:
         drop(config)
 
 
+def asked_for_update(home: Path) -> None:
+    """An app quit and asked for its update in this process: the native app does that only once it ran.
+
+    The Electron app asks the same when hz quits it to replace it. That process is older than the new app is here.
+    """
+    from heinzel.heads import _desktop_installation as installer  # noqa: PLC0415 - it imports this module
+
+    if not kept(home):
+        return
+    with installer.locked_installation_config(home.resolve(strict=True)) as config:
+        bundle, native = installer.locate_installation(home.resolve(), config)
+        if native is not None and psutil.Process().create_time() > bundle.lstat().st_ctime:
+            drop(config)
+
+
 def forget(home: Path | None = None) -> None:
     """The new app started: the kept one goes for good, and so does what an earlier start of it had settled."""
     from heinzel.heads import _desktop_installation as installer  # noqa: PLC0415 - it imports this module
@@ -169,44 +193,65 @@ def forget(home: Path | None = None) -> None:
         forget_settled_update(home)
 
 
-def put_back(home: Path | None = None) -> Path | None:
-    """Put the kept app in the place of the native one that did not start, in one transaction like every install.
+def put_back(version: str | None, home: Path | None = None) -> Path | None:
+    """Put the kept app in the place of the native one of `version` that did not start.
 
-    That this version did not start is noted first, so nothing tries it again by itself, however this ends.
+    That this version did not start is noted first, so nothing tries it again by itself, however this ends. An app that
+    was changed, or that is older than hz's signed apps, does not go back: it goes to the Trash.
 
     Returns:
         Where the old app is again; None when the native app runs after all.
 
     Raises:
-        DesktopInstallationError: If no app is kept for this version, or the kept one was changed. The native app stays.
-        OSError: If the disk refuses it, with the same end.
+        DesktopInstallationError: If it is not back; its words say where it is. The native app stays.
     """
     from heinzel.heads import _desktop_installation as installer  # noqa: PLC0415 - it imports this module
 
     home = (home or Path.home()).resolve(strict=True)
-    with (
-        _desktop_log.step("install", "put_back") as result,
-        installer.locked_installation_config(home) as config,
-    ):
-        result["outcome"] = "none"
-        installer.end_registration(home, config)
-        bundle, native = installer.locate_installation(home, config)
-        note, folder = _read(config), tidy(config)
-        if (
-            note is not None
-            and folder is not None
-            and native is not None
-            and (native.flavor, native.release, bundle.parent) == ("swift", note.trial, folder.parent)
+    trashed: Path | None = None
+    try:
+        with (
+            _desktop_log.step("install", "put_back", refused=version) as result,
+            installer.locked_installation_config(home) as config,
         ):
-            settle_desktop_update(home, note.trial, say.NOT_STARTED)
-            with installer.staging_folders(bundle.parent, config, folder) as (staging, files):
-                (folder / _KEPT).rename(staging / BUNDLE_NAME)
-                old = note.record
-                installer.write_record(staging, files, old.release, Path(old.executable), native=old.flavor == "swift")
-                state = installer.install_candidate(bundle, config, staging, files, native, SILENT)
-            if state != "deferred":
-                result.update(outcome=state, version=old.release, refused=native.release)
-                return bundle
-        if started(bundle, wait=0.0):
-            return None
-        raise installer.DesktopInstallationError(say.NOT_STARTED, say.not_put_back())
+            result["outcome"] = "none"
+            try:
+                back = _swap_back(version, home, config)
+            except ForeignAppError as exc:
+                trashed, msg = drop(config), f"hz may not install the app it replaced: {exc.reason}"
+                raise installer.DesktopInstallationError(msg) from exc
+            if back is not None:
+                result["outcome"] = "back"
+                return back
+            if started(installer.locate_installation(home, config)[0], wait=0.0):
+                return None
+            msg = "Another version is in its place by now, or nothing is kept."
+            raise installer.DesktopInstallationError(msg)
+    except (HeinzelError, OSError, SubprocessError, RuntimeError, ValueError) as exc:
+        msg, problem = f"{say.NOT_STARTED} {exc}", say.not_put_back(kept(home), trashed)
+        raise installer.DesktopInstallationError(msg, problem) from exc
+
+
+def _swap_back(version: str | None, home: Path, config: Path) -> Path | None:
+    """The swap of `put_back`, in one transaction like every install; None when it does not come to that."""
+    from heinzel.heads import _desktop_installation as installer  # noqa: PLC0415 - it imports this module
+
+    installer.end_registration(home, config)
+    bundle, native = installer.locate_installation(home, config)
+    if native is not None and came_back(native, config):
+        return bundle  # another hz was faster
+    note, folder = _read(config), tidy(config)
+    if (
+        note is None
+        or folder is None
+        or native is None
+        or (native.flavor, native.release, bundle.parent) != ("swift", version, folder.parent)
+    ):
+        return None
+    settle_desktop_update(home, native.release, say.NOT_STARTED)
+    with installer.staging_folders(bundle.parent, config, folder) as (staging, files):
+        (folder / _KEPT).rename(staging / BUNDLE_NAME)
+        old = note.record
+        installer.write_record(staging, files, old.release, Path(old.executable), native=old.flavor == "swift")
+        state = installer.install_candidate(bundle, config, staging, files, native, SILENT)
+    return None if state == "deferred" else bundle

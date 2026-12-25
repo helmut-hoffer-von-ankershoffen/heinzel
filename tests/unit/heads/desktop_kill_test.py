@@ -107,7 +107,7 @@ def assert_right(mac, *, native: bool) -> None:
     clear_stale_staging(folders, lambda _app: False, lambda: time.time() + 2 * STALE_SECONDS)
     assert len(mac.kept()) == native
     assert not list(mac.config.glob(".heinzel-*"))
-    assert previous.kept() is native
+    assert (previous.kept() is not None) is native
     if native:
         assert [item.name for item in mac.kept()[0].iterdir()] == ["app"]
         assert (mac.kept()[0] / "app/release").read_text() == OLD
@@ -150,7 +150,7 @@ def test_the_way_to_the_native_app_always_leaves_an_app_and_the_way_back(mac, mo
             assert mac.bundle.is_dir(), "no app is left"
             assert install(mac, theirs=theirs) in {"updated", "current"}
             assert_right(mac, native=True)
-            assert previous.put_back() == mac.bundle
+            assert previous.put_back(__version__) == mac.bundle
             assert_right(mac, native=False)
         last += 4
     assert last > 40
@@ -168,7 +168,7 @@ def test_the_way_back_always_leaves_an_app_and_the_broken_one_does_not_return(ma
         fresh(mac, theirs=theirs)
         with told(mac, "none"):
             install(mac, theirs=theirs)
-        if not disk.reaches(last, previous.put_back):
+        if not disk.reaches(last, lambda: previous.put_back(__version__)):
             break
         with told(mac, last):
             assert mac.bundle.is_dir(), "no app is left"
@@ -178,7 +178,7 @@ def test_the_way_back_always_leaves_an_app_and_the_broken_one_does_not_return(ma
                 assert state == "current" or not (killed or settled)  # else nobody could note that it did not start
             assert_right(mac, native=mac.native)
             if mac.native:
-                assert previous.put_back() == mac.bundle
+                assert previous.put_back(__version__) == mac.bundle
             assert_right(mac, native=False)
             with pytest.raises(desktop.DesktopInstallationError, match="did not start"):
                 desktop.install_desktop(__version__, mac.executable, update_only=True)

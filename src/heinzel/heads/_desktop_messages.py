@@ -119,6 +119,11 @@ def taken_over(app: Path) -> str:
     return f"Kept       the copy that was in {app.parent} until the new app runs; then it goes to the Trash"
 
 
+def not_trashed(app: Path) -> str:
+    """The step row after an uninstall that macOS did not let move the app before to the Trash."""
+    return f"Kept       the app you had before, for macOS did not take it into the Trash: {app}"
+
+
 def trash_failed(app: Path, *, everyone: bool) -> Problem:
     """Such a copy could not be moved."""
     return Problem(
@@ -262,10 +267,11 @@ def did_not_start() -> Problem:
     )
 
 
-def not_put_back() -> Problem:
-    """As `did_not_start`, but the app that was there before could not be put back."""
+def not_put_back(kept: Path | None, trashed: Path | None = None) -> Problem:
+    """As `did_not_start`, but the app before could not be put back: it is `kept` where it was, or `trashed` now."""
+    where = f" It is still in {kept}." if kept else f" It is in the Trash, as {trashed.name}." if trashed else ""
     return Problem(
-        "The new Heinzelmännchen app did not start on this Mac, and the app you had could not be put back.",
+        f"The new Heinzelmännchen app did not start on this Mac, and the app you had could not be put back.{where}",
         "To try again, run hz app open. Until then, run hz ui open to use Heinzel in your browser.",
     )
 

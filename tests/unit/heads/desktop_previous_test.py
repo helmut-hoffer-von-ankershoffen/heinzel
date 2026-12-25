@@ -20,6 +20,7 @@ from heinzel.heads import _desktop_installation as desktop
 from heinzel.heads import _desktop_previous as previous
 from heinzel.heads import _desktop_update as update
 from heinzel.heads import _desktop_widget as widget
+from heinzel.heads._desktop_unowned import Unowned
 from heinzel.heads.cli import _app, _app_closing
 from heinzel.kernel._desktop_app import read_bundle
 from heinzel.kernel._desktop_update_failure import desktop_update_failure
@@ -71,6 +72,10 @@ class Mac:
     def kept(self) -> list[Path]:
         return sorted(self.bundle.parent.glob(".heinzel-*"))
 
+    def trashed(self) -> list[str]:
+        """Which apps are in the Trash, by their versions."""
+        return [(app / "release").read_text() for app in (self.home / ".Trash").iterdir()]
+
     def record(self) -> dict[str, object]:
         return json.loads((self.config / desktop._RECEIPT).read_text())
 
@@ -79,6 +84,7 @@ class Mac:
 def mac(local_installation, monkeypatch, tmp_path):
     executable, bundle, _config = local_installation
     monkeypatch.setenv("HOME", str(tmp_path))
+    (tmp_path / ".Trash").mkdir()
     found = Mac(tmp_path, install_electron(tmp_path, executable, OLD))
     assert found.bundle == bundle
     no_native_processes(monkeypatch)
@@ -108,7 +114,6 @@ def downloaded(mac, monkeypatch) -> None:
     """The open app is the person's own copy: genuine, but without a record of hz."""
     for name in (desktop._RECEIPT, desktop._BINDING):
         (mac.config / name).unlink()
-    (mac.home / ".Trash").mkdir()
     monkeypatch.setattr(desktop, "inspect_bundle", lambda _bundle: SimpleNamespace(problem=None))
 
 
@@ -128,7 +133,7 @@ def test_the_electron_app_becomes_the_native_app_in_its_place_with_its_record(ma
     assert mac.native
     assert (mac.record()["flavor"], mac.record()["release"]) == ("swift", __version__)
     assert mac.record()["executable"] == str(mac.executable)
-    assert mac.kept() == []  # it ran, so the old app is gone for good
+    assert (mac.kept(), mac.trashed()) == ([], [OLD])  # it ran, so the old app is not needed any more
     assert not (mac.config / previous.RECORD).exists()
     assert desktop_update_failure(mac.home, __version__) is None
 
@@ -145,7 +150,7 @@ def test_a_closed_electron_app_is_replaced_by_the_automatic_update_and_kept_unti
     assert mac.kept() == [folder]  # nobody has opened the new app yet
     mac.open, mac.opened_at = True, mac.now
     assert desktop.install_desktop(__version__, mac.executable, update_only=True) == "current"
-    assert mac.kept() == []
+    assert (mac.kept(), mac.trashed()) == ([], [OLD])
 
 
 def test_an_open_electron_app_waits_for_the_quit_like_any_update(mac):
@@ -212,7 +217,7 @@ def test_after_a_failed_start_only_a_person_or_the_next_version_tries_again(mac,
     assert mac.native
     mac.open, mac.opened_at = True, mac.now
     assert previous.started(mac.bundle) is False
-    assert previous.put_back() == mac.bundle
+    assert previous.put_back(__version__) == mac.bundle
     settled = desktop_update_settled(mac.home, __version__)
     assert settled is not None
     assert "did not start" in settled.reason
@@ -232,25 +237,22 @@ def test_opening_the_new_app_for_the_first_time_brings_the_old_one_back_too(mac,
     assert hz_app("open")[0] == 0
 
 
-def test_an_old_app_that_was_changed_does_not_go_back(mac, monkeypatch):
+def test_an_old_app_that_may_not_go_back_goes_to_the_trash_and_hz_says_so(mac, monkeypatch):
+    """It was changed since, or it is from before Heinzel signed its apps."""
+
+    refused = _desktop_seal.ForeignAppError("it has no Developer ID signature.")
+
+    def refuse(bundle):
+        if read_bundle(bundle).variant == "electron":
+            raise refused
+
     mac.crashes = 0.0
-    monkeypatch.setattr(_app, "_first_start", lambda *_args: None)
-    assert hz_app("install", "--restart")[0] == 0
-    monkeypatch.undo()
-    refused = desktop.DesktopInstallationError("changed", desktop.say.not_our_app("it was changed."))
-
-    def refuse(_bundle):
-        raise refused
-
     monkeypatch.setattr(desktop, "require_download", refuse)
-    monkeypatch.setattr(desktop, "_check_platform", lambda: None)
-    monkeypatch.setattr(desktop, "SYSTEM_APPLICATIONS", mac.home / "no-system-Applications")
-    monkeypatch.setattr(desktop, "_in_use", lambda _bundle: False)
-    monkeypatch.setattr(widget, "in_use", lambda _bundle: False)
-    with pytest.raises(desktop.DesktopInstallationError, match="changed"):
-        previous.put_back(mac.home)
-    assert mac.native
-    assert len(mac.kept()) == 1  # it stays kept: nothing was lost by the try
+    code, said = hz_app("install", "--restart")
+    assert (code, mac.native, mac.kept(), mac.trashed()) == (1, True, [], [OLD])
+    [app] = (mac.home / ".Trash").iterdir()
+    assert f"the app you had could not be put back. It is in the Trash, as {app.name}." in said
+    assert desktop_update_settled(mac.home, __version__) is not None
 
 
 def test_an_app_macos_has_not_registered_yet_gives_way_too(mac, monkeypatch):
@@ -302,9 +304,9 @@ def test_a_widget_that_does_not_end_leaves_the_old_app_kept_for_the_next_try(mac
     monkeypatch.setattr(widget, "quiesce", lambda _bundle: not running[0])
     code, said = hz_app("install", "--restart")
     assert (code, mac.native) == (1, True)
-    assert "did not start on this Mac, and the app you had could not be put back" in said
     [folder] = mac.kept()
     assert [item.name for item in folder.iterdir()] == ["app"]
+    assert f"did not start on this Mac, and the app you had could not be put back. It is still in {folder}/app." in said
     running[0] = False
     code, said = hz_app("open")
     assert (code, mac.release, mac.open) == (1, OLD, True), said
@@ -320,7 +322,7 @@ def test_an_old_macos_keeps_the_electron_app_the_person_downloaded(mac, monkeypa
     too_old(monkeypatch)
     code, said = hz_app(*arguments)
     assert (code, mac.release, mac.open, mac.happened) == (1, OLD, open_, []), said
-    assert list((mac.home / ".Trash").iterdir()) == mac.kept() == []
+    assert mac.trashed() == mac.kept() == []
     assert open_ or "Nothing was changed." in said
     assert not (mac.config / desktop._RECEIPT).exists()
 
@@ -330,9 +332,7 @@ def test_a_downloaded_electron_app_is_taken_over_and_goes_to_the_trash_once_the_
     code, said = hz_app("install", "--restart")
     assert (code, mac.happened, mac.native) == (0, ["quit", f"open {__version__}"], True), said
     assert "the copy that was in" in said
-    [trashed] = (mac.home / ".Trash").iterdir()
-    assert (trashed / "release").read_text() == OLD
-    assert mac.kept() == []
+    assert (mac.kept(), mac.trashed()) == ([], [OLD])
 
 
 def test_a_downloaded_electron_app_comes_back_too(mac, monkeypatch):
@@ -342,7 +342,7 @@ def test_a_downloaded_electron_app_comes_back_too(mac, monkeypatch):
     assert (code, mac.release, mac.open, mac.native) == (1, OLD, True, False)
     assert "the app you had is back" in said
     assert mac.record()["release"] == OLD  # hz took it over, so its next version comes by itself
-    assert list((mac.home / ".Trash").iterdir()) == mac.kept() == []
+    assert mac.trashed() == mac.kept() == []
 
 
 def test_a_kept_app_the_trash_does_not_take_stays_kept(mac, monkeypatch):
@@ -353,8 +353,7 @@ def test_a_kept_app_the_trash_does_not_take_stays_kept(mac, monkeypatch):
     assert len(mac.kept()) == 1
     (mac.home / ".Trash").mkdir()
     assert desktop.install_desktop(__version__, mac.executable, update_only=True) == "current"
-    assert mac.kept() == []
-    assert len(list((mac.home / ".Trash").iterdir())) == 1
+    assert (mac.kept(), mac.trashed()) == ([], [OLD])
 
 
 def test_a_kill_before_the_replacement_keeps_the_way_back(mac, monkeypatch):
@@ -374,9 +373,9 @@ def test_a_kill_before_the_replacement_keeps_the_way_back(mac, monkeypatch):
 def test_an_app_that_comes_up_late_is_not_said_to_have_failed(mac, monkeypatch):
     real = previous.put_back
 
-    def late(home=None):
+    def late(version):
         mac.crashes, mac.open, mac.opened_at = None, True, mac.now
-        return real(home)
+        return real(version)
 
     mac.crashes = 0.0
     monkeypatch.setattr(previous, "put_back", late)
@@ -412,34 +411,125 @@ def test_an_uninstall_takes_the_kept_app_when_the_new_one_is_gone(mac):
     desktop.install_desktop(__version__, mac.executable, update_only=True)
     shutil.rmtree(mac.bundle)  # the person moved it to the Trash
     desktop.uninstall_desktop()
-    assert mac.kept() == []
+    assert (mac.kept(), mac.trashed()) == ([], [OLD])
 
 
 @pytest.mark.parametrize("running", [True, False])
-def test_another_hz_that_installs_the_next_version_meanwhile_ends_the_way_back(mac, running):
+def test_a_version_another_hz_installs_meanwhile_gets_its_own_first_start(mac, running):
     mac.open = False
     desktop.install_desktop(__version__, mac.executable, update_only=True)
     desktop.install_desktop("99.0.0", mac.executable)
-    assert mac.kept() == []  # it was kept for the version before
     mac.open = running
     if running:
-        assert previous.put_back() is None
+        assert previous.put_back(__version__) is None
     else:
         with pytest.raises(desktop.DesktopInstallationError, match="did not start"):
-            previous.put_back()
+            previous.put_back(__version__)
     assert mac.release == "99.0.0"
     assert desktop_update_settled(mac.home, "99.0.0") is None
+    assert len(mac.kept()) == 1
 
 
-def test_a_note_for_another_version_puts_nothing_back(mac):
+def test_two_that_saw_the_new_app_fail_both_say_that_the_old_one_is_back(mac):
     mac.open = False
     desktop.install_desktop(__version__, mac.executable, update_only=True)
-    note = mac.config / previous.RECORD
-    note.write_text(note.read_text().replace(f'"trial":"{__version__}"', '"trial":"98.0.0"'))
-    with pytest.raises(desktop.DesktopInstallationError):
-        previous.put_back()
+    assert previous.put_back(__version__) == previous.put_back(__version__) == mac.bundle
+    assert mac.release == OLD
+
+
+def test_the_way_back_outlives_a_version_nobody_opened(mac, monkeypatch):
+    monkeypatch.setattr(_desktop_seal, "inspect_bundle", lambda b: _desktop_seal.SealReport(b, None, "none", ""))
+    mac.open = False
+    assert desktop.install_desktop("0.0.2", mac.executable, update_only=True) == "updated"
+    assert desktop.install_desktop(__version__, mac.executable, update_only=True) == "updated"
+    mac.crashes = 0.0
+    assert hz_app("open")[0] == 1
+    assert (mac.release, mac.kept(), mac.trashed()) == (OLD, [], [])
+
+
+@pytest.mark.parametrize("ran", [True, False], ids=["the new app after it ran", "the old app as hz quit it"])
+def test_an_app_that_quits_tells_whether_the_new_one_was_opened(mac, monkeypatch, ran):
+    """Both ask for `hz app refresh` as they quit; the old one's was started before the new app was in its place."""
+    mac.open = False
+    desktop.install_desktop(__version__, mac.executable, update_only=True)
+    begun = mac.bundle.stat().st_ctime + (1 if ran else -1)
+    monkeypatch.setattr(previous, "psutil", SimpleNamespace(Process=lambda: SimpleNamespace(create_time=lambda: begun)))
+    monkeypatch.setattr(_app, "_eligible_for_refresh", lambda _kernel: False)  # it installs no update by itself
+    _app._refresh_after_exit(None, mac.home)
+    assert mac.trashed() == ([OLD] if ran else [])
+    assert (previous.kept() is None) is ran
+
+
+def test_the_new_app_stays_beside_the_old_one_until_it_ran(mac, monkeypatch):
+    """`hz app install` moves hz's app to /Applications, but the old one goes back to where it was."""
+    mac.open = False
+    desktop.install_desktop(__version__, mac.executable, update_only=True)
+    system = mac.home / "for everyone"
+    system.mkdir()
+    monkeypatch.setattr(desktop, "SYSTEM_APPLICATIONS", system)
+    assert hz_app("install")[0] == 0
     assert mac.native
-    assert len(mac.kept()) == 1
+    assert previous.put_back(__version__) == mac.bundle
+    assert mac.release == OLD
+    assert hz_app("install")[0] == 0
+    mac.open, mac.opened_at = True, mac.now
+    previous.forget()
+    mac.open = False
+    assert hz_app("install")[0] == 0
+    assert (system / mac.bundle.name / "release").read_text() == __version__
+
+
+def the_next_version_runs(mac):
+    mac.crashes, mac.open = None, False
+    assert desktop.install_desktop("99.0.0", mac.executable, update_only=True) == "updated"
+    mac.open, mac.opened_at = True, mac.now
+    assert desktop.install_desktop("99.0.0", mac.executable, update_only=True) == "current"
+    assert mac.release == "99.0.0"
+    assert mac.kept() == []
+
+
+@pytest.mark.parametrize("variant", ["electron", "native"])
+def test_a_downloaded_app_that_came_back_still_ends_in_the_trash(mac, monkeypatch, variant):
+    downloaded(mac, monkeypatch)
+    shutil.rmtree(mac.bundle)
+    make_bundle(mac.bundle.parent, OLD, variant)
+    mac.open = False
+    assert hz_app("install")[0] == 0
+    assert previous.put_back(__version__) == mac.bundle
+    assert (mac.release, mac.record()["release"]) == (OLD, OLD)
+    the_next_version_runs(mac)
+    assert mac.trashed() == [OLD]
+
+
+def test_a_downloaded_app_after_a_kill_before_the_swap_still_ends_in_the_trash(mac, monkeypatch):
+    def killed(*_arguments, **_options):
+        raise SystemExit
+
+    downloaded(mac, monkeypatch)
+    mac.open = False
+    with monkeypatch.context() as now:
+        now.setattr(desktop, "_install_candidate", killed)
+        with pytest.raises(SystemExit):
+            desktop.install_desktop(__version__, mac.executable)
+    assert mac.release == OLD
+    the_next_version_runs(mac)
+    assert mac.trashed() == [OLD]
+
+
+def test_a_downloaded_app_opened_in_the_middle_still_ends_in_the_trash(mac, monkeypatch):
+    downloaded(mac, monkeypatch)
+    mac.open, clear = False, Unowned.clear
+
+    def opened(self):
+        clear(self)
+        mac.open = True  # a double-click just before the swap
+
+    with monkeypatch.context() as now:
+        now.setattr(Unowned, "clear", opened)
+        assert hz_app("install")[0] == 1
+    assert (mac.release, mac.open) == (OLD, True)
+    the_next_version_runs(mac)
+    assert mac.trashed() == [OLD]
 
 
 def test_an_applications_folder_nobody_may_write_to_is_named_in_plain_words(mac):
@@ -468,8 +558,18 @@ def test_an_uninstall_removes_the_kept_app_too(mac):
     desktop.install_desktop(__version__, mac.executable, update_only=True)
     assert len(mac.kept()) == 1
     assert desktop.uninstall_desktop() == mac.bundle
-    assert mac.kept() == []
+    assert (mac.kept(), mac.trashed()) == ([], [OLD])
     assert not (mac.config / previous.RECORD).exists()
+
+
+def test_an_uninstall_says_where_the_old_app_is_if_the_trash_does_not_take_it(mac):
+    mac.open = False
+    desktop.install_desktop(__version__, mac.executable, update_only=True)
+    (mac.home / ".Trash").rmdir()
+    code, said = hz_app("uninstall")
+    [folder] = mac.kept()
+    assert code == 0
+    assert f"macOS did not take it into the Trash: {folder}/app" in said
 
 
 def too_old(monkeypatch):
