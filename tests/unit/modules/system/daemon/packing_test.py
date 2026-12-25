@@ -92,9 +92,12 @@ def packs(folder: Path, job: str | None = None) -> list[Path]:
     return [path for path in found if job is None or path.parent == receipt_packs.folder_of(folder, job)]
 
 
-def pack_all(receipts: RunReceipts, now: datetime = NOW) -> None:
-    while packing.pack_some(receipts, now):
-        pass
+def pack_all(receipts: RunReceipts, now: datetime = NOW) -> list[int]:
+    """Round after round until nothing is left to pack; how many files went in each."""
+    rounds = [packing.pack_some(receipts, now)]
+    while rounds[-1]:
+        rounds.append(packing.pack_some(receipts, now))
+    return rounds
 
 
 def run(receipts: RunReceipts, n: int, job: str = JOB, check: str = "") -> str:
@@ -199,7 +202,8 @@ def test_receipts_written_while_the_clock_was_wrong_are_packed_too(folder, tmp_p
     times += [START + EVERY * n for n in range(20, 40)]
     write(folder, JOB, times)
     before = singles(folder)
-    pack_all(RunReceipts(folder, tmp_path / run_receipts.FILE))
+    rounds = pack_all(RunReceipts(folder, tmp_path / run_receipts.FILE))
+    assert max(rounds) == 10  # it looked at more, and packed no more
     assert len(singles(folder)) == 1
     assert packed(folder) | singles(folder) == before
     assert Ledger(folder).broken() == {}
@@ -488,7 +492,7 @@ def test_a_pack_that_cannot_be_read_for_a_moment_is_not_remembered_as_damaged(fo
 @pytest.mark.parametrize("what", ["a pack", "a receipt", "a fork"])
 def test_receipts_that_are_damaged_are_not_packed_and_the_other_jobs_are(what, folder, receipts):
     pack_all(receipts, NOW - timedelta(days=10))
-    at, first = 0, next(iter(singles(folder, JOB)))
+    first = next(iter(singles(folder, JOB)))
     if what == "a pack":
         packs(folder, JOB)[0].write_bytes(b"")
     elif what == "a receipt":
@@ -497,7 +501,7 @@ def test_receipts_that_are_damaged_are_not_packed_and_the_other_jobs_are(what, f
         write(folder, JOB, [START], prev=json.loads((folder / first).read_text())["prev"], first=900)
     before, at = singles(folder, JOB), len(packed(folder, OTHER))
     pack_all(receipts)
-    assert singles(folder, JOB) == before
+    assert singles(folder, JOB) == before  # the chain ends there
     assert len(packed(folder, OTHER)) > at
     assert Ledger(folder).broken().keys() == {JOB}
 

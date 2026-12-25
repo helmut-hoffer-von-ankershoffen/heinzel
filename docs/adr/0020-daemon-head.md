@@ -223,6 +223,33 @@ personal part.
   its chain. For that, the first run after each start of the background service checks every receipt of every job
   while the others wait, and so does the doctor at each look; a job found broken doesn't run until its receipts are
   whole again. The tick, the job list and `status` still read all receipts.
+- **Old receipts are packed, never deleted** (25 December 2026; before, each kept its own file for good: 25,800 files
+  after 17 days on a busy Mac, which the doctor, the start of the service and `status` all walked). Receipts older than
+  three days go into one file per job and month, `<data_dir>/receipts/packed/<job>/<month>-<first id>.jsonl`. With
+  25,000 receipts of 15 jobs, 4,400 files are left.
+  - A pack holds receipts that follow each other in their chain. Its first line names the job, the month, the id before
+    the first receipt, the last id and the number; then each receipt has a line with its unchanged content and the name
+    its file had; the last line is the SHA-256 of everything above. So the chain goes from pack to pack and on into the
+    single files, and a look at all receipts still covers every packed byte, for the cost of one hash per pack. A month
+    has a second pack only if the first grew beyond 8 MB or the clock went back.
+  - A receipt goes from its own file into a pack in steps that a kill, a full disk or a second hz can't turn into a
+    loss: the pack is written under another name together with what it held before, flushed, read back and checked
+    receipt by receipt, put in its place in one step, and only then the single files go. So a receipt is there once, or
+    twice with the same content, and never missing. Who reads takes the single files first and the packs after them,
+    and counts a receipt it finds in both once. One hz packs at a time.
+  - The job `system.daemon:pack-receipts` does it (decision 10), every three hours, once 500 files are old enough, at
+    most 2,000 of them, and not within 15 minutes of the start of the service. It holds the index that a run needs for
+    its receipt only while it removes 50 files. A job's newest receipt always keeps its own file.
+  - A damaged or missing pack stops its own job, as a damaged receipt does, and the job list says which file it is and
+    what to do.
+  - It comes in two steps, because an hz that knows no packs takes packed receipts for lost ones, and stops the jobs:
+    1. This release reads packs everywhere. The packing is built and tested, and off behind the flag `pack_receipts`
+       ([ADR 0115](0115-merge-unfinished-work-dark-behind-named-feature-flags.md)); without the flag nobody sees the
+       job.
+    2. A later release deletes the flag, and the service packs. Its condition: neither an hz still in memory after the
+       update ([ADR 0180](0180-updates-start-from-0-9-66-or-later.md)) nor the version one can go back to is older than
+       step 1. An update may skip releases, so updates must start from step 1 or later by then, or the packing has to
+       wait until that holds on the machine.
 - Slots and catch-up follow decision 4. `latest` runs the newest missed slot, `all` every missed slot (at most 100
   per tick, oldest first), and `skip` only a slot that fell within the last interval, recording a missed one as
   `skipped`. A failed slot is consumed; its retries happen within the tick. A slot whose idempotency key (default

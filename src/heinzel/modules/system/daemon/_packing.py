@@ -152,24 +152,20 @@ class _Round:
             OSError: If the disk refused one of them, after the others.
         """
         found: dict[str, list[_Single]] = defaultdict(list)
-        damaged: set[str] = set()
         for file in files:
             path = self.directory / file
             try:
                 stored: object = json.loads(path.read_text(encoding="utf-8"))
                 job, receipt, _problem = judged(path, stored)
             except (OSError, ValueError):
-                continue  # no receipt that can be read: the chain stops before it
-            if job is None:
                 continue
-            if receipt is None:
-                damaged.add(job)
-                continue
+            if job is None or receipt is None:
+                continue  # no receipt, or a damaged one: what is packed ends before it
             line = json.dumps({"file": file, "receipt": stored}, ensure_ascii=False, separators=(",", ":")).encode()
             found[job].append(_Single(file, receipt.id, receipt.prev, line))
         refused: OSError | None = None
         for job, singles in found.items():
-            if job in damaged or len(folder_of(self.directory, job).name) > LONGEST_NAME:
+            if len(folder_of(self.directory, job).name) > LONGEST_NAME:
                 continue
             try:
                 self._job(job, singles)
