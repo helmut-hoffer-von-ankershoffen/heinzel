@@ -54,7 +54,7 @@ Chosen option: **CI chain with bounded self-healing and policy-approved signing*
    (no hosted runner took the job, or only a set up, checkout or artifact step failed) is rerun on any branch, on
    attempts 1 and 2, and GitHub reads answered with a server error are tried again. On any branch but a release one, a
    first attempt whose test sessions only ran out of their time, with no failing test in the log, is rerun once: the
-   machine was too slow (2026-12-25). When the release PR's CI run fails on
+   machine was too slow. When the release PR's CI run fails on
    attempt 1, CI reruns its failed jobs once, only when every failed job (the `CI OK` aggregate aside) matches an
    in-date entry of `.github/known-flakes.toml` by job name and log signature, and every failing test node id in the
    log's pytest summary is listed in the entry's `tests` (bead id, `added`, `until` at most 7 days later, as sm's
