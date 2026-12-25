@@ -93,7 +93,7 @@ class Person:
     def saves(self, **change):
         """The person writes in the job's text box."""
         now = self.job().model_dump() | change
-        when = now["when"]
+        when = JobWhen.model_validate(now["when"]).model_dump()
         times = {"at": when["times"], "every_minutes": when["every_minutes"], "days": when["days"]}
         times |= {name: when[name] or "" for name in ("first", "last")}
         return self("save-job", **{name: now[name] for name in ("job_id", "title", "task", "tell", "today")}, **times)
