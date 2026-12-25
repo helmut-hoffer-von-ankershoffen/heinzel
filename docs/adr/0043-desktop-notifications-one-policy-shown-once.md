@@ -116,7 +116,9 @@ time, a look at everything doctor checks 5 s more.
 minutes late: "It is 16:00" came at 16:05. Starting it for every notice isn't enough either: on a busy Mac a start in
 the background took 4 to 11 s. So the process that recorded a notice pops it up itself, in a thread that its end waits
 for, as the meeting reminders always did (`_at_once`). It does so only while the resident service is at work and not
-paused, and claims the notice first, so it is still shown once. What it can't show it hands to the service: an app was
+paused, and claims the notice first, so it is still shown once.
+
+What that process can't show it hands to the service: an app was
 open a moment ago, or this process has no desktop, which is not recorded as the computer's refusal. The service then
 starts the job at once ([ADR 0169](0169-the-background-service-is-a-resident-scheduler.md), 11), and the job waits up
 to ten seconds for the app. At rest nothing runs for this; the service looks into one empty folder in each loop.
