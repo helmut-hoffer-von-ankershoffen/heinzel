@@ -2611,9 +2611,10 @@ export interface paths {
          * Show the installed version's changelog as Markdown, or with `--newer` what newer releases bring.
          * @description Show the installed version's changelog as Markdown, or with `--newer` what newer releases bring.
          *
-         *     Only `--newer` uses the network: GETs to the GitHub releases API of the repository in the uv tool receipt (or the
-         *     default repository) with a `heinzel/<version>` User-Agent, a few pages at most, and the GitHub token
-         *     of the settings (GH_TOKEN, GITHUB_TOKEN) if one is set; unauthenticated otherwise.
+         *     Only `--newer` uses the network: GETs with a `heinzel/<version>` User-Agent to PyPI for the versions and to
+         *     `raw.githubusercontent.com` for the changelog at each release's tag. For another repository in the uv tool receipt,
+         *     or when those don't answer, to the GitHub releases API, a few pages at most, with the GitHub token of the settings
+         *     (GH_TOKEN, GITHUB_TOKEN) if one is set; unauthenticated otherwise.
          *
          *     Raises:
          *         HeinzelError: If the changelog is not part of this installation, or, with `--newer`, GitHub can't be asked.
@@ -7645,6 +7646,12 @@ export interface components {
              * @description The release Beta takes today; none when it can't be asked now.
              */
             beta?: string | null;
+            /**
+             * Beta Is Stable
+             * @description Whether nothing is on Beta now, so that it takes Stable's release.
+             * @default false
+             */
+            beta_is_stable: boolean;
             /**
              * Changed
              * @description Whether this call switched the channel.
@@ -27560,7 +27567,7 @@ export interface operations {
     system_changelog: {
         parameters: {
             query?: {
-                /** @description Show what the releases newer than the installed version bring instead, newest first; asks GitHub, with GH_TOKEN or GITHUB_TOKEN if set. As JSON: a list of {version, date, notes, url}. */
+                /** @description Show what the newer releases of your update channel bring instead, newest first, at most ten; asks PyPI and GitHub. As JSON: a list of {version, date, notes, url}. */
                 newer?: boolean;
             };
             header?: never;

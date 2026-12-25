@@ -640,6 +640,7 @@ def channel(
             statement=statement,
             dev=dev,
             beta=beta,
+            beta_is_stable=service.nothing_on_beta(),
             installed_ahead=service.waits(channel),
             dev_candidate=candidate,
             installed=__version__,
