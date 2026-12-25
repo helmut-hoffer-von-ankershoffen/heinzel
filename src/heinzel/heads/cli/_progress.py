@@ -5,6 +5,7 @@ import sys
 from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
 from datetime import timedelta
+from typing import TYPE_CHECKING
 
 from rich.console import Console
 from rich.progress import (
@@ -31,6 +32,9 @@ from heinzel.heads.cli._steps import StepBoard
 from heinzel.kernel import Emit, Progress
 from heinzel.kernel._progress import Advance
 
+if TYPE_CHECKING:
+    from heinzel.heads.cli._ending import Ending
+
 
 class ConsoleProgress(Progress):
     """Shows progress on the error console, so stdout stays clean for results."""
@@ -44,7 +48,13 @@ class ConsoleProgress(Progress):
         """Whether the command prints JSON: steps then go to stderr as one JSON object per line."""
         self.listener: Emit | None = None
         """Who gets the events operations stream (`hz chat` prints the answer as it comes); none drops them."""
+        self.process: Ending | None = None
+        """Knows when the background service asks this run to end; None for a command somebody typed."""
         self._board: StepBoard | None = None
+
+    def ending(self) -> Callable[[], bool]:
+        """Whether the background service has asked this run to end."""
+        return self.process.listen() if self.process is not None else super().ending()
 
     def emitter(self) -> Emit:
         """Events go to the listener set when they happen; with none, an operation's steps show on the board."""

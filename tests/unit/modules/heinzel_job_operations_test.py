@@ -9,7 +9,7 @@ from heinzel import CallIdentity, CurrentUser, HeinzelError
 from heinzel.kernel import Prompter
 from heinzel.kernel._lets import OperationLet
 from heinzel.kernel.ai._agent_writes import Caller, calling
-from heinzel.modules.heinzel._job_journal import JobJournal
+from heinzel.modules.heinzel._job_journal import JobJournal, digest_of
 from heinzel.modules.heinzel._job_models import (
     CommandAnswer,
     HeinzelJob,
@@ -20,6 +20,8 @@ from heinzel.modules.heinzel._job_models import (
     MayRead,
     Move,
 )
+from heinzel.modules.heinzel._job_records import ANSWERED, ASKED
+from heinzel.modules.heinzel._session_bodies import immutable_body
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import MessageRequest
 
@@ -40,6 +42,11 @@ JOB = HeinzelJob(
     when=JobWhen(times=["08:00"]),
     may=[MayCommands(folder="/Users/pip/blog", commands=[LOOK])],
 )
+
+
+def FIVE(_job):  # noqa: N802 - a constant that happens to be asked
+    """How long the job may take."""
+    return timedelta(minutes=5)
 
 
 @pytest.fixture
@@ -219,7 +226,7 @@ def test_a_folder_in_the_home_folder_is_kept_as_its_real_path(through, tmp_path,
     ask = through("ask-job", job=JOB.model_copy(update={"may": [MayCommands(folder="~/blog", commands=[LOOK])]}))
     real = str((tmp_path / "sites" / "blog").resolve())
     assert [may.folder for may in ask.job.may] == [real]
-    assert ask.digest == ask.job.digest()
+    assert ask.digest == digest_of(ask.job)
     now = answer(through, ask)
     assert ([may.folder for may in now.jobs[0].job.may], now.home) == ([real], str(tmp_path))
 
@@ -263,7 +270,7 @@ def test_a_message_of_a_run_names_it(kernel, user, session, through, asked):
     with user.local("cli"):
         crud = kernel.resolve(SessionCrud)
         crud.accept(session, MessageRequest(request_id="hello", text="Hello"))
-        JobJournal(crud).start_run(session, began, JOB, timedelta(minutes=5))
+        JobJournal(crud).start_run(session, began, FIVE)
         crud.accept(session, MessageRequest(request_id="run-1", text="Look."))
         hello, look = crud.snapshot(session).messages
     assert hello.job_run is None
@@ -294,8 +301,8 @@ def test_a_run_begins_once_and_keeps_its_raw_answers(kernel, user, session, thro
     said = CommandAnswer(says=LOOK.says, command="blog status", outcome="answered", exit_code=0, output=many)
     with user.local("cli"):
         journal = JobJournal(kernel.resolve(SessionCrud))
-        assert journal.start_run(session, began, JOB, timedelta(minutes=5))
-        assert not journal.start_run(session, began, JOB, timedelta(minutes=5))
+        assert journal.start_run(session, began, FIVE) == JOB
+        assert journal.start_run(session, began, FIVE) is None
         assert through("jobs").jobs[0].last_run == began
         done = began.model_copy(update={"outcome": "done", "report": "All is well.", "answers": [said]})
         journal.end_run(session, done)
@@ -308,6 +315,45 @@ def test_a_run_that_was_cut_off_is_not_known(kernel, user, session, through, ask
     long_ago = datetime.now(UTC) - timedelta(hours=1)
     began = JobRun(run_id="run-1", job_id=JOB.job_id, started_at=long_ago, outcome="running")
     with user.local("cli"):
-        JobJournal(kernel.resolve(SessionCrud)).start_run(session, began, JOB, timedelta(minutes=5))
+        JobJournal(kernel.resolve(SessionCrud)).start_run(session, began, FIVE)
     [cut] = through("job-runs", job_id=JOB.job_id)
     assert (cut.outcome, "not known" in cut.reason) == ("failed", True)
+
+
+def test_a_run_begins_only_with_a_yes_that_still_stands(kernel, user, session, through, asked):
+    now = datetime.now(UTC)
+    began = JobRun(run_id="run-1", job_id=JOB.job_id, started_at=now, outcome="running")
+    with user.local("cli"), pytest.raises(HeinzelError, match="Nobody has said yes"):
+        JobJournal(kernel.resolve(SessionCrud)).start_run(session, began, FIVE)
+    answer(through, asked)
+    through("pause-job", job_id=JOB.job_id)
+    with user.local("cli"), pytest.raises(HeinzelError, match="paused"):
+        JobJournal(kernel.resolve(SessionCrud)).start_run(session, began, FIVE)
+    assert through("job-runs", job_id=JOB.job_id) == []
+
+
+@pytest.mark.parametrize("known", [True, False])
+def test_a_job_somebody_approved_before_it_had_a_new_field_stays_approved(kernel, user, session, asked, known):
+    """What a later hz adds is not in the stored text, whose own digest the person's press named."""
+    fields = asked.model_dump(mode="json")
+    del fields["job"]["minutes"]
+    fields |= {"ask_id": "ask-older", "digest": digest_of(fields["job"]) if known else asked.digest}
+    with user.local("cli"):
+        crud = kernel.resolve(SessionCrud)
+        with crud.repository.control_writer(session) as writer:
+            body = immutable_body(writer, "job-ask", fields, control=True).model_dump(mode="json")
+            said = {"digest": fields["digest"], "job_id": JOB.job_id, "origin": "web-session"}
+            writer.append(ASKED, key="ask-older", data=body | said)
+            writer.append(ANSWERED, key="ask-older", data={"yes": True, **said})
+        if known:
+            assert JobJournal(crud).approved(session, JOB.job_id) == JOB
+        else:
+            with pytest.raises(HeinzelError, match="not what was asked"):
+                JobJournal(crud).approved(session, JOB.job_id)
+
+
+def test_a_program_with_a_folder_is_refused_when_it_is_asked(through):
+    command = LOOK.model_copy(update={"argv": ["/usr/local/bin/blog", "status"]})
+    job = JOB.model_copy(update={"may": [MayCommands(folder="/Users/pip/blog", commands=[command])]})
+    with pytest.raises(HeinzelError, match="without a folder"):
+        through("ask-job", job=job)

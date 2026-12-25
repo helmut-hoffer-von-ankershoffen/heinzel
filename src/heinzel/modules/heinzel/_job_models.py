@@ -1,7 +1,5 @@
 """What a Heinzel's job is, what it may do, and what is asked of the person (ADR 0194). Records only, no effects."""
 
-import hashlib
-import json
 from typing import Annotated, Final, Literal
 
 from pydantic import AwareDatetime, ConfigDict, Field, StringConstraints, model_validator
@@ -124,11 +122,6 @@ class HeinzelJob(_Fixed):
         default="needs-you", description="When it sends a notice; the report is in the chat every time."
     )
     minutes: int = Field(default=5, ge=1, le=MAX_TURN_MINUTES, strict=True, description="Longest turn, after commands.")
-
-    def digest(self) -> str:
-        """The digest the person's press names, over every field."""
-        text = json.dumps(self.model_dump(mode="json"), sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-        return hashlib.sha256(text.encode()).hexdigest()
 
 
 class TakesOver(_Fixed):
