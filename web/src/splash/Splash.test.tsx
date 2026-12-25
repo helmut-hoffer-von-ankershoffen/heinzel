@@ -189,7 +189,7 @@ describe("the splash", () => {
     await passes(GIVE_UP_MS + 100);
     const alert = () => screen.getByRole("alert");
     expect(alert()).toHaveTextContent("This Mac is very busy");
-    expect(alert()).toHaveTextContent("hz goes on by itself");
+    expect(alert()).toHaveTextContent("It goes on by itself");
     expect(alert()).not.toHaveTextContent(/Connection unavailable|connection|terminal|close|restart/i);
     expect(screen.queryByText(START)).toBeNull(); // the server runs: a second one would only find its port taken
     await passes(BUSY_HELP_MS - GIVE_UP_MS - 200);
