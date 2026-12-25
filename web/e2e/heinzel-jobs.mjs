@@ -291,6 +291,9 @@ function workspace({
   return { answers, presses, finish, now };
 }
 
+/** What a finger presses: buttons and lists. */
+const pressed = (part) => part.getByRole("button").or(part.locator("select"));
+
 async function opened(browser, { width, mode, engine, view, name = view, hz }) {
   const phone = width < 700;
   const context = await browser.newContext({
@@ -345,7 +348,7 @@ async function opened(browser, { width, mode, engine, view, name = view, hz }) {
     assert.equal(wide, 0, `${state} fits the screen at ${width}`);
     if (phone)
       // Of the whole page only the parts this journey is about: the older sections have checks of their own.
-      for (const button of await (part ?? page.getByRole("region", { name: PARTS })).getByRole("button").all())
+      for (const button of await pressed(part ?? page.getByRole("region", { name: PARTS })).all())
         if (await button.isVisible()) {
           const box = await button.boundingBox();
           assert.ok(box.height >= 43.5, `${await button.textContent()} is large enough for a finger in ${state}`);
