@@ -74,7 +74,10 @@ async function drive(page, where) {
   await rests(2, "the last page stays");
   // This pull ends beside the strip, where a browser scrolls by itself for somebody who marks text.
   await pull(260, { pause: 400 });
-  const pulled = await left();
+  // Read where a frame is drawn: between two frames it may be wherever the browser scrolled it.
+  const pulled = await strip.evaluate(
+    (element) => new Promise((done) => requestAnimationFrame(() => done(element.scrollLeft))),
+  );
   assert.ok(Math.abs(pulled - (2 * step - 260)) < 2, `${where}: it stays with the pointer: ${pulled}, ${2 * step}`);
   await page.mouse.up();
   await rests(1, "a pull back turns back");
