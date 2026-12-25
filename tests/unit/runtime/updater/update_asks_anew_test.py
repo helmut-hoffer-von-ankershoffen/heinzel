@@ -10,7 +10,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from heinzel.modules.system import _github
+from heinzel.modules.system import _gh_kept
 from heinzel.modules.system.plugin import _sources
 from heinzel.modules.system.updater import _github_kept
 from heinzel.modules.system.updater._plugin_releases import plugin_releases
@@ -55,8 +55,8 @@ def gh(monkeypatch):
     found = Gh()
     monkeypatch.setattr(_sources.shutil, "which", lambda name: "/opt/bin/gh")
     monkeypatch.setattr(_sources.subprocess, "run", found.run)
-    monkeypatch.setattr(_github, "SYSTEM_CLOCK", found)
-    monkeypatch.setattr(_github, "_person_asked_at", [float("-inf")])
+    monkeypatch.setattr(_gh_kept, "SYSTEM_CLOCK", found)
+    monkeypatch.setattr(_gh_kept, "_person_asked_at", [float("-inf")])
     return found
 
 

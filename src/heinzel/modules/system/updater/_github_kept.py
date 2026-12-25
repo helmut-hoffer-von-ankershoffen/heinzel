@@ -21,7 +21,8 @@ from typing import Any
 from pydantic import SecretStr
 
 from heinzel._adapter_system import SYSTEM_CLOCK
-from heinzel.modules.system._github import get_json, person_asks
+from heinzel.modules.system._gh_kept import person_asks
+from heinzel.modules.system._github import get_json
 
 PER_HOUR = 6
 """How many answers that can change are asked again per hour, for all plugins together."""

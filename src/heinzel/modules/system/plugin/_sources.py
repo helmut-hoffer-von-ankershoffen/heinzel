@@ -23,7 +23,6 @@ import shutil
 import subprocess
 import tomllib
 import urllib.error
-import urllib.request
 from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass, replace
 from importlib.metadata import Distribution
@@ -38,17 +37,17 @@ from packaging.version import InvalidVersion, Version
 from pydantic import SecretStr
 
 import heinzel.modules.system.plugin._github_errors as gh_errors
-from heinzel import HeinzelError, __version__
+from heinzel import HeinzelError
 from heinzel.kernel import CORE_DISTRIBUTION, subprocess_environment
-from heinzel.modules.system._github import GITHUB_API, RateLimitedError, get_json, gh_keeps, rate_limit_in
+from heinzel.modules.system import _pypi
+from heinzel.modules.system._gh_kept import gh_keeps
+from heinzel.modules.system._github import GITHUB_API, RateLimitedError, get_json, rate_limit_in
 from heinzel.modules.system.plugin._local_git import LOCAL_BASE, local_getter, local_revision
 
 PREFIX = "heinzel-"
 PYPI = "https://pypi.org"
 TIMEOUT = 10
 """Seconds to wait for PyPI or GitHub while reading what a plugin is."""
-MAX_BYTES = 5_000_000
-"""Largest PyPI answer read; a project's JSON with its release list is far smaller."""
 SAFE_PART = re.compile(r"^[A-Za-z0-9_+][A-Za-z0-9._/+-]*$")
 """A git ref or subdirectory: no spaces, no shell or URL syntax, no leading `-` or `.`."""
 NAME = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?$", re.IGNORECASE)
@@ -692,16 +691,7 @@ def pypi_get(url: str) -> Any:  # noqa: ANN401 - free-form JSON
         OSError: If PyPI can't be reached or answers with an error (an `HTTPError` for 404).
         ValueError: If the URL is not PyPI's, or the answer is too large or not JSON.
     """
-    if not url.startswith(f"{PYPI}/pypi/"):
-        msg = f"not a PyPI JSON URL: {url}"
-        raise ValueError(msg)
-    request = urllib.request.Request(url, headers={"User-Agent": f"heinzel/{__version__}"})  # noqa: S310 - https, checked
-    with urllib.request.urlopen(request, timeout=TIMEOUT) as response:  # noqa: S310 - https, checked above
-        body: bytes = response.read(MAX_BYTES + 1)
-    if len(body) > MAX_BYTES:
-        msg = f"the answer is larger than {MAX_BYTES} bytes"
-        raise ValueError(msg)
-    return json.loads(body)
+    return _pypi.fetch(url, TIMEOUT)
 
 
 def git_credentials(environment: dict[str, str]) -> dict[str, str]:

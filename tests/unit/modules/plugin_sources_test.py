@@ -10,6 +10,7 @@ import pytest
 from pydantic import SecretStr
 
 from heinzel import HeinzelError
+from heinzel.modules.system import _pypi
 from heinzel.modules.system._github import RateLimitedError
 from heinzel.modules.system.plugin import _sources
 from heinzel.modules.system.plugin._github_errors import GitHubNotFoundError
@@ -418,11 +419,11 @@ def test_pypi_is_read_from_its_json_api_only(monkeypatch):
         def __exit__(self, *exc):
             return False
 
-    monkeypatch.setattr(_sources.urllib.request, "urlopen", lambda request, timeout: Response(b'{"info": {}}'))
+    monkeypatch.setattr(_pypi.urllib.request, "urlopen", lambda request, timeout: Response(b'{"info": {}}'))
     assert _sources.pypi_get("https://pypi.org/pypi/heinzel-x/json") == {"info": {}}
     with pytest.raises(ValueError, match="not a PyPI JSON URL"):
         _sources.pypi_get("https://evil.example/pypi/heinzel-x/json")
-    monkeypatch.setattr(_sources, "MAX_BYTES", 3)
+    monkeypatch.setattr(_pypi, "MAX_BYTES", 3)
     with pytest.raises(ValueError, match="larger than"):
         _sources.pypi_get("https://pypi.org/pypi/heinzel-x/json")
 
