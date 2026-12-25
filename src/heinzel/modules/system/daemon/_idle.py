@@ -48,9 +48,15 @@ def _missed(job: JobInfo, now: datetime, zone: tzinfo) -> bool:
 
 def _seen(job: JobInfo) -> datetime | None:
     """The newest slot the service handled: with a run, or without one because nothing was due."""
-    if job.last_as_of is None or job.passed is None:
-        return job.last_as_of
-    return max(job.last_as_of, job.passed)
+    if job.last_as_of is None:
+        return None
+    return max(at for at in (job.last_as_of, job.passed, _tried(job)) if at is not None)
+
+
+def _tried(job: JobInfo) -> datetime | None:
+    """When the service last started the job; a run that broke off as it began left no receipt (bead vkfl6)."""
+    # The jobs of an hz up to 0.9.99rc70 that has replaced its files don't say it until that hz restarts.
+    return getattr(job, "tried", None)
 
 
 def idle(  # noqa: PLR0913 - the jobs, the clock and what is known of the service
@@ -61,7 +67,7 @@ def idle(  # noqa: PLR0913 - the jobs, the clock and what is known of the servic
     `pending`: an installation change is open, which holds every job. `alive`: the supervisor writes its heartbeat,
     the last one at `beat`. Without it the jobs that always run, such as the meeting reminders, don't run either.
     """
-    ran = max((job.last_as_of for job in jobs if job.last_as_of is not None), default=None)
+    ran = max((at for job in jobs for at in (job.last_as_of, _tried(job)) if at is not None), default=None)
     missed = min((seen for job in jobs if _missed(job, now, zone) and (seen := _seen(job)) is not None), default=None)
     silent = not alive and beat is not None and now - beat >= DUE and bool(jobs)
     since = max((at for at in (ran, missed, beat if silent else None) if at is not None), default=None)
