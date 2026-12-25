@@ -42,6 +42,7 @@ export const jobs = {
   "jobs.other.today.yes": "On your Today page and in its chat",
   "jobs.other.today.no": "In its chat only",
   "jobs.other.before": "Until now:",
+  "jobs.other.onlyMore": "Only the marked words are new, all others stay.",
   "jobs.other.rest": "Everything else about it stays as it is.",
   "jobs.other.yes": "Change it",
   "jobs.other.no": "Leave it as it is",

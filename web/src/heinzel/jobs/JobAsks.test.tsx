@@ -154,6 +154,16 @@ it("marks what is new and what fell out of a long task", async () => {
   expect(marked("del")).toEqual(["calendars, including the family calendar."]);
 });
 
+it("does not say the old text once more where all of it stands in the new one", async () => {
+  const more = morning({ task: `${morning().task} Leave out newsletters.` });
+  hz(heinzelJobs({ asks: [change({ was: morning(), job: more })] }), () => null);
+  show();
+  const part = await screen.findByRole("region", { name: "What it does" });
+  expect(part).toHaveTextContent("Only the marked words are new, all others stay.");
+  expect(part).not.toHaveTextContent("Until now");
+  expect([...part.querySelectorAll("ins")].map((item) => item.textContent)).toEqual(["Leave out newsletters."]);
+});
+
 it("shows the whole job when there is nothing to compare it with, with every character nobody would see", async () => {
   hz(heinzelJobs({ asks: [change({ was: null, job: morning({ title: "Day\u200b", today: true }) })] }), () => null);
   show();

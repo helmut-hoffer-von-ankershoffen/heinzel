@@ -4,14 +4,21 @@ export type Piece = { words: string; only: boolean };
 
 const wordsOf = (text: string): string[] => text.match(/\s*\S+/g) ?? [];
 
-/** Neighbours of one kind together, so that a whole new sentence is one mark. */
+/** Neighbours of one kind together, so that a whole new sentence is one mark; the space before it is not marked. */
 function pieces(words: readonly string[], kept: ReadonlySet<number>): Piece[] {
   const found: Piece[] = [];
   words.forEach((word, index) => {
     const only = !kept.has(index);
     const last = found.at(-1);
-    if (last?.only === only) last.words += word;
-    else found.push({ words: word, only });
+    if (last?.only === only) {
+      last.words += word;
+      return;
+    }
+    const words = only ? word.trimStart() : word;
+    const space = word.slice(0, word.length - words.length);
+    if (space && last) last.words += space;
+    else if (space) found.push({ words: space, only: false });
+    found.push({ words, only });
   });
   return found;
 }

@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { type Piece, sideBySide } from "./sideBySide";
 
-const marked = (pieces: Piece[] | undefined) => pieces?.filter(({ only }) => only).map(({ words }) => words.trim());
+const marked = (pieces: Piece[] | undefined) => pieces?.filter(({ only }) => only).map(({ words }) => words);
 const whole = (pieces: Piece[] | undefined) => pieces?.map(({ words }) => words).join("");
 const TASK = "Check my email and all my calendars, including the family calendar. Keep it brief.";
 

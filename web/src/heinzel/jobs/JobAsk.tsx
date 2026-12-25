@@ -38,6 +38,8 @@ const Marked = ({ pieces, as: Mark }: { pieces: readonly Piece[]; as: "ins" | "d
 function Part({ label, now, before }: { label: string; now: string; before: string | null }) {
   const id = useId();
   const both = before === null ? null : sideBySide(before, now);
+  // Where nothing fell out, the text above holds all of the old one: saying so is shorter than the text once more.
+  const onlyMore = both !== null && !both.was.some(({ only }) => only);
   return (
     <section aria-labelledby={id} className="flex min-w-0 flex-col gap-1">
       <h4 id={id} className="text-xs font-medium text-muted-foreground">
@@ -46,7 +48,8 @@ function Part({ label, now, before }: { label: string; now: string; before: stri
       <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">
         {both ? <Marked pieces={both.now} as="ins" /> : now}
       </p>
-      {before !== null && (
+      {onlyMore && <p className="text-muted-foreground">{t("jobs.other.onlyMore")}</p>}
+      {before !== null && !onlyMore && (
         <p className="whitespace-pre-wrap border-l-2 border-border pl-3 text-muted-foreground [overflow-wrap:anywhere]">
           {t("jobs.other.before")} {both ? <Marked pieces={both.was} as="del" /> : before}
         </p>

@@ -122,7 +122,7 @@ export function CreatedHeinzel({ sessionId, heinzel }: { sessionId: string; hein
         </p>
       </Portrait>
       <p>{t("jobs.new.there", { name: heinzel.name })}</p>
-      <PaneActions className="mt-0" words="fit">
+      <PaneActions className="mt-0 px-0" words="fit">
         {heinzel.jobs.some((job) => job.today) && (
           <PaneAction icon={Sun} to="/">
             {t("jobs.new.seeToday")}
