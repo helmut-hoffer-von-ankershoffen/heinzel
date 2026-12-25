@@ -3,6 +3,7 @@ status: proposed
 date: 2026-11-14
 implementation: partial
 decision-makers: maintainer (decision), architect (shape)
+amended-by: 0202
 related: 0057, 0159
 ---
 
@@ -140,3 +141,6 @@ of the picker by the chat input, and Claude Code's levels. `ModelOffer.level` an
 0.9.43 follow-ups. Later: the
 Auto router (its own slice), the Heinzel's page that shows and sets the level and the exact model (slice 7), and the
 level in the chat's time line.
+
+Amended 2026-12-25: a Heinzel's own AI may be Claude Code beside another configured one
+([ADR 0202](0202-a-heinzel-works-through-any-ai-that-can-run-it.md)).

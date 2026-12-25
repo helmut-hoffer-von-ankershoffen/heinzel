@@ -33263,7 +33263,7 @@
     },
     "/ai/access/set-plugin-key": {
       "post": {
-        "description": "Give a plugin's option the key you typed; the plugin keeps it in your keychain and it is never shown again.\n\nRaises:\n    HeinzelError: If nothing takes a key by that name, or it can't be kept; never with the key in the message.",
+        "description": "Give a plugin's option the key you typed; it is kept in your keychain and never shown again.\n\nRaises:\n    HeinzelError: If nothing takes a key by that name, or it can't be kept; never with the key in the message.",
         "operationId": "ai_access_set_plugin_key",
         "requestBody": {
           "content": {
@@ -33297,7 +33297,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Give a plugin's option the key you typed; the plugin keeps it in your keychain and it is never shown again.",
+        "summary": "Give a plugin's option the key you typed; it is kept in your keychain and never shown again.",
         "tags": [
           "ai"
         ]
@@ -33436,7 +33436,7 @@
     },
     "/ai/usage": {
       "get": {
-        "description": "Show the tokens and cost of AI runs today, this week and this month, by model, Heinzel, job, cause or access.",
+        "description": "Show what AI runs used and cost today, this week and this month, by model, Heinzel, job or cause.",
         "operationId": "ai_usage",
         "parameters": [
           {
@@ -33498,7 +33498,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Show the tokens and cost of AI runs today, this week and this month, by model, Heinzel, job, cause or access.",
+        "summary": "Show what AI runs used and cost today, this week and this month, by model, Heinzel, job or cause.",
         "tags": [
           "ai"
         ]

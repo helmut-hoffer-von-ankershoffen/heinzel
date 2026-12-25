@@ -3,6 +3,7 @@ status: proposed
 date: 2026-11-14
 implementation: partial
 decision-makers: maintainer (decision), architect (shape)
+amended-by: 0202
 related: 0026, 0028, 0029, 0045, 0050, 0055, 0057, 0062, 0141, 0146
 ---
 
@@ -279,3 +280,7 @@ paths, and builds the `engine` runner of statement 11. **Head A ships only toget
 and one release, 0.9.43: without the `engine` runner the chat with the picker can't serve a plugin's models. The
 public `heinzel-acme-connectors` plugin, in the `heinzel-acme` repository of the made-up reference company, implements
 every connector capability and `ai-models` with made-up parts and runs the conformance kit.
+
+Amended 2026-12-25: a plugin's models may say who pays, whose prices hold and how they are signed in, and take a
+typed key; limits in dollars hold a key, and a model without a price is not asked on one
+([ADR 0202](0202-a-heinzel-works-through-any-ai-that-can-run-it.md)).

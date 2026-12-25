@@ -321,7 +321,7 @@ def set_plugin_key(
         SecretStr, Field(min_length=1, max_length=4096, description="The API key, as the vendor shows it.")
     ],
 ) -> KeyState:
-    """Give a plugin's option the key you typed; the plugin keeps it in your keychain and it is never shown again.
+    """Give a plugin's option the key you typed; it is kept in your keychain and never shown again.
 
     Raises:
         HeinzelError: If nothing takes a key by that name, or it can't be kept; never with the key in the message.

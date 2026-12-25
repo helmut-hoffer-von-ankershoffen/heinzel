@@ -145,8 +145,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Give a plugin's option the key you typed; the plugin keeps it in your keychain and it is never shown again.
-         * @description Give a plugin's option the key you typed; the plugin keeps it in your keychain and it is never shown again.
+         * Give a plugin's option the key you typed; it is kept in your keychain and never shown again.
+         * @description Give a plugin's option the key you typed; it is kept in your keychain and never shown again.
          *
          *     Raises:
          *         HeinzelError: If nothing takes a key by that name, or it can't be kept; never with the key in the message.
@@ -230,8 +230,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Show the tokens and cost of AI runs today, this week and this month, by model, Heinzel, job, cause or access.
-         * @description Show the tokens and cost of AI runs today, this week and this month, by model, Heinzel, job, cause or access.
+         * Show what AI runs used and cost today, this week and this month, by model, Heinzel, job or cause.
+         * @description Show what AI runs used and cost today, this week and this month, by model, Heinzel, job or cause.
          */
         get: operations["ai_usage"];
         put?: never;

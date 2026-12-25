@@ -93,7 +93,7 @@ def usage(
         Dimension, Field(description="Break down by `access`, `model`, `heinzel`, `cause` or `job`.")
     ] = "model",
 ) -> UsageReport:
-    """Show the tokens and cost of AI runs today, this week and this month, by model, Heinzel, job, cause or access."""
+    """Show what AI runs used and cost today, this week and this month, by model, Heinzel, job or cause."""
     return report(ledger, settings, period, by)
 
 
