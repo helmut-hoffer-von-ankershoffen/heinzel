@@ -179,14 +179,28 @@ def _what_was_wrong(part: SystemPromptPart | UserPromptPart | ToolReturnPart | R
     return all(isinstance(each, dict) and {"type", "loc", "msg"} <= each.keys() for each in cast("list[object]", wrong))
 
 
+def _written_out(text: str) -> dict[str, Any]:
+    """The JSON object `text` is; empty when it is anything else."""
+    if not text.lstrip().startswith("{"):
+        return {}
+    try:
+        found: object = json.loads(text)
+    except ValueError:
+        return {}
+    return cast("dict[str, Any]", found) if isinstance(found, dict) else {}
+
+
 def _said(text: str, outputs: list[ToolDefinition]) -> TextPart | ToolCallPart:
     """An answer in words where the turn wants its output tool: the same as naming that tool with these words.
 
     So it is when there is one such tool and a text is all it needs. Else the engine tells the model what it wants.
+    Sometimes the text is that tool's arguments, written out as JSON: then it is the call with these.
     """
     if len(outputs) == 1:
         schema = outputs[0].parameters_json_schema
         needed, fields = schema.get("required", []), schema.get("properties", {})
+        if (whole := _written_out(text)) and set(needed) <= whole.keys() <= set(fields):
+            return ToolCallPart(outputs[0].name, whole)
         field: dict[str, Any] = fields.get(needed[0], {}) if len(needed) == 1 else {}
         if field.get("type") == "string" and len(text) <= field.get("maxLength", len(text)):
             return ToolCallPart(outputs[0].name, {needed[0]: text})

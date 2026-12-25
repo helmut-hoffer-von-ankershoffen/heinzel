@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any, Final
 from pydantic_ai import ModelRetry
 from pydantic_ai.capabilities import AbstractCapability
 
+from heinzel import clean_text
 from heinzel.modules.heinzel._engine import Outcome, TurnDeps
 
 if TYPE_CHECKING:
@@ -27,8 +28,9 @@ _AGAIN: Final = (
 
 
 def is_stray(text: str) -> bool:
-    """Whether `text` is one word and no more."""
-    return _STRAY.fullmatch(text.strip().strip("*_`\"'")) is not None
+    """Whether `text` is one word and no more, or nothing a person can see."""
+    text = clean_text(text).strip()
+    return not text or _STRAY.fullmatch(text.strip("*_`\"'")) is not None
 
 
 @dataclass

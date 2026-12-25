@@ -271,6 +271,8 @@ class JobTools:
         self.unread = Unread()
         self.expected: frozenset[DataKind] = frozenset()
         """In a run: the kinds it is named for when it does not look at them."""
+        self.not_asked: list[str] = []
+        """In a run: the lines about connectors nobody asked."""
         self.report = ""
         """The answer of the turn in the model's words alone."""
 
@@ -449,10 +451,14 @@ class JobTools:
         """
         self.report = text
         said = [
-            said_first(self.unread.before_report(self.expected)),
+            said_first(self.missing()),
             *(_difference(*c) for c in self._changes.values()),
         ]
         return "\n\n".join([*filter(None, said), text])
+
+    def missing(self) -> list[str]:
+        """What a run did not read, in hz's own words."""
+        return [*self.unread.before_report(self.expected), *self.not_asked]
 
     def _changed(self) -> None:
         """Tell the background service that a job is another one now."""

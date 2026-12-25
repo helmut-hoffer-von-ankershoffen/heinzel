@@ -1,6 +1,7 @@
 """A morning brief over all mail and all calendars of a made-up person, from the run to Today (ADR 0194)."""
 
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 
 import pytest
 
@@ -9,16 +10,21 @@ from heinzel import (
     Config,
     CurrentUser,
     Event,
+    Grant,
     HeinzelError,
     MailContent,
     MailMessage,
     Module,
     Participant,
+    SignInStatus,
     TextWidget,
 )
+from heinzel.heads._exposure import exposed
+from heinzel.heads.mcp import tool
 from heinzel.kernel import CAPABILITIES
 from heinzel.modules.heinzel._job_models import HeinzelJob, JobWhen
 from heinzel.modules.heinzel._job_operations import jobs_view
+from heinzel.modules.heinzel._job_reader import KEPT
 from heinzel.modules.heinzel._job_report import is_stray
 from heinzel.modules.heinzel._job_sources import sources
 from heinzel.modules.heinzel._job_times import moment_words
@@ -221,7 +227,11 @@ def test_the_name_of_a_shared_calendar_is_no_link_in_the_words_of_hz(helga, worl
 def test_what_the_run_did_not_look_at_is_named(helga, steps, never):
     """An entry says "the mail is read already": the run obeys, and its person must hear that it did not look."""
     helga.steps, helga.report = steps, "Nothing in your mail needs you."
-    assert brief(helga).unread == [f"Your {kind}: this run did not look at it." for kind in never]
+    run = brief(helga)
+    assert run.unread == [f"Your {kind}: this run did not look at it." for kind in never]
+    assert (run.outcome, run.reason) == ("partly", f"It did not look at your {' and your '.join(never)}.")
+    assert card(helga).notes[1:] == run.unread
+    assert helga.notices.sent == [("Pip", "There is something to read for you in the chat.")]
 
 
 def test_a_second_job_is_measured_by_what_it_used_to_read(helga):
@@ -273,3 +283,47 @@ def test_the_card_says_where_the_data_comes_from_and_what_is_missing(helga, make
     assert (mail.provider, mail.others) == (None, ["post"])
     assert mail.problem == "No mailbox is connected yet. Connect one in Settings."
     assert calendar.problem == "No calendar is connected yet. Connect one in Settings."
+
+
+def test_an_agent_reads_that_there_was_a_run_and_nothing_of_its_report(helga):
+    """Through the function that `hz system serve mcp` registers for the tool (review, H6)."""
+    helga.report = "Dr. Lovelace has your results."
+    brief(helga)
+    [item] = [each for each in exposed(helga.kernel, "mcp-stdio") if each.name == "heinzel_session"]
+    line, report = tool(helga.kernel, item)(session_id=helga.session).messages[-2:]
+    assert (line.text.partition(",")[0], report.text) == ("Morning brief", KEPT)
+    assert helga.crud.recent_history(helga.session)[-1].text == KEPT  # the prompt of an agent in a terminal
+    assert helga.report in helga.crud.snapshot(helga.session).messages[-1].text  # its person reads it all
+
+
+@pytest.mark.parametrize("signed_in", [True, False])
+def test_a_second_mailbox_that_nobody_asked_is_named(make_kernel, world, signed_in):
+    """hz reads the one that is chosen; "all my mail" must not hide the other (review, H8)."""
+    home = world.post()
+    second = Module("home", "A second made-up mailbox.")
+    second.provides("mail", modes={"read"}, name="home", hosts=["home.invalid"])(home.lets[0].factory)
+
+    grant = Grant(id="mail-read", title="Read mail", explanation="Reads your mail.", scopes=["mail"], default=True)
+
+    @second.sign_in(grants=[grant])
+    def sign_in():
+        return SimpleNamespace(status=lambda **_: SignInStatus(signed_in=signed_in))
+
+    bound = Config(files=(), data={"capabilities": {"mail": "post"}})
+    kernel = make_kernel(builtins=True, dates=world.dates(), post=world.post(), home=second, config=bound)
+    with kernel.resolve(CurrentUser).local("cli"):
+        made = Life(kernel)
+        made.steps, made.report = list(READS), SAID
+        run = brief(made)
+    assert run.outcome == "done"
+    assert run.unread == (["Your mail: only Post was read, not Home."] if signed_in else [])
+
+
+def test_no_program_gets_mail_over_mcp_and_a_run_gets_the_short_list(helga):
+    """The words of mails are for the person and their own Heinzel under their yes (review, S7)."""
+    for head in ("mcp-stdio", "mcp-http", "api"):
+        assert "mail_new" not in {each.name for each in exposed(helga.kernel, head)}
+    assert "mail_new" in {each.name for each in exposed(helga.kernel, "cli")}
+    assert brief(helga).outcome == "done"
+    read = {name for name in helga.offered if name.startswith("mcp__hz__")}
+    assert read == {"mcp__hz__org_coming", "mcp__hz__mail_new"}

@@ -13,6 +13,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_notice",
     "heinzel.modules.heinzel._job_reads",
     "heinzel.modules.heinzel._job_records",
+    "heinzel.modules.heinzel._job_sources",
     "heinzel.modules.heinzel._job_times",
     "heinzel.modules.heinzel._job_tools",
     "heinzel.modules.heinzel._job_turn",
@@ -47,6 +48,7 @@ from heinzel.modules.heinzel._job_models import Access, HeinzelJob, JobRun
 from heinzel.modules.heinzel._job_notice import RunNotice
 from heinzel.modules.heinzel._job_reads import readable
 from heinzel.modules.heinzel._job_records import facts_of
+from heinzel.modules.heinzel._job_sources import not_asked
 from heinzel.modules.heinzel._job_times import crons, interval
 from heinzel.modules.heinzel._job_tools import JobTools
 from heinzel.modules.heinzel._job_turn import PACE, REQUESTS, JobTurn, kinds_of, line_of, said_to
@@ -201,9 +203,11 @@ class JobRuns:
                     self._crud, session, self._kernel, notice if job.tell == "needs-you" else None, run=True
                 )
                 message = asyncio.run(self._turn(session, job, run, access, tools, ends))
-            report, unread, read = tools.report, tools.unread.before_report(tools.expected), tools.unread.read()
+            report, unread, read = tools.report, tools.missing(), tools.unread.read()
             why = _not_done(message, tools)
             outcome = "failed" if why else "done"
+            if not why and (never := tools.unread.never_looked_at(tools.expected)):
+                outcome, why = "partly", f"It did not look at your {' and your '.join(WORDS[kind] for kind in never)}."
         except HeinzelError as exc:
             outcome, why, report = "failed", str(exc)[:600], ""
         except Exception as exc:  # noqa: BLE001 - a run always ends with a word to its person
@@ -231,10 +235,11 @@ class JobRuns:
         if problem := self._chat.access_problem(session):
             raise HeinzelError(problem)
         standing, before = self._journal.standing(session), self._journal.runs(session, job.job_id, _LOOKED_BACK)
-        done = [each for each in before if each.outcome == "done"]
+        done = [each for each in before if each.outcome in {"done", "partly"}]
         last = done[0].started_at if done else None
         turn = JobTurn(said_to(job, standing.role, run, last), tools, kinds_of(access))
         alone = len(standing.jobs) == 1  # else the yes may be for another job, and this one says what it used to read
+        tools.not_asked = not_asked(self._kernel, turn.reads)
         tools.expected = turn.reads if alone else turn.reads & {kind for each in done for kind in each.read}
         if gone := turn.reads - readable(self._kernel):
             what = " and your ".join(WORDS[kind] for kind in sorted(gone))
@@ -320,7 +325,7 @@ class JobRuns:
             text = ended.report
         if text:
             with contextlib.suppress(HeinzelError):  # the report in the chat is there all the same
-                notice.send(text, ordered=ended.outcome == "done")
+                notice.send(text, ordered=ended.outcome != "failed")
 
     def _say_failure(self, session: str, job: HeinzelJob, ended: JobRun) -> None:
         """Answer the run's line in the chat with what went wrong, in hz's own words, unless it has an answer."""

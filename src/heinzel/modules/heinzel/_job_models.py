@@ -185,8 +185,12 @@ class JobRun(BaseModel):
     )
     started_at: AwareDatetime = Field(description="When it began.")
     seconds: float | None = Field(default=None, description="How long it took; null while it runs.")
-    outcome: Literal["running", "done", "failed", "skipped"] = Field(description="How it ended.")
-    reason: str = Field(default="", max_length=600, description="Why it failed or was skipped, in plain words.")
+    outcome: Literal["running", "done", "partly", "failed", "skipped"] = Field(
+        description="How it ended; `partly` has a report, but it did not look at everything it was asked to."
+    )
+    reason: str = Field(
+        default="", max_length=600, description="Why it failed, was skipped or is done only partly, in plain words."
+    )
     report: str = Field(default="", description="The Heinzel's report, in its own words.")
     unread: list[str] = Field(
         default_factory=list[str],
@@ -269,3 +273,4 @@ class JobReports(BaseModel):
     """What stands on Today, the newest report first."""
 
     reports: list[JobReport] = Field(default_factory=list[JobReport], description="One for each job.")
+    service: bool = Field(default=True, description="Whether the background service runs, so that the next one comes.")

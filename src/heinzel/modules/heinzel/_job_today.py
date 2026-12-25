@@ -9,11 +9,13 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel._job_journal",
     "heinzel.modules.heinzel._job_times",
+    "heinzel.modules.heinzel._job_unread",
     "heinzel.modules.heinzel._session_crud",
 ]
 
 import contextlib
 import hashlib
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Final
 
@@ -27,6 +29,7 @@ from heinzel import (
     WidgetHeinzel,
     WidgetView,
     WidgetViews,
+    clean_text,
 )
 from heinzel.modules.heinzel._job_journal import JobJournal, StandingJob
 from heinzel.modules.heinzel._job_models import JobReport, JobReports, JobRun
@@ -41,8 +44,11 @@ _LINE: Final = 80
 _REST: Final = "\n\nThe rest is in the chat."
 
 
-def reports_for_today(crud: SessionCrud) -> JobReports:
-    """The latest report of every job that is on and stands on Today; a Heinzel whose journal is damaged has none."""
+def reports_for_today(crud: SessionCrud, service: Callable[[], bool]) -> JobReports:
+    """The latest report of every job that is on and stands on Today; a Heinzel whose journal is damaged has none.
+
+    `service` says whether the background service runs; it is asked only when a report is still to come.
+    """
     journal, found = JobJournal(crud), list[JobReport]()
     for head in crud.repository.heads():
         if head.problem:
@@ -52,7 +58,10 @@ def reports_for_today(crud: SessionCrud) -> JobReports:
             if not standing.retired:
                 found += [_report(crud, journal, head.session, job) for job in standing.jobs if _is_shown(job)]
     never = datetime.min.replace(tzinfo=UTC)
-    return JobReports(reports=sorted(found, key=lambda each: each.made_at or never, reverse=True))
+    return JobReports(
+        reports=sorted(found, key=lambda each: each.made_at or never, reverse=True),
+        service=all(each.report for each in found) or service(),
+    )
 
 
 def _is_shown(job: StandingJob) -> bool:
@@ -89,25 +98,27 @@ def today_card(result: JobReports) -> TextWidget | WidgetViews | None:
     """One card for one job; for several, one card the person flips through, always in the same order."""
     shown = sorted(result.reports[:MOST], key=lambda each: (each.name.casefold(), each.title.casefold(), each.job_id))
     if len(shown) < 2:  # noqa: PLR2004 - several
-        return _widget(shown[0]) if shown else None
+        return _widget(shown[0], _notes(shown[0], result)) if shown else None
+    more = len(result.reports) - len(shown)
+    rest = [f"{more} more report{'s stand' if more > 1 else ' stands'} in the chat of its Heinzel."] if more else []
     return WidgetViews(
         views=[
             WidgetView(
                 id=f"job-{hashlib.sha256(f'{each.session_id} {each.job_id}'.encode()).hexdigest()[:16]}",
                 label=_line(f"{each.name}: {each.title}"),
-                widget=_widget(each),
+                widget=_widget(each, [*(rest if at == 0 else []), *_notes(each, result)]),
             )
-            for each in shown
+            for at, each in enumerate(shown)
         ]
     )
 
 
-def _widget(each: JobReport) -> TextWidget:
+def _widget(each: JobReport, notes: list[str]) -> TextWidget:
     look = HeinzelLook.model_validate(each.appearance.model_dump(include=set(HeinzelLook.model_fields)))
     return TextWidget(
-        title=_line(each.title),
-        notes=_notes(each),
-        text=_cut(each.report.strip()),
+        title=_line(each.title) or "Report",
+        notes=notes,
+        text=_cut(clean_text(each.report).strip()),
         actions=[_again(each)] if _was_missed(each) else [],
         made_at=LiveTime(at=each.made_at) if each.made_at is not None else None,
         heinzel=WidgetHeinzel(session_id=each.session_id, name=_line(each.name), look=look),
@@ -115,7 +126,7 @@ def _widget(each: JobReport) -> TextWidget:
 
 
 def _line(text: str) -> str:
-    text = " ".join(text.split())
+    text = " ".join(clean_text(text).split())
     return text if len(text) <= _LINE else f"{text[: _LINE - 1].rstrip()}…"
 
 
@@ -142,7 +153,7 @@ def _again(each: JobReport) -> WidgetAction:
     )
 
 
-def _notes(each: JobReport) -> list[str]:
+def _notes(each: JobReport, result: JobReports) -> list[str]:
     """What hz itself has to say, in plain lines before the report.
 
     That a newer run did not get done, that there is no report yet, and what the report could not know.
@@ -154,7 +165,15 @@ def _notes(each: JobReport) -> list[str]:
     if each.running and (each.problem or not each.report):
         said.append(f"{_line(each.name)} is writing {'a new' if each.report else 'the first'} report.")
     elif not each.report:
-        said.append(f"The first report comes {_clock(each.next_run)}." if each.next_run else "No report yet.")
+        said.append(
+            f"The first report comes {_clock(each.next_run)}."
+            if each.next_run and result.service
+            else "No report yet."
+            if result.service
+            else "The background service is off, so no report comes by itself. Switch it on in Settings."
+        )
+    elif not clean_text(each.report).strip():
+        said.append("This report is empty.")
     return [*said, *([HEAD, *each.unread] if each.unread else [])]
 
 

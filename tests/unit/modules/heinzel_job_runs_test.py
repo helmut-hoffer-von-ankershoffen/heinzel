@@ -15,7 +15,7 @@ from pydantic_ai.messages import ModelResponse, ToolCallPart
 from pydantic_ai.models.function import FunctionModel
 
 from heinzel import CallIdentity, CurrentUser, HeinzelError, JobInactive, Notifications
-from heinzel.kernel import Progress
+from heinzel.kernel import CapabilityView, Progress
 from heinzel.modules.heinzel import _job_left, _job_runs
 from heinzel.modules.heinzel._data_rights import TurnDataRights
 from heinzel.modules.heinzel._job_journal import JobJournal
@@ -68,7 +68,14 @@ class House:
             self.chat = type(self.chat)(self.crud, self.user, RunnerSnapshotService(), load=lambda: config)
         self.kernel = SimpleNamespace(
             settings=SimpleNamespace(state_dir=tmp_path / "state"),
-            resolve={Progress: SimpleNamespace(), Notifications: self.notices, CurrentUser: self.user}.__getitem__,
+            resolve={
+                Progress: SimpleNamespace(),
+                Notifications: self.notices,
+                CurrentUser: self.user,
+                CapabilityView: SimpleNamespace(
+                    serves=lambda _: (None, "none is bound"), bindings=lambda _: ((), "unbound"), installed=lambda _: []
+                ),
+            }.__getitem__,
             provides=lambda _cls: True,
             lets=lambda _kind: [],
         )
@@ -641,12 +648,12 @@ def test_in_the_chat_a_heinzel_changes_the_words_and_times_of_its_own_job_at_onc
         tools.dispatch("job_change", {"may": [{"kind": "read", "data": "mail"}]})
 
 
-def test_hz_says_under_the_answer_what_it_changed_whatever_the_answer_says(house):
+def test_hz_says_before_the_answer_what_it_changed_whatever_the_answer_says(house):
     house.job()
     task = {"task": "Say\nhello. " + "And more. " * 40}
     chat(house, ("job_change", {"every_minutes": 30}), ("job_change", {"every_minutes": 60, "paused": True} | task))
     *_, (role, said, _) = house.messages()
-    answer, changed, *lines = [line for line in said.splitlines() if line]
+    changed, *lines, answer = [line for line in said.splitlines() if line]
     assert (role, answer) == ("assistant", "All pages answer.")
     assert changed == "The job “Look after my blog” is different now:"
     assert lines[0] == "- Times: every hour, on the hour, day and night. Before: every day at 08:00."
@@ -699,7 +706,8 @@ def test_what_it_may_use_is_a_question_too(house):
         with pytest.raises(HeinzelError):
             JobTools(house.crud, house.session, kernel).dispatch("access_ask", asks)
     house.kernel.lets = lambda _: [(record, day)]
-    JobTools(house.crud, house.session, house.kernel).dispatch("access_ask", asks)
+    told = JobTools(house.crud, house.session, house.kernel).dispatch("access_ask", asks)
+    assert told.endswith("Say this too: No calendar is connected yet. Connect one in Settings.")
     [ask] = house.journal.standing(house.session).asks
     assert (ask.access, ask.why) == (Access(may=[MayRead(data="calendar")]), "For your morning.")
     assert house.journal.access(house.session) == Access()

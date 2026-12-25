@@ -265,6 +265,12 @@ def test_an_answer_in_words_is_the_output_when_a_text_is_all_it_needs(tmp_path):
 
     [part] = parts("report")
     assert (part.tool_name, part.args) == ("final_result", {"report": "It is 13:00."})
+    wire["text"] = '{"report": "**Today**\\n- By 20:00"}'  # the output's arguments, written out
+    [part] = parts("report")
+    assert (part.tool_name, part.args) == ("final_result", {"report": "**Today**\n- By 20:00"})
+    wire["text"] = '{"weather": "mild"}'
+    assert parts("report")[0].args == {"report": wire["text"]}
+    wire["text"] = "It is 13:00."
     for other in (parts("report", limit=3), parts("steps"), parts("report", "steps"), parts()):
         assert [part.content for part in other] == ["It is 13:00."]  # the engine asks for its output tool then
 

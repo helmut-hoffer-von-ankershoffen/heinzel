@@ -1535,41 +1535,18 @@ Module `heinzel`. Changes state. Result: `PruneReport {dry_run: boolean, retenti
 }
 ```
 
-## `mail_new`
-
-Show what came into your inbox lately: who wrote, about what, if you read it, and how it begins.
-
-Module `mail`. Read-only. Result: `NewMail {warnings: list[string], since: string, left_out: integer, unread: integer, mails: list[MailLine]}`.
-
-```json
-{
-  "properties": {
-    "hours": {
-      "default": 24,
-      "description": "How far back to look, in hours, at most three days.",
-      "maximum": 72,
-      "minimum": 1,
-      "title": "Hours",
-      "type": "integer"
-    }
-  },
-  "title": "mail_newArguments",
-  "type": "object"
-}
-```
-
 ## `org_coming`
 
 Show what is coming up in all your calendars, today and the next days, and what could not be read.
 
-Module `org`. Read-only. Result: `Coming {now: string, until: string, problem: string \| null, warnings: list[string], sources_note: string \| null, calendars: list[string], switched_off: integer, left_out: integer, entries: list[ComingEntry]}`.
+Module `org`. Read-only. Result: `Coming {now: string, until: string, covers: string, problem: string \| null, warnings: list[string], sources_note: string \| null, calendars: list[string], switched_off: integer, left_out: integer, entries: list[ComingEntry]}`.
 
 ```json
 {
   "properties": {
     "days": {
       "default": 2,
-      "description": "How many days, today included.",
+      "description": "How many days, today included; at least two are read.",
       "maximum": 14,
       "minimum": 1,
       "title": "Days",

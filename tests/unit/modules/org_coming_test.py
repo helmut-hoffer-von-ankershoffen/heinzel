@@ -115,3 +115,12 @@ def test_the_calendars_that_are_read_are_known_by_name(choice):  # noqa: F811
 
     away = read_calendars(Away(), Bindings(), choice)
     assert (away.provider, away.read, away.problem) == ("google", [], "The sign-in ended")
+
+
+def test_tomorrow_is_always_read_and_the_answer_says_which_days_it_covers(choice):  # noqa: F811
+    """An agent that asked for one day wrote that tomorrow's entries were in no calendar."""
+    calendar, tomorrow = TwoCalendars(), NOW + timedelta(days=1)
+    calendar.by_id["second"] = [Event(id="t", title="Dentist", start=tomorrow, end=tomorrow + timedelta(hours=1))]
+    found = read_coming(calendar, Bindings(), NOW, 1, choice)
+    assert [each.title for each in found.entries] == ["Dentist"]
+    assert found.covers == f"{NOW:%A, %d %B} to {tomorrow:%A, %d %B}"

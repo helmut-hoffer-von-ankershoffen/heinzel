@@ -48,7 +48,11 @@ def _source(kernel: Kernel, capability: str, kind: DataKind) -> JobSource:
     view = kernel.resolve(CapabilityView)
     adapter, problem = view.serves(Requirement.parse(f"{capability}:read"))
     used = view.bindings(capability)[0]
-    others = [name for name in view.installed(capability) if name not in used and name != adapter]
+    others = [
+        name
+        for name in view.installed(capability)
+        if name not in used and name != adapter and not _signed_out(_status(kernel, name))
+    ]
     if adapter is None or problem is not None:
         none = _NONE.get(kind, f"Nothing is connected yet for your {WORDS[kind]}. Connect it in Settings.")
         return JobSource(data=kind, provider=None, others=others, problem=none)
@@ -60,7 +64,7 @@ def _sign_in(kernel: Kernel, adapter: str, capability: str, kind: DataKind) -> s
     said, name = _status(kernel, adapter), display_name(adapter)
     if said is None:
         return ""
-    if said.signed_in is False or said.problem:
+    if _signed_out(said) or said.problem:
         return f"You are not signed in to {name}. Sign in there in Settings."
     refused = [
         each
@@ -68,6 +72,23 @@ def _sign_in(kernel: Kernel, adapter: str, capability: str, kind: DataKind) -> s
         if each.state == "missing" and each.grant.capability == capability and "read" in each.grant.modes
     ]
     return f"{name} does not let hz read your {WORDS[kind]} yet. Allow it in Settings." if refused else ""
+
+
+def not_asked(kernel: Kernel, kinds: Collection[DataKind]) -> list[str]:
+    """The connectors that hold such data too and were not read, for hz's lines before a report."""
+    return [
+        f"Your {WORDS[each.data]}: only {display_name(each.provider)} was read, not {_listed(each.others)}."
+        for each in sources(kernel, kinds)
+        if each.provider is not None and each.others
+    ]
+
+
+def _listed(names: list[str]) -> str:
+    return " or ".join(display_name(name) for name in names)
+
+
+def _signed_out(said: SignInStatus | None) -> bool:
+    return said is not None and said.signed_in is False
 
 
 def _status(kernel: Kernel, adapter: str) -> SignInStatus | None:

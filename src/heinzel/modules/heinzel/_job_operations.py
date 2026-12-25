@@ -9,6 +9,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel._job_journal",
     "heinzel.modules.heinzel._job_left",
+    "heinzel.modules.heinzel._job_reader",
     "heinzel.modules.heinzel._job_reads",
     "heinzel.modules.heinzel._job_records",
     "heinzel.modules.heinzel._job_runs",
@@ -47,8 +48,9 @@ from heinzel.modules.heinzel._job_models import (
     JobWhen,
     Tell,
 )
+from heinzel.modules.heinzel._job_reader import is_the_owner
 from heinzel.modules.heinzel._job_reads import readable, refuse_unable
-from heinzel.modules.heinzel._job_records import PAUSED, PRESSES, READERS, REMOVED, RESUMED
+from heinzel.modules.heinzel._job_records import PAUSED, PRESSES, REMOVED, RESUMED
 from heinzel.modules.heinzel._job_runs import JobRuns
 from heinzel.modules.heinzel._job_sources import kinds_in, sources
 from heinzel.modules.heinzel._job_times import next_time, zone_name
@@ -103,12 +105,7 @@ def _reads_reports(current: CurrentUser) -> None:
     Raises:
         HeinzelError: If anybody but the person asks.
     """
-    context, caller = current.context(), caller_or_none()
-    if (
-        context.principal != current.owner()
-        or context.authentication not in READERS
-        or (caller is not None and caller.kind != "person")
-    ):
+    if not is_the_owner(current):
         msg = "Only you see the reports of your Heinzels' jobs, in the app or at a terminal"
         raise HeinzelError(msg)
 
@@ -335,14 +332,14 @@ def _register_access(module: Module) -> None:
 
 def _register_runs(module: Module) -> None:
     @module.operation(private=True, heads=HEADS, audience="everyday", render=_render("render_reports"))
-    def job_reports(service: SessionCrud, current: CurrentUser) -> JobReports:
+    def job_reports(service: SessionCrud, kernel: Kernel, current: CurrentUser) -> JobReports:
         """Show the latest reports of the jobs that stand on Today.
 
         Raises:
             HeinzelError: If an agent asks.
         """
         _reads_reports(current)
-        return reports_for_today(service)
+        return reports_for_today(service, lambda: _service_runs(kernel))
 
     @module.widget(source="job-reports", name="job-reports", order=TODAY_ORDER, refresh="1m")
     def job_reports_card(result: JobReports) -> TextWidget | WidgetViews | None:

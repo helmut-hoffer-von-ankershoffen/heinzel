@@ -36,7 +36,9 @@ if TYPE_CHECKING:
     from heinzel import CalendarSource
     from heinzel.kernel import CalendarSources
 
-Days = Annotated[int, Field(ge=1, le=14, description="How many days, today included.")]
+Days = Annotated[int, Field(ge=1, le=14, description="How many days, today included; at least two are read.")]
+LEAST: Final = 2
+"""Today alone says nothing in the evening, and an agent that asked for one day told of tomorrow as if it knew it."""
 ROOM: Final = 16_000
 """Characters of entries in one answer; an agent is handed 20,000 of the whole."""
 _LINE: Final = 160
@@ -64,6 +66,7 @@ class Coming(BaseModel):
 
     now: AwareDatetime = Field(description="When they were read, in your time zone.")
     until: AwareDatetime = Field(description="The end of the last day.")
+    covers: str = Field(default="", description="The days that were read; nothing here says what is on another day.")
     problem: str | None = Field(default=None, description="Why nothing was read; none when it was.")
     warnings: list[str] = Field(
         default_factory=list[str], description="Calendars that could not be read, while others were."
@@ -79,7 +82,7 @@ class Coming(BaseModel):
 
 def read_coming(calendar: Calendar, bindings: Bindings, now: datetime, days: int, choice: Chosen) -> Coming:
     """Read every calendar that is switched on, from now to the end of the last day; it never fails, but says why."""
-    until = datetime.combine(now.date() + timedelta(days=days), time(), tzinfo=now.tzinfo)
+    until = datetime.combine(now.date() + timedelta(days=max(days, LEAST)), time(), tzinfo=now.tzinfo)
     adapter, problem = bindings.serves(CALENDAR)
     if adapter is None or problem is not None:
         return Coming(now=now, until=until, problem=f"No calendar can be read. {bindings.fix(CALENDAR.capability)}")
@@ -95,6 +98,7 @@ def read_coming(calendar: Calendar, bindings: Bindings, now: datetime, days: int
     return Coming(
         now=now,
         until=until,
+        covers=f"{now:%A, %d %B} to {until - timedelta(minutes=1):%A, %d %B}",
         warnings=warnings,
         problem="None of your calendars could be read." if asked and len(warnings) == len(asked) else None,
         sources_note=None if sources is not None else single_source_note(adapter),

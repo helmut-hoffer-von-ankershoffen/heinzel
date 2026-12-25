@@ -71,12 +71,16 @@ class Unread:
         got = {kind for answer in self._answers.values() if answer.got for kind in answer.kinds}
         return [kind for kind in DATA_KINDS if kind in got]
 
+    def never_looked_at(self, expected: Collection[DataKind]) -> list[DataKind]:
+        """The `expected` kinds nothing was asked of."""
+        looked = {kind for answer in self._answers.values() for kind in answer.kinds}
+        return [kind for kind in DATA_KINDS if kind in expected and kind not in looked]
+
     def before_report(self, expected: Collection[DataKind] = ()) -> list[str]:
         """The lines before the report: what was not read, and which of the `expected` kinds it never looked at."""
-        looked = {kind for answer in self._answers.values() for kind in answer.kinds}
         lines = self.lines()
         more = [f"And {len(lines) - _MOST} more."] if len(lines) > _MOST else []
-        never = [f"Your {WORDS[kind]}: this run did not look at it." for kind in sorted(set(expected) - looked)]
+        never = [f"Your {WORDS[kind]}: this run did not look at it." for kind in self.never_looked_at(expected)]
         return [*never, *lines[:_MOST], *more]
 
     def nothing(self) -> str:

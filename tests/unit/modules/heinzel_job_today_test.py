@@ -137,7 +137,9 @@ def test_before_the_first_report_the_card_says_when_it_comes(pip):
     with pip.user.local("web-session"):
         pip.journal.save(pip.session, BRIEF)
     shown = card(pip)
-    assert (shown.notes[0].startswith("The first report comes "), shown.text, shown.made_at) == (True, "", None)
+    off = "The background service is off, so no report comes by itself. Switch it on in Settings."
+    assert (shown.notes, shown.text, shown.made_at) == ([off], "", None)
+    assert one(report="", made_at=None, next_run=NOW).notes[0].startswith("The first report comes ")
     assert one(report="", made_at=None).notes == ["No report yet."]
     writing = one(report="", made_at=None, running=True, next_run=NOW)
     assert writing.notes == ["Helga is writing the first report."]
@@ -176,3 +178,13 @@ def test_the_terminal_shows_the_same_reports():
     assert "Morning brief" in said
     assert "Two mails wait." in said
     assert "did not get done" in said
+
+
+def test_one_report_nobody_can_see_leaves_the_others_and_a_seventh_is_counted():
+    shown = today_card(JobReports(reports=[report("Helga", report="\u200b"), report("Kuno")]))
+    assert isinstance(shown, WidgetViews)
+    assert [view.widget.notes for view in shown.views] == [["This report is empty."], []]
+    names = ["Ada", "Bo", "Helga", "Kim", "Kuno", "Lou", "Zoe"]
+    many = today_card(JobReports(reports=[report(name) for name in names]))
+    assert isinstance(many, WidgetViews)
+    assert many.views[0].widget.notes == ["1 more report stands in the chat of its Heinzel."]
