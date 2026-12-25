@@ -8,6 +8,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
 
@@ -53,6 +54,12 @@ def _until(condition, scheduler: Scheduler, seconds: float) -> None:
         assert time.monotonic() < deadline, "the condition did not hold in time"
         scheduler.step()
         time.sleep(scaled(0.1))
+
+
+def _lines(out: Path) -> int:
+    """How often the resident child has said that it started. Its file is there a moment before the line in it is."""
+    file = out / "resident"
+    return file.read_text().count("started\n") if file.is_file() else 0
 
 
 class _StartedClock:
@@ -115,7 +122,7 @@ def test_a_crash_and_a_hang_leave_the_resident_task_running_and_a_timeout_kills_
 
 def test_drain_asks_a_resident_child_to_stop_and_reaps_it(scheduler):
     scheduler, out = scheduler
-    _until((out / "resident").exists, scheduler, 50)
+    _until(lambda: _lines(out) == 1, scheduler, 50)
     child = scheduler.running["org:resident"][0].child
     assert scheduler.drain(sleep=time.sleep, seconds=process_hang()) == []
     assert child.poll() is not None
@@ -140,7 +147,7 @@ def test_a_look_at_a_child_lists_the_process_table_once(scheduler, monkeypatch):
     import psutil
 
     scheduler, out = scheduler
-    _until((out / "resident").exists, scheduler, 50)
+    _until(lambda: _lines(out) == 1, scheduler, 50)
     child = scheduler.running["org:resident"][0].child
     walks = []
     children = psutil.Process.children
@@ -163,14 +170,14 @@ def test_a_look_at_a_child_lists_the_process_table_once(scheduler, monkeypatch):
 
 def test_a_pause_ends_a_real_resident_child_and_a_resume_starts_it_again(scheduler):
     scheduler, out = scheduler
-    _until((out / "resident").exists, scheduler, 50)
+    _until(lambda: _lines(out) == 1, scheduler, 50)
     child = scheduler.running["org:resident"][0].child
     scheduler.paused = True
     _until(lambda: not scheduler.running["org:resident"], scheduler, 50)
     assert not _alive(child.pid)
     assert scheduler.states["org:resident"].failures == 0
     scheduler.paused = False
-    _until(lambda: (out / "resident").read_text() == "started\n" * 2, scheduler, 50)
+    _until(lambda: _lines(out) == 2, scheduler, 50)
 
 
 def _spawn(code: str):
