@@ -410,10 +410,11 @@ class ClaudeSubscriptionModel(Model):
             name = wire.name if wire.name is not None or len(outputs) != 1 else outputs[0].name
             if wire.kind == "tool" and name is not None and wire.arguments is not None and wire.text is None:
                 parts = [_call(name, wire.arguments, names)]
-            elif wire.kind == "text" and wire.text and wire.name is None and wire.arguments is None:
-                parts = [
-                    TextPart(wire.text) if model_request_parameters.allow_text_output else _said(wire.text, outputs)
-                ]
+            elif wire.kind == "text" and wire.name is None and wire.arguments is None:
+                if (text := wire.text or "").strip():
+                    parts = [TextPart(text) if model_request_parameters.allow_text_output else _said(text, outputs)]
+                else:
+                    parts = []  # an answer without words is none: the engine asks for one, and ends the turn at last
             else:
                 raise SubscriptionDeniedError(Denial.OUTPUT_INVALID)  # noqa: TRY301
             return ModelResponse(parts, model_name=self.model_name, usage=RequestUsage(unmeasured_requests=1))

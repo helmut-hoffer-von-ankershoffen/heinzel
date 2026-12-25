@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 from pydantic_ai import Agent
+from pydantic_ai.exceptions import OutputRetriesExceeded
 from pydantic_ai.messages import ModelRequest, ModelResponse, TextPart, ToolCallPart, ToolReturnPart, UserPromptPart
 from pydantic_ai.models import ModelRequestParameters
 from pydantic_ai.tools import ToolDefinition
@@ -19,6 +20,7 @@ from heinzel.modules.heinzel._claude_subscription_model import (
     SubscriptionDeniedError,
 )
 from heinzel.modules.heinzel._claude_subscription_model import ClaudeSubscriptionModel as _ClaudeSubscriptionModel
+from heinzel.modules.heinzel._engine import build_agent
 
 
 class FixtureSlots:
@@ -223,6 +225,48 @@ def test_a_tool_the_model_names_itself_is_that_same_call_of_use_tool(tmp_path, n
     prompt = [ModelRequest(parts=[UserPromptPart(content="private")])]
     [part] = asyncio.run(model.request(prompt, None, parameters())).parts
     assert (part.tool_name, part.args) == ("use_tool", {"name": name, "arguments": CLOCK})
+
+
+def _turn(tmp_path, wires):
+    """What a turn answers when Claude Code gives these answers, and the last thing it hears before each next one."""
+    policy, sent = admission(max_requests=6), []
+
+    def fake(command, **more):
+        return _answering(wires[min(len(sent), len(wires) - 1)], sent)(command, **more)
+
+    model = fixture_model(fake_cli(tmp_path), policy, FixtureVerifier(), lambda: policy, execute=fake)
+    try:
+        said = asyncio.run(build_agent(model, "Be brief.").run("private", deps=None)).output.report
+    except OutputRetriesExceeded:
+        said = None
+    return said, [request["messages"][-1]["parts"][0]["content"] for request in sent[1:]]
+
+
+def _report(text):
+    return {"kind": "tool", "name": "final_result", "arguments": {"report": text}, "text": None}
+
+
+@pytest.mark.parametrize("text", [None, "", " \n\t"])
+def test_an_answer_without_words_goes_back_to_the_model(tmp_path, text):
+    wordless = {"kind": "text", "name": None, "arguments": None, "text": text}
+    said, heard = _turn(tmp_path, [wordless, _report("Done")])
+    assert said == "Done"
+    assert len(heard) == 1
+    assert "Please return text" in heard[0]
+
+
+def test_a_report_without_words_goes_back_to_the_model(tmp_path):
+    said, heard = _turn(tmp_path, [_report(" \n"), _report("Done")])
+    assert said == "Done"
+    assert len(heard) == 1
+    assert "Your report has no words" in heard[0]
+
+
+@pytest.mark.parametrize("wire", [{"kind": "text", "name": None, "arguments": None, "text": " "}, _report(" ")])
+def test_no_answer_without_words_reaches_a_person(tmp_path, wire):
+    said, heard = _turn(tmp_path, [wire])
+    assert said is None
+    assert len(heard) == 2
 
 
 def test_a_slip_of_the_model_does_not_end_the_turn(tmp_path):
