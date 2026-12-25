@@ -20,6 +20,7 @@ import { OverlayTarget } from "@/lib/overlayTarget";
 import { usePaneFocus } from "@/lib/paneFocus";
 import { followPanel } from "@/lib/panelFollow";
 import { anchorPress } from "@/lib/pressAnchor";
+import { pullAway } from "@/lib/pullAway";
 import { clampSidebar, readSidebarWidth, sidebarMax, writeSidebarWidth } from "@/lib/sidebarWidth";
 import { OPEN_TERMINAL } from "@/lib/terminal";
 import { useWidth } from "@/lib/useWidth";
@@ -287,6 +288,11 @@ function Layout() {
     () => (inlineDrawer ? document.body : (navDrawer.current ?? document.body)),
     [inlineDrawer],
   );
+  // A docked player lies beside the drawer, not in it, and would stay behind: that one is closed by its buttons.
+  useEffect(() => {
+    const drawer = navDrawer.current;
+    return drawer && drawerOpen && !inlineDrawer ? pullAway(drawer, closeNavigation) : undefined;
+  }, [drawerOpen, inlineDrawer, closeNavigation]);
   useEffect(() => {
     const request = (event: Event) => {
       if ((event as CustomEvent<boolean>).detail) openNavigation();
