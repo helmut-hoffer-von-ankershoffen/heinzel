@@ -21,6 +21,7 @@ from heinzel.heads._click_result import UNREADABLE, exit_code, read
 from heinzel.heads._error_body import error_body, os_words
 from heinzel.heads._presence import mark_presence
 from heinzel.heads.cli import _playful
+from heinzel.heads.cli._ending import Ending
 from heinzel.heads.cli._progress import ConsoleProgress
 from heinzel.heads.cli._render import TerminalSafe, message, show, to_json
 from heinzel.kernel import CurrentUser, HeinzelError, OperationLet, Prompter
@@ -115,7 +116,9 @@ def command(  # noqa: PLR0913 - the head's collaborators, plus the optional prol
             # the daemon's only in the child the background service started (ADR 0194); typed by hand it is yours.
             identity: Literal["daemon", "cli"] = "daemon" if _is_daemon(kernel, module, operation.name) else "cli"
             caller = Caller("daemon", "tick") if identity == "daemon" else Caller("person", "cli", attended=True)
-            with kernel.resolve(CurrentUser).local(identity), calling(caller):
+            progress.process = Ending() if identity == "daemon" and operation.name != "tick" else None
+            watched = progress.process.watched() if progress.process is not None else contextlib.nullcontext()
+            with kernel.resolve(CurrentUser).local(identity), calling(caller), watched:
                 mark_presence(kernel, module)
                 try:
                     result = kernel.invoke(operation, **kwargs)
