@@ -363,17 +363,18 @@ test-perf: ## Run the performance tests (timing assertions such as linear time);
 test-plugins-browser: ## Browser tests of the standard app's plugins against a core wheel; PLUGINS=<heinzel-plugins checkout> CORE=<wheel>
 	@uv run --no-project --script scripts/plugins_browser.py "$(PLUGINS)" "$(CORE)"
 
-test-macos-specific: ## Tests that exercise only macOS behaviour, serially (CI's required macOS job; build the notifier first: make notifier)
-	$(STEPS) "macos=uv run pytest -m macos_specific -q -p no:cacheprovider --durations=10 --session-timeout=570"
+test-macos-specific: ## Tests that exercise only macOS behaviour (make notifier first); MACOS_ONLY=e2e: only its real launches, after a run of every unit and integration session
+	$(STEPS) $(if $(filter e2e,$(MACOS_ONLY)),,"macos-tests=uv run pytest -m 'macos_specific and not e2e' -n $(PARALLEL_WORKERS) -q -p no:cacheprovider --durations=10 --session-timeout=570") \
+		"macos=uv run pytest -m 'macos_specific and e2e' -q -p no:cacheprovider --durations=10 --session-timeout=570"
 
 test-apple-ci: ## Verify iOS widget source configuration and required Apple fixtures
 	uv run --frozen --no-sync python apple/scripts/widget_configuration.py source
 	uv run --frozen --no-sync pytest -m macos_specific tests/integration/apple_activity_catalog_test.py tests/integration/apple_audio_samples_test.py tests/integration/apple_browser_clear_test.py tests/integration/apple_local_service_test.py tests/integration/apple_prompt_lifecycle_test.py tests/integration/apple_workspace_starter_test.py -q --junitxml=reports/apple-ci.xml
 	uv run --script scripts/check_apple_ci.py reports/apple-ci.xml
 
-apple-integration-prepare: ## Build the Debug Mac app the integration probes verify and reuse, before the timed sessions
+apple-integration-prepare: ## Build the Debug Mac app the integration probes verify and reuse, before the timed sessions, when one of INTEGRATION_SESSIONS uses it
 	@test -n "$(APPLE_DEBUG_BUILD)" || { echo "APPLE_DEBUG_BUILD=DIR is required" >&2; exit 2; }
-	uv run --no-sync python -m tests.fixtures.apple_debug_build "$(APPLE_DEBUG_BUILD)"
+	uv run --no-sync python -m tests.fixtures.apple_debug_build "$(APPLE_DEBUG_BUILD)" $(INTEGRATION_SESSIONS)
 
 build-apple-ci: ## Compile the unsigned Swift Release app on macOS CI
 	xcodebuild -project apple/Heinzel.xcodeproj -scheme Heinzel -configuration Release -destination 'generic/platform=macOS' ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build
@@ -461,14 +462,15 @@ test-browser-deps: ## Install Chromium and WebKit; include Linux host libraries 
 	fi
 
 # Core E2E lanes keep installed offline lifecycle and supervised cold starts apart from unrelated Git/frontend
-# builds. Every lane keeps the same per-OS workers and deadlines; the default still runs every case.
+# builds. Every lane keeps the same workers and deadlines; the default still runs every case. 3 tests side by side, but 2
+# on a Mac with fewer than 6 cores: with 2, a session took as long on a VM with 6 cores as on one with 3.
 # Browser files use shared helpers. The daemon's own install page runs with the supervised ones: that session has room
 # on macOS (macos_sessions.toml), the four web sessions have hardly any left.
 E2E_SUPERVISED := tests/e2e/ui_service_test.py tests/e2e/ui_service_browser_test.py tests/e2e/offline_uninstall_test.py tests/e2e/daemon_install_ui_test.py
 E2E_WEB_CANDIDATES := $(sort $(shell grep -lE 'playwright|_browser_ready|_browser_result|_mounted|connector_bindings_test import|web_build' tests/e2e/*_test.py 2>/dev/null))
 E2E_WEB := $(filter-out $(E2E_SUPERVISED),$(E2E_WEB_CANDIDATES))
-E2E_WORKERS := $(if $(filter Darwin,$(shell uname -s)),2,3)
 E2E_HOST_OS := $(shell uname -s)
+E2E_WORKERS := $(if $(filter Darwin,$(E2E_HOST_OS)),$(shell [ $(CPU_COUNT) -ge 6 ] && echo 3 || echo 2),3)
 # Hosted macOS needs 750 s: 1.25 x its measured p95 (tests/fixtures/ci/macos_sessions.toml); Linux keeps 600 s.
 E2E_SESSION_TIMEOUT := $(if $(filter Darwin,$(E2E_HOST_OS)),750,600)
 E2E_PYTEST := uv run pytest -m e2e -n $(E2E_WORKERS) -q --session-timeout=$(E2E_SESSION_TIMEOUT) --maxfail=25
@@ -504,7 +506,7 @@ test-upgrade: ## Lane B: the published release updates itself in place to dist's
 		exit $$status
 
 test-e2e: export STEP_TIMEOUT := $(E2E_STEP_TIMEOUT)
-test-e2e: e2e-prepare ## Run end-to-end tests (needs network), on 3 workers (2 on macOS); SUITE=cli, supervised, web-1, web-2, web-3 or web-4 runs one part
+test-e2e: e2e-prepare ## Run end-to-end tests (needs network), on 3 workers (2 on a small Mac); SUITE=cli, supervised, web-1, web-2, web-3 or web-4 runs one part
 	@echo "Runner: $$(getconf _NPROCESSORS_ONLN) CPUs"
 	$(STEPS) $(if $(filter supervised web-1 web-2 web-3 web-4,$(SUITE)),,"e2e-readme=$(E2E_PYTEST) tests/e2e/docs_test.py::test_readme_instructions") "e2e=$(E2E_PYTEST)$(E2E_SELECT) --deselect=tests/e2e/docs_test.py::test_readme_instructions"
 

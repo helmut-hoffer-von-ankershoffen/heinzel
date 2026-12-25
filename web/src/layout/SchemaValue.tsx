@@ -672,7 +672,7 @@ function AdapterChoices(props: InstalledProps) {
           : undefined
       }
       warning={props.control.multiple && overlaps.length > 0 ? t("settings.linkOverlap") : undefined}
-      warningTitle={overlaps.map(([host, names]) => `${host}: ${names.join(", ")}`).join("; ")}
+      warningDetail={overlaps.map(([host, names]) => `${host}: ${names.join(", ")}`).join("; ")}
     />
   );
 }
@@ -710,7 +710,7 @@ function InstalledChoices({
   unsetTitle,
   note,
   warning,
-  warningTitle,
+  warningDetail,
 }: InstalledProps & {
   options: InstalledOption[];
   pending: boolean;
@@ -723,8 +723,8 @@ function InstalledChoices({
   note?: string;
   /** A problem with the choices as they are, e.g. two connectors that are on claim the same link host. */
   warning?: string;
-  /** The whole of `warning`, e.g. each shared host and its connectors, as a tooltip. */
-  warningTitle?: string;
+  /** What `warning` is about, e.g. each shared host and its connectors, on a line of its own. */
+  warningDetail?: string;
 }) {
   const saved = Array.isArray(value) ? value.map(String) : value == null ? [] : [String(value)];
   // A list of switches has no "None": a saved `none` is every switch off.
@@ -793,9 +793,10 @@ function InstalledChoices({
       )}
       {note && !pending && <p className="text-xs text-muted-foreground">{note}</p>}
       {warning && !pending && (
-        <p className="text-xs text-warn" title={warningTitle}>
-          {warning}
-        </p>
+        <div className="text-xs text-warn">
+          <p>{warning}</p>
+          {warningDetail && <p className="wrap-anywhere">{warningDetail}</p>}
+        </div>
       )}
       {error && (
         <p role="alert" className="text-xs text-bad">

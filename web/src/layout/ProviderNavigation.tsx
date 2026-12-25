@@ -8,8 +8,9 @@ import { standing } from "@/api/standing";
 import { ICONS, useEffectRunner } from "@/components/Contributions";
 import { CountBadge, namedCount } from "@/components/CountBadge";
 import { type AppIcon, ownIcon } from "@/components/PluginIcon";
-import { contributionIsActive, contributionPath } from "@/lib/navigation";
+import { contributionIsActive, contributionPath, leadingEntry } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
+import { useViews } from "@/plugins/Views";
 import { NAV_LIST, navLink, RAIL_LIST, railLink } from "./navRows";
 
 export type ProviderEntry = {
@@ -17,8 +18,8 @@ export type ProviderEntry = {
   title: string;
   icon: AppIcon | LucideIcon;
   effect: NonNullable<SchemaNavEntry["sidebar"]>;
-  /** The page or panel it opens is the one on screen. */
-  active: boolean;
+  /** On screen is the page or panel it opens ("page"), or another page of its plugin ("within"). */
+  active: "page" | "within" | null;
   /** How many things wait there; 0 when none do or the plugin does not count. */
   count: number;
   /** Its title and what waits, as a screen reader says it. */
@@ -28,24 +29,32 @@ export type ProviderEntry = {
 export function useProviderEntries(): ProviderEntry[] {
   const navigation = useNavigation();
   const location = useLocation();
+  const views = useViews();
   const entries = (navigation.data ?? []).filter((entry) => entry.sidebar && !entry.problem);
   const waiting = useWaiting(entries.some((entry) => entry.waiting_label));
   // A number has no room for "as of": one that is not fresh is not shown.
   const counts = new Map((standing(waiting).act ? (waiting.data ?? []) : []).map((item) => [item.id, item.count ?? 0]));
+  const paths = entries.flatMap(({ id, module, plugin, sidebar }) =>
+    sidebar?.kind === "navigate" ? [{ id, module, plugin, path: sidebar.path }] : [],
+  );
+  const here = new Set(
+    paths
+      .filter(({ path }) =>
+        contributionIsActive(
+          path,
+          location,
+          matchPath({ path: new URL(path, "https://navigation.invalid").pathname, end: true }, location.pathname) !==
+            null,
+        ),
+      )
+      .map(({ id }) => id),
+  );
+  const leading = leadingEntry(paths, views.data ?? [], location.pathname);
   return entries.flatMap((entry) => {
     const effect = entry.sidebar;
     if (!effect) return [];
     const count = entry.waiting_label ? (counts.get(entry.id) ?? 0) : 0;
-    const active =
-      effect.kind === "navigate" &&
-      contributionIsActive(
-        effect.path,
-        location,
-        matchPath(
-          { path: new URL(effect.path, "https://navigation.invalid").pathname, end: true },
-          location.pathname,
-        ) !== null,
-      );
+    const active = here.has(entry.id) ? "page" : entry.id === leading ? "within" : null;
     return [
       {
         id: entry.id,
@@ -96,8 +105,8 @@ export function ProviderLink({
   return effect.kind === "navigate" ? (
     <Link
       to={contributionPath(effect.path, location)}
-      className={cn(className({ isActive: entry.active }), icon && "relative")}
-      aria-current={entry.active ? "page" : undefined}
+      className={cn(className({ isActive: entry.active !== null }), icon && "relative")}
+      aria-current={entry.active === "within" ? "true" : (entry.active ?? undefined)}
       {...named}
     >
       {content}

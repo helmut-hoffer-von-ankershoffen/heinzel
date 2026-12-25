@@ -18,19 +18,34 @@ class ChromeProfileInfo(BaseModel):
     """The name the person gave the profile in Chrome."""
 
 
+class ChromeStatus(BaseModel):
+    """Whether sign-ins from Chrome can be imported here, as far as it shows without a look at Chrome."""
+
+    model_config = ConfigDict(use_attribute_docstrings=True)
+
+    supported: bool
+    """False on a computer with no supported way to import."""
+    reason: str | None = None
+    """Why not, when `supported` is false."""
+    desktop: bool = False
+    """Whether the Heinzel Mac app is connected, which alone imports."""
+
+
 class ChromeProfiles(BaseModel):
     """Whether this computer can import from Chrome, and from which profiles."""
 
     model_config = ConfigDict(use_attribute_docstrings=True)
 
     supported: bool
-    """False where hz has no supported way to read Chrome's cookies."""
+    """False only where nothing can be imported: a computer with no supported way, or without Chrome."""
     reason: str | None = None
-    """Why not, when `supported` is false."""
+    """Why there are no profiles, such as macOS not allowing it, and what to do about it."""
     profiles: list[ChromeProfileInfo] = []
     """Chrome's profiles on this computer."""
     desktop: bool = False
     """Whether the Heinzel Mac app is connected, which alone imports; without it an import fails."""
+    grant: str | None = None
+    """For the page that asked, never at a terminal: what it brings along to be shown more for five minutes."""
 
 
 class CookieSite(BaseModel):
@@ -59,6 +74,8 @@ class CookieSites(BaseModel):
     """Its sites, by name."""
     skipped: int = 0
     """Cookies that are never imported: expired, or kept per embedding site (partitioned)."""
+    grant: str | None = None
+    """For the page that asked, never at a terminal: what it brings along to be shown more for five minutes."""
 
 
 class SiteImport(BaseModel):

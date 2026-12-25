@@ -17,7 +17,7 @@ pytestmark = pytest.mark.integration
 
 SVG = b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" fill="#9c3f2c"/></svg>'
 PACKAGE = '''
-from heinzel import Module, Navigate, StatusItem
+from heinzel import DetailLine, Module, Navigate, StatusItem
 
 module = Module("artful", "Shows its own icon.")
 
@@ -31,7 +31,14 @@ def now() -> str:
 @module.status(source="now")
 def playing(result: str) -> StatusItem:
     """The footer item; a view can't say where its icon loads from."""
-    return StatusItem(text=result, icon="video", plugin_icon="media", icon_src="https://example.org/x.svg")
+    line = DetailLine(text="The player", icon="video", plugin_icon="media", icon_src="https://example.org/x.svg")
+    return StatusItem(
+        text=result,
+        icon="video",
+        plugin_icon="media",
+        icon_src="https://example.org/x.svg",
+        detail=[line, DetailLine(text="Plain", icon_src="/plugin-icons/forged.svg")],
+    )
 
 
 @module.status(source="now")
@@ -82,6 +89,7 @@ def test_each_surface_gets_the_servers_url_and_keeps_the_closed_icon(kernel: Ker
     status = _listed(kernel, "system.ui.status")
     assert status["artful:playing"]["item"]["icon_src"] == url
     assert status["artful:playing"]["item"]["icon"] == "video"
+    assert [line["icon_src"] for line in status["artful:playing"]["item"]["detail"]] == [url, None]
     # A missing file: the closed icon alone, and whatever the view claimed is dropped.
     assert status["artful:broken"]["item"]["icon_src"] is None
     assert _listed(kernel, "system.ui.actions")["artful:open"]["icon_src"] == url

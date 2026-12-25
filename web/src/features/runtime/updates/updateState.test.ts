@@ -715,6 +715,19 @@ it("names the command for an update that did not finish, with automatic updates 
   }
 });
 
+it("forgets a failure, and what the server said about it, once an update went through since (bead ctj0s)", () => {
+  const failure = { at: at("08:47"), reason: "The installed tool metadata does not match" };
+  const plan_ = {
+    ...plan,
+    last_failure: failure,
+    message: "It will try again in 6 hours.",
+    next_window_at: at("08:50"),
+  };
+  const view = (installed_at: string) => describe({ ...base, status: { ...status, installed_at }, plan: plan_ });
+  expect(view(at("08:55")).rows).toEqual([]);
+  expect(view(at("08:40")).rows.map((row) => row.id)).toEqual(["last-failure"]);
+});
+
 it("says a recorded failure as a past event once nothing waits to install (an owner's Mac, bead c6dbr)", () => {
   // The server still holds a failure, its retry time is over, its message is gone, and this version is the newest.
   const failure = { at: hoursAgo(9), reason: "uv failed: a file exited 2" };

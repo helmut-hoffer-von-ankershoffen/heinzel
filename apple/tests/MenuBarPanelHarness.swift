@@ -321,6 +321,19 @@ struct StaticPage: View {
             MenuBarPluginSection(id: "weather:weather-today", title: "Weather today", plugin: "Weather", size: "medium", order: 200),
             MenuBarPluginSection(id: "weather:forecast-today", title: "Forecast today", plugin: "Weather", size: "medium", order: 210),
         ], scope: scope)
+        // A plugin gave a section up: Settings leaves it out, moving goes past it, and its choice waits for its return.
+        let offered = store.plugins
+        store.setOn("widget:weather:weather-today", false)
+        store.update(catalogue: offered.filter { $0.id != "weather:weather-today" }, scope: scope)
+        precondition(store.shown(.plugins).map(\.id) == ["widget:clock:zones", "widget:weather:forecast-today"], "left out")
+        store.move("widget:weather:forecast-today", by: -1)
+        precondition(store.shown(.plugins).map(\.id) == ["widget:weather:forecast-today", "widget:clock:zones"], "moved past it")
+        store.move("widget:weather:forecast-today", by: -1)
+        precondition(store.shown(.plugins).count == 2, "the first row stays")
+        store.update(catalogue: offered, scope: scope)
+        precondition(store.choices.first { $0.id == "widget:weather:weather-today" }?.on == false, "its choice was kept")
+        store.restore()
+        print("PASS settings sections")
         let preferences = MenuPreferences(defaults: suite)
         let context = MenuBarSettingsContext(workspaceName: "Mini (This Mac)", workspaceAvailable: true, backendVersion: "0.9.81")
         for (name, highlight, available) in [("settings", false, true), ("settings-hidden-highlight", true, true), ("settings-offline", false, false)] {

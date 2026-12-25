@@ -4,7 +4,7 @@
 import { QueryClient } from "@tanstack/react-query";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import { keys } from "@/api/keys";
 import { forgetDrafts } from "@/lib/keptDrafts";
 import { base } from "@/test/chat";
@@ -335,6 +335,40 @@ it("sends the words and all that goes along, and says where the issue is", async
   expect(sessionStorage.getItem("hz.point.draft")).toBeNull();
   // The page of the plugin that took it asks again: "Open it" finds it there.
   expect(asksAgain).toHaveBeenCalledWith({ queryKey: ["view-data"] });
+});
+
+it.each([
+  ["smoothly", false, "smooth"],
+  ["at once with reduced motion", true, "instant"],
+] as const)("brings what goes along into sight %s when it unfolds, also with the keys", async (_, calm, behavior) => {
+  mockApi(answers());
+  renderAt("/");
+  await written();
+  const media = window.matchMedia;
+  const asked = vi
+    .spyOn(window, "matchMedia")
+    .mockImplementation((query) =>
+      query.includes("reduced-motion") ? ({ matches: calm } as MediaQueryList) : media(query),
+    );
+  const seen = vi.spyOn(Element.prototype, "scrollIntoView");
+  onTestFinished(() => {
+    asked.mockRestore();
+    seen.mockRestore();
+  });
+  const short = within(await sheet()).getByText(/^Goes along: /);
+  const list = short.closest("details") as HTMLDetailsElement;
+  const toggle = async (open: boolean) => {
+    list.open = open; // what the browser does for a click, Enter and Space alike; it then says `toggle`
+    await waitFor(() => expect(list.open).toBe(open));
+    fireEvent(list, new Event("toggle"));
+  };
+  await toggle(true);
+  expect(seen.mock.contexts).toContain(list);
+  expect(seen).toHaveBeenCalledWith({ block: "nearest", behavior });
+  expect(within(list).getByText("Part").nextElementSibling).toHaveTextContent("Join");
+  seen.mockClear();
+  await toggle(false);
+  expect(seen).not.toHaveBeenCalled();
 });
 
 it("sends nothing elsewhere than it said, shows the new place, and sends there with the next press", async () => {

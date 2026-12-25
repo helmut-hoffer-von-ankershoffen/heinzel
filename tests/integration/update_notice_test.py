@@ -267,7 +267,7 @@ def test_changelog_newer_offline_says_so_and_fails(app, monkeypatch):
     fake_releases(monkeypatch, urllib.error.URLError("nodename nor servname provided"))
     result = runner.invoke(app, ["system", "changelog", "--newer"], env={"COLUMNS": "300"})
     assert result.exit_code == 1
-    assert "Could not ask GitHub for the releases newer than" in result.stderr
+    assert "Could not read what is newer than hz" in result.stderr
     assert "nodename nor servname provided" in result.stderr
     assert result.stdout == ""
 

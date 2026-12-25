@@ -5,7 +5,8 @@ The build takes minutes on all of a 3-vCPU macOS runner. CI prepares it in its o
 only when its manifest names the current sources and every product file still has the recorded content. Without a
 prepared build (a local run) the fixture builds its own, as before.
 
-Run `python -m tests.fixtures.apple_debug_build DIR` to prepare DIR.
+Run `python -m tests.fixtures.apple_debug_build DIR [SESSION...]` to prepare DIR; with the integration sessions a job
+runs, nothing is built when none of them holds a test that uses it.
 """
 
 import hashlib
@@ -18,6 +19,7 @@ import sys
 from pathlib import Path
 
 from heinzel.testing import scaled
+from tests import integration_lanes
 
 ROOT = Path(__file__).resolve().parents[2]
 PREPARED_VARIABLE = "HZ_TEST_APPLE_DEBUG_BUILD"
@@ -26,6 +28,8 @@ PRODUCTS = Path("Build/Products/Debug")
 DYLIB = PRODUCTS / "Heinzel.app/Contents/MacOS/Heinzel.debug.dylib"
 # Everything the Xcode project reads: its own folder and the artwork source its script phase converts.
 SOURCES = ("apple", "web/src/components/heinzel.ts")
+# The integration test files that link against it.
+USERS = ("integration/apple_workspace_navigation_test.py",)
 # The build is the heaviest CPU load of an integration session; anything beside it holds product deadlines.
 YIELD_CPU = ("nice", "-n", "10")
 
@@ -149,7 +153,24 @@ def debug_build(fallback: Path, root: Path = ROOT) -> Path:
     return verified(prepared, root) if prepared else build(fallback)
 
 
+def session_of(name: str) -> int:
+    """The integration session in which a Mac runs this test file."""
+    costs = integration_lanes.read_costs()["macos"]
+    return integration_lanes.lanes(integration_lanes.integration_files(), costs)[name]
+
+
+def main(arguments: list[str]) -> None:
+    """Prepare the named folder, unless sessions are named and none of them uses the build."""
+    folder, *sessions = arguments
+    if sessions and not {str(session_of(name)) for name in USERS} & set(sessions):
+        sys.stdout.write(
+            f"The Debug Mac app is not built: no test of integration sessions {' '.join(sessions)} uses it.\n"
+        )
+        return
+    prepare(Path(folder).resolve())
+
+
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        sys.exit("usage: python -m tests.fixtures.apple_debug_build DIR")
-    prepare(Path(sys.argv[1]).resolve())
+    if len(sys.argv) < 2:
+        sys.exit("usage: python -m tests.fixtures.apple_debug_build DIR [SESSION...]")
+    main(sys.argv[1:])

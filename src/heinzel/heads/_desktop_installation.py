@@ -1,6 +1,5 @@
 """Manage the macOS desktop bundle in /Applications (or ~/Applications) and its Finder CLI binding."""
 
-import ctypes
 import fcntl
 import os
 import platform
@@ -44,6 +43,8 @@ from heinzel.heads._desktop_seal import (
     require_download,
 )
 from heinzel.heads._desktop_stale import STAGE_PREFIX, clear_stale_staging
+from heinzel.heads._desktop_swap import name_anew
+from heinzel.heads._desktop_swap import rename as _rename
 from heinzel.heads._desktop_sync import sync_directory as _sync_directory
 from heinzel.heads._desktop_sync import sync_tree as _sync_tree
 from heinzel.heads._desktop_sync import write_private
@@ -75,8 +76,6 @@ _MSG_MISMATCH = say.MSG_MISMATCH
 _MSG_FOREIGN = say.MSG_FOREIGN
 _MSG_BACKUP_EXISTS = say.MSG_BACKUP_EXISTS
 _MSG_JOURNAL_KEPT = say.MSG_JOURNAL_KEPT
-_RENAME_SWAP = 0x00000002
-_RENAME_EXCL = 0x00000004
 _MAX_METADATA_BYTES = 4096
 LOCK_WAIT = 120.0
 """Seconds to wait for another install, update or removal before giving up."""
@@ -139,6 +138,8 @@ class _Move:
 
     def status(self) -> bool:
         actual = (_identity(self.public), _identity(self.private))
+        if actual[1] in {None, actual[0]} and name_anew(self.private):  # no folder is in two places
+            actual = (_identity(self.public), _identity(self.private))
         before = (self.identity.public, self.identity.private)
         if actual == before:
             return False
@@ -468,20 +469,6 @@ def _prepare_for_gatekeeper(bundle: Path, *, keep_quarantine: bool) -> None:
     require_download(bundle)
     if keep_quarantine:
         mark_quarantined(bundle)
-
-
-def _rename(source: Path, target: Path, *, swap: bool = False) -> None:
-    """Rename exclusively, or atomically exchange an owned target with the staging item.
-
-    Raises:
-        OSError: If the filesystem rejects the requested operation.
-    """
-    rename = ctypes.CDLL("/usr/lib/libSystem.B.dylib", use_errno=True).renamex_np
-    rename.argtypes = (ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint)
-    rename.restype = ctypes.c_int
-    if rename(os.fsencode(source), os.fsencode(target), _RENAME_SWAP if swap else _RENAME_EXCL):
-        code = ctypes.get_errno()
-        raise OSError(code, os.strerror(code), str(target))
 
 
 def _identity(path: Path) -> _Identity | None:

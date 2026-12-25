@@ -17,6 +17,8 @@ if TYPE_CHECKING:
     from typer.testing import Result
 
     from heinzel.heads.mcp import TokenStore
+    from heinzel.heads.web import Devices
+    from heinzel.heads.web._sign_ins import SignIns
     from heinzel.kernel._head_view import HeadKernel
     from heinzel.kernel.ai._agents import ChatToolSet
 
@@ -60,14 +62,16 @@ class WebHarness(RestHarness):
         token: str,
         static: Path | None = None,
         port: int | None = None,
+        sign_ins: Callable[[Devices], SignIns] | None = None,
     ) -> None:
-        """Build with explicitly supplied isolated stores without global patches."""
+        """Build with explicitly supplied isolated stores without global patches; `sign_ins` makes one-time links."""
         from heinzel.heads import web  # noqa: PLC0415 - selected transport only
         from heinzel.modules.system.client import Devices, McpTokens  # noqa: PLC0415 - web storage
 
         directory = kernel.settings.state_dir / "web"
         self.devices = Devices(directory)
         self.mcp_tokens = McpTokens(directory)
+        self.sign_ins = sign_ins(self.devices) if sign_ins else None
         self.port = port
         self.app = web.build(
             kernel,
@@ -76,6 +80,7 @@ class WebHarness(RestHarness):
             static=static,
             devices=self.devices,
             mcp_tokens=self.mcp_tokens,
+            sign_ins=self.sign_ins,
         )
 
     def client(self) -> TestClient:

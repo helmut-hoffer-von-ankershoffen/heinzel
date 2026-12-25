@@ -81,6 +81,7 @@ from heinzel.services.install._bytecode import web_cache
 from heinzel.services.install._channels import CANDIDATE_CHANNELS
 from heinzel.services.install._compile_ahead import LISTS as COMPILE_LISTS
 from heinzel.services.install._own_wheel import OwnWheel
+from heinzel.services.install._updates_itself import updates_itself
 
 
 def render_channel(report: ChannelReport) -> RenderableType:
@@ -608,7 +609,7 @@ def prove_left(service: UpdateService, kernel: Kernel) -> bool | None:
 @module.health
 def update_health(kernel: Kernel) -> list[Check]:
     """Why the last automatic update was put back, when the new hz didn't get through its trial start (ADR 0116)."""
-    return update_trial_checks(kernel.settings.state_dir)
+    return update_trial_checks(kernel.settings.state_dir, automatic=updates_itself(kernel.fresh_settings()))
 
 
 @module.operation(read_only=False, audience="everyday", render=render_channel, agents="approve")
@@ -640,6 +641,7 @@ def channel(
             statement=statement,
             dev=dev,
             beta=beta,
+            beta_is_stable=service.nothing_on_beta(),
             installed_ahead=service.waits(channel),
             dev_candidate=candidate,
             installed=__version__,

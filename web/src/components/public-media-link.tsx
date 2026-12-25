@@ -5,11 +5,13 @@ import { t } from "@/i18n";
 export function PublicMediaLink({
   href,
   label,
+  title,
   className,
   children,
 }: {
   href: string;
   label?: string;
+  title?: string;
   className?: string;
   children: ReactNode;
 }) {
@@ -29,6 +31,7 @@ export function PublicMediaLink({
         ref={anchor}
         href={href}
         aria-label={label}
+        title={title}
         className={className}
         data-hz-public-media=""
         target="_blank"

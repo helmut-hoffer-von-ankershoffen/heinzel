@@ -12,7 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import Field
 
-from heinzel import Kernel, Module, RunOperation, StatusItem, WidgetAction
+from heinzel import DetailLine, Kernel, Module, RunOperation, StatusItem, WidgetAction
 from heinzel.heads import web
 from heinzel.kernel import ModuleRecord, Origin, boot, plugin_icons
 from heinzel.testing.heads import OperationNotExposedError, operate
@@ -113,6 +113,10 @@ def acme() -> Module:
     def reviews(count: int) -> StatusItem:
         return StatusItem(
             text=f"Synced {count} times",
+            detail=[
+                DetailLine(text="One waits", effect=RunOperation(operation="sync")),
+                DetailLine(text="Rest is read"),
+            ],
             actions=[
                 WidgetAction(
                     label="Sync",
@@ -155,6 +159,10 @@ def test_a_confirmed_call_reaches_the_operation_the_server_named(make_kernel):
         "consent_operation": None,
         "consent_plugin": None,
     }
+    pressed, said = entry["item"]["detail"]
+    assert pressed["effect"]["call"]["path"] == "/acme/sync"  # a line's press is the server's own call too
+    assert pressed["effect"]["call"]["read_only"] is False
+    assert said["effect"] is None
     assert client.post(f"/api{call['path']}", params=call["query"], headers=AUTH).json() == 1
     (entry,) = client.get("/api/system/ui/status", params={"item": "acme:reviews"}, headers=AUTH).json()
     assert entry["item"]["text"] == "Synced 1 times"

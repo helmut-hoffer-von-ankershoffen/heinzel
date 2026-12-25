@@ -8,8 +8,11 @@ anything doesn't fit (files are gone, a receipt that names another one before it
 index, a broken one), all receipts are read as before and the index is made anew.
 
 Reading only the newest hides damage further back. So the first run after each start of the background service checks
-all receipts of all jobs, while the others wait, and the doctor does at every look. A job found broken by either
-doesn't run until its receipts are whole again.
+all receipts of all jobs, packed ones too, while the others wait, and the doctor does at every look. A job found broken
+by either doesn't run until its receipts are whole again.
+
+The index counts single files only. Whoever packs receipts (`_packing`) takes their files away through `remove`, which
+corrects that number while no run looks.
 """
 
 __lazy_modules__ = [
@@ -20,7 +23,7 @@ import contextlib
 import logging
 import os
 import sqlite3
-from collections.abc import Callable, Generator, Mapping, MutableMapping
+from collections.abc import Callable, Generator, Mapping, MutableMapping, Sequence
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -44,6 +47,8 @@ FILE = "receipts-1.sqlite3"
 """The index in the daemon's state folder; other tables get another number, so versions don't share a file."""
 WAIT = 60.0
 """Seconds a run waits for one that reads all receipts, before it reads them itself."""
+A_MOMENT = 1.0
+"""Seconds that whoever is no run waits for the index; then it leaves it to the runs."""
 _TABLES = """
 CREATE TABLE IF NOT EXISTS about (
     one INTEGER PRIMARY KEY CHECK (one = 1), files INTEGER NOT NULL, newest TEXT NOT NULL, checked TEXT NOT NULL
@@ -142,8 +147,37 @@ class RunReceipts(Ledger):
         """Keep the damage a look at all receipts found: those jobs don't run until a run finds them whole again."""
         if not broken or not self.index.exists():
             return
-        with contextlib.suppress(sqlite3.Error, OSError), self._locked(wait=1.0) as db:
+        with contextlib.suppress(sqlite3.Error, OSError), self._locked(wait=A_MOMENT) as db:
             db.executemany("INSERT OR REPLACE INTO broken VALUES (?, ?)", broken.items())
+
+    def remove(self, files: Sequence[str]) -> bool:
+        """Remove the files of receipts that are in a pack; False if that has to wait, for a run uses the index.
+
+        A run needs the index for its receipt, so pass a few files at a time. Killed in between, or without room for
+        the new number, the next run finds fewer files than the index says and reads all receipts.
+
+        Raises:
+            OSError: If a file can't be removed.
+        """
+        if not self.index.exists():  # the next run makes it from what it finds
+            for name in files:
+                (self.directory / name).unlink(missing_ok=True)
+            return True
+        try:
+            with self._locked(wait=A_MOMENT) as db:
+                about = db.execute("SELECT newest FROM about").fetchone()
+                known = 0
+                for name in files:
+                    try:
+                        (self.directory / name).unlink()
+                    except FileNotFoundError:
+                        continue
+                    known += about is not None and name <= about[0]  # a newer one isn't in the number yet
+                db.execute("UPDATE about SET files = files - ?", (known,))
+        except sqlite3.Error as exc:
+            log_event(logger, "daemon.receipts.not_removed", level=logging.WARNING, error=broke(exc))
+            return False
+        return True
 
     def _ask[T](self, ask: Callable[[sqlite3.Connection], T], without: Callable[[], T]) -> T:
         """The answer of the index, or of all receipts if there is none to be had."""
@@ -244,8 +278,10 @@ class RunReceipts(Ledger):
             db.execute(f"DELETE FROM {table}")  # noqa: S608 - the four names above
         db.executemany("INSERT INTO broken VALUES (?, ?)", broken.items())
         for job in ledger.jobs():
-            for receipt in ledger.chain(job):
-                _note(db, ledger.files[receipt.id], receipt)
+            keys = ledger.rendered_keys(job)
+            db.executemany("INSERT OR IGNORE INTO rendered VALUES (?, ?)", ((job, key) for key in keys))
+            if newest := ledger.last(job):  # the packing leaves it in its own file; without one, all are read each time
+                db.execute("INSERT INTO heads VALUES (?, ?, ?)", (job, ledger.files.get(newest.id, ""), newest.id))
         db.execute("INSERT INTO about VALUES (1, ?, ?, ?)", (ledger.count, ledger.newest, checked))
         log_event(logger, "daemon.receipts.checked", files=ledger.count, broken=len(broken))
 

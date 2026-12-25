@@ -98,14 +98,11 @@ it("has no bottom bar when there is nothing to join or do", async () => {
   expect(container.querySelector("[data-phone-bar]")).toBeNull();
 });
 
-it("shows the plugins' At a glance group, folds it, and remembers the fold", async () => {
-  const user = userEvent.setup();
+it("is for the calendar alone: a plugin's card for the menu bar window stays off it", async () => {
   sidebar("next");
-  const group = await screen.findByRole("region", { name: "At a glance" });
-  expect(await within(group).findByRole("region", { name: "World clock" })).toBeInTheDocument();
-  await user.click(within(group).getByRole("button", { name: "At a glance" }));
-  expect(within(group).queryByRole("region", { name: "World clock" })).not.toBeInTheDocument();
-  expect(localStorage.getItem("hz.calendar.glance")).toBe("closed");
+  await screen.findByRole("button", { name: "Join: Quarterly planning" });
+  expect(screen.queryByRole("region", { name: "World clock" })).not.toBeInTheDocument();
+  expect(screen.queryByText("At a glance")).not.toBeInTheDocument();
 });
 
 it("pages weeks only in Week, and keeps the choice", async () => {

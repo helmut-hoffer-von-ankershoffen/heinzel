@@ -12,8 +12,8 @@ import { t } from "@/i18n";
 import { isIOS } from "@/lib/browser";
 import { AlbumControls } from "./AlbumControls";
 import { AlbumVisual } from "./AlbumVisual";
-import { ALBUM_TITLE, nativeAlbum, restoreAlbumFromHost, useAlbum } from "./album";
-import { albumShareTarget } from "./album-links";
+import { nativeAlbum, restoreAlbumFromHost, useAlbum, usePickedAlbum } from "./album";
+import { albumCredit, albumShareTarget, BAND_URL } from "./album-links";
 import { setDocked, setMinimized } from "./dock";
 import { useSoundHoldsRestart } from "./inUse";
 import { rememberLastPick, restoreLastPick } from "./lastPick";
@@ -66,6 +66,7 @@ export function SoundEngine() {
   const list = useSoundscapes();
   const sound = useSound();
   const album = useAlbum();
+  const picked = usePickedAlbum();
   const [showTrackPicker, setShowTrackPicker] = useState(false);
   const hostWasActive = useRef(false);
   const hostTrack = useRef<string | null | undefined>(undefined);
@@ -73,10 +74,11 @@ export function SoundEngine() {
     // Download state and a remembered title do not express playback intent.
     if ((album?.playing || album?.active) && !soundState().albumSelected) selectAlbum(album.albumArtwork ?? false);
     // The art follows the host's real state: its own word where it reports one (iOS), else a track change made
-    // anywhere (Next, the widget, the system player) shows that track rather than the cover picked earlier.
+    // anywhere (Next, the widget, the system player) shows that track rather than the cover picked earlier. The first
+    // track of an album just picked is no such change: its cover stays.
     const track = album?.media?.selectedTrackID;
     if (typeof album?.albumArtwork === "boolean") showAlbumCover(album.albumArtwork);
-    else if (track && hostTrack.current !== undefined && track !== hostTrack.current) showAlbumCover(false);
+    else if (track && hostTrack.current && track !== hostTrack.current) showAlbumCover(false);
     hostTrack.current = track;
     if (hostWasActive.current && album?.active === false && !album.playing) finishAlbumSession();
     hostWasActive.current = album?.active === true;
@@ -137,7 +139,7 @@ export function SoundEngine() {
       return;
     }
     rememberLastPick(soundState(), current?.name ?? null);
-  }, [listed, current?.name, sound.albumSelected, sound.started, sound.playing, sound.soundscape]);
+  }, [listed, current?.name, sound.albumSelected, sound.started, sound.playing, sound.soundscape, picked.id]);
   // Another soundscape in effect (picked elsewhere, or the theme changed): what played stops. A pick that plays is
   // the one thing Play was pressed for, so it stays.
   const name = current?.name ?? null;
@@ -174,14 +176,17 @@ export function SoundEngine() {
     publishOwnAudio({ mode: "frame", label: streamTitle });
     return () => publishOwnAudio({ mode: "none" });
   }, [streaming, streamTitle]);
-  if (nativeAlbum() && sound.albumSelected)
+  if (nativeAlbum() && sound.albumSelected) {
+    const track = album?.media?.selectedTrackID;
+    const credit = albumCredit(picked, track);
     return (
       <PlayerCard
-        title={ALBUM_TITLE}
+        title={picked.title}
         host="Latent Heinzels"
-        sourceUrl="https://latent-heinzels.heinzel.team/"
-        artwork={<AlbumVisual album={sound.albumCover ? null : album} />}
-        share={albumShareTarget(album?.media?.selectedTrackID, album?.title ?? ALBUM_TITLE)}
+        sourceUrl={credit.url}
+        sourceTitle={credit.url === BAND_URL ? undefined : t(credit.track ? "sound.trackPage" : "sound.albumPage")}
+        artwork={<AlbumVisual album={sound.albumCover ? null : album} of={picked} />}
+        share={albumShareTarget(picked, track, album?.title || picked.title)}
       >
         <AlbumControls
           showCover={sound.albumCover}
@@ -190,6 +195,7 @@ export function SoundEngine() {
         />
       </PlayerCard>
     );
+  }
   if (!current || !sound.started) return null;
   // Stopping takes an effect, and tracks would play (and ask their host) in the layout effect before it.
   if (retracked || (renamed && tracks)) return null;

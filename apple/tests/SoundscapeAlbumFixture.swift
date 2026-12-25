@@ -35,6 +35,12 @@ func emit(_ event: String, _ library: AlbumLibrary) throws {
         guard let defaults = UserDefaults(suiteName: suite) else { throw ProofFailure(description: "suite unavailable") }
         var states: [SoundscapeWidgetState] = []
         let library = AlbumLibrary(root: URL(fileURLWithPath: args[2]), catalogURL: URL(string: args[3])!, session: session)
+        func both() -> [AlbumLibrary] {
+            SoundscapeAlbum.all.map { album in
+                album == .first ? library : AlbumLibrary(root: AlbumLibrary.folder(for: album, in: root),
+                                                         catalogURL: URL(string: args[3])!, session: session, album: album)
+            }
+        }
         func saved() throws -> [AlbumPlayableTrack] { try library.savedTracks() }
         func waitCount(_ count: Int) async throws {
             for _ in 0..<200 {
@@ -50,7 +56,7 @@ func emit(_ event: String, _ library: AlbumLibrary) throws {
             try await SoundscapeVolumeTests.run(library: library, defaults: defaults)
             try emit("verified-queue-volume-and-seek", library)
         case "download":
-            let playback = SoundscapePlayback(library: library, defaults: defaults, publish: { states.append($0) })
+            let playback = SoundscapePlayback(libraries: [library], defaults: defaults, publish: { states.append($0) })
             playback.player.isMuted = true
             defer { playback.pause() }
             try await playback.playAlbum()
@@ -127,10 +133,22 @@ func emit(_ event: String, _ library: AlbumLibrary) throws {
             defaults.removeObject(forKey: "soundscapePlayback")
             try await SoundscapeAlbumTests.offline(library: library, defaults: defaults)
             try emit("offline-expanded-player", library)
+        case "albums":
+            try await SoundscapeAlbumTests.albums(root: root, libraries: both(), defaults: defaults)
+            try emit("two-albums", library)
+        case "albums-read":
+            try await SoundscapeAlbumTests.albumsAfterRestart(libraries: both(), defaults: defaults)
+            try emit("second-album-restored", library)
+        case "albums-missing":
+            try await SoundscapeAlbumTests.albumMissing(libraries: both(), defaults: defaults)
+            try emit("second-album-missing", library)
+        case "albums-limits":
+            try await SoundscapeAlbumTests.albumLimits(libraries: both())
+            try emit("limits-per-album", library)
         case "selection-write", "selection-read":
             try await waitCount(2)
             let tracks = try saved()
-            let playback = SoundscapePlayback(library: library, defaults: defaults, publish: { states.append($0) })
+            let playback = SoundscapePlayback(libraries: [library], defaults: defaults, publish: { states.append($0) })
             playback.player.isMuted = true
             defer { playback.pause() }
             if args[1] == "selection-write" {

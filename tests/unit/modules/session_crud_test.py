@@ -922,6 +922,62 @@ def test_skill_draft_listing_is_private_paginated_and_stable(services):
         service.skill_drafts(session_id)
 
 
+def _asked(schedule, session_id, request_id, action="activate"):
+    return {
+        "session_id": session_id,
+        "request_id": request_id,
+        "expected_revision": schedule.revision,
+        "action": action,
+        "expected_contract_version": schedule.contract_version,
+        "expected_preview_hash": schedule.preview_hash,
+    }
+
+
+def test_a_declined_check_in_is_withdrawn_once_and_its_approval_is_worth_nothing(services):
+    service, repository, current = services
+    helper = service.new_chat("create-1", "Helper").session_id
+    first = service.propose_check_in(helper, "check-in-1", "Europe/Berlin").schedule
+    proof = _issue_test_approval(repository, current, helper, "activate-1", 1, "activate", first.preview_hash)
+
+    for _ in range(2):  # a no said twice, or again after a crash, is one no
+        service.decline("heinzel", "schedule-control", _asked(first, helper, "activate-1"))
+
+    assert service.snapshot(helper).schedule is None
+    assert sum(event.kind == "check-in.declined" for event in repository.control_read(helper).events) == 1
+    with pytest.raises(HeinzelError):
+        service.schedule_control(helper, "activate-1", 1, "activate", proof, first.contract_version, first.preview_hash)
+    second = service.propose_check_in(helper, "check-in-2", "Europe/Berlin")
+    assert (second.schedule.contract_version, second.schedule.revision) == (2, 2)
+    assert [(item.id, item.status) for item in second.contracts] == [
+        ("check-in-v1", "rejected"),
+        ("check-in-v2", "proposed"),
+    ]
+    # The old no meant the old proposal: it takes nothing from the new one.
+    service.decline("heinzel", "schedule-control", _asked(first, helper, "activate-1"))
+    assert service.snapshot(helper).schedule == second.schedule
+
+
+@pytest.mark.parametrize(
+    ("module", "operation", "changed"),
+    [
+        ("heinzel", "approve-agent-schedule", {}),
+        ("notes", "schedule-control", {}),
+        ("heinzel", "schedule-control", {"action": "pause"}),
+        ("heinzel", "schedule-control", {"expected_revision": 7}),
+        ("heinzel", "schedule-control", {"expected_preview_hash": "0" * 64}),
+        ("heinzel", "schedule-control", {"session_id": "nobody"}),
+    ],
+)
+def test_a_no_to_something_else_leaves_the_proposed_check_in_alone(services, module, operation, changed):
+    service, _, _ = services
+    helper = service.new_chat("create-1", "Helper").session_id
+    proposed = service.propose_check_in(helper, "check-in-1", "Europe/Berlin").schedule
+
+    service.decline(module, operation, _asked(proposed, helper, "activate-1") | changed)
+
+    assert service.snapshot(helper).schedule == proposed
+
+
 def test_listing_projects_counts_and_activity_from_the_journal_alone(services):
     service, repository, current = services
     fresh = service.new_chat("create-idle", "Idle helper")

@@ -651,6 +651,7 @@ def test_a_quarantined_job_has_no_next_run_and_says_since_when_why_and_what_lift
     [task] = [task for task in quarantined.status().tasks if task.id == "example:often"]
     assert job.quarantine.since == task.quarantined_since
     assert T0 < job.quarantine.since < quarantined._clock()
+    assert job.quarantine.failed_again is (task.last > task.quarantined_since) is True  # its trials were killed too
     assert job.quarantine.reason == "killed: ran longer than 0:15:00"
     assert "another version" in job.quarantine.lifted_by
     assert "hz system daemon resume-job example:often" in job.quarantine.lifted_by

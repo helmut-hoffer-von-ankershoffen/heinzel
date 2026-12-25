@@ -366,6 +366,29 @@ def work_left(state: Path, observe: Callable[[], Evidence]) -> bool:
     return since is not None and not _overdue(since, evidence)
 
 
+def held_until(state: Path, observe: Callable[[], Evidence], now: datetime) -> datetime | None:
+    """Until when a marker holds every change at the latest although nothing is broken; None when that isn't known.
+
+    For a caller that saw the lifecycle lock free. Its process still runs, as the web server does whose update just
+    failed, and `SCOPE_RELEASED_AFTER` later the marker counts as left behind. Or its process is gone and uv still
+    works, for `WORK_LEFT_FOR` at most.
+    """
+    try:
+        marker = recovery_file(state / "daemon" / MUTATION)
+        owner = parse_marker(marker.content)
+        if owner is None or owner.boot is None:
+            return None
+        evidence = observe()
+        if evidence.current_boot != owner.boot.lower() or owner_ended(owner, marker, evidence) is not None:
+            return None
+        since = _at_work_since(owner, marker, evidence) if _process_gone(owner, marker, evidence) is not None else None
+    except (OSError, HeinzelError):
+        return None
+    began, lasts = (marker.modified_ns / 1e9, SCOPE_RELEASED_AFTER) if since is None else (since, WORK_LEFT_FOR)
+    until = datetime.fromtimestamp(began, UTC) + lasts
+    return until if now < until <= now + lasts else None
+
+
 def find_orphan(
     state: Path, installation: Installation, observe: Callable[[], Evidence], copy: tuple[Path, ...] = ()
 ) -> Orphan | None:

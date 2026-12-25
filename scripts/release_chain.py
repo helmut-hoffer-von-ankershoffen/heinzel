@@ -2698,6 +2698,8 @@ def parser() -> argparse.ArgumentParser:
             ("--wait", {"type": float, "default": 300}),
             ("--github-only", {"action": "store_true"}),
         ),
+        # No default: how long a good run may take, only the workflow that waits for it knows.
+        "run-succeeded": (("--run", {"required": True}), ("--wait", {"type": float, "required": True})),
         "snapshot": (
             ("--version", {"required": True}),
             ("--wait", {"type": float, "default": 3600}),
@@ -2942,6 +2944,36 @@ def cmd_core_published(args: argparse.Namespace) -> int:
     return 0
 
 
+def run_succeeded(read: Callable[[str], Any], run_id: str) -> None:
+    """Whether the workflow run a step dispatched has succeeded, by the run alone.
+
+    Never by its list of jobs, as `gh run watch` asks: GitHub answers 404 for the jobs of a run it made seconds ago
+    (v0.9.99rc73). An answer that says nothing about the run is no verdict on it either; the deadline ends that wait.
+
+    Raises:
+        Wait: The run goes on, or GitHub does not show it.
+        ChainError: The run ended without success.
+    """
+    try:
+        state = read(f"actions/runs/{run_id}") or {}
+    except ChainError as exc:
+        raise Wait(str(exc)) from exc
+    url = f"https://github.com/{REPOSITORY}/actions/runs/{run_id}"
+    if state.get("status") != "completed":
+        msg = f"{url} is {state.get('status') or 'not readable'}"
+        raise Wait(msg)
+    if state.get("conclusion") != "success":
+        msg = f"{url} ended {state.get('conclusion')}"
+        raise ChainError(msg)
+
+
+def cmd_run_succeeded(args: argparse.Namespace) -> int:
+    """Wait for a workflow run of this repository; red when it did not succeed."""
+    poll("run", lambda: run_succeeded(get, args.run), args.wait)
+    say(f"ok   run {args.run} succeeded")
+    return 0
+
+
 def compose_failure(read_plugins: Callable[[str], Any], run_id: str) -> str:
     """The failed jobs, steps and reasons of one plugins compose run, as one line ("" when none is named)."""
     jobs = (read_plugins(f"actions/runs/{run_id}/jobs") or {}).get("jobs") or []
@@ -3155,6 +3187,7 @@ COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {
     "merge": cmd_merge,
     "mark-tail": cmd_mark_tail,
     "core-published": cmd_core_published,
+    "run-succeeded": cmd_run_succeeded,
     "snapshot": cmd_snapshot,
     "wait-older": cmd_wait_older,
     "probe": cmd_probe,

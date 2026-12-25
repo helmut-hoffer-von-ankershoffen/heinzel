@@ -1910,6 +1910,18 @@ def test_dev_today_names_the_release_dev_takes_and_whether_it_is_a_candidate(rel
     assert _channels(CorePin("index", "heinzel"), releases).dev_today() == today
 
 
+@pytest.mark.parametrize(
+    ("releases", "nothing"),
+    [(FakeChannels(dev="0.4.0"), True), (FakeChannels(dev="0.5.0"), False), (_Unreachable(), False)],
+)
+def test_beta_without_a_release_of_its_own_says_so(releases, nothing):
+    service = _channels(CorePin("index", "heinzel"), releases)
+    assert service.nothing_on_beta() is nothing
+    if not isinstance(releases, _Unreachable):
+        said = "because nothing is on Beta right now" in service.channel_statement("stable", "beta", "0.3.0")
+        assert said is nothing
+
+
 def test_dev_today_is_kept_a_while_per_repository_and_not_knowing_is_not_kept(monkeypatch):
     from heinzel.modules.system.updater import _update_channels
 
