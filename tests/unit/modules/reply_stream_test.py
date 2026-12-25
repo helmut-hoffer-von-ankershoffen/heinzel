@@ -75,6 +75,7 @@ def test_a_plugin_turn_streams_its_reply_piece_by_piece_and_keeps_only_the_final
     events = Events()
     replied, kinds, messages, usage = turn(tmp_path, Plugin(model_factory=streaming), events)
     assert replied.message.text == STREAMED
+    assert events.pop(0) == ("turn", {"turn": messages[-1].turn_id})  # which answer this is, before its first word
     assert len(events) > 3  # word by word, not one piece
     assert events.text() == replied.message.text  # what streamed is the final message
     assert kinds.count("message.replied") == 1
@@ -84,9 +85,9 @@ def test_a_plugin_turn_streams_its_reply_piece_by_piece_and_keeps_only_the_final
 
 def test_a_model_that_cannot_stream_answers_whole_with_nothing_relayed(tmp_path):
     events = Events()
-    replied, _kinds, _messages, usage = turn(tmp_path, Plugin(), events)
+    replied, _kinds, messages, usage = turn(tmp_path, Plugin(), events)
     assert replied.message.text == REPLY
-    assert events == []
+    assert events == [("turn", {"turn": messages[-1].turn_id})]  # which answer will come, and none of its words
     assert len(usage) == 1
 
 

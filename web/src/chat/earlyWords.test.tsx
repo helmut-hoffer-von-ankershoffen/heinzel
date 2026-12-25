@@ -3,7 +3,6 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { keys } from "@/api/keys";
-import { queryClient } from "@/app/providers";
 import { frame } from "@/test/chat";
 import { shell } from "@/test/fixtures";
 import { ownComputer } from "@/test/ownComputer";
@@ -40,7 +39,7 @@ async function watch(text: string) {
         { headers: { "Content-Type": "text/event-stream" } },
       ),
   });
-  renderAt(`/?chat=${sessionId}`);
+  const { client } = renderAt(`/?chat=${sessionId}`);
   const composer = await screen.findByLabelText(/^Message /);
   fireEvent.change(composer, { target: { value: "Hi" } });
   fireEvent.keyDown(composer, { key: "Enter" });
@@ -52,7 +51,7 @@ async function watch(text: string) {
   /** The list as it is read again while the answer is written: the question, and what stands behind it by now. */
   const readAgain = async (...behind: object[]) => {
     messages = [{ id: asked, seq: 1, role: "user", text: "Hi", status: "completed" }, ...behind];
-    await act(() => queryClient().invalidateQueries({ queryKey: keys.heinzel.session(sessionId) }));
+    await act(() => client.invalidateQueries({ queryKey: keys.heinzel.session(sessionId) }));
   };
   return { partial, readAgain, end: () => act(async () => release()) };
 }
