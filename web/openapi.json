@@ -949,6 +949,40 @@
         "title": "ActionValue",
         "type": "object"
       },
+      "ActivityAbout": {
+        "description": "What each part of process activity counts and leaves out, for the app, the terminal and agents.",
+        "properties": {
+          "compute": {
+            "$ref": "#/components/schemas/About",
+            "description": "Compute by kind: everything Heinzel runs."
+          },
+          "heads": {
+            "$ref": "#/components/schemas/About",
+            "description": "Who asked: the shares by the way the work came in."
+          },
+          "process": {
+            "$ref": "#/components/schemas/About",
+            "description": "The process itself: its child processes, threads and memory."
+          },
+          "work": {
+            "$ref": "#/components/schemas/About",
+            "description": "Where the CPU time goes: the kinds of work and their shares."
+          },
+          "work_estimated": {
+            "$ref": "#/components/schemas/About",
+            "description": "The same for a process whose sampler says its shares are estimated."
+          }
+        },
+        "required": [
+          "work",
+          "work_estimated",
+          "heads",
+          "process",
+          "compute"
+        ],
+        "title": "ActivityAbout",
+        "type": "object"
+      },
       "ActivityBucket": {
         "additionalProperties": false,
         "description": "CPU time of one kind of work in a window.",
@@ -1011,6 +1045,17 @@
       "ActivityOverview": {
         "description": "Where the long-lived hz processes spend their CPU time in one window, with a sentence saying so.",
         "properties": {
+          "about": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActivityAbout"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where these figures come from: what they count, how, and what is missing."
+          },
           "compute": {
             "anyOf": [
               {
@@ -29013,6 +29058,16 @@
       "WeekLine": {
         "description": "How this week's meetings with others ended, as far as hz knows. For you alone.",
         "properties": {
+          "about": {
+            "$ref": "#/components/schemas/About",
+            "default": {
+              "how": "In time allows one extra minute, and time given back is what was left when you ended early.",
+              "missing": "How a meeting ended when you pressed nothing; it counts as unknown.",
+              "what": "Meetings with other people since Monday that ran while Heinzel was counting them down.",
+              "where": "Your calendar's planned times, and what you pressed in Heinzel's meeting countdown."
+            },
+            "description": "Where these counts come from, and what is missing."
+          },
           "given": {
             "description": "Minutes given back by ending early.",
             "title": "Given",

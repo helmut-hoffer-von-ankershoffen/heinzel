@@ -3,6 +3,7 @@
 Everything here is a pure view over an `ActivityReport`; `read_report` is the one place that asks the sampler's reader.
 """
 
+from datetime import UTC, datetime
 from pathlib import Path
 
 from pydantic import Field
@@ -10,7 +11,8 @@ from rich.console import Group, RenderableType
 from rich.table import Table
 from rich.text import Text
 
-from heinzel import Check, GraphicWidget, ListEntry, ListWidget, Navigate, Status, WidgetView, WidgetViews
+from heinzel import About, Check, GraphicWidget, ListEntry, ListWidget, Navigate, Status, WidgetView, WidgetViews
+from heinzel.modules.system.doctor._about import ActivityAbout, activity_about
 from heinzel.modules.system.doctor._compute import ComputeBreakdown, ComputeFamily
 from heinzel.services.core._activity import activity_report
 from heinzel.services.core._activity_recorder import label
@@ -63,6 +65,9 @@ class ActivityOverview(BaseModel):
         default=None,
         description="CPU time of everything Heinzel runs, by kind: Python, Mac app, graphics and media, web content, "
         "tools and other, each kind naming its processes.",
+    )
+    about: ActivityAbout | None = Field(
+        default=None, description="Where these figures come from: what they count, how, and what is missing."
     )
 
 
@@ -154,8 +159,33 @@ def overview(report: ActivityReport, seconds: WindowSeconds, pid: int | None) ->
     return ActivityOverview(verdict=verdict, window=seconds, report=shown)
 
 
+def clock() -> datetime:
+    """Now: when the computer's list of processes was read."""
+    return datetime.now(UTC)
+
+
+def explained(result: ActivityOverview, now: datetime) -> ActivityOverview:
+    """The overview with where its figures come from; `now` is when the list of processes was read."""
+    averaged = result.compute is not None and result.compute.estimated
+    about = activity_about(result.window, averaged=averaged, read_at=now)
+    return result.model_copy(update={"about": about})
+
+
+def work_about(result: ActivityOverview, process: ProcessActivity) -> About | None:
+    """Where the shares of `process` come from, with when its sampler last wrote them."""
+    if result.about is None:
+        return None
+    lines = result.about.work_estimated if process.sampler.precision == "estimated" else result.about.work
+    return lines.model_copy(update={"read_at": process.sampled_at})
+
+
+def _said(about: About | None) -> list[Text]:
+    """The lines under a table that say where its figures come from."""
+    return [Text(line, style="dim") for line in about.lines()] if about is not None else []
+
+
 def render(result: ActivityOverview) -> RenderableType:
-    """The verdict, then per process its top buckets, its heads and its facts."""
+    """The verdict, then per process its top buckets, its heads and its facts, and where the figures come from."""
     parts: list[RenderableType] = [Text(result.verdict, style="bold")]
     for process in result.report.processes:
         parts.append(Text(""))
@@ -177,7 +207,7 @@ def render(result: ActivityOverview) -> RenderableType:
                     percent(bucket.cpu_percent),
                     f"{bucket.share * 100:.0f}%",
                 )
-            parts.append(table)
+            parts.extend([table, *_said(work_about(result, process))])
         if window is not None and window.heads:
             parts.append(Text("Heads: " + ", ".join(f"{h.head} {percent(h.cpu_percent)}" for h in window.heads)))
         parts.append(Text(_facts_line(process)))
@@ -188,7 +218,7 @@ def render(result: ActivityOverview) -> RenderableType:
             )
         )
     if result.compute is not None:
-        parts.extend([Text(""), _compute_table(result.compute)])
+        parts.extend([Text(""), _compute_table(result.compute), *_said(result.about.compute if result.about else None)])
     parts.extend(Text(problem, style="yellow") for problem in result.report.problems)
     return Group(*parts)
 
@@ -219,7 +249,7 @@ def _compute_table(compute: ComputeBreakdown) -> Table:
     return table
 
 
-def _compute_view(compute: ComputeBreakdown) -> WidgetView | None:
+def _compute_view(compute: ComputeBreakdown, about: About | None) -> WidgetView | None:
     """The Today view of the compute breakdown; none when nothing used CPU time."""
     families = [family for family in compute.families if family.share > 0]
     if not families:
@@ -236,6 +266,7 @@ def _compute_view(compute: ComputeBreakdown) -> WidgetView | None:
         icon="activity",
         shares=ShareBar(summary=_summary(segments), segments=segments),
         tone="neutral",
+        about=about,
     )
     return WidgetView(id="compute", label="Compute by kind", widget=graphic, detail=Navigate(path=COMPUTE_DETAIL))
 
@@ -437,7 +468,9 @@ def widget_for(result: ActivityOverview) -> WidgetViews | None:
         icon="activity",
         shares=_shares(window) if window is not None and sampled else None,
         tone=tone,
+        about=work_about(result, top) if sampled else None,
     )
+    about = result.about
     items = [
         ListEntry(text=_clip(f"{process_name(top)}, pid {top.facts.pid}"), detail=_clip(_process_line(top))),
         ListEntry(text=_clip(result.verdict), tone=tone),
@@ -452,10 +485,15 @@ def widget_for(result: ActivityOverview) -> WidgetViews | None:
         )
     views = [
         WidgetView(id="share", label="Where the CPU time goes", widget=graphic),
-        WidgetView(id="process", label="Process", widget=ListWidget(title="Process activity", items=items)),
+        WidgetView(
+            id="process",
+            label="Process",
+            widget=ListWidget(title="Process activity", items=items, about=about.process if about else None),
+        ),
     ]
-    if result.compute is not None and (view := _compute_view(result.compute)) is not None:
-        views.append(view)
+    compute = _compute_view(result.compute, about.compute if about else None) if result.compute is not None else None
+    if compute is not None:
+        views.append(compute)
     return WidgetViews(views=views)
 
 

@@ -14,7 +14,7 @@ from datetime import datetime, timedelta
 
 from pydantic import Field
 
-from heinzel import Event
+from heinzel import About, Event
 from heinzel.modules.org._attention_choosing import day_of
 from heinzel.modules.org._attention_effects import ENDING
 from heinzel.modules.org._attention_store import Ran, Store
@@ -31,6 +31,15 @@ FEW = 3
 FRIDAY = 4
 
 
+ABOUT = About(
+    where="Your calendar's planned times, and what you pressed in Heinzel's meeting countdown.",
+    what="Meetings with other people since Monday that ran while Heinzel was counting them down.",
+    how="In time allows one extra minute, and time given back is what was left when you ended early.",
+    missing="How a meeting ended when you pressed nothing; it counts as unknown.",
+)
+"""Where the week's counts come from, for the (i) beside them; written from `note`, `acted` and `week_line` below."""
+
+
 class WeekLine(BaseModel):
     """How this week's meetings with others ended, as far as hz knows. For you alone."""
 
@@ -40,6 +49,7 @@ class WeekLine(BaseModel):
     given: int = Field(description="Minutes given back by ending early.")
     joined: int = Field(description="How many you joined through hz.")
     on_time: int = Field(description="How many of those you joined by their start.")
+    about: About = Field(default=ABOUT, description="Where these counts come from, and what is missing.")
 
 
 def _key(event: Event, provider: str) -> str:

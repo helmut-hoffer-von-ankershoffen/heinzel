@@ -6335,6 +6335,22 @@ export interface components {
             value: string;
         };
         /**
+         * ActivityAbout
+         * @description What each part of process activity counts and leaves out, for the app, the terminal and agents.
+         */
+        ActivityAbout: {
+            /** @description Compute by kind: everything Heinzel runs. */
+            compute: components["schemas"]["About"];
+            /** @description Who asked: the shares by the way the work came in. */
+            heads: components["schemas"]["About"];
+            /** @description The process itself: its child processes, threads and memory. */
+            process: components["schemas"]["About"];
+            /** @description Where the CPU time goes: the kinds of work and their shares. */
+            work: components["schemas"]["About"];
+            /** @description The same for a process whose sampler says its shares are estimated. */
+            work_estimated: components["schemas"]["About"];
+        };
+        /**
          * ActivityBucket
          * @description CPU time of one kind of work in a window.
          */
@@ -6371,6 +6387,8 @@ export interface components {
          * @description Where the long-lived hz processes spend their CPU time in one window, with a sentence saying so.
          */
         ActivityOverview: {
+            /** @description Where these figures come from: what they count, how, and what is missing. */
+            about?: components["schemas"]["ActivityAbout"] | null;
             /** @description CPU time of everything Heinzel runs, by kind: Python, Mac app, graphics and media, web content, tools and other, each kind naming its processes. */
             compute?: components["schemas"]["ComputeBreakdown"] | null;
             /** @description The processes, each with the chosen window only. */
@@ -22398,6 +22416,16 @@ export interface components {
          */
         WeekLine: {
             /**
+             * @description Where these counts come from, and what is missing.
+             * @default {
+             *       "how": "In time allows one extra minute, and time given back is what was left when you ended early.",
+             *       "missing": "How a meeting ended when you pressed nothing; it counts as unknown.",
+             *       "what": "Meetings with other people since Monday that ran while Heinzel was counting them down.",
+             *       "where": "Your calendar's planned times, and what you pressed in Heinzel's meeting countdown."
+             *     }
+             */
+            about: components["schemas"]["About"];
+            /**
              * Given
              * @description Minutes given back by ending early.
              */
@@ -24379,6 +24407,7 @@ export type SchemaActionEntry = components['schemas']['ActionEntry'];
 export type SchemaActionPreview = components['schemas']['ActionPreview'];
 export type SchemaActionProposal = components['schemas']['ActionProposal'];
 export type SchemaActionValue = components['schemas']['ActionValue'];
+export type SchemaActivityAbout = components['schemas']['ActivityAbout'];
 export type SchemaActivityBucket = components['schemas']['ActivityBucket'];
 export type SchemaActivityOverview = components['schemas']['ActivityOverview'];
 export type SchemaActivityReport = components['schemas']['ActivityReport'];

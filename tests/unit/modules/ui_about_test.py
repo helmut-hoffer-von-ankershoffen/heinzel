@@ -137,6 +137,14 @@ def test_each_view_of_a_card_says_its_own(make_kernel, capsys):
     assert lines[lines.index("This week") + 1] == "What is counted: Every paid order since Monday."
 
 
+def test_the_terminal_and_the_app_use_the_same_words():
+    from pathlib import Path
+
+    catalogue = (Path(__file__).parents[3] / "web/src/messages/plugins.ts").read_text(encoding="utf-8")
+    for line in SHOP.lines():
+        assert f': "{line.partition(": ")[0]}"' in catalogue
+
+
 def test_nothing_marked_changes_nothing(make_kernel, capsys):
     service = make_kernel(builtins=True, shop=shop(MetricWidget(label="Orders", value="12"))).resolve(UiService)
     [entry] = service.widgets("shop:orders")

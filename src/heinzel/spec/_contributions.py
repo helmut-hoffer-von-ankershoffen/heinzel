@@ -297,6 +297,13 @@ class _Data(BaseModel):
 
 AboutLine = Annotated[str, BeforeValidator(_one_line), Field(min_length=1, max_length=MAX_ABOUT)]
 """One short sentence of at most 100 characters, plain text."""
+_ABOUT_LABELS = {
+    "where": "Where from",
+    "what": "What is counted",
+    "how": "How it was worked out",
+    "missing": "What is missing",
+}
+"""The words before each line, the same as in the app (`contrib.about.*`)."""
 
 
 @_published_data
@@ -328,6 +335,11 @@ class About(_Data):
             msg = "about needs at least one of `where`, `what`, `how`, `missing` or `read_at`; leave it out otherwise"
             raise ValueError(msg)
         return self
+
+    def lines(self) -> list[str]:
+        """What it says for a terminal: `Where from: ...` and so on, one line for each thing it names."""
+        said = [f"{label}: {text}" for name, label in _ABOUT_LABELS.items() if (text := getattr(self, name))]
+        return said if self.read_at is None else [*said, f"Last read: {self.read_at.astimezone():%Y-%m-%d %H:%M}"]
 
 
 ABOUT = "Where its numbers come from, behind a small (i); leave it out where the title already says it all."
