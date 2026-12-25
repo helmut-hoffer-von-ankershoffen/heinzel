@@ -189,3 +189,11 @@ it("has only the no where a yes would do nothing any more", async () => {
   await userEvent.click(within(card).getByRole("button", { name: "Not now" }));
   expect(await screen.findByText("All right. Nothing changed.")).toBeVisible();
 });
+
+it("keeps the card with the new times when a pause of the same job comes beside it", async () => {
+  const pause = wish({ job_id: clock.job_id, state: "pause" }, { ask_id: "ask-pause", digest: "d".repeat(64) });
+  mockApi({ "/api/heinzel/jobs": () => heinzelJobs({ asks: [slower(), pause] }) });
+  renderPage(<JobAsks sessionId={pip} name="Pip" look={{}} />);
+  expect(await screen.findAllByRole("region", { name: /Anton/ })).toHaveLength(2);
+  expect(screen.queryByText(/changed since/i)).toBeNull();
+});

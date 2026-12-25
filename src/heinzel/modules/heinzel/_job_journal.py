@@ -302,8 +302,8 @@ class JobJournal:
 
     # Words and times, which change at once ----------------------------------------------------------------------------
 
-    def set_role(self, session: str, role: str, author: Author = THE_PERSON, *, saw: str | None = None) -> None:
-        """Keep what the Heinzel is there for; empty takes the role away. `saw`: the words this was written over.
+    def set_role(self, session: str, role: str, author: Author = THE_PERSON, *, saw: str | None = None) -> str:
+        """Keep what the Heinzel is there for, and return it; empty takes it away. `saw`: what this was written over.
 
         Raises:
             HeinzelError: If the Heinzel is retired.
@@ -314,11 +314,12 @@ class JobJournal:
             events = self._events(session)
             self._not_retired(events)
             if text == (now := self._role(session, facts_of(events))):
-                return
+                return text
             if saw is not None and now != saw.strip():
                 raise ChangedMeanwhileError(now, text)
             body = immutable_body(writer, "job-role", text, control=True)
             writer.append(ROLE, turn=author.turn, data={**body.model_dump(mode="json"), **self.marks(writer, author)})
+        return text
 
     def save_over(self, session: str, job: HeinzelJob, saw: int, author: Author = THE_PERSON) -> HeinzelJob:
         """Keep what somebody changed in the job as they saw it, the record `saw`; the rest stays as it is by now.
@@ -493,7 +494,7 @@ class JobJournal:
             data["job_id"] = ask.job.job_id
         elif ask.other is not None:
             data |= {"job_id": ask.other.session_id, "their_job": ask.other.job_id}
-            data |= {"ends": True} if ask.other.state == "retire" else {}
+            data |= {"ends": True} if ask.other.state == "retire" else {} if ask.other.job else {"state_only": True}
         data |= {"instead": instead} if instead else {}
         writer.append(ASKED if about in {"access", "heinzel"} else JOB_ASKED, key=ask.ask_id, data=data)
 

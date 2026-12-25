@@ -38,9 +38,11 @@ def one_press(will_be: str) -> str:
     )
 
 
-def would(ask: "HeinzelAsk", other: "OtherHeinzel") -> str:
-    """What would be after a yes to a card about another Heinzel, with the times that stand on it."""
-    name = unmarked(other.name)
+def would(name: str, ask: "HeinzelAsk", other: "OtherHeinzel") -> str:
+    """What would be after a yes to a card about another Heinzel, with the times that stand on it.
+
+    `name`: as this chat said it. The saved name may be a stranger's words.
+    """
     if other.state == "retire":
         return f"{name} would retire, and you can bring it back on its page"
     job = other.job or ask.was

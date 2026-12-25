@@ -98,14 +98,15 @@ def _asked(facts: Facts, ask: str, event: SessionEvent) -> None:
 def _close(facts: Facts, about: str, job: object, new: SessionEvent | None = None) -> None:
     """Close what waits about the same; `new`: the question that takes its place.
 
-    About another Heinzel, one about a job and one about all of it both stand, but for the one that would end it.
+    About another Heinzel, one about a job and one about all of it both stand, and so do new words and a pause of the
+    same job. Only the one that would end it takes the others away.
     """
 
     def meets(old: SessionEvent) -> bool:
         return (
             new is None
             or True in {old.data.get("ends"), new.data.get("ends")}
-            or old.data.get("their_job") == new.data.get("their_job")
+            or all(old.data.get(what) == new.data.get(what) for what in ("their_job", "state_only"))
         )
 
     for old in [

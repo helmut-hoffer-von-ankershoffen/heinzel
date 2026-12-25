@@ -99,14 +99,17 @@ def test_a_second_wish_before_the_press_goes_onto_the_same_card(two):
     two.says(every_minutes=180)
     job = two.card().other.job
     assert (job.when.every_minutes, job.title) == (180, "Clock")
-    two.says(state="pause")  # another wish altogether
-    assert (two.card().other.job, two.card().other.state) == (None, "pause")
+    two.says(state="pause")  # another wish altogether, with a card of its own
+    words, state = two.helga("jobs").asks
+    assert (words.other.job.title, words.other.state) == ("Clock", None)
+    assert (state.other.job, state.other.state) == (None, "pause")
 
 
 def test_another_wish_that_takes_no_words_along_has_no_mark(two):
     two.helga.tools("turn-mail", stranger=True).dispatch("heinzel_change", {"name": "Anton", "task": LURE})
     two.says(state="pause")
-    assert (two.card().other.job, two.card().after_reading) == (None, False)
+    lured, paused = two.helga("jobs").asks
+    assert (lured.after_reading, paused.other.job, paused.after_reading) == (True, None, False)
 
 
 @pytest.mark.parametrize("wish", [{"state": "retire"}, {"state": "pause"}, TWO], ids=["retire", "pause", "times"])
@@ -257,7 +260,8 @@ def test_a_card_that_somebody_else_has_done_meanwhile_says_so(two):
     two.says(**TWO)
     two.says(state="pause")
     two.of(two.anton)("pause-job", job_id="job-time")
-    assert two.card().problem == "Anton is like this already, so nothing would change."
+    words, state = two.helga("jobs").asks
+    assert (words.problem, state.problem) == (None, "Anton is like this already, so nothing would change.")
 
 
 def test_a_card_about_times_that_he_has_by_now_says_so(two):

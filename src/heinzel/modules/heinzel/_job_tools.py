@@ -92,9 +92,10 @@ _CARD: Final = (
     "name what you chose yourself, like the time. Don't repeat what the card says."
 )
 _NOT_THIS: Final = (
-    "If that is not what your person asked for, don't tell them to wait or to ask again: call this tool once more now, "
-    "with the same name and all they asked for, and the new card takes the place of this one."
+    "If that is not what your person asked for, don't tell them to wait or to ask again: call this tool once more now"
 )
+_ANEW: Final = f"{_NOT_THIS}, with the same name and all they asked for, and the new card takes the place of this one."
+_ONTO: Final = f"{_NOT_THIS}. What you name replaces what the card says, and what you leave out stays on it."
 _TIMES: Final[dict[str, JsonValue]] = {
     "every_minutes": {
         "type": "integer",
@@ -476,8 +477,11 @@ class JobTools:
         ]
 
     def _name(self) -> str:
-        """What the person calls this Heinzel."""
-        return self._journal.crud.profile_of(self._session).name
+        """What the person calls this Heinzel, for hz's line in this chat; it never stops a change."""
+        if ("", "name") not in self._hidden:
+            with contextlib.suppress(HeinzelError, OSError, ValidationError):
+                return self._journal.crud.profile_of(self._session).name
+        return "This Heinzel"
 
     def knows(self, name: str) -> bool:
         """Whether it is one of `names`, also written like the other tools of a turn, `heinzel:propose`."""
@@ -546,6 +550,7 @@ class JobTools:
         why = "" if heard else change.why
         author = Author("heinzel", why, self._turn, after_reading=heard and not theirs)
         saw = self._saw.get(wanted, before.job)
+        self._called, self._alone = self._name(), len(jobs) == 1  # before it is saved: after it, nothing may fail
         with self._refused_in_words_it_may_hear(wanted):
             before, now = self._journal.update(self._session, wanted, fields, author, paused=change.paused, saw=saw)
         self._saw[wanted] = now.job
@@ -555,7 +560,6 @@ class JobTools:
         )
         self._changed()
         self._changes[wanted] = (self._changes.get(wanted, (before, before))[0], now)
-        self._called, self._alone = self._name(), len(jobs) == 1
         if line := job_line(self._called, *self._changes[wanted], only=self._alone):
             return f"Done, and it counts at once. {line} {SAID}"
         return f"Done: “{now.job.title}” is again as it was before this answer. Say so in one line."
@@ -594,7 +598,7 @@ class JobTools:
         self._journal.ask(self._session, job, by="heinzel", after_reading=True)
         runs = when_in_words(job.when)
         said = f"{runs[:1].upper()}{runs[1:]}" if job.when != before.when else ""
-        return f"{self._waits('Your job is', said)} It would run {runs}. {_NOT_THIS}"
+        return f"{self._waits('Your job is', said)} It would run {runs}. {_ANEW}"
 
     def _change_other(self, change: _Other, said: "Mapping[str, JsonValue]") -> str:
         fields: dict[str, Any] = {name: said[name] for name in ("title", "task", "tell", "today") if name in said}
@@ -604,9 +608,10 @@ class JobTools:
         )
         if (other := ask.other) is None:  # a question about another one always says about whom
             return _CARD
-        stands = f" “{other.job.title}” would run {when_in_words(other.job.when)}. {_NOT_THIS}" if other.job else ""
+        # Its title and its own way to write its name may be a stranger's words, so this chat hears only its own.
+        stands = f" The job would run {when_in_words(other.job.when)}. {_ONTO}" if other.job else ""
         head = f"The change of {change.name} stands on a card right below your answer.{stands}"
-        return f"{head} {one_press(would(ask, other))}"
+        return f"{head} {one_press(would(change.name, ask, other))}"
 
     def _change_role(self, change: _Role) -> str:
         before = LEFT_OUT if ("", "role") in self._hidden else self._journal.standing(self._session).role
@@ -614,10 +619,10 @@ class JobTools:
             self._journal.ask(self._session, HeinzelRole(words=change.role), by="heinzel", after_reading=True)
             return self._waits("What you are there for is")
         author = Author("heinzel", change.why, self._turn)
+        self._called = self._name()
         with self._refused_in_words_it_may_hear(""):
-            self._journal.set_role(self._session, change.role, author, saw=self._saw_role)
-        now = self._saw_role = self._journal.standing(self._session).role
-        self._roles, self._called = ((self._roles or (before, before))[0], now), self._name()
+            now = self._saw_role = self._journal.set_role(self._session, change.role, author, saw=self._saw_role)
+        self._roles = (self._roles or (before, before))[0], now
         return f"Done, and it counts at once, also for this answer. {SAID}"
 
     def _read(self) -> str:
@@ -686,7 +691,7 @@ class JobTools:
         access = Access(may=new.access())
         look = look_for(new.name, new.look)
         asked = NewHeinzel(name=new.name, role=new.role, appearance=look, jobs=[job], access=access)
-        holds = f"The card says: {new.name}, “{job.title}” runs {when_in_words(when)}. {_NOT_THIS}"
+        holds = f"The card says: {new.name}, “{job.title}” runs {when_in_words(when)}. {_ANEW}"
         return f"{self._ask(asked, access, new.why)} {holds}"
 
     def _ask_access(self, more: _AskAccess) -> str:

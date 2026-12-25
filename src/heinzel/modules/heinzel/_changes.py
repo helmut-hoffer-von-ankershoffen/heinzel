@@ -232,6 +232,12 @@ class _Read:
 
 
 _NOTHING: Final = (None, "")
+_HAS: "Final[dict[str, tuple[What, ...]]]" = {
+    "role": ("role",),
+    "profile": ("name", "look"),
+    "job": ("title", "when", "task", "tell", "today", "state"),
+}
+"""What there is of each thing, for a record whose words can't be read any more."""
 _LOST: Final = ""
 """Stands for the words of a text that was written after a read and can't be read any more."""
 _SHOWN: "Final[tuple[What, ...]]" = ("role", "name", "look", "title", "when", "task", "tell", "today", "state")
@@ -412,7 +418,7 @@ class Changes:
             read, named = self._read(step), strange and at < len(born) and step.thing[0] == "profile"
             # Where the text of before can't be read, that of after may still be; else what was marked stays so.
             after = self._now(step.thing, {step.thing: step.after}.__getitem__) if read.damaged else read.after
-            for what in _SHOWN if read.damaged else read.differs:
+            for what in _HAS[step.thing[0]] if read.damaged else read.differs:
                 key, text, was = (step.thing, what), after.get(what, _NOTHING)[1], read.before.get(what, _NOTHING)[1]
                 marked, brought = step.marked("after_reading") or (named and what == "name"), left.get(key, set())
                 if not read.damaged:

@@ -84,11 +84,11 @@ all is well, and one press when it is not.
     titles and times of their jobs, and can read their tasks when it needs them. What it wants of another one stands on
     a card where the person said it: how the job would be, how it is, one press. Pause, start again and retire are such
     cards as well, retire in red. Each job of the other one has a card of its own; a second wish about the same job goes
-    onto its card. "Pause Anton" stands beside a card about one of his jobs; only retire takes the others away. The card
-    has the name that Heinzel has today, whatever it was called when the wish was said. A press on a card that no longer
-    says what is there is refused and shows it anew. After the press the card says what was saved, read from the list of
-    the other Heinzel, with its Undo. A name that nobody or more than one has makes the Heinzel ask back. In Anton's own
-    chat it still happens at once.
+    onto its card. "Pause Anton" is a matter of its own and stands beside the new times of his job; only retire takes
+    the others away. The card has the name that Heinzel has today, whatever it was called when the wish was said. A
+    press on a card that no longer says what is there is refused and shows it anew. After the press the card says what
+    was saved, read from the list of the other Heinzel, with its Undo. A name that nobody or more than one has makes the
+    Heinzel ask back. In Anton's own chat it still happens at once.
 12. **After a change there is one line, and it is hz's own.** "Helga is on again: every 2 hours from 07:00 to 22:00.
     Next: 19:00." says what stands now, in the words of her page, with the Undo below it; words that were replaced stand
     beside the new ones. The model hears this very line and is told not to repeat it. When it has nothing to add, its
