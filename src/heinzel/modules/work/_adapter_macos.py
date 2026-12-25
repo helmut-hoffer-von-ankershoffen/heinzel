@@ -186,13 +186,18 @@ def _members(mark: str) -> Iterator[int]:
             yield pid
 
 
+def _on_macos() -> bool:
+    """A question of its own, for a type checker on another system takes everything behind the comparison for dead."""
+    return sys.platform == "darwin"
+
+
 def system_version() -> str:
     """Which macOS this is, with its build.
 
     Raises:
         HeinzelError: If this is another system, or it has no sandbox to start.
     """
-    if sys.platform != "darwin":
+    if not _on_macos():
         msg = "Work sessions need macOS: on this system hz has no boundary to set around a program yet."
         raise HeinzelError(msg)
     if not os.access(SANDBOX, os.X_OK):
