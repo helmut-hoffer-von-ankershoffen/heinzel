@@ -35,7 +35,8 @@ from pydantic_ai.usage import RequestUsage
 from heinzel import Config, CurrentUser, HeinzelError, JobInactive, SessionEvent, UsageEntry
 from heinzel.kernel import ModelOffer
 from heinzel.modules.heinzel import _job_runs, _job_turn, _key_limit, _plugin_turn
-from heinzel.modules.heinzel._job_limit import day_limit, keep_use, limit_of, set_limit, used_by
+from heinzel.modules.heinzel._job_limit import day_limit, keep_use, limit_of, set_limit, tell_if_held, used_by
+from heinzel.modules.heinzel._job_records import ENDED
 from heinzel.modules.heinzel._key_bills import ASKED, BILLED, billed
 from heinzel.modules.heinzel._key_limit import KeyLimit, LimitReachedError, first_of_month, month_used_up
 from heinzel.modules.heinzel._key_total import KeyTotal
@@ -309,12 +310,41 @@ def test_a_key_and_a_plan_count_for_the_same_day(tmp_path):
         keep_use(house.crud, house.session, "blog", "run-of-the-morning", 0.3)
         key = KeyLimit(house.crud, house.session, "t", job=True, run="run-of-the-afternoon")
         asked = key.ask(0.5)
-        assert limit_of(house.crud, house.session).used_usd == pytest.approx(0.8)
+        assert limit_of(house.crud, house.session, at_most=True).used_usd == pytest.approx(0.8)
+        assert limit_of(house.crud, house.session).used_usd == pytest.approx(0.3), "its price is on its way"
         key.paid(asked, 0.1)
         assert limit_of(house.crud, house.session).used_usd == pytest.approx(0.4)
         events = house.crud.repository.control_read(house.session).events
         assert (used_by(events, "run-of-the-morning"), used_by(events, "run-of-the-afternoon")) == (0.3, 0.1)
         assert used_by(events, "another") is None
+
+
+def test_while_a_run_asks_nobody_hears_that_the_jobs_pause(tmp_path):
+    """A request counts as the most it can cost, many times its price: the job beside it lost its time by that."""
+    house = DearHouse(tmp_path)
+    with house.user.local("cli"):
+        house.job(tell="never")
+        keep_use(house.crud, house.session, "blog", "run-of-the-morning", 0.3)
+        key = KeyLimit(house.crud, house.session, "t", job=True, run="run-now")
+        asked = key.ask(0.9)
+        assert limit_of(house.crud, house.session).until is None
+        assert limit_of(house.crud, house.session, at_most=True).until is not None, "for the one who holds the lock"
+        assert tell_if_held(house.crud, house.session, lambda: house.notices).until is None
+        assert house.notices.sent == []
+        key.paid(asked, 0.02)
+        assert limit_of(house.crud, house.session, at_most=True).used_usd == pytest.approx(0.32)
+
+
+def test_a_request_whose_run_ended_without_its_price_counts_the_most_everywhere(tmp_path):
+    house = DearHouse(tmp_path)
+    with house.user.local("cli"):
+        house.job()
+        KeyLimit(house.crud, house.session, "t", job=True, run="run-that-died").ask(1.2)
+        assert limit_of(house.crud, house.session).until is None
+        with house.crud.repository.control_writer(house.session) as writer:
+            writer.append(ENDED, key="run-that-died", data={"job_id": "blog", "outcome": "failed", "cost_usd": 1.2})
+        day = limit_of(house.crud, house.session)
+        assert (day.used_usd, day.until is None) == (pytest.approx(1.2), False)
 
 
 def test_what_the_person_wrote_for_counts_to_no_day_of_its_jobs(chat):

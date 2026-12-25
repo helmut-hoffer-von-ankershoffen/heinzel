@@ -27,11 +27,16 @@ def _minutes(clock: str) -> int:
     return int(clock[:2]) * 60 + int(clock[3:])
 
 
+def _from(when: JobWhen) -> str | None:
+    """From when on in a day; an hz that has replaced its files while it runs holds times without it (ADR 0180)."""
+    return getattr(when, "first", None)
+
+
 def clock_times(when: JobWhen) -> list[str]:
     """The clock times of a day: as said, or every so many minutes between two of them; none for day and night."""
-    if when.every_minutes is None or when.first is None or when.last is None:
+    if when.every_minutes is None or (begins := _from(when)) is None or when.last is None:
         return sorted(when.times)
-    first, length = _minutes(when.first), (_minutes(when.last) - _minutes(when.first)) % _DAY
+    first, length = _minutes(begins), (_minutes(when.last) - _minutes(begins)) % _DAY
     every = range(first, first + length + 1, when.every_minutes)
     return [f"{at // 60 % 24:02}:{at % 60:02}" for at in every]
 
@@ -60,8 +65,8 @@ def crons(when: JobWhen) -> dict[str, str]:
     So every 60 minutes is on the full hour of the workspace's clock, also where that is not the full hour elsewhere.
     Between two times of the day it begins at the first one.
     """
-    if when.first is not None:
-        return _between(when, when.first)
+    if (first := _from(when)) is not None:
+        return _between(when, first)
     if (every := when.every_minutes) is not None:
         fits = {60: "0 * * * *", 1440: "0 0 * * *"}
         if 60 % every == 0:
@@ -102,7 +107,7 @@ def times_between(when: JobWhen, after: datetime, until: datetime, most: int = 1
 
 def runs_a_week(when: JobWhen) -> float:
     """How often it comes in a week."""
-    if when.every_minutes is not None and when.first is None:
+    if when.every_minutes is not None and _from(when) is None:
         return 7 * _DAY / when.every_minutes
     return len(clock_times(when)) * (len(when.days) or 7)
 
@@ -111,7 +116,7 @@ def by_day(when: JobWhen) -> JobWhen | None:
     """The other choice for a job that comes more than once a day: only by day, or day and night; else None."""
     if when.every_minutes is None or when.every_minutes > _DAY // 2 or when.every_minutes % MINUTES_APART or when.days:
         return None
-    first, last = _BY_DAY if when.first is None else (None, None)
+    first, last = _BY_DAY if _from(when) is None else (None, None)
     return JobWhen(every_minutes=when.every_minutes, first=first, last=last)
 
 
@@ -158,14 +163,14 @@ def when_in_words(when: JobWhen) -> str:
     """The times as a person says them, for the terminal and for the Heinzel."""
     days = ", ".join(day.capitalize() for day in _WEEK if day in when.days) or "every day"
     if when.every_minutes is not None:
-        if when.every_minutes == _DAY and when.first is None:
+        if when.every_minutes == _DAY and _from(when) is None:
             return "every day at 00:00"
         hours, rest = divmod(when.every_minutes, 60)
         often = (
             f"every {when.every_minutes} minutes" if rest else "every hour" if hours == 1 else f"every {hours} hours"
         )
-        if when.first is not None:
-            return f"{f'{days}, ' if when.days else ''}{often} from {when.first} to {when.last}"
+        if (first := _from(when)) is not None:
+            return f"{f'{days}, ' if when.days else ''}{often} from {first} to {when.last}"
         return f"{often}, day and night" if rest else f"{often}, on the hour, day and night"
     if not when.times:
         return "only when asked"

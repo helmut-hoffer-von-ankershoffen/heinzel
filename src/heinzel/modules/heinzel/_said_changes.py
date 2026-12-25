@@ -24,11 +24,18 @@ _QUOTED: Final = 200
 _HARD: Final = {"quick": "quickly", "normal": "normally", "thorough": "thoroughly"}
 """How hard a job thinks, as the page of the Heinzel says it."""
 _NOTHING_MORE: Final = "Done."
+NAMELESS: Final = "This Heinzel"
+"""What hz calls one whose name can't be read, or may not be heard in its chat."""
 _ONCE: Final = f"don't say it again. If they asked for nothing else, your whole answer is the word “{_NOTHING_MORE}”"
 SAID: Final = f"Your person reads exactly this from hz, right above your answer, with an Undo: {_ONCE}"
 """What the model hears with the line."""
 SAID_FOR_GOOD: Final = f"Your person reads exactly this from hz, right above your answer: {_ONCE}"
 """The same where the change is in no list of changes, so that there is no Undo to speak of."""
+
+
+def within(who: str) -> str:
+    """Who it is about, in the middle of a sentence."""
+    return f"{who[0].lower()}{who[1:]}" if who == NAMELESS else who
 
 
 def one_press(will_be: str) -> str:
@@ -121,7 +128,9 @@ def job_line(name: str, before: "StandingJob", now: "StandingJob", *, only: bool
     was, thinks = (getattr(each, "thinking", None) for each in (old, new))  # an older hz in memory has no such field
     if was != thinks:
         said.append(
-            f"{who} thinks {_HARD[thinks]} now." if thinks in _HARD else f"How hard {who} thinks is up to hz again."
+            f"{who} thinks {_HARD[thinks]} now."
+            if thinks in _HARD
+            else f"How hard {within(who)} thinks is up to hz again."
         )
     if old.today is not new.today:
         said.append(f"{who} is {'on Today now' if new.today else 'no longer on Today'}.")

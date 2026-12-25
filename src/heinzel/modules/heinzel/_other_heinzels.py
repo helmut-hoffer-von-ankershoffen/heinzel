@@ -15,6 +15,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_journal",
     "heinzel.modules.heinzel._job_records",
     "heinzel.modules.heinzel._job_times",
+    "heinzel.modules.heinzel._older_in_memory",
     "heinzel.modules.heinzel._session_crud",
 ]
 
@@ -34,6 +35,7 @@ from heinzel.modules.heinzel._job_journal import JobJournal, StandingJob, digest
 from heinzel.modules.heinzel._job_models import HeinzelAsk, HeinzelJob, JobWhen
 from heinzel.modules.heinzel._job_records import RESTORED
 from heinzel.modules.heinzel._job_times import when_in_words
+from heinzel.modules.heinzel._older_in_memory import profile_of
 from heinzel.modules.heinzel._other_models import ChangedHeinzel, NewState, OtherHeinzel
 from heinzel.modules.heinzel._personal_profile import PersonalProfile
 from heinzel.modules.heinzel._session_crud import is_retired
@@ -76,7 +78,7 @@ class Others:
         """A Heinzel as it stands; None when it is retired, not finished, or its records can't be read."""
         with contextlib.suppress(HeinzelError, OSError, ValidationError):
             if not is_retired(self._crud.repository.control_read(session).events):
-                return Living(session, self._crud.profile_of(session), self._journal.jobs(session))
+                return Living(session, profile_of(self._crud, session), self._journal.jobs(session))
         return None
 
     def living(self) -> list[Living]:
@@ -236,7 +238,7 @@ class Others:
     def _called(self, other: OtherHeinzel) -> str:
         """What the person calls it today; the name on the question when its records can't be read."""
         with contextlib.suppress(HeinzelError, OSError, ValidationError):
-            return self._crud.profile_of(other.session_id).name
+            return profile_of(self._crud, other.session_id).name
         return other.name
 
     def as_it_stands(self, ask: HeinzelAsk) -> dict[str, Any]:

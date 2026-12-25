@@ -20,6 +20,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_sources",
     "heinzel.modules.heinzel._job_times",
     "heinzel.modules.heinzel._job_unread",
+    "heinzel.modules.heinzel._older_in_memory",
     "heinzel.modules.heinzel._other_heinzels",
     "heinzel.modules.heinzel._said_changes",
     "heinzel.modules.heinzel._session_crud",
@@ -60,9 +61,18 @@ from heinzel.modules.heinzel._job_reads import readable, refuse_unable
 from heinzel.modules.heinzel._job_sources import what_is_missing
 from heinzel.modules.heinzel._job_times import changed, next_time, when_in_words, zone_name
 from heinzel.modules.heinzel._job_unread import Unread, said_first
+from heinzel.modules.heinzel._older_in_memory import profile_of, refuse_until_restarted
 from heinzel.modules.heinzel._other_heinzels import Others
 from heinzel.modules.heinzel._other_models import MAX_ROLE, HeinzelRole, NewState
-from heinzel.modules.heinzel._said_changes import SAID, job_line, one_press, role_line, without_repeating, would
+from heinzel.modules.heinzel._said_changes import (
+    NAMELESS,
+    SAID,
+    job_line,
+    one_press,
+    role_line,
+    without_repeating,
+    would,
+)
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import HeinzelAppearance, RequestId
 from heinzel.services.core import _jobs_changed
@@ -252,6 +262,11 @@ class _Notice(_Words):
     text: Annotated[str, Field(min_length=1, max_length=MAX_NOTICE)]
 
 
+_IN_A_CHAT: Final = frozenset(
+    {"job_list", "job_change", "role_change", "day_limit", "heinzel_propose", "heinzel_change", "access_ask"}
+)
+
+
 def _short(
     name: str, description: str, properties: "dict[str, JsonValue]", required: "list[JsonValue] | None" = None
 ) -> "dict[str, JsonValue]":
@@ -360,17 +375,7 @@ class JobTools:
     def names(self) -> frozenset[str]:
         """The tools this turn has."""
         if not self._run:
-            return frozenset(
-                {
-                    "job_list",
-                    "job_change",
-                    "role_change",
-                    "day_limit",
-                    "heinzel_propose",
-                    "heinzel_change",
-                    "access_ask",
-                }
-            )
+            return _IN_A_CHAT
         return frozenset({"job_tell"}) if self._notice is not None else frozenset()
 
     def schemas(self) -> "list[dict[str, JsonValue]]":
@@ -505,8 +510,8 @@ class JobTools:
         """What the person calls this Heinzel, for hz's line in this chat; it never stops a change."""
         if ("", "name") not in self._hidden:
             with contextlib.suppress(HeinzelError, OSError, ValidationError):
-                return self._journal.crud.profile_of(self._session).name
-        return "This Heinzel"
+                return profile_of(self._journal.crud, self._session).name
+        return NAMELESS
 
     def knows(self, name: str) -> bool:
         """Whether it is one of `names`, also written like the other tools of a turn, `heinzel:propose`."""
@@ -521,6 +526,8 @@ class JobTools:
         if not self.knows(name):
             msg = "This turn has no such tool"
             raise HeinzelError(msg)
+        if name[-4:] not in {"tell", "list"}:  # the two that change nothing
+            refuse_until_restarted()
         arguments = {key: value for key, value in arguments.items() if value is not None}  # models fill in all
         try:
             return self._do(name.replace(":", "_"), arguments)

@@ -10,7 +10,7 @@ from pydantic_ai.usage import RequestUsage
 
 from heinzel import CallIdentity, HeinzelError, JobInactive, SessionEvent, UsageEntry
 from heinzel.kernel import ProcessOutcome
-from heinzel.modules.heinzel import _job_day_tool, _job_operations, _job_runs
+from heinzel.modules.heinzel import _job_day_tool, _job_operations, _job_runs, _job_tools
 from heinzel.modules.heinzel._job_left import RunFile
 from heinzel.modules.heinzel._job_limit import (
     LIMIT,
@@ -27,6 +27,7 @@ from heinzel.modules.heinzel._job_limit import (
 from heinzel.modules.heinzel._job_models import HeinzelJob, JobWhen
 from heinzel.modules.heinzel._job_records import ENDED, open_asks
 from heinzel.modules.heinzel._job_tools import JobTools
+from heinzel.modules.heinzel._said_changes import NAMELESS
 from heinzel.modules.heinzel._turn_pace import TurnPace
 from heinzel.testing import scaled
 from tests._fake_claude import CONTRACT_OPTIONS
@@ -362,6 +363,7 @@ def test_the_page_says_when_a_held_job_runs_again(dear):
 
 
 def test_the_same_limit_again_and_a_press_without_need_write_nothing(dear):
+    set_limit(dear.crud, dear.session, USUAL)  # chosen now, and no more only the usual one
     before = len(dear.crud.repository.control_read(dear.session).events)
     set_limit(dear.crud, dear.session, USUAL)
     go_on(dear.crud, dear.session)
@@ -391,6 +393,28 @@ def test_a_person_lowers_it_in_a_sentence_and_hz_says_what_changed(dear, monkeyp
         with pytest.raises(HeinzelError):
             again.dispatch("day_limit", wrong)
     assert dear.day.usd == 0.4
+
+
+def test_the_usual_amount_can_be_chosen_too_and_then_it_stays(dear):
+    """The person says a dollar, as it happens the usual amount; a later change of the usual one is not theirs."""
+    tools = JobTools(dear.crud, dear.session, None)
+    heard = tools.dispatch("day_limit", {"usd": 1})
+    said = "may use $1.00 a day from now on, also when the usual amount changes."
+    assert said in heard
+    assert tools.with_changes("Done.").endswith(said)
+    costs = dear.crud.costs()
+    dear.crud.costs = lambda: costs.model_copy(update={"jobs_day_max_usd": 5})
+    assert dear.day.usd == 1
+    with pytest.raises(HeinzelError, match="Nothing would change"):
+        tools.dispatch("day_limit", {"usd": 1})
+
+
+def test_one_whose_name_can_not_be_said_is_named_as_a_sentence_goes_on(dear, monkeypatch):
+    monkeypatch.setattr(_job_tools, "profile_of", None)  # nobody can read it
+    monkeypatch.setattr(JobTools, "_name", lambda _self: NAMELESS)
+    tools = JobTools(dear.crud, dear.session, None)
+    tools.dispatch("day_limit", {"usd": 0.8})
+    assert tools.with_changes("Done.") == "The jobs of this Heinzel may use $0.80 a day now. Before: $1.00."
 
 
 def test_a_lower_limit_that_is_saved_is_never_called_not_done(dear, monkeypatch):

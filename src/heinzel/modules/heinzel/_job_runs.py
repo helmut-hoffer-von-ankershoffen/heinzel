@@ -291,7 +291,7 @@ class JobRuns:
         def prepare() -> None:
             # Only now: a line in the chat that waits for its report would keep the person's own messages waiting.
             verify()
-            if run.meant_for is not None and limit_of(self._crud, session).until is not None:  # it had to wait
+            if run.meant_for is not None and limit_of(self._crud, session, at_most=True).until is not None:
                 msg = "The runs before it had used up what this Heinzel's jobs may use in a day."
                 raise _DayUsedUpError(msg)
             self._crud.accept(session, MessageRequest(request_id=run.run_id, text=line_of(job, run)))

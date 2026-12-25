@@ -87,25 +87,33 @@ def _inside(event: dict[str, object], name: str) -> dict[str, object]:
     return cast("dict[str, object]", found) if isinstance(found, dict) else {}
 
 
+def _written(form: str) -> dict[str, object]:
+    """The form as far as it is written; empty while nothing can be told of it."""
+    # A piece may end between the two halves of one sign; the first half waits for the second.
+    whole = form.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "ignore")
+    try:
+        value: object = from_json(whole, allow_partial="trailing-strings")
+    except ValueError:
+        return {}
+    return cast("dict[str, object]", value) if isinstance(value, dict) else {}
+
+
+def _acts(answer: dict[str, object], outputs: frozenset[str]) -> bool:
+    """Whether this form calls a tool, or may still turn out to."""
+    named = answer.get("name", "")
+    return answer.get("kind") == "tool" and named not in outputs and not (named is None and len(outputs) == 1)
+
+
 def words(form: str, outputs: frozenset[str]) -> str:
     """What a person would read of an answer that is written so far; nothing for the call of a tool.
 
     A text that is the JSON of an output is none for people: hz reads it as that output. Whose arguments they are must
     be known first: those of a tool are for hz alone.
     """
-    # A piece may end between the two halves of one sign; the first half waits for the second.
-    whole = form.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "ignore")
-    try:
-        value: object = from_json(whole, allow_partial="trailing-strings")
-    except ValueError:
+    answer = _written(form)
+    if _acts(answer, outputs):
         return ""
-    if not isinstance(value, dict):
-        return ""
-    answer = cast("dict[str, object]", value)
     if answer.get("kind") == "tool":
-        named = answer.get("name", "")
-        if named not in outputs and not (named is None and len(outputs) == 1):
-            return ""
         fields = _inside(answer, "arguments")
         return next((text for name in _FIELDS if isinstance(text := fields.get(name), str) and text), "")
     text = answer.get("text")
@@ -128,6 +136,9 @@ class ReplyPieces(ReplyShown):
     _writing: bool = field(default=False, init=False)
     _block: object = field(default=None, init=False)
     _form: str = field(default="", init=False)
+    _beside: bool = field(default=False, init=False)
+    """The answer calls a tool in one of its forms: hz does that and drops the words beside it, for they were written
+    before anything was done."""
     _read_at: int = field(default=0, init=False)
 
     @property
@@ -152,7 +163,7 @@ class ReplyPieces(ReplyShown):
 
     def begins(self, outputs: frozenset[str]) -> None:
         """Another request is made: whatever stands on the screen was no answer."""
-        self._outputs, self._writing = outputs, True
+        self._outputs, self._writing, self._beside = outputs, True, False
         self._start(None)
 
     def ends(self, *, refused: bool) -> None:
@@ -172,14 +183,15 @@ class ReplyPieces(ReplyShown):
         event = _inside(_read(line), "event")
         kind, index = event.get("type"), event.get("index")
         if kind == "content_block_start" and _inside(event, "content_block").get("name") == _ANSWER:
+            self._beside = self._beside or _acts(_written(self._form), self._outputs)
             self._start(index)  # Claude Code asks for its form again when the first one did not fit
         elif kind == "message_start":
-            self._block = None  # the numbers of its blocks begin again
+            self._block, self._form, self._beside = None, "", False  # the numbers of its blocks begin again
         elif kind == "content_block_delta" and index is not None and index == self._block:
             piece = _inside(event, "delta").get("partial_json")
             self._form += piece if isinstance(piece, str) else ""
             # A long one is read again only when it has grown by a part of itself; the whole answer comes in any case.
-            if len(self._form) - self._read_at > len(self._form) >> 6:
+            if not self._beside and len(self._form) - self._read_at > len(self._form) >> 6:
                 self._read_at = len(self._form)
                 self.show(words(self._form, self._outputs))
 

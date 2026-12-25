@@ -88,16 +88,21 @@ def used_by(events: Iterable[SessionEvent], run: str) -> float | None:
     return round(sum(known) + billed(of_run), 6) if known or paid else None
 
 
-def day_limit(events: Iterable[SessionEvent], now: datetime | None = None, *, usual: float = USUAL) -> DayLimit:
+def day_limit(
+    events: Iterable[SessionEvent], now: datetime | None = None, *, usual: float = USUAL, at_most: bool = True
+) -> DayLimit:
     """How the day stands on the clock of the workspace; `usual` holds until the person chooses for this Heinzel.
 
-    A request that a key pays for counts by its own two lines (`ASKED`, `BILLED`), every other one by `USED`.
+    A request that a key pays for counts by its own two lines (`ASKED`, `BILLED`), every other one by `USED`. While no
+    price stands there it counts as the most it can cost, many times what it does; without `at_most` only once its run
+    has ended, for until then the price is on its way.
     """
     events = list(events)
     today = (now or datetime.now(UTC)).astimezone().date()
     midnight, until = (datetime.combine(day, time.min).astimezone() for day in (today, today + timedelta(days=1)))
     limit: float | None = usual
     priced = {event.key for event in events if event.kind == BILLED}
+    ended = {event.key for event in events if event.kind == ENDED}
     used, since, went_on, unpriced = 0.0, 0.0, 0, False
     # What the requests of each run came to. Its end repeats them, and has any whose line was lost.
     said = dict[object, float]()
@@ -111,9 +116,10 @@ def day_limit(events: Iterable[SessionEvent], now: datetime | None = None, *, us
             cost, unpriced = known or 0.0, known is None
             said[run] = said.get(run, 0.0) + cost
         elif event.kind in {ASKED, BILLED} and event.data.get("job") is True:
-            replaced = event.kind == ASKED and event.key in priced
-            cost, unpriced = 0.0 if replaced else _number(event.data.get("usd")) or 0.0, False
             run = event.data.get("run_id")
+            on_its_way = not at_most and bool(run) and run not in ended
+            left_out = event.kind == ASKED and (event.key in priced or on_its_way)
+            cost, unpriced = 0.0 if left_out else _number(event.data.get("usd")) or 0.0, False
             said[run] = said.get(run, 0.0) + cost
         elif event.kind == ENDED:
             cost = max((_number(event.data.get("cost_usd")) or 0.0) - said.pop(event.key, 0.0), 0.0)
@@ -133,11 +139,20 @@ def day_limit(events: Iterable[SessionEvent], now: datetime | None = None, *, us
     )
 
 
-def limit_of(crud: "SessionCrud", session: str) -> DayLimit:
-    """How the day of this Heinzel's jobs stands, read afresh."""
+def limit_of(crud: "SessionCrud", session: str, *, at_most: bool = False) -> DayLimit:
+    """How the day of this Heinzel's jobs stands, read afresh.
+
+    `at_most`: a request without a price counts as the most it can cost, also if its run goes on. That is for the one
+    who holds the lock of a turn: no other one can be under way then, so such a request has broken off.
+    """
     # An hz that has replaced its files while it runs has no such setting yet.
     usual = getattr(crud.costs(), "jobs_day_max_usd", USUAL)
-    return day_limit(crud.repository.control_read(session).events, usual=usual)
+    return day_limit(crud.repository.control_read(session).events, usual=usual, at_most=at_most)
+
+
+def is_chosen(crud: "SessionCrud", session: str) -> bool:
+    """Whether the person chose the limit for this Heinzel; the usual amount can change without them."""
+    return any(event.kind == LIMIT for event in crud.repository.control_read(session).events)
 
 
 # What the person decides ---------------------------------------------------------------------------------------------
@@ -147,7 +162,7 @@ def set_limit(crud: "SessionCrud", session: str, usd: float | None) -> None:
     """Keep how much the jobs may use in a day, a cent at least; None: no limit. The same again changes nothing."""
     usd = usd if usd is None else max(usd, LEAST)
     with crud.repository.control_writer(session) as writer:
-        if limit_of(crud, session).usd != usd:
+        if limit_of(crud, session).usd != usd or not is_chosen(crud, session):
             writer.append(LIMIT, data={"usd": usd, "owner": crud.repository.principal_id})
 
 

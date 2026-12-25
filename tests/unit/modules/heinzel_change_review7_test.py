@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from heinzel import HeinzelError
+from heinzel.modules.heinzel import _job_tools
 from heinzel.modules.heinzel._about_itself import withheld
 from heinzel.modules.heinzel._asked_for import asks_for
 from heinzel.modules.heinzel._change_models import Author
@@ -136,11 +137,11 @@ def test_what_is_saved_is_never_called_not_done(helga, monkeypatch):  # noqa: F8
     """The name for the line is read after the change was saved; when that fails the model hears “Not done: …”."""
     tools = helga.tools("turn-1")
 
-    def gone(session):
+    def gone(_crud, _session):
         msg = "This Heinzel's saved profile is invalid; restore its private snapshot"
         raise HeinzelError(msg)
 
-    monkeypatch.setattr(helga.crud, "profile_of", gone)
+    monkeypatch.setattr(_job_tools, "profile_of", gone)
     try:
         tools.dispatch("job_change", {"at": ["06:30"]})
     except HeinzelError:

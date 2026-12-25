@@ -180,6 +180,29 @@ def test_a_form_claude_code_sends_back_leaves_the_screen_when_the_next_one_begin
     assert events.text() == SKY
 
 
+def several(*wires):
+    """One answer in which the model calls the form once for each of `wires`."""
+    blocks = [each for n, wire in enumerate(wires) for each in written(wire)[1:]]
+    at = -1
+    for n, line in enumerate(blocks):
+        at += "content_block_start" in line
+        blocks[n] = line.replace('"index": 0', f'"index": {at}')
+    return [event(type="message_start"), *blocks]
+
+
+PAUSE = {"kind": "tool", "name": "pause", "arguments": {"name": "a"}, "text": None}
+
+
+def test_words_beside_an_action_are_neither_shown_nor_kept():
+    """They were written before the action was done; hz drops them, so a Stop must not keep them either."""
+    events, pieces = heard(*several(PAUSE, in_words(SKY))[:-1])
+    assert (events.text(), pieces.text) == ("", "")
+    events, pieces = heard(*several(in_words(SKY), PAUSE)[:-1])
+    assert (events.text(), pieces.text) == ("", "")
+    events, _ = heard(*several(PAUSE), *written(in_words(SKY)))  # the next answer is one of its own
+    assert events.text() == SKY
+
+
 @pytest.mark.parametrize(
     "lines",
     [

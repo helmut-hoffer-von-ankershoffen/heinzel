@@ -27,6 +27,11 @@ from pydantic_ai.models import ModelRequestParameters
 from heinzel import HeinzelError, Kernel
 from heinzel.kernel import _claude_code
 from heinzel.kernel._claude_code import Denial, SubscriptionDeniedError
+from heinzel.modules.heinzel import _older_in_memory
+from heinzel.modules.heinzel._job_journal import JobJournal
+from heinzel.modules.heinzel._job_models import JobWhen
+from heinzel.modules.heinzel._job_times import by_day, clock_times, crons, runs_a_week, when_in_words
+from heinzel.modules.heinzel._job_tools import JobTools
 from heinzel.modules.heinzel._turn_bounds import reopen
 from heinzel.modules.system.daemon._alarming import alarming_jobs
 from heinzel.modules.system.daemon._ledger import Ledger
@@ -95,6 +100,46 @@ def test_a_call_that_new_files_refuse_is_found() -> None:
         "got an unexpected keyword argument 'colour'",
         "it is gone",
     ]
+
+
+class OlderTimes(BaseModel):
+    """When a job runs, as 0.9.99rc74 knows it: no first and no last time of a day."""
+
+    times: list[str] = []
+    days: list[str] = []
+    every_minutes: int | None = None
+
+
+class OlderJournal:
+    """The jobs of a Heinzel as 0.9.99rc74 keeps them: it saves a whole job and can't change one thing of it."""
+
+
+@pytest.mark.parametrize("held", [{"JobJournal": OlderJournal}, {"JobWhen": OlderTimes}])
+def test_a_heinzel_changes_nothing_by_halves_and_says_what_to_do_first(monkeypatch, held) -> None:
+    """An error of any other kind left the turn open, and nobody could write to this Heinzel any more."""
+    for name, older in held.items():
+        monkeypatch.setattr(_older_in_memory, name, older)
+    tools = JobTools(cast("Any", SimpleNamespace()), "helga", None)
+    changes = tools.names - {"job_list"}
+    assert len(changes) > 5
+    for name in changes:
+        with pytest.raises(HeinzelError) as refused:
+            tools.dispatch(name, {})
+        assert str(refused.value) == RESTART_FIRST
+
+
+def test_the_newest_hz_refuses_no_change() -> None:
+    assert hasattr(JobJournal, "update")
+    _older_in_memory.refuse_until_restarted()
+
+
+@pytest.mark.parametrize(
+    "said", [{"every_minutes": 60}, {"every_minutes": 45}, {"times": ["07:00", "19:00"], "days": ["mon"]}, {}]
+)
+def test_the_times_of_a_job_are_read_as_before(said) -> None:
+    older, now = cast("JobWhen", OlderTimes(**said)), JobWhen(**said)
+    for reads in (when_in_words, clock_times, crons, runs_a_week, by_day):
+        assert reads(older) == reads(now)
 
 
 class OlderSettings:

@@ -4,6 +4,7 @@ from datetime import datetime, timedelta
 
 import pytest
 
+from heinzel.modules.heinzel import _job_tools
 from heinzel.modules.heinzel._job_journal import JobJournal
 from heinzel.modules.heinzel._said_changes import SAID, job_line, soon
 from tests.unit.modules.heinzel_change_test import BRIEF, helga  # noqa: F401 - the Heinzel, by its name
@@ -61,7 +62,7 @@ def test_the_end_of_an_answer_reads_nothing_any_more(helga, monkeypatch):  # noq
     tools.dispatch("job_change", {"at": ["06:30"]})
     tools.dispatch("role_change", {"role": "Look after my mornings."})
     monkeypatch.setattr(JobJournal, "_events", None)
-    monkeypatch.setattr(type(helga.crud), "profile_of", None)
+    monkeypatch.setattr(_job_tools, "profile_of", None)
     assert tools.with_changes("Good morning.").startswith("Helga is there for something else now: ")
 
 

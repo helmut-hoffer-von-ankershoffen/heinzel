@@ -19357,7 +19357,7 @@ export interface components {
             all_month_max_usd: number;
             /**
              * Jobs Day Max Usd
-             * @description The most its jobs may cost in a day when a key pays, in US dollars.
+             * @description The most its jobs may use in a day, in US dollars at list prices, on a plan too.
              * @default 1
              */
             jobs_day_max_usd: number;

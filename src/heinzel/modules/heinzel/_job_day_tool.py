@@ -19,9 +19,9 @@ from pydantic import ConfigDict, Field
 
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._job_day import DayAsk, DayLimit, Thinking
-from heinzel.modules.heinzel._job_limit import LEAST, ask_day, dollars, limit_of, set_limit
+from heinzel.modules.heinzel._job_limit import LEAST, ask_day, dollars, is_chosen, limit_of, set_limit
 from heinzel.modules.heinzel._job_unread import unmarked
-from heinzel.modules.heinzel._said_changes import SAID_FOR_GOOD, one_press
+from heinzel.modules.heinzel._said_changes import SAID_FOR_GOOD, one_press, within
 from heinzel.spec._model import BaseModel
 
 if TYPE_CHECKING:
@@ -107,8 +107,9 @@ class DayTool:
         """
         before = limit_of(self._crud, self._session)
         go_on, usd = day.go_on and before.until is not None, None if day.no_limit else day.usd
-        lower = usd if usd is not None and (before.usd is None or usd < before.usd) else None
-        if not go_on and (before.usd is None if day.no_limit else usd in {None, before.usd}):
+        stays = usd == before.usd and is_chosen(self._crud, self._session)
+        lower = usd if usd is not None and (before.usd is None or usd <= before.usd) and not stays else None
+        if not go_on and (before.usd is None if day.no_limit else usd is None or stays):
             msg = "Nothing would change: job_list says how the day stands"
             raise HeinzelError(msg)
         if go_on or lower is None or heard:
@@ -130,4 +131,5 @@ def _line(name: str, before: DayLimit, usd: float, *, paused: bool) -> str:
     """What is different about the limit of the Heinzel called `name`, which is `usd` now, in hz's words."""
     was = dollars(before.usd) if before.usd is not None else "no limit"
     waits = " They are paused until tomorrow." if paused else ""
-    return f"The jobs of {unmarked(name)} may use {dollars(usd)} a day now. Before: {was}.{waits}"
+    now = "now. Before: " + was if usd != before.usd else "from now on, also when the usual amount changes"
+    return f"The jobs of {within(unmarked(name))} may use {dollars(usd)} a day {now}.{waits}"
