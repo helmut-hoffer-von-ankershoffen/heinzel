@@ -115,9 +115,7 @@ def _shown(model: "ClaudeSubscriptionModel", emit: Emit) -> "AbstractCapability[
     """Shows the words of Claude Code's answers to the person who waits, while they are written."""
     from heinzel.modules.heinzel._claude_pieces import ReplyPieces  # noqa: PLC0415 - model execution only during a turn
 
-    pieces = ReplyPieces(emit)
-    model.show_to(pieces)
-    return pieces
+    return ReplyPieces(emit, model.show_to)
 
 
 class UserChatService:

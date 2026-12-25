@@ -314,8 +314,8 @@ class ClaudeSubscriptionModel(Model):
             raise HeinzelError(msg)
         self._fence = fence
 
-    def show_to(self, pieces: "ReplyPieces") -> None:
-        """Show the words of each answer while they are written, to a person who watches this turn."""
+    def show_to(self, pieces: "ReplyPieces | None") -> None:
+        """Show the words of the next answer while they are written, or of none; `ReplyPieces` says so by itself."""
         self._pieces = pieces
 
     def reopen(self) -> None:

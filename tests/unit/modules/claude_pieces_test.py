@@ -144,6 +144,8 @@ def test_a_program_offers_it_when_its_help_defines_the_options(helps, offers):
         ('{"kind": "tool", "name": null, "arguments": {"report": "Done', "Done"),
         ('{"kind": "tool", "name": "final_result", "arguments": {"report": "Done", "summary": "All', "All"),
         ('{"kind": "tool", "name": "use_tool", "arguments": {"report": "not for people', ""),
+        ('{"kind": "tool", "arguments": {"question": "Which flat did the bank refuse', ""),  # whose it is comes later
+        ('{"kind": "tool", "name": "final', ""),
         ('{"kind": "tool", "name": "final_result", "arguments": "report', ""),
         ("[1, 2", ""),
         ("no form", ""),
@@ -180,6 +182,25 @@ def test_nothing_else_the_program_prints_is_shown(lines):
     events, pieces = heard(*lines)
     assert events == []
     assert pieces.text == ""
+
+
+def test_a_piece_that_ends_in_the_middle_of_a_sign_waits_for_the_rest():
+    form = json.dumps(in_words("A \N{SUNFLOWER} for you"), ensure_ascii=False)
+    first, rest = form.split("\N{SUNFLOWER}")
+    begins, *_ = written(in_words(""))[:2], None
+    pieces = [
+        event(type="content_block_delta", index=0, delta={"partial_json": piece})
+        for piece in (f"{first}\ud83c", f"\udf3b{rest[:4]}", rest[4:])
+    ]
+    events, _ = heard(*begins, pieces[0])
+    assert events.text() == "A "
+    events, _ = heard(*begins, *pieces)
+    assert events.text() == "A \N{SUNFLOWER} for you"
+
+
+def test_a_line_nested_without_end_is_passed_over():
+    events, _ = heard('{"type":"stream_event","event":' + "[" * 200_000, *written(in_words(SKY)))
+    assert events.text() == SKY
 
 
 def test_only_an_answer_that_was_cut_off_may_be_kept():
@@ -228,11 +249,10 @@ def run(tmp_path, answers, *, helps=HELP, watched=True):
         return Outcome(0, "".join(lines), "")
 
     model = fixture_model(fake_cli(tmp_path), policy, FixtureVerifier(), lambda: policy, execute=execute)
-    pieces = ReplyPieces(events)
-    if watched:
-        model.show_to(pieces)
+    pieces = ReplyPieces(events, model.show_to)
+    agent = build_agent(model, "Be brief.")
     try:
-        said = asyncio.run(build_agent(model, "Be brief.").run("private", deps=None)).output.report
+        said = asyncio.run(agent.run("private", deps=None, capabilities=[pieces] if watched else [])).output.report
     except (OutputRetriesExceeded, SubscriptionDeniedError) as error:
         said = type(error)
     return said, events, asked, pieces

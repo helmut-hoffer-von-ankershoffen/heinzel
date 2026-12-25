@@ -28,6 +28,7 @@ from tests.unit.modules.long_turn_test import (  # noqa: F401 - fixtures
     size,
     time_is_up,
 )
+from tests.unit.modules.turn_progress_test import told
 from tests.unit.modules.user_chat_plugin_test import Models, Plugin
 
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
@@ -107,6 +108,10 @@ def test_stop_ends_claude_code_and_its_process(desk, run, tmp_path):  # noqa: F8
 def test_what_was_written_stays(desk, run):  # noqa: F811
     written = threading.Event()
 
+    def recorded(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        desk.sent.append(messages)
+        return say(info, "The wind.")
+
     async def stream(messages: list[ModelMessage], info: AgentInfo):
         yield {0: DeltaToolCall(name=info.output_tools[0].name, json_args='{"report": "Done", "summary": "First, ')}
         yield {0: DeltaToolCall(json_args="the wind turned")}
@@ -124,6 +129,10 @@ def test_what_was_written_stays(desk, run):  # noqa: F811
     message = reply.result(scaled(5))
     assert message.text == "".join(heard) == "First, the wind turned"
     assert message.ending == "stopped"
+    # The next turn hears that this is half a sentence, though no tool was used.
+    desk.chat._models = Models(Plugin(model_factory=lambda name: FunctionModel(recorded, model_name=name)))
+    assert run("next", "What turned?").result(scaled(5)).text == "The wind."
+    assert told(desk)[1] == {"role": "assistant", "text": "First, the wind turned", "ended_early": "stopped"}
 
 
 @pytest.fixture

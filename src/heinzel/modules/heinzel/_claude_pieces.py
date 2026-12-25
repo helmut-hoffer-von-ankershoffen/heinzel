@@ -3,7 +3,8 @@
 Claude Code can print its events as they come instead of one result at the end. The words in them are shown at once and
 are never more than that: what becomes the answer is the last event, the same closed result the other form prints, and
 hz checks it as before. An answer that Claude Code or hz refuses leaves the screen, and nothing of it is kept. A turn
-nobody watches, like a job, is asked for one result.
+nobody watches, like a job, is asked for one result, and so is every request that runs without `ReplyPieces`, like the
+one in which hz has the older conversation summed up.
 
 The flags are the ones of every request with another form of the output. No tool, no settings and no server of this Mac
 is any more open than there (`_claude_code`).
@@ -17,13 +18,21 @@ import re
 import threading
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Final, cast
+from typing import TYPE_CHECKING, Any, Final, Self, cast
 
 from pydantic_core import from_json
 
 from heinzel.kernel import ProcessOutcome
 from heinzel.kernel._claude_code import command_flags
 from heinzel.modules.heinzel._reply_shown import ReplyShown
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from pydantic_ai import RunContext
+    from pydantic_ai.capabilities.abstract import WrapModelRequestHandler
+    from pydantic_ai.messages import ModelResponse
+    from pydantic_ai.models import ModelRequestContext
 
 MAX_PIECES: Final = 8 * 1024 * 1024
 """Bytes of all the events of one answer; the answer itself has the limit of every other one."""
@@ -77,7 +86,7 @@ def closed_result(outcome: ProcessOutcome, limit: int) -> ProcessOutcome:
 def _read(line: str) -> dict[str, object]:
     try:
         event: object = json.loads(line)
-    except ValueError:
+    except (ValueError, RecursionError):
         return {}
     return cast("dict[str, object]", event) if isinstance(event, dict) else {}
 
@@ -90,17 +99,20 @@ def _inside(event: dict[str, object], name: str) -> dict[str, object]:
 def words(form: str, outputs: frozenset[str]) -> str:
     """What a person would read of an answer that is written so far; nothing for the call of a tool.
 
-    A text that is the JSON of an output is none for people: hz reads it as that output.
+    A text that is the JSON of an output is none for people: hz reads it as that output. Whose arguments they are must
+    be known first: those of a tool are for hz alone.
     """
+    # A piece may end between the two halves of one sign; the first half waits for the second.
+    whole = form.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "ignore")
     try:
-        value: object = from_json(form, allow_partial="trailing-strings")
+        value: object = from_json(whole, allow_partial="trailing-strings")
     except ValueError:
         return ""
     if not isinstance(value, dict):
         return ""
     answer = cast("dict[str, object]", value)
     if answer.get("kind") == "tool":
-        named = answer.get("name")
+        named = answer.get("name", "")
         if named not in outputs and not (named is None and len(outputs) == 1):
             return ""
         fields = _inside(answer, "arguments")
@@ -113,8 +125,14 @@ def words(form: str, outputs: frozenset[str]) -> str:
 
 @dataclass
 class ReplyPieces(ReplyShown):
-    """Shows the words of each answer of a turn while Claude Code writes it."""
+    """Shows the words of each answer of a turn while Claude Code writes it.
 
+    The bridge has one listener at a time, and this is it only while a request runs that has this hook. So whatever else
+    hz asks the same model in private is never shown, and never taken for an answer that was cut off.
+    """
+
+    listen: "Callable[[Self | None], None]" = lambda _pieces: None
+    """Tells the bridge who hears the lines of its next request."""
     _outputs: frozenset[str] = field(default=frozenset(), init=False)
     _writing: bool = field(default=False, init=False)
     _block: object = field(default=None, init=False)
@@ -125,6 +143,21 @@ class ReplyPieces(ReplyShown):
     def text(self) -> str:
         """The words of an answer that was cut off while it was written; nothing of one that came to its end."""
         return self._sent if self._writing else ""
+
+    async def wrap_model_request(
+        self,
+        ctx: "RunContext[Any]",
+        *,
+        request_context: "ModelRequestContext",
+        handler: "WrapModelRequestHandler",
+    ) -> "ModelResponse":
+        """Listen to this one request."""
+        del ctx
+        self.listen(self)
+        try:
+            return await handler(request_context)
+        finally:
+            self.listen(None)
 
     def begins(self, outputs: frozenset[str]) -> None:
         """Another request is made: whatever stands on the screen was no answer."""
