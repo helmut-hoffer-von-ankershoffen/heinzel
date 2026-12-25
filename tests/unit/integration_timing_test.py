@@ -115,8 +115,38 @@ def _protocol(cap, session):
         next(hook)
 
 
+def _machine(monkeypatch, reporter, *, load: float, runner: bool) -> None:
+    """A person's machine or a CI runner with `load` processes to run per CPU."""
+    monkeypatch.setattr(reporter.os, "getloadavg", lambda: (load * (reporter.os.cpu_count() or 1), 0.0, 0.0))
+    monkeypatch.setenv("CI", "true") if runner else monkeypatch.delenv("CI", raising=False)
+
+
+def test_a_busy_machine_moves_the_session_cap_once_and_then_ends_the_session(monkeypatch, reporter):
+    """Bead a37kq: at a load of 40 a unit suite without a failure ended at its 120 s, and the push was refused."""
+    now = iter((0.0, 119.0, 121.0, 599.0, 601.0))
+    monkeypatch.setattr(reporter, "time", SimpleNamespace(monotonic=lambda: next(now)))
+    _machine(monkeypatch, reporter, load=1.1, runner=False)
+    cap, session = reporter._MonotonicSessionCap(120.0), SimpleNamespace(shouldfail=False)
+    for _ in range(3):
+        _protocol(cap, session)
+        assert session.shouldfail is False
+    _protocol(cap, session)
+    assert session.shouldfail == "session-timeout: 600.0 sec exceeded"
+
+
+@pytest.mark.parametrize(("load", "runner"), [(0.9, False), (1.1, True)], ids=["calm", "CI"])
+def test_a_calm_machine_and_a_runner_keep_the_session_cap(monkeypatch, reporter, load, runner):
+    now = iter((0.0, 121.0))
+    monkeypatch.setattr(reporter, "time", SimpleNamespace(monotonic=lambda: next(now)))
+    _machine(monkeypatch, reporter, load=load, runner=runner)
+    cap, session = reporter._MonotonicSessionCap(120.0), SimpleNamespace(shouldfail=False)
+    _protocol(cap, session)
+    assert session.shouldfail == "session-timeout: 120.0 sec exceeded"
+
+
 def test_the_session_cap_counts_monotonic_time_not_a_wall_clock_that_jumped(monkeypatch, reporter):
     """Bead z48yp: a runner VM paused by its host for 224 s ended a 202 s session as over its 420 s cap."""
+    _machine(monkeypatch, reporter, load=0.0, runner=True)
     now = iter((100.0, 100.0 + 419.0, 100.0 + 421.0))
     monkeypatch.setattr(reporter, "time", SimpleNamespace(monotonic=lambda: next(now)))
     cap = reporter._MonotonicSessionCap(420.0)

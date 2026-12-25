@@ -171,11 +171,24 @@ export function grownReply(previous: string, event: StreamEvent): string {
 }
 
 /** What a row says: a tool event by a fixed line, a reply as prose, anything else as it was written. */
-function MessageText({ role, text, id, origin }: { role: string; text: string; id?: string; origin?: string | null }) {
+function MessageText({
+  role,
+  text,
+  id,
+  origin,
+  report = false,
+}: {
+  role: string;
+  text: string;
+  id?: string;
+  origin?: string | null;
+  /** A run of a job wrote it, with nobody there: it is read like the card on Today. */
+  report?: boolean;
+}) {
   const shared = role === "user" ? sharedItem({ id, origin, text }) : null;
   if (shared) return <SharedMessage item={shared} />;
   if (role === "tool") return <p>{t("durable.toolEvent")}</p>;
-  if (role === "assistant") return <Prose>{text}</Prose>;
+  if (role === "assistant") return <Prose small={report}>{text}</Prose>;
   return <p className="whitespace-pre-wrap">{text}</p>;
 }
 
@@ -1422,7 +1435,13 @@ function DurableSessionView({
               <p className={cn("text-xs font-medium", own && "sr-only")}>
                 {speakerLabel(speaker, heinzelName, message.role)}
               </p>
-              <MessageText role={message.role} text={message.text} id={message.id} origin={message.origin} />
+              <MessageText
+                role={message.role}
+                text={message.text}
+                id={message.id}
+                origin={message.origin}
+                report={Boolean(message.job_run)}
+              />
               {message.ending ? (
                 <TurnEnding
                   ending={message.ending}

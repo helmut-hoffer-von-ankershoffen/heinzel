@@ -1535,6 +1535,29 @@ Module `heinzel`. Changes state. Result: `PruneReport {dry_run: boolean, retenti
 }
 ```
 
+## `org_coming`
+
+Show what is coming up in all your calendars, today and the next days, and what could not be read.
+
+Module `org`. Read-only. Result: `Coming {now: string, until: string, covers: string, problem: string \| null, warnings: list[string], sources_note: string \| null, calendars: list[string], switched_off: integer, left_out: integer, entries: list[ComingEntry]}`.
+
+```json
+{
+  "properties": {
+    "days": {
+      "default": 2,
+      "description": "How many days, today included; at least two are read.",
+      "maximum": 14,
+      "minimum": 1,
+      "title": "Days",
+      "type": "integer"
+    }
+  },
+  "title": "org_comingArguments",
+  "type": "object"
+}
+```
+
 ## `org_show`
 
 Show your profile: who you are, your role, time zone and working hours, and what is still missing.
@@ -1553,7 +1576,7 @@ Module `org`. Read-only. Result: `Profile {handle: string \| null, role: string 
 
 Show the meeting you are in now and your next one, from your selected calendars (all by default).
 
-Module `org`. Read-only. Result: `Agenda {now: string, timezone: string \| null, current: Event \| null, next: Event \| null, asked: Event \| null, unanswered: integer, current_where: string \| null, next_where: string \| null, calendar: string \| null, problem: string \| null, fix: string \| null, writable: boolean \| null, web_label: string \| null, web_today: string \| null}`.
+Module `org`. Read-only. Result: `Agenda {now: string, timezone: string \| null, current: Event \| null, next: Event \| null, asked: Event \| null, unanswered: integer, current_where: string \| null, next_where: string \| null, calendar: string \| null, problem: string \| null, fix: string \| null, warnings: list[string], writable: boolean \| null, web_label: string \| null, web_today: string \| null}`.
 
 ```json
 {

@@ -24,6 +24,7 @@ from heinzel.spec._agent_models import AgentRunner
 from heinzel.spec._ai_access import AiAccess
 from heinzel.spec._ai_model_types import AiModels
 from heinzel.spec._calendar_sources import CalendarSources
+from heinzel.spec._mail_sources import SeveralMails
 
 _PUBLISHED_MODULE = "heinzel.kernel.ai._capabilities"
 _RESIDENT_PATHS = (_PUBLISHED_MODULE,)
@@ -349,6 +350,7 @@ def _capabilities(held: Mapping[str, Any]) -> Mapping[str, Capability]:
                             "relabel": "write",
                         }
                     ),
+                    optional_reads=MappingProxyType({"read_several": SeveralMails.read_several}),
                     checks=MappingProxyType({("messages", "query"): held["MailQuery"].parse}),
                 ),
                 Capability(

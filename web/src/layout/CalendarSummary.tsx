@@ -4,6 +4,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { ExternalLink, PanelRight, ShieldCheck, Video } from "lucide-react";
+import { afresh } from "@/api/afresh";
 import { readDeadline } from "@/api/deadline";
 import { ReadError } from "@/api/standing";
 import { token } from "@/api/token";
@@ -43,7 +44,7 @@ export function useCalendarWeek() {
     queryFn: async ({ signal }) => {
       const url = new URL("/api/org/calendar", window.location.origin);
       url.searchParams.set("offset", "0");
-      const headers = { Authorization: `Bearer ${token() ?? ""}` };
+      const headers = { Authorization: `Bearer ${token() ?? ""}`, ...afresh() };
       const response = await fetch(new Request(url, { headers, signal: readDeadline(signal) }));
       if (!response.ok) throw new ReadError(response.status, "Calendar unavailable");
       return (await response.json()) as CalendarWeek;

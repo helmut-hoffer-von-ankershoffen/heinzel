@@ -29,6 +29,9 @@ then starts the same launcher. No administrator access. You can
 wget -qO- https://heinzel.team/install.sh | sh
 ```
 
+Through the pipe it can't ask you anything: it installs, then stops and tells you to run `uvx heinzel@latest`. Open a
+new terminal window for that; it asks its questions and opens Heinzel.
+
 The first run picks the newest standard release, verifies its hashes, installs the default plugins and opens
 the workspace. Later interactive runs check the latest standard release and update an older verified app when
 the managed installation can safely change. If the release server cannot be reached, the launcher reports the
@@ -38,16 +41,18 @@ owned daemon is loaded or applying the standard profile would replace newer or e
 On Linux you need a systemd user manager in your session.
 Tailscale sharing is opt-in; installing its plugin does not make your workspace public.
 
-First interactive setup asks for your name, your team name and any other required profile detail. Values that exist
-stay. It also asks **Set up AI later?** (default yes): answer yes to use Heinzel without an AI account. Chat then still
-needs AI access, and a scheduled Heinzel reports what it lacks. Setup is complete only when system health is green.
+### What the first start asks
 
-Without a terminal, a first run that lacks required details returns an incomplete result: it asks nothing and does not
-open the app.
+In a terminal it asks up to four questions, and Enter means yes: the Mac app (only on a Mac with Apple silicon), the
+background service that runs scheduled Heinzels after login, the web server that keeps Heinzel available after login,
+and notices on this computer.
 
-The first start asks whether to install the Mac app, run scheduled work in the background, start Heinzel after login
-and show notices. Enter means yes. Without a terminal nothing is asked, and `--yes` installs the services and the
-Mac app. The Mac app needs a Mac with Apple silicon.
+Then it installs and opens the Mac app, which asks for your name and your team. Without the Mac app the terminal asks for
+them, and whether to **Set up AI later?** (default yes). Chat then still needs AI access, and a scheduled Heinzel reports
+what it lacks. The browser opens once `hz system doctor` is green.
+
+Without a terminal nothing is asked. `uvx heinzel@latest --yes` says yes to all four; `--no-app` leaves the Mac app out,
+and `--ask` asks again about one you declined.
 
 If macOS has notifications turned off for Heinzel Notifier, open **System Settings → Notifications → Heinzel
 Notifier** and enable **Allow notifications**. Run `hz system notify install` to send a test notification, then
@@ -129,8 +134,8 @@ the row says so with a warning.
 `--yes` is still accepted and does nothing. With automatic updates enabled, the local Mac app offers a
 30-second countdown after the backend updates. The app then quits, updates and reopens. Cancel to keep it open,
 then choose **Restart to update** from the footer when you're ready. The new app is downloaded before the open one is
-quit. If the download fails, hz tries again every 6 hours. If the update fails after the app was quit, hz tries again after
-1 hour and after 6 hours, then leaves it to you: `hz system doctor` says why. The countdown waits while you type, while text you
+quit. If the download fails, hz tries again within 6 hours. If the update fails after the app was quit, hz tries again after
+1 hour, then after 6 hours, then once a day; `hz system doctor` says why. The countdown waits while you type, while text you
 haven't sent or saved is left in a field, while a dialog or terminal is open, while music plays and while a page in the
 built-in browser plays or holds text you typed. An open window that nobody uses and a locked screen don't hold it.
 
@@ -257,9 +262,8 @@ prints a short summary (versions, the failing check and the service manager's wo
 
 ### Install or remove the desktop app
 
-`hz app install` installs the managed desktop app into your user Applications folder (`~/Applications`, not the system
-`/Applications`) and shows every step: resolving the release, downloading with size, speed and time remaining, checking
-the checksum and provenance, extracting, marking the download for macOS, installing and verifying the result. It ends with
+`hz app install` installs the Mac app into `/Applications`, or into `~/Applications` when you are no administrator. It shows
+every step from the download to the check that macOS will open it, and ends with
 `Installed Heinzelmännchen X at <path>` and the next step. When the output is redirected the same steps print as plain lines
 on stderr and stdout keeps only the result. Ctrl-C cancels and leaves no half-installed app. If the release has no desktop app
 yet it says so; run `hz system update` or try again later. A stalled network is reported after 20 to 30 seconds per request
@@ -268,8 +272,7 @@ yet it says so; run `hz system update` or try again later. A stalled network is 
 The desktop app has a built-in browser, and a Heinzel or an outside agent can use its own tabs there with your website
 sign-ins. Some websites forbid automated use of an account: whether an agent may use a site with yours is your choice.
 
-For the install and uninstall commands the tests run, see the [repository README](../../README.md#install). The desktop lifecycle has
-[explicit production gates](../DESKTOP_PRODUCTION_GATES.md); the local web command above is the starting path.
+For the install and uninstall commands the tests run, see the [repository README](../../README.md#install).
 
 ## Uninstall offline
 

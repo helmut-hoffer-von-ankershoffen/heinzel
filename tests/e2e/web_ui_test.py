@@ -1036,12 +1036,13 @@ def test_soundscape_player_visible_on_iphone_webkit(environment, tmp_path):
 def test_phone_drawer_scrolls_its_list_pins_the_account_row_and_keeps_the_page_still(environment, tmp_path, engine):
     """The phone drawer is the viewport high; its list scrolls to the last item, the page behind never moves.
 
-    The account menu opens above the account row, inside the viewport, and scrolls when taller than the room.
+    The account menu opens above the account row, inside the viewport, and scrolls when taller than the room. Pulled to
+    the left, the drawer follows the finger and closes; an upward pull still scrolls its list.
     """
     env, _recorded = environment
     result = drive_ui_script(env | {"HZ_EXPERT": "true"}, tmp_path, "drawer-layout.mjs", engine=engine, args=(engine,))
 
-    case = {"listScrolls": True, "pinned": True, "menuInside": True, "pageStill": True}
+    case = {"listScrolls": True, "pinned": True, "menuInside": True, "pulled": True, "pageStill": True}
     assert [{key: entry[key] for key in case} for entry in result["cases"]] == [case] * 3
     assert [entry["viewport"] for entry in result["cases"]] == [
         {"width": 375, "height": 812},
@@ -1303,10 +1304,13 @@ def test_calendar_expired_sign_in_pane_never_covers_the_panel_buttons(environmen
 @pytest.mark.timeout(600)
 def test_desktop_title_bar_row_in_mounted_chromium_and_unchanged_browser(environment, tmp_path):
     """The macOS desktop bridge makes one draggable 44 px row with clickable controls, its icons level with the traffic
-    lights open, collapsed and in full screen; a browser keeps 48 px."""
+    lights open, collapsed and in full screen; a browser keeps 48 px. On a phone's width a plugin page's title is the
+    page's own name, whole, without a piece of the plugin's."""
     env, _recorded = environment
     result = drive_ui_script(env, tmp_path, "titlebar.mjs")
     assert result["browser"] == {"topbar": 48}
+    both = ["Heinzel Unforeseen:", "Latent Specimens"]
+    assert result["names"] == {"1440": both, "430": both[1:], "390": both[1:]}
     assert result["desktop"]["order"][1:] == ["Collapse navigation", "Today", "Notifications", "Search"]
     assert result["collapsed"]["expandX"] >= 80
     # The traffic lights (from Electron's trafficLightPosition) and the sidebar toolbar icons share one centre line.

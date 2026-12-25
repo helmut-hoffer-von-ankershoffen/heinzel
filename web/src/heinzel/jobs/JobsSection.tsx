@@ -98,7 +98,7 @@ export function JobsSection({
         {!retired && jobs.problem && (
           <WrongAiLine wrong={wrong ?? { says: jobs.problem, own: false }} settings="?settings=ai" />
         )}
-        {!retired && <JobAsks sessionId={sessionId} name={name} look={look} about="heinzel" />}
+        {!retired && <JobAsks sessionId={sessionId} name={name} look={look} about="jobs" />}
         {!jobs.service && !retired && <NoService jobs={jobs} />}
         {jobs.jobs.length === 0 && !writing && (
           <div className="flex flex-col gap-1 text-sm text-muted-foreground">

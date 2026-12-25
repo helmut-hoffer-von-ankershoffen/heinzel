@@ -1,5 +1,6 @@
 // The typed client: paths and models come from web/openapi.json, which `make fix` regenerates from the operations.
 import createClient, { type Middleware } from "openapi-fetch";
+import { afresh } from "./afresh";
 import { readDeadline } from "./deadline";
 import { dropRefusedDevice } from "./device";
 import type { paths } from "./schema";
@@ -22,6 +23,7 @@ const bearer: Middleware = {
   onRequest({ request }) {
     const value = token();
     if (value) request.headers.set("Authorization", `Bearer ${value}`);
+    if (request.method === "GET") for (const [name, word] of Object.entries(afresh())) request.headers.set(name, word);
     return request;
   },
 };

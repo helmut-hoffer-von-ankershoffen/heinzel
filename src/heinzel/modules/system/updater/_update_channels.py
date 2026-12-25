@@ -5,6 +5,7 @@ __lazy_modules__ = [
     "heinzel.modules.system._listed_releases",
     "heinzel.modules.system._models",
     "heinzel.modules.system._service",
+    "heinzel.modules.system.updater",
     "heinzel.modules.system.updater._update_rules",
 ]
 
@@ -27,6 +28,7 @@ from heinzel.modules.system._github import RateLimitedError
 from heinzel.modules.system._listed_releases import DEFAULT_REPOSITORY
 from heinzel.modules.system._models import UpdateResult
 from heinzel.modules.system._service import RELEASE_TIMEOUT
+from heinzel.modules.system.updater import _github_kept
 from heinzel.modules.system.updater._update_install import UpdateInstall
 from heinzel.modules.system.updater._update_rules import (
     AGREED,
@@ -132,7 +134,8 @@ class UpdateChannels(UpdateInstall):
         return _channel_file.ChannelFile(repository, cache)
 
     def _looked_by_hand(self, current: str, channel: UpdateChannel) -> str | None:
-        """The newest release for a plan a person asks for: it sees what the update will, and changes no note."""
+        """The newest release for a plan a person asks for, anew: it sees what the update will, and changes no note."""
+        _github_kept.ask_again()
         with _channel_file.by_hand("look"):
             return self._asked_latest(current, channel)
 
@@ -200,6 +203,7 @@ class UpdateChannels(UpdateInstall):
         except InvalidVersion:
             msg = f"`{version}` is no version; a version reads like 0.9.100 or 0.9.99rc76."
             raise HeinzelError(msg) from None
+        _github_kept.ask_again()
         shown = shown_version(wanted)
         if Version(wanted) < parse_version(current):
             msg = f"hz {shown} is older than {shown_version(current)}, which you have; hz never goes back."

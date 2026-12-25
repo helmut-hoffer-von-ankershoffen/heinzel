@@ -258,7 +258,18 @@ def touches_web(changed: list[str]) -> bool:
 PUSH_TIMEOUT = (
     300  # the hard cap on the push check (target 120 s: the unit step's session timeout), room for a cold start
 )
+BUSY_ROOM = 3  # times a cap on a busy machine: 900 s hold the unit step's moved limit of 600 s and the steps before it
 TYPES = '"&mypy=uv run mypy" "&pyright=uv run pyright"'
+
+
+def limit(seconds: int) -> int:
+    """The wall time a check may take: `BUSY_ROOM` times `seconds` on a person's machine that has more to do than CPUs.
+
+    A green check that waited for a CPU was ended at its cap and refused the push. A runner in CI keeps the cap.
+    """
+    if os.environ.get("CI") or not hasattr(os, "getloadavg"):
+        return seconds
+    return BUSY_ROOM * seconds if max(os.getloadavg()) > (os.cpu_count() or 1) else seconds
 
 
 def python_overrides(changed: list[str], selected: list[str] | None = None) -> list[str]:
@@ -995,7 +1006,7 @@ def main() -> None:
             delegate,
             check=False,
             env={**os.environ, DELEGATED: "1"},
-            timeout=GATE_MAX_WAIT + PUSH_TIMEOUT + HANDOVER_SETUP,
+            timeout=GATE_MAX_WAIT + BUSY_ROOM * PUSH_TIMEOUT + HANDOVER_SETUP,  # the most the run itself may take
         )
         sys.exit(handed.returncode)
     if args.mode.startswith("early-") and configured_mixed_early_guards(parser):
@@ -1013,12 +1024,12 @@ def main() -> None:
         selected = configured_python_selection(parser, changed, base, show=args.show_python_push_plan)
         run_scoped_push(changed, parser)
         if not changed or not all(path.startswith("plugins/") for path in changed):
-            sys.exit(run_check(push_command(changed, selected), check=False, timeout=PUSH_TIMEOUT).returncode)
+            sys.exit(run_check(push_command(changed, selected), check=False, timeout=limit(PUSH_TIMEOUT)).returncode)
         args.mode = "fast"  # everything else is the full fast gate
     if not changed or not all(path.startswith("plugins/") for path in changed):
         run_check(
             ["make", "preflight" if args.mode == "preflight" else "check-fast", *base_arguments],
-            timeout=1800 if args.mode == "preflight" else 300,
+            timeout=1800 if args.mode == "preflight" else limit(300),
         )
         return
     toolkit = [sys.executable, str(Path(__file__).with_name("plugin_tooling.py")), "--toolkit", TOOLKIT, "hz-plugin"]

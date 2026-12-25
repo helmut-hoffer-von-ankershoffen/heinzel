@@ -1,0 +1,25 @@
+"""How the CLI shows new mail; names and subjects are other people's words and are text, never markup."""
+
+from rich.console import Group, RenderableType
+from rich.table import Table
+from rich.text import Text
+
+from heinzel.modules.mail._models import NewMail
+
+
+def render_new(result: NewMail) -> RenderableType:
+    """One row per mail, then what is missing."""
+    notes = [Text(each, style="yellow") for each in result.warnings]
+    if not result.mails:
+        return Group(*notes, Text(f"No new mail since {result.since.astimezone():%Y-%m-%d %H:%M}."))
+    table = Table("Came", "From", "Subject")
+    for each in result.mails:
+        style = "bold" if each.unread else ""
+        table.add_row(
+            Text(f"{each.received_at.astimezone():%d %b %H:%M}"),
+            Text(each.sender, style=style),
+            Text(each.subject or "(no subject)", style=style),
+        )
+    if result.left_out:
+        notes.append(Text(f"{result.left_out} more came in this time.", style="dim"))
+    return Group(table, *notes)

@@ -5,7 +5,7 @@ description: What data is processed when you visit heinzel.team or use the hz ap
 
 # Privacy notice
 
-*Status: 28 November 2026.*
+*Status: 25 December 2026.*
 
 ## In short
 
@@ -30,8 +30,9 @@ Use the same address for any data protection question.
 
 ## 2. What we process ourselves
 
-The website consists of static files. We run no server of our own, keep no access logs of our own and do not analyse
-visits. The only data we receive ourselves is what you write to us (section 5), and, in future, reports you explicitly send (section 10).
+The website consists of static files. We run no web server of our own, keep no access logs of our own and do not analyse
+visits. The only data we receive ourselves is what you write to us (section 5), what the push relay needs if you switch
+it on in the app (section 9) and, in future, reports you explicitly send (section 10).
 
 ## 3. Hosting on GitHub Pages
 
@@ -121,41 +122,49 @@ agencies, no advertising networks and no social plug-ins.
 
 ## 9. The hz app (Heinzelmännchen)
 
-The `hz` app is free software that you install and run on your own computer. We operate no service the app sends data
-to; the music player contacts the band host after you press Play (see "Music tracks" below). Having reviewed the source code (the Python package, the web interface and the desktop shell):
+The `hz` app is free software that you install and run on your own computer. It sends nothing to a service of ours unless
+you switch on push notices or play one of the project's albums (both below). Having reviewed the source code (the Python package, the web
+interface and the desktop shell):
 
 - **No telemetry.** The app contains no code that sends usage data, crash reports or metrics to us or to third parties; this is a
   project rule ([ADR 0027](adr/0027-nothing-is-sent-home.md)). The `hz report` command writes a local log in your state directory and copies it into your own team's repository only
   when you tell it to.
-- **Check for new versions (automatic).** When you run `hz` in a terminal, the app asks `github.com` for the latest
-  release in the background, at most once an hour (`api.github.com` only as a fallback, see
-  [ADR 0031](adr/0031-update-check.md)). GitHub receives your IP address and the identifier `heinzel/<version>`; no
-  access token is sent. The check does not run in CI environments. Turn it off with the
-  `update_check` setting or `HZ_UPDATE_CHECK=false`.
+- **What hz's requests for versions and plugins carry.** Your IP address, the User-Agent `heinzel/<version>`, and an
+  address that names the repository, packages and versions asked for. hz adds no identifier or data of yours. Where it
+  reads `api.github.com` for plugins, it uses the GitHub CLI `gh` with your login if `gh` is installed, else the token you set
+  as `GH_TOKEN` or `GITHUB_TOKEN`, else nothing.
+- **Check for new versions (automatic).** When you run a command, `hz` asks `github.com` for the latest release in the
+  background, at most once an hour. On the Beta and Dev channels it also asks `pypi.org`; `api.github.com` is the
+  fallback ([ADR 0031](adr/0031-update-check.md)). No access token is sent. The check does not run in CI environments.
+  Turn it off with the `update_check` setting or `HZ_UPDATE_CHECK=false`.
 - **Automatic updates (on; turn them off in the footer's Updates pane or in Settings).** Only while the web app's
-  server (`hz ui serve`) runs, and only for an installed hz (never from a source checkout, under tests or in CI). Every 30
-  minutes (plus up to 5 at random; the first 1 to 5 minutes after it starts) it asks:
-  - `github.com`: one `HEAD` of the repository's `releases/latest` page, for the latest release's version; only if
-    that fails, one GET to `api.github.com` for the same.
-  - `pypi.org`: one GET for each plugin installed from PyPI (its release list), and, only when a newer hz exists, one
-    GET for that hz release (when its files were uploaded).
-  - `api.github.com`: only for an hz installed from a release tag and only when a newer one exists, up to three GETs
-    (the release, its tag, and the tag object) for the commit the tag names; again up to three right before
-    installing.
+  server (`hz ui serve`) runs, and only for an installed hz (never from a source checkout, under tests or in CI). It
+  looks 1 to 5 minutes after it starts, then about every 30 minutes, on the Dev channel about every minute:
+  - `github.com`, `pypi.org` and `api.github.com` for the newest hz, as above, and when there is a newer one for that
+    release's files, commit and test verdict.
+  - `pypi.org` for the releases of each plugin installed from PyPI; `github.com` and `api.github.com` for those of
+    plugins installed from GitHub.
   - When installing, after a 30-second warning: `uv` downloads exactly the announced versions from PyPI (`pypi.org`,
-    `files.pythonhosted.org`) or, for hz from a release tag, from `github.com`. It may also contact the git remote of a
-    plugin you installed from git, to find the commit already installed; it installs nothing new from there.
-  - What is sent: hz's own requests carry what any HTTP request does (your IP address) and the User-Agent
-    `heinzel/<version>`; their addresses name the repository, the packages and the versions. No token, account,
-    identifier or data of yours.
+    `files.pythonhosted.org`) or from `github.com`, and may contact the git remote of a plugin you installed from git.
+    The desktop app comes from `github.com`.
   - Turn automatic updates off with the `auto_update` setting or `HZ_AUTO_UPDATE=false`. With `update_check` off
     (`HZ_UPDATE_CHECK=false`), none of these requests is made
     ([ADR 0116](adr/0116-automatic-updates-are-scheduled-by-the-running-app-server.md)).
-- **Plugin catalog and search (on your action).** The plugin area queries `api.github.com` for plugin repositories (the
-  search term is part of the request); adding a plugin from PyPI sends the package name to `pypi.org`. If the GitHub CLI
-  `gh` is installed, the GitHub queries run with your login there. Commands such as `hz system release` and
-  `hz system changelog --newer` also query GitHub. If `GH_TOKEN` or `GITHUB_TOKEN` is set, the token goes only to
-  `api.github.com`.
+- **Plugin catalog and search (on your action).** The plugin area reads the catalog from `heinzel.team` (this website,
+  section 3), and pictures of plugins from `raw.githubusercontent.com`. A search asks `api.github.com` with your search
+  term. Adding a plugin from PyPI sends the package name to `pypi.org`. `hz system release` and
+  `hz system changelog --newer` ask the same hosts for hz's releases and notes.
+- **Push notices to your iPhone, iPad or Mac app (preview, off by default).** After you switch on `push_notices` and
+  allow it in the app, your computer sends each notice to our relay `push.heinzel.team`, which hands it to Apple
+  ([ADR 0176](adr/0176-push-notices-through-a-heinzel-relay-end-to-end-encrypted.md)).
+  - *What the relay receives:* your computer's IP address, a public key of this installation, your device's Apple push
+    token, and for each notice the time, the size and the encrypted text. Neither we nor Apple can read the text.
+  - *Purpose:* delivering the notices you asked for.
+  - *Legal basis:* Art. 6(1)(b) GDPR. <!-- LAWYER: legal basis is a proposal -->
+  - *Recipients and third country:* Cloudflare, Inc., USA, which runs the relay for us (see section 4), and Apple Inc.,
+    USA, which delivers the push. <!-- LAWYER: confirm the recipients and the transfer basis for Apple -->
+  - *Retention:* the relay keeps no logs. It deletes the push token 60 days and the installation's key 90 days after
+    they were last registered, the push token also when the device is unregistered.
 - **AI providers (your choice).** By default the app uses the Claude Code CLI on your computer, which talks to
   Anthropic; other providers (for example OpenAI) can be configured. Prompts and content go to the provider you choose
   and are subject to its terms.

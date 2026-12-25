@@ -645,8 +645,8 @@ class UpdateService(UpdateChannels):
     ) -> UpdatePlan:
         """What a confirmed update would change: hz (to `named` if given), each plugin, and whether the app comes along.
 
-        Only asks (the release source, PyPI, GitHub tags); nothing is installed. What can't be asked says so and moves
-        nothing. Its `token` names exactly this plan, so an update can tell whether it still holds.
+        Only asks (the release source, PyPI, GitHub tags), and anew: a person wants to know now. What can't be asked
+        says so, and moves nothing. Its `token` names exactly this plan, so an update can tell whether it still holds.
         """
         pins = self._installation.plugin_pins()
         with step(log, "update.plan", operation="system.update") as outcome:
