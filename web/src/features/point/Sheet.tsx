@@ -159,7 +159,7 @@ export function Sheet({
           </dl>
         </details>
         {(error || (draft.unanswered && !sending)) && (
-          <p role="alert" className="text-sm text-bad">
+          <p role="alert" ref={intoView} className="text-sm text-bad">
             {error ? t("point.failed", { error }) : t("point.unanswered")}
           </p>
         )}
@@ -184,6 +184,9 @@ export function Sheet({
 /** "the card "Doctor"": what was pointed at; nothing for the page itself. */
 const aside = ({ page, element, sort }: Draft["place"]): string =>
   element === page ? "" : t(`point.sort.${sort}`, { name: element });
+
+/** On a phone the end of the sheet is out of sight: why nothing was sent must not wait there for a second press. */
+const intoView = (element: HTMLElement | null) => element?.scrollIntoView({ block: "nearest" });
 
 /** Closing keeps the draft; the next start opens it again. */
 export const closeSheet = () => setPoint({ stage: "off", error: null });

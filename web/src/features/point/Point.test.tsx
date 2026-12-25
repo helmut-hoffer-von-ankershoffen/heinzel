@@ -330,8 +330,10 @@ it("sends nothing elsewhere than it said, shows the new place, and sends there w
   const field = await written();
   goes = { ready: true, tracker: "Other", adapter: "other", project: "heinzel" }; // in a terminal, meanwhile
   const press = async () => userEvent.click(within(await sheet()).getByRole("button", { name: "Send" }));
+  const seen = vi.spyOn(Element.prototype, "scrollIntoView");
   await press();
   expect(await screen.findByRole("alert")).toHaveTextContent(`Not sent: ${refusal}`);
+  expect(seen.mock.contexts).toContain(screen.getByRole("alert")); // on a phone it lies below the fold
   expect(field).toHaveValue("Larger letters. I sit far away.");
   expect(within(await sheet()).getByText(/^It goes to Other and nowhere else/)).toBeVisible();
   await press();
