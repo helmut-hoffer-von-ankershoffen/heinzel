@@ -3,7 +3,6 @@
 __lazy_modules__ = [
     "heinzel.modules.system._models",
     "heinzel.modules.system.updater._plugin_standing",
-    "heinzel.modules.system.updater._update_steps",
 ]
 
 import json
@@ -27,7 +26,6 @@ from heinzel.modules.system._models import (
     UpdateResult,
 )
 from heinzel.modules.system.updater._plugin_standing import standing
-from heinzel.modules.system.updater._update_steps import APP_STAYS
 from heinzel.services.install import _channels
 
 if TYPE_CHECKING:  # read only through attributes: an hz updated in place renders with the old models (see below)
@@ -132,6 +130,9 @@ NOT_COMPARED, MADE_UP_FOR = "hz could not compare its files yet", "Its backgroun
 Kept here, not imported, and no field of its own: see `render_update`."""
 NO_WAY_BACK = "This update had no copy to go back to"
 """How it says that it went on without one (`updater/_update_back.WITHOUT_COPY`)."""
+APP_STAYS = "The Mac app stays "
+"""How `services.install._channels.app_stays` begins. Kept here too: an hz updated in place loads this file after the
+install, and still holds what its list of steps had loaded before (`updater/_update_steps`) as it was."""
 SETTLED = frozenset({"verified", "not-installed", "self"})
 
 

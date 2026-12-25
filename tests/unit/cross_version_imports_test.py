@@ -34,6 +34,12 @@ VERSIONS = ("0.9.66", "0.9.99rc33", "0.9.99rc33-web")
 """The oldest release users update from (ADR 0180), and the last one with the channel Dev's earlier names: a command
 after boot, and its web server after a window opened, whose files another process replaces."""
 DEFINING = VERSIONS  # recorded with their `define` lines
+UPDATER = "heinzel.modules.system.updater"
+LOADED_BY_THE_INSTALL = tuple(
+    f"{UPDATER}.{name}" for name in ("_announced", "_recovery_staging", "_unreadable", "_update_rules", "_update_steps")
+)
+"""What `hz system update` loads after the boot and before it installs, for its plan and its list of steps: the older
+files too. The manifests know only what the older hz takes from them, so a new file may ask them for nothing else."""
 # Packages the kernel move (KERNEL-HARNESS-056) fills: loading a moved resident class here
 # after a swap bypasses its compatibility facade. Helper and package loads alone are harmless.
 FACADE_ONLY = ("heinzel.spec", "heinzel.services")
@@ -101,6 +107,9 @@ def published(version: str) -> Published:
             record.takes[rest[0]] = set(rest[1].split(",")) if len(rest) > 1 else set()
         elif kind == "lazy" and not rest[0].startswith(TEST_HARNESS):
             record.lazy.append((rest[0], rest[1], rest[2].split(",") if len(rest) > 2 else []))
+    for _importer, target, names in record.lazy:
+        if target in LOADED_BY_THE_INSTALL:
+            record.resident.setdefault(target, set()).update(names)
     return record
 
 
@@ -360,6 +369,17 @@ def test_a_published_process_can_finish_its_update_on_the_current_tree(version: 
     new = {target: found for target, found in broken.items() if target not in excused}
     assert new == {}, "keep these imports light or keep the names; see heinzel.modules.system.updater"
     assert KNOWN_BROKEN[version] <= set(broken), "remove the entries that work now from KNOWN_BROKEN"
+
+
+@pytest.mark.parametrize("version", VERSIONS)
+def test_words_taken_from_the_older_checklist_after_the_install_are_found(version: str) -> None:
+    # On 25 December 2026 each published hz ended its own update with an ImportError: `_render` came from the new files.
+    tree, render = Tree(SOURCE), "heinzel.modules.system._render"
+    file, package = tree.modules[render]
+    taken = ast.parse(f"from {UPDATER}._update_steps import APP_STAYS").body
+    tree.modules[render] = (ast.Module(body=[*file.body, *taken], type_ignores=[]), package)
+    found = swap_problems(published(version), tree)["heinzel.modules.system._render"]
+    assert found == [f"{render} needs {UPDATER}._update_steps.APP_STAYS"]
 
 
 def _found_by_discovery(old: Published, tree: Tree | SourceTree) -> dict[str, list[str]]:
