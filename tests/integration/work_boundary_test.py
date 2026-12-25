@@ -372,21 +372,26 @@ print(json.dumps(said), flush=True)
 
 
 @pytest.fixture
-def debuggable(tmp_path: Path) -> Iterator[subprocess.Popen[bytes]]:
+def debuggable(tmp_path: Path) -> Iterator["subprocess.Popen[bytes]"]:
     """A program outside that lets itself be debugged, as one from Xcode does; most programs refuse it by themselves."""
     program, allows = tmp_path / "victim", tmp_path / "allows.plist"
-    shutil.copyfile("/bin/sleep", program)
+    shutil.copyfile(PYTHON, program)
     program.chmod(0o755)
-    allows.write_text(
-        '<plist version="1.0"><dict><key>com.apple.security.get-task-allow</key><true/></dict></plist>',
-        encoding="utf-8",
-    )
+    right = "<key>com.apple.security.get-task-allow</key><true/>"
+    allows.write_text(f'<plist version="1.0"><dict>{right}</dict></plist>', encoding="utf-8")
     sign = ["/usr/bin/codesign", "--force", "--sign", "-", "--entitlements", str(allows), str(program)]
     subprocess.run(sign, check=True, capture_output=True, timeout=process_hang())
-    victim = subprocess.Popen([program, "120"], start_new_session=True)
-    yield victim
-    victim.kill()
-    victim.wait()
+    victim = subprocess.Popen(
+        [program, "-S", "-c", "print('up', flush=True); input()"],
+        env={"PYTHONHOME": sys.base_prefix},
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+    )
+    with victim:
+        assert victim.stdout is not None
+        assert victim.stdout.readline() == b"up\n"
+        yield victim
+        victim.kill()
 
 
 def test_a_program_outside_can_not_be_debugged(scene, started, debuggable):
@@ -442,7 +447,7 @@ def test_slow_clients_keep_nobody_out_and_fill_nothing_up(scene, started, monkey
     monkeypatch.setattr(gating, "PATIENCE", 1.0)
     session = started.launch(scene, SLOW, hello("listed.invalid").hex())
     gate, most = session.gate, 0
-    while not select.select([session.process.stdout], [], [], 0.02)[0]:
+    while not select.select([session.process.stdout], [], [], scaled(0.02))[0]:
         with gate._lock:
             most = max(most, sum(one.family != socket.AF_UNIX for one in gate._open))
     assert json.loads(session.process.stdout.readline()) == [0, 0]
