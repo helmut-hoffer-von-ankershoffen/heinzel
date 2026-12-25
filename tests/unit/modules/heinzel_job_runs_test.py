@@ -42,9 +42,9 @@ class Notices:
         self.sent: list[tuple[str, str]] = []
         self.more: list[dict] = []
 
-    def emit_once(self, _kind, title, body, *, asked=False, **more) -> bool:
+    def emit_once(self, _kind, title, body, *, order=None, **more) -> bool:
         self.sent.append((title, body))
-        self.more.append(more | {"asked": asked})
+        self.more.append(more | {"order": order})
         return True
 
 
@@ -79,7 +79,9 @@ class House:
         self.offered = {tool.name for tool in info.function_tools}
         if self.steps:
             name, arguments = self.steps.pop(0)
-            return ModelResponse(parts=[ToolCallPart("use_tool", {"name": name, "arguments": arguments})])
+            if "use_tool" in self.offered and name not in self.offered:
+                name, arguments = "use_tool", {"name": name, "arguments": arguments}
+            return ModelResponse(parts=[ToolCallPart(name, arguments)])
         self.heard = str(messages[-1].parts[-1].content)
         return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, {"report": "All pages answer."})])
 
@@ -183,17 +185,16 @@ def test_a_run_nobody_watches_changes_nothing(house):
     house.job()
     before = house.journal.standing(house.session)
     house.steps = [
-        ("job:change", {"task": "Do something else.", "every_minutes": 5}),
-        ("heinzel:propose", {"name": "Bo", "role": "x", "title": "x", "task": "x", "every_minutes": 5}),
-        ("access:ask", {"reads": ["mail"]}),
-        ("job:list", {}),
+        ("job_change", {"task": "Do something else.", "every_minutes": 5}),
+        ("heinzel_propose", {"name": "Bo", "role": "x", "title": "x", "task": "x", "every_minutes": 5}),
+        ("access_ask", {"reads": ["mail"]}),
+        ("job_list", {}),
         ("agent:propose", {}),
     ]
     house.due()
     assert house.last().outcome == "done"
     assert house.journal.standing(house.session) == before
-    assert '"job:tell"' in house.instructions
-    assert not [name for name in ("job:change", "heinzel:propose", "access:ask") if name in house.instructions]
+    assert house.offered == {"job_tell"}
 
 
 def test_a_run_that_can_use_no_tool_is_offered_none(house):
@@ -206,10 +207,10 @@ def test_a_run_that_can_use_no_tool_is_offered_none(house):
 def test_a_notice_is_sent_once_and_the_same_words_are_not_sent_again(house):
     house.job()
     for _ in range(2):
-        house.steps = [("job:tell", {"text": "The page /about is down."}), ("job:tell", {"text": "And once more."})]
+        house.steps = [("job_tell", {"text": "The page /about is down."}), ("job_tell", {"text": "And once more."})]
         house.due()
     assert house.notices.sent == [("Look after my blog", "The page /about is down.")]
-    house.steps = [("job:tell", {"text": "Now /start is down too."})]
+    house.steps = [("job_tell", {"text": "Now /start is down too."})]
     house.due()
     assert len(house.notices.sent) == 2
 
@@ -381,13 +382,13 @@ def test_a_run_ends_when_what_it_may_use_is_taken_back(house, taken):
 @pytest.mark.parametrize("tell", ["every-time", "needs-you"])
 def test_a_run_that_read_private_data_keeps_its_words_off_the_lock_screen(house, tell):
     house.job(MayRead(data="work-items"), tell=tell)
-    house.steps = [("job:tell", {"text": "Ada is ill."})] if tell == "needs-you" else []
+    house.steps = [("job_tell", {"text": "Ada is ill."})] if tell == "needs-you" else []
     house.due()
     assert house.notices.sent == [("Look after my blog", "There is something to read for you in the chat.")]
 
 
 def test_a_run_works_through_claude_code_too(tmp_path):
-    executable = fake_claude(tmp_path, tool="job:tell", arguments={"text": "A page is down."})
+    executable = fake_claude(tmp_path, tool="job_tell", arguments={"text": "A page is down."})
     house = House(tmp_path, config=FixtureConfig(executable))
     house.job()
     house.due()
@@ -395,6 +396,19 @@ def test_a_run_works_through_claude_code_too(tmp_path):
         assert (house.last().outcome, house.last().report) == ("done", "A real recorded reply")
     assert house.notices.sent == [("Look after my blog", "A page is down.")]
     assert "blog is well" in json.dumps(json.loads((tmp_path / "prompt-input").read_text()))
+
+
+@pytest.mark.parametrize("name", ["heinzel:propose", "agent:model-policy", "Bash"])
+def test_a_tool_claude_code_names_itself_passes_the_checks_of_use_tool(tmp_path, name):
+    executable = fake_claude(tmp_path, tool=name, arguments=CLOCK, itself=True)
+    house = House(tmp_path, config=FixtureConfig(executable))
+    with house.user.local("cli"):
+        assert asyncio.run(house.chat.answer(house.session, "hello")).message.text == "A real recorded reply"
+        asks = house.journal.standing(house.session).asks
+    assert [ask.heinzel.name for ask in asks] == (["Tick"] if name == "heinzel:propose" else [])
+    heard = json.loads((tmp_path / "prompt-input").read_text())["messages"][-1]["parts"][0]
+    assert heard["tool_name"] == "use_tool"
+    assert ("no such tool. use_tool takes these: " in heard["content"]) is (not asks)
 
 
 # Its times -----------------------------------------------------------------------------------------------------------
@@ -527,9 +541,9 @@ CLOCK = {
 
 
 def test_a_heinzel_proposes_another_one_as_one_card_and_nothing_happens_before_the_press(house):
-    chat(house, ("heinzel:propose", {"name": "Tick"}), ("heinzel:propose", CLOCK | {"at": None}))
-    assert '"heinzel:propose"' in house.instructions
-    assert '"job:tell"' not in house.instructions
+    chat(house, ("heinzel_propose", {"name": "Tick"}), ("heinzel_propose", CLOCK | {"at": None}))
+    assert {"heinzel_propose", "job_change", "job_list", "access_ask"} <= house.offered
+    assert "job_tell" not in house.offered
     assert "no yes" in house.heard
     [ask] = house.journal.standing(house.session).asks
     assert (ask.by, ask.access, ask.heinzel.name, ask.heinzel.access.may) == ("heinzel", None, "Tick", [])
@@ -552,24 +566,24 @@ def test_a_heinzel_proposes_another_one_as_one_card_and_nothing_happens_before_t
 )
 def test_what_does_not_fit_is_said_and_leaves_no_card(house, wrong, says):
     with pytest.raises(HeinzelError, match=says):
-        JobTools(house.crud, house.session, None).dispatch("heinzel:propose", CLOCK | wrong)
+        JobTools(house.crud, house.session, None).dispatch("heinzel_propose", CLOCK | wrong)
     assert house.journal.standing(house.session).asks == []
 
 
 def test_in_the_chat_a_heinzel_changes_the_words_and_times_of_its_own_job_at_once(house):
     house.job()
-    chat(house, ("job:change", {"every_minutes": 30}))
+    chat(house, ("job_change", {"every_minutes": 30}))
     assert "every 30 minutes" in house.heard
     [now] = house.journal.standing(house.session).jobs
     assert (now.job.when.every_minutes, now.job.task) == (30, "Say whether the blog is well.")
     tools = JobTools(house.crud, house.session, None)
-    tools.dispatch("job:change", {"task": "Say hello.", "paused": True})
+    tools.dispatch("job_change", {"task": "Say hello.", "paused": True})
     [now] = house.journal.standing(house.session).jobs
     assert (now.job.when.every_minutes, now.job.task, now.paused) == (30, "Say hello.", True)
     with pytest.raises(HeinzelError, match="no such job"):
-        tools.dispatch("job:change", {"job_id": "another", "task": "x"})
+        tools.dispatch("job_change", {"job_id": "another", "task": "x"})
     with pytest.raises(HeinzelError, match="does not fit"):
-        tools.dispatch("job:change", {"may": [{"kind": "read", "data": "mail"}]})
+        tools.dispatch("job_change", {"may": [{"kind": "read", "data": "mail"}]})
 
 
 def test_what_it_may_use_is_a_question_too(house):
@@ -578,18 +592,30 @@ def test_what_it_may_use_is_a_question_too(house):
     asks = {"reads": ["calendar"], "why": "For your morning."}
     for kernel in (None, house.kernel):  # hz can't tell, or nothing here reads a calendar
         with pytest.raises(HeinzelError):
-            JobTools(house.crud, house.session, kernel).dispatch("access:ask", asks)
+            JobTools(house.crud, house.session, kernel).dispatch("access_ask", asks)
     house.kernel.lets = lambda _: [(record, day)]
-    JobTools(house.crud, house.session, house.kernel).dispatch("access:ask", asks)
+    JobTools(house.crud, house.session, house.kernel).dispatch("access_ask", asks)
     [ask] = house.journal.standing(house.session).asks
     assert (ask.access, ask.why) == (Access(may=[MayRead(data="calendar")]), "For your morning.")
     assert house.journal.access(house.session) == Access()
 
 
+def test_a_chat_knows_the_time_where_its_person_is(house, monkeypatch):
+    monkeypatch.setenv("TZ", "Asia/Tokyo")
+    time.tzset()
+    try:
+        chat(house)
+    finally:
+        monkeypatch.undo()
+        time.tzset()
+    assert f"{datetime.now(ZoneInfo('Asia/Tokyo')):It is %A, %Y-%m-%d}" in house.prompts[0]
+    assert "(Asia/Tokyo)" in house.prompts[0]
+
+
 def test_the_list_says_what_the_heinzel_has(house):
     house.job()
     tools = JobTools(house.crud, house.session, None)
-    said = json.loads(tools.dispatch("job:list", {}))
+    said = json.loads(tools.dispatch("job_list", {}))
     assert (said["jobs"][0]["state"], said["you_may_use"]) == ("on", [])
     with pytest.raises(HeinzelError, match="no such tool"):
-        tools.dispatch("job:tell", {"text": "Hello"})
+        tools.dispatch("job_tell", {"text": "Hello"})

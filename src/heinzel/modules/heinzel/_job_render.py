@@ -145,7 +145,9 @@ def render_jobs(result: HeinzelJobs) -> RenderableType:
     parts.append(Text("\n".join(["", "In its jobs:", *_access_lines(result.access)])))
     parts += [Text("\n".join(["", *_ask_lines(ask)])) for ask in result.asks]
     if result.jobs and not result.service:
-        parts.append(Text("\nThe background service does not run, so no job starts by itself."))
+        parts.append(
+            Text("\nThe background service is off, so no job starts by itself. Switch it on: hz system daemon install")
+        )
     return Group(*parts)
 
 

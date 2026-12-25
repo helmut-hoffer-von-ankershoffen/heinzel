@@ -149,10 +149,7 @@ def test_the_time_goes_out_once_an_hour_and_the_run_is_offered_no_tool(pip):
 
 
 def test_a_private_morning_needs_no_folder_and_no_press(pip):
-    pip.steps = [
-        ("mcp__hz__life_day", {}),
-        ("use_tool", {"name": "job:tell", "arguments": {"text": "Take the book for Ada."}}),
-    ]
+    pip.steps = [("mcp__hz__life_day", {}), ("job_tell", {"text": "Take the book for Ada."})]
     pip.report = "Dinner at 19:00. You could answer Ada: “I'll be there, with the book.”"
     [let], run = pip.run(MORNING, "calendar")
     assert (let.schedule, run.outcome, run.report) == ("0 7 * * MON,TUE,WED,THU,FRI", "done", pip.report)
@@ -187,7 +184,7 @@ def test_no_case_depends_on_which_ai_thinks(pip, tmp_path, case, access):
         _, run = pip.run(job, *reads, plugin=DummyModels())
         report = "42"
     else:
-        tells = {"tool": "job:tell", "arguments": {"text": "Look at this."}} if job.tell == "needs-you" else {}
+        tells = {"tool": "job_tell", "arguments": {"text": "Look at this."}} if job.tell == "needs-you" else {}
         _, run = pip.run(job, *reads, config=FixtureConfig(fake_claude(tmp_path, **tells)))
         report = "A real recorded reply"
         assert job.task in json.dumps(json.loads((tmp_path / "prompt-input").read_text(encoding="utf-8")))

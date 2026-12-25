@@ -40,7 +40,7 @@ CALLS = [
     ("mcp__hz__system_bookmark_add", {"name": "x", "command": "system doctor"}),
     ("mcp__external__servers", {}),
 ]
-JOB_TOOLS = {"use_tool", "final_result"}
+JOB_TOOLS = {"job_tell", "final_result"}
 CALENDAR = MayRead(data="calendar")
 
 

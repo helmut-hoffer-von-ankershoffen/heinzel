@@ -49,7 +49,7 @@ def test_one_press_makes_the_heinzel_and_its_first_run_goes_on_by_itself(app, ke
 
     pip = post("new-chat", request_id="make-pip", name="Pip")["session_id"]
     with kernel.resolve(CurrentUser).local("cli"):  # what the Heinzel does in its chat
-        JobTools(kernel.resolve(SessionCrud), pip, kernel).dispatch("heinzel:propose", CLOCK)
+        JobTools(kernel.resolve(SessionCrud), pip, kernel).dispatch("heinzel_propose", CLOCK)
     [ask] = jobs(pip)["asks"]
     assert (ask["heinzel"]["name"], ask["heinzel"]["access"], ask["problem"]) == ("Tick", {"may": []}, None)
     after = post("answer-ask", session_id=pip, ask_id=ask["ask_id"], digest=ask["digest"], yes=True)

@@ -115,9 +115,23 @@ def next_start(hours: Hours, now: datetime) -> datetime | None:
     return datetime(day.year, day.month, day.day, hours.start, tzinfo=hours.zone)
 
 
-def was_asked(notice: Notice) -> bool:
-    """Whether its person ordered it for its time; no notice of an older hz in memory says so."""
-    return getattr(notice, "asked", False) is True
+def order_of(notice: Notice) -> str | None:
+    """What its person ordered it for; no notice of an older hz in memory says so."""
+    return getattr(notice, "order", None)
+
+
+def take_place(notices: list[Notice], new: Notice) -> None:
+    """Let an ordered notice take the place of the one before, so that an hourly one is one line and not 24 a day.
+
+    The one before stays as resolved until the next, for the heads to take it off the screen.
+    """
+    if (order := order_of(new)) is None:
+        return
+    address = (new.kind, new.route, new.command)
+    same = [n for n in notices if order_of(n) == order and (n.kind, n.route, n.command) == address]
+    gone = {n.id for n in same if n.resolved_at is not None}
+    notices[:] = [n for n in notices if n.id not in gone]
+    resolve_replaced(notices, {index: n for index, n in enumerate(notices) if n in same}, new.at)
 
 
 def within_rate(
@@ -130,10 +144,12 @@ def within_rate(
     shown = sum(
         1
         for notice in notices
-        if notice.delivered_at is not None and now - RATE_WINDOW < notice.delivered_at <= now and not was_asked(notice)
+        if notice.delivered_at is not None
+        and now - RATE_WINDOW < notice.delivered_at <= now
+        and order_of(notice) is None
     )
-    room = [notice.id for notice in waiting if not was_asked(notice)][: max(0, settings.per_hour - shown)]
-    return [notice for notice in waiting if was_asked(notice) or notice.id in room]
+    room = [notice.id for notice in waiting if order_of(notice) is None][: max(0, settings.per_hour - shown)]
+    return [notice for notice in waiting if order_of(notice) is not None or notice.id in room]
 
 
 def decide(  # noqa: PLR0913 - what the rules look at
@@ -143,19 +159,19 @@ def decide(  # noqa: PLR0913 - what the rules look at
     *,
     urgent: bool,
     recent: Sequence[Notice],
-    asked: bool = False,
+    order: str | None = None,
 ) -> Decision:
     """Whether and when a new notice pops up.
 
     Quiet mode holds everything, urgent notices too: it is the switch a person flips to be left alone. The rate
     limit counts the pop-ups of the last hour. Outside working hours a notice that isn't urgent waits for the next
-    start of them instead of being lost. One that was `asked` for its time comes then, whatever the hour and the rate.
+    start of them instead of being lost. One with an `order` for its time comes then, whatever the hour and the rate.
     """
     if settings.quiet:
         return Decision(popup=False, held="quiet mode is on: hz system config set system.notify.quiet false", due=now)
-    if asked:
+    if order is not None:
         return Decision(popup=True, held=None, due=now)
-    popups = sum(1 for n in recent if n.popup and now - RATE_WINDOW < n.at <= now and not was_asked(n))
+    popups = sum(1 for n in recent if n.popup and now - RATE_WINDOW < n.at <= now and order_of(n) is None)
     if popups >= settings.per_hour:
         return Decision(
             popup=False,

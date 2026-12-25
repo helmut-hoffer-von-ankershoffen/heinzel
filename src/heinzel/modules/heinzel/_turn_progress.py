@@ -32,12 +32,17 @@ from heinzel.spec._model import BaseModel
 MOST_STEPS = 200
 """How many steps one answer lists; a chat turn makes 160 calls at most, unless the person set more requests."""
 _WORDS: Mapping[str, str] = {
+    "access_ask": "Ask to use more of your data",
     "agent:current": "Read what this Heinzel does",
     "agent:propose": "Suggest what this Heinzel does",
     "artifact:associate": "Link a document",
     "conversation:summary": "Sum up the older conversation",
     "connected_read": "Read an approved source",
     "connected_read_set": "Read the approved sources",
+    "heinzel_propose": "Suggest a new Heinzel",
+    "job_change": "Change one of its jobs",
+    "job_list": "Look at its jobs",
+    "job_tell": "Send you a notice",
     "mcp:external-call": "Use a tool of an MCP server",
     "mcp:external-schema": "Read how a tool works",
     "mcp:external-servers": "Look at your MCP servers",
@@ -67,7 +72,7 @@ _LONGEST = 120
 
 def own_step(name: str) -> str:
     """The name a call of one of the turn's own tools goes by; the model may ask for one that is not there."""
-    return name if name in _WORDS else "unavailable"
+    return next((known for known in (name, name.replace(":", "_")) if known in _WORDS), "unavailable")
 
 
 class TurnStep(BaseModel):

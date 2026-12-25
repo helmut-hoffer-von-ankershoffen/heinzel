@@ -89,11 +89,17 @@ def _pressed(current: CurrentUser) -> None:
 
 
 def _service_runs(kernel: Kernel) -> bool:
-    """Whether the background service is there and not paused; False when hz can't tell."""
+    """Whether the background service starts jobs now; False when hz can't tell.
+
+    Its own heartbeat says so, wherever it runs. The one before says nothing: then it counts if login starts it.
+    """
     if not kernel.provides(DaemonAttestation):
         return False
     try:
-        status = kernel.resolve(DaemonAttestation).status()
+        daemon = kernel.resolve(DaemonAttestation)
+        if getattr(daemon, "serving", lambda: False)():
+            return True
+        status = daemon.status()
     except (HeinzelError, OSError):
         return False
     return status.installed and getattr(status, "loaded", True) and not getattr(status, "paused", False)

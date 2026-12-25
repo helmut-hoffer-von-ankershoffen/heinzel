@@ -65,7 +65,7 @@ def test_a_summary_is_written_once_and_kept_until_much_has_been_added(talk):
         assert len(json.dumps(talk.told()[:-1])) <= ROOM
     assert due == [5, 8, 11]
     assert len(talk.asked) == 13 + len(due)
-    notes, *newest = talk.told()
+    notes, *newest = [entry for entry in talk.told() if entry["role"] != "system"]  # hz says the time there
     assert notes["role"] == "summary_of_older_messages"  # data in the conversation, not a word of hz
     assert notes["text"] == NOTES
     assert [entry["text"].split()[:2] for entry in newest if entry["role"] == "user"][-1] == ["message", "12"]
