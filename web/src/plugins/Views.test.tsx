@@ -28,6 +28,7 @@ const props = {
   compact: false,
   run: () => undefined,
   submit: async () => undefined,
+  pressDoes: () => undefined,
 };
 
 const Plain = () => <p>Independent view</p>;
