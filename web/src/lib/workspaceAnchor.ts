@@ -136,6 +136,8 @@ export function anchorWorkspace(
     window.visualViewport?.addEventListener("scroll", cleanup);
   };
   const interaction = (event: Event) => {
+    // The page can have grown since the last notification: hold the place first, or the new baseline swallows it.
+    if (scroller.scrollTop === scroll) reconcile();
     const target = event.target instanceof Node && workspace.contains(event.target) ? event.target : null;
     const down = event.type === "pointerdown";
     if (!tabPressOnly) interacting = target;

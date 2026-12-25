@@ -14,6 +14,7 @@ from rich.console import Console
 from heinzel.heads import _desktop_installation as desktop
 from heinzel.heads import _desktop_messages as say
 from heinzel.heads import _desktop_seal as seal
+from heinzel.heads._desktop_lifecycle import REOPEN_BEHIND
 from heinzel.heads.cli import _app
 
 pytestmark = pytest.mark.unit
@@ -138,6 +139,13 @@ def test_open_launches_the_installed_app_and_says_which(launcher):
     assert launched == [["/usr/bin/open", str(APP)]]
     assert not installs
     assert out.getvalue().strip() == f"Opened {APP}"
+
+
+def test_an_app_nobody_saw_restart_opens_again_behind_what_is_in_front(launcher, monkeypatch):
+    _state, launched, _installs = launcher
+    monkeypatch.setenv(REOPEN_BEHIND, "1")
+    _app._reopen(_consoles()[1], APP)
+    assert launched == [["/usr/bin/open", "-g", str(APP)]]
 
 
 def test_open_installs_first_when_the_app_is_missing(launcher):
