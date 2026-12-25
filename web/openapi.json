@@ -30980,22 +30980,16 @@
             "type": "string"
           },
           "usd": {
-            "anyOf": [
-              {
-                "maximum": 1000.0,
-                "minimum": 0.01,
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "US dollars a day, at list prices; empty: no limit.",
-            "title": "Usd"
+            "description": "US dollars a day, at list prices; 0: no limit.",
+            "maximum": 1000.0,
+            "minimum": 0.0,
+            "title": "Usd",
+            "type": "number"
           }
         },
         "required": [
-          "session_id"
+          "session_id",
+          "usd"
         ],
         "title": "heinzel_limit_jobs_Input",
         "type": "object"

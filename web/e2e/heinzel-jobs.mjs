@@ -290,8 +290,8 @@ function workspace({
       view.last_run = begun;
       return begun;
     },
-    "/api/heinzel/limit-jobs": ({ usd = null }) => {
-      now.limit = { ...now.limit, usd, until: usd !== null && now.limit.used_usd >= usd ? at(9) : null };
+    "/api/heinzel/limit-jobs": ({ usd }) => {
+      now.limit = { ...now.limit, usd: usd || null, until: usd && now.limit.used_usd >= usd ? at(9) : null };
       return state();
     },
     "/api/heinzel/go-on": () => {
@@ -529,6 +529,26 @@ async function watch(options) {
   await older.getByText("Google Doc", { exact: false }).first().waitFor();
   assert.doesNotMatch(await older.textContent(), /could not|Notification drafts|Connected read|Skill draft/);
   await sound("older");
+  assert.deepEqual(errors, []);
+  await context.close();
+}
+
+/** Its jobs have used up their day: what that means, the one press that goes on, and how much it may be. */
+async function held(options) {
+  const hz = workspace({ jobs: [{ job: talks, state: "on", next_run: at(9), last_run: run("run-1") }] });
+  hz.now.limit = { usd: 1, used_usd: 1.024, until: at(9), went_on: 0 };
+  const { page, context, press, sound, errors } = await opened(options.browser, { ...options, view: "held", hz });
+  const why = "Paused until tomorrow: its jobs used about $1.02 today, and their limit is $1.00 a day.";
+  await page.getByText(why).waitFor();
+  await sound("paused");
+  await press(page.getByRole("button", { name: "Go on today" }));
+  await page.getByText(why).waitFor({ state: "detached" });
+  assert.equal(hz.now.limit.went_on, 1);
+  const costs = page.getByRole("region", { name: "What it costs" });
+  await costs.getByRole("combobox", { name: "What its jobs may use in a day" }).selectOption("Up to $5.00");
+  await page.waitForFunction(() => document.querySelector('select[id] option[value="5"]:checked'));
+  assert.equal(hz.now.limit.usd, 5);
+  await sound("limit", costs);
   assert.deepEqual(errors, []);
   await context.close();
 }
@@ -1089,7 +1109,7 @@ try {
         for (const mode of modes(engine, width)) {
           const options = { browser, engine, width, mode };
           try {
-            for (const walk of [first, created, otherAi, report, reports, day, watch, today, change, chat, meet])
+            for (const walk of [first, created, otherAi, report, reports, day, held, watch, today, change, chat, meet])
               if (!walked || walk.name === walked) await walk(options);
           } catch (error) {
             // What stood on the screen says more than the line that waited.

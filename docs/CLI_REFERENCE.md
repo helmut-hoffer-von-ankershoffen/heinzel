@@ -1422,16 +1422,16 @@ Say how much a Heinzel&#x27;s jobs may use in a day; then they pause until tomor
 **Usage**:
 
 ```console
-$ hz heinzel limit-jobs [OPTIONS] {session_id}
+$ hz heinzel limit-jobs [OPTIONS] {session_id} {usd}
 ```
 
 **Arguments**:
 
 * `session_id <str>`: [required]
+* `usd <float>`: US dollars a day, at list prices; 0: no limit.  [required]
 
 **Options**:
 
-* `--usd <float>`: US dollars a day, at list prices; empty: no limit.
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.

@@ -443,3 +443,18 @@ def test_what_somebody_approved_before_it_had_a_new_field_stays_approved(kernel,
         else:
             with pytest.raises(HeinzelError, match="not what was asked"):
                 JobJournal(crud).access(session)
+
+
+def test_the_limit_of_a_day_is_an_amount_the_person_says_and_zero_is_none(through, saved):
+    del saved
+    assert through("limit-jobs", usd=2.5).limit.usd == 2.5
+    with pytest.raises((HeinzelError, ValidationError, TypeError)):
+        through("limit-jobs")  # else a look at the command's name would take the limit away
+    assert through("jobs").limit.usd == 2.5
+    assert through("limit-jobs", usd=0).limit.usd is None
+    for who in ({"way": "mcp-stdio", "caller": "agent"}, {"caller": "local-agent"}):
+        with pytest.raises(HeinzelError):
+            through("limit-jobs", usd=5, **who)
+        with pytest.raises(HeinzelError):
+            through("go-on", **who)
+    assert through("jobs").limit.usd is None

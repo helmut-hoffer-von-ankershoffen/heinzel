@@ -23507,9 +23507,9 @@ export interface components {
             session_id: string;
             /**
              * Usd
-             * @description US dollars a day, at list prices; empty: no limit.
+             * @description US dollars a day, at list prices; 0: no limit.
              */
-            usd?: number | null;
+            usd: number;
         };
         /** heinzel_new_chat_Input */
         heinzel_new_chat_Input: {

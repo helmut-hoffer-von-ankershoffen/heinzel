@@ -43,7 +43,7 @@ it("sets another amount, or none, at once", async () => {
   await waitFor(async () =>
     expect(await sent(calls, "/api/heinzel/limit-jobs")).toEqual([
       { session_id: pip, usd: 2 },
-      { session_id: pip, usd: null },
+      { session_id: pip, usd: 0 },
     ]),
   );
 });

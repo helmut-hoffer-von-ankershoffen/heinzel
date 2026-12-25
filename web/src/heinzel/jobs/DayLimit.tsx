@@ -10,7 +10,8 @@ import { useDayLimit } from "./queries";
 import type { HeinzelJobs } from "./types";
 
 const CHOICES = [0.5, 1, 2, 5];
-const NONE = "none";
+/** What hz takes for no limit. */
+const NONE = 0;
 
 const dollars = (usd: number) => `$${usd.toFixed(2)}`;
 
@@ -48,8 +49,8 @@ export function LimitChoice({ sessionId, jobs: { limit } }: { sessionId: string;
       </label>
       <StableSelect
         id={id}
-        value={limit.usd === null ? NONE : String(limit.usd)}
-        onValue={(value) => change.mutate({ usd: value === NONE ? null : Number(value) })}
+        value={String(limit.usd ?? NONE)}
+        onValue={(value) => change.mutate({ usd: Number(value) })}
         className="min-h-11 rounded-lg border border-border bg-input px-3 py-2 text-sm"
       >
         {[...own, ...CHOICES].map((usd) => (
@@ -57,7 +58,7 @@ export function LimitChoice({ sessionId, jobs: { limit } }: { sessionId: string;
             {t("jobs.limit.upTo", { usd: dollars(usd) })}
           </option>
         ))}
-        <option value={NONE}>{t("jobs.limit.none")}</option>
+        <option value={String(NONE)}>{t("jobs.limit.none")}</option>
       </StableSelect>
       <p className="text-xs text-muted-foreground">{t("jobs.limit.means")}</p>
       {change.isError && (

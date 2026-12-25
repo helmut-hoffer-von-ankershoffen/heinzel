@@ -303,15 +303,13 @@ def _register_limit(module: Module) -> None:
         current: CurrentUser,
         session_id: Identity,
         usd: Annotated[
-            float | None,
-            Field(
-                ge=0.01, le=1000, allow_inf_nan=False, description="US dollars a day, at list prices; empty: no limit."
-            ),
-        ] = None,
+            float,
+            Field(ge=0, le=1000, allow_inf_nan=False, description="US dollars a day, at list prices; 0: no limit."),
+        ],
     ) -> HeinzelJobs:
         """Say how much a Heinzel's jobs may use in a day; then they pause until tomorrow."""
         _owner(current)
-        set_limit(service, session_id, usd)
+        set_limit(service, session_id, usd or None)
         return _changed(service, kernel, session_id)
 
     @module.operation(
