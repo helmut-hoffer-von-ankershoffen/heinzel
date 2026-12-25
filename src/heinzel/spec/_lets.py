@@ -28,6 +28,7 @@ from heinzel.spec._agent_write_policy import AGENT_WRITES, AgentWrites, ByArgume
 from heinzel.spec._basic_lets import Let, published_let
 from heinzel.spec._capability_types import CAPABILITIES, MODES, NO_ADAPTER, Mode, Requirement
 from heinzel.spec._config import ModuleSettings
+from heinzel.spec._private_data import DataKind, data_problem
 
 _PUBLISHED_MODULE = "heinzel.kernel._lets"
 _HOOKS_MODULE = "heinzel.kernel._spec"
@@ -193,6 +194,12 @@ class OperationLet(Let):
     consent: Consent = "confirm"
     """How the app asks before a plugin view runs it: `confirm` (a dialog) or `click` (saves on the person's genuine
     click, for a private, reversible, non-destructive write agents never call; ADR 0186)."""
+    data: DataKind | None = None
+    """The kind of the person's data it reads or changes. The owner's Heinzel is then offered it: a read after the
+    person's yes to the kind, a write as a proposal (ADR 0193). None keeps a private operation from every agent."""
+    contained: bool = False
+    """No text of its arguments leaves hz, except a choice from what hz already holds (ADR 0193). Without it a call
+    counts as sending, and a turn nobody watches may not make it once it has read the person's data."""
 
     @property
     def http_method(self) -> Literal["GET", "POST"]:
@@ -204,7 +211,8 @@ class OperationLet(Let):
 
         Raises:
             ValueError: If a read-only operation requires a `write` mode or carries an `agents` marker, the marker
-                or the audience is unknown, a publish operation is optional, or a request body limit is invalid.
+                or the audience is unknown, a publish operation is optional, a request body limit is invalid, or
+                the kind of data is unknown or not the one of a capability it requires.
         """
         if self.read_only and (writes := [str(r) for r in self.requires if "write" in r.modes]):
             msg = (
@@ -233,6 +241,8 @@ class OperationLet(Let):
         if self.request_body_limit is not None and (not self.private or self.request_body_limit <= 0):
             msg = f"Operation {self.name!r} needs a private operation and a positive request body limit."
             raise ValueError(msg)
+        if problem := data_problem(self.name, self.data, self.requires):
+            raise ValueError(problem)
         self._check_consent()
 
     def _check_consent(self) -> None:

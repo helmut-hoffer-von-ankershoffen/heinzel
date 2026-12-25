@@ -77,8 +77,9 @@ class CapabilityService:
     def unconnected(self, use: CapabilityUse) -> bool:
         """Whether `use` is optional and unmet only because nothing is bound: no finding, unlike a broken binding.
 
-        For a preview feature's requirement, a connected adapter that lacks the mode is no finding either. Where a
-        module's own setting names the adapter, only an empty setting is none.
+        For the requirement of a preview feature or of a kind of data, a connected adapter that lacks the mode is no
+        finding either: whoever asks hears it then. Where a module's own setting names the adapter, only an empty
+        setting is none.
         """
         if not use.optional or use.problem is None:
             return False

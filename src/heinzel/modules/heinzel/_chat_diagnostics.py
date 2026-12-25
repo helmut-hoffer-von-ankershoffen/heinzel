@@ -24,6 +24,7 @@ from heinzel.modules.heinzel._engine import TurnDeps
 
 if TYPE_CHECKING:
     from heinzel.modules.heinzel._direct_tools import TurnToolbox
+    from heinzel.spec._private_data import DataRights
 
 _NAME_PARTS = 3
 _DESCRIPTION_LIMIT = 256
@@ -267,7 +268,14 @@ class TurnDiagnostics(AbstractCapability[TurnDeps]):
 
 
 async def prepare_toolbox(  # noqa: PLR0913
-    kernel: Kernel | None, session: str, owner: str, *, attended: bool, emit: Emit | None, started: float
+    kernel: Kernel | None,
+    session: str,
+    owner: str,
+    *,
+    attended: bool,
+    emit: Emit | None,
+    started: float,
+    rights: "DataRights | None" = None,
 ) -> tuple["TurnToolbox | None", TurnDiagnostics | None]:
     """Prepare the existing toolbox and, for a watching person, observe its timing without starting extra servers."""
     from heinzel.modules.heinzel._direct_tools import turn_toolbox  # noqa: PLC0415 - only interactive turns need it
@@ -275,7 +283,9 @@ async def prepare_toolbox(  # noqa: PLR0913
     diagnostic = TurnDiagnostics(emit, started_at=started) if attended and emit is not None else None
     tools_started = time.monotonic()
     toolbox = (
-        await asyncio.to_thread(turn_toolbox, kernel, session, owner, attended=attended) if kernel is not None else None
+        await asyncio.to_thread(turn_toolbox, kernel, session, owner, attended=attended, rights=rights)
+        if kernel is not None
+        else None
     )
     if diagnostic is not None:
         diagnostic.discovery_ms = (time.monotonic() - tools_started) * 1000

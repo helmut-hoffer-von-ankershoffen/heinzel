@@ -235,6 +235,10 @@ class Requester:
     inspects: tuple[Requirement, ...] = ()
     """Separate inventory authority, consulted only by adapter enumeration, never bound handle injection."""
 
+    data: str = ""
+    """Health-only metadata: the kind of the person's data an operation is for (ADR 0193). Who asks for it hears what
+    is missing, so a computer without the connector is no doctor finding."""
+
     @property
     def label(self) -> str:
         """How messages and the matrix name it: `digest` for the module, `digest weekly` for an operation or job."""

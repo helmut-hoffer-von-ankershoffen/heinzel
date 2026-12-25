@@ -190,7 +190,7 @@ class Capabilities:
                     adapter=adapter.let.adapter if adapter else None,
                     hosts=self.hosts_of(adapter)[0] if adapter else (),
                     problem=problem,
-                    optional=requester.optional or bool(requester.health_feature),
+                    optional=requester.optional or bool(requester.health_feature or requester.data),
                     health_on_demand=(
                         requester.health_on_demand and requirement in requester.requires and requirement.adapter is None
                     ),
@@ -202,8 +202,8 @@ class Capabilities:
         return [use for requester, use in rows if requester not in idle]
 
     def offered_only_when_served(self, label: str) -> bool:
-        """Whether the requester `label` belongs to a preview feature, which offers only what is served."""
-        return any(r.health_feature for r in self.requesters if r.label == label)
+        """Whether the requester `label` offers only what is served: of a preview feature, or for a kind of data."""
+        return any(r.health_feature or r.data for r in self.requesters if r.label == label)
 
     def hosts_of(self, adapter: Adapter) -> tuple[tuple[str, ...], str | None]:
         """The host names `adapter` reaches, and why they are unknown if its settings decide them and it failed.
@@ -735,7 +735,7 @@ class CapabilityView:
         return self._capabilities.unknown_bindings()
 
     def offered_only_when_served(self, requester: str) -> bool:
-        """Whether `requester` belongs to a preview feature: an adapter without the mode it needs is no finding."""
+        """Whether an adapter without the mode `requester` needs is no finding: for a preview, or a kind of data."""
         return self._capabilities.offered_only_when_served(requester)
 
     def serves(self, requirement: Requirement, module: str | None = None) -> tuple[str | None, str | None]:

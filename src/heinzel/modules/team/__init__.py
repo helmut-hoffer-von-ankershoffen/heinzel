@@ -132,7 +132,7 @@ def add(  # noqa: PLR0913, PLR0917 - the options of one command
     return service.add(handle, login=login, role=role, owner=owner, by=by, yes=yes)
 
 
-@module.operation(render=render_show, audience="everyday")
+@module.operation(render=render_show, audience="everyday", contained=True)
 def show(service: TeamService) -> TeamShow:
     """Show your team: its repository, checkout and members, and what is wrong with them."""
     return service.show()
