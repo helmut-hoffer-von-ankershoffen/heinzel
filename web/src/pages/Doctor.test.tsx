@@ -45,6 +45,10 @@ describe("Doctor", () => {
     expect(table).toHaveClass("@max-3xl:block");
     expect(table.parentElement).toHaveClass("@container");
     expect(rows[0]).toHaveClass("@max-3xl:flex-wrap");
+    // Side by side the columns share the frame, so no name or command makes the table wider than it.
+    expect(table).toHaveClass("table-fixed");
+    for (const cell of within(rows[0] as HTMLElement).getAllByRole("cell"))
+      expect(cell.className, cell.textContent ?? "").not.toMatch(/(?:^|\s)min-w-(?!0)/);
   });
 
   it("sets quoted commands in health texts as code, without the backticks", async () => {
