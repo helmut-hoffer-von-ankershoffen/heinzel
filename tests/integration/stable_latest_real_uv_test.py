@@ -47,16 +47,19 @@ def publish(wheels, *versions):
 
 @pytest.fixture
 def index(tmp_path, monkeypatch, original_python):  # noqa: F811 - the imported fixture
-    """`index(needs, asked)`: hz 1.0.0, installed as `asked`, with a plugin that needs hz `needs`; then 1.1.0 and 1.2.0
-    appear in the index."""
+    """`index(needs, asked, limit)`: hz 1.0.0, installed as `asked` with the constraint `limit`, if any, and a plugin
+    that needs hz `needs`; then 1.1.0 and 1.2.0 appear in the index."""
 
-    def made(needs="heinzel>=1", asked="heinzel"):
+    def made(needs="heinzel>=1", asked="heinzel", limit=None):
         wheels = tmp_path / "wheels"
         wheels.mkdir()
         publish(wheels, "1.0.0")
         wheel(wheels, "fakedep", "1.0.0")
         wheel(wheels, "heinzel-clock", "1.0.0", requires=(needs,))
         command = ["uv", "tool", "install", "--python", original_python, asked, "--with", "heinzel-clock"]
+        if limit is not None:
+            (tmp_path / "limit.txt").write_text(f"{limit}\n", encoding="utf-8")
+            command += ["--constraints", str(tmp_path / "limit.txt")]
         installation = uv_tool(tmp_path, monkeypatch, wheels, command)
         publish(wheels, "1.1.0", "1.2.0")
         return installation
@@ -109,12 +112,21 @@ def test_when_nobody_says_which_one_is_latest_uv_takes_none(index, tmp_path, mon
     assert constraints(installation) == []
 
 
-def test_with_the_pins_kept_a_plugin_that_forbids_latest_keeps_hz_and_stays(index, tmp_path, monkeypatch):
-    installation = index("heinzel>=1,<1.1")
+@pytest.mark.parametrize("asked", ["heinzel", "heinzel>=1.0.0"])
+def test_with_the_pins_kept_a_plugin_that_forbids_latest_keeps_hz_and_stays(index, tmp_path, monkeypatch, asked):
+    installation = index("heinzel>=1,<1.1", asked)
     result = by_hand(installation, tmp_path, monkeypatch, "1.1.0", keep_pins=True)
     assert (result.after, versions(installation)) == ("1.0.0", ("1.0.0", "1.0.0")), result.message
     assert "The newest stable release is 1.1.0" in result.message
-    assert constraints(installation) == []
+    assert (installation.core_pin().requirement, constraints(installation)) == (asked, [])
+
+
+@pytest.mark.parametrize("limit", ["!=1.1.0", "==1.0.0"])
+def test_with_the_pins_kept_a_constraint_without_latest_keeps_hz_and_stays(index, tmp_path, monkeypatch, limit):
+    installation = index(limit=f"heinzel{limit}")
+    result = by_hand(installation, tmp_path, monkeypatch, "1.1.0", keep_pins=True)
+    assert (result.after, versions(installation)) == ("1.0.0", ("1.0.0", "1.0.0")), result.message
+    assert constraints(installation) == [{"name": "heinzel", "specifier": limit}]
 
 
 def test_a_range_without_latest_lets_no_newer_one_in(index, tmp_path, monkeypatch):

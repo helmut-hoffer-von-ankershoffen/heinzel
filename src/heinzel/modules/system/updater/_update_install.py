@@ -39,7 +39,7 @@ from heinzel.modules.system.updater._announced import (
     sync_tree,
 )
 from heinzel.modules.system.updater._there import cut_offs
-from heinzel.modules.system.updater._update_agreed import Held, attempt_constraints, guards
+from heinzel.modules.system.updater._update_agreed import Held, attempt_constraints, guards, within
 from heinzel.modules.system.updater._update_back import UNCHANGED, Lifecycle, UpdateWayBack
 from heinzel.modules.system.updater._update_report import NEEDS
 from heinzel.modules.system.updater._update_rules import (
@@ -261,7 +261,7 @@ class UpdateInstall(UpdateWayBack):
                 scope=scope,
                 exact=exact,
             ) as (constraints, captured_constraints, exact),
-            self._held(exact, scope, stays := self._stays(exact, current)) as held,
+            self._held(exact, scope, self._stays(exact, current) if target is None else None) as held,
         ):
             preferred = index_preferred_release(pin, current, latest, captured_constraints) if target is None else None
             modes, reasons, failure, minimum = self._converge(
@@ -273,11 +273,8 @@ class UpdateInstall(UpdateWayBack):
                 may_drop=True,
                 constraints=constraints,
                 preferred=preferred,
-                exact=exact,
-                stays=stays,
+                held=held,
             )
-            if stays and preferred is not None and minimum is None:
-                held.exact = {**held.exact, **stays}
             self._settle(
                 held,
                 modes,
@@ -356,7 +353,7 @@ class UpdateInstall(UpdateWayBack):
     @staticmethod
     def _stays(exact: Mapping[str, str], current: str) -> dict[str, str]:
         """What holds hz instead of `exact` when a plugin forbids that one: its own version, with the pins kept."""
-        return {"heinzel": current} if AGREED.get().pins_kept and "heinzel" in exact else {}
+        return {"heinzel": current} if AGREED.get().pins_kept and exact.get("heinzel", current) != current else {}
 
     def _with_plugins(
         self, result: UpdateResult, pin: CorePin, plugins: list[CorePin], generation: str | None
@@ -413,7 +410,7 @@ class UpdateInstall(UpdateWayBack):
                         environment=environment,
                         may_drop=False,
                         constraints=constraints,
-                        exact=exact,
+                        held=held,
                     )
                     self._settle(
                         held,
@@ -515,6 +512,8 @@ class UpdateInstall(UpdateWayBack):
         try:
             constraints = self._installation.tool_constraints()
             constraints = self._constraint_wheel_hashes(requirement, candidates, constraints)
+            if AGREED.get().pins_kept and "heinzel" in held:
+                held = within(constraints, held, current)
             if enabled and requirement.url is None and not pinned and "heinzel" not in held:
                 constraints.append(f"heinzel>={Version(current)}")
                 held = {}
@@ -542,7 +541,7 @@ class UpdateInstall(UpdateWayBack):
     def _held(
         self, exact: Mapping[str, str], scope: DaemonMutationScope | None, instead: Mapping[str, str] | None = None
     ) -> Generator[Held]:
-        """What an agreed install holds exactly, with the receipt's policy; `instead` is what a retry may hold.
+        """What an agreed install holds exactly, with the receipt's policy; `instead` for when that has no solution.
 
         Yields:
             The holding.
@@ -558,7 +557,7 @@ class UpdateInstall(UpdateWayBack):
         if scope is not None:  # every guard an attempt may add: hz, and each plugin at its new version
             added = tuple(dict.fromkeys(line for held in (exact, instead or {}) for line in _guards(held)))
             scope.record_added(self._installation.added_constraint_entries(policy, added), {})
-        yield Held(exact, receipt, policy)
+        yield Held(exact, receipt, policy, instead=instead)
 
     def _settle(
         self,
@@ -639,8 +638,7 @@ class UpdateInstall(UpdateWayBack):
         may_drop: bool,
         constraints: Path | None = None,
         preferred: str | None = None,
-        exact: Mapping[str, str] | None = None,
-        stays: Mapping[str, str] | None = None,
+        held: Held,
     ) -> tuple[dict[str, Mode] | None, dict[str, str], str, str | None]:
         """Install `core` and every plugin; each plugin that blocks it is stepped down until the install works.
 
@@ -648,8 +646,8 @@ class UpdateInstall(UpdateWayBack):
         has (`keep`), and with `may_drop` left out (`drop`) if that doesn't resolve either. If uv names no one, every
         plugin is tried as it is. Returns the mode of each plugin, why those stepped down did, and the last failure
         (the modes are None if nothing worked), and the preferred minimum if the resolver used it. Each attempt holds
-        what `exact` names exactly for hz and for each plugin it installs at its new version (`_update_agreed`); with
-        `stays`, one after a conflict over the preferred release holds that instead.
+        what `held` names exactly for hz and for each plugin it installs at its new version (`_update_agreed`). Before
+        any plugin steps down, `held` gives way: with the pins kept hz stays instead.
         """
         names = [self.plugin_name(plugin) for plugin in plugins]
         untouchable = self.held_names(plugins)  # skipped or kept: never stepped down, never taken out
@@ -664,8 +662,8 @@ class UpdateInstall(UpdateWayBack):
                     for p, n in zip(plugins, names, strict=True)
                     if modes[n] != "drop"
                 ]
-                held = attempt_constraints(constraints, guards(exact or {}, modes), Path(scratch))
-                command = self._converge_command(core, specs, held, preferred)
+                limits = attempt_constraints(constraints, guards(held.exact, modes), Path(scratch))
+                command = self._converge_command(core, specs, limits, preferred)
                 try:
                     result = self._attempt(command, activity, environment)
                 except HeinzelError as exc:
@@ -675,10 +673,9 @@ class UpdateInstall(UpdateWayBack):
                 output = result.stderr.strip() or result.stdout.strip()
                 if not is_conflict(output):  # a network, credential or timeout failure is not the plugins' fault
                     return None, reasons, output, None
-                if preferred is not None:
-                    # A preference for the newest release must not force plugin removal.
+                if held.give_way() or preferred is not None:
+                    # Neither a preference for the newest release nor, with the pins kept, Latest forces plugin removal.
                     preferred = None
-                    exact = {**(exact or {}), **(stays or {})}
                     continue
                 blocking = [n for n in blocking_plugins(specs, output) if n in modes and modes[n] != "drop"]
                 suspects = [

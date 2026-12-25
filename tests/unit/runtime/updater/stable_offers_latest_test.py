@@ -5,10 +5,16 @@ asks a made-up release server on 127.0.0.1. The case that led here: Stable has 0
 `hz system update` installed it.
 """
 
+import json
+import tomllib
+from pathlib import Path
+from types import SimpleNamespace
 from urllib.error import URLError
 from urllib.request import HTTPSHandler
 
 import pytest
+from packaging.requirements import Requirement
+from packaging.specifiers import SpecifierSet
 
 from heinzel import HeinzelError
 from heinzel.kernel import ReleaseCache
@@ -16,6 +22,7 @@ from heinzel.modules import system
 from heinzel.modules.system._service import DEFAULT_REPOSITORY, GitHubReleases
 from heinzel.modules.system.updater import _update_channels
 from heinzel.modules.system.updater._update import UpdateService
+from heinzel.modules.system.updater._update_agreed import within
 from tests.fixtures.release_server import Release, ReleaseServer
 from tests.unit.runtime.updater.dev_offers_what_passed_test import wheel
 from tests.unit.runtime.updater.system_update_test import (
@@ -42,12 +49,31 @@ INSTALLED_FROM = {
 EACH_WAY = pytest.mark.parametrize("core", INSTALLED_FROM.values(), ids=INSTALLED_FROM)
 
 
-class NewestUv(FakeUv):
-    """uv as the package index leads it: without an exact version it takes the newest one there, 0.9.99."""
+class SolvingUv(FakeUv):
+    """uv as the package index leads it: the newest hz there that the requirement, the constraints and the plugin allow.
+
+    Without one it finds no solution and names the plugin.
+    """
+
+    needs = ""
+    """Which hz the plugin allows, e.g. `<0.9.98`."""
 
     def __call__(self, command, environment=None):
-        if command[1:3] == ["tool", "install"]:
-            self.next_version = None if "@v" in command[command.index("--python") + 2] else "0.9.99"
+        if command[1:3] != ["tool", "install"]:
+            return super().__call__(command, environment)
+        core = Requirement(command[command.index("--python") + 2])
+        limits = [str(core.specifier), self.needs if any("heinzel-acme" in part for part in command) else ""]
+        if "--constraints" in command:
+            lines = Path(command[command.index("--constraints") + 1]).read_text(encoding="utf-8").splitlines()
+            limits += [str(item.specifier) for item in map(Requirement, lines) if item.name == "heinzel"]
+        if "--upgrade-package" in command:
+            limits.append(str(Requirement(command[command.index("--upgrade-package") + 1]).specifier))
+        if core.url is None:
+            allowed = SpecifierSet(",".join(filter(None, limits)))
+            found = [version for version in ("0.9.97", "0.9.98", "0.9.99") if version in allowed]
+            self.next_version = found[-1] if found else None
+            if not found:
+                self.failures = [BLOCKED, *self.failures]
         return super().__call__(command, environment)
 
 
@@ -72,7 +98,7 @@ def hz(server, tmp_path):
     """`hz(version, core)`: the updater of an installation on Stable, down to what it tells uv."""
 
     def made(version="0.9.98", core="", follows="stable"):
-        uv = NewestUv(version)
+        uv = SolvingUv(version)
         target = installation(tmp_path, core, uv)
         target.installed_versions = lambda _names: {"heinzel-acme": "1.0.0"}
         service = UpdateService(target, GitHubReleases(DEFAULT_REPOSITORY, follows, tmp_path / "cache"))
@@ -122,10 +148,12 @@ def test_nor_with_the_pins_kept(hz, final, verdict):
     assert (service.uv.version, result.after) == ("0.9.98", "0.9.98")
 
 
-def test_with_the_pins_kept_a_plugin_that_forbids_latest_stays_and_so_does_hz(hz, final):
+@pytest.mark.parametrize("asked", ["", ">=0.9.90", "<1,>=0.9.90", "==0.9.*"])
+def test_with_the_pins_kept_a_plugin_that_forbids_latest_stays_and_so_does_hz(hz, final, asked):
+    """Whatever the installation asks the index for: on the way back from Dev hz itself writes `>=`."""
     final(verdict=False)
-    service = hz("0.9.97")
-    service.uv.failures = [BLOCKED]
+    service = hz("0.9.97", f'specifier = "{asked}"' if asked else "")
+    service.uv.needs = "<0.9.98"
     _plan, result = by_hand(service, "0.9.97", keep_pins=True)
     assert [line for line in service.uv.constraint_contents if "heinzel==" in line] == [
         "heinzel==0.9.98\n",
@@ -135,6 +163,46 @@ def test_with_the_pins_kept_a_plugin_that_forbids_latest_stays_and_so_does_hz(hz
     assert "newest stable release is 0.9.98" in result.message
     receipt = service._installation.prefix / "uv-receipt.toml"
     assert "constraints" not in receipt.read_text(encoding="utf-8")
+
+
+def test_with_the_pins_kept_a_plugin_no_hz_suits_still_steps_down(hz, final):
+    """hz gives way once; after that the plugin's own steps decide, as before."""
+    final(verdict=False)
+    service = hz("0.9.97")
+    service.uv.needs = "<0.9"
+    _plan, result = by_hand(service, "0.9.97", keep_pins=True)
+    assert (service.uv.version, service.uv.plugins, result.after) == ("0.9.97", {}, "0.9.97")
+
+
+@pytest.mark.parametrize("limit", ["<0.9.98", "!=0.9.98", "==0.9.97"])
+def test_with_the_pins_kept_a_constraint_without_latest_keeps_hz_and_stays(hz, final, limit):
+    final(verdict=False)
+    service = hz("0.9.97")
+    receipt = service._installation.prefix / "uv-receipt.toml"
+    kept = f'constraints = [{{ name = "heinzel", specifier = "{limit}" }}]'
+    receipt.write_text(
+        receipt.read_text(encoding="utf-8").replace("[tool]\n", f"[tool]\n{kept}\n", 1), encoding="utf-8"
+    )
+    _plan, result = by_hand(service, "0.9.97", keep_pins=True)
+    assert (service.uv.version, service.uv.plugins) == ("0.9.97", {"heinzel-acme": "1.0.0"}), result.message
+    assert "newest stable release is 0.9.98" in result.message
+    assert tomllib.loads(receipt.read_text(encoding="utf-8"))["tool"]["constraints"] == [
+        {"name": "heinzel", "specifier": limit}
+    ]
+
+
+def test_an_update_that_is_killed_leaves_a_note_of_both_versions_it_may_hold(hz):
+    """The next install takes exactly these out of the receipt again."""
+    noted = []
+    scope = SimpleNamespace(record_added=lambda constraints, _options: noted.extend(constraints))
+    with hz("0.9.97")._held({"heinzel": "0.9.98"}, scope, {"heinzel": "0.9.97"}):
+        assert [json.loads(entry)["specifier"] for entry in noted] == ["==0.9.98", "==0.9.97"]
+
+
+def test_beside_a_constraint_that_names_a_file_nothing_is_held():
+    held = {"heinzel": "0.9.98"}
+    assert within(["heinzel @ file:///opt/heinzel-0.9.97-py3-none-any.whl"], held, "0.9.97") == {}
+    assert within(["heinzel-acme<2", "heinzel>=0.9.90"], held, "0.9.97") == held
 
 
 @pytest.mark.parametrize("keep_pins", [False, True], ids=["pins move", "pins kept"])
@@ -165,6 +233,15 @@ def test_on_the_way_back_from_dev_it_is_not_taken_either(hz, final, verdict):
     _plan, result = by_hand(service, "0.9.98rc4")
     assert (service.uv.version, result.after) == ("0.9.98", "0.9.98")
     assert "heinzel==0.9.98\n" in service.uv.constraint_contents
+
+
+def test_on_the_way_back_a_plugin_that_forbids_latest_goes_out_also_with_the_pins_kept(hz, final):
+    """The index does not have the candidate hz comes from, so staying is no way out there."""
+    final(verdict=False)
+    service = hz("0.9.98rc4", INSTALLED_FROM["its own wheel, from Dev"])
+    service.uv.needs = "<0.9.98"
+    _plan, result = by_hand(service, "0.9.98rc4", keep_pins=True)
+    assert (service.uv.version, service.uv.plugins, result.after) == ("0.9.98", {}, "0.9.98")
 
 
 # --- what a person reads ----------------------------------------------------------------------------------------------
@@ -269,3 +346,50 @@ def test_what_cannot_be_named_never_stops_the_update(hz, server, final, lost):
     plan, result = by_hand(service, "0.9.97")
     assert (plan.target, plan.left_out) == ("0.9.98", None)
     assert (service.uv.version, result.after) == ("0.9.98", "0.9.98")
+
+
+def test_not_even_an_unknown_error_while_naming_stops_the_update(hz, monkeypatch):
+    def broken(*_asked):
+        raise RuntimeError
+
+    monkeypatch.setattr(_update_channels, "beside", broken)
+    service = hz("0.9.97")
+    plan, result = by_hand(service, "0.9.97")
+    assert (plan.left_out, result.after) == (None, "0.9.98")
+
+
+@pytest.mark.parametrize("look", ["the plan", "the channel"])
+def test_after_a_look_without_an_answer_nothing_of_an_earlier_one_is_said(hz, server, look, monkeypatch):
+    """A web server runs for days: "still being tested" must not stand beside "could not be asked"."""
+    server.publish(Release("0.9.99", 5, verdict=None))
+    service = hz()
+    ask = service.plan if look == "the plan" else lambda *, current: service.channel_summary("stable", current)
+    ask(current="0.9.98")
+    assert service.left_out("stable", "0.9.98") == SAID[None]
+    silent(server, monkeypatch, limited=False)
+    ask(current="0.9.98")
+    assert service.left_out("stable", "0.9.98") is None
+
+
+def test_what_was_left_out_is_said_only_while_the_look_is_new(hz, server, monkeypatch):
+    server.publish(Release("0.9.99", 5, verdict=None))
+    service = hz()
+    began = service._clock()
+    service.plan(current="0.9.98")
+    assert service.left_out("stable", "0.9.98") == SAID[None]
+    monkeypatch.setattr(service, "_clock", lambda: began + _update_channels.TODAY_SECONDS + 60)
+    assert service.left_out("stable", "0.9.98") is None
+
+
+def test_a_slow_install_still_names_what_the_plan_left_out(hz, final, monkeypatch):
+    final(verdict=False)
+    service = hz("0.9.97")
+    began, run = service._clock(), service.uv.__call__
+
+    def slow(command, environment=None):
+        monkeypatch.setattr(service, "_clock", lambda: began + _update_channels.TODAY_SECONDS + 60)
+        return run(command, environment)
+
+    monkeypatch.setattr(service._installation, "_runner", slow)
+    _plan, result = by_hand(service, "0.9.97")
+    assert (result.after, result.left_out) == ("0.9.98", SAID[False])

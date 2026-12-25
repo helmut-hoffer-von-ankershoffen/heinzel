@@ -141,8 +141,10 @@ class UpdateChannels(UpdateInstall):
         """The newest release for a plan a person asks for, anew: it sees what the update will, and changes no note."""
         _github_kept.ask_again()
         with _channel_file.by_hand("look"):
-            latest = self._asked_latest(current, channel)
-            if latest is not None and channel in _STABLE:
+            if channel not in _STABLE:
+                return self._asked_latest(current, channel)
+            _today.pop(self._today_key("stable") or "", None)  # a look without an answer leaves nothing to say
+            if (latest := self._asked_latest(current, channel)) is not None:
                 self._look_beside(latest)
         return latest
 
@@ -208,8 +210,13 @@ class UpdateChannels(UpdateInstall):
         Asks nothing: call it once `channel_today`, `channel_summary` or a plan named that release. None when nothing
         was left out.
         """
-        kept = _today.get(self._today_key("stable" if channel in _STABLE else channel) or "")
-        return None if kept is None else kept[1].said(current)
+        return None if (kept := self._left_beside(channel)) is None else kept.said(current)
+
+    def _left_beside(self, channel: str) -> Choice | None:
+        """What the last look at `channel` kept; for Stable, which nothing asks again before this, only while new."""
+        stable = channel in _STABLE
+        kept = _today.get(self._today_key("stable" if stable else channel) or "")
+        return None if kept is None or (stable and self._clock() - kept[0] >= TODAY_SECONDS) else kept[1]
 
     def named(self, version: str, current: str = __version__) -> Named:
         """The published release `version`, for a person on Dev who asks for exactly that one (ADR 0209).
@@ -290,6 +297,7 @@ class UpdateChannels(UpdateInstall):
 
     def _to_stable(self, pin: CorePin, plugins: list[CorePin], current: str, generation: str | None) -> UpdateResult:
         """Follow stable from wherever the installation is pinned; the result names what was left out, and why."""
+        beside_it = self._left_beside("stable")  # now: the install may take longer than this is kept
         if pin.is_release_wheel:
             result = self._from_wheel(pin, plugins, current, generation)
         elif pin.kind == "release":
@@ -310,7 +318,9 @@ class UpdateChannels(UpdateInstall):
             )
         else:
             return self._with_plugins(self._pinned(pin, current), pin, plugins, generation)
-        return self._saying(result, None if result.latest is None else self.left_out("stable", result.after))
+        return self._saying(
+            result, None if result.latest is None or beside_it is None else beside_it.said(result.after)
+        )
 
     @staticmethod
     def _saying(result: UpdateResult, left_out: str | None) -> UpdateResult:
@@ -542,6 +552,7 @@ class UpdateChannels(UpdateInstall):
                 )
             if chosen == "main":
                 return f"That update moves hz {shown_version(current)} to the newest commit of main."
+            _today.pop(self._today_key("stable") or "", None)  # a look without an answer leaves nothing to say
             stable = self._newest("stable", current)
             self._look_beside(stable)
         # Isolation boundary: not knowing the versions must not stop the choice; the statement says so.
