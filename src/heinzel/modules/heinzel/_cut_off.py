@@ -59,6 +59,7 @@ def _worth(use: ClaudeUse, alias: str | None) -> float | None:
         input_tokens=use.all_input,
         cache_read_tokens=use.cache_read_tokens,
         cache_write_tokens=use.cache_write_tokens,
+        cache_write_1h_tokens=use.cache_write_tokens,  # Claude Code keeps it for an hour, which costs more
         output_tokens=use.output_tokens,
     )
     for name in filter(None, [use.model, _FAMILY.format(alias) if alias else None, _FAMILY.format(_DEAREST)]):
