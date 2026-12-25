@@ -30,6 +30,8 @@ FEATURES: dict[str, str] = {
     "for that device (bead qb6uo); the Mac app's end of it is not built yet.",
     "point_at_it": "Suggest a change: point at anything in the app, say what should be different, and it becomes an "
     "issue with a picture in your own tracker (ADR 0141); a project's hz.toml can't switch it.",
+    "work_sessions": "A Heinzel works in a folder you give it, inside a boundary hz proves first (ADR 0192); so far "
+    "only `hz work check`, which tries that boundary; a project's hz.toml can't switch it.",
 }
 """Every flag and what it switches on; everything is off unless named in the setting `features`."""
 
