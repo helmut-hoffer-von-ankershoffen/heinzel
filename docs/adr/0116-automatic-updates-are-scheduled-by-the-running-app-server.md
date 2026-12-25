@@ -199,8 +199,11 @@ place (ADR 0047, 0083) and runs whether or not a window is open.
   state file and `hz system doctor`, with the type of its error and the calls inside hz (`module:line`); nothing the
   trial wrote is kept, for an error's words can hold anything. An error of the trial itself is no verdict: everything is
   put back, always. A trial whose updater is gone ends by itself and takes its folders along. A refusal by hz 0.9.99rc33 or
-  older, which had 90 seconds and kept no reason, is forgotten once. Other failures try again no sooner than 6 hours later. An update that couldn't be downloaded (no server answered, and uv
+  older, which had 90 seconds and kept no reason, is forgotten once. Other failures try again no sooner than 6 hours
+  later. An update that couldn't be downloaded (no server answered, and uv
   had not touched the tool folder) is tried again after 5 minutes, doubling with each one in a row up to 6 hours.
+  A lock that another change of the installation holds is no failure: the update waits up to 20 seconds for it, then
+  tries again after 5 minutes (amended 25 Dec).
   A remembered time that lies further ahead than it can counts as never (the last update, the next try, the last look,
   the app's daily try): the clock that wrote it was ahead, and nothing may wait for that (amended 22 Dec).
   Before anything is changed, uv is asked past its cache whether it finds every announced release (`uv pip compile`,
