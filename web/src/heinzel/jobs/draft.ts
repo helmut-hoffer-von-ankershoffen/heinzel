@@ -58,6 +58,10 @@ export const emptyDraft = (): Draft => ({
 export const EXAMPLES = ["day", "talks", "blog"] as const;
 const WORKDAYS: Weekday[] = ["mon", "tue", "wed", "thu", "fri"];
 
+/** The examples a Heinzel can really do here: none that reads what no job can read yet. */
+export const examplesFor = (readable: readonly DataKind[]) =>
+  EXAMPLES.filter((example) => exampleOf(example, emptyDraft()).reads.every((kind) => readable.includes(kind)));
+
 export function exampleOf(example: (typeof EXAMPLES)[number], draft: Draft): Draft {
   const start: Draft = {
     ...draft,

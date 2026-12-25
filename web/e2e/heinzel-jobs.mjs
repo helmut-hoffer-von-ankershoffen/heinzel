@@ -178,6 +178,7 @@ function workspace({
     zone: "Europe/Berlin",
     home: "/Users/ada",
     together_minutes: 30,
+    readable: ["work-items", "calendar"],
   });
   const session = () => ({
     session_id: pip,

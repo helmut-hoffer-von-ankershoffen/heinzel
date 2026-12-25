@@ -234,3 +234,20 @@ it("asks once before it throws written words away, and says why hz takes a job n
   await userEvent.click(screen.getByRole("button", { name: "Give it a job" }));
   expect(await screen.findByRole("textbox", { name: "A short name for the job" })).toHaveValue("");
 });
+
+it("offers the data a job can read here, and keeps in sight what a job names besides", async () => {
+  const reads = job({ may: [{ kind: "read", data: "mail" }] });
+  show(heinzelJobs({ jobs: [view({ job: reads })], readable: ["calendar"] }));
+  await userEvent.click(await screen.findByRole("heading", { name: /^Look after the blog/ }));
+  await userEvent.click(screen.getByRole("button", { name: "Change" }));
+  const form = screen.getByRole("dialog");
+  await userEvent.click(within(form).getByRole("button", { name: "Next" }));
+  await userEvent.click(within(form).getByRole("button", { name: "Next" }));
+  const kinds = () =>
+    within(form)
+      .getAllByRole("checkbox")
+      .map((box) => (box as HTMLInputElement).labels?.[0]?.textContent);
+  expect(kinds()).toEqual(["Calendar", "Mail"]);
+  await userEvent.click(within(form).getByRole("checkbox", { name: "Mail" }));
+  expect(kinds()).toEqual(["Calendar"]);
+});

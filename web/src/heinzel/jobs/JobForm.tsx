@@ -11,7 +11,7 @@ import { t } from "@/i18n";
 import { type Draft, draftOf, emptyDraft, jobOf, keepDraft, keptDraft, problemsOf } from "./draft";
 import { JobAsks, reasonOf } from "./JobAsks";
 import { MayStep, WhatStep, WhenStep } from "./JobFormSteps";
-import { useAskJob } from "./queries";
+import { useAskJob, useHeinzelJobs } from "./queries";
 import type { HeinzelJob } from "./types";
 
 const STEPS = ["what", "when", "may", "look"] as const;
@@ -49,6 +49,7 @@ export function JobForm({
   const [asked, setAsked] = useState<string | null>(null);
   const [answered, setAnswered] = useState<boolean | null>(null);
   const askJob = useAskJob(sessionId);
+  const jobs = useHeinzelJobs(sessionId);
   const problems = checked ? problemsOf(draft, step) : {};
   const dirty = asked === null && written(draft) !== written(start);
   useEffect(() => {
@@ -114,7 +115,7 @@ export function JobForm({
     else onClose();
   };
   const now = STEPS[step] ?? "what";
-  const props = { draft, problems, onChange: change };
+  const props = { draft, readable: jobs.data?.readable ?? [], problems, onChange: change };
   return (
     <>
       {createPortal(

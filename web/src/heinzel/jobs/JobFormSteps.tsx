@@ -10,21 +10,23 @@ import {
   type Draft,
   type DraftCommand,
   type DraftFolder,
-  EXAMPLES,
   emptyCommand,
   emptyFolder,
   exampleOf,
+  examplesFor,
   jobOf,
   keepOf,
   problemsOf,
 } from "./draft";
 import { lasting } from "./MayList";
-import { DATA_KINDS, OFFERED_KINDS, type Tell, WEEKDAYS } from "./types";
+import { DATA_KINDS, type DataKind, SHOWN_KINDS, type Tell, WEEKDAYS } from "./types";
 import { whenWords } from "./when";
 import { plainTyping, readWords, seen } from "./words";
 
 type StepProps = {
   draft: Draft;
+  /** The kinds of data a job can read here. */
+  readable: readonly DataKind[];
   /** What is missing, by field; empty until the person asked for the next step. */
   problems: Record<string, string>;
   /** With a place, the keyboard goes there: to a field that was just added, or, after a removal, to what adds one. */
@@ -74,7 +76,7 @@ function Field({
   );
 }
 
-export function WhatStep({ draft, problems, onChange }: StepProps) {
+export function WhatStep({ draft, readable, problems, onChange }: StepProps) {
   const examples = useId();
   return (
     <>
@@ -109,7 +111,7 @@ export function WhatStep({ draft, problems, onChange }: StepProps) {
             {t("jobs.form.examples")}
           </p>
           <ul aria-labelledby={examples} className="flex flex-wrap gap-2">
-            {EXAMPLES.map((example) => (
+            {examplesFor(readable).map((example) => (
               <li key={example}>
                 <Button type="button" data-pane-action onClick={() => onChange(exampleOf(example, draft))}>
                   {t(`jobs.example.${example}`)}
@@ -432,7 +434,9 @@ function CommandFields({
   );
 }
 
-export function MayStep({ draft, problems, onChange }: StepProps) {
+export function MayStep({ draft, readable, problems, onChange }: StepProps) {
+  // A kind the job names stays in sight even when no job can read it any more, so that it can be taken out.
+  const kinds = SHOWN_KINDS.filter((kind) => readable.includes(kind) || draft.reads.includes(kind));
   const setFolder = (key: string, change: (folder: DraftFolder) => DraftFolder, place?: string) =>
     onChange(
       {
@@ -447,30 +451,32 @@ export function MayStep({ draft, problems, onChange }: StepProps) {
   return (
     <>
       <p className="text-sm text-muted-foreground">{t("jobs.form.mayHelp")}</p>
-      <fieldset className="flex flex-col gap-2">
-        <legend className="mb-1 text-sm font-medium">{t("jobs.form.reads")}</legend>
-        <div className="grid grid-cols-2 gap-2">
-          {[...OFFERED_KINDS, ...draft.reads.filter((kind) => !OFFERED_KINDS.includes(kind))].map((kind) => (
-            <label key={kind} className={chipClass}>
-              <input
-                type="checkbox"
-                className="sr-only"
-                checked={draft.reads.includes(kind)}
-                onChange={(event) =>
-                  onChange({
-                    ...draft,
-                    reads: DATA_KINDS.filter((one) =>
-                      one === kind ? event.target.checked : draft.reads.includes(one),
-                    ),
-                  })
-                }
-              />
-              {t(`jobs.form.read.${kind}`)}
-            </label>
-          ))}
-        </div>
-        <p className="text-xs text-muted-foreground">{t("jobs.form.readsHelp")}</p>
-      </fieldset>
+      {kinds.length > 0 && (
+        <fieldset className="flex flex-col gap-2">
+          <legend className="mb-1 text-sm font-medium">{t("jobs.form.reads")}</legend>
+          <div className="grid grid-cols-2 gap-2">
+            {kinds.map((kind) => (
+              <label key={kind} className={chipClass}>
+                <input
+                  type="checkbox"
+                  className="sr-only"
+                  checked={draft.reads.includes(kind)}
+                  onChange={(event) =>
+                    onChange({
+                      ...draft,
+                      reads: DATA_KINDS.filter((one) =>
+                        one === kind ? event.target.checked : draft.reads.includes(one),
+                      ),
+                    })
+                  }
+                />
+                {t(`jobs.form.read.${kind}`)}
+              </label>
+            ))}
+          </div>
+          <p className="text-xs text-muted-foreground">{t("jobs.form.readsHelp")}</p>
+        </fieldset>
+      )}
       {draft.folders.map((folder) => (
         <fieldset key={folder.key} className="flex min-w-0 flex-col gap-3 rounded-lg border border-border p-3">
           <legend className="px-1 text-sm font-medium">{t("jobs.form.commands")}</legend>

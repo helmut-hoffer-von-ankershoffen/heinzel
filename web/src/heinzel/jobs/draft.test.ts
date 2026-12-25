@@ -7,6 +7,7 @@ import {
   emptyDraft,
   emptyFolder,
   exampleOf,
+  examplesFor,
   jobOf,
   keepDraft,
   keptDraft,
@@ -45,6 +46,12 @@ it("starts from everyday life, then work, then a watch, each ready to be asked f
   });
   expect(jobOf(atWork as Draft).when).toEqual({ times: ["08:00"], days: ["mon"], every_minutes: null });
   expect(jobOf(watch as Draft).may).toMatchObject([{ kind: "commands", folder: "~/blog" }]);
+});
+
+it("offers no example that reads what no job can read here", () => {
+  expect(examplesFor(["work-items", "calendar"])).toEqual(["day", "talks", "blog"]);
+  expect(examplesFor(["calendar"])).toEqual(["day", "blog"]);
+  expect(examplesFor([])).toEqual(["blog"]);
 });
 
 it("says what each step still needs", () => {

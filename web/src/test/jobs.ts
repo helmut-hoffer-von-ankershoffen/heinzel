@@ -109,5 +109,6 @@ export const heinzelJobs = (more: Partial<HeinzelJobs> = {}): HeinzelJobs => ({
   zone: "Europe/Berlin",
   home: "/Users/ada",
   together_minutes: 30,
+  readable: ["work-items", "calendar"],
   ...more,
 });
