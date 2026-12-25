@@ -22,6 +22,7 @@ from heinzel.modules.system.daemon._ledger import Ledger, receipt_id
 from heinzel.modules.system.daemon._models import Disposition, Wake
 from heinzel.modules.system.daemon._resident import PACKING
 from heinzel.modules.system.daemon._run_receipts import RunReceipts
+from heinzel.testing import scaled
 
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
 
@@ -253,7 +254,7 @@ def test_a_run_never_waits_for_a_pack_and_only_shortly_for_files_that_go(folder,
     def another_run_now(*args: object) -> None:
         nonlocal written
         written += 1
-        with closing(sqlite3.connect(receipts.index, timeout=0, isolation_level=None)) as db:
+        with closing(sqlite3.connect(receipts.index, timeout=scaled(0), isolation_level=None)) as db:
             db.execute("BEGIN IMMEDIATE")
             db.execute("ROLLBACK")
         assert run(receipts, 1000 + written) == "ran"

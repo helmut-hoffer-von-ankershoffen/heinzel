@@ -13,6 +13,11 @@ Killed anywhere, the next packing finds what is in both and goes on with step 4.
 could write a pack from an older look at it, and so lose what the first one added.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.system.daemon._ledger",
+    "heinzel.modules.system.daemon._runtime",
+]
+
 import contextlib
 import errno
 import fcntl
