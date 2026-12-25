@@ -85,6 +85,10 @@ export const keys = {
     },
     playbooks: ["heinzel", "playbooks"],
     profileProposal: (session: string) => ["heinzel", "profile-proposal", session] as const,
+    records: {
+      all: (session: string) => ["heinzel", "records", session] as const,
+      at: (session: string, authority: Part) => ["heinzel", "records", session, authority] as const,
+    },
     releaseDraftActivity: {
       all: ["heinzel", "release-draft-activity"],
       show: (authority: Part, session: string) => ["heinzel", "release-draft-activity", authority, session] as const,

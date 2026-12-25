@@ -6,6 +6,7 @@ import {
   openAppWithSetupClosed,
   openChatJourney,
   openDetails,
+  openRecords,
   openStepsTaken,
   recurringTurns,
   revealChat,
@@ -334,6 +335,7 @@ try {
   // The reply and its tool activity are the conversation, pressed above before the page opens, as a person finds it:
   // open the Heinzel's page only now, for the reviews.
   await openDetails(page);
+  await openRecords(page);
   const terms = page.getByRole("region", { name: "Proposed Heinzel terms" });
   await watchDisclosure(terms.getByText("Review proposed terms"), "proposed-terms");
   // Opening the page grows it while the chat smooth-scrolls the shared workspace to its composer. A press during that

@@ -63,6 +63,18 @@ it("says that the person asked for a run, and why one gave no report", async () 
   expect(document.querySelector("[data-job-run=failed]")).toHaveTextContent(/^Look after the blog, because you asked/);
 });
 
+it("says once why a run failed, where hz answered it", async () => {
+  const why = "This run did not get done: The folder is not there any more.";
+  mockApi(
+    base(chat({ outcome: "failed" }, why), {
+      "/api/heinzel/job-run": run({ outcome: "failed", reason: "The folder is not there any more.", report: "" }),
+    }),
+  );
+  renderAt(`/heinzel?chat=${sessionId}`);
+  expect(await screen.findByText(why)).toBeInTheDocument();
+  expect(document.querySelector("[data-job-run=failed]")).toHaveTextContent(/^Look after the blog, 07:25$/);
+});
+
 it("takes a yes in the chat and offers a first try", async () => {
   const wish = ask({ session_id: sessionId });
   let now = heinzelJobs({ session_id: sessionId, asks: [wish] });

@@ -10,7 +10,7 @@ import { t } from "@/i18n";
 
 type Snapshot = components["schemas"]["SessionSnapshot"];
 
-/** The latest proposed terms; the same read (and cache entry) as the terms review in Reviews and records. */
+/** The latest proposed terms; the same read (and cache entry) as the terms review in Older records. */
 export function useAgentProposal(sessionId: string) {
   return useQuery({
     queryKey: ["heinzel", "agent-proposal", sessionId],

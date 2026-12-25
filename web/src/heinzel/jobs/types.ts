@@ -26,5 +26,7 @@ export type CommandAnswer = JobRun["answers"][number];
 
 export const WEEKDAYS: readonly Weekday[] = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 export const DATA_KINDS: readonly DataKind[] = ["work-items", "mail", "calendar", "documents"];
+/** What the form offers: hz refuses a job that reads mail or documents, because no operation can yet (`_job_reads.py`). */
+export const OFFERED_KINDS: readonly DataKind[] = ["calendar", "work-items"];
 /** Words of a command that hz replaces with a date, only when they stand alone. */
 export const DATES = ["{today}", "{yesterday}"] as const;

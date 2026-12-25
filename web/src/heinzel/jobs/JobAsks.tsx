@@ -101,6 +101,7 @@ export function JobAsks({
                   name={name}
                   look={look}
                   home={jobs.home}
+                  together={jobs.together_minutes}
                   // A refused text is not sent again before hz has said what stands now.
                   busy={answer.isPending || (last !== null && query.isFetching)}
                   problem={last && last.digest === ask.digest ? last.reason : null}

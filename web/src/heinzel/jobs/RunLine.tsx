@@ -16,6 +16,7 @@ export function RunLine({
   at,
   seq,
   target,
+  answered = false,
   children,
 }: {
   sessionId: string;
@@ -25,10 +26,12 @@ export function RunLine({
   seq: number;
   /** The place a search of the chat jumps to. */
   target?: Ref<HTMLDivElement>;
+  /** An answer stands below. When the run failed, it says why, in the Heinzel's words or in hz's. */
+  answered?: boolean;
   children?: ReactNode;
 }) {
   const zone = useHeinzelJobs(sessionId).data?.zone;
-  const stopped = run.outcome === "failed" || run.outcome === "skipped";
+  const stopped = run.outcome === "skipped" || (run.outcome === "failed" && !answered);
   const full = useJobRun(sessionId, run.run_id, stopped);
   const meant = run.meant_for;
   const late = meant && at && new Date(at).getTime() - new Date(meant).getTime() > LATE_MS;

@@ -48,11 +48,14 @@ export function JobText({
   job,
   approved,
   home,
+  together,
   times = true,
 }: {
   job: HeinzelJob;
   approved: HeinzelJob | null;
   home?: string;
+  /** How many minutes all commands of a run have together; said only where their own limits add up to more. */
+  together?: number;
   /** False where the times stand right above already: the job's own row. A question always says them. */
   times?: boolean;
 }) {
@@ -63,6 +66,8 @@ export function JobText({
   const tell = changed((one) => t(`jobs.tell.${one.tell}`));
   const title = changed((one) => one.title);
   const minutes = changed((one) => one.minutes);
+  const commands = job.may.flatMap((may) => (may.kind === "commands" ? may.commands : []));
+  const longest = commands.reduce((sum, command) => sum + command.timeout_seconds, 0);
   return (
     <>
       {title && <Before text={title} />}
@@ -82,10 +87,13 @@ export function JobText({
       )}
       <Part label={t("jobs.ask.may")}>
         <MayList job={job} approved={approved} home={home} />
-        <p className="pt-1 text-xs text-muted-foreground">{t("jobs.ask.elseAsks")}</p>
-        {job.may.some((may) => may.kind === "commands") && (
-          <p className="text-xs text-muted-foreground">{t("jobs.ask.folderChanges")}</p>
+        {together && longest > together * 60 && (
+          <p className="pt-1 text-xs text-muted-foreground">
+            {t("jobs.ask.together", { time: lasting(together * 60) })}
+          </p>
         )}
+        <p className="pt-1 text-xs text-muted-foreground">{t("jobs.ask.elseAsks")}</p>
+        {commands.length > 0 && <p className="text-xs text-muted-foreground">{t("jobs.ask.folderChanges")}</p>}
       </Part>
       <Part label={t("jobs.ask.tell")}>
         <p>{t(`jobs.tell.${job.tell}`)}</p>
@@ -102,6 +110,7 @@ export function JobAsk({
   name,
   look,
   home,
+  together,
   busy,
   problem,
   changed = false,
@@ -112,6 +121,7 @@ export function JobAsk({
   name: string;
   look: HeinzelLook;
   home?: string;
+  together?: number;
   busy: boolean;
   /** Why the last press did not count, in hz's words. */
   problem?: string | null;
@@ -157,7 +167,7 @@ export function JobAsk({
           <blockquote className={`border-l-2 border-border pl-3 ${written}`}>{ask.why}</blockquote>
         </figure>
       )}
-      {job && <JobText job={job} approved={ask.approved} home={home} />}
+      {job && <JobText job={job} approved={ask.approved} home={home} together={together} />}
       {move && <p>{t("jobs.ask.moveMeans")}</p>}
       {heinzel && (
         <>
@@ -179,7 +189,7 @@ export function JobAsk({
                 {heinzel.jobs.map((one) => (
                   <li key={one.job_id} className="flex flex-col gap-3 rounded-lg border border-border p-3">
                     <p className="font-semibold [overflow-wrap:anywhere]">{one.title}</p>
-                    <JobText job={one} approved={null} home={home} />
+                    <JobText job={one} approved={null} home={home} together={together} />
                   </li>
                 ))}
               </ul>

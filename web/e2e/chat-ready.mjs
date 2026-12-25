@@ -41,7 +41,7 @@ export async function openChatJourney() {
 export const heinzelComposer = (page) =>
   page.getByRole("complementary", { name: "Chat" }).getByRole("textbox", { name: /^Message / });
 
-/** Reviews, terms and recurring turns live on the Heinzel's page (`/heinzel/:id`), beside its chat. Open it, once. */
+/** Open the Heinzel's page (`/heinzel/:id`) beside its chat, once; `openRecords` unfolds its reviews, terms and turns. */
 // The chat's More → About opens it. Then wait for the page's heading, keep the chat in reach on a phone, and restyle a
 // select the WebKit quirk below hides.
 /**
@@ -83,11 +83,28 @@ export async function openDetails(page, { show = "chat" } = {}) {
     await page.getByRole("tab", { name: "Page", exact: true, selected: true }).waitFor();
   }
   if (show === "chat") await heinzelComposer(page).waitFor();
+  await restyleSelects(page, "openDetails");
+}
+
+/**
+ * Unfold "Older records" at the foot of the Heinzel's page, as a person does, and leave it open when it is. The fold is
+ * there as soon as one record holds something. A key press needs no position, so a chat that still scrolls can't move
+ * the fold from under it.
+ */
+export async function openRecords(page) {
+  const fold = page.getByRole("region", { name: "Older records" }).locator("details").first();
+  await fold.waitFor({ timeout: scaled(30000) });
+  if (!(await fold.evaluate((node) => node.open))) await fold.locator("summary").first().press("Enter");
+  await page.waitForFunction((node) => node.open, await fold.elementHandle());
+  await restyleSelects(page, "openRecords");
+}
+
+async function restyleSelects(page, caller) {
   const selects = await page.locator("main").locator("select").all();
   const restyled = (await Promise.all(selects.map((select) => select.evaluate(quirkRestyled)))).filter(Boolean).length;
   nudges.checked += selects.length;
   nudges.restyled += restyled;
-  if (restyled) process.stderr.write(`openDetails: restyled ${restyled} select(s) after the WebKit visibility quirk\n`);
+  if (restyled) process.stderr.write(`${caller}: restyled ${restyled} select(s) after the WebKit visibility quirk\n`);
 }
 
 // Runs in the page, so it stands alone. WebKit sometimes leaves a <select> in an open disclosure with
@@ -309,6 +326,7 @@ export async function startChatJourney(page, url) {
   await openAppWithSetupClosed(page, url);
   await createHeinzelWith(page, "Read my selected source.");
   await openDetails(page);
+  await openRecords(page);
 }
 
 /** A grant survives a reload as approved, then is revoked, and the review panel still fits the phone. */
@@ -316,6 +334,7 @@ export async function revokeAfterReload(page, panel) {
   await page.reload();
   await revealChat(page);
   await openDetails(page);
+  await openRecords(page);
   await panel.getByText(/Recorded state: approved/).waitFor();
   await panel.getByRole("button", { name: "Revoke this grant" }).click();
   await panel.getByText(/Recorded state: revoked/).waitFor();
@@ -333,6 +352,7 @@ export async function runDaemonTurn(page, directory, session) {
   await page.reload();
   await revealChat(page);
   await openDetails(page);
+  await openRecords(page);
 }
 
 /** Say what failed and what the page showed, without the session token. */

@@ -19,7 +19,7 @@ import {
   problemsOf,
 } from "./draft";
 import { lasting } from "./MayList";
-import { DATA_KINDS, type Tell, WEEKDAYS } from "./types";
+import { DATA_KINDS, OFFERED_KINDS, type Tell, WEEKDAYS } from "./types";
 import { whenWords } from "./when";
 import { plainTyping, readWords, seen } from "./words";
 
@@ -450,7 +450,7 @@ export function MayStep({ draft, problems, onChange }: StepProps) {
       <fieldset className="flex flex-col gap-2">
         <legend className="mb-1 text-sm font-medium">{t("jobs.form.reads")}</legend>
         <div className="grid grid-cols-2 gap-2">
-          {DATA_KINDS.map((kind) => (
+          {[...OFFERED_KINDS, ...draft.reads.filter((kind) => !OFFERED_KINDS.includes(kind))].map((kind) => (
             <label key={kind} className={chipClass}>
               <input
                 type="checkbox"

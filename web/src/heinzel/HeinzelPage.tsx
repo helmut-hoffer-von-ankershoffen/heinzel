@@ -1,6 +1,6 @@
-// One page per Heinzel (`/heinzel/:id`, canvas boards Profile, Lifecycle and Doing): its look and name, what it is there
-// for and its jobs (ADR 0194), intelligence, how it is doing, pause and retire, then what an older Heinzel still has of
-// terms and a schedule, and the reviews and records the chat's old Details held.
+// One page per Heinzel (`/heinzel/:id`, canvas boards Profile, Lifecycle and Doing): what it is there for and its jobs
+// (ADR 0194) first, because people come back for the work; then intelligence, what it may read, how it is doing, look
+// and name, pause and retire, and what an older Heinzel still has of terms, a schedule and folded records.
 // More → About in the chat opens it. The chat stays beside it (on a phone, in its tab): there is no "Back to chat".
 // A new address moves focus to the page's heading, so a screen reader hears where it landed.
 import { useQuery } from "@tanstack/react-query";
@@ -76,7 +76,6 @@ export function HeinzelPage() {
           <p className="text-sm text-muted-foreground">{word}</p>
         </div>
       </header>
-      <LookSection key={`look:${id}`} snapshot={data} />
       <JobsSection
         key={`jobs:${id}`}
         sessionId={id}
@@ -87,6 +86,7 @@ export function HeinzelPage() {
       <IntelligenceSection sessionId={id} />
       <DataSection key={`data:${id}`} sessionId={id} />
       <DoingSection summary={summary} />
+      <LookSection key={`look:${id}`} snapshot={data} />
       <LifecycleSection key={`lifecycle:${id}`} snapshot={data} />
       <OlderSection snapshot={data} />
       <ReviewsSection key={`reviews:${id}`} snapshot={data} busy={chatBusy} />

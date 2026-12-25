@@ -55,18 +55,18 @@ const read = (...kinds) => kinds.map((data) => ({ kind: "read", data }));
 const talks = {
   job_id: "job-talks",
   title: "Get my one-to-ones ready",
-  task: "Look at what changed in the work items since last week and at my notes about each person's goals. For each one-to-one of this week, write me what went well, what is stuck and one question to ask.",
+  task: "Look at what changed in the work items since last week and at my calendar. For each one-to-one of this week, write me what went well, what is stuck and one question to ask.",
   when: { times: ["08:00"], days: ["mon"], every_minutes: null },
-  may: read("work-items", "calendar", "documents"),
+  may: read("work-items", "calendar"),
   tell: "every-time",
   minutes: 5,
 };
-const recipes = {
-  job_id: "job-recipes",
-  title: "Collect the recipes",
-  task: "Look through the letters of the week for recipes and write each one down in the same way.",
+const meals = {
+  job_id: "job-meals",
+  title: "Plan the meals",
+  task: "Look at my calendar for the evenings of the week. Write a meal for each one, quick where I come home late, and a list of what to buy.",
   when: { times: ["18:00"], days: ["sun"], every_minutes: null },
-  may: read("mail"),
+  may: read("calendar"),
   tell: "every-time",
   minutes: 5,
 };
@@ -139,7 +139,7 @@ const seen = [
 const WATCHED =
   "## One thing needs you\n\nThe page answers. I could **not find out** whether links are dead: the program is not there.\n\n- Look at `links`.";
 const DAY =
-  '## Two meetings, and an hour for yourself\n\nThe dentist is at 11:00, and the call with your sister at 17:30. Nothing meets.\n\n- **Prepare**: the insurance card.\n- **Answer**: the school asks who bakes for Friday. Draft: "I bring the plum cake."\n- **Do not forget**: the parcel at the neighbour\'s.';
+  "## Two meetings, and an hour for yourself\n\nThe dentist is at 11:00, and the call with your sister at 17:30. Nothing meets.\n\n- **Prepare**: the insurance card.\n- **Buy**: plums, for the cake you want to bring on Friday.\n- **Do not forget**: the parcel at the neighbour's.";
 const run = (id, rest = {}) => ({
   run_id: id,
   job_id: blog.job_id,
@@ -164,7 +164,9 @@ function workspace({
   refuse = null,
   messages = [],
   watch = false,
+  files = [],
 } = {}) {
+  const none = () => ({ session_id: pip, items: [], next_cursor: null });
   const now = { watch, jobs, asks, role, service, runs: jobs.length ? [run("run-1")] : [] };
   const presses = [];
   const state = () => ({
@@ -175,6 +177,7 @@ function workspace({
     service: now.service,
     zone: "Europe/Berlin",
     home: "/Users/ada",
+    together_minutes: 30,
   });
   const session = () => ({
     session_id: pip,
@@ -238,6 +241,18 @@ function workspace({
     }),
     "/api/heinzel/latest-scheduled-agent-proposal": () => null,
     "/api/heinzel/latest-profile-proposal": () => null,
+    // The older records: nothing in them, but for one file where a walk looks into the fold.
+    "/api/heinzel/personal-artifacts": () => ({ session_id: pip, artifacts: files }),
+    "/api/heinzel/notification-proposals": none,
+    "/api/heinzel/skill-drafts": none,
+    "/api/heinzel/agent-schedules": none,
+    "/api/heinzel/connected-read-options": () => [],
+    "/api/heinzel/connected-read-state": () => ({ session_id: pip, status: "none", proposal: null }),
+    "/api/heinzel/connected-read-set-proposal": () => null,
+    "/api/heinzel/latest-source-suggestion-view": () => null,
+    "/api/heinzel/latest-source-set-suggestion-view": () => null,
+    "/api/heinzel/latest-schedule-suggestion-view": () => null,
+    "/api/heinzel/release-draft-activity": () => [],
     "/api/system/daemon/status": () => ({ installed: false, supported: true, paused: false }),
     "/api/heinzel/jobs": state,
     "/api/heinzel/set-role": ({ role: said }) => {
@@ -330,7 +345,7 @@ async function opened(browser, { width, mode, engine, view, hz }) {
       const answer = hz.answers[url.pathname];
       const body = answer?.(request.postDataJSON(), url.searchParams);
       if (body === undefined) await route.fulfill({ status: 404, json: { error: `no answer for ${url.pathname}` } });
-      else await route.fulfill({ status: body?.status ?? 200, json: body });
+      else await route.fulfill({ status: Number.isInteger(body?.status) ? body.status : 200, json: body });
     },
   );
   await page.goto(`${base}/e2e/heinzel-jobs.html?mode=${mode}&view=${view}&heinzel=${pip}`);
@@ -398,13 +413,14 @@ async function day(options) {
   const form = page.getByRole("dialog");
   const next = form.getByRole("button", { name: "Next" });
   await page.getByText("No job yet. Pip does something only when you write to it.").waitFor();
+  assert.equal(await page.getByRole("region", { name: "Older records" }).count(), 0, "nothing old, no fold");
   await sound("empty");
   await press(page.getByRole("button", { name: "Say what Pip is there for" }));
   await page
     .getByRole("textbox", { name: "What is Pip there for?" })
     .fill("Keep my day in order, so that I can write.");
   await sound("role");
-  await press(page.getByRole("button", { name: "Save", exact: true }).last());
+  await press(page.getByRole("button", { name: "Save", exact: true }).first());
   await page.getByText("Keep my day in order, so that I can write.").waitFor();
 
   await press(page.getByRole("button", { name: "Give it a job" }));
@@ -437,7 +453,6 @@ async function day(options) {
   await card.waitFor();
   const text = await says(card, [
     "Weekdays at 07:00",
-    "Read your mail, in this job only",
     "Read your calendar, in this job only",
     "Everything else it asks you first. That always includes spending more than you agreed to, deleting for good",
     "Who paysYour subscription, through Claude Code.",
@@ -559,6 +574,16 @@ async function answer(options) {
     asks: [wish],
     role: "Look after my blog, so that I can write.",
     service: false,
+    files: [
+      {
+        session_id: pip,
+        request_id: "file-1",
+        provider: "google",
+        provenance: "principal-submitted",
+        kind: "document",
+        ref: "https://docs.google.com/document/d/abcdefghijk/edit",
+      },
+    ],
     refuse: { old: wish.digest, next: newer },
   });
   const { page, context, press, sound, errors } = await opened(options.browser, { ...options, view: "asks", hz });
@@ -591,6 +616,13 @@ async function answer(options) {
     ],
   );
   await sound("no");
+  // What an older Heinzel still holds stands folded at the foot, and only that.
+  const older = page.getByRole("region", { name: "Older records" });
+  await older.getByText("Associated files").waitFor({ state: "detached" });
+  await press(older.getByRole("heading", { name: "Older records" }));
+  await older.getByText("Google Doc", { exact: false }).first().waitFor();
+  assert.doesNotMatch(await older.textContent(), /could not|Notification drafts|Connected read|Skill draft/);
+  await sound("older");
   assert.deepEqual(errors, []);
   await context.close();
 }
@@ -622,8 +654,13 @@ async function chat(options) {
     asks: [
       asked(null, "e", {
         by: "heinzel",
-        why: "The recipes are a work of their own, and I would forget them beside your days.",
-        heinzel: { name: "Mo", role: "Collect the recipes from our letters.", appearance: {}, jobs: [recipes] },
+        why: "The meals are a work of their own, and I would forget them beside your days.",
+        heinzel: {
+          name: "Mo",
+          role: "Plan what we eat, so that nobody has to think of it at six.",
+          appearance: {},
+          jobs: [meals],
+        },
       }),
     ],
     messages: [
@@ -643,7 +680,7 @@ async function chat(options) {
   await sound("lines", failed);
   assert.equal(await page.getByText(TASK).count(), 0, "the task is not a message");
   const card = page.getByRole("region", { name: /Mo/ }).last();
-  await card.getByText("Collect the recipes from our letters.").waitFor();
+  await card.getByText("Plan what we eat, so that nobody has to think of it at six.").waitFor();
   await sound("another", card);
   await press(card.getByRole("button", { name: "Yes, do this" }));
   await card.getByText(`${NOT_YET}.`).waitFor();

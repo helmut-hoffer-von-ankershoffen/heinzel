@@ -96,7 +96,7 @@ export const heinzel = {
   "page.restoreRuns": "Its jobs and schedules stay paused until you resume them.",
   "page.restoreConfirm": "Restore {name}",
   "page.cancel": "Cancel",
-  "page.reviews": "Reviews and records",
+  "page.reviews": "Older records",
   "page.records": "Records",
   "page.retiredRecords": "Retired · nothing here waits for you",
   "page.reviews.terms": "Scheduled Heinzel terms",

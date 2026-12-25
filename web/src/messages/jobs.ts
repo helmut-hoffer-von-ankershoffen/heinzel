@@ -69,7 +69,9 @@ export const jobs = {
   "jobs.pays.plan": "Your subscription, through {title}.",
   "jobs.pays.api": "Your key, through {title}. It is billed by use.",
   "jobs.pays.other": "{title}.",
-  "jobs.ask.folderChanges": "Whoever can change that folder can change what these commands do.",
+  "jobs.ask.together": "All commands of one run together take up to {time}.",
+  "jobs.ask.folderChanges":
+    "hz can't see what a program does, so allow no command that does one of these. Whoever can change that folder can change what these commands do.",
   "jobs.ask.tell": "How it tells you",
   "jobs.tell.needs-you": "It writes a report in its chat every time and sends a notice only when something needs you.",
   "jobs.tell.every-time": "It writes a report in its chat every time and sends you a notice each time.",
@@ -165,10 +167,10 @@ export const jobs = {
   "jobs.form.examples": "Or start from one of these:",
   "jobs.example.day": "Prepare my day",
   "jobs.example.day.task":
-    "Look at my calendar and my mail. Tell me what today brings and what I should prepare, write a draft for the one answer that matters most, and remind me of one thing I would forget.",
+    "Look at my calendar. Tell me what today brings, what I should prepare and where I have an hour for myself, and remind me of one thing I would forget.",
   "jobs.example.talks": "Get my one-to-ones ready",
   "jobs.example.talks.task":
-    "Look at what changed in the work items since last week and at my notes about each person's goals. For each one-to-one of this week, write me what went well, what is stuck and one question to ask.",
+    "Look at what changed in the work items since last week and at my calendar. For each one-to-one of this week, write me what went well, what is stuck and one question to ask.",
   "jobs.example.blog": "Look after the blog",
   "jobs.example.blog.task":
     "Look whether the blog is well. Tell me only what needs me, and what you could not find out.",

@@ -643,6 +643,7 @@ function DurableSessionView({
       "latest-schedule-suggestion",
       "latest-source-suggestion",
       "connected-read-set",
+      "records",
     ])
       await client.invalidateQueries({ queryKey: ["heinzel", kind, sessionId] });
     await client.invalidateQueries({ queryKey: keys.heinzel.sessions }); // the word under the name
@@ -1377,6 +1378,7 @@ function DurableSessionView({
                   at={message.at}
                   seq={message.seq}
                   target={found ? searchTarget : undefined}
+                  answered={query.data?.messages?.[index + 1]?.role === "assistant"}
                 >
                   {isHead ? waitingLine("head", false) : null}
                 </RunLine>

@@ -42,14 +42,14 @@ describe("the Heinzel's page", () => {
     expect(await screen.findByRole("heading", { name: "Jobs" })).toBeInTheDocument();
     const order = screen.getAllByRole("heading", { level: 2 }).map((item) => item.textContent);
     expect(order).toEqual([
-      "Look and name",
       "What is Helmi there for?",
       "Jobs",
       "What it may read",
       "How it is doing",
+      "Look and name",
       "Pause or retire",
       "Older arrangements",
-      "Reviews and records",
+      "Older records",
     ]);
     // The old Details view is gone: no disclosure called Details, and no cron text or hash anywhere.
     expect(screen.queryByText("Details", { exact: true })).not.toBeInTheDocument();
@@ -138,7 +138,7 @@ describe("the Heinzel's page", () => {
     await screen.findByRole("heading", { level: 1 });
     await waitFor(() => expect(screen.getByText(/./, { selector: "h1 + p" })).toHaveTextContent("Retired"));
     expect(screen.getByRole("region", { name: "Records" })).toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "Reviews and records" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Older records" })).not.toBeInTheDocument();
     expect(screen.queryByText("Scheduled Heinzel terms")).not.toBeInTheDocument();
   });
 });

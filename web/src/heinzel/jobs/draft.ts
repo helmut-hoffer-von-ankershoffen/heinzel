@@ -65,9 +65,8 @@ export function exampleOf(example: (typeof EXAMPLES)[number], draft: Draft): Dra
     task: t(`jobs.example.${example}.task`),
     how: "times",
   };
-  if (example === "day") return { ...start, times: ["07:00"], days: WORKDAYS, reads: ["mail", "calendar"] };
-  if (example === "talks")
-    return { ...start, times: ["08:00"], days: ["mon"], reads: ["work-items", "calendar", "documents"] };
+  if (example === "day") return { ...start, times: ["07:00"], days: WORKDAYS, reads: ["calendar"] };
+  if (example === "talks") return { ...start, times: ["08:00"], days: ["mon"], reads: ["work-items", "calendar"] };
   const page = { ...emptyCommand(), says: t("jobs.example.blog.says"), line: "curl --head https://blog.example/" };
   return { ...start, times: ["07:25"], days: [], folders: [{ ...emptyFolder(), folder: "~/blog", commands: [page] }] };
 }

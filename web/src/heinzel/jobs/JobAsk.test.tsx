@@ -53,8 +53,8 @@ it("says who asks, what, when, all it may do and how it tells, with two equal an
 });
 
 it.each([
-  ["a private life", morning(), "Weekdays at 07:00", ["Read your mail, in this job only", "Read your calendar"]],
-  ["a team at work", talks(), "Mondays at 08:00", ["Read your work items, in this job only", "Read your documents"]],
+  ["a private life", morning(), "Weekdays at 07:00", ["Read your calendar, in this job only"]],
+  ["a team at work", talks(), "Mondays at 08:00", ["Read your work items, in this job only", "Read your calendar"]],
   ["nothing but its report", morning({ may: [] }), "Weekdays at 07:00", ["Write its report."]],
 ])("is whole without a command, a folder or a program: %s", async (_, one, when, may) => {
   const { container } = render(card(ask({ job: one }), { pays: "Your subscription, through Claude Code." }));
@@ -64,6 +64,21 @@ it.each([
   expect(text).toContain("Who paysYour subscription, through Claude Code.");
   expect(text).not.toMatch(/folder|command in|exit code|\/Users/i);
   await expectAccessible(container);
+});
+
+it("says how long all commands have together, where their own limits add up to more", () => {
+  const long = [
+    command("Whether the page answers", ["curl", "--head", "https://blog.example/"], { timeout_seconds: 1200 }),
+    command("Links that lead nowhere", ["sh", "bin/check-links"], { timeout_seconds: 900 }),
+  ];
+  const { rerender } = render(
+    card(ask({ job: job({ may: [{ kind: "commands", folder: "/Users/ada/blog", commands: long }] }) }), {
+      together: 30,
+    }),
+  );
+  expect(screen.getByText("All commands of one run together take up to 30 minutes.")).toBeInTheDocument();
+  rerender(card(ask({ job: job() }), { together: 30 }));
+  expect(screen.queryByText(/^All commands of one run/)).toBeNull();
 });
 
 it("puts what is new first and says what it was before", () => {

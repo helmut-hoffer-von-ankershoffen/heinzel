@@ -41,10 +41,7 @@ it("starts from everyday life, then work, then a watch, each ready to be asked f
   expect(jobOf(day as Draft)).toMatchObject({
     title: "Prepare my day",
     when: { times: ["07:00"], days: ["mon", "tue", "wed", "thu", "fri"] },
-    may: [
-      { kind: "read", data: "mail" },
-      { kind: "read", data: "calendar" },
-    ],
+    may: [{ kind: "read", data: "calendar" }],
   });
   expect(jobOf(atWork as Draft).when).toEqual({ times: ["08:00"], days: ["mon"], every_minutes: null });
   expect(jobOf(watch as Draft).may).toMatchObject([{ kind: "commands", folder: "~/blog" }]);
