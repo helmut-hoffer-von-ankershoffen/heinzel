@@ -57,6 +57,7 @@ from heinzel import (
     PlaybookLet,
     Prompter,
     Settings,
+    SourceFailure,
     Status,
     clean_text,
 )
@@ -125,6 +126,7 @@ from heinzel.modules.heinzel._retention import PRUNE, Sweep, expired, retention_
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_jobs import session_jobs
 from heinzel.modules.heinzel._starter import from_template, is_name, slug, starter
+from heinzel.spec._text import redact_emails
 from heinzel.spec._untrusted import framed_json
 
 logger = logging.getLogger(__name__)
@@ -1326,7 +1328,11 @@ class HeinzelService:
                 )
                 raise HeinzelError(msg)
             inputs[name] = FetchedInput(
-                read=spec.read, arguments=to_jsonable_python(arguments), data=data, sha256=fingerprint(data)
+                read=spec.read,
+                arguments=to_jsonable_python(arguments),
+                data=data,
+                sha256=fingerprint(data),
+                missing=_missing(result),
             )
         (output, spec_out), *_ = hz.outputs.items()
         prompt = _prompt(contract, frontmatter, inputs, output, spec_out.format, as_of)
@@ -1521,4 +1527,16 @@ def _prompt(  # noqa: PLR0913, PLR0917 - everything the prompt states
         ]
     for name, fetched in inputs.items():
         lines += [framed_json(fetched.data, "input", f'name="{name}" read="{fetched.read}"'), ""]
+        if fetched.missing:
+            lines += [
+                f"The input `{name}` is not complete: what is named below could not be read. Say so in the draft.",
+                framed_json(cast("JsonValue", fetched.missing), "missing", f'name="{name}"'),
+                "",
+            ]
     return "\n".join(lines).rstrip() + "\n"
+
+
+def _missing(result: object) -> list[str]:
+    """Who gave nothing while others did (`Gathered.failures`): JSON of the bare list would not tell."""
+    failures: list[SourceFailure] = getattr(result, "failures", [])
+    return [redact_emails(" ".join(clean_text(f"{each.source}: {each.reason}").split())) for each in failures]

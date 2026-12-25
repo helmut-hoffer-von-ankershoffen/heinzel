@@ -47,17 +47,26 @@ def what_is_missing(kernel: Kernel, access: Access) -> list[str]:
 
 def _source(kernel: Kernel, capability: str, kind: DataKind) -> JobSource:
     view = kernel.resolve(CapabilityView)
-    adapter, problem = view.serves(Requirement.parse(f"{capability}:read"))
+    wanted = Requirement.parse(f"{capability}:read")
     used = view.bindings(capability)[0]
+    if len(used) > 1:  # all of them are read, so a yes is a yes to each, and each is named
+        pinned = ((name, view.serves(Requirement(capability, wanted.modes, name))) for name in used)
+        read = [name for name, (adapter, problem) in pinned if adapter is not None and problem is None]
+    else:
+        adapter, problem = view.serves(wanted)
+        read = [adapter] if adapter is not None and problem is None else []
     others = [
         name
         for name in view.installed(capability)
-        if name not in used and name != adapter and not _signed_out(_status(kernel, name))
+        if name not in used and name not in read and not _signed_out(_status(kernel, name))
     ]
-    if adapter is None or problem is not None:
+    if not read:
         none = _NONE.get(kind, f"Nothing is connected yet for your {called(kind)}. Connect it in Settings.")
         return JobSource(data=kind, provider=None, others=others, problem=none)
-    return JobSource(data=kind, provider=adapter, others=others, problem=_sign_in(kernel, adapter, capability, kind))
+    gone = [name for name in used if name not in read]
+    problems = [f"{_listed(gone, 'and')} can't be reached for your {called(kind)}. Look in Settings."] if gone else []
+    problems += filter(None, (_sign_in(kernel, name, capability, kind) for name in read))
+    return JobSource(data=kind, provider=read[0], beside=read[1:], others=others, problem=" ".join(problems))
 
 
 def _sign_in(kernel: Kernel, adapter: str, capability: str, kind: DataKind) -> str:
@@ -78,14 +87,15 @@ def _sign_in(kernel: Kernel, adapter: str, capability: str, kind: DataKind) -> s
 def not_asked(kernel: Kernel, kinds: Collection[DataKind]) -> list[str]:
     """The connectors that hold such data too and were not read, for hz's lines before a report."""
     return [
-        f"Your {called(each.data)}: only {display_name(each.provider)} was read, not {_listed(each.others)}."
+        f"Your {called(each.data)}: only {_listed([each.provider, *each.beside], 'and')} "
+        f"{'were' if each.beside else 'was'} read, not {_listed(each.others)}."
         for each in sources(kernel, kinds)
         if each.provider is not None and each.others
     ]
 
 
-def _listed(names: list[str]) -> str:
-    return " or ".join(display_name(name) for name in names)
+def _listed(names: list[str], word: str = "or") -> str:
+    return f" {word} ".join(display_name(name) for name in names)
 
 
 def _signed_out(said: SignInStatus | None) -> bool:

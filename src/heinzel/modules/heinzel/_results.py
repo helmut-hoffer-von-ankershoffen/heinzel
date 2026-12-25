@@ -266,6 +266,10 @@ class FetchedInput(BaseModel):
     arguments: dict[str, JsonValue] = Field(description="The arguments it was called with.")
     data: JsonValue = Field(description="What it returned, as JSON.")
     sha256: str = Field(description="SHA-256 of the data's canonical JSON.")
+    missing: list[str] = Field(
+        default_factory=list[str],
+        description="Each account or connector whose part could not be read, and why, while the others' came.",
+    )
 
 
 class Packet(BaseModel):

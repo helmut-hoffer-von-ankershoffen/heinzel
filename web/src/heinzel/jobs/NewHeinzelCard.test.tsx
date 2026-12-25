@@ -76,6 +76,7 @@ const calendars = (more: object) => ({ provider: "larch", read: [], switched_off
 const from = (data: "mail" | "calendar", more: Partial<Source> = {}): Source => ({
   data,
   provider: "larch-mail",
+  beside: [],
   others: [],
   problem: "",
   ...more,
@@ -104,6 +105,13 @@ it("says where it reads from, and who is connected too but not read", async () =
   // Until the names are there, and where there are none: who gives them.
   expect(screen.getByText("Reads your calendars: Larch Days")).toBeVisible();
   expect(screen.queryByRole("button", { name: "Open Settings" })).toBeNull();
+});
+
+it("names every connector that is read, also while one of them has a problem", async () => {
+  const problem = "You are not signed in to Spare Mail. Sign in there in Settings.";
+  showFrom([from("mail", { beside: ["spare-mail"], problem })]);
+  expect(await screen.findByText("Reads your mail: Larch Mail and Spare Mail")).toBeVisible();
+  expect(facts()).toEqual(expect.arrayContaining([problem]));
 });
 
 it("says before the press what can't be read here yet, with the way to mend it", async () => {

@@ -19641,6 +19641,11 @@ export interface components {
          */
         JobSource: {
             /**
+             * Beside
+             * @description The connectors it is read from too, when several serve it at once; empty for one.
+             */
+            beside?: string[];
+            /**
              * Data
              * @description The kind of data.
              * @enum {string}

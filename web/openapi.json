@@ -19004,6 +19004,14 @@
       "JobSource": {
         "description": "Where one kind of data comes from, as far as hz knows without asking the service.",
         "properties": {
+          "beside": {
+            "description": "The connectors it is read from too, when several serve it at once; empty for one.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Beside",
+            "type": "array"
+          },
           "data": {
             "description": "The kind of data.",
             "enum": [

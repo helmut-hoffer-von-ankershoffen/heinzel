@@ -15,6 +15,10 @@ class JobSource(BaseModel):
 
     data: DataKind = Field(description="The kind of data.")
     provider: str | None = Field(default=None, description="The connector it is read from; null when there is none.")
+    beside: list[str] = Field(
+        default_factory=list[str],
+        description="The connectors it is read from too, when several serve it at once; empty for one.",
+    )
     others: list[str] = Field(
         default_factory=list[str], description="Other connectors installed here for it, which are not read."
     )
