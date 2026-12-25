@@ -8,7 +8,6 @@ from heinzel import HeinzelError
 from heinzel.heads import _desktop_kept
 from heinzel.heads import _desktop_messages as say
 from heinzel.heads._desktop_receipt import Receipt
-from heinzel.heads._desktop_release import DesktopFlavor
 from heinzel.heads._desktop_seal import ForeignAppError
 
 
@@ -26,6 +25,8 @@ def _problem(reason: str, why: Exception) -> say.Problem:
 def install_again(install: Callable[..., str], bundle: Path, config: Path, record: Receipt, reason: str) -> str:
     """Let the installer's `install` put the recorded version there again, checked like every install.
 
+    A changed Electron app becomes the native app of its version: hz installs no other on a Mac.
+
     Returns:
         The line that says what was wrong and what was done.
 
@@ -42,7 +43,6 @@ def install_again(install: Callable[..., str], bundle: Path, config: Path, recor
             config,
             record,
             keep_quarantine=False,
-            flavor=DesktopFlavor(record.flavor),
             repair=True,
         )
     except (HeinzelError, OSError, subprocess.SubprocessError) as exc:

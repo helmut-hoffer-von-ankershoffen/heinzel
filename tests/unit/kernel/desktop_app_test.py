@@ -17,7 +17,7 @@ from heinzel.heads.cli._app import desktop_group, parse_flavor
 from heinzel.heads.web import _updates
 from heinzel.kernel import _desktop_app
 from heinzel.kernel._credentials import subprocess_environment
-from heinzel.kernel._desktop_app import app_hint, installed_desktop_app, label, read_bundle
+from heinzel.kernel._desktop_app import installed_desktop_app, label, read_bundle
 from heinzel.modules.system.updater._update_heads import UpdateHeads
 
 pytestmark = pytest.mark.unit
@@ -154,10 +154,8 @@ def test_isolated_cli_refuses_desktop_operation(desktop_profile, make_kernel, mo
     assert "The desktop app is disabled" in result.stderr
 
 
-def test_labels_and_the_switch_hint():
+def test_the_labels_name_the_variant():
     assert (label("native"), label("electron"), label(None)) == ("Native app", "Electron app", "Desktop app")
-    assert app_hint(type("Head", (), {"variant": "electron"})()).endswith("switches to the Native app")
-    assert app_hint(type("Head", (), {"variant": "native"})()) == ""
 
 
 def test_flavor_is_native_or_electron_and_swift_still_means_native():
@@ -170,9 +168,11 @@ def test_flavor_is_native_or_electron_and_swift_still_means_native():
         parse_flavor("qt")
 
 
-def test_native_is_the_mac_default_and_linux_has_only_electron():
-    assert platform_flavor(None, "darwin") is None  # the installer picks: the installed app's flavor, else native
-    assert platform_flavor(DesktopFlavor.ELECTRON, "darwin") is DesktopFlavor.ELECTRON
+def test_a_mac_has_only_the_native_app_and_linux_only_electron():
+    assert platform_flavor(None, "darwin") is None  # not asked: an open Electron app is not quit for it
+    assert platform_flavor(DesktopFlavor.NATIVE, "darwin") is DesktopFlavor.NATIVE
+    with pytest.raises(HeinzelError, match=r"no longer makes an Electron app for the Mac: use the native app"):
+        platform_flavor(DesktopFlavor.ELECTRON, "darwin")
     assert platform_flavor(None, "linux") is DesktopFlavor.ELECTRON
     assert platform_flavor(DesktopFlavor.ELECTRON, "linux") is DesktopFlavor.ELECTRON
     with pytest.raises(HeinzelError, match="The native app is macOS only"):

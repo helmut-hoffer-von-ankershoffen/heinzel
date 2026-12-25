@@ -7,9 +7,8 @@ beside the daemon's state (`daemon/adopted-startup-state-<fingerprint>.json`: wh
 time). Otherwise the old record stays and a person repairs it with `hz system doctor fix`.
 
 It runs in three places, none of them a web request: the automatic updater before it stages recovery, `hz system
-doctor fix`, and `hz system doctor heal`, which the web service's watcher and the desktop app start on a timer when a
-background service is unhealthy. The trusted release is read, and its wheel fetched when it is not at hand, before
-any lock is taken.
+doctor fix`, and `hz system doctor heal`, which the web service's watcher starts on a timer when a background service
+is unhealthy. The trusted release is read, and its wheel fetched when it is not at hand, before any lock is taken.
 
 It never runs while a lifecycle gate exists; the gates are looked at before the walk, after it under the writer lock,
 and again right before the record. One exception, for `hz system doctor fix` only: the pending marker of a change

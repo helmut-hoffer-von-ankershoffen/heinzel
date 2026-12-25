@@ -17,6 +17,7 @@ from heinzel.kernel import CorePin, Installation, Kernel, ReleaseCache
 from heinzel.kernel._desktop_app import DesktopApp
 from heinzel.kernel._desktop_update_failure import desktop_update_failed
 from heinzel.services.core._attention_models import AttentionRead
+from heinzel.services.core._desktop_update_settled import settle_desktop_update
 from heinzel.testing import scaled
 
 pytestmark = [pytest.mark.integration, pytest.mark.real_system]
@@ -458,7 +459,7 @@ def test_the_app_hears_whether_it_may_restart_itself(make_kernel, tmp_path, monk
     on_screen, off, busy, waits = [False], [None], [False], [None]
     monkeypatch.setattr(web, "meeting_hold", lambda _kernel: lambda _wait: on_screen[0])
     monkeypatch.setattr(web.AutoUpdater, "reason", lambda _self: off[0])
-    monkeypatch.setattr(web.AutoUpdater, "app_waits", lambda _self, _flavor: waits[0])
+    monkeypatch.setattr(web.AutoUpdater, "app_waits", lambda _self: waits[0])
     monkeypatch.setattr(web.AutoUpdater, "serving", lambda _self: busy[0])
     app = client(make_kernel, tmp_path, automatic=True)
 
@@ -581,6 +582,27 @@ def test_an_app_this_account_may_not_replace_is_never_restarted_on_its_own(make_
     app = client(make_kernel, tmp_path, automatic=True)
     assert app.get("/api/update-status", headers=AUTH).json()["desktop"]["held"] is True
     assert app.post("/api/update-status/desktop?automatic=true", headers=AUTH).status_code == 409
+
+
+@pytest.mark.parametrize("macos", [None, "15.0"], ids=["it did not start", "macOS is too old"])
+def test_an_app_that_cannot_run_here_is_never_restarted_on_its_own(make_kernel, tmp_path, monkeypatch, macos):
+    """The page offers the button only where it can help; the page of an older hz still asks, and hears why not."""
+    _app_here(monkeypatch, "0.0.1", "native")
+    monkeypatch.setattr(_updates.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(_updates.platform, "mac_ver", lambda: ("14.7.1", ("", "", ""), "arm64"))
+    monkeypatch.setattr(Kernel, "fresh_settings", lambda self: self.settings)
+    started = []
+    monkeypatch.setattr(_updates.SYSTEM_RUNNER, "spawn", lambda command, **_kwargs: started.append(command))
+    app = client(make_kernel, tmp_path, automatic=True)
+    settle_desktop_update(Path.home(), __version__, "Here is why.", macos=macos)
+    desktop = app.get("/api/update-status", headers=AUTH).json()["desktop"]
+    assert (desktop["behind"], desktop["held"], desktop["waits_for"]) == (macos is None, macos is None, "Here is why.")
+    assert app.post("/api/update-status/desktop?automatic=true", headers=AUTH).status_code == 409
+    assert started == []
+    asked = app.post("/api/update-status/desktop", headers=AUTH)
+    assert asked.status_code == (202 if macos is None else 409)
+    assert len(started) == (macos is None)
+    assert macos is None or "Here is why." in asked.text
 
 
 @pytest.mark.parametrize(("code", "outcome"), [(0, "ok"), (1, "error")])

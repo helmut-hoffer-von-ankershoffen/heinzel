@@ -242,7 +242,7 @@ def test_ok_in_one_of_two_servers_holds_for_both_and_after_a_restart(tmp_path):
     assert other._app_behind.news(NIGHT + DAY) is not None  # it writes the note, and has not heard of the OK
     assert not other.look(HOUR)
     assert not Updater(tmp_path).look(HOUR)
-    Mac.app = "0.9.99rc36"  # another version that stays behind is news again, once
+    Mac.app = "0.9.99rc34"  # another version that stays behind is news again, once
     assert not one.look()
     assert not other.look()
     assert one.look(LONG)
