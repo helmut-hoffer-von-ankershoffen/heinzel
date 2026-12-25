@@ -150,7 +150,7 @@ def test_a_program_offers_it_when_its_help_defines_the_options(helps, offers):
         ('{"kind": "text", "name": null, "arguments": null, "text": "It is bl', "It is bl"),
         ('{"kind": "text", "text": "One\\nand \\"two\\" \\', 'One\nand "two" '),
         ('{"kind": "text", "text": "\\ud83c\\udf3b and \\ud83c', "\N{SUNFLOWER} and "),
-        ('{"kind": "text", "text": "{\\"report\\": \\"Hel', ""),  # the output written out, which hz reads as such
+        ('{"kind": "text", "text": "{\\"report\\": \\"Hell', ""),  # the output written out, which hz reads as such
         ('{"kind": "tool", "name": "final_result", "arguments": {"report": "Done, an', "Done, an"),
         ('{"kind": "tool", "name": null, "arguments": {"report": "Done', "Done"),
         ('{"kind": "tool", "name": "final_result", "arguments": {"report": "Done", "summary": "All', "All"),

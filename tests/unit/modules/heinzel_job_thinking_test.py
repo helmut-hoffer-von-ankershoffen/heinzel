@@ -56,7 +56,7 @@ def test_a_person_says_it_in_a_sentence(tmp_path):
         tools = JobTools(house.crud, house.session, None)
         tools.dispatch("job_change", {"thinking": "thorough"})
         assert house.journal.standing(house.session).jobs[0].job.thinking == "thorough"
-        assert "Thinking" in tools.with_changes("Done.")
+        assert tools.with_changes("Done.") == "New Heinzel thinks thoroughly now."
         tools.dispatch("job_change", {"task": "Say hello."})  # another change leaves it
         assert house.journal.standing(house.session).jobs[0].job.thinking == "thorough"
         tools.dispatch("job_change", {"thinking": "auto"})  # "decide yourself again"

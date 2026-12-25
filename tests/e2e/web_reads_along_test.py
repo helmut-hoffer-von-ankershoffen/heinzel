@@ -1,7 +1,7 @@
 """A person reads an answer along while Claude Code writes it, in a real browser at a desktop's and a phone's width.
 
 The program in Claude Code's place is scripted: it prints the events Claude Code prints, a few words at a time.
-`HZ_READS_ALONG_PICTURES`: a folder for pictures of the growing answer.
+The journey itself says how it keeps pictures of the growing answer.
 """
 
 import inspect
@@ -101,6 +101,8 @@ def served(make_kernel, tmp_path, monkeypatch):
         yield server
 
 
+# Both engines run on Linux; the hosted Mac's browser lanes are at their share, and nothing here is a Mac's.
+@pytest.mark.skipif(sys.platform == "darwin" and "CI" in os.environ, reason="runs in the Linux browser lanes")
 @pytest.mark.timeout(600)
 @pytest.mark.parametrize("engine", ["chromium", "webkit"])
 def test_the_words_show_while_they_are_written_and_nothing_jumps(served, engine):

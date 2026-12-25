@@ -230,8 +230,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Show what AI runs used and cost today, this week and this month, by model, Heinzel, job, cause or access.
-         * @description Show what AI runs used and cost today, this week and this month, by model, Heinzel, job, cause or access.
+         * Show what AI runs used and cost today, this week and this month, by model, Heinzel, job or cause.
+         * @description Show what AI runs used and cost today, this week and this month, by model, Heinzel, job or cause.
          */
         get: operations["ai_usage"];
         put?: never;

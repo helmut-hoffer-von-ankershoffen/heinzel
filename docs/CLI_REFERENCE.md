@@ -182,7 +182,7 @@ $ hz ai models [OPTIONS]
 
 ### `hz ai usage`
 
-(expert) Show what AI runs used and cost today, this week and this month, by model, Heinzel, job, cause or access.
+(expert) Show what AI runs used and cost today, this week and this month, by model, Heinzel, job or cause.
 
 **Usage**:
 
