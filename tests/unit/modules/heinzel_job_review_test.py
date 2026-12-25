@@ -250,7 +250,7 @@ def test_no_text_of_a_card_begins_a_line_like_hz_does(kernel, user, session, mon
         ask = JobJournal(kernel.resolve(SessionCrud)).ask(session, new, by="heinzel", why=FORGED)
     lines = _job_render.render_ask(ask).plain.splitlines()
     assert [line for line in lines if line.strip().startswith(("May", "Runs:"))] == [
-        "  Runs: every hour, on the hour",
+        "  Runs: every hour, on the hour, day and night",
         "  May: read your calendar by itself",
     ]
     assert [line for line in lines if line.lstrip().startswith("│") and "May use: nothing" in line]

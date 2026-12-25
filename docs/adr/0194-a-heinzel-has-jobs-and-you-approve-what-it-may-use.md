@@ -1,0 +1,93 @@
+---
+status: proposed
+date: 2026-12-25
+implementation: partial
+decision-makers: owner (behaviour), architect (shape)
+amends: 0043, 0049, 0193
+amends-0043: a notice its person ordered with a time comes at that time, outside working hours and beside the rate limit, and ends when the next one is due; quiet mode still holds it
+amends-0049: a Heinzel's recurring work is a job, a prompt and a time, not a contract and a schedule with one approval each
+amends-0193: a Heinzel may be given kinds of data for its jobs; that yes holds for the runs of its jobs only, beside the rights of its chat
+related: 0021, 0045, 0046, 0099, 0115, 0146, 0160, 0186, 0192
+---
+
+# 0194: A Heinzel has jobs, and you approve what it may use
+
+## Context and Problem Statement
+
+"Create a Heinzel that pushes a notification with the current time, once an hour." "Every morning, look at my calendar
+and remind me of one thing." Today that takes a contract with a dollar limit, a review with JSON, a schedule in minutes
+and a second review. How does a person get steady work done by saying it once, and still decide alone what works for
+them and what it may use?
+
+## Decision Drivers
+
+- One sentence, one card, one press; the result is there at once and not tomorrow.
+- A person writes no list, no JSON and no file, and is not asked about a changed word or another time.
+- What can do harm is what a Heinzel may use. That is what a person must see and decide.
+- Only a person says yes. Text never does, whoever wrote it, and neither does a script.
+- What a stranger wrote must not travel from one run into the next.
+
+## Considered Options
+
+- **A job is a prompt and a time; what a Heinzel may use is a list of its own with a yes** (chosen)
+- **Approve each job with everything in it**: every changed word asks again, and people learn to press yes.
+- **Contract files** (ADR 0021): they have clock times and drafts, but no name, no chat and nobody to answer.
+- **Let a Heinzel do what it finds useful and show it afterwards**: a sentence in a prompt is no limit.
+
+## Decision Outcome
+
+Chosen option: **a prompt and a time, and a list of what it may use**, because the words of a job harm nobody while the
+list is short, and the list is short enough to be read.
+
+1. **A Heinzel has a role, jobs and access.** The role says what it is there for. A job has a title, a task in plain
+   words, its times, and when it tells the person: when something needs them, every time, or never. The access belongs
+   to the Heinzel and counts for all of its jobs; it is empty at first.
+2. **Times are times** of the workspace's clock: weekdays and clock times, or every so many minutes, 5 at least. An
+   interval that fits into the hour or the day stands on the clock, so every 60 minutes is the full hour, day and
+   night. A Mac that slept runs the newest missed time once and says that it is late.
+3. **What the person writes counts at once**: a job, a role, a pause, in the app, on the command line and over the API.
+   No agent does it for them. In a chat its person watches, a Heinzel changes the words and times of its own jobs at
+   once, and says so in one line.
+4. **A new Heinzel is one card and one press.** Any Heinzel can suggest one: name, look, role, jobs and access, with
+   hz's own choice for what nobody said. The press makes it and starts each of its jobs for the first time. If hz ends
+   in between, the next press finishes the same Heinzel, and no job starts twice.
+5. **Access has kinds, and a yes for the whole list.** `read` is a kind of the person's data (ADR 0193), once an
+   operation reads it without carrying a word out of hz. `folder` is one folder it works in, shown and approved as the
+   real place a link leads to; hz refuses it until its commands run where they can't reach hz itself. A Heinzel has one
+   or the other, for what it reads may come from strangers. The card shows all of it and what is new. Taking it back
+   needs no question.
+6. **The press comes from the signed-in app** or a paired device, and names the exact text it saw by its digest.
+   A terminal is no place for it, since a script can press there; nor is an API token, MCP, an agent or a message.
+7. **A run nobody watches changes nothing**: no job, no role, no Heinzel, no access, not even its own. Its tools are
+   the operations that read what the access names, and its one notice. It hears its role, its job and the time, and
+   nothing of the chat or of the run before. That also keeps it cheap: an hourly run is one short request.
+8. **Three things always wait for the person**: any spending, from the first cent; deleting for good, while the Trash
+   and an archive are fine; and every email, also one to a single person. No access gives them. An exception would be a
+   line of its own on the card of one Heinzel, never a general setting.
+9. **A run ends in the chat**, as one line with its time and the report, or what went wrong, in hz's words. A notice
+   goes out only as the job says, at most one for each run. One the person ordered from every run comes at its time,
+   also at night, and is gone once the next is due; quiet mode holds it. Any other waits for working hours, and the same
+   one is not sent twice in a row. A Heinzel that may use private data keeps its words off the lock screen: the notice
+   says only that there is something to read.
+10. **The background service alone runs a due job**, and one run of a job at a time. A time runs at most once, also
+    after a crash. If hz is ended in the middle of a run, the service says so in the chat within a minute.
+11. **Who thinks is no part of a job.** It runs on every AI access a chat with a Heinzel runs on (ADR 0159). While
+    another one is chosen, the Heinzel says so before anybody types, the first run that meets it says so once, and the
+    jobs wait.
+12. **No preview flag** (ADR 0115): without a job nothing runs, and without a yes nothing is used.
+
+### Consequences
+
+- Good, because the person decides once about something that can be read, and never about a word or a time.
+- Good, because the limit is held by hz and not by the model.
+- Bad, because a Heinzel in a chat may be talked into other words for its own job by a text it reads there. It can't
+  widen its access that way, and the line in the chat says what changed.
+- Bad, because schedules of ADR 0049 stay beside jobs until each is moved over. New ones are made as jobs only.
+- Not yet: a folder, mail and documents, a choice among mailboxes and calendars, a report on Today, an amount for a run
+  and for a month. Until then a run is held by five minutes and 12 requests.
+
+### Confirmation
+
+A test goes from the sentence in the chat over the card and the press to the notice of the first run, and another
+through the web API. The gates have their tables in `tests/unit/gates/job_test.py`; notices are tested with a fixed
+clock at night, at the weekend, after sleep and in quiet mode.

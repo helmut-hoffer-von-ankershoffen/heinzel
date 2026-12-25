@@ -189,6 +189,7 @@ class Notice(BaseModel):
         description="The registered distribution and module for a replacement group, assigned by the kernel.",
     )
     urgent: bool = Field(default=False, description="Whether it may interrupt outside working hours.")
+    asked: bool = Field(default=False, description="Whether its person ordered it for this time, so it comes then.")
     at: AwareDatetime = Field(description="When it was recorded.")
     due: AwareDatetime = Field(description="When it may pop up: `at`, or the next start of your working hours.")
     expires: AwareDatetime | None = Field(default=None, description="Exclusive deadline for showing this notice.")
@@ -265,8 +266,12 @@ class Notifications:
         key: str,
         helper: NoticeHelper | None = None,
         expires: datetime | None = None,
+        asked: bool = False,
     ) -> bool:
-        """Atomically persist one notice and its durable key, or recognize the previously recorded key."""
+        """Atomically persist one notice and its durable key, or recognize the previously recorded key.
+
+        With `asked` its person ordered it for this time, such as the time every hour: only quiet mode holds it.
+        """
         raise NotImplementedError
 
     def withdraw(self, key: str) -> bool:

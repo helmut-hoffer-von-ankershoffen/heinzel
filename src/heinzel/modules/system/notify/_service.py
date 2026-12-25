@@ -299,6 +299,7 @@ class NotifyService(Waiting, DeviceActionPort):
         key: str,
         helper: NoticeHelper | None = None,
         expires: datetime | None = None,
+        asked: bool = False,
     ) -> bool:
         """Persist a notice and replay key together, independent of repeat policy and display retention."""
         if not (self.enabled(kind) if kind is NoticeKind.CALENDAR else self.settings.wants(kind)):
@@ -308,7 +309,7 @@ class NotifyService(Waiting, DeviceActionPort):
         now = self._clock()
 
         def record(notices: list[Notice]) -> None:
-            decision = policy.decide(self.settings, self.hours, now, urgent=False, recent=notices)
+            decision = policy.decide(self.settings, self.hours, now, urgent=False, recent=notices, asked=asked)
             notices.append(
                 Notice(
                     id=f"{now.astimezone(UTC):%Y%m%dT%H%M%S%fZ}-{secrets.token_hex(3)}",
@@ -318,6 +319,7 @@ class NotifyService(Waiting, DeviceActionPort):
                     route=route if ROUTE.fullmatch(route) else "/",
                     command=command,
                     key=key,
+                    asked=asked,
                     at=now,
                     due=decision.due,
                     expires=expires,
@@ -479,15 +481,12 @@ class NotifyService(Waiting, DeviceActionPort):
     def due(self, now: datetime | None = None) -> list[Notice]:
         """Notices to pop up now, oldest first: not shown, their time come, not stale, within the hour's rate limit.
 
-        The limit counts what was shown in the last hour too, so notices held overnight don't all pop up at nine.
+        The limit counts what was shown in the last hour, so notices held overnight don't all pop up at nine.
         """
         now = now or self._clock()
         self._damaged.report(self.emit_once, self.store.directory)
         notices = self.store.read()
         visible = {notice.id for notice in self._shown(notices)}
-        shown = sum(
-            1 for n in notices if n.delivered_at is not None and now - policy.RATE_WINDOW < n.delivered_at <= now
-        )
         waiting = [
             n
             for n in notices
@@ -501,7 +500,7 @@ class NotifyService(Waiting, DeviceActionPort):
         waiting = self._valid_calendars(waiting, now)
         instant = self._clock()
         waiting = [n for n in waiting if n.expires is None or instant < n.expires]
-        return waiting[: max(0, self.settings.per_hour - shown)]
+        return policy.within_rate(self.settings, notices, waiting, now)
 
     def _valid_calendars(self, notices: list[Notice], now: datetime) -> list[Notice]:
         """Refresh the provider before a calendar notice is offered or claimed, failing closed."""

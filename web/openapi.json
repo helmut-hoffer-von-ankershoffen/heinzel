@@ -15036,6 +15036,12 @@
       "Notice": {
         "description": "One thing that deserves attention, as recorded: what it is, where to look, and whether it was shown.",
         "properties": {
+          "asked": {
+            "default": false,
+            "description": "Whether its person ordered it for this time, so it comes then.",
+            "title": "Asked",
+            "type": "boolean"
+          },
           "at": {
             "description": "When it was recorded.",
             "format": "date-time",

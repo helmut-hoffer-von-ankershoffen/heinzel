@@ -48,6 +48,22 @@ def next_time(when: JobWhen, now: datetime) -> datetime | None:
     return min(found, default=None)
 
 
+def over_at(when: JobWhen, now: datetime) -> datetime:
+    """When what a run says at `now` is old: when the next one is due, for clock times with the day at the latest."""
+    due = next_time(when, now)
+    if due is not None and not when.times:
+        return due
+    local = now.astimezone()
+    midnight = (local.replace(tzinfo=None) + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+    day = max(midnight.astimezone(UTC), now + timedelta(hours=1))  # what comes just before midnight is seen too
+    return day if due is None else min(day, due)
+
+
+def _full_hours_in_a_row(times: list[str]) -> bool:
+    hours = [int(time[:2]) for time in sorted(times) if time.endswith(":00")]
+    return len(hours) == len(times) > 2 and hours == list(range(hours[0], hours[-1] + 1))  # noqa: PLR2004 - a row
+
+
 def when_in_words(when: JobWhen) -> str:
     """The times as a person says them, for the terminal and for the Heinzel."""
     if when.every_minutes is not None:
@@ -55,12 +71,17 @@ def when_in_words(when: JobWhen) -> str:
             return "every day at 00:00"
         hours, rest = divmod(when.every_minutes, 60)
         if rest:
-            return f"every {when.every_minutes} minutes"
-        return "every hour, on the hour" if hours == 1 else f"every {hours} hours, on the hour"
+            return f"every {when.every_minutes} minutes, day and night"
+        return f"every {'hour' if hours == 1 else f'{hours} hours'}, on the hour, day and night"
     if not when.times:
         return "only when asked"
     days = ", ".join(day.capitalize() for day in _WEEK if day in when.days) or "every day"
-    return f"{days} at {', '.join(sorted(when.times))}"
+    times = sorted(when.times)
+    return (
+        f"{days}, every hour from {times[0]} to {times[-1]}"
+        if _full_hours_in_a_row(times)
+        else (f"{days} at {', '.join(times)}")
+    )
 
 
 def zone_name() -> str:
