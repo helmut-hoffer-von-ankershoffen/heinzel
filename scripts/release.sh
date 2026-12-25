@@ -49,10 +49,13 @@ read_remote() {
     if [[ -t 2 ]]; then # a person: ssh may ask for a passphrase, which only the foreground can, and takes no limit
       LC_ALL=C git "$@" 2>"$work/said" || status=$?
     else
+      # The bash of macOS says "child setpgid: Operation not permitted" about once in 1,000 starts, when it has put the
+      # child into its group already. Only that line is left out: another one, such as no more processes, is shown.
       set -m
-      LC_ALL=C git "$@" 2>"$work/said" &
+      { LC_ALL=C git "$@" 2>"$work/said" & } 2>"$work/shell"
       reading=$!
       set +m
+      grep -v 'child setpgid (' "$work/shell" >&2 || true
       end=$((SECONDS + limit))
       while kill -0 "$reading" 2>/dev/null && ((SECONDS < end)); do sleep 0.2; done
       if kill -0 "$reading" 2>/dev/null; then
