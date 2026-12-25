@@ -6,13 +6,14 @@ import { HeinzelAvatar } from "@/components/HeinzelAvatar";
 import { PaneAction, PaneChrome } from "@/components/PaneActions";
 import { useNoticeLook } from "@/heinzel/useNoticeLook";
 import { t } from "@/i18n";
-import { useLiveNotices, useSeen, when } from "@/layout/NotificationCenter";
+import { useLiveNotices, useOpened, useSeen, when } from "@/layout/NotificationCenter";
 
 const TEASED = 3;
 
 export function TodayNotifications() {
   const notices = useLiveNotices();
   const [seen] = useSeen();
+  const opened = useOpened();
   const unread = (notices.data?.notices ?? []).filter((notice) => notice.id > seen);
   const lookOf = useNoticeLook(unread);
   if (unread.length === 0) return null;
@@ -47,6 +48,7 @@ export function TodayNotifications() {
           <li key={notice.id}>
             <Link
               to={notice.route}
+              onClick={() => opened(notice.id)}
               data-nav-row
               className="flex items-center gap-2 rounded px-1 py-0.5 hover:bg-accent/60"
             >

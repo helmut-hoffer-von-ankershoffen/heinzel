@@ -105,7 +105,7 @@ class AcmeTracker:
 
     def close(self, key: str, actor: str, reason: str) -> Issue:
         now = self._now()
-        return self._write(key, actor, f"close: {reason}", state="closed", closed_at=now)
+        return self._write(key, actor, f"close: {reason}", state="closed", closed_at=now, outcome=reason)
 
 
 class OlderTracker(AcmeTracker):

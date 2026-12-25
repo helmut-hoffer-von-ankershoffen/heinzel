@@ -60,11 +60,22 @@ def test_about_uses_the_guarded_workspace_menu_with_a_native_fallback() -> None:
     assert (
         menu.index("guard acceptsMenuAction(in: workspace)")
         < menu.index("request.claim()")
-        < menu.index("case .about:")
+        < menu.index("case .about, .suggest:")
     )
-    about = menu[menu.index("case .about:") : menu.index("case .reload:")]
-    assert "!window.dispatchEvent(new CustomEvent('hz:menu', { detail: 'about', cancelable: true }))" in about
-    assert "request.complete(value, error: error)" in about
+    answered = menu[menu.index("case .about, .suggest:") : menu.index("case .reload:")]
+    assert (
+        "!window.dispatchEvent(new CustomEvent('hz:menu', { detail: '\\(action.rawValue)', cancelable: true }))"
+        in answered
+    )
+    assert "request.complete(value, error: error)" in answered
+
+
+def test_help_suggests_a_change_in_the_page_and_opens_the_public_issues_when_the_page_takes_none() -> None:
+    app = (ROOT / "apple/App/HeinzelApp.swift").read_text(encoding="utf-8")
+    help_menu = app[app.index("CommandGroup(replacing: .help)") : app.index("private func command(")]
+    item = help_menu[help_menu.index('Button("Suggest a Change…")') : help_menu.index('external("Get Support"')]
+    assert re.search(r'WorkspaceMenuRequest\.send\(\.suggest\) \{ open\(repository \+ "/issues/new"\) \}', item)
+    assert ".disabled(workspaceAvailable != true)" in item
 
 
 def test_mac_workspaces_menu_and_profile_share_the_guarded_native_action() -> None:

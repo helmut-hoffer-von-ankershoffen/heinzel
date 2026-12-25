@@ -64,6 +64,8 @@ async function send(queries: QueryClient): Promise<void> {
     );
     setPoint({ stage: "off", draft: null, sending: false, sent });
     void queries.invalidateQueries({ queryKey: keys.suggest.list });
+    // An open page of the plugin that took it shows it at once, also behind "Open it".
+    void queries.invalidateQueries({ queryKey: keys["view-data"].all });
   } catch (error) {
     // A network failure says nothing about whether the tracker got it: a second Send could file it twice.
     const answered = !(error instanceof TypeError);
@@ -78,9 +80,17 @@ export default function Point() {
   const [, setParams] = useSearchParams();
   const choose = useCallback((element: Element) => void write(element), []);
   const end = useCallback(() => setPoint({ stage: point().draft?.text.trim() ? "write" : "off" }), []);
+  const list = useCallback(() => {
+    closeSheet();
+    setParams((current) => {
+      const next = new URLSearchParams(current);
+      next.set("panel", "suggestions");
+      return next;
+    });
+  }, [setParams]);
   return (
     <>
-      {stage === "pick" && <Picker onChoose={choose} onEnd={end} />}
+      {stage === "pick" && <Picker onChoose={choose} onEnd={end} onList={list} />}
       {stage === "write" && draft && (
         <Sheet
           draft={draft}
@@ -89,14 +99,7 @@ export default function Point() {
           onAgain={() => setPoint({ stage: "pick", error: null })}
           onClose={closeSheet}
           onSend={() => void send(queries)}
-          onList={() => {
-            closeSheet();
-            setParams((current) => {
-              const next = new URLSearchParams(current);
-              next.set("panel", "suggestions");
-              return next;
-            });
-          }}
+          onList={list}
         />
       )}
       {sent && <Sent issue={sent} />}

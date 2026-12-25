@@ -1,15 +1,16 @@
 // The way in to "Suggest a change": whether it can be offered, its key, and the place where the picker loads on first
 // use. This is all of it that comes with the page.
-import { useQuery } from "@tanstack/react-query";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { useSearchParams } from "react-router";
-import { api, unwrap } from "@/api/client";
-import { keys } from "@/api/keys";
+import { usePointAnswer } from "@/api/queries";
 import { offerPointing, startPointing, usePoint } from "./store";
 
 export { pointOffered, startPointing, usePointOffered } from "./store";
 
-const Point = lazy(() => import("./Point"));
+const load = () => import("./Point");
+const Point = lazy(load);
+/** Spread on what starts it: the picker is loaded while the pointer or the focus arrives, so a press shows it at once. */
+export const POINT_WARM = { onPointerEnter: () => void load(), onFocus: () => void load() };
 const Suggestions = lazy(() => import("./Suggestions"));
 /** Where the list of what was suggested opens, over any screen. */
 export const SUGGESTIONS = "?panel=suggestions";
@@ -17,15 +18,7 @@ export const POINT_KEY = "⇧⌘U";
 export const POINT_KEYSHORTCUTS = "Meta+Shift+U Control+Shift+U";
 
 /** Whether the entry is shown: the preview is on and a tracker takes new issues. */
-export function usePointReady(): boolean {
-  const ready = useQuery({
-    queryKey: keys.suggest.ready,
-    queryFn: () => unwrap(api.GET("/suggest/ready")),
-    staleTime: 60_000,
-    retry: false,
-  });
-  return ready.data?.ready === true;
-}
+export const usePointReady = (): boolean => usePointAnswer().data?.ready === true;
 
 /** Mounted once by the shell. */
 export function PointHost() {

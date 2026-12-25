@@ -124,25 +124,21 @@ maintainer's own included:
   architecture's import contracts. The hooks and `make check` enforce them; fix the cause, don't silence a check.
 - **Docs in the same change.** Behaviour a user sees is documented where users look (README, `docs/`, the
   generated CLI reference); a structural change has an ADR.
-- **A conventional commit title**, small enough to review in one sitting, and green CI (`CI OK`).
+- **A conventional commit title**, small enough to review in one sitting, and green required checks.
 - **Your right to contribute it.** By opening a pull request you agree that your contribution is licensed under the
   project's [MIT license](LICENSE).
 
 ## Review and merging
 
-- CI must pass: the `CI OK` check gates `main`. It runs lint and types, the tests on Linux for every
-  Python, end-to-end tests, the plugin template, a secret scan, a dependency audit, CodeQL and `make setup` on every
-  supported platform. Each macOS test cell is split into a unit and an integration shard under the same session cap.
-  To spare macOS runners, a pull request runs macOS on the newest Python only, without Intel and end-to-end; `main` and
-  dispatch (the release pull request) test macOS on the oldest and newest Python; the daily run tests all of them.
-  Pull requests get a coverage comment.
-- A maintainer reviews. Answer review comments in the thread and push fixes to the same branch; `main` requires
-  resolved review threads and an up-to-date branch (a workflow merges `main` into auto-merging pull requests).
-- Pull requests are squash-merged after review. `make pr` opens or updates the pull request without enabling
-  auto-merge; a maintainer verifies the current head's checks and reviews before merging.
-- Structural changes (a new kind of let, a new head, a new dependency, a changed public API, or a change that
-  contradicts an [ADR](docs/adr/)) need an ADR first; open an issue to discuss before writing much code. With Claude
-  Code, run the `review` skill before opening the pull request.
+- To merge, a pull request needs `CI OK` and `SonarCloud Code Analysis` (the SonarQube Cloud Quality Gate) on its head,
+  and resolved review threads. `main` takes squash merges only.
+- No approving review is required. Opening the pull request does not turn on auto-merge: a maintainer reads and merges.
+- A pull request runs the tests its change can affect; `main` and releases run everything
+  ([workflows](.github/WORKFLOWS.md)).
+- A pull request from a fork gets no Sonar token and stays red: a maintainer reviews it and carries its commits onto a
+  branch here.
+- Structural changes (a new kind of let, head or dependency, a changed public API, or a change against an
+  [ADR](docs/adr/)) need an ADR first: open an issue before writing much code.
 
 ## Make a plugin
 
@@ -226,13 +222,11 @@ Be kind, assume good intent, critique code and ideas, not people ([CODE_OF_CONDU
 
 ## For maintainers
 
-**Releases** run on GitHub, not on your machine. A release candidate is cut from a tested commit of `main`. A final is a
-pull request, `chore(release): vX.Y.Z` with the version and `CHANGELOG.md` updated: `make release INTRO="..."` opens it
-(`BUMP=minor` to choose the number). The required intro introduces the release in `CHANGELOG.md` and in its notes; edit
-the pull request to change it. The entries come from the commits, so hand edits to them don't survive.
-Once a release is merged and tagged, building, signing, publishing and acceptance follow without a person, and it becomes
-Latest only when its first acceptance passed. What the gates must allow: [AGENTS.md](AGENTS.md#release-and-ci-policy-owner-decisions);
-what each workflow does: [.github/WORKFLOWS.md](.github/WORKFLOWS.md); what still needs a person:
+**Releases** run on GitHub. A candidate is cut from a tested commit of `main` and published as a pre-release. A final
+starts as a pull request `chore(release): vX.Y.Z`: `make release INTRO="..."` opens it (`BUMP=minor` chooses the
+number), and maintainers with `sm` use `sm release drive`. After the merge, tagging, publishing and acceptance run
+without a person, and the release becomes Latest only when its first acceptance passed. More:
+[the policy](AGENTS.md#release-and-ci-policy-owner-decisions), [the workflows](.github/WORKFLOWS.md) and
 [Publishing](docs/PUBLISHING.md).
 
 **Source review**, when you want one: `make review PR=<n>` has an independent, tool-free model read the pull request

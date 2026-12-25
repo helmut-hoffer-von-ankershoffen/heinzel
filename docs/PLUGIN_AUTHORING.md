@@ -402,7 +402,8 @@ the method may be left out. People see a plain "can't do that here" in the CLI, 
 #### A tracker that takes suggestions
 
 With the preview `point_at_it` on, people point at something in Heinzel and say what should be different (ADR 0141).
-Heinzel files that through your `tracker` adapter and tells them when it is done. Your adapter needs:
+Heinzel files that through your `tracker` adapter and tells them when it is done. Beside Send they read where it goes:
+your adapter's name as people write it, and the project. Your adapter needs:
 
 - both modes, `read` and `write`; without `write` nobody is offered it
 - `create(project, title, body, reporter, labels, fields=...)`: `project` is the person's setting `suggest.project`, the
@@ -412,11 +413,14 @@ Heinzel files that through your `tracker` adapter and tells them when it is done
 - `attach(key, name, data, media_type, actor)`: a PNG or JPEG of at most 3 MB. If it raises, the issue stays, and
   Heinzel adds a `note` that the picture is missing
 - `issues_updated(project, window)`: asked every ten minutes while a suggestion is open, and once a day for 14 days
-  after it was closed. List an issue whenever its `state`, `closed_at` or `released_in` changed in the window. `state` is
-  shown in your words (`in_progress` reads "In progress"). `closed_at` says that it was closed; without it nobody hears
-  of it. Leave it empty again when the issue is reopened. A closed issue reads "Done" only if its `state` is `done`,
+  after it was closed. List an issue whenever its `state`, `closed_at`, `outcome` or `released_in` changed in the window. The usual
+  words of an open issue are said plainly: `open`, `new`, `todo` and `backlog` read "Not started yet", `in_progress`,
+  `started` and `doing` "Being worked on", `in_review` "Being checked", `blocked` "Stuck", `deferred` "Set aside for
+  now". Any other word is shown as you say it. `closed_at` says that it was closed; without it nobody hears of it.
+  Leave it empty again when the issue is reopened. A closed issue reads "Done" only if its `state` is `done`,
   `closed`, `fixed`, `resolved`, `completed` or `released`; any other word is shown as you say it, such as "Not
-  planned", in the list and in the notice. `released_in` adds the version
+  planned", in the list and in the notice. `released_in` adds the version, and `outcome` says in a sentence what was
+  done, or why not: without it a person reads "Done" and has to find out for themselves
 
 #### A chat that can message its owner
 
@@ -458,6 +462,20 @@ ran out or `cancel` was set; never raise for those. Count only the owner's own a
 for `post`, and pass every string you return through `clean_text`. These buttons answer a question, never approve a
 write: keep them apart from any approval buttons your plugin has. A connector written before these methods doesn't
 offer them.
+
+#### A connector that waits to be chosen
+
+While a person has not chosen a connector for a capability, Heinzel uses the only one installed. With a second one
+nobody serves it until the person chooses. Does your connector come along with a plugin people install for something
+else? Register it with `automatic=False`, and the connector they have keeps serving:
+
+```python
+module.provides("tracker", modes={"read", "write"}, automatic=False)(AcmeTracker)
+```
+
+Settings and `hz system connector list` offer it like any other. It serves once the person chose it there or ran
+`hz system config set capabilities.tracker acme`. An older Heinzel refuses the argument. To support one, look first:
+`"automatic" in inspect.signature(Module.provides).parameters`.
 
 ## Check your adapters with the conformance kit
 

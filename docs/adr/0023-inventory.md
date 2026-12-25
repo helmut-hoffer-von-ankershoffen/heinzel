@@ -144,7 +144,7 @@ Not yet: proposed. When implemented: `hz inventory compile --check` in the state
   the contract format of [ADR 0021](0021-workflow-contracts.md), the embedded workflows of
   [ADR 0022](0022-embedded-workflows.md) and the people and org model of [ADR 0024](0024-people-and-org.md) without
   defining them.
-- Research: [docs/research/inventory.md](../research/inventory.md).
+- Research: [inventory research](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/blob/d14d4180d69661af3ec8bfdb8720bbaa468d1c6d/docs/research/inventory.md).
 - Disagreements with the other proposals, to settle before any of them is accepted:
   - **One `inventory` module.** ADR 0022 gives the same module `crawl`, `show`, `register`, `unregister` (and
     `add <url>`); this ADR gives it `compile`, `validate`, `list`, `show`, `diff`, `graph`, `discover`, `publish`.

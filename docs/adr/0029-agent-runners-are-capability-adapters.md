@@ -79,7 +79,7 @@ Claude Code run.
 ## More Information
 
 - [ADR 0021](0021-workflow-contracts.md) lists an `agent` key under `hz:`, and its research
-  ([docs/research/workflow-contracts.md](../research/workflow-contracts.md)) fixes `hz.agent.runner` to the enum
+  ([workflow contracts research](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/blob/d14d4180d69661af3ec8bfdb8720bbaa468d1c6d/docs/research/workflow-contracts.md)) fixes `hz.agent.runner` to the enum
   `any | claude-code | codex | cursor`. Under this ADR the runner is not an enum in the contract format: which
   runner executes a job is configuration, and `hz.agent` keeps hints only (model class, effort, turn limit), with
   `runner` at most an optional hint naming a configured runner. ADR 0021 is proposed and should be aligned before

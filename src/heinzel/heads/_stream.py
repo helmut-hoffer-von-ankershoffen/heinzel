@@ -49,6 +49,10 @@ HEARTBEAT_SECONDS = 15
 class StreamProgress(Progress):
     """The web head's `Progress`: events go to the stream of the request whose operation emits them, else nowhere."""
 
+    def __init__(self, ends: Callable[[], bool] | None = None) -> None:
+        """`ends` says that the server is about to stop, so long work closes by itself (`ending`)."""
+        self._ends = ends
+
     @contextmanager
     def task(self, description: str, total: float | None = None) -> Generator[Advance]:
         """Announce `description` to the stream, if any.
@@ -66,6 +70,10 @@ class StreamProgress(Progress):
         """The stream of the request running on this thread, or a function that drops events."""
         sink = _SINK.get()
         return sink if sink is not None else _drop
+
+    def ending(self) -> Callable[[], bool]:
+        """Whether the server that runs this request is about to stop."""
+        return self._ends if self._ends is not None else super().ending()
 
 
 def _drop(kind: str, data: Mapping[str, object]) -> None:

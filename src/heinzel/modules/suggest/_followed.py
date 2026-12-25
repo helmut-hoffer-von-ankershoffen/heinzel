@@ -1,9 +1,9 @@
 """What became of the suggestions you sent: a small list on this computer, read against your tracker.
 
 The list holds what was sent from here and how it stood at the last look. A look asks the tracker for what changed
-since the one before (`Tracker.issues_updated`). An open suggestion is looked at every time, a closed one once a day for
-two weeks (it can be opened again, or get its release), and then no more. Whoever asks for the list sees a fresh look;
-only the background job writes one down, so it alone tells you that something was closed, once.
+since the one before (`Tracker.issues_updated`). The background job looks at an open suggestion every time, at a closed
+one once a day for two weeks (it can be opened again, or get its release), and then no more. Whoever asks for the list
+sees a fresh look at all of these; only the job writes one down, so it alone tells you that something was closed, once.
 """
 
 __lazy_modules__ = ["heinzel.modules.suggest._service"]
@@ -21,7 +21,7 @@ from pydantic import AwareDatetime, Field
 
 from heinzel import HeinzelError, Issue, NoticeKind, Notifications, Tracker, Window
 from heinzel.modules.suggest._models import Followed, Kind, SuggestionList
-from heinzel.modules.suggest._service import is_done, one_line, standing
+from heinzel.modules.suggest._service import is_done, one_line, outcome_of, standing
 from heinzel.services.core._durable_state import load, lock_exclusive
 from heinzel.services.core._logging import log_event
 from heinzel.spec._model import BaseModel
@@ -36,7 +36,7 @@ FOLLOWED = timedelta(days=365)
 SETTLED = timedelta(days=14)
 """So long after it was closed one is still looked at: it can be opened again, or get its release."""
 DAILY = timedelta(days=1)
-"""So often a closed one is looked at."""
+"""So often the background job looks at a closed one."""
 OVERLAP = timedelta(hours=1)
 """A look begins this long before the one before: the tracker's clock may be behind this one."""
 _log = logging.getLogger("heinzel.suggest")
@@ -149,8 +149,13 @@ def _next_look(kept: Kept, now: datetime) -> datetime | None:
     return now if closed_at is None or kept.looked_at is None else kept.looked_at + DAILY
 
 
+def followed(book: Book, now: datetime) -> list[Kept]:
+    """Every suggestion still looked after: the open ones, and the closed ones for a while."""
+    return [kept for kept in book.sent if _next_look(kept, now) is not None]
+
+
 def waiting(book: Book, now: datetime) -> list[Kept]:
-    """The suggestions to look at now: every open one, and a closed one once a day for a while."""
+    """The suggestions the background job looks at now: every open one, and a closed one once a day for a while."""
     return [kept for kept in book.sent if (due := _next_look(kept, now)) is not None and due <= now]
 
 
@@ -159,14 +164,13 @@ def next_look(book: Book, now: datetime) -> datetime | None:
     return min((due for kept in book.sent if (due := _next_look(kept, now)) is not None), default=None)
 
 
-def look(tracker: Tracker, book: Book, now: datetime) -> list[Kept]:
-    """The suggestions to look at now, as the tracker has them.
+def look(tracker: Tracker, watched: Sequence[Kept], now: datetime) -> list[Kept]:
+    """These suggestions as the tracker has them now.
 
     Raises:
         HeinzelError: If the tracker can't be asked.
     """
     looked: list[Kept] = []
-    watched = waiting(book, now)
     for project in dict.fromkeys(kept.project for kept in watched):
         here = [kept for kept in watched if kept.project == project]
         since = min(now, *(kept.looked_at or kept.shown.sent_at for kept in here)) - OVERLAP
@@ -186,6 +190,7 @@ def _now(kept: Kept, issue: Issue | None, now: datetime) -> Kept:
             "closed_at": issue.closed_at,
             "done": is_done(issue),
             "released_in": issue.released_in,
+            "outcome": outcome_of(issue),
         }
     )
     return kept.model_copy(update={"shown": shown, "looked_at": now})
@@ -210,16 +215,16 @@ def tell_closed(notifications: Notifications, shown: Followed) -> bool:
     Returns:
         Whether that is settled, also when they want no such notices.
     """
-    if not shown.done:
-        stands, where = standing(shown), "Open it to see why."
-    elif shown.released_in:
-        stands, where = "Done", f"It comes with {one_line(shown.released_in)}."
-    else:
-        stands, where = "Done", "Open it to see what was done."
+    stands = "Done" if shown.done else standing(shown)
+    said = [shown.outcome] if shown.outcome else []
+    if shown.done and shown.released_in:
+        said.append(f"It comes with {one_line(shown.released_in)}.")
+    elif not said:
+        said.append("Open it to see what was done." if shown.done else "Open it to see why.")
     recorded = notifications.emit_once(
         NoticeKind.PLUGIN,
         f"{stands}: {one_line(shown.title)}",
-        f"You suggested this. {where}",
+        " ".join(["You suggested this.", *said]),
         route=ROUTE,
         command=COMMAND,
         key=closed_key(shown),
@@ -227,4 +232,15 @@ def tell_closed(notifications: Notifications, shown: Followed) -> bool:
     return recorded or notifications.switched_off(NoticeKind.PLUGIN)
 
 
-__all__ = ["Book", "Kept", "Suggestions", "closed_key", "listed", "look", "next_look", "tell_closed", "waiting"]
+__all__ = [
+    "Book",
+    "Kept",
+    "Suggestions",
+    "closed_key",
+    "followed",
+    "listed",
+    "look",
+    "next_look",
+    "tell_closed",
+    "waiting",
+]

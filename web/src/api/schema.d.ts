@@ -565,6 +565,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/heinzel/chat-turn-steps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show every step of one turn in plain words, without the arguments.
+         * @description Show every step of one turn in plain words, without the arguments.
+         */
+        get: operations["heinzel_chat_turn_steps"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/heinzel/check": {
         parameters: {
             query?: never;
@@ -1868,6 +1888,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/heinzel/stop-chat-turn": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stop the answer that is being written; what it has done stays, a change that has begun is finished.
+         * @description Stop the answer that is being written; what it has done stays, a change that has begun is finished.
+         */
+        post: operations["heinzel_stop_chat_turn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/heinzel/tool-activity": {
         parameters: {
             query?: never;
@@ -2202,8 +2242,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Say whether a suggestion can be sent: the preview is on and a tracker takes new issues.
-         * @description Say whether a suggestion can be sent: the preview is on and a tracker takes new issues.
+         * Say whether a suggestion can be sent now, and where it goes.
+         * @description Say whether a suggestion can be sent now, and where it goes.
          */
         get: operations["suggest_ready"];
         put?: never;
@@ -5125,12 +5165,13 @@ export interface paths {
          *     it doesn't allow the new hz, the update is refused, naming it and the two ways out (let it update again, or remove
          *     it yourself).
          *
-         *     Why it is not always automatic: automatic updates (setting `auto_update`, `hz system config set auto_update true`)
-         *     run in the web server. About every 30 minutes it looks for the newest published stable release (not a draft or
-         *     prerelease) and installs it once it is `auto_update_min_age_hours` old (plugins:
-         *     `auto_update_plugin_min_age_hours`); this command installs that same release now, without the wait. On Dev
-         *     it looks every minute and a new release installs at once, unless a minimum age is set by hand. The output
-         *     names the web server's next automatic check and each release it holds back, as the running server says them.
+         *     Why it is not always automatic: automatic updates (setting `hz.auto_update`, on with
+         *     `hz system config set hz.auto_update true`) run in the web server. About every 30 minutes it looks for the newest
+         *     published stable release (not a draft or prerelease) and installs it once it is `auto_update_min_age_hours` old
+         *     (plugins: `auto_update_plugin_min_age_hours`); this command installs that same release now, without the wait. On Dev
+         *     it looks every minute and a new release, prereleases included, installs at once, unless a minimum age is set by
+         *     hand. The output names the web server's next automatic check and each release it holds back, as the running server
+         *     says them.
          *
          *     Each step shows as it runs, on stderr: the checklist on a terminal, a line per step otherwise. With `--json`
          *     stdout holds only the result and each step goes to stderr as one JSON object per line; with `2>&1` the steps are
@@ -6373,8 +6414,14 @@ export interface components {
          */
         AutomaticUpdates: {
             /**
+             * Channel
+             * @description The setting `update_channel`: whose releases it installs.
+             * @default stable
+             */
+            channel: string;
+            /**
              * Check Every Minutes
-             * @description How often the web server checks for the newest stable release.
+             * @description How often the web server checks for the newest release.
              */
             check_every_minutes: number;
             /**
@@ -6384,7 +6431,7 @@ export interface components {
             check_hold?: string | null;
             /**
              * Core Min Age Hours
-             * @description How old a stable release of hz must be before it is installed.
+             * @description How old a release of hz must be before it is installed.
              */
             core_min_age_hours: number;
             /**
@@ -7148,7 +7195,7 @@ export interface components {
             bound: string | null;
             /**
              * How
-             * @description How it got its adapter: `configured`, `automatic` (the only one installed), the core's `default`, `off` or `unbound` (ADR 0055).
+             * @description How it got its adapter: `configured`, `automatic` (the only one that need not be chosen), the core's `default`, `off` or `unbound` (ADR 0055).
              * @default unbound
              * @enum {string}
              */
@@ -10554,6 +10601,11 @@ export interface components {
              * @enum {string}
              */
             kind: "wish" | "bug";
+            /**
+             * Outcome
+             * @description What was done, or why not, as the tracker says it; none while it is open.
+             */
+            outcome?: string | null;
             /**
              * Released In
              * @description The first release it is in, e.g. `1.4.0`; none yet.
@@ -15850,6 +15902,11 @@ export interface components {
          */
         Readiness: {
             /**
+             * Project
+             * @description The project there that gets it.
+             */
+            project?: string | null;
+            /**
              * Ready
              * @description The preview is on and a tracker takes new issues.
              */
@@ -15859,6 +15916,11 @@ export interface components {
              * @description What is missing; none when it is ready.
              */
             reason?: string | null;
+            /**
+             * Tracker
+             * @description Who takes it, by the name people see, e.g. `Issues`.
+             */
+            tracker?: string | null;
         };
         /**
          * RecipientPreview
@@ -17122,6 +17184,11 @@ export interface components {
              */
             cost_usd?: number | null;
             /**
+             * Ending
+             * @description Why the turn of this reply ended before its work was finished; absent when it finished.
+             */
+            ending?: ("requests" | "calls" | "time" | "tokens" | "loop" | "provider" | "stopped" | "restart") | null;
+            /**
              * Id
              * @description The stable message id; accepted user messages retain their request id.
              */
@@ -17140,6 +17207,11 @@ export interface components {
              */
             role: "user" | "assistant" | "tool" | "system";
             /**
+             * Seconds
+             * @description How long that turn worked, if recorded.
+             */
+            seconds?: number | null;
+            /**
              * Seq
              * @description The authoritative control-journal position; gaps are permitted.
              */
@@ -17151,6 +17223,11 @@ export interface components {
              * @enum {string}
              */
             status: "pending" | "completed" | "failed" | "interrupted" | "expired" | "timeout" | "budget";
+            /**
+             * Steps
+             * @description How many steps the turn of this reply took, if recorded.
+             */
+            steps?: number | null;
             /**
              * Text
              * @description The portable plain-text content.
@@ -20212,6 +20289,39 @@ export interface components {
             source: "exact" | "declared" | "nearest" | "provider-default";
         };
         /**
+         * TurnStep
+         * @description One tool call of a turn, in plain words and without its arguments.
+         */
+        TurnStep: {
+            /**
+             * At
+             * Format: date-time
+             * @description When it began, in UTC.
+             */
+            at: string;
+            /**
+             * Seconds
+             * @description How long it took; absent while it has no end.
+             */
+            seconds?: number | null;
+            /**
+             * Status
+             * @description How it ended; proposed waits for approval, dropped was begun when the turn ended.
+             * @enum {string}
+             */
+            status: "running" | "completed" | "proposed" | "failed" | "denied" | "dropped";
+            /**
+             * Step
+             * @description Its number in the turn.
+             */
+            step: number;
+            /**
+             * Title
+             * @description What it does, from the operation's own title.
+             */
+            title: string;
+        };
+        /**
          * Uninstalled
          * @description What `uninstall` removed.
          */
@@ -20582,6 +20692,12 @@ export interface components {
          */
         UserTurnState: {
             /**
+             * Doing
+             * @description What that step does, in the operation's own words.
+             * @default
+             */
+            doing: string;
+            /**
              * Request Id
              * @description The accepted request whose journal state was inspected.
              */
@@ -20592,6 +20708,11 @@ export interface components {
              * @default false
              */
             running: boolean;
+            /**
+             * Seconds
+             * @description How long a running turn has been at it; absent for any other.
+             */
+            seconds?: number | null;
             /**
              * Session Id
              * @description The authenticated owner's durable agent session.
@@ -20604,11 +20725,70 @@ export interface components {
              */
             status: "pending" | "unresolved" | "abandoned" | "completed";
             /**
+             * Step
+             * @description The number of the step a running turn is at; zero before its first.
+             * @default 0
+             */
+            step: number;
+            /**
+             * Stopping
+             * @description The person has stopped it and it is about to end.
+             * @default false
+             */
+            stopping: boolean;
+            /**
              * Tools
              * @description How many tools beyond plain reads this turn had asked for; none is undone.
              * @default 0
              */
             tools: number;
+            /**
+             * Turn Id
+             * @description The running turn, to read its steps by; absent for any other.
+             */
+            turn_id?: string | null;
+        };
+        /**
+         * UserTurnSteps
+         * @description The steps of one turn, oldest first.
+         */
+        UserTurnSteps: {
+            /**
+             * Items
+             * @description Its tool calls; the newest ones when there are very many.
+             */
+            items: components["schemas"]["TurnStep"][];
+            /**
+             * Session Id
+             * @description The authenticated owner's durable agent session.
+             */
+            session_id: string;
+            /**
+             * Turn Id
+             * @description The turn that made these steps.
+             */
+            turn_id: string;
+        };
+        /**
+         * UserTurnStop
+         * @description Whether the turn heard that it should end; its answer follows with what it has done.
+         */
+        UserTurnStop: {
+            /**
+             * Request Id
+             * @description The accepted request whose answer should stop.
+             */
+            request_id: string;
+            /**
+             * Session Id
+             * @description The authenticated owner's durable agent session.
+             */
+            session_id: string;
+            /**
+             * Stopping
+             * @description The turn is ending now; false when it had already ended.
+             */
+            stopping: boolean;
         };
         /** ValidationError */
         ValidationError: {
@@ -22040,6 +22220,19 @@ export interface components {
              */
             session_id: string;
         };
+        /** heinzel_stop_chat_turn_Input */
+        heinzel_stop_chat_turn_Input: {
+            /**
+             * Request Id
+             * @description A stable client request id; reuse it only for an exact retry.
+             */
+            request_id: string;
+            /**
+             * Session Id
+             * @description The stable personal session id returned by new-chat or sessions.
+             */
+            session_id: string;
+        };
         /** org_attention_web_act_Input */
         org_attention_web_act_Input: {
             /**
@@ -22754,6 +22947,7 @@ export type SchemaTool = components['schemas']['Tool'];
 export type SchemaToolActivity = components['schemas']['ToolActivity'];
 export type SchemaToolReference = components['schemas']['ToolReference'];
 export type SchemaTurnLevel = components['schemas']['TurnLevel'];
+export type SchemaTurnStep = components['schemas']['TurnStep'];
 export type SchemaUninstalled = components['schemas']['Uninstalled'];
 export type SchemaUnmaintained = components['schemas']['Unmaintained'];
 export type SchemaUnread = components['schemas']['Unread'];
@@ -22766,6 +22960,8 @@ export type SchemaUserChatAnswer = components['schemas']['UserChatAnswer'];
 export type SchemaUserToolActivity = components['schemas']['UserToolActivity'];
 export type SchemaUserTurnResolution = components['schemas']['UserTurnResolution'];
 export type SchemaUserTurnState = components['schemas']['UserTurnState'];
+export type SchemaUserTurnSteps = components['schemas']['UserTurnSteps'];
+export type SchemaUserTurnStop = components['schemas']['UserTurnStop'];
 export type SchemaValidationError = components['schemas']['ValidationError'];
 export type SchemaViewEntry = components['schemas']['ViewEntry'];
 export type SchemaWakeScheduleView = components['schemas']['WakeScheduleView'];
@@ -22825,6 +23021,7 @@ export type SchemaHeinzelSearchAgentConversationsInput = components['schemas']['
 export type SchemaHeinzelSearchConversationInput = components['schemas']['heinzel_search_conversation_Input'];
 export type SchemaHeinzelSetLevelInput = components['schemas']['heinzel_set_level_Input'];
 export type SchemaHeinzelShareDraftLinkInput = components['schemas']['heinzel_share_draft_link_Input'];
+export type SchemaHeinzelStopChatTurnInput = components['schemas']['heinzel_stop_chat_turn_Input'];
 export type SchemaOrgAttentionWebActInput = components['schemas']['org_attention_web_act_Input'];
 export type SchemaOrgCalendarAnswerInput = components['schemas']['org_calendar_answer_Input'];
 export type SchemaOrgCalendarChooseInput = components['schemas']['org_calendar_choose_Input'];
@@ -23676,6 +23873,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UserTurnState"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_chat_turn_steps: {
+        parameters: {
+            query: {
+                session_id: string;
+                /** @description The turn, as its answer names it. */
+                turn_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserTurnSteps"];
                 };
             };
             /** @description Validation Error */
@@ -25783,6 +26013,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SkillSharingPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_stop_chat_turn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["heinzel_stop_chat_turn_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserTurnStop"];
                 };
             };
             /** @description Validation Error */

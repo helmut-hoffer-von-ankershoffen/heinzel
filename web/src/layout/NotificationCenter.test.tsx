@@ -40,6 +40,30 @@ describe("The notification center", () => {
     expect(screen.queryByText("Meeting starts soon")).not.toBeInTheDocument();
   });
 
+  it("reads a notice by opening it, and never an older one with it", async () => {
+    localStorage.removeItem("hz.notify.seen");
+    const later = { ...checkIn, id: "20261027T1000-cd34", title: "Done: Larger letters", at: "2026-10-27T10:00:00Z" };
+    mockApi({
+      ...shell,
+      "/api/system/doctor": doctor,
+      "/api/system/daemon/jobs": [],
+      "/api/system/notify/list": { notices: [later, checkIn], waiting: 0, native: "through Heinzel Notifier" },
+    });
+    const user = userEvent.setup();
+    const { router } = renderAt("/doctor?panel=notifications");
+    const open = async (title: RegExp) => {
+      await user.click(await screen.findByRole("button", { name: title }));
+      await waitFor(() => expect(router.state.location.search).toBe(""));
+      const read = localStorage.getItem("hz.notify.seen");
+      await router.navigate("/doctor?panel=notifications");
+      return read;
+    };
+    expect(await open(/Larger letters/)).toBeNull(); // the older one would count as read too
+    expect(await open(/checked in/)).toBe(checkIn.id);
+    expect(await open(/Larger letters/)).toBe(later.id);
+    localStorage.removeItem("hz.notify.seen");
+  });
+
   it("says that the list could not be read instead of that there is nothing", async () => {
     mockApi({ ...shell, "/api/system/doctor": doctor, "/api/system/daemon/jobs": [] });
     renderAt("/doctor?panel=notifications");

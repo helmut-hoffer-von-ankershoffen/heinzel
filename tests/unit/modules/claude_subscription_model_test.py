@@ -645,13 +645,17 @@ def test_requests_the_bridge_cannot_carry_are_refused_before_any_process(tmp_pat
     executable = fake_cli(tmp_path)
     twice = ModelRequestParameters(function_tools=[ToolDefinition(name="a"), ToolDefinition(name="a")])
     image = [ModelRequest(parts=[UserPromptPart(content=[ImageUrl(url="https://example.com/a.png")])])]
-    huge = [ModelRequest(parts=[UserPromptPart(content="x" * (97 * 1024))])]
-    for messages, params in ((_message(), twice), (image, parameters()), (huge, parameters())):
+    huge = [ModelRequest(parts=[UserPromptPart(content="x" * (257 * 1024))])]
+    for messages, params, reason in (
+        (_message(), twice, "refused"),
+        (image, parameters(), "refused"),
+        (huge, parameters(), "too-long"),  # its own reason: the turn shortens what it sends and asks once more
+    ):
         verifier = FixtureVerifier()
         model = fixture_model(executable, policy, verifier, lambda: policy)
         with pytest.raises(SubscriptionDeniedError) as error:
             asyncio.run(model.request(messages, None, params))
-        assert error.value.reason == "refused"
+        assert error.value.reason == reason
         assert verifier.seen == []
 
 

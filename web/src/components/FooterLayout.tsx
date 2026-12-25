@@ -3,6 +3,7 @@ import { Ellipsis } from "lucide-react";
 import {
   type ComponentPropsWithoutRef,
   createContext,
+  type MouseEvent as ReactMouseEvent,
   type ReactNode,
   useCallback,
   useContext,
@@ -20,13 +21,12 @@ import { viewportBounds, watchViewport } from "@/lib/viewport";
 import { fitFooter, footerWidths } from "./footerFit";
 
 export const FOOTER_MORE = "@more";
-export const FOOTER_CREDIT = "@credit";
 export const FOOTER_RELOCATED = "hz:footer-relocated";
 /** An item's rank follows its state, and whether its pane is open. */
 const MEASURED_ATTRIBUTES = ["data-state", "aria-expanded"];
 
 type Registered = { element: HTMLElement; host: HTMLElement; priority: number; pinned: boolean };
-type Layout = { measured: string[]; hidden: string[]; empty: string[]; compactCredit: boolean; width: number };
+type Layout = { measured: string[]; hidden: string[]; empty: string[]; wordless: boolean; width: number };
 type Context = Layout & {
   thumb: boolean;
   register: (id: string, item: Registered) => () => void;
@@ -37,8 +37,10 @@ type Context = Layout & {
 };
 const FooterContext = createContext<Context | null>(null);
 const FooterVisibility = createContext(true);
+/** Whether an item stands in the list under More, where a word has room. */
+const InMore = createContext(false);
 export const useFooterVisibility = () => useContext(FooterVisibility);
-const targets = (element: HTMLElement) => [element, ...element.querySelectorAll("[data-footer-credit-text]")];
+const targets = (element: HTMLElement) => [element, ...element.querySelectorAll("[data-footer-word]")];
 /** Opens the More list, when there is a footer to open it in; a no-op otherwise. */
 export const useOpenFooterOverflow = () => useContext(FooterContext)?.setOverflowOpen;
 
@@ -70,7 +72,7 @@ export function FooterLayout({
   const lastFocused = useRef<string | null>(null);
   const [overflowOpen, setOverflowOpen] = useState(false);
   const [overflowTarget, setOverflowTarget] = useState<HTMLElement | null>(null);
-  const [layout, setLayout] = useState<Layout>({ measured: [], hidden: [], empty: [], compactCredit: false, width: 0 });
+  const [layout, setLayout] = useState<Layout>({ measured: [], hidden: [], empty: [], wordless: false, width: 0 });
   const queue = useCallback(() => {
     if (pending.current !== null) return;
     pending.current = requestAnimationFrame(() => {
@@ -132,19 +134,18 @@ export function FooterLayout({
         },
       ];
     });
-    const credit = registered.current.get(FOOTER_CREDIT)?.element;
-    const textWidth = credit?.querySelector("[data-footer-credit-text]")?.getBoundingClientRect().width ?? 0;
-    const width = credit?.getBoundingClientRect().width ?? 0;
+    // The one item that shows a word beside its icon while there is room (FooterWord).
+    const word = element.querySelector("[data-footer-word]") ?? overflowTarget?.querySelector("[data-footer-word]");
+    const worded = word?.closest<HTMLElement>("[data-footer-content]");
+    const wordWidth = word?.getBoundingClientRect().width ?? 0;
+    const wordShown = !!word && word.parentElement?.style.width !== "0px";
+    const iconWidth = (worded?.getBoundingClientRect().width ?? 0) - (wordShown ? wordWidth : 0);
     const variants = footerWidths(
       available,
       measured,
       gap,
-      credit
-        ? {
-            id: FOOTER_CREDIT,
-            expanded: width + (layout.compactCredit ? textWidth : 0),
-            compact: 0,
-          }
+      worded?.dataset.footerContent
+        ? { id: worded.dataset.footerContent, expanded: iconWidth + wordWidth, compact: iconWidth }
         : null,
     );
     const moreWidth = registered.current.get(FOOTER_MORE)?.element.getBoundingClientRect().width ?? 24;
@@ -161,12 +162,12 @@ export function FooterLayout({
       restoreFocus.current =
         lastFocused.current && next.visible.includes(lastFocused.current)
           ? lastFocused.current
-          : (next.visible.find((id) => id !== FOOTER_CREDIT) ?? null);
+          : (next.visible[0] ?? null);
     }
     setLayout((current) =>
       current.width === available &&
       current.measured.join("\0") === measuredIds.join("\0") &&
-      current.compactCredit === variants.compactCredit &&
+      current.wordless === variants.wordless &&
       current.hidden.join("\0") === next.hidden.join("\0") &&
       current.empty.join("\0") === empty.join("\0")
         ? current
@@ -174,7 +175,7 @@ export function FooterLayout({
             measured: measuredIds,
             hidden: next.hidden,
             empty,
-            compactCredit: variants.compactCredit,
+            wordless: variants.wordless,
             width: available,
           },
     );
@@ -296,6 +297,8 @@ export function FooterPart({
     content.current?.querySelector("button")?.getAttribute("aria-label") ??
     content.current?.querySelector("button")?.textContent ??
     id;
+  // Under More an item is one row, its name beside its icon, unless it shows that name itself.
+  const named = inOverflow && !shows(content.current, description);
   return (
     <>
       <div
@@ -313,15 +316,26 @@ export function FooterPart({
         )}
       />
       {createPortal(
-        <div className={inOverflow ? "flex w-full flex-col items-start gap-1 rounded px-1 py-1" : "inline-flex"}>
-          {inOverflow && <span className="w-full min-w-0 break-words text-xs">{description}</span>}
+        // biome-ignore lint/a11y/noStaticElementInteractions: the item's own button is the control; its row only takes the press of a finger beside it
+        // biome-ignore lint/a11y/useKeyWithClickEvents: the keyboard reaches the item's own button
+        <div
+          className={
+            inOverflow
+              ? "flex min-h-8 w-full items-center gap-2 rounded px-1 hover:bg-accent/60 pointer-coarse:min-h-11"
+              : "inline-flex"
+          }
+          onClick={inOverflow ? (event) => pressBeside(event, content.current) : undefined}
+        >
           <div
             ref={content}
             data-footer-content={id}
             className={cn("inline-flex w-max shrink-0 items-center text-ui", thumb && THUMB)}
           >
-            <FooterVisibility value={!concealed || inOverflow}>{children}</FooterVisibility>
+            <InMore value={inOverflow}>
+              <FooterVisibility value={!concealed || inOverflow}>{children}</FooterVisibility>
+            </InMore>
           </div>
+          {named && <span className="min-w-0 break-words text-ui-sm">{description}</span>}
         </div>,
         host,
       )}
@@ -329,15 +343,32 @@ export function FooterPart({
   );
 }
 
-/** Optional attribution loses visual width before any control; no decorative icon replaces it. */
-export function FooterCredit({ children }: { children: string }) {
-  const { compactCredit } = useFooterLayout();
+/** Whether an item says `name` for everyone to read; a text only for screen readers does not count. */
+function shows(item: HTMLElement | null, name: string): boolean {
+  return [...(item?.querySelectorAll<HTMLElement>("*") ?? [])].some(
+    (part) =>
+      !part.closest(".sr-only") &&
+      [...part.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && node.textContent?.trim() === name),
+  );
+}
+
+/** A press in the row beside an item is one on the item's button when it has just one; with several (a player's) the
+ *  row cannot say which. An open pane is drawn elsewhere, so what is pressed in there is none of the row's. */
+function pressBeside({ target, currentTarget }: ReactMouseEvent<HTMLElement>, item: HTMLElement | null) {
+  if (!(target instanceof Node) || !currentTarget.contains(target) || item?.contains(target)) return;
+  const [button, another] = item?.querySelectorAll<HTMLElement>("button, a[href]") ?? [];
+  if (!another) button?.click();
+}
+
+/** The word beside an icon: it gives its room away before any item leaves the bar, and has it again under More. One
+ *  item of the bar can have one. */
+export function FooterWord({ children }: { children: string }) {
+  const inMore = useContext(InMore);
+  const wordless = useFooterLayout().wordless && !inMore;
   return (
-    <span className="inline-flex whitespace-nowrap text-ui-sm" title={children}>
-      <span className="overflow-hidden" style={compactCredit ? { width: 0 } : undefined}>
-        <span data-footer-credit-text className="inline-block whitespace-pre">
-          {children}
-        </span>
+    <span aria-hidden className="overflow-hidden" style={wordless ? { width: 0 } : undefined}>
+      <span data-footer-word className="inline-block whitespace-pre pl-1.5 text-ui-sm font-normal">
+        {children}
       </span>
     </span>
   );

@@ -3,7 +3,7 @@
 Settings saves a live setting at once; every other setting waits, marked "Applies after restart", in one bar at the
 bottom of Settings that collects them across pages. Its "Restart now" writes them all in one validated save
 (`hz system config set-many`) and restarts once. The marker is `x-live` on the
-setting (docs/SETTINGS_UX.md). A setting is live only when everything that uses it reads it again by itself.
+setting (docs/dev/SETTINGS_UX.md). A setting is live only when everything that uses it reads it again by itself.
 `tests/unit/settings_restart_test.py` keeps this table and the markers the same, and fails for a setting
 missing here.
 
@@ -70,6 +70,9 @@ set of modules truly needs a restart.
 | `heinzel.session_max_usd` | no | The chat limits are read again with every turn. |
 | `heinzel.message_max_usd` | no | The chat limits are read again with every turn. |
 | `heinzel.subscription_budget_mode` | no | Read again with every chat turn. |
+| `heinzel.chat_requests` | no | Read again with every chat turn. |
+| `heinzel.chat_minutes` | no | Read again with every chat turn. |
+| `heinzel.chat_history_kb` | no | Read again with every chat turn. |
 | `heinzel.retention_days` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
 | `org.handle` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
 | `org.role` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |

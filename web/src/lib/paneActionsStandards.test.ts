@@ -111,7 +111,7 @@ const UNNAMED_ICONS: Record<string, number> = {};
 // Raw `<button>`s per file: switches, tabs, menu rows and navigation, plus those PR b converts; only shrinks.
 const RAW: Record<string, number> = {
   // The chat header's switcher trigger and the menu rows of Your Heinzels and More (they replace SessionSwitcher's).
-  "../chat/HeinzelHeader.tsx": 5,
+  "../chat/HeinzelHeader.tsx": 3,
   "../components/ContributionToggle.tsx": 1,
   "../components/Contributions.tsx": 4,
   "../components/FooterItem.tsx": 1,

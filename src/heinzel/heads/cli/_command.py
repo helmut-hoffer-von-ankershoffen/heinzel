@@ -14,6 +14,7 @@ from pydantic.fields import FieldInfo
 from rich.console import Console
 from rich.text import Text
 
+from heinzel.heads._click_result import UNREADABLE, exit_code, read
 from heinzel.heads._error_body import error_body, os_words
 from heinzel.heads._presence import mark_presence
 from heinzel.heads.cli import _playful
@@ -140,7 +141,7 @@ def command(  # noqa: PLR0913 - the head's collaborators, plus the optional prol
             console.print(to_json(result), markup=False, highlight=False, soft_wrap=True)  # JSON escapes controls
         else:
             _present(console, operation, result, prologue, epilogue)
-        if operation.exit_code is not None and (code := operation.exit_code(result)):
+        if code := exit_code(operation, result):
             raise typer.Exit(code=code)
 
     run.__signature__ = inspect.Signature([*parameters, *aliases.values(), format_option, json_option])  # type: ignore[attr-defined]
@@ -178,15 +179,22 @@ def _present(
     prologue: Callable[[object], None] | None,
     epilogue: Callable[[], None] | None,
 ) -> None:
-    """Print a result as text, with the operation's renderer if it has one, between prologue and epilogue."""
+    """Print a result as text, with the operation's renderer if it has one, between prologue and epilogue.
+
+    A click has saved by now: when its answer cannot be put into words, it says so and prints the plain data.
+    """
     if prologue is not None:
-        prologue(result)
+        read(operation, prologue, result)
     if operation.render is not None:
-        rendered = operation.render(result)
+        rendered = read(operation, operation.render, result)
         # Bare text is content to copy or pipe as it is (a draft, a flowchart): the terminal wraps it, Rich must not
         # break its lines. Tables and groups are laid out for the terminal's width.
         soft_wrap = isinstance(rendered, Text) or getattr(rendered, "soft_wrap", False)
-        console.print(TerminalSafe(rendered), soft_wrap=soft_wrap)
+        if rendered is UNREADABLE:
+            console.print("Saved. This is the answer:")
+            show(console, result)
+        else:
+            console.print(TerminalSafe(rendered), soft_wrap=soft_wrap)
     else:
         show(console, result)
     if epilogue is not None:

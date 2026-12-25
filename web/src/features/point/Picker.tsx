@@ -3,7 +3,7 @@
 // down go to what is around and inside, left and right to what stands beside; Tab stays in the bar. With a mouse a
 // sheet of glass lies over the page (it also covers frames and switched-off buttons); a finger must still scroll, so
 // for touch the glass lets it through and only the tap is caught.
-import { Check, ChevronDown, ChevronUp, X } from "lucide-react";
+import { Check, ChevronDown, ChevronUp, ListChecks, X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/button";
@@ -63,7 +63,9 @@ function scrollerOf(element: Element | null, x: number, y: number): Element | nu
 
 const KEYS = ["keydown", "keypress", "keyup"] as const;
 
-export function Picker({ onChoose, onEnd }: Readonly<{ onChoose: (element: Element) => void; onEnd: () => void }>) {
+type Ways = { onChoose: (element: Element) => void; onEnd: () => void; onList: () => void };
+
+export function Picker({ onChoose, onEnd, onList }: Readonly<Ways>) {
   const layer = useTopLayer();
   const [touch, setTouch] = useState(() => window.matchMedia("(pointer: coarse)").matches);
   const [chosen, setChosen] = useState<Chosen | null>(null);
@@ -274,6 +276,12 @@ export function Picker({ onChoose, onEnd }: Readonly<{ onChoose: (element: Eleme
             {name}
           </p>
         </div>
+        {!touch && (
+          <Button size="sm" variant="ghost" className="shrink-0" onClick={onList}>
+            <ListChecks aria-hidden />
+            {t("point.list")}
+          </Button>
+        )}
         {touch && (
           <Button
             size="icon"

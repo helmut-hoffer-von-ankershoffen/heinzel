@@ -1,5 +1,11 @@
 import assert from "node:assert/strict";
-import { openChatJourney, reportJourneyFailure, revokeAfterReload, startChatJourney } from "./chat-ready.mjs";
+import {
+  openChatJourney,
+  openStepsTaken,
+  reportJourneyFailure,
+  revokeAfterReload,
+  startChatJourney,
+} from "./chat-ready.mjs";
 
 const { axe, browser, context, page, token, url } = await openChatJourney();
 let reviewRequests = 0;
@@ -26,6 +32,7 @@ try {
   await page.getByLabel(/^Message /).fill("Read the approved source now.");
   await page.getByRole("button", { name: "Send" }).click();
   await page.getByText("Source read finished.").waitFor({ timeout: 30000 });
+  await openStepsTaken(page);
   await page.getByText("Approved read: first recorded result.").waitFor();
   await revokeAfterReload(page, panel);
   console.log(JSON.stringify({ accepted: true }));

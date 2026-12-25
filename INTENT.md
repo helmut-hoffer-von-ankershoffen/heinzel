@@ -61,8 +61,8 @@ When in doubt, these decide.
 ## Non-goals
 
 - Heinzelmännchen is not a general-purpose chat bot, a ticket system or a document store; it drafts into the tools
-  teams already use. Its chat is a view on its own operations, and on work sessions you open in a folder you gave a
-  Heinzel (ADR 0192): it reads with them, and changes something of yours only once you confirm (ADR 0045).
+  teams already use. Its chat is a view on its own operations: it reads with them, and changes something of yours only
+  once you confirm (ADR 0045).
 - Heinzelmännchen does not depend on a single model provider or agent SDK.
 - Heinzelmännchen does not publish anything on someone's behalf without that person's approval (or their explicit
   auto-approval).
@@ -73,7 +73,8 @@ When in doubt, these decide.
 
 - The kernel: modules, lets and dependency injection.
 - Five heads on the same operations: CLI, web, MCP, REST and the daemon.
-- Contracts that draft locally on a schedule, with a cost cap.
+- Contracts that draft locally on a schedule, with a cost cap, and can wake when a tracker issue moves.
+- A release-draft workflow that adds to a shared document once you approve it.
 - Named Heinzels, each with its own chat.
 - Team repositories and the contract graph.
 - Plugins with their own releases.
@@ -81,8 +82,8 @@ When in doubt, these decide.
 
 **Not built yet.**
 
-- Event wakes: a contract running because an input changed.
-- Writes into shared documents, and publishing.
+- Waking a contract on any change but a tracker issue's.
+- Other writes into shared documents, and publishing.
 - Approval in place, where the draft lives.
 - Lessons from your edits feeding back into a contract.
 - Auto-approval.
