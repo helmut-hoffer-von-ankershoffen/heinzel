@@ -175,6 +175,8 @@ class Scheduler:
     wakes: int = 0
     _last_wall: datetime | None = None
     _last_monotonic: float | None = None
+    wanted: set[str] = field(default_factory=set[str])
+    """Jobs somebody asked for (`_start_now`): they start at once, first and beyond the cap."""
     _admitted: bool = False
     _unread: bool = False
     """The saved state couldn't be read at the start: nothing is saved over it until it can."""
@@ -254,6 +256,9 @@ class Scheduler:
             for task in self.tasks:
                 with self._contained(task.id, now):
                     self._plan(task, now)
+                    if task.id in self.wanted and not self.queue[task.id] and not self._held(task, now):
+                        self.queue[task.id].append(now)  # behind a run that goes on, whose look may be over
+                        self.queued_at[task.id] = now
             self._start_queued(now, mono)
         self._release_if_idle()
         self.save()
@@ -380,7 +385,7 @@ class Scheduler:
         state = self.states[task.id]
         state.set_right(now, BACKOFF_MAX)
         trial = state.quarantined is not None
-        if self._held(task, state, now):
+        if self._held(task, now):
             return
         if task.trigger == "resident":
             if (
@@ -436,8 +441,9 @@ class Scheduler:
         del self.rests[task.id]
         return False
 
-    def _held(self, task: Task, state: TaskState, now: datetime) -> bool:
+    def _held(self, task: Task, now: datetime) -> bool:
         """Whether a quarantine without a trial due, or the backoff, keeps the task from starting."""
+        state = self.states[task.id]
         if state.quarantined is not None:
             due = state.trial_from(now)
             if self.running[task.id] or self.queue[task.id] or due is None or due > now:
@@ -446,10 +452,11 @@ class Scheduler:
 
     def _start_queued(self, now: datetime, mono: float) -> None:
         pending = sorted(
-            ((slot, task) for task in self.tasks for slot in self.queue[task.id]), key=lambda item: item[0]
+            ((task.id not in self.wanted, slot, task) for task in self.tasks for slot in self.queue[task.id]),
+            key=lambda item: item[:2],
         )
-        for _slot, task in pending:
-            if self._total() >= self.max_children:
+        for in_turn, _slot, task in pending:
+            if in_turn and self._total() >= self.max_children:
                 return
             if len(self.running[task.id]) >= task.max_parallel or not self.queue[task.id]:  # emptied by a quarantine
                 continue
@@ -491,6 +498,7 @@ class Scheduler:
     def _spawn(self, task: Task, slot: datetime | None, now: datetime, mono: float) -> None:
         state = self.states[task.id]
         self.rests.pop(task.id, None)
+        self.wanted.discard(task.id)
         try:
             common = self.asked, self.common()  # before the start: what changes from here on may escape the job
             child = self.spawner(task.id, slot)
@@ -705,7 +713,7 @@ class Scheduler:
                 return None
             refused = self._refused_until.get(True)
             return max(filter(None, (state.restart_at, state.backoff_until, refused, now)))
-        upcoming = schedule.next_due(task.schedule, task.every, now, self.zone)
+        upcoming = now if task.id in self.wanted else schedule.next_due(task.schedule, task.every, now, self.zone)
         return max(upcoming, state.backoff_until) if state.backoff_until else upcoming
 
     def _next_trial(self, task: Task, state: TaskState, now: datetime) -> datetime | None:
@@ -737,7 +745,8 @@ class Scheduler:
             waits += [min(run.look_at, self._deadline(task, run)) - mono for run in runs]
             if self.paused or self.draining:
                 continue
-            if self.queue[task.id] and (self._total() >= self.max_children or len(runs) >= task.max_parallel):
+            full = self._total() >= self.max_children and task.id not in self.wanted
+            if self.queue[task.id] and (full or len(runs) >= task.max_parallel):
                 continue  # only the end of a child lets it start
             if (moment := self._next(task, now)) is not None:
                 waits.append((moment - clock).total_seconds())

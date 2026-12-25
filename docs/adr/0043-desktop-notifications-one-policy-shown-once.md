@@ -98,19 +98,28 @@ days, pruned on every write. A damaged file is no notices and is replaced on the
 
 **Shown once.** A notice pops up when its `due` time came, nobody showed it, and it is less than 12 hours overdue.
 Whoever shows it marks it (`deliver`); a head that shows notices says so every few seconds (`watched`), and then the
-daemon holds back for 30 seconds.
+daemon holds back for 10 seconds.
 
-**The background service** (amends ADR 0020). A tick ends with `post_native`: once an hour it first runs doctor
-through the kernel and records what isn't up (and a newer release, if wanted); then, unless a head showed notices
-within the last 30 seconds, it claims the due ones under the store's lock (so no head shows them meanwhile), hands
-them to the native notifier and hands back the ones it refused, which stay due for the next time; the refusal is
-recorded for doctor.
+**The background service** (amends ADR 0020). A tick ends with `post_native`: unless a head showed notices within the
+last 10 seconds, it claims the due ones under the store's lock (so no head shows them meanwhile), hands them to the
+native notifier and hands back the ones it refused, which stay due for the next time; the refusal is recorded for
+doctor. Once an hour it then runs doctor through the kernel, records what isn't up (and a newer release, if wanted) and
+shows that too.
 
 The resident service ([ADR 0169](0169-the-background-service-is-a-resident-scheduler.md)) runs no tick, so until 24
 December 2026 it showed a notice, and looked at what doctor finds, only while calendar reminders were on. Now the job
 `system.notify:notices` does it (`show_waiting`). It is asked every five minutes and starts only when the list
 changed, when a notice comes due, and once an hour for doctor and a newer release: a start costs 1.8 s of computing
 time, a look at everything doctor checks 5 s more.
+
+**Due now is shown now** (added 25 December 2026). Asked every five minutes, that job showed a notice up to five
+minutes late: "It is 16:00" came at 16:05. Starting it for every notice isn't enough either: on a busy Mac a start in
+the background took 4 to 11 s. So the process that recorded a notice pops it up itself, in a thread that its end waits
+for, as the meeting reminders always did (`_at_once`). It does so only while the resident service is at work and not
+paused, and claims the notice first, so it is still shown once. What it can't show it hands to the service: an app was
+open a moment ago, or this process has no desktop, which is not recorded as the computer's refusal. The service then
+starts the job at once ([ADR 0169](0169-the-background-service-is-a-resident-scheduler.md), 11), and the job waits up
+to ten seconds for the app. At rest nothing runs for this; the service looks into one empty folder in each loop.
 
 A notifier that refused, as macOS does until you allow Heinzel's notifications, is asked again after an hour, not for
 every notice; one that only took too long, as on a very busy Mac, at the next slot. A run that showed nothing writes
