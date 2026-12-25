@@ -171,7 +171,7 @@ class ScheduleReviewView(BaseModel):
     """Owner-private schedule proposal or its recorded decision and current eligibility."""
 
     binding: ScheduleBinding = Field(description="Exact reviewed schedule binding.")
-    status: Literal["proposed", "approved", "paused", "stale"] = Field(
+    status: Literal["proposed", "approved", "paused", "stale", "declined"] = Field(
         description="Recorded decision and current eligibility."
     )
 
@@ -218,6 +218,9 @@ class AutonomousSchedules:
         found = [e for e in events if e.kind == "agent.schedule-proposed" and e.key == request]
         if len(found) != 1:
             msg = "The schedule proposal is unavailable"
+            raise HeinzelError(msg)
+        if self._declined(request, events):
+            msg = "This schedule was declined; propose a new one"
             raise HeinzelError(msg)
         binding = ScheduleBinding.model_validate(self.crud.read_body(session, found[0]))
         latest = self.crud.latest_scheduled_agent_proposal(session)
@@ -434,6 +437,30 @@ class AutonomousSchedules:
             )
         return binding
 
+    def decline(self, module: str, operation: str, arguments: dict[str, JsonValue]) -> None:
+        """Keep the person's no with the Heinzel, so that neither its page nor a new hz offers that schedule again.
+
+        A no to other terms than the ones that stand, or to a schedule approved meanwhile, leaves it as it is.
+        """
+        session, request, review = (arguments.get(name) for name in ("session_id", "request_id", "review"))
+        if (module, operation) != ("heinzel", "approve-agent-schedule") or not isinstance(review, dict):
+            return
+        if not isinstance(session, str) or not isinstance(request, str):
+            return
+        self._require_owner_write()
+        with self.crud.repository.control_writer(session) as writer:
+            events = self.crud.repository.control_read(session).events
+            if self._declined(request, events) or self.applied(session, request):
+                return
+            if arguments_hash(review) == arguments_hash(self._saved(session, request, events).model_dump(mode="json")):
+                origin = self.chat.current.context().authentication
+                data: dict[str, JsonValue] = {"owner": self.crud.repository.principal_id, "origin": origin}
+                writer.append("agent.schedule-declined", key=request, data=data)
+
+    @staticmethod
+    def _declined(request: str, events: list[SessionEvent]) -> bool:
+        return any(event.kind == "agent.schedule-declined" and event.key == request for event in events)
+
     def _saved(self, session: str, request: str, events: list[SessionEvent]) -> ScheduleBinding:
         proposals = [e for e in events if e.kind == "agent.schedule-proposed" and e.key == request]
         if len(proposals) != 1:
@@ -511,7 +538,7 @@ class AutonomousSchedules:
         """Read exact owner-private terms and eligibility; never issue a decision."""
         events = self.crud.repository.control_read(session).events
         binding = self._saved(session, request, events)
-        status: Literal["proposed", "approved", "paused", "stale"] = "proposed"
+        status: Literal["proposed", "approved", "paused", "stale", "declined"] = "proposed"
         if self.applied(session, request):
             if self._paused(session, request, events):
                 status = "paused"
@@ -522,6 +549,8 @@ class AutonomousSchedules:
                     status = "stale"
                 else:
                     status = "approved"
+        elif self._declined(request, events):
+            status = "declined"
         else:
             try:
                 self.current(session, request)

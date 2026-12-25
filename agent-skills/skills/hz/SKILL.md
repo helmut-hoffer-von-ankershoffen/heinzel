@@ -77,7 +77,7 @@ Plugins are named `heinzel-<name>` and add the command group `hz <name>`.
 ## If something is wrong
 
 `hz system doctor --json` says what is down, with the `fix` for each. `hz system doctor fix --dry-run` shows the repairs it
-would make. Without `--dry-run` it makes the safe ones without asking you, so ask the user first.
+would make. After the user's yes, `hz system doctor fix --yes` makes the safe ones and names the rest.
 
 `HZ_PLUGINS_ENABLED=false hz ...` runs without plugins, `HZ_DISABLED_MODULES=<name>` without one module, and
 `HZ_LOG_LEVEL=DEBUG` explains more.

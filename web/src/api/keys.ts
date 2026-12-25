@@ -115,6 +115,7 @@ export const keys = {
     show: ["org", "show"],
     meetings: ["org", "meetings"],
     reminders: ["org", "calendar-reminders-status"],
+    calendars: ["org", "calendar"],
     calendar: (offset: number) => ["org", "calendar", offset] as const,
     agenda: ["org", "agenda"],
     calendars: ["org", "calendars"],

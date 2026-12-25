@@ -47,7 +47,7 @@ describe("TopBar title", () => {
     expect(await screen.findByText("Weather")).toBeInTheDocument();
   });
 
-  it("lets the plugin's name give way before the page's own name", () => {
+  it("lets the plugin's name go whole before the page's own name is cut", () => {
     const client = new QueryClient();
     client.setQueryData(
       ["ui", "views"],
@@ -68,12 +68,15 @@ describe("TopBar title", () => {
       </QueryClientProvider>,
     );
     const title = screen.getByRole("button", { name: "Heinzel Media: Drafts" });
-    const [plugin, page] = Array.from(title.querySelectorAll(".truncate"));
-    expect([plugin?.textContent, page?.textContent]).toEqual(["Heinzel Media:", " Drafts"]);
-    expect(plugin).toHaveClass("shrink-[999]");
-    expect(page).not.toHaveClass("shrink-[999]");
-    // The space after the colon leads the second part, where a plain cut line would swallow it.
-    expect(page).toHaveClass("whitespace-pre");
+    // jsdom lays nothing out; web/e2e/titlebar.mjs measures it. Read aloud, the plugin's name still comes first.
+    const row = title.firstElementChild;
+    const [plugin, page] = Array.from(row?.children ?? []);
+    expect([plugin?.textContent, page?.textContent]).toEqual(["Heinzel Media: ", "Drafts"]);
+    // The page's name is placed first, so the plugin's is the one that wraps to the second line, which is not shown.
+    expect(row).toHaveClass("flex-wrap", "h-[1lh]", "overflow-clip");
+    expect(plugin).toHaveClass("order-2", "whitespace-pre"); // the space after the colon stays
+    expect(page).toHaveClass("order-1", "max-w-full");
+    expect(page?.querySelector("svg")).not.toBeNull(); // the arrow stands right behind the name
   });
 });
 

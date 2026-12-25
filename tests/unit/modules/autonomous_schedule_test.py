@@ -584,3 +584,56 @@ def test_a_retire_pauses_an_approved_agent_schedule_and_a_restore_keeps_it_pause
         schedules.pause(session, "schedule")
         events = crud.repository.control_read(session).events
         assert not [event for event in events if event.kind == "agent.schedule-paused"]
+
+
+def test_a_declined_schedule_stays_declined_after_a_restart(tmp_path):
+    """Its no was kept in the chat only: the Heinzel's own page and the menu bar offered it again."""
+    marker = ApprovalConfirmation()
+
+    def started():
+        """hz as after a start: everything it knows is read from its folders."""
+        current = CurrentUser(tmp_path / "identity")
+        crud = SessionCrud(
+            PersonalSessionRepository(current), lambda: SessionCosts(session_max_usd=2, message_max_usd=0.2)
+        )
+        chat = UserChatService(crud, current, RunnerSnapshotService(), load=lambda: FixtureConfig(executable))
+        return current, crud, AutonomousSchedules(crud, chat)
+
+    executable = fake_claude(tmp_path)
+    current, crud, schedules = started()
+    with current.local("cli"):
+        session = crud.new_chat("schedule-no").session_id
+        crud.propose_scheduled_agent(session, "contract", "Make a short status report", None, 30)
+        contract = ContractReview(crud)
+        contract.accept(session, "contract", contract.issue(session, "contract", "test-confirm"))
+        review = schedules.propose(session, "schedule", "contract", 60, 4, 30).model_dump(mode="json")
+        proof = schedules.issue(session, "schedule", "chat-confirm:test:schedule")
+        no = {"session_id": session, "request_id": "schedule", "review": review}
+        # A no to other terms than the ones that stand leaves the schedule as it is.
+        schedules.decline("heinzel", "approve-agent-schedule", {**no, "review": {**review, "max_requests": 5}})
+        assert schedules.review(session, "schedule").status == "proposed"
+        for _ in range(2):  # a no said twice, or again after a crash, is one no
+            schedules.decline("heinzel", "approve-agent-schedule", no)
+
+    current, crud, schedules = started()
+    with current.local("cli"):
+        assert [item.status for item in schedules.list_reviews(session).items] == ["declined"]
+        events = crud.repository.control_read(session).events
+        assert sum(event.kind == "agent.schedule-declined" for event in events) == 1
+        # A yes that was on its way is worth nothing any more, and asking for the same one again changes nothing.
+        with (
+            marker.using("heinzel", "approve-agent-schedule", {**no, "approval_proof": proof}),
+            pytest.raises(HeinzelError, match="declined"),
+        ):
+            schedules.approve(session, "schedule", review, proof, marker)
+        schedules.propose(session, "schedule", "contract", 60, 4, 30)
+        assert schedules.review(session, "schedule").status == "declined"
+        # A new request is a new question, and a no to a schedule approved meanwhile takes nothing back.
+        second = schedules.propose(session, "second", "contract", 60, 4, 30).model_dump(mode="json")
+        assert schedules.review(session, "second").status == "proposed"
+        args = {"session_id": session, "request_id": "second", "review": second}
+        proof = schedules.issue(session, "second", "chat-confirm:test:second")
+        with marker.using("heinzel", "approve-agent-schedule", {**args, "approval_proof": proof}):
+            schedules.approve(session, "second", second, proof, marker)
+        schedules.decline("heinzel", "approve-agent-schedule", args)
+        assert schedules.review(session, "second").status == "approved"
