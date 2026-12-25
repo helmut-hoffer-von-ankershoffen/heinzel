@@ -94,6 +94,11 @@ export const onboarding = {
   "splash.unreachable":
     "{command} isn't running on this machine, or it stopped. An installed hz starts again on its own, and this app connects by itself once it runs.",
   "splash.unreachableCommand": "If it does not, start it in a terminal:",
+  "splash.busyTitle": "{computer} is very busy",
+  "splash.busy": "It goes on by itself.",
+  "splash.busyHelp": "This takes long. Close apps you do not need. If that does not help, restart {computer}.",
+  "splash.thisMac": "this Mac",
+  "splash.thisComputer": "this computer",
   "splash.tokenTitle": "Sign in again",
   "splash.remoteTitle": "Sign in to this workspace",
   "splash.remoteToken": "Ask your host for the private sign-in link and paste it here.",
