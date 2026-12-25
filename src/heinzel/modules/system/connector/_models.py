@@ -20,7 +20,7 @@ class ConnectorCapability(BaseModel):
     title: str = Field(description="Its name for people, e.g. `Tracker`.")
     adapter: str = Field(description="The connector's adapter for it, the name bindings use, e.g. `github`.")
     modes: list[Mode] = Field(description="The modes the adapter serves.")
-    used: bool = Field(description="Whether this adapter serves the capability now.")
+    used: bool = Field(description="Whether this adapter serves the capability now, for everything or for one module.")
     bound: str | None = Field(description="The adapter that serves the capability now, this one or another; none.")
     how: How = Field(description="How that adapter was chosen.")
 

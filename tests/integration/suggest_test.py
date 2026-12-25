@@ -19,6 +19,7 @@ from heinzel.modules import suggest
 from heinzel.modules.suggest import BODY_LIMIT, FEATURE, Suggestions, SuggestSettings, progress
 from heinzel.modules.system.capability._service import CapabilityService
 from heinzel.modules.system.config import ConfigService
+from heinzel.modules.system.connector import ConnectorService
 from heinzel.testing.heads import operate
 from heinzel.testing.transports import WebHarness
 from tests.integration.tracker_test import AcmeTracker, acme
@@ -231,6 +232,16 @@ def test_the_matrix_and_doctor_see_the_tracker_that_gets_it(booted):
         ("suggest send", "suggest list", "suggest look"), ("acme", ["acme.invalid"])
     )
     assert findings(kernel) == []
+
+
+def test_connectors_shows_it_in_use_and_never_advises_to_bind_it_for_the_work(booted):
+    def listed(kernel: Kernel) -> tuple[str, list[str]]:
+        [connector] = [each for each in kernel.resolve(ConnectorService).report().connectors if each.name == "acme"]
+        return connector.state, connector.bind
+
+    assert listed(booted(acme())) == ("unknown", [])  # in use; it has no sign-in to report
+    advice = ["hz system config set capabilities.tracker acme"]
+    assert listed(booted(acme(), tracker="")) == ("not-bound", advice)
 
 
 def test_settings_offers_the_trackers_that_take_issues_by_their_names(booted):

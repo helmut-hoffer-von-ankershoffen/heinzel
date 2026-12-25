@@ -9041,7 +9041,7 @@ export interface components {
             title: string;
             /**
              * Used
-             * @description Whether this adapter serves the capability now.
+             * @description Whether this adapter serves the capability now, for everything or for one module.
              */
             used: boolean;
         };

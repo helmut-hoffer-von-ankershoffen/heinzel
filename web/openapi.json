@@ -6455,7 +6455,7 @@
             "type": "string"
           },
           "used": {
-            "description": "Whether this adapter serves the capability now.",
+            "description": "Whether this adapter serves the capability now, for everything or for one module.",
             "title": "Used",
             "type": "boolean"
           }
