@@ -6,6 +6,7 @@ new process was still loading.
 
 __lazy_modules__ = [
     "heinzel.modules.system.daemon",
+    "heinzel.modules.system.daemon._handover_request",
 ]
 
 from collections.abc import Sequence

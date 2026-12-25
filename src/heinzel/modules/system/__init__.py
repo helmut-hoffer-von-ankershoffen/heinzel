@@ -77,11 +77,11 @@ from heinzel.modules.system.updater._schedule_plugins import ScheduledPlugins
 from heinzel.modules.system.updater._trial import ready_trial
 from heinzel.modules.system.updater._trial_check import update_trial_checks
 from heinzel.modules.system.updater._update import UpdateService
-from heinzel.services.core._updates_itself import updates_itself
 from heinzel.services.install._bytecode import web_cache
 from heinzel.services.install._channels import CANDIDATE_CHANNELS
 from heinzel.services.install._compile_ahead import LISTS as COMPILE_LISTS
 from heinzel.services.install._own_wheel import OwnWheel
+from heinzel.services.install._updates_itself import updates_itself
 
 
 def render_channel(report: ChannelReport) -> RenderableType:

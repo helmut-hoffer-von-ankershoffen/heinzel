@@ -17,7 +17,7 @@ from heinzel.modules.system.lifecycle._service import WebService
 from heinzel.modules.system.lifecycle._web_models import WebChange, WebRestart
 from heinzel.modules.ui._clients import UiStatus, read_status, render_status
 from heinzel.modules.ui._overview import WebOverviewService
-from heinzel.services.core._updates_itself import updates_itself
+from heinzel.services.install._updates_itself import updates_itself
 
 module = Module("ui", "Open the web workspace or manage its optional persistent service.")
 module.service(WebService, WebService.for_user)
