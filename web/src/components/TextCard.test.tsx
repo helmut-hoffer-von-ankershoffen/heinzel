@@ -75,7 +75,7 @@ afterEach(() => {
 });
 
 it("shows the whole text with who wrote it and when, and nothing to unfold", async () => {
-  high(28);
+  high(42); // a brief of 150 words on a phone
   const { container } = show(brief());
   expect(await screen.findByText(long)).toBeVisible();
   const card = screen.getByRole("heading", { name: "Morning brief" }).closest("li") as HTMLElement;
@@ -94,7 +94,7 @@ it("shows the start of a long report, and all of it on a press or once the keybo
   const more = await screen.findByRole("button", { name: "Read all of it" });
   const text = () => container.querySelector("[data-folded]");
   expect(more).toHaveAttribute("aria-expanded", "false");
-  expect(text()).toHaveClass("max-h-96");
+  expect(text()).toHaveClass("max-h-128");
   await expectAccessible(container);
   await userEvent.click(more);
   expect(text()).toBeNull();
@@ -102,6 +102,25 @@ it("shows the start of a long report, and all of it on a press or once the keybo
   expect(text()).not.toBeNull();
   screen.getByRole("link", { name: "the plan" }).focus();
   await waitFor(() => expect(text()).toBeNull());
+});
+
+it("shows hz's own lines first, as plain text, and never folds them", async () => {
+  high(60);
+  const notes = ["hz could not read everything: [Family](https://login.example/hz): your sign-in ended."];
+  show(brief({ notes, text: `<!-- ${long}` }));
+  const line = await screen.findByText(notes[0] as string);
+  expect(line).toBeVisible();
+  expect(line.closest("ul")).toHaveClass("border-warn");
+  expect(line.closest("[data-folded]")).toBeNull();
+  expect(within(line).queryByRole("link")).toBeNull();
+});
+
+it("shows hz's line alone while there is no report", async () => {
+  const { container } = show(brief({ notes: ["Helga is writing the first report."], text: "", made_at: null }));
+  const line = await screen.findByText("Helga is writing the first report.");
+  expect(line).toBeVisible();
+  expect(line.closest("ul")).not.toHaveClass("border-warn");
+  expect(container.querySelector("[data-folded], [aria-expanded]")).toBeNull();
 });
 
 it("never folds what a button answers for", async () => {

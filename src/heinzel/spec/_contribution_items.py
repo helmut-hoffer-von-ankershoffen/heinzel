@@ -47,6 +47,8 @@ from heinzel.spec._effects import Effect, RunOperation
 from heinzel.spec._lets import NAME_PATTERN
 
 MAX_ICON_NAME = 64
+MAX_NOTES = 16
+MAX_NOTE = 800
 PluginIconName = Annotated[str, Field(pattern=NAME_PATTERN.pattern, max_length=MAX_ICON_NAME)]
 """The name of an icon the plugin ships as `<package>/icons/<name>.svg`."""
 OWN_ICON = (
@@ -271,9 +273,16 @@ class TextWidget(_Data):
 
     kind: Literal["text"] = Field(default="text", description="A whole text.")
     title: Text = Field(description="Its title, one line, e.g. `Morning brief`.")
-    text: Annotated[str, BeforeValidator(_long_text), Field(min_length=1, max_length=MAX_LONG_TEXT)] = Field(
+    notes: list[Annotated[str, BeforeValidator(_one_line), Field(min_length=1, max_length=MAX_NOTE)]] = Field(
+        default_factory=list[str],
+        max_length=MAX_NOTES,
+        description="Plain lines before the text, never read as Markdown and never folded away: what to know about the "
+        "text, such as what it is missing.",
+    )
+    text: Annotated[str, BeforeValidator(_long_text), Field(max_length=MAX_LONG_TEXT)] = Field(
+        default="",
         description="Up to 4,000 characters of small Markdown: paragraphs, bold, lists and links. Pictures and HTML "
-        "are left out."
+        "are left out. It may be empty when `notes` say why.",
     )
     made_at: LiveTime | None = Field(default=None, description="When the text was made; the card says it in words.")
     heinzel: WidgetHeinzel | None = Field(default=None, description="The Heinzel that wrote it.")
@@ -283,6 +292,18 @@ class TextWidget(_Data):
 
     size: Size | None = Field(default=None, description="Room in the Today grid; each kind has a default.")
     about: About | None = Field(default=None, description=ABOUT)
+
+    @model_validator(mode="after")
+    def says_something(self) -> "TextWidget":
+        """A card says something.
+
+        Raises:
+            ValueError: If it has neither a text nor a note.
+        """
+        if not self.text and not self.notes:
+            msg = "A text card needs a text, or a note that says why there is none"
+            raise ValueError(msg)
+        return self
 
 
 @_published_data

@@ -16,6 +16,7 @@ from rich.console import RenderableType
 from heinzel import Mail, Module
 from heinzel.modules.mail._models import MAX_HOURS, NewMail
 from heinzel.modules.mail._service import read_new
+from heinzel.spec._own_turns import OWN_TURN
 
 module = Module("mail", "Your new mail as one list: who wrote, about what, and how it begins.")
 
@@ -44,7 +45,7 @@ def render_new(result: NewMail) -> RenderableType:
 
 @module.operation(
     private=True,
-    heads={"cli", "mcp-stdio", "web"},
+    heads={"cli", "web", OWN_TURN},
     requires=["mail:read"],
     optional=True,
     **MAIL,

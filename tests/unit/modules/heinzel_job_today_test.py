@@ -119,8 +119,14 @@ def test_a_run_that_did_not_get_done_leaves_the_report_before_it(pip, monkeypatc
         patched.setattr("heinzel.modules.heinzel._job_runs.said_to", broken)
         pip.run(BRIEF)
     shown = card(pip)
-    assert shown.text.startswith("**The run of ")
-    assert "did not get done:** The AI can't be reached. This is the report before it.\n\nTwo mails wait." in shown.text
+    [note] = shown.notes
+    assert note.startswith("The run of ")
+    assert note.endswith("did not get done: The AI can't be reached. This is the report before it.")
+    assert shown.text == "Two mails wait."
+    [again] = shown.actions
+    assert again.label == "Try again"
+    assert again.effect.operation == "run-job-now"
+    assert again.effect.arguments == {"session_id": pip.session, "job_id": BRIEF.job_id}
     assert shown.made_at.at - done.started_at < timedelta(minutes=1)
     pip.report = "All read."
     pip.run(BRIEF)
@@ -131,8 +137,19 @@ def test_before_the_first_report_the_card_says_when_it_comes(pip):
     with pip.user.local("web-session"):
         pip.journal.save(pip.session, BRIEF)
     shown = card(pip)
-    assert (shown.text.startswith("The first report comes "), shown.made_at) == (True, None)
-    assert one(report="", made_at=None).text == "No report yet."
+    off = "The background service is off, so no job runs by itself. Switch it on in Settings."
+    assert (shown.notes, shown.text, shown.made_at) == ([off], "", None)
+    assert [(each.label, each.effect.path) for each in shown.actions] == [("Open Settings", "/?settings=daemon")]
+    assert one(report="", made_at=None, next_run=NOW).notes[0].startswith("The first report comes ")
+    assert one(report="", made_at=None).notes == ["No report yet."]
+    writing = one(report="", made_at=None, running=True, next_run=NOW)
+    assert writing.notes == ["Helga is writing the first report."]
+    missed = {"problem": "The AI can't be reached.", "failed_at": NOW}
+    assert (one(**missed, running=True).notes, one(**missed, running=True).actions) == (
+        ["Helga is writing a new report."],
+        [],
+    )
+    assert one(running=True).notes == []  # the report there is good until the next one comes
 
 
 def test_several_jobs_share_one_card_in_an_order_that_stays():
@@ -162,3 +179,27 @@ def test_the_terminal_shows_the_same_reports():
     assert "Morning brief" in said
     assert "Two mails wait." in said
     assert "did not get done" in said
+
+
+@pytest.mark.parametrize(
+    ("said", "page"),
+    [
+        ({"unread": ["Your mail: The sign-in has ended. Sign in again in Settings."]}, "connectors"),
+        ({"unread": ["Your calendar: Club: This calendar is not shared with you any more"]}, None),
+        ({"problem": "Claude Code stopped without an answer. Re-check AI access in Settings.", "failed_at": NOW}, "ai"),
+    ],
+)
+def test_a_line_that_speaks_of_settings_has_the_way_there(said, page):
+    """Seen on a phone: the card said "Sign in again in Settings" and had nothing to press."""
+    shown = [each for each in one(**said).actions if each.label == "Open Settings"]
+    assert [each.effect.path for each in shown] == ([f"/?settings={page}"] if page else [])
+
+
+def test_one_report_nobody_can_see_leaves_the_others_and_a_seventh_is_counted():
+    shown = today_card(JobReports(reports=[report("Helga", report="\u200b"), report("Kuno")]))
+    assert isinstance(shown, WidgetViews)
+    assert [view.widget.notes for view in shown.views] == [["This report is empty."], []]
+    names = ["Ada", "Bo", "Helga", "Kim", "Kuno", "Lou", "Zoe"]
+    many = today_card(JobReports(reports=[report(name) for name in names]))
+    assert isinstance(many, WidgetViews)
+    assert many.views[0].widget.notes == ["1 more report stands in the chat of its Heinzel."]

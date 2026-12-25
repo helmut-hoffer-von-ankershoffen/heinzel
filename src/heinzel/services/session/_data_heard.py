@@ -28,10 +28,14 @@ def _missing(result: object) -> Iterator[str]:
         yield f"{left_out} more had no room in the list."
 
 
-def note_answer(rights: object, call: str, kinds: Iterable[DataKind], result: object) -> None:
-    """Tell `rights` that `call` was answered, and what the answer says is missing from it."""
+def note_answer(rights: object, call: str, kinds: Iterable[DataKind], result: object, *, cut: bool = False) -> None:
+    """Tell `rights` that `call` was answered, and what is missing from the answer.
+
+    `cut`: it was longer than an answer to an AI may be, so its end is missing.
+    """
     if (note := getattr(rights, "note_answer", None)) is not None:
-        note(call, tuple(kinds), list(_missing(result)), got=not getattr(result, "problem", None))
+        missing = [*_missing(result), *(["The answer was too long, so its end was left out."] if cut else [])]
+        note(call, tuple(kinds), missing, got=not getattr(result, "problem", None))
 
 
 def note_failure(rights: object, call: str, kinds: Iterable[DataKind], why: str) -> None:

@@ -2506,6 +2506,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/org/calendars": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the calendars hz reads for you, by name, and the ones you have switched off.
+         * @description List the calendars hz reads for you, by name, and the ones you have switched off.
+         */
+        get: operations["org_calendars"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/org/coming": {
         parameters: {
             query?: never;
@@ -6869,6 +6889,11 @@ export interface components {
              */
             session_id: string;
             /**
+             * Sources
+             * @description Where each of these kinds comes from, and what is missing for it.
+             */
+            sources?: components["schemas"]["JobSource"][];
+            /**
              * Zone
              * @description The time zone of the workspace, whose clock the times mean, e.g. Europe/Berlin.
              */
@@ -7637,6 +7662,32 @@ export interface components {
              * @default 0
              */
             offset: number;
+        };
+        /**
+         * Calendars
+         * @description The calendars hz reads for you, by name.
+         */
+        Calendars: {
+            /**
+             * Problem
+             * @description Why their names are not known; none when they are.
+             */
+            problem?: string | null;
+            /**
+             * Provider
+             * @description The connector they come from; null when there is none.
+             */
+            provider?: string | null;
+            /**
+             * Read
+             * @description The calendars that are read.
+             */
+            read?: string[];
+            /**
+             * Switched Off
+             * @description The calendars you have switched off; they are not read.
+             */
+            switched_off?: string[];
         };
         /**
          * CallerActivity
@@ -9014,6 +9065,12 @@ export interface components {
              * @description The calendars that were asked.
              */
             calendars?: string[];
+            /**
+             * Covers
+             * @description The days that were read; nothing here says what is on another day.
+             * @default
+             */
+            covers: string;
             /**
              * Entries
              * @description The entries, soonest first.
@@ -12259,6 +12316,11 @@ export interface components {
              */
             session_id: string;
             /**
+             * Sources
+             * @description Where each of these kinds comes from, and what is missing for it.
+             */
+            sources?: components["schemas"]["JobSource"][];
+            /**
              * Zone
              * @description The time zone of the workspace, whose clock the times mean, e.g. Europe/Berlin.
              */
@@ -12982,6 +13044,12 @@ export interface components {
              */
             report: string;
             /**
+             * Running
+             * @description Whether its Heinzel is writing a report now.
+             * @default false
+             */
+            running: boolean;
+            /**
              * Session Id
              * @description The Heinzel that wrote it.
              */
@@ -12991,6 +13059,11 @@ export interface components {
              * @description The job's name.
              */
             title: string;
+            /**
+             * Unread
+             * @description What that run could not read or did not look at, in hz's own words.
+             */
+            unread?: string[];
         };
         /**
          * JobReports
@@ -13002,6 +13075,12 @@ export interface components {
              * @description One for each job.
              */
             reports?: components["schemas"]["JobReport"][];
+            /**
+             * Service
+             * @description Whether the background service runs, so that the next one comes.
+             * @default true
+             */
+            service: boolean;
         };
         /**
          * JobRun
@@ -13020,19 +13099,24 @@ export interface components {
             meant_for?: string | null;
             /**
              * Outcome
-             * @description How it ended.
+             * @description How it ended; `partly` has a report, but it did not look at everything it was asked to.
              * @enum {string}
              */
-            outcome: "running" | "done" | "failed" | "skipped";
+            outcome: "running" | "done" | "partly" | "failed" | "skipped";
+            /**
+             * Read
+             * @description The kinds of your data it read.
+             */
+            read?: ("work-items" | "mail" | "calendar" | "documents")[];
             /**
              * Reason
-             * @description Why it failed or was skipped, in plain words.
+             * @description Why it failed, was skipped or is done only partly, in plain words.
              * @default
              */
             reason: string;
             /**
              * Report
-             * @description The Heinzel's report.
+             * @description The Heinzel's report, in its own words.
              * @default
              */
             report: string;
@@ -13052,6 +13136,39 @@ export interface components {
              * @description When it began.
              */
             started_at: string;
+            /**
+             * Unread
+             * @description What this run could not read or did not look at: plain lines in hz's own words, to show before the report and never as Markdown.
+             */
+            unread?: string[];
+        };
+        /**
+         * JobSource
+         * @description Where one kind of data comes from, as far as hz knows without asking the service.
+         */
+        JobSource: {
+            /**
+             * Data
+             * @description The kind of data.
+             * @enum {string}
+             */
+            data: "work-items" | "mail" | "calendar" | "documents";
+            /**
+             * Others
+             * @description Other connectors installed here for it, which are not read.
+             */
+            others?: string[];
+            /**
+             * Problem
+             * @description Why it can't be read now and what to do, in one line; empty when nothing is missing.
+             * @default
+             */
+            problem: string;
+            /**
+             * Provider
+             * @description The connector it is read from; null when there is none.
+             */
+            provider?: string | null;
         };
         /**
          * JobView
@@ -13702,7 +13819,7 @@ export interface components {
             received_at: string;
             /**
              * Sender
-             * @description Who wrote: the name, or only where the mail comes from. Never the address.
+             * @description Who wrote: the name they chose, and where the mail comes from. Never the address.
              */
             sender: string;
             /**
@@ -20640,13 +20757,19 @@ export interface components {
             /** @description When the text was made; the card says it in words. */
             made_at?: components["schemas"]["LiveTime"] | null;
             /**
+             * Notes
+             * @description Plain lines before the text, never read as Markdown and never folded away: what to know about the text, such as what it is missing.
+             */
+            notes?: string[];
+            /**
              * Size
              * @description Room in the Today grid; each kind has a default.
              */
             size?: ("small" | "medium" | "wide") | null;
             /**
              * Text
-             * @description Up to 4,000 characters of small Markdown: paragraphs, bold, lists and links. Pictures and HTML are left out.
+             * @description Up to 4,000 characters of small Markdown: paragraphs, bold, lists and links. Pictures and HTML are left out. It may be empty when `notes` say why.
+             * @default
              */
             text: string;
             /**
@@ -24443,6 +24566,7 @@ export type SchemaCalendarWeb = components['schemas']['CalendarWeb'];
 export type SchemaCalendarWeek = components['schemas']['CalendarWeek'];
 export type SchemaCalendarWeekEvent = components['schemas']['CalendarWeekEvent'];
 export type SchemaCalendarWeekSelection = components['schemas']['CalendarWeekSelection'];
+export type SchemaCalendars = components['schemas']['Calendars'];
 export type SchemaCallerActivity = components['schemas']['CallerActivity'];
 export type SchemaCandidate = components['schemas']['Candidate'];
 export type SchemaCapabilityChoice = components['schemas']['CapabilityChoice'];
@@ -24590,6 +24714,7 @@ export type SchemaJobInfo = components['schemas']['JobInfo'];
 export type SchemaJobReport = components['schemas']['JobReport'];
 export type SchemaJobReports = components['schemas']['JobReports'];
 export type SchemaJobRun = components['schemas']['JobRun'];
+export type SchemaJobSource = components['schemas']['JobSource'];
 export type SchemaJobView = components['schemas']['JobView'];
 export type SchemaJobWhen = components['schemas']['JobWhen'];
 export type SchemaJsonValue = components['schemas']['JsonValue'];
@@ -28875,10 +29000,30 @@ export interface operations {
             };
         };
     };
+    org_calendars: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Calendars"];
+                };
+            };
+        };
+    };
     org_coming: {
         parameters: {
             query?: {
-                /** @description How many days, today included. */
+                /** @description How many days, today included; at least two are read. */
                 days?: number;
             };
             header?: never;

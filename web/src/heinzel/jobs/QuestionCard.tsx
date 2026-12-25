@@ -35,8 +35,16 @@ export function QuestionCard({
   asks,
   yes,
   no,
+  way,
   children,
-}: QuestionProps & { asks: string; yes: string; no: string; children: ReactNode }) {
+}: QuestionProps & {
+  asks: string;
+  yes: string;
+  no: string;
+  /** Another way out, beside the two answers. */
+  way?: ReactNode;
+  children: ReactNode;
+}) {
   const title = useId();
   const note = useId();
   // The text the buttons stand for.
@@ -90,6 +98,7 @@ export function QuestionCard({
             {answer ? yes : no}
           </Button>
         ))}
+        {way}
       </div>
     </section>
   );

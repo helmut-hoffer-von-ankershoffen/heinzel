@@ -220,8 +220,8 @@ hz mail new                        # what it would see of your mail: who wrote, 
 
 `[tracker] projects` names the projects; the tracker itself is the one you [bound](#4-bind-what-it-requires).
 
-`hz mail new` reads the inbox of the mailbox you bound, at most three days back. It names the people who wrote, never
-their addresses, and says what it left out.
+`hz mail new` reads the inbox of the mailbox you bound, at most three days back. It names the people who wrote and the
+place their mail comes from, never their addresses, and says what it left out.
 
 ### 13. Schedule a check-in
 
@@ -270,8 +270,10 @@ work in follow. You can take all of it back at any time. For a brief in the morn
 
 > Create a Heinzel named Helga who reads my new mail and all my calendars every morning and shows a summary on Today.
 
-The latest report stands on Today then, with its time. What could not be read, such as one calendar of several, stands
-under it in hz's own words.
+The card names what Helga will read, such as your mailbox and each calendar you have switched on, and says so when no
+mailbox is connected yet. The latest report stands on Today then, with its time. What was not read, such as one calendar
+of several or a second mailbox, stands before it in hz's own words. Other programs you connect over MCP get neither
+these reports nor `hz mail new`.
 
 Any spending, deleting for good and every email always wait for you, whatever it may use.
 
@@ -287,6 +289,7 @@ From the CLI:
 hz heinzel save-job <session-id> "Say what time it is now." --every-minutes 60 --tell every-time
 hz heinzel save-job <session-id> "Look at my day and remind me of one thing." --title "My morning" --at 07:00 --today
 hz heinzel job-reports                          # the reports that stand on Today
+hz org calendars                                # the calendars it reads, by name
 hz heinzel jobs <session-id>                    # its jobs with their ids and next times, and what it may use
 hz heinzel run-job-now <session-id> <job-id>    # and wait for the report
 hz heinzel job-runs <session-id> <job-id>       # the latest runs

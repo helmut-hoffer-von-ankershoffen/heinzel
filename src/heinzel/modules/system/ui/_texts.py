@@ -27,7 +27,7 @@ def for_every_app[T: BaseModel](value: T) -> T | CardWidget:
     if isinstance(value, TextWidget):
         card = CardWidget(
             title=value.title,
-            body=start_of(value.text) or None,
+            body=start_of("\n".join([*value.notes, value.text])) or None,
             actions=value.actions,
             whole=value,
             size=value.size,

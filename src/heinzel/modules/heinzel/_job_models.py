@@ -4,6 +4,7 @@ from typing import Annotated, Literal
 
 from pydantic import AwareDatetime, ConfigDict, Field, StringConstraints, model_validator
 
+from heinzel.modules.heinzel._job_source import JobSource
 from heinzel.modules.heinzel._session_models import HeinzelAppearance, RequestId, SessionId
 from heinzel.spec._model import BaseModel
 
@@ -185,9 +186,19 @@ class JobRun(BaseModel):
     )
     started_at: AwareDatetime = Field(description="When it began.")
     seconds: float | None = Field(default=None, description="How long it took; null while it runs.")
-    outcome: Literal["running", "done", "failed", "skipped"] = Field(description="How it ended.")
-    reason: str = Field(default="", max_length=600, description="Why it failed or was skipped, in plain words.")
-    report: str = Field(default="", description="The Heinzel's report.")
+    outcome: Literal["running", "done", "partly", "failed", "skipped"] = Field(
+        description="How it ended; `partly` has a report, but it did not look at everything it was asked to."
+    )
+    reason: str = Field(
+        default="", max_length=600, description="Why it failed, was skipped or is done only partly, in plain words."
+    )
+    report: str = Field(default="", description="The Heinzel's report, in its own words.")
+    unread: list[str] = Field(
+        default_factory=list[str],
+        description="What this run could not read or did not look at: plain lines in hz's own words, to show before "
+        "the report and never as Markdown.",
+    )
+    read: list[DataWord] = Field(default_factory=list[DataWord], description="The kinds of your data it read.")
 
 
 class JobView(BaseModel):
@@ -216,6 +227,9 @@ class HeinzelJobs(BaseModel):
     readable: list[DataWord] = Field(
         description="The kinds of data a Heinzel can read here now; asking for another one is refused."
     )
+    sources: list[JobSource] = Field(
+        default_factory=list[JobSource], description="Where each of these kinds comes from, and what is missing for it."
+    )
 
 
 class Answered(HeinzelJobs):
@@ -233,6 +247,10 @@ class JobReport(BaseModel):
     job_id: RequestId = Field(description="The job.")
     title: str = Field(description="The job's name.")
     report: str = Field(default="", description="The latest report; empty before the first one is done.")
+    unread: list[str] = Field(
+        default_factory=list[str], description="What that run could not read or did not look at, in hz's own words."
+    )
+    running: bool = Field(default=False, description="Whether its Heinzel is writing a report now.")
     made_at: AwareDatetime | None = Field(default=None, description="When that report was done.")
     problem: str = Field(default="", description="Why a newer run did not get done; empty when none failed since.")
     failed_at: AwareDatetime | None = Field(default=None, description="When that newer run was meant for, or began.")
@@ -243,3 +261,4 @@ class JobReports(BaseModel):
     """What stands on Today, the newest report first."""
 
     reports: list[JobReport] = Field(default_factory=list[JobReport], description="One for each job.")
+    service: bool = Field(default=True, description="Whether the background service runs, so that the next one comes.")

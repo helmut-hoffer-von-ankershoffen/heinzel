@@ -107,6 +107,7 @@ function Asks({ sessionId, name, look, refresh = "", about }: AsksProps) {
                     <NewHeinzelCard
                       {...card}
                       home={jobs.home}
+                      sources={jobs.sources}
                       heinzel={ask.heinzel}
                       unable={ask.problem}
                       afterReading={ask.after_reading}
@@ -119,6 +120,7 @@ function Asks({ sessionId, name, look, refresh = "", about }: AsksProps) {
                       ask={ask}
                       access={ask.access}
                       home={jobs.home}
+                      sources={jobs.sources}
                       name={name}
                       look={look}
                       onAnswer={(yes, digest) => press(ask, yes, digest)}

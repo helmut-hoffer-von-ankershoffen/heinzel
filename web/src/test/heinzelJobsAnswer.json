@@ -8,7 +8,9 @@
         "title": "Look after the blog",
         "task": "Say whether the blog is well.",
         "when": {
-          "times": ["07:25"],
+          "times": [
+            "07:25"
+          ],
           "days": [],
           "every_minutes": null
         },
@@ -35,7 +37,7 @@
         "role": "Tells you the time every hour.",
         "appearance": {
           "age": "grown",
-          "beard": null,
+          "beard": "none",
           "hat": "green",
           "shirt": "red-brown",
           "build": "regular",
@@ -62,7 +64,7 @@
       "job": null,
       "was": null,
       "after_reading": false,
-      "digest": "270aff0ece1b622b0cad74c3bf7c021d803f347605836f3ac53bbcbaf8d1c0fc",
+      "digest": "2856d750f542c95cd7baeb4af87d28b6069eccff0061d73623145468e7ed53f8",
       "asked_at": "2026-03-04T12:00:00Z",
       "state": "open",
       "has": {
@@ -100,5 +102,28 @@
   "zone": "Europe/Berlin",
   "home": "/Users/ada",
   "service": false,
-  "readable": ["calendar", "work-items"]
+  "readable": [
+    "calendar",
+    "work-items"
+  ],
+  "sources": [
+    {
+      "data": "work-items",
+      "provider": null,
+      "others": [],
+      "problem": "Nothing is connected yet for your issues. Connect it in Settings."
+    },
+    {
+      "data": "mail",
+      "provider": null,
+      "others": [],
+      "problem": "No mailbox is connected yet. Connect one in Settings."
+    },
+    {
+      "data": "calendar",
+      "provider": null,
+      "others": [],
+      "problem": "No calendar is connected yet. Connect one in Settings."
+    }
+  ]
 }

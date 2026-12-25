@@ -38,37 +38,40 @@ function Origin({ widget }: { widget: WholeText }) {
   );
 }
 
-/** What stands at once, in rem (`max-h-96`): about a morning brief. A little more than that stands whole, too. */
-const FOLDED = 24;
-const A_LITTLE_MORE = 6;
+/** What stands of a long text, in rem (`max-h-128`). A morning brief of 150 words, 42 rem on a phone, stands whole. */
+const FOLDED = 32;
+const A_LITTLE_MORE = 12;
+/** Beside another report that shows, a text takes no more room than this (`max-h-64`), so a short one leaves no hole. */
+const BESIDE = 16;
 
 /** The start of a long text, and all of it on a press or once the keyboard goes into it. */
 function Fold({ active, children }: { active: boolean; children: ReactNode }) {
   const id = useId();
   const text = useRef<HTMLDivElement>(null);
-  const [long, setLong] = useState(false);
+  const [height, setHeight] = useState(0);
   const [open, setOpen] = useState(false);
   useLayoutEffect(() => {
     const element = text.current;
     if (!element) return;
     const measure = () => {
       const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
-      setLong(element.offsetHeight > (FOLDED + A_LITTLE_MORE) * rem);
+      setHeight(element.offsetHeight / rem);
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
-  // Beside another report that shows, it takes no more room than its start.
-  const folded = long && !(open && active);
+  const long = height > FOLDED + A_LITTLE_MORE;
+  const folded = active ? long && !open : height > BESIDE;
   return (
     <>
       <div
         id={id}
         data-folded={folded || undefined}
         className={cn(
-          folded && "max-h-96 overflow-hidden [mask-image:linear-gradient(to_bottom,black_80%,transparent)]",
+          folded && (active ? "max-h-128" : "max-h-64"),
+          folded && "overflow-hidden [mask-image:linear-gradient(to_bottom,black_80%,transparent)]",
         )}
         onFocusCapture={() => setOpen(true)}
       >
@@ -90,6 +93,21 @@ function Fold({ active, children }: { active: boolean; children: ReactNode }) {
     </>
   );
 }
+
+/** hz's own lines about a report, such as what could not be read: plain text, never folded, before the first word of it. */
+export const Notes = ({ notes, calm = false }: { notes: readonly string[]; calm?: boolean }) =>
+  notes.length > 0 && (
+    <ul
+      className={cn(
+        "mt-2 flex flex-col gap-1 border-l-2 pl-3 text-sm [overflow-wrap:anywhere]",
+        calm ? "border-border" : "border-warn",
+      )}
+    >
+      {notes.map((note) => (
+        <li key={note}>{note}</li>
+      ))}
+    </ul>
+  );
 
 export function TextCard({
   widget,
@@ -139,8 +157,10 @@ export function TextCard({
         </div>
         <AboutNumbers about={widget.about} className={CARD_SIGN} />
       </div>
+      {/* A first report that is being written is nothing to worry about; whatever went wrong is. */}
+      <Notes notes={widget.notes ?? []} calm={!widget.text.trim() && !widget.actions?.length} />
       {/* What a button answers for is always read whole. A newer report starts folded again. */}
-      {widget.actions?.length ? (
+      {!widget.text.trim() ? null : widget.actions?.length ? (
         text
       ) : (
         <Fold key={widget.made_at?.at} active={active}>

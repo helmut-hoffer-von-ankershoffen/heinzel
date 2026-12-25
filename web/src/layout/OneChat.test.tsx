@@ -61,7 +61,7 @@ describe("one kind of chat", () => {
     const user = userEvent.setup();
     renderAt("/doctor");
     const chat = await panel();
-    expect(await chat.findByRole("textbox", { name: "Say what you want done." })).toBeInTheDocument();
+    expect(await chat.findByRole("textbox", { name: /Say what you want done\.$/ })).toBeInTheDocument();
     await user.click(chat.getByRole("button", CHOOSE));
     expect(chat.getByRole("heading", { name: "Meet your first Heinzelmännchen" })).toBeInTheDocument();
     await expectAccessible(inside(chat.getByLabelText("What do you call it?"), "[data-pane], form"));
