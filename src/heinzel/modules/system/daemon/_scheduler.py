@@ -456,17 +456,13 @@ class Scheduler:
             resident = task.trigger == "resident"
             if now < self._refused_until.get(resident, now):
                 continue
-            if resident:
-                if not self.admit_resident():
-                    self._refuse(now, resident=resident)
-                    continue
-                self._refusals.pop(resident, None)
-            elif not self._admitted:
-                if not self.admit():
-                    self._refuse(now, resident=resident)
-                    continue
-                self._refusals.pop(resident, None)
-                self._admitted = True
+            # Beside running ones only the gate counts: an installation that began meanwhile waits for them to end.
+            admit = self.admit_resident if resident or self._admitted else self.admit
+            if not admit():
+                self._refuse(now, resident=resident)
+                continue
+            self._refusals.pop(resident, None)
+            self._admitted = self._admitted or not resident
             slot = self.queue[task.id].popleft()
             if not self.queue[task.id]:
                 self.queued_at.pop(task.id, None)

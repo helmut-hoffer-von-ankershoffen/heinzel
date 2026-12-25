@@ -179,27 +179,53 @@ class PyPIPluginReleases(PluginChoice):
             return {}, []
         installed = self._installation.installed_versions([*indexed, *tagged])
         newer = self._indexed(indexed, installed, timeout)
+        return newer, self._scan_tagged(tagged, installed, newer)
+
+    def _scan_tagged(
+        self, tagged: dict[str, tuple[str, str]], installed: dict[str, str], newer: dict[str, PluginRelease]
+    ) -> list[str]:
+        """Add the newer releases of the plugins pinned to a GitHub commit to `newer`; the plugins with release tags.
+
+        A repository that can't be read, or isn't reached now, holds only its own plugin.
+
+        Raises:
+            OSError: If no repository was reached and there is nothing else to install: there is no network.
+        """
         followed: list[str] = []
+        lost = dict.fromkeys(tagged)  # not read yet; what is left in the end wasn't reached
+        failure: OSError | None = None
         for plugin, repository in tagged.items():
-            base = _base(repository)
             try:
-                tags = self._tags(base, plugin)
-                current = installed.get(plugin)
-                versions = sorted(tags, reverse=True)
-                choices = [(base, plugin, str(v), tags[v]) for v in versions if current and _newer(str(v), current)]
-                latest = self._tagged(*choices[0]) if choices else None
-            except LookupError:  # an unreadable repository holds only its plugin; network errors still fail the look
+                has_tags = self._read_tagged(plugin, _base(repository), installed.get(plugin), newer)
+            except OSError as exc:
+                if failure is not None and len(lost) == len(tagged):
+                    break  # two failed and none answered: asking every other one would only take minutes
+                failure = exc
+                continue
+            except LookupError:
                 self._unread.append(
                     f"{plugin} waits: its repository can't be read. `hz system keep {plugin}` keeps it as installed."
                 )
-                continue
-            if tags:
+                has_tags = False
+            del lost[plugin]
+            if has_tags:
                 followed.append(plugin)
-            if latest is not None:
-                newer[plugin] = latest
-                self._older[plugin] = partial(self._older_tags, choices[1:])
-                self._gone[plugin] = partial(self._release_gone, base, plugin, installed[plugin])
-        return newer, sorted(followed)
+        if failure is not None and len(lost) == len(tagged) and not newer:
+            raise failure
+        self._unread += [f"{plugin} waits: its repository couldn't be reached just now." for plugin in lost]
+        return sorted([*followed, *(plugin for plugin in lost if plugin in self._followed)])
+
+    def _read_tagged(self, plugin: str, base: str, current: str | None, newer: dict[str, PluginRelease]) -> bool:
+        """Whether the repository at `base` tags releases of `plugin`; its newest newer one goes into `newer`."""
+        tags = self._tags(base, plugin)
+        versions = sorted(tags, reverse=True)
+        choices = [(base, plugin, str(v), tags[v]) for v in versions if current and _newer(str(v), current)]
+        latest = self._tagged(*choices[0]) if choices else None
+        if latest is not None and current is not None:
+            newer[plugin] = latest
+            self._older[plugin] = partial(self._older_tags, choices[1:])
+            self._gone[plugin] = partial(self._release_gone, base, plugin, current)
+        return bool(tags)
 
     def pinned(self, timeout: float) -> PinnedPlugins:
         """Ask the releases of every plugin pinned to an exact index version or to a commit of a GitHub repository.
