@@ -620,7 +620,7 @@ def refresh(output: Path, *, api: GitHub | None = None) -> Object:
             notices.append("An optional topic source could not be indexed and was omitted.")
             continue
         sources.append(source)
-        projects.extend(records)
+        projects.extend(record for record in records if record["name"] not in configuration.get("unlisted", []))
     if not projects:
         msg = "Refusing to publish an empty catalog"
         raise ValueError(msg)
