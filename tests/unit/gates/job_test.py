@@ -7,11 +7,10 @@ import pytest
 
 from heinzel import SessionEvent
 from heinzel.kernel import HeinzelError
-from heinzel.modules.heinzel import _job_operations
-from heinzel.modules.heinzel._data_rights import TurnDataRights
+from heinzel.modules.heinzel import _direct_tools, _job_operations
 from heinzel.modules.heinzel._job_journal import JobJournal, digest_of
 from heinzel.modules.heinzel._job_models import HeinzelAsk, HeinzelJob, JobWhen, MayRead
-from heinzel.modules.heinzel._job_reads import refuse_unreadable
+from heinzel.modules.heinzel._job_reads import reading_tools, refuse_unreadable
 from heinzel.modules.heinzel._job_records import ANSWERED, ASKED, PAUSED, REMOVED, RETIRED
 from heinzel.modules.heinzel._job_runs import JobRuns
 from heinzel.modules.heinzel._job_turn import JobRights
@@ -64,9 +63,28 @@ def ask_unreadable(evidence, _world):
     return "passed"
 
 
-def ask_right(evidence, world):
-    """What a run hears about the calendar; an Always would do as well, and there is none."""
-    world.patch.setattr(TurnDataRights, "refusal", lambda *_: "Not read: nobody is here to ask")
+def ask_still_approved(evidence, _world):
+    """Asked again before every command of a run."""
+    now = {"'the same'": JOB, "'another'": OTHER}.get(repr(evidence["approved"]), evidence["approved"])
+    return JobRuns._holds(SimpleNamespace(_journal=SimpleNamespace(approved=lambda *_: give(now))), PIP, JOB)
+
+
+def ask_tool(evidence, world):
+    """Whether one operation of hz is among the tools of a run whose card names the calendar alone."""
+    operation = SimpleNamespace(
+        name="day", requires=(), **{name: evidence[name] for name in ("data", "read_only", "contained")}
+    )
+    record = SimpleNamespace(qualname="life", module=SimpleNamespace(lets=[]))
+    tool = SimpleNamespace(
+        item=SimpleNamespace(record=record, operation=operation) if evidence["ours"] is True else None
+    )
+    box = SimpleNamespace(actions=None, tools=[tool], sessions=None)
+    world.patch.setattr(_direct_tools, "turn_toolbox", lambda *_, **__: box)
+    kernel = SimpleNamespace(lets=lambda _: [(record, operation)])
+    return reading_tools(kernel, PIP, "owner", None, evidence["kinds"]) is not None
+
+
+def ask_right(evidence, _world):
     return JobRights(None, None, PIP, "turn", kinds=evidence["kinds"]).refusal("calendar")
 
 
@@ -133,6 +151,33 @@ GATES = [
         },
         refusal=HeinzelError,
         crash="the kind is a word of an installed module, checked when the module is loaded",
+    ),
+    Gate(
+        function=JobRuns._holds,
+        ask=ask_still_approved,
+        good=lambda: Case(approved="the same"),
+        parts=[("approved",)],
+        also={
+            "another text is approved": (("approved",), "another"),
+            "it was taken back": (("approved",), HeinzelError("not approved")),
+        },
+        refused=lambda holds: holds is False,
+    ),
+    Gate(
+        function=reading_tools,
+        ask=ask_tool,
+        good=lambda: Case(data="calendar", read_only=True, contained=True, ours=True, kinds={"calendar"}),
+        parts=[("data",), ("read_only",), ("contained",), ("ours",)],
+        also={
+            "it changes something": (("read_only",), False),
+            "it says nothing about what leaves hz": (("contained",), None),
+            "it reads another kind": (("data",), "mail"),
+            "a tool that is no operation of hz": (("ours",), False),
+            "the card names no kind": (("kinds",), set()),
+            "the card names another kind": (("kinds",), {"mail"}),
+        },
+        refused=lambda offered: offered is False,
+        crash="what an operation says of itself is checked when its module is loaded",
     ),
     Gate(
         function=JobRights.refusal,

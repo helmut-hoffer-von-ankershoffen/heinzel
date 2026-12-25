@@ -75,6 +75,8 @@ class Watch:
     """Says that hz itself is about to end: then the running command is ended and no other one starts."""
     began: Callable[[str, int], None] = lambda _says, _group: None
     """Hears what each command is for and the number of its group, to end it if hz itself is gone (`_job_left`)."""
+    holds: Callable[[], bool] = lambda: True
+    """Says, before each command, whether the person's yes still holds."""
 
 
 def run_commands(entries: Sequence[MayCommands], day: date, watch: Watch | None = None) -> list[Ran]:
@@ -89,6 +91,8 @@ def run_commands(entries: Sequence[MayCommands], day: date, watch: Watch | None 
         left = ends_at - time.monotonic()
         if watch.stop():
             ran = _not_run(command, day, "hz was stopped before it could run.")
+        elif not watch.holds():
+            ran = _not_run(command, day, "The job was changed, paused or taken back before it could run.")
         elif left <= 0:
             minutes = int(TOGETHER.total_seconds() // 60)
             ran = _not_run(command, day, f"The commands before it used up the {minutes} minutes they have together.")
@@ -118,7 +122,8 @@ def folder_problem(folder: str) -> str:
         return f"The folder {folder} is not there."
     if not stat.S_ISDIR(info.st_mode) or str(real) != folder:
         return f"{folder} is not the folder you agreed to any more; it leads to another place."
-    if Path.home().resolve().is_relative_to(real):
+    home = Path.home().resolve()
+    if any(_same(real, each) for each in (home, *home.parents)):
         return "hz runs no command in your home folder or in a folder above it; choose a folder inside it."
     if info.st_uid != me:
         return f"The folder {folder} belongs to somebody else."
@@ -126,6 +131,14 @@ def folder_problem(folder: str) -> str:
         return f"Other people can write in the folder {folder}; take that right away first."
     above = next((each for each in real.parents if _others_replace_in(each, me)), None)
     return f"Other people can replace the folder {folder}, because they can write in {above}." if above else ""
+
+
+def _same(one: Path, other: Path) -> bool:
+    """Whether both are one folder, also under another name: large and small letters, or a second way to the disk."""
+    try:
+        return one.samefile(other)
+    except OSError:
+        return one == other
 
 
 def _others_replace_in(above: Path, me: int) -> bool:
@@ -260,12 +273,14 @@ def _run(command: JobCommand, folder: str, day: date, limit: float, watch: Watch
         cut=ended.printed.cut,
         note=note,
     )
-    if outcome == "answered" and command.keep:
-        kept, note = _only(bytes(ended.printed.out), command.keep)
-        if kept is None:
-            return Ran(answer.model_copy(update={"outcome": "failed", "note": note}), heard)
-        return Ran(answer.model_copy(update={"note": note}), kept)
-    return Ran(answer, heard)
+    if not command.keep:
+        return Ran(answer, heard)
+    if outcome != "answered":
+        return Ran(answer, "")  # what it printed may hold more than the person chose to be heard
+    kept, note = _only(bytes(ended.printed.out), command.keep)
+    if kept is None:
+        return Ran(answer.model_copy(update={"outcome": "failed", "note": note}), "")
+    return Ran(answer.model_copy(update={"note": note}), kept)
 
 
 def _until_it_ends(process: subprocess.Popen[bytes], began: float, limit: float, watch: Watch, says: str) -> _Ended:

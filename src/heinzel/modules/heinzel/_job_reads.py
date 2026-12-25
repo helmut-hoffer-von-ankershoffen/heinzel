@@ -1,30 +1,69 @@
-"""Which of the person's data a run of a job can read here, so that a job never promises what it can't do (ADR 0194).
+"""What a run of a job can read, and nothing beside it: the approved card is the list of its tools (ADR 0194).
 
-Nobody watches a run. After its first read nothing may leave hz any more (ADR 0193), so a kind is of use only if an
-operation reads it without carrying a word out: a list hz fetches as a whole does, a search in a connected service
-doesn't.
+Nobody watches a run, so it gets no tool of the chat but the operations that read a kind the card names, and of these
+only the ones that carry no word out of hz: a list hz fetches as a whole does, a search in a connected service doesn't.
+Whatever hz learns later is not among them until a card can name it.
 
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = ["heinzel.modules.heinzel._data_journal"]
 
+from collections.abc import Collection
+from typing import TYPE_CHECKING
+
 from heinzel import HeinzelError, Kernel
 from heinzel.modules.heinzel._data_journal import WORDS
 from heinzel.modules.heinzel._job_models import HeinzelJob, MayRead
 from heinzel.services.session._data_guard import kinds_behind
 from heinzel.spec._lets import OperationLet
-from heinzel.spec._private_data import DataKind, contained
+from heinzel.spec._private_data import DataKind, DataRights, contained
+
+if TYPE_CHECKING:
+    from heinzel.kernel._kernel import ModuleRecord
+    from heinzel.modules.heinzel._direct_tools import TurnToolbox
+
+
+def _kinds(record: "ModuleRecord", operation: OperationLet) -> frozenset[DataKind]:
+    """The kinds of data `operation` reads; empty for one that changes something or may carry a word out."""
+    if operation.read_only is not True or not contained(operation):
+        return frozenset()
+    return frozenset(kinds_behind(operation, record.module.lets)[0])
 
 
 def readable(kernel: Kernel) -> frozenset[DataKind]:
     """The kinds of data for which hz, or a plugin that is installed, has such an operation."""
-    return frozenset(
-        kind
+    return frozenset(kind for record, operation in kernel.lets(OperationLet) for kind in _kinds(record, operation))
+
+
+def reading_tools(
+    kernel: Kernel, session: str, owner: str, rights: DataRights, kinds: Collection[DataKind]
+) -> "TurnToolbox | None":
+    """The tools of a run whose card names these kinds, picked one by one; None when there is none.
+
+    No server hz found, no browser, no other reading and nothing that changes something, not even as a proposal.
+
+    Raises:
+        HeinzelError: If the Heinzel's actions chat can't be read.
+    """
+    if not kinds:
+        return None
+    from heinzel.modules.heinzel._direct_tools import TurnToolbox, turn_toolbox  # noqa: PLC0415 - only a run that reads
+
+    box = turn_toolbox(kernel, session, owner, attended=False, rights=rights)
+    if box is None:
+        return None
+    allowed = {
+        (record.qualname, operation.name)
         for record, operation in kernel.lets(OperationLet)
-        if operation.read_only and contained(operation)
-        for kind in kinds_behind(operation, record.module.lets)[0]
-    )
+        if (found := _kinds(record, operation)) and found <= set(kinds)
+    }
+    tools = [
+        tool
+        for tool in box.tools
+        if (item := getattr(tool, "item", None)) is not None and (item.record.qualname, item.operation.name) in allowed
+    ]
+    return TurnToolbox(box.actions, tools, box.sessions) if tools else None
 
 
 def refuse_unreadable(kernel: Kernel, job: HeinzelJob) -> None:

@@ -259,8 +259,11 @@ A job may do one of two things:
   of one run together take at most 30 minutes. They run with your rights, so allow only programs you would run
   yourself, in a folder only you can change.
 
-Spending money, deleting for good and an email to many people always wait for you. hz can't see what a program does, so
-do not allow a command that does one of them.
+A job has nothing but what its card names: no browser, no connected service, no other part of hz. A card that names
+nothing lets it think and write its report.
+
+Any spending, deleting for good and every email always wait for you, whatever you approved. hz can't see what a program
+does, so do not allow a command that does one of them.
 
 Each run stands in the Heinzel's chat as one line with its time and the report below it. A failure stands there too. If
 your computer slept, the latest missed time runs once and says that it is late.
@@ -292,7 +295,7 @@ hz heinzel run-job-now <session-id> look-after-my-blog     # try it now
 hz heinzel jobs <session-id>                               # what stands, and the next times
 hz heinzel job-runs <session-id> look-after-my-blog        # the latest runs
 hz heinzel job-run <session-id> <run-id>                   # one run with every answer in full
-hz heinzel pause-job <session-id> look-after-my-blog       # resume-job goes on without a new yes
+hz heinzel pause-job <session-id> look-after-my-blog       # resume-job shows the job and lets it go on
 hz heinzel remove-job <session-id> look-after-my-blog
 ```
 

@@ -467,16 +467,21 @@ class UserChatService:
             if job is not None
             else None
         )
-        toolbox, diagnostics = await prepare_toolbox(
-            # An answer that leaves hz needs no tools, and one could hand it what a turn with rights had put down: the
-            # name of a contract, or the address of an open tab.
-            self._tools_kernel if rights is not None else None,
-            session,
-            self._crud.repository.principal_id,
-            attended=attended,
-            emit=emit,
-            started=started,
-            rights=rights,
+        owner = self._crud.repository.principal_id
+        toolbox, diagnostics = (
+            await prepare_toolbox(
+                # An answer that leaves hz needs no tools, and one could hand it what a turn with rights had put down:
+                # the name of a contract, or the address of an open tab.
+                self._tools_kernel if rights is not None else None,
+                session,
+                owner,
+                attended=attended,
+                emit=emit,
+                started=started,
+                rights=rights,
+            )
+            if job is None
+            else (await asyncio.to_thread(job.toolbox, self._tools_kernel, session, owner, rights), None)
         )
         hooks.extend((diagnostics,) if diagnostics else ())
         message = await InteractiveTurn(self._crud).run(

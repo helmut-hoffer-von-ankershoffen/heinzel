@@ -13,15 +13,26 @@ __lazy_modules__ = [
 ]
 
 import shlex
+import shutil
+import textwrap
 from datetime import datetime
 from typing import Final
 
+from rich.cells import cell_len, chop_cells
 from rich.console import Group, RenderableType
 from rich.text import Text
 
 from heinzel.modules.heinzel._data_journal import WORDS
 from heinzel.modules.heinzel._job_commands import TOGETHER
-from heinzel.modules.heinzel._job_models import HeinzelAsk, HeinzelJob, HeinzelJobs, JobRun, JobView, MayCommands
+from heinzel.modules.heinzel._job_models import (
+    HeinzelAsk,
+    HeinzelJob,
+    HeinzelJobs,
+    JobRun,
+    JobView,
+    MayCommands,
+    MayRead,
+)
 from heinzel.modules.heinzel._job_times import when_in_words
 
 _TELLS: Final = {
@@ -36,59 +47,112 @@ def _local(moment: datetime) -> str:
     return f"{moment.astimezone():%a %d %b, %H:%M}"
 
 
+def _said(label: str, text: str, indent: str = "  ") -> list[str]:
+    """One text of the job behind its label, or, when it is longer than a line, below it with a bar before every line.
+
+    Somebody else may have written it, so no part of it may begin a line the way hz's own lines do, also not because
+    the terminal breaks a long one.
+    """
+    columns = max(40, min(100, shutil.get_terminal_size().columns))
+    lines = [line.expandtabs(4) for line in text.splitlines()] or [""]
+    if len(lines) == 1 and cell_len(f"{indent}{label} {lines[0]}") < columns:
+        return [f"{indent}{label} {lines[0]}".rstrip()]
+    room = columns - len(indent) - 5
+    pieces = [piece for line in lines for piece in _wrapped(line, room)]
+    return [f"{indent}{label}", *(f"{indent}  │ {piece}".rstrip() for piece in pieces)]
+
+
+def _wrapped(line: str, room: int) -> list[str]:
+    words = textwrap.wrap(line, room, replace_whitespace=False, drop_whitespace=False, break_on_hyphens=False)
+    return [piece for each in words for piece in chop_cells(each, room)] or [""]
+
+
+def _changed(label: str, now: str, before: str | None) -> list[str]:
+    """A text of the job; a change of an approved one says so, with what stands until the yes."""
+    if before is None or before == now:
+        return _said(f"{label}:", now)
+    return [*_said(f"{label} (changed):", now), *_said("Before:", before or "nothing", "    ")]
+
+
+def _plain(job: HeinzelJob) -> list[tuple[str, str]]:
+    return [
+        ("Name", job.title),
+        ("Task", job.task),
+        ("Runs", when_in_words(job.when)),
+        ("Tells you", _TELLS[job.tell]),
+        ("Longest turn", f"{job.minutes} min"),
+    ]
+
+
 def _job_lines(job: HeinzelJob, approved: HeinzelJob | None = None) -> list[str]:
-    """Every word of a job; what the approved one may not do yet is marked."""
+    """Every word of a job; what the approved one does not say is marked, and what the change takes away is named."""
+    before = dict(_plain(approved)) if approved is not None else {}
     lines = [
-        f"  Task: {job.task}",
-        f"  Runs: {when_in_words(job.when)}",
-        f"  Tells you: {_TELLS[job.tell]}",
-        f"  Longest turn: {job.minutes} min",
+        line
+        for label, text in _plain(job)
+        if label != "Name" or before.get(label, text) != text  # it stands above them
+        for line in _changed(label, text, before.get(label))
     ]
     if not job.may:
         lines.append("  May: only think and write its report")
     for may in job.may:
-        mark = " (new)" if approved is not None and may not in approved.may else ""
-        if isinstance(may, MayCommands):
-            lines.append(f"  May{mark}: run these programs in {may.folder}, with your rights")
-            for number, command in enumerate(may.commands, 1):
-                lines.append(f"    {number}. {command.says}")
-                lines.append(f"       {shlex.join(command.argv)}  (at most {command.timeout_seconds} s)")
-                if command.codes != [0]:
-                    codes = ", ".join(map(str, command.codes))
-                    lines.append(f"       Exit codes that count as an answer: {codes}")
-                if command.keep:
-                    lines.append(f"       The Heinzel hears only: {', '.join(command.keep)}")
-                if command.reading:
-                    lines.append(f"       How to read it: {command.reading}")
-        else:
-            lines.append(f"  May{mark}: read your {WORDS[may.data]}, in this job")
+        lines += _entry_lines(may, " (new)" if approved is not None and may not in approved.may else "")
     if any(isinstance(may, MayCommands) for may in job.may):
-        lines.append(f"  All commands of one run together: at most {TOGETHER.total_seconds() / 60:.0f} minutes")
+        lines += [
+            f"  All commands of one run together: at most {TOGETHER.total_seconds() / 60:.0f} minutes",
+            "  Always waits for you: any spending, deleting for good, every email.",
+            "  hz can't see what a program does: say no to one that does any of these.",
+        ]
+    for may in approved.may if approved is not None else []:
+        if may not in job.may:
+            lines += ["  This change takes away:", *(f"  {line}" for line in _entry_lines(may, ""))]
+    return lines
+
+
+def _entry_lines(may: MayCommands | MayRead, mark: str) -> list[str]:
+    if isinstance(may, MayRead):
+        return [f"  May{mark}: read your {WORDS[may.data]}, in this job"]
+    lines = _said(f"May{mark}: run these programs with your rights, in the folder", may.folder)
+    for number, command in enumerate(may.commands, 1):
+        lines += _said(f"{number}.", command.says, "    ")
+        lines += _said("Runs:", shlex.join(command.argv), "       ")
+        lines.append(f"       At most {command.timeout_seconds} s")
+        if command.codes != [0]:
+            lines.append(f"       Exit codes that count as an answer: {', '.join(map(str, command.codes))}")
+        if command.keep:
+            lines += _said("The Heinzel hears only:", ", ".join(command.keep), "       ")
+        if command.reading:
+            lines += _said("How to read it:", command.reading, "       ")
     return lines
 
 
 def _ask_lines(ask: HeinzelAsk) -> list[str]:
-    who = "The Heinzel asks" if ask.by == "heinzel" else "Asked by you"
+    who = "The Heinzel asks" if ask.by == "heinzel" else "Asked in your name"
     if ask.job is not None:
-        lines = [f"{who}: {ask.job.title}", *_job_lines(ask.job, ask.approved)]
+        lines = [*_said(f"{who}:", ask.job.title, ""), *_job_lines(ask.job, ask.approved)]
     elif ask.heinzel is not None:
-        lines = [f"{who}: another Heinzel, {ask.heinzel.name}", f"  Role: {ask.heinzel.role}"]
+        lines = [*_said(f"{who}: another Heinzel,", ask.heinzel.name, ""), *_said("Role:", ask.heinzel.role)]
         for job in ask.heinzel.jobs:
-            lines += [f"  Job: {job.title}", *(f"  {line}" for line in _job_lines(job))]
+            lines += [*_said("Job:", job.title), *(f"  {line}" for line in _job_lines(job))]
     else:
-        lines = [f"{who}: a move to the workspace {ask.move.workspace if ask.move is not None else ''}"]
+        lines = _said(f"{who}: a move to the workspace", ask.move.workspace if ask.move is not None else "", "")
     if ask.takes_over is not None:
-        lines.append(f"  Does this today: {ask.takes_over.what} ({ask.takes_over.where})")
+        lines += [*_said("Does this today:", ask.takes_over.what), *_said("Where:", ask.takes_over.where)]
         lines.append(
             "  Both run for now." if ask.takes_over.beside else "  You switch the old one off; hz does not do it."
         )
     if ask.why:
-        lines.append(f"  Its reason, in its own words: {ask.why}")
+        lines += _said("The reason, in its own words:", ask.why)
     return lines
 
 
 def _answering(ask: HeinzelAsk) -> str:
     return f"  To answer: hz heinzel answer-ask {ask.session_id} {ask.ask_id} {ask.digest} yes   (or: no)"
+
+
+def render_job(job: HeinzelJob) -> RenderableType:
+    """A job as it is approved, before it runs again."""
+    return Text("\n".join([*_said("Job:", job.title, ""), *_job_lines(job)]))
 
 
 def render_ask(ask: HeinzelAsk) -> RenderableType:
@@ -103,11 +167,11 @@ def _run_line(run: JobRun) -> str:
 
 
 def _view_lines(view: JobView) -> list[str]:
-    lines = [f"{view.job.title}: {_STATES[view.state]}  ({view.job.job_id})"]
+    lines = [*_said("Job:", view.job.title, ""), f"  Now: {_STATES[view.state]}  ({view.job.job_id})"]
     if view.state != "waiting":
         lines += _job_lines(view.job)
     if view.problem:
-        lines.append(f"  Can't run now: {view.problem}")
+        lines += _said("Can't run now:", view.problem)
     if view.next_run is not None:
         lines.append(f"  Next: {_local(view.next_run)}")
     if view.last_run is not None:
@@ -117,7 +181,7 @@ def _view_lines(view: JobView) -> list[str]:
 
 def render_jobs(result: HeinzelJobs) -> RenderableType:
     """The role, every job, and every open question with the command that answers it."""
-    parts = [Text(f"Role: {result.role or 'none yet'}")]
+    parts = [Text("\n".join(_said("Role:", result.role or "none yet", "")))]
     parts += [Text("\n".join(["", *_view_lines(view)])) for view in result.jobs]
     if not result.jobs:
         parts.append(Text("\nNo jobs yet."))

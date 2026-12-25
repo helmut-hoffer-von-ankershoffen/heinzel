@@ -161,7 +161,7 @@ class JobRuns:
 
         try:
             with file.held():
-                rans.extend(self._commands(job, run, file, ends))
+                rans.extend(self._commands(session, job, run, file, ends))
                 message = asyncio.run(self._turn(session, job, run, rans, notice, ends))
             why = "" if message.ending is None else "The Heinzel did not finish its report."
             outcome, report = "failed" if why else "done", message.text
@@ -175,10 +175,19 @@ class JobRuns:
             raise
         return finish()
 
-    def _commands(self, job: HeinzelJob, run: JobRun, file: RunFile, ends: Callable[[], bool]) -> list[Ran]:
+    def _commands(
+        self, session: str, job: HeinzelJob, run: JobRun, file: RunFile, ends: Callable[[], bool]
+    ) -> list[Ran]:
         entries = [may for may in job.may if isinstance(may, MayCommands)]
         day = (run.meant_for or run.started_at).astimezone().date()
-        return run_commands(entries, day, Watch(stop=ends, began=file.began))
+        return run_commands(entries, day, Watch(ends, file.began, lambda: self._holds(session, job)))
+
+    def _holds(self, session: str, job: HeinzelJob) -> bool:
+        """Whether the person's yes to exactly this job stands now."""
+        try:
+            return self._journal.approved(session, job.job_id) == job
+        except HeinzelError:
+            return False
 
     async def _turn(  # noqa: PLR0913, PLR0917 - the run and what it has so far
         self,
@@ -220,7 +229,7 @@ class JobRuns:
                 user_proposals=False,
                 prepare=prepare,
                 pace=pace,
-                reads_data=turn.reads is not None,
+                reads_data=bool(turn.reads),
                 job=turn,
             )
             return said.message

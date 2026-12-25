@@ -17,6 +17,7 @@ import hashlib
 import json
 import os
 import secrets
+import unicodedata
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -90,6 +91,9 @@ def _can_hold(asked: HeinzelJob | NewHeinzel | Move) -> None:
         if "/" in command.argv[0]:
             msg = f"Name the program without a folder, like python3 or sh, instead of {command.argv[0]}"
             raise HeinzelError(msg)
+        if not command.argv[0].isascii():
+            msg = f"The name of a program has only plain letters, for others can look the same: {command.argv[0]!a}"
+            raise HeinzelError(msg)
 
 
 def placed(asked: HeinzelJob | NewHeinzel | Move) -> HeinzelJob | NewHeinzel | Move:
@@ -112,14 +116,21 @@ def seen[M: BaseModel](model: M) -> M:
     jobs = [model] if isinstance(model, HeinzelJob) else model.jobs if isinstance(model, NewHeinzel) else []
     for may in (each for job in jobs for each in job.may if isinstance(each, MayCommands)):
         for word in (may.folder, *(word for command in may.commands for word in (*command.argv, *command.keep))):
-            if show_unseen(word) != word:
-                msg = f"This holds a character nobody sees, so it can't be approved: {show_unseen(word)}"
+            if (shown := _blanks_written_out(show_unseen(word))) != word:
+                msg = f"This holds a character nobody sees, so it can't be approved: {shown}"
                 raise HeinzelError(msg)
     try:
         return type(model).model_validate(without_unseen(model.model_dump(mode="json")))
     except ValidationError:
         msg = "A text of this job holds only characters nobody sees; write it again"
         raise HeinzelError(msg) from None
+
+
+def _blanks_written_out(text: str) -> str:
+    """`text` with every blank that is not the one of the keyboard written out, for it looks the same."""
+    return "".join(
+        f"⟨U+{ord(each):04X}⟩" if each != " " and unicodedata.category(each) == "Zs" else each for each in text
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -256,7 +267,7 @@ class JobJournal:
         Raises:
             HeinzelError: If the Heinzel is retired, nothing changed, or it has too many jobs or open questions.
         """
-        asked = placed(seen(asked))
+        asked = seen(placed(seen(asked)))  # what a link leads to is shown and approved, so it is looked at too
         job = asked if isinstance(asked, HeinzelJob) else None
         _can_hold(asked)
         with self.crud.repository.control_writer(session) as writer:
