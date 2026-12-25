@@ -4,7 +4,6 @@ import asyncio
 import contextlib
 import os
 import threading
-import time
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -46,6 +45,7 @@ from heinzel.modules.heinzel._session_models import MessageRequest, SessionCosts
 from heinzel.modules.heinzel._session_repository import PersonalSessionRepository
 from heinzel.modules.heinzel._turn_stop import STOP
 from heinzel.spec._ai_model_types import PluginModelError
+from heinzel.testing import scaled
 from tests.unit.modules.heinzel_job_runs_test import House
 from tests.unit.modules.user_chat_plugin_test import Paid, Settings, answer, service
 
@@ -439,12 +439,12 @@ def test_no_request_counts_for_more_than_the_model_can_read(chat):
 
 
 def test_a_turn_that_ends_before_its_request_is_sent_costs_nothing(chat, monkeypatch):
-    real, began, sent = _key_limit.KeyLimit._keep, threading.Event(), []
+    real, began, ended, sent = _key_limit.KeyLimit._keep, threading.Event(), threading.Event(), []
 
     def slow(self, kind, asked, usd):
         real(self, kind, asked, usd)
         began.set()
-        time.sleep(0.2)
+        ended.wait(scaled(20))
 
     async def handler(_request):
         sent.append(1)
@@ -452,10 +452,11 @@ def test_a_turn_that_ends_before_its_request_is_sent_costs_nothing(chat, monkeyp
     async def ends():
         hook = hook_of(chat)
         task = asyncio.create_task(hook.wrap_model_request(None, request_context=REQUEST, handler=handler))
-        await asyncio.to_thread(began.wait, 20)
+        await asyncio.to_thread(began.wait, scaled(20))
         task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await task
+        ended.set()
 
     monkeypatch.setattr(_key_limit.KeyLimit, "_keep", slow)
     asyncio.run(ends())
