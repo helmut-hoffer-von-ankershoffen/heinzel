@@ -141,7 +141,7 @@ per-person metrics.
 
 ## More Information
 
-- Research and sources: [docs/research/people-and-org.md](../research/people-and-org.md).
+- Research and sources: [people and org research](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/blob/d14d4180d69661af3ec8bfdb8720bbaa468d1c6d/docs/research/people-and-org.md).
 - Amended by [ADR 0028](0028-integrations-are-capability-adapters.md):
   the `Directory` is the capability `directory`, not a service of `hz org`; a plugin reads a directory of
   record, and otherwise the core drafts reporting lines from recurring 1:1s for the user to confirm.

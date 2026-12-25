@@ -80,6 +80,6 @@ published distribution and actual desktop/background walkthrough establish insta
 
 ## More Information
 
-[Onboarding research](../research/onboarding.md) preserves the original journeys and illustrative transcripts.
+[Onboarding research](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/blob/d14d4180d69661af3ec8bfdb8720bbaa468d1c6d/docs/research/onboarding.md) preserves the original journeys and illustrative transcripts.
 ADRs0032 and0068 define the reused setup and approval seams. The current build order and release scope are tracked
 by the coordinator; this proposed ADR adds no claim that unfinished roster, desktop or agent workflows are available.

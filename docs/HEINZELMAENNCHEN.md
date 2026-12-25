@@ -5,7 +5,8 @@ does the web app's Heinzelmännchen page.
 
 A **contract** keeps one thing true. It is a `<name>.prose.md` file: YAML frontmatter says what it reads and when it
 runs, and the Markdown body says what the asset must be. You write it, `hz heinzel check` checks it, `hz heinzel wake`
-drafts it, and your daemon drafts it on its schedule. Drafts stay on your machine; nothing is published by itself.
+drafts it, and your daemon drafts it on its schedule. A contract's drafts stay on your machine; nothing is published
+by itself.
 
 There are no workflow files. Contracts make the workflow together: one that reads another's output depends on it, and
 `hz heinzel graph` draws the result.
@@ -17,8 +18,9 @@ reasoning is in the [workflow contracts decision](adr/0021-workflow-contracts.md
 ## What is built
 
 Released: contracts, daemon schedules, named Heinzels with their own chat, a reviewed check-in that posts a local
-notice, and a reviewed schedule that the daemon runs. Proven only with fakes: the scheduled model turn. The rest is
-under [Not built yet](#not-built-yet).
+notice, a reviewed schedule that the daemon runs, waking on a moved tracker issue, and a
+[release-draft workflow](RELEASE_DRAFTS.md) that adds to a shared document once you approve it. Not yet run with real
+providers: the scheduled model turn and the release drafts. The rest is under [Not built yet](#not-built-yet).
 
 ## The journey
 
@@ -92,7 +94,7 @@ hz system daemon install                               # launchd or systemd runs
 hz system daemon tick --job workflow:me-weekly-digest  # run it now as the daemon would, with a receipt
 ```
 
-An edit counts at the next tick. A contract without a schedule runs only by hand. [SECURITY.md](../SECURITY.md) says
+An edit counts at the next tick. A contract without a schedule or a `recheck` input runs only by hand. [SECURITY.md](../SECURITY.md) says
 what runs unattended.
 
 ### 7. Keep drafts as long as you need
@@ -201,7 +203,8 @@ then sees and which AI gets the text. Only your press on the card counts, never 
 nothing is read. A Heinzel that works on a schedule reads what *Always* covers and says what it had to leave out. Once
 it has read there, it uses nothing that could pass your data on, such as web pages, and its page tells you when it left
 such a step out. Without an *Always*, its scheduled work is told no answer that may repeat your data and goes on as
-before.
+before; what you wrote yourself it still hears, quotes included. The same holds in the chat you connected: there it can't
+go back to such an answer and says so.
 
 A yes to read covers no change: a work item is filed only when you press *Do it* on the card that shows its full text.
 
@@ -321,9 +324,9 @@ Everything Heinzelmännchen reads is under `hz:`.
 | `version`, `id`, `x-*` | no | Author's version, OpenProse id, keys other tools use |
 | `hz.schema` | yes | `1` |
 | `hz.title` | yes | Display name, at most 80 characters; the daemon job's summary |
-| `hz.schedule` | no | Five cron fields in local time, or `@daily` and friends; without one the contract runs only by hand |
+| `hz.schedule` | no | Five cron fields in local time, or `@daily` and friends; without one or a `recheck` input, only by hand |
 | `hz.requires` | no | Capabilities read, `<capability>:read`; never an adapter, never `write` |
-| `hz.inputs` | no | By name: `read` (`<capability>.<method>`), `args`, and `window` (`7d` back from the run, or `next 7d`; at most 366d). Each needs its capability in `hz.requires`. Or `read: "contract:<namespace>/<name>#<output>"` with `stage: draft` |
+| `hz.inputs` | no | By name: `read` (`<capability>.<method>`), `args`, and `window` (`7d` back from the run, or `next 7d`; at most 366d). Each needs its capability in `hz.requires`. Or `read: "contract:<namespace>/<name>#<output>"` with `stage: draft`. On `tracker.issues_updated`, `recheck` (`5m` to `7d`) wakes the contract when an issue moved |
 | `hz.outputs` | yes | Exactly one, by name: `format: markdown` (default) or `json` |
 | `hz.publishes` | no | Where the draft is meant to go: `action` and `output`; recorded, never run |
 | `hz.agent.tools` | no | Read-only tools the model may use, in the runner's naming; empty for the runner's default |
@@ -370,9 +373,9 @@ not expose them. A failed check-in notice is retried twice within its tick, then
 ### Not built yet
 
 - Approval in place, where the draft lives.
-- Writes into shared documents, and publishing a draft.
+- Writes into shared documents beyond the release drafts, and publishing a contract's draft.
 - Lessons from your edits feeding back into a contract.
 - Auto-approval.
 - The team sink and team scope with leases.
-- Waking a contract when an input changes.
+- Waking a contract on any change but a tracker issue's.
 - An always-on runner.

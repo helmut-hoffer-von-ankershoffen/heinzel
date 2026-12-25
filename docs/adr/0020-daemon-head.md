@@ -192,7 +192,7 @@ and tests of two daemons plus Actions against one state repository.
 ## More Information
 
 - Amends the "always-on runner" row of [ADR 0010](0010-towards-a-reactive-workflow-engine.md); see Consequences.
-- Research, sources and the phased plan: [docs/research/daemon-head.md](../research/daemon-head.md).
+- Research, sources and the phased plan: [daemon head research](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/blob/d14d4180d69661af3ec8bfdb8720bbaa468d1c6d/docs/research/daemon-head.md).
 - Implementation started in the first release with the local, personal part.
 
 **Implementation status.** The status stays **proposed** until the whole decision is built; the first release builds its local,

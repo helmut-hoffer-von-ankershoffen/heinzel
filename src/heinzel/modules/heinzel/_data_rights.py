@@ -127,6 +127,16 @@ class TurnDataRights:
         """
         return self._attended or bool(always_since(self._events()))
 
+    def why_untold(self) -> str | None:
+        """What the model says to somebody who writes in another chat, when it goes without its earlier answers."""
+        if not self._in_chat:
+            return None
+        return (
+            "If the person asks about an answer that is left out here, say in one sentence that you can't use it in "
+            "this chat because it may repeat their own data, that they can read it and go on in your chat in the app, "
+            "and that choosing Always on the card there lets you use it here too."
+        )
+
     def heard(self, turns: frozenset[str]) -> None:
         """Remember when one of the answers in the turn's history may repeat such data: then so may its own."""
         if turns & turns_that_read(self._events()):

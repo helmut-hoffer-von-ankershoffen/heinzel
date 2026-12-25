@@ -48,8 +48,8 @@ text can imitate.
 2. **It is offered to the owner's Heinzel only**: in the turn that runs inside hz, for the installation's owner. For the
    command line, MCP, the tool pipe, other agents, plugins and a chat without a Heinzel a kind changes nothing: what
    they could call they still can, what was private stays private. A turn whose answer leaves hz, such as the draft a
-   published workflow writes into a document, has no rights either: it is offered no operation that has a kind, whatever
-   it names itself, and is told no exchange whose answer may repeat what was read. Only a chat answer, an answer from
+   published workflow writes into a document, has no rights either: it gets no tools of hz at all, and is told no
+   exchange whose answer may repeat what was read. Only a chat answer, an answer from
    the connected chat and an approved schedule can read.
 3. **The first read asks.** hz looks up the right before the operation runs. Without one nothing is read, the question
    is written into the conversation's journal, and the model hears only that the person is being asked. A missing
@@ -121,7 +121,10 @@ text can imitate.
   can do both only in its first run, for the next one hears the answer. Two Heinzels, one for each, can.
 - Bad: hz can't tell whether an answer repeats what was read, so after the first read every answer that heard one before
   it counts as if it did. A published draft and a schedule without an *Always* are told none of them, only what the
-  Heinzel answered before; the schedule still hears what the person wrote.
+  Heinzel answered before; the schedule still hears what the person wrote, so also a quote they pasted.
+- Bad: in a turn the person watches, a Heinzel that has read can put words down inside hz, as the name of a new contract
+  or in the address of a tab, and a later schedule without an *Always* can find them there and pass them on. It could
+  have passed them on in the watched turn itself (above); a published draft can't, for it has no tools.
 - Bad: what was read goes to the provider of the AI and stays in the conversation's private record, as every tool
   result does.
 - Bad: a plugin's page is trusted code in the app (ADR 0186) and could press for the person; so could an agent with a

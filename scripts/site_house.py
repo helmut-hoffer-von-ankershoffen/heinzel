@@ -112,7 +112,7 @@ ROOMS: tuple[Room, ...] = (
 
 NOT_BUILT = (
     "Not in the drawing, because it is not built yet: Heinzels that work with each other, a draft that is published "
-    "by itself, and a Heinzel that writes into a shared document."
+    "by itself, and writing into shared documents beyond release drafts."
 )
 
 PARCELS: tuple[tuple[str, str, str, str], ...] = (

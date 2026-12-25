@@ -118,7 +118,7 @@ Not yet: proposed. When implemented: golden-file tests per platform's extraction
 ## More Information
 
 - Builds on [ADR 0020](0020-daemon-head.md) and [ADR 0021](0021-workflow-contracts.md).
-- Research and sources: [docs/research/embedded-workflows.md](../research/embedded-workflows.md).
+- Research and sources: [embedded workflows research](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/blob/d14d4180d69661af3ec8bfdb8720bbaa468d1c6d/docs/research/embedded-workflows.md).
 - Open questions: is the connector protocol a kernel protocol or a new let kind? How do GitHub identities map to
   document identities? Is status write-back the default?
 - Disagreements with the other proposals, to settle before any of them is accepted:

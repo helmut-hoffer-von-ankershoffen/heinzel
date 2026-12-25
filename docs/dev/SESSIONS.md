@@ -1,6 +1,6 @@
 # Durable session storage
 
-`SessionStore` is the kernel's provider-independent checkpoint store ([ADR 0049](adr/0049-heinzelmaennchen-are-durable-agents-one-session-each-owned-by-hz.md)).
+`SessionStore` is the kernel's provider-independent checkpoint store ([ADR 0049](../adr/0049-heinzelmaennchen-are-durable-agents-one-session-each-owned-by-hz.md)).
 It stores events and opaque turn bodies; the calling module owns event kinds, state transitions, retention and model
 messages. The kernel imports no agent SDK and assigns no business meaning to an event.
 

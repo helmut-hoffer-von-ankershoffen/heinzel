@@ -346,10 +346,13 @@ class InteractiveTurn:
             room = _MAX_HISTORY_JSON_BYTES if pace is None else pace.history_bytes
             # A summary, also one made during the turn, may repeat any earlier answer.
             summary = kept_summary(self._crud, session_id, events) if pace is not None and not untold else None
+            why = rights.why_untold() if rights is not None and untold else None
+            note = [{"role": "system", "text": why}] if why else []
+            room -= len(json.dumps(note, ensure_ascii=True)) if note else 0
             told = newest_that_fit(self._crud, session_id, events, earlier, room, summary, untold)
             if rights is not None and not untold:
                 rights.heard(told.turns if pace is None else answered(earlier))
-            prompt = json.dumps([*told.entries, current_item], ensure_ascii=True)
+            prompt = json.dumps([*told.entries, *note, current_item], ensure_ascii=True)
             with repo.control_writer(session_id) as writer:
                 # Retire and launch share this lock: a Heinzel retired after its message was accepted never wakes.
                 # A turn whose start is already recorded finishes normally.
@@ -669,7 +672,7 @@ class InteractiveTurn:
                         limits=limits,
                         capabilities=capabilities,
                     )
-                    prompt = json.dumps([*summed.told.entries, current_item], ensure_ascii=True)
+                    prompt = json.dumps([*summed.told.entries, *note, current_item], ensure_ascii=True)
                     if limits.total_tokens is not None:  # the cap that guards money counts the summary too
                         limits = limits.model_copy(update={"total_tokens": max(1, limits.total_tokens - summed.tokens)})
                     ended = await run_long_turn(

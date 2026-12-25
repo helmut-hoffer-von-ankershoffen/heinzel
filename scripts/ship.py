@@ -6,7 +6,7 @@
 
 A low-capability model (Haiku) can take a copy, docs or small UI change from intent to a validated pull request by
 running these stages in order. Whether a change is small is decided here, by path and diff rules, never by the model.
-`docs/SHIP_SMALL.md` explains the rules and the extension points; `.claude/skills/ship-small` is the short version.
+`docs/dev/SHIP_SMALL.md` explains the rules and the extension points; `.claude/skills/ship-small` is the short version.
 
     start SLUG        new worktree and branch from origin/main
     classify          lane of the current change: low (go on) or escalate (stop); --files PATH... asks before editing
@@ -99,7 +99,6 @@ SENSITIVE_PATH = re.compile(rf"(^|[/_.-])({SENSITIVE_WORDS})", re.IGNORECASE)
 ALLOWED_PATHS = [
     r"^docs/(?!plugins/)[^/]+\.md$",
     r"^docs/guides/[^/]+\.md$",
-    r"^docs/research/[^/]+\.md$",
     r"^README\.md$",
     r"^docs/overrides/[^/]+\.html$",
     r"^web/src/(components|pages|layout|splash)/.+\.(tsx?|css)$",

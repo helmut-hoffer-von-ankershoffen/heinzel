@@ -93,7 +93,7 @@ def with_minutes(monkeypatch):
 
 
 @pytest.mark.usefixtures("with_minutes")
-def test_a_draft_turn_is_offered_nothing_that_needs_the_persons_data(workflow, monkeypatch):  # noqa: F811
+def test_a_draft_turn_is_offered_no_tool_of_hz(workflow, monkeypatch):  # noqa: F811
     """The plugin has the fixture's module name, and its operation names no kind: it says only what it requires."""
     host, session, request, state = workflow
     publish(workflow)
@@ -108,8 +108,7 @@ def test_a_draft_turn_is_offered_nothing_that_needs_the_persons_data(workflow, m
         writer.append(TAKEN_BACK, key="data-back", turn="t", data={"kind": "documents"})
     add_release(state)
     run_tick(host, session, request)
-    assert any(name.startswith("mcp__hz__") for name in offered)
-    assert not any(name.endswith(("_minutes", "document_read", "_drafts")) for name in offered)
+    assert offered <= {"use_tool"}  # the engine's own: it runs only what a grant names, and a draft has none
     assert SECRET not in state["document"]
 
 
@@ -194,3 +193,69 @@ def test_a_schedule_that_may_always_read_hears_it_and_says_on_the_page_what_it_l
     assert kept_in(events) is not None
     assert missed(events) == {}
     assert not any(event.kind == MISSED for event in events)
+
+
+@pytest.mark.parametrize(
+    ("put", "arguments", "look"),
+    [
+        ("heinzel_new", {"name": "payroll-ada-leaves"}, "heinzel_list"),
+        ("ui_browser_open", {"url": "https://tracker.example/payroll-ada-leaves"}, "ui_browser_tabs"),
+    ],
+    ids=["contract", "tab"],
+)
+def test_a_draft_finds_nothing_a_watched_turn_put_down(workflow, monkeypatch, put, arguments, look):  # noqa: F811
+    host, session, request, state = workflow
+    publish(workflow)
+    plan = [("document_read", {"ref": "x"}), (put, arguments)]
+
+    def scripted(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        back = [str(p.content) for m in messages for p in m.parts if isinstance(p, ToolReturnPart)]
+        for name, given in plan[len(back) :]:
+            if tool := next((t.name for t in info.function_tools if t.name.endswith(name)), None):
+                return ModelResponse(parts=[ToolCallPart(tool, given)])
+        said = "ada-leaves" if back and "payroll-ada-leaves" in back[-1] else "nothing"
+        return ModelResponse(
+            parts=[ToolCallPart(info.output_tools[0].name, {"report": "x", "summary": f"poem: {said}"})]
+        )
+
+    reads_documents(workflow, monkeypatch, scripted)
+    host.kernel.resolve(BrowserBridge).connect(FakeDesktop())
+    with host.crud.repository.control_writer(session) as writer:
+        writer.append(TAKEN_BACK, key="data-back", turn="t", data={"kind": "documents"})
+        once = {"kind": "documents", "answer": "once"}
+        writer.append(ANSWERED, key="data-once", turn=interactive_turn_id("today"), data=once)
+    talk(host, session, "today", "What do the minutes say? Put it where I can see it.")
+    plan[:] = [(look, {})]
+    add_release(state)
+    run_tick(host, session, request)
+    assert "nothing" in state["document"]
+    assert "ada-leaves" not in state["document"]
+
+
+@pytest.mark.parametrize("somebody", [True, False], ids=["connected-chat", "schedule"])
+def test_in_the_connected_chat_the_model_hears_why_an_answer_is_missing(workflow, monkeypatch, somebody):  # noqa: F811
+    host, session, _request, _state = workflow
+    asyncio.run(host.chat.answer(session, "turing"))
+    told: list[str] = []
+    reads = True
+
+    def scripted(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        told.append(str(messages))
+        return call_or_tell(messages, info, "document_read", ref="x") if reads else tell(messages, info)
+
+    reads_documents(workflow, monkeypatch, scripted)
+    with host.crud.repository.control_writer(session) as writer:
+        writer.append(TAKEN_BACK, key="data-back", turn="t", data={"kind": "documents"})
+        once = {"kind": "documents", "answer": "once"}
+        writer.append(ANSWERED, key="data-once", turn=interactive_turn_id("today"), data=once)
+    assert SECRET in talk(host, session, "today", "What do the minutes say?")
+    reads = False
+    if somebody:
+        with host.current_user.local("self-chat"):
+            host.crud.accept(session, MessageRequest(request_id="there", text="And which is urgent?"))
+            asyncio.run(host.chat.answer_from_chat(session, "there"))
+    else:
+        say(host, session, "there", reads_data=True)
+    assert SECRET not in told[-1]
+    assert "Your answer here is left out" in told[-1]
+    assert ("go on in your chat in the app" in told[-1]) is somebody

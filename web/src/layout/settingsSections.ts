@@ -1,5 +1,5 @@
 // Where each part of Settings lives: every setting in exactly one obvious place, by what people think about (docs/
-// SETTINGS_UX.md), not by the module that declares it. Preferences are how the app looks and tells you things;
+// dev/SETTINGS_UX.md), not by the module that declares it. Preferences are how the app looks and tells you things;
 // Customize is the AI, the tools it connects to, plugins and skills; Organisation is you and your team; This computer
 // is the daemon, the files, what comes from Claude and updates. A module gets its own entry only where it adds a page
 // of its own; installed providers declare their own pages and semantic icons.
