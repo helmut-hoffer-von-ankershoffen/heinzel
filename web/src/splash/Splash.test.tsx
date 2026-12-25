@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "@/App";
 import { keepTheme } from "@/layout/keptTheme";
@@ -10,6 +10,7 @@ import { expectAccessible, mockApi } from "@/test/render";
 import { GIVE_UP_MS, initial, POLL_MAX_MS, reduce, type SplashEvent } from "./machine";
 import {
   askEarly,
+  BUSY_HELP_MS,
   isLocalLoopback,
   PROBE_TIMEOUT_MS,
   type ProbeResult,
@@ -181,20 +182,51 @@ describe("the splash", () => {
     expect(splash().hidden).toBe(true);
   });
 
-  it("says hz is slow, not that the connection is gone, when the questions run out of time", async () => {
+  it("says the Mac is busy, with nothing to do for a minute, when the questions run out of time", async () => {
+    const agent = vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (Macintosh) Safari/605");
     let answer: ProbeResult = { kind: "unreachable", slow: true };
     const { store } = mount(vi.fn(async (): Promise<ProbeResult> => answer));
     await passes(GIVE_UP_MS + 100);
-    expect(screen.getByRole("alert")).toHaveTextContent("Waiting for an answer");
-    expect(screen.getByRole("alert")).toHaveTextContent("has not answered in time. It may be busy");
-    expect(screen.getByRole("alert")).not.toHaveTextContent("Connection unavailable");
-    expect(screen.getByRole("button", { name: `Copy the command ${START}` })).toBeInTheDocument();
+    const alert = () => screen.getByRole("alert");
+    expect(alert()).toHaveTextContent("This Mac is very busy");
+    expect(alert()).toHaveTextContent("hz goes on by itself");
+    expect(alert()).not.toHaveTextContent(/Connection unavailable|connection|terminal|close|restart/i);
+    expect(screen.queryByText(START)).toBeNull(); // the server runs: a second one would only find its port taken
+    await passes(BUSY_HELP_MS - GIVE_UP_MS - 200);
+    expect(alert()).not.toHaveTextContent(/close/i);
+    await passes(200);
+    expect(alert()).toHaveTextContent("Close apps you do not need");
+    expect(alert()).toHaveTextContent("restart this Mac");
+    expect(screen.queryByText(START)).toBeNull();
     answer = gone; // the next question fails outright: now it is gone
     await passes(POLL_MAX_MS);
-    expect(screen.getByRole("alert")).toHaveTextContent("Connection unavailable");
+    expect(alert()).toHaveTextContent("Connection unavailable");
+    expect(screen.getByRole("button", { name: `Copy the command ${START}` })).toBeInTheDocument();
+    answer = { kind: "unreachable", slow: true }; // it is back, and busy again: the minute starts anew
+    await passes(POLL_MAX_MS);
+    expect(alert()).toHaveTextContent("This Mac is very busy");
+    expect(alert()).not.toHaveTextContent(/close/i);
     answer = ok;
     await passes(POLL_MAX_MS);
     expect(store.get().phase).toBe("ready");
+    agent.mockRestore();
+  });
+
+  it("calls it a computer where it is no Mac, and on another device asks for a look at the connection", async () => {
+    const agent = vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (X11; Linux x86_64)");
+    const slow = async (): Promise<ProbeResult> => ({ kind: "unreachable", slow: true });
+    mount(slow);
+    await passes(GIVE_UP_MS + 100);
+    expect(screen.getByRole("alert")).toHaveTextContent("This computer is very busy");
+    cleanup();
+    document.body.innerHTML = `${markup}<div id="root"></div>`;
+    mount(slow, createSplashStore(), () => undefined, "mini.tailnet.ts.net");
+    await passes(GIVE_UP_MS + 100);
+    // A dead connection runs out of time just the same, so the page does not claim to know which it is.
+    expect(screen.getByRole("alert")).toHaveTextContent("Waiting for an answer");
+    expect(screen.getByRole("alert")).toHaveTextContent("It may be busy");
+    expect(screen.getByRole("alert")).toHaveTextContent("Tailscale");
+    agent.mockRestore();
   });
 
   it("waits longer for each question after one ran out of time, and starts over once hz answers", async () => {

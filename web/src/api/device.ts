@@ -16,7 +16,10 @@ import {
 type AppBridge = { clientFlavor?: string; clientOS?: string };
 
 /** The system in words; an iPad's page calls itself a Mac, and only its touch screen tells the two apart. */
-function systemName(agent: string, touchPoints: number): string {
+export function systemName(
+  agent: string = navigator.userAgent,
+  touchPoints: number = navigator.maxTouchPoints ?? 0,
+): string {
   if (/iPhone|iPod/.test(agent)) return "iPhone";
   if (/iPad/.test(agent) || (/Macintosh/.test(agent) && touchPoints > 1)) return "iPad";
   if (/Android/.test(agent)) return "Android";
