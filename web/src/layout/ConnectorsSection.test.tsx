@@ -12,6 +12,9 @@ vi.mock("@/api/queries", () => ({
   usePluginsPending: () => ({ data: [] }),
 }));
 vi.mock("./PluginsPending", () => ({ PluginsPending: () => null }));
+vi.mock("./ConnectorSignIn", () => ({
+  ConnectorSignIn: ({ title }: { title: string }) => <p>Sign in to {title} here</p>,
+}));
 vi.mock("@/plugins/Views", () => ({
   ViewSlot: ({ section }: { section: string }) => <p>Installed diagnostic for {section}</p>,
 }));
@@ -100,7 +103,7 @@ describe("a sign-in Heinzel can't run itself (61x27)", () => {
   };
   const command = "acli jira auth login";
 
-  function show(local: boolean, signed_in: boolean | null) {
+  function show(local: boolean, signed_in: boolean | null, more = {}) {
     host.local = local;
     host.report = {
       connectors: [
@@ -112,6 +115,7 @@ describe("a sign-in Heinzel can't run itself (61x27)", () => {
           sign_in: false,
           connect: [command],
           checks: [],
+          ...more,
         },
       ],
     };
@@ -141,5 +145,27 @@ describe("a sign-in Heinzel can't run itself (61x27)", () => {
   it("says nothing to run once signed in", () => {
     show(true, true);
     expect(screen.queryByText(command)).not.toBeInTheDocument();
+  });
+
+  it.each([true, false])("speaks of a setup, not a sign-in, where the tool has none (local %s)", (local) => {
+    show(local, null, { login: null, connect: ["hz setup atlassian"] });
+    expect(screen.queryByText(/^Sign-in|sign in to/)).not.toBeInTheDocument();
+    const details = screen.getByText("How to set up Atlassian").closest("details");
+    expect(screen.getByText("hz setup atlassian").closest("details")).toBe(details);
+    expect(screen.getByRole("heading", { name: "Setup" })).toBeInTheDocument();
+    expect(screen.queryAllByRole("button", { name: "Run in terminal: hz setup atlassian" })).toHaveLength(
+      local ? 1 : 0,
+    );
+  });
+
+  it("shows neither where there is nothing to sign in to or to set up", () => {
+    show(true, null, { login: null, connect: [] });
+    expect(screen.queryByRole("heading", { name: /Setup|Sign-in/ })).not.toBeInTheDocument();
+  });
+
+  it("offers hz's own sign-in also before anything is known of it", () => {
+    show(true, null, { login: null, sign_in: true });
+    expect(screen.getByRole("heading", { name: "Sign-in" })).toBeInTheDocument();
+    expect(screen.getByText("Sign in to Atlassian here")).toBeInTheDocument();
   });
 });
