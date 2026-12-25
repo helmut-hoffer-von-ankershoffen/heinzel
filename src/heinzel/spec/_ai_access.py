@@ -58,6 +58,10 @@ class AccessStatus(BaseModel):
     model: str | None = Field(
         default=None, description="The model it runs now, one of `models`, when it says; none when it doesn't."
     )
+    needs: str = Field(default="", description="The one thing missing, in a few words; empty when nothing is.")
+    key: Literal["kept", "missing"] | None = Field(
+        default=None, description="Whether the API key it can take is kept; none when it takes none here."
+    )
     core_engine: bool = Field(
         default=False,
         description="Whether hz's own Pydantic AI engine runs chat, drafts and schedules on its models (a plugin's "

@@ -171,6 +171,75 @@ describe("AI access", () => {
     expect(container.textContent).not.toMatch(/restart `?hz ui serve/);
   });
 
+  it("keeps the key a plugin's option takes, says so, and removes it again", async () => {
+    let kept = false;
+    const bridge = () =>
+      option("bridge", {
+        title: "Example bridge",
+        status: kept ? "signed in" : "not signed in",
+        needs: kept ? "" : "Add an API key",
+        key: kept ? "kept" : "missing",
+        setup: "plugin-model",
+        models: ["bridge-fast"],
+        model: "bridge-fast",
+      });
+    const { calls } = mockApi({
+      ...shell,
+      "/api/ai/access/list": () => ({ ...listing("claude-code"), options: [bridge()] }),
+      "/api/ai/access/set-plugin-key": () => {
+        kept = true;
+        return { stored: true };
+      },
+      "/api/ai/access/remove-plugin-key": () => {
+        kept = false;
+        return { stored: false };
+      },
+    });
+    const user = userEvent.setup();
+    renderAt("/doctor?settings=ai");
+    expect(await screen.findByText("Not signed in: Add an API key")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Set up Example bridge" }));
+    const dialog = await screen.findByRole("dialog", { name: "Set up Example bridge" });
+    const field = within(dialog).getByLabelText("API key");
+    expect(field).toHaveAttribute("type", "password");
+    expect(within(dialog).getByRole("button", { name: "Keep this key" })).toBeDisabled();
+    await user.type(field, "sk-fixture-typed");
+    await user.click(within(dialog).getByRole("button", { name: "Keep this key" }));
+    expect(await within(dialog).findByText("A key is kept in your keychain.")).toBeInTheDocument();
+    expect(field).toHaveValue("");
+    const set = calls.find((call) => call.url.includes("/ai/access/set-plugin-key"));
+    expect(await set?.clone().json()).toEqual({ option: "bridge", value: "sk-fixture-typed" });
+    expect(calls.filter((call) => call.url.includes("sk-fixture"))).toEqual([]);
+    expect(within(dialog).getByRole("radio", { name: "bridge-fast" })).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Remove the kept key" }));
+    expect(await within(dialog).findByText(/Your API key goes in your keychain/)).toBeInTheDocument();
+  });
+
+  it("says how to sign in to a plugin's option that takes no key", async () => {
+    mockApi({
+      ...shell,
+      "/api/ai/access/list": {
+        ...listing("claude-code"),
+        options: [
+          option("bridge", {
+            title: "Example bridge",
+            status: "not signed in",
+            needs: "Sign in to Example bridge",
+            fix: "bridge login",
+            setup: "plugin-model",
+            models: ["bridge-fast"],
+          }),
+        ],
+      },
+    });
+    const user = userEvent.setup();
+    renderAt("/doctor?settings=ai");
+    await user.click(await screen.findByRole("button", { name: "Set up Example bridge" }));
+    const dialog = await screen.findByRole("dialog", { name: "Set up Example bridge" });
+    expect(within(dialog).getByText(/Sign in to Example bridge in your browser/)).toBeInTheDocument();
+    expect(within(dialog).queryByLabelText("API key")).not.toBeInTheDocument();
+  });
+
   it("lets a plugin's own models be picked, an unavailable one marked but pickable (ADR 0159)", async () => {
     const bridge = option("bridge", {
       title: "Example bridge",

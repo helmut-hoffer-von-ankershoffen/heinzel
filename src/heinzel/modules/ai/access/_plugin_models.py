@@ -28,6 +28,7 @@ from heinzel.kernel.ai._ai_models import (
     mark_answered,
 )
 from heinzel.modules.ai.access._models import AccessSettings
+from heinzel.services.ai._sign_in import ModelSignIn, sign_in_of
 
 TEST_INSTRUCTIONS = "Reply with the single word OK."
 TEST_TIMEOUT = 60.0
@@ -82,9 +83,14 @@ class PluginModelsAccess:
             getattr(adapter, "summary", None), f"Models {source.distribution} reaches its own way, run by hz.", 200
         )
         offers, note = list_offers(source)
+        sign_in = sign_in_of(source) or ModelSignIn()
         status = AccessStatus(
             title=title,
-            summary=summary,
+            summary=sign_in.says or summary,
+            signed_in=sign_in.signed_in,
+            needs=sign_in.needs,
+            fix=sign_in.fix,
+            key=sign_in.key,
             installed=bool(offers),
             models=[o.id for o in offers],
             unavailable_models=[o.id for o in offers if o.available is False],

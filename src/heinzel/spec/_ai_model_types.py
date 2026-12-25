@@ -142,7 +142,11 @@ class AiModels(Protocol):
     say what an answer costs: `billing`, `"plan"` when a subscription pays and else `"api"`, and `prices`, the provider
     whose list prices hold for these models, e.g. `"anthropic"`; without it hz records tokens and no dollars.
     Optional method: `test(model_id: str) -> AccessTest`, the plugin's own live check; without it, hz sends one short
-    request through `model()`.
+    request through `model()`. Optional method: `sign_in()`, a mapping of what hz shows of the sign-in, answered offline
+    and at once: `signed_in` (true, false or none when unsure), `says` (which one it uses, or how to get one), `needs`
+    (the one thing missing, in a few words), `fix` (a command) and `key` (`"kept"` or `"missing"` when it takes a key).
+    One that takes a key also has `keep_key(key: str)` and `forget_key()`, which hz calls when the person types a key in
+    Settings or removes it; keep it with your module's own credentials.
     """
 
     def models(self) -> list[ModelOffer]:

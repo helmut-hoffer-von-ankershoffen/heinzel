@@ -188,6 +188,7 @@ export const settings = {
   "aiAccess.setup.saved": "Saved. Test it to see it answer.",
   "aiAccess.setup.save": "Save",
   "aiAccess.setup.key": "API key",
+  "aiAccess.setup.saveKey": "Keep this key",
   "aiAccess.setup.keyStored": "A key is kept; type a new one to replace it",
   "aiAccess.setup.keyKept": "A key is kept in your keychain.",
   "aiAccess.setup.removeKey": "Remove the kept key",

@@ -172,7 +172,7 @@ function Option({ option, busy, testing, result, onSelect, onTest, onSetUp }: Op
       <PaneActions>
         {settable && (
           <PaneAction key="setup" icon={Settings2} onClick={onSetUp}>
-            {option.setup === "plugin-model"
+            {option.setup === "plugin-model" && !signsInHere(option)
               ? t("aiAccess.pickModel", { title: option.title })
               : t("aiAccess.setUpOne", { title: option.title })}
           </PaneAction>
@@ -286,14 +286,85 @@ function current(setting: SchemaAccessOption, options: SchemaAccessOption[]): Sc
 
 function SetUpDialog({ option, onClose }: { option: SchemaAccessOption; onClose: () => void }) {
   const plugin = option.setup === "plugin-model";
-  const title = t(plugin ? "aiAccess.pickModel" : "aiAccess.setUpOne", { title: option.title });
+  const title = t(plugin && !signsInHere(option) ? "aiAccess.pickModel" : "aiAccess.setUpOne", { title: option.title });
   let body: ReactNode = <FormSetup option={option} />;
   if (option.setup === "sign-in") body = <SignInSetup option={option} />;
-  else if (plugin) body = <PluginModelSetup option={option} />;
+  else if (plugin)
+    body = (
+      <>
+        {option.key ? (
+          <PluginKey option={option} />
+        ) : (
+          option.status === "not signed in" && <SignInSetup option={option} />
+        )}
+        <PluginModelSetup option={option} />
+      </>
+    );
   return (
     <Modal title={title} onClose={onClose}>
       {body}
     </Modal>
+  );
+}
+
+/** Whether a plugin's option is signed in from here, so its button says "Set up" and not only "Pick a model". */
+function signsInHere(option: SchemaAccessOption): boolean {
+  return option.key != null || option.status === "not signed in";
+}
+
+/** The API key a plugin's option takes: typed here, kept by the plugin in the credentials store, never shown again. */
+function PluginKey({ option }: { option: SchemaAccessOption }) {
+  const [secret, setSecret] = useState("");
+  const store = useSetAiKey(option.name);
+  const remove = useRemoveAiKey(option.name);
+  const busy = store.isPending || remove.isPending;
+  const kept = option.key === "kept";
+  const error = store.error ?? remove.error;
+  return (
+    <form
+      className="flex flex-col gap-2"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!secret.trim() || busy) return;
+        remove.reset();
+        store.mutate(secret.trim(), { onSuccess: () => setSecret("") }); // gone from the page as soon as it is kept
+      }}
+    >
+      <label className="flex flex-col gap-1 text-sm">
+        {t("aiAccess.setup.key")}
+        <input
+          type="password"
+          autoComplete="off"
+          spellCheck={false}
+          value={secret}
+          disabled={busy}
+          placeholder={kept ? t("aiAccess.setup.keyStored") : ""}
+          onChange={(event) => {
+            store.reset();
+            setSecret(event.target.value);
+          }}
+          className="rounded-md border border-border bg-background px-2 py-1 font-mono text-ui-sm"
+        />
+      </label>
+      <p data-key-state="" className="text-ui-sm text-muted-foreground">
+        {kept ? t("aiAccess.setup.keyKept") : t("aiAccess.setup.keyNote")}
+      </p>
+      {error && (
+        <p role="alert" className="text-sm text-bad">
+          {error.message}
+        </p>
+      )}
+      <PaneActions align="end" words="all">
+        {kept && (
+          <PaneAction key="remove" icon={Trash2} type="button" disabled={busy} onClick={() => remove.mutate()}>
+            {t("aiAccess.setup.removeKey")}
+          </PaneAction>
+        )}
+        <PaneAction key="save" icon={Settings2} primary type="submit" disabled={busy || !secret.trim()}>
+          {t("aiAccess.setup.saveKey")}
+        </PaneAction>
+      </PaneActions>
+    </form>
   );
 }
 

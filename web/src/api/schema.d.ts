@@ -89,6 +89,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/ai/access/remove-plugin-key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Remove the key a plugin's option keeps in your keychain.
+         * @description Remove the key a plugin's option keeps in your keychain.
+         *
+         *     Raises:
+         *         HeinzelError: If nothing takes a key by that name, or the keychain can't remove it.
+         */
+        post: operations["ai_access_remove_plugin_key"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/ai/access/set-key": {
         parameters: {
             query?: never;
@@ -106,6 +129,29 @@ export interface paths {
          *         HeinzelError: If the key is empty or the keychain can't keep it; never with the key in the message.
          */
         post: operations["ai_access_set_key"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ai/access/set-plugin-key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Give a plugin's option the key you typed; the plugin keeps it in your keychain and it is never shown again.
+         * @description Give a plugin's option the key you typed; the plugin keeps it in your keychain and it is never shown again.
+         *
+         *     Raises:
+         *         HeinzelError: If nothing takes a key by that name, or it can't be kept; never with the key in the message.
+         */
+        post: operations["ai_access_set_plugin_key"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5947,6 +5993,11 @@ export interface components {
              * @description Whether it is the AI access in use.
              */
             in_use: boolean;
+            /**
+             * Key
+             * @description Whether the API key a plugin's option takes is kept; none when it takes none.
+             */
+            key?: ("kept" | "missing") | null;
             /** @description The last `hz ai access test` of it, if any. */
             last_test?: components["schemas"]["LastTest"] | null;
             /**
@@ -7095,6 +7146,11 @@ export interface components {
              * @description The selected installed AI backend.
              */
             backend: string;
+            /**
+             * Billing
+             * @description Who pays for the turn, when the plugin's models run on a subscription plan.
+             */
+            billing?: ("plan" | "api") | null;
             /**
              * Capabilities
              * @description Capabilities the selected adapter has proved it supports.
@@ -13220,12 +13276,12 @@ export interface components {
         };
         /**
          * KeyState
-         * @description Whether the Model API's key is stored in the credentials store; never the key itself.
+         * @description Whether a key is stored in the credentials store; never the key itself.
          */
         KeyState: {
             /**
              * Stored
-             * @description Whether a key is kept for the Model API (`ai.access api-key`).
+             * @description Whether a key is kept for the Model API or a plugin's option.
              */
             stored: boolean;
         };
@@ -22934,8 +22990,30 @@ export interface components {
         };
         /** ai_access_remove_key_Input */
         ai_access_remove_key_Input: Record<string, never>;
+        /** ai_access_remove_plugin_key_Input */
+        ai_access_remove_plugin_key_Input: {
+            /**
+             * Option
+             * @description The plugin's option the key is for.
+             */
+            option: string;
+        };
         /** ai_access_set_key_Input */
         ai_access_set_key_Input: {
+            /**
+             * Value
+             * Format: password
+             * @description The API key, as the vendor shows it.
+             */
+            value: string;
+        };
+        /** ai_access_set_plugin_key_Input */
+        ai_access_set_plugin_key_Input: {
+            /**
+             * Option
+             * @description The plugin's option the key is for.
+             */
+            option: string;
             /**
              * Value
              * Format: password
@@ -24909,7 +24987,9 @@ export type SchemaWorkspaceMachine = components['schemas']['WorkspaceMachine'];
 export type SchemaWorkspaceVersion = components['schemas']['WorkspaceVersion'];
 export type SchemaWorkspaceWebVersion = components['schemas']['WorkspaceWebVersion'];
 export type SchemaAiAccessRemoveKeyInput = components['schemas']['ai_access_remove_key_Input'];
+export type SchemaAiAccessRemovePluginKeyInput = components['schemas']['ai_access_remove_plugin_key_Input'];
 export type SchemaAiAccessSetKeyInput = components['schemas']['ai_access_set_key_Input'];
+export type SchemaAiAccessSetPluginKeyInput = components['schemas']['ai_access_set_plugin_key_Input'];
 export type SchemaHeinzelModulesGraphModelsWaiting = components['schemas']['heinzel__modules__graph___models__Waiting'];
 export type SchemaHeinzelModulesHeinzelJobModelsAccess = components['schemas']['heinzel__modules__heinzel___job_models__Access'];
 export type SchemaHeinzelModulesSystemConnectorModelsAccess = components['schemas']['heinzel__modules__system__connector___models__Access'];
@@ -25086,6 +25166,39 @@ export interface operations {
             };
         };
     };
+    ai_access_remove_plugin_key: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ai_access_remove_plugin_key_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeyState"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     ai_access_set_key: {
         parameters: {
             query?: never;
@@ -25096,6 +25209,39 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ai_access_set_key_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeyState"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ai_access_set_plugin_key: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ai_access_set_plugin_key_Input"];
             };
         };
         responses: {

@@ -58,6 +58,9 @@ Checkable statements:
    - Optional: `test(model_id) -> AccessTest`, its own live check. Optional plain `title` and `summary` name its
      option, `billing` (`plan` or `api`) says who pays, and `prices` names the provider whose list prices hold. The
      docstrings in `heinzel/kernel/ai/_ai_models.py` are the reference; the author guide quotes them.
+   - Optional: `sign_in()` says offline whether the plugin is signed in, which sign-in it uses and what is missing, and
+     Settings shows that. A plugin that takes an API key also has `keep_key(key)` and `forget_key()`: a person types the
+     key in Settings and hz hands it over. The plugin keeps it with its own credentials; hz never reads it back.
 2. **`ModelOffer` needs only an id.** It is a frozen Pydantic model that ignores fields it doesn't know. The id
    matches `^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,199}$`. Optional: `title`, `description`, `aliases`,
    `context_window`, `efforts`, `tools` (default true), `thinking` (`adaptive`, `budget` or none), `available`
@@ -157,8 +160,9 @@ Checkable statements:
 
 14. **What the plugin owns and what Core guarantees.** The plugin owns how it reaches its models: endpoint,
     sign-in, tokens, HTTP client, proxy, its list and cache, and what `available` means. Core provides no auth
-    helper, never asks for, stores or logs a credential or header, and records counts and ids only, never prompts
-    or answers. It holds the adapter only in trusted core code (`Kernel.ai_models`), never in a requester's handle.
+    helper, stores and logs no credential or header, and records counts and ids only, never prompts or answers. The
+    one it touches is a key a person types in Settings for a plugin that takes one: it goes to the plugin at once and
+    never back. Core holds the adapter only in trusted core code (`Kernel.ai_models`), never in a requester's handle.
     A plugin must not put secrets into exception messages: Core shows a plugin's own failure text (a list that
     failed, a model it couldn't build) cleaned and cut to 300 characters.
 15. **Untrusted content.** What a connector or an MCP server returns reaches any model, a plugin's or not, only as

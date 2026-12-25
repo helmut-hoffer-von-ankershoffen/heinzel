@@ -14,7 +14,17 @@ from rich.console import Group, RenderableType
 from rich.table import Table
 from rich.text import Text
 
-from heinzel import AccessStatus, Adapters, AiAccess, Check, ConfiguredApiAccess, Credentials, Module, Progress
+from heinzel import (
+    AccessStatus,
+    Adapters,
+    AiAccess,
+    Check,
+    ConfiguredApiAccess,
+    Credentials,
+    Kernel,
+    Module,
+    Progress,
+)
 from heinzel.kernel import AiAccessWebSignIn, AiModelOptions
 from heinzel.kernel._logging import log_event
 from heinzel.modules.ai.access._chatgpt import CHATGPT_LOGIN, ChatGptAccess
@@ -36,6 +46,7 @@ from heinzel.modules.ai.access._plugin_models import PluginModelOptions
 from heinzel.modules.ai.access._pydantic import API_KEY, PydanticAiAccess, model_hosts
 from heinzel.modules.ai.access._pydantic import NAME as PYDANTIC_AI
 from heinzel.modules.ai.access._service import AccessService
+from heinzel.services.ai._sign_in import keep_key
 from heinzel.spec._model import BaseModel
 
 logger = logging.getLogger(__name__)
@@ -244,9 +255,9 @@ def login(access: ChatGptAccess, progress: Progress) -> AccessStatus:
 
 
 class KeyState(BaseModel):
-    """Whether the Model API's key is stored in the credentials store; never the key itself."""
+    """Whether a key is stored in the credentials store; never the key itself."""
 
-    stored: bool = Field(description="Whether a key is kept for the Model API (`ai.access api-key`).")
+    stored: bool = Field(description="Whether a key is kept for the Model API or a plugin's option.")
 
 
 @module.operation(heads={"cli", "web"})
@@ -294,6 +305,38 @@ def remove_key(credentials: Credentials) -> KeyState:
         log_event(logger, "ai.access.key.remove", level=logging.WARNING, outcome="error", error_type=type(exc).__name__)
         raise
     log_event(logger, "ai.access.key.remove", outcome="ok" if removed else "skipped")
+    return KeyState(stored=False)
+
+
+PluginOption = Annotated[str, Field(min_length=1, max_length=64, description="The plugin's option the key is for.")]
+
+
+# Web only by design, like `set_key`: `hz system credential set <name> --service <plugin's module>` does it on the CLI.
+@module.operation(private=True, read_only=False, heads={"web"}, audience="everyday")
+def set_plugin_key(
+    kernel: Kernel,
+    option: PluginOption,
+    value: Annotated[
+        SecretStr, Field(min_length=1, max_length=4096, description="The API key, as the vendor shows it.")
+    ],
+) -> KeyState:
+    """Give a plugin's option the key you typed; the plugin keeps it in your keychain and it is never shown again.
+
+    Raises:
+        HeinzelError: If nothing takes a key by that name, or it can't be kept; never with the key in the message.
+    """
+    keep_key(kernel.ai_models(option), value.get_secret_value().strip())
+    return KeyState(stored=True)
+
+
+@module.operation(private=True, read_only=False, heads={"web"}, audience="everyday")
+def remove_plugin_key(kernel: Kernel, option: PluginOption) -> KeyState:
+    """Remove the key a plugin's option keeps in your keychain.
+
+    Raises:
+        HeinzelError: If nothing takes a key by that name, or the keychain can't remove it.
+    """
+    keep_key(kernel.ai_models(option), None)
     return KeyState(stored=False)
 
 

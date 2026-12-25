@@ -138,6 +138,22 @@
             "title": "In Use",
             "type": "boolean"
           },
+          "key": {
+            "anyOf": [
+              {
+                "enum": [
+                  "kept",
+                  "missing"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether the API key a plugin's option takes is kept; none when it takes none.",
+            "title": "Key"
+          },
           "last_test": {
             "anyOf": [
               {
@@ -2188,6 +2204,22 @@
             "description": "The selected installed AI backend.",
             "title": "Backend",
             "type": "string"
+          },
+          "billing": {
+            "anyOf": [
+              {
+                "enum": [
+                  "plan",
+                  "api"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who pays for the turn, when the plugin's models run on a subscription plan.",
+            "title": "Billing"
           },
           "capabilities": {
             "description": "Capabilities the selected adapter has proved it supports.",
@@ -13055,10 +13087,10 @@
         "type": "object"
       },
       "KeyState": {
-        "description": "Whether the Model API's key is stored in the credentials store; never the key itself.",
+        "description": "Whether a key is stored in the credentials store; never the key itself.",
         "properties": {
           "stored": {
-            "description": "Whether a key is kept for the Model API (`ai.access api-key`).",
+            "description": "Whether a key is kept for the Model API or a plugin's option.",
             "title": "Stored",
             "type": "boolean"
           }
@@ -30044,6 +30076,23 @@
         "title": "ai_access_remove_key_Input",
         "type": "object"
       },
+      "ai_access_remove_plugin_key_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "option": {
+            "description": "The plugin's option the key is for.",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Option",
+            "type": "string"
+          }
+        },
+        "required": [
+          "option"
+        ],
+        "title": "ai_access_remove_plugin_key_Input",
+        "type": "object"
+      },
       "ai_access_set_key_Input": {
         "additionalProperties": false,
         "properties": {
@@ -30061,6 +30110,33 @@
           "value"
         ],
         "title": "ai_access_set_key_Input",
+        "type": "object"
+      },
+      "ai_access_set_plugin_key_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "option": {
+            "description": "The plugin's option the key is for.",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Option",
+            "type": "string"
+          },
+          "value": {
+            "description": "The API key, as the vendor shows it.",
+            "format": "password",
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "Value",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "option",
+          "value"
+        ],
+        "title": "ai_access_set_plugin_key_Input",
         "type": "object"
       },
       "heinzel__modules__graph___models__Waiting": {
@@ -32988,6 +33064,48 @@
         ]
       }
     },
+    "/ai/access/remove-plugin-key": {
+      "post": {
+        "description": "Remove the key a plugin's option keeps in your keychain.\n\nRaises:\n    HeinzelError: If nothing takes a key by that name, or the keychain can't remove it.",
+        "operationId": "ai_access_remove_plugin_key",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ai_access_remove_plugin_key_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KeyState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove the key a plugin's option keeps in your keychain.",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
     "/ai/access/set-key": {
       "post": {
         "description": "Keep the Model API key you typed in your keychain, replacing any before; it is never shown again.\n\nRaises:\n    HeinzelError: If the key is empty or the keychain can't keep it; never with the key in the message.",
@@ -33025,6 +33143,48 @@
           }
         },
         "summary": "Keep the Model API key you typed in your keychain, replacing any before; it is never shown again.",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/ai/access/set-plugin-key": {
+      "post": {
+        "description": "Give a plugin's option the key you typed; the plugin keeps it in your keychain and it is never shown again.\n\nRaises:\n    HeinzelError: If nothing takes a key by that name, or it can't be kept; never with the key in the message.",
+        "operationId": "ai_access_set_plugin_key",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ai_access_set_plugin_key_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KeyState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Give a plugin's option the key you typed; the plugin keeps it in your keychain and it is never shown again.",
         "tags": [
           "ai"
         ]

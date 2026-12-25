@@ -409,6 +409,8 @@ marks for its intelligence level (ADR 0158). Reference
 | `AiModels.test(model_id) -> AccessTest` | Optional: your own live check. Without it, Heinzel sends one short request. |
 | `title`, `summary` | Optional attributes: what the option is called and one sentence about it. |
 | `billing`, `prices` | Optional attributes: `"plan"` when a subscription pays, else `"api"`; and the provider whose list prices hold for these models, such as `"anthropic"`. Without `prices` Heinzel records tokens and no dollars. |
+| `AiModels.sign_in() -> dict` | Optional, answered offline and at once: `signed_in` (true, false or none when unsure), `says` (which sign-in it uses, or how to get one, in a sentence), `needs` (the one thing missing, in a few words), `fix` (a command) and `key` (`"kept"` or `"missing"` when it takes an API key). Settings shows it. |
+| `AiModels.keep_key(key)`, `AiModels.forget_key()` | For a plugin that takes a key: Heinzel hands over the key a person typed in Settings, or has it removed. Keep it with your module's own credentials; Heinzel never reads it back. |
 | `ModelOffer` | `id` (required), and optional `title` (shown instead of the id), `description`, `aliases`, `context_window`, `efforts`, `tools` (default true), `thinking` (`"adaptive"` or `"budget"`: Anthropic's two effort styles, which Heinzel maps; leave unset to handle effort yourself) `available` (default true; false keeps it visible, marked unavailable, and refused) and `level` (`"low"`, `"medium"` or `"high"`: the model Heinzel picks for that level; mark at most one offer per level). |
 | `ModelUnavailableError(model_id, others=None, reason="")` | The model can't be used now; the message names others to pick. |
 

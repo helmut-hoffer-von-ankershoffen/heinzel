@@ -103,6 +103,8 @@ def setup_of(name: str, status: AccessStatus) -> tuple[Setup | None, str]:  # no
     if status.core_engine:
         if not status.installed:
             return None, f"{status.title} offers no models"
+        if status.signed_in is False:
+            return "plugin-model", status.needs or f"Sign in to {status.title}"
         return "plugin-model", ("Pick another model" if status.fix else "")
     if match := _CLIENT.search(status.fix):
         client = CLIENTS.get(match[1], match[1])
@@ -224,6 +226,7 @@ class AccessService:
                 "core_engine": status.core_engine,
                 "unavailable_models": status.unavailable_models,
                 "suggested": status.suggested,
+                "key": status.key,
             }
         )
 

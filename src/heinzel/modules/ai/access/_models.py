@@ -258,6 +258,9 @@ class AccessOption(BaseModel):
     models: list[str] = Field(default_factory=list[str], description="Models it offers or is configured with.")
     runner: str | None = Field(default=None, description="The agent runner that serves its chat and coding uses.")
     model: str | None = Field(default=None, description="The model it runs now, when it says.")
+    key: Literal["kept", "missing"] | None = Field(
+        default=None, description="Whether the API key a plugin's option takes is kept; none when it takes none."
+    )
     core_engine: bool = Field(
         default=False, description="Whether hz's own engine runs chat, drafts and schedules on its models (a plugin's)."
     )
