@@ -15,6 +15,7 @@ from heinzel.modules.heinzel._session_models import MessageRequest
 from heinzel.modules.heinzel._turn_pace import TurnPace
 from heinzel.modules.system.runner._process import Outcome
 from heinzel.testing._timing import scaled
+from tests._fake_claude import request_of
 from tests.unit.modules.claude_pieces_test import HELP, written
 from tests.unit.modules.long_turn_test import FakeClaude, desk, finish, size  # noqa: F401 - fixtures
 
@@ -34,8 +35,8 @@ class StreamingClaude(FakeClaude):
         if command[1:] == ["--help"]:
             return Outcome(0, HELP, "")
         on_line = options.get("on_line")
-        payload = json.loads(options["input"]) if options.get("input") else {}
-        if self.hang_on_notes and "You keep the notes" in payload.get("instructions", ""):
+        payload = request_of(command, options["input"]) if options.get("input") else {}
+        if self.hang_on_notes and "You keep the notes" in payload.get("system", ""):
             wire = {"kind": "tool", "name": "final_result", "arguments": {"report": "Done", "summary": NOTES}}
             for line in written(wire)[:-2] if on_line else ():
                 on_line(line)
@@ -58,7 +59,7 @@ def claude(desk, tmp_path, monkeypatch):  # noqa: F811
     monkeypatch.setattr(_claude_pieces, "_known", {})
 
     def respond(payload):
-        return finish(NOTES if "You keep the notes" in payload["instructions"] else "answer ".ljust(400, "a"))
+        return finish(NOTES if "You keep the notes" in payload["system"] else "answer ".ljust(400, "a"))
 
     made = StreamingClaude(respond)
     made.attach(desk, tmp_path)
@@ -101,7 +102,7 @@ def test_the_private_notes_of_a_long_conversation_are_never_shown_as_an_answer(d
     heard = []
     for number in range(6):
         ask(desk, number, heard)
-    assert any("You keep the notes" in payload["instructions"] for payload in claude.asked), "no summary was asked for"
+    assert any("You keep the notes" in payload["system"] for payload in claude.asked), "no summary was asked for"
     assert not [text for text in shown(heard) if text and NOTES.startswith(text)]
     assert any(text.startswith("answer ") for text in shown(heard))  # the answers are
 
@@ -109,7 +110,7 @@ def test_the_private_notes_of_a_long_conversation_are_never_shown_as_an_answer(d
 def test_notes_cut_off_by_a_stop_never_become_the_reply(desk, claude):  # noqa: F811
     for number in range(5):
         ask(desk, number, [])
-    assert not any("You keep the notes" in payload["instructions"] for payload in claude.asked)
+    assert not any("You keep the notes" in payload["system"] for payload in claude.asked)
     claude.hang_on_notes, claude.on_notes = True, threading.Event()
 
     def stop():

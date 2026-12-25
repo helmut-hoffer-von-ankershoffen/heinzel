@@ -253,7 +253,7 @@ def run(tmp_path, answers, *, helps=HELP, watched=True):
         if command[-1] == "--help":
             return Outcome(0, helps, "")
         lines = answers[min(len(asked), len(answers) - 1)]
-        asked.append((tuple(command[1:]), env, limit, events.text()))
+        asked.append((tuple(command[1:-2]), env, limit, events.text()))  # the last two are hz's own words
         for line in lines if on_line else ():
             on_line(line)
         return Outcome(0, "".join(lines), "")

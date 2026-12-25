@@ -4,6 +4,7 @@ The program in Claude Code's place is scripted: it prints the events Claude Code
 `HZ_READS_ALONG_PICTURES`: a folder for pictures of the growing answer.
 """
 
+import inspect
 import json
 import os
 import sys
@@ -13,6 +14,7 @@ import pytest
 
 from heinzel import Config, Settings
 from heinzel.modules.heinzel._user_chat import UserChatService
+from tests._fake_claude import request_of
 from tests.e2e._browser_result import check_browser, require_browser, wait_browser
 from tests.e2e._mounted import MountedServer
 from tests.e2e._person import known_person
@@ -55,8 +57,9 @@ if sys.argv[1:] == ['--version']:
  print('2.1.332 (Claude Code)'); raise SystemExit
 if sys.argv[1:] == ['--help']:
  print({HELP!r}); raise SystemExit
-told=json.loads(json.load(sys.stdin)['messages'][0]['parts'][0]['content'])
-asked=[each['text'] for each in told if each['role'] == 'user'][-1]
+{inspect.getsource(request_of)}
+heard=[part['message'] for message in request_of(sys.argv, sys.stdin.read())['messages'] for part in message]
+asked=[each['text'] for told in heard for each in json.loads(told) if each['role'] == 'user'][-1]
 name=next((n for n in ('garden','twice','poem') if n in asked), 'else')
 for line in open({str(folder)!r}+'/'+name+'.jsonl', encoding='utf-8'):
  if '--include-partial-messages' in sys.argv or '"type": "result"' in line:
