@@ -1,8 +1,8 @@
 # Check the Chrome import by hand
 
-Heinzel's Mac app can bring sign-ins from Google Chrome into its own built-in browser. Tests can't show three parts of
-it: Heinzel's own question, macOS's question for Chrome's key, and the browser's real store. This list does. It takes
-under ten minutes once Chrome and Heinzel are installed. A version that changes the import is checked this way before
+Heinzel's Mac app can bring sign-ins from Google Chrome into its own built-in browser. Tests can't show four parts of
+it: macOS keeping Heinzel out of Chrome's data until you allow it, Heinzel's own question, macOS's question for Chrome's
+key, and the browser's real store. This list does. It takes about fifteen minutes once Chrome and Heinzel are installed. A version that changes the import is checked this way before
 it ships ([ADR 0189](adr/0189-the-signed-mac-app-reads-chromes-key-and-imports-the-cookies-itself.md)).
 
 You need no account on any website. The only sign-in used here is a made-up one called `proof`.
@@ -50,9 +50,29 @@ Not where your own Chrome is. Take one of these, on a Mac with Apple silicon and
 6. Open `https://httpbin.org/cookies`. The page must show `"proof": "chrome"`. Then **quit Chrome** with Cmd+Q, so
    that it writes the cookie down.
 
-## Check
+## Check that macOS decides about Chrome's data
 
-**One rule for macOS's question:** go on only if it names both **Heinzel** and **Chrome Safe Storage**. If it names
+From macOS 27 on, macOS keeps every app out of Chrome's data until you allow it. Do this part first, because it can be
+seen only once per Mac account. On macOS 15 and 26 macOS may not step in here: the sites then come at once in step B, and
+you skip steps C to E. Note which of the two you saw.
+
+| | Do | You must see |
+|---|---|---|
+| A | In Heinzel open Settings, Browser. Wait a minute, go to another page and come back. | "No Chrome sign-ins imported". Nothing from macOS: no question and no notice. |
+| B | Click **Import from Chrome…** | macOS shows the notice "Data Access Blocked", or asks whether Heinzel may access Chrome's data. It must name **Heinzel** or **Heinzelmännchen**, not Python or hz. If it asks, click **Don't Allow**. |
+| C | Look at the import window in Heinzel. | "macOS keeps Heinzel out of Chrome's data: allow it in System Settings, Privacy & Security, Files & Folders, then try again." No sites. Settings doesn't say "Not available on this computer". |
+| D | Click **Try again** without changing anything. | The same sentence again. |
+| E | Open System Settings, Privacy & Security, Files & Folders. Find Heinzel or Heinzelmännchen, turn its switch for Chrome's data on, go back and click **Try again**. If macOS wants Heinzel to quit first, let it, open it again and click **Import from Chrome…** | The profiles, with `Throwaway` among them. |
+
+Note the exact words of macOS and the name in the list. If Heinzel is not in the list after step B, **stop and report
+it**: then nobody can allow it.
+
+In Terminal, `hz ui browser cookie profiles` must say the same as the window: the sentence of step C while Heinzel is
+kept out, the profiles after step E.
+
+## Check the import
+
+**One rule for macOS's question about the key:** go on only if it names both **Heinzel** and **Chrome Safe Storage**. If it names
 anything else, such as Python, hz or Terminal, click **Deny**, enter no password, and stop here.
 
 | | Do | You must see |
@@ -76,11 +96,12 @@ If a newer version is out already, you can check one more thing: do step 5 with 
 
 ## Clean up
 
-1. Quit Heinzel with Cmd+Q. In Terminal: `hz app uninstall`, then `hz system uninstall`. The second one stops what
+1. If you turned Heinzel on in System Settings, Privacy & Security, Files & Folders, turn it off there.
+2. Quit Heinzel with Cmd+Q. In Terminal: `hz app uninstall`, then `hz system uninstall`. The second one stops what
    Heinzel started. Removing it with uv alone would leave that running.
-2. In Chrome, click the round picture, open the profile settings and delete the profile `Throwaway`.
-3. Only if you clicked **Always Allow**: open Keychain Access, choose the login keychain, open "Chrome Safe Storage",
+3. In Chrome, click the round picture, open the profile settings and delete the profile `Throwaway`.
+4. Only if you clicked **Always Allow**: open Keychain Access, choose the login keychain, open "Chrome Safe Storage",
    then Access Control, and remove Heinzel from the list.
-4. If you made an account for this, log out of it, log in to your own and delete it under Users & Groups together with
+5. If you made an account for this, log out of it, log in to your own and delete it under Users & Groups together with
    its home folder. That takes everything away, also Chrome's data and uv. On another Mac, Chrome and uv stay until
    you remove them yourself.
