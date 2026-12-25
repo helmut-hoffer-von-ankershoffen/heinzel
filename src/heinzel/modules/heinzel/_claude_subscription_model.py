@@ -38,7 +38,6 @@ from pydantic_ai.messages import (
 )
 from pydantic_ai.models import Model, ModelRequestParameters
 from pydantic_ai.settings import ModelSettings
-from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.usage import RequestUsage
 
 from heinzel import HeinzelError
@@ -190,13 +189,15 @@ def _written_out(text: str) -> dict[str, Any]:
     return cast("dict[str, Any]", found) if isinstance(found, dict) else {}
 
 
-def _said(text: str, outputs: list[ToolDefinition]) -> TextPart | ToolCallPart:
+def _said(text: str, asks: ModelRequestParameters) -> TextPart | ToolCallPart:
     """An answer in words where the turn wants its output tool: the same as naming that tool with these words.
 
     So it is when there is one such tool and a text is all it needs. Else the engine tells the model what it wants.
     Sometimes the text is that tool's arguments, written out as JSON: then it is the call with these.
+    Left to itself ("auto") the engine allows a text, takes only such JSON, and asks again for every other one.
     """
-    if len(outputs) == 1:
+    outputs = asks.output_tools
+    if len(outputs) == 1 and (asks.output_mode == "auto" or not asks.allow_text_output):
         schema = outputs[0].parameters_json_schema
         needed, fields = schema.get("required", []), schema.get("properties", {})
         if (whole := _written_out(text)) and set(needed) <= whole.keys() <= set(fields):
@@ -426,14 +427,12 @@ class ClaudeSubscriptionModel(Model):
                 # Without arguments it is the call with none: the tool says what it needs, and the model asks again.
                 # A sentence beside a call that has them, such as "The report is in the field.", is for nobody.
                 parts = [_call(name, wire.arguments or {}, names)]
+            elif wire.kind == "text" and wire.arguments is None and not (wire.text or "").strip():
+                # The form came back without words, which Claude Code does now and then: the engine says what is
+                # missing and asks once more.
+                parts = [_call(name, {}, names)] if name is not None else []
             elif wire.kind == "text" and wire.text and wire.name is None and wire.arguments is None:
-                parts = [
-                    TextPart(wire.text) if model_request_parameters.allow_text_output else _said(wire.text, outputs)
-                ]
-            elif wire.kind == "text" and not wire.text and name is not None and wire.arguments is None:
-                # The form came back empty, which Claude Code does now and then: the output without its words, so the
-                # engine says what is missing and asks once more.
-                parts = [_call(name, {}, names)]
+                parts = [_said(wire.text, model_request_parameters)]
             else:
                 raise SubscriptionDeniedError(Denial.OUTPUT_INVALID)  # noqa: TRY301
             return ModelResponse(parts, model_name=self.model_name, usage=RequestUsage(unmeasured_requests=1))
