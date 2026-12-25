@@ -171,6 +171,7 @@ function workspace({
   messages = [],
   watch = false,
   files = [],
+  ai = "claude-code",
 } = {}) {
   const none = () => ({ session_id: pip, items: [], next_cursor: null });
   const now = { watch, jobs, asks, role, service, runs: jobs.length ? [run("run-1")] : [] };
@@ -236,7 +237,13 @@ function workspace({
       problem: null,
       runs_as: null,
     }),
-    "/api/ai/access/list": () => ({ selected: "claude-code", options: [] }),
+    "/api/ai/access/list": () => ({
+      selected: ai,
+      options: [
+        { name: "claude-code", title: "Claude Code", core_engine: false, plugin: null, models: [] },
+        { name: "codex", title: "Codex", core_engine: false, plugin: null, models: [] },
+      ],
+    }),
     "/api/ai/models": () => ({ access: "claude-code", title: "Claude Code", billing: "plan", models: [], efforts: [] }),
     "/api/heinzel/data-rights": () => ({
       session_id: pip,
@@ -756,6 +763,19 @@ async function created(options) {
   }
 }
 
+/** Heinzels can't work through every AI yet: the chat says so before anybody types, and shows where to change it. */
+async function otherAi(options) {
+  const hz = workspace({ ai: "codex" });
+  const { page, context, sound, errors } = await opened(options.browser, { ...options, view: "chat", name: "ai", hz });
+  await page.getByText("Heinzels work through Claude Code for now. This hz uses Codex.").waitFor();
+  const choose = page.getByRole("link", { name: "Choose Claude Code" });
+  assert.match(await choose.getAttribute("href"), /[?&]settings=ai$/);
+  assert.ok(await page.getByRole("textbox", { name: "Message Pip" }).isEnabled());
+  await sound("other", choose);
+  assert.deepEqual(errors, []);
+  await context.close();
+}
+
 /** In the chat a run is one line; what hz can't do yet is a sentence, and a no still goes through. */
 async function chat(options) {
   const TASK = "Look at my calendar and prepare my day.";
@@ -844,7 +864,7 @@ try {
         for (const mode of modes(engine, width)) {
           const options = { browser, engine, width, mode };
           try {
-            for (const walk of [created, day, watch, answer, today, chat, meet])
+            for (const walk of [created, otherAi, day, watch, answer, today, chat, meet])
               if (!walked || walk.name === walked) await walk(options);
           } catch (error) {
             // What stood on the screen says more than the line that waited.

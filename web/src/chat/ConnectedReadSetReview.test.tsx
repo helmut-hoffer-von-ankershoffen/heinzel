@@ -7,6 +7,7 @@ import { Providers, queryClient } from "@/app/providers";
 import { ConnectedReadSetReview } from "@/chat/ConnectedReadSetReview";
 import { DurableSession } from "@/chat/DurableSession";
 import { HeinzelPage } from "@/heinzel/HeinzelPage";
+import { openRecords } from "@/test/heinzelPage";
 import { mockApi } from "@/test/render";
 
 function showSet() {
@@ -33,11 +34,12 @@ const chatAndPage = () => [
   },
 ];
 
-/** The review sections are on the Heinzel's page, opened from the chat header's More → About. */
+/** The review sections are on the Heinzel's page under "Older records", opened from the chat header's More → About. */
 async function showDetails() {
   fireEvent.click(await screen.findByRole("button", { name: "More: search, about, tools, check-in" }));
   fireEvent.click(within(await screen.findByRole("dialog", { name: "More" })).getByRole("button", { name: /^About / }));
   await screen.findByRole("heading", { level: 1, name: /, your Heinzel$/ });
+  await openRecords();
 }
 const entries = [
   { capability: "calendar", method: "events", fixed_arguments: { window: { since: "Monday", until: "Tuesday" } } },

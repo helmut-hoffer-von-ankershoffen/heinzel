@@ -49,6 +49,7 @@ import { inputComparison, TOOL_LOG_ALL, ToolLog } from "@/chat/ToolLog";
 import { StopSaid, TurnEnding } from "@/chat/TurnEnding";
 import { UncertainTurnRecovery, useTurnAction, useTurnState } from "@/chat/UncertainTurnRecovery";
 import { StepsTaken, type Work, WorkingLine, workAfter, workOf } from "@/chat/WorkingLine";
+import { WrongAiLine } from "@/chat/WrongAiLine";
 import { NotFresh } from "@/components/common";
 import { HeinzelAvatar } from "@/components/HeinzelAvatar";
 import { PaneAction } from "@/components/PaneActions";
@@ -59,6 +60,7 @@ import { JobAsks } from "@/heinzel/jobs/JobAsks";
 import { useChatFollowsRuns } from "@/heinzel/jobs/queries";
 import { RunLine } from "@/heinzel/jobs/RunLine";
 import { appearanceLook } from "@/heinzel/look";
+import { useWrongAi } from "@/heinzel/wrongAi";
 import { t } from "@/i18n";
 import { useCalendarZone } from "@/layout/agenda";
 import { isDurableSession, useComposerFocus } from "@/lib/chatIntent";
@@ -1183,6 +1185,7 @@ function DurableSessionView({
   const sendBlocked =
     busy || settling || storageError || recoveryBlocked || agentChatUnavailable || !query.data || foreignHead !== null;
   const aiSettings = `?${new URLSearchParams([...[...params.entries()].filter(([key]) => key !== "settings"), ["settings", "ai"]])}`;
+  const wrongAi = useWrongAi(sessionId);
   /** The line under a message that waits: this tab's own one, or the earliest one sent elsewhere. */
   const waitingLine = (which: "own" | "head", own = true) => {
     const waits = which === "own" ? ownWaits : headWaits;
@@ -1204,7 +1207,9 @@ function DurableSessionView({
         acted={(turn.data?.tools ?? 0) > 0}
         announce={(which === "own" && error) || notice?.id === id}
         disabled={busy || settling || recoveryBlocked || turn.isLoading || (which === "own" && sendBlocked)}
-        settings={aboutAccess(reason) && pending?.outcome !== "subscription_usage_limit" ? aiSettings : undefined}
+        settings={
+          aboutAccess(reason) && !wrongAi && pending?.outcome !== "subscription_usage_limit" ? aiSettings : undefined
+        }
         own={own}
         onRetry={service || wordless ? undefined : which === "own" ? retryOwn : retryHead}
         onLeave={which === "own" ? leaveOwn : leaveHead}
@@ -1922,6 +1927,7 @@ function DurableSessionView({
               void send();
             }}
           >
+            {wrongAi && <WrongAiLine wrong={wrongAi} settings={aiSettings} page={`/heinzel/${sessionId}`} />}
             {recoveryBlocked ? (
               <div className="space-y-2 text-sm" role="alert">
                 <p>{t("durable.draftUnreadable")}</p>

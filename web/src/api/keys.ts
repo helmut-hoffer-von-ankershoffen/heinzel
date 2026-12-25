@@ -74,6 +74,7 @@ export const keys = {
       run: (session: string, run: string) => ["heinzel", "job-runs", session, "run", run] as const,
     },
     level: (sessionId: string) => ["heinzel", "level", sessionId] as const,
+    levels: ["heinzel", "level"],
     latestScheduleSuggestion: (session: string) => ["heinzel", "latest-schedule-suggestion", session] as const,
     latestSourceSuggestion: (session: string) => ["heinzel", "latest-source-suggestion", session] as const,
     list: ["heinzel", "list"],

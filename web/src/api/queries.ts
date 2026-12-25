@@ -300,7 +300,11 @@ export const useSetAiAccess = () => {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (name: string) => unwrap(api.POST("/ai/access/use", { params: { query: { name } } })),
-    onSettled: () => client.invalidateQueries({ queryKey: keys.ai.access.list }),
+    onSettled: () => {
+      // Every Heinzel that has no AI of its own runs on it.
+      void client.invalidateQueries({ queryKey: keys.heinzel.levels });
+      return client.invalidateQueries({ queryKey: keys.ai.access.list });
+    },
   });
 };
 
