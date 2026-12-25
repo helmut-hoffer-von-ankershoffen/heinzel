@@ -207,7 +207,7 @@ def ask_genuine(evidence, world):
     world.patch.setattr(
         _desktop_installation, "inspect_bundle", lambda _: SimpleNamespace(problem=give(evidence["seal"]))
     )
-    return _desktop_installation.not_genuine(world.tmp, _desktop_installation.DesktopFlavor.NATIVE)
+    return _desktop_installation.not_genuine(world.tmp)
 
 
 def native_app():
@@ -274,13 +274,11 @@ def ask_published(evidence, world):
     world.patch.setattr(_desktop_release, "_download", download)
     world.patch.setattr(_desktop_release, "_run_gh", gh)
     world.patch.setattr(_desktop_release, "_api", lambda resource, *_: give(evidence["answers"][resource]))
-    return _desktop_release._fetch_published(
-        "1.2.3", folder, _desktop_release.SILENT, _desktop_release.DesktopFlavor.ELECTRON
-    )
+    return _desktop_release._fetch_published("1.2.3", folder, _desktop_release.SILENT)
 
 
 def published():
-    name, archive = "heinzel-desktop-1.2.3-darwin-arm64.tar.gz", b"app"
+    name, archive = "heinzel-desktop-swift-1.2.3-darwin-arm64.tar.gz", b"app"
     core = {
         "schema": 1,
         "project": "heinzel",
@@ -334,7 +332,7 @@ APP = [
             ("answers", "releases/tags/v1.2.3"),
         ],
         also={
-            "another archive": (("files", "heinzel-desktop-1.2.3-darwin-arm64.tar.gz"), b"xxx"),
+            "another archive": (("files", "heinzel-desktop-swift-1.2.3-darwin-arm64.tar.gz"), b"xxx"),
             "a cut manifest": (("files", _desktop_release.MANIFEST_NAME), b'{"schema": 1'),
         },
         runs=[("answers", RUN)],

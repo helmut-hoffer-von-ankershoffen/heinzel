@@ -1074,17 +1074,25 @@ def test_the_house_counts_the_code_and_the_catalog_of_this_build():
     data, page = the_house()
     kernel = sum(len(file.read_text().splitlines()) for file in (ROOT / "src/heinzel/kernel").rglob("*.py"))
     assert page.count(f"{kernel:,} lines") >= 3  # both drawings and the words
-    assert f"{len(data['plugins'])} public plugins" in page
-    shelf = cut_open.drawers(data["plugins"])
-    samples = [plugin for plugin in data["plugins"] if plugin["name"].startswith("heinzel-acme")]
-    assert len(shelf) == len(data["plugins"]) - len(samples) + bool(samples)
-    for plugin in data["plugins"]:
-        if plugin not in samples:
-            assert page.count(f">{plugin['name'].removeprefix('heinzel-')}</text>") == 2, plugin["name"]
-    with pytest.raises(ValueError, match="drawers"):
+    shown = [plugin["name"] for plugin in data["plugins"] if not plugin["name"].startswith("heinzel-acme")]
+    assert f"{len(shown)} public plugins" in page
+    assert page.count(f">{len(shown)} plugins, in and out as you like</text>") == 2
+    assert len(cut_open.drawers(data["plugins"])) == len(shown) < len(data["plugins"])
+    assert "acme" not in page.lower()  # samples of a made-up company say nothing at a glance
+    for name in shown:
+        assert page.count(f">{name.removeprefix('heinzel-')}</text>") == 2, name
+    with pytest.raises(ValueError, match="has 0"):
         cut_open.drawers([])
-    with pytest.raises(ValueError, match="draw a bigger shelf"):
+    with pytest.raises(ValueError, match="draw a bigger room"):
         cut_open.drawers([{"name": f"heinzel-{number}"} for number in range(cut_open.DRAWERS + 1)])
+
+
+def test_the_house_says_at_a_glance_what_a_room_is():
+    """The owner, 25 Dec: a visitor understood neither "The shelf" nor which five doors there are."""
+    _, page = the_house()
+    assert page.count(">PLUGINS</text>") == 2
+    assert "shelf" not in re.sub(r"<[^>]*>", " ", page).lower()
+    assert re.findall(r">(CLI|REST|MCP|Web|Apps)</text>", page) == ["CLI", "REST", "MCP", "Web", "Apps"] * 2
 
 
 def test_every_command_in_the_house_is_a_command_of_hz():

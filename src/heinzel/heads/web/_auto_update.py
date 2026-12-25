@@ -38,6 +38,7 @@ from heinzel.modules.system.client import open_updater_file, private_directory
 from heinzel.modules.system.updater.api import Activity, AutoUpdateStatus, Schedule, StateFiles
 from heinzel.services.core._desktop_app import BUNDLE_NAME, SYSTEM_APPLICATIONS
 from heinzel.services.core._desktop_update_failure import UPDATE_FAILED
+from heinzel.services.core._desktop_update_settled import UPDATE_SETTLED, app_did_not_start, desktop_update_settled
 from heinzel.services.core._error_kind import broke
 from heinzel.services.install._channels import without_app
 
@@ -62,6 +63,8 @@ APP_STAYS = (
     "The Mac app has stayed at {app} for more than three days, because nothing could restart it without getting in "
     "your way. The button updates it now; what is open in it is not kept."
 )
+APP_TOO_NEW = "{reason} So the Mac app stays at {app}. Heinzel in the browser goes on being updated: hz ui open."
+APP_DID_NOT_START = "{reason} The app you had ({app}) is back. hz tries its next version by itself."
 AUTO_UPDATE_LOG = "auto-update.log"
 LOG_BYTES = 1024 * 1024
 LOG_FILES = 3
@@ -173,7 +176,8 @@ class AutoUpdater(Schedule):
         """
         home = Path.home()
         apps = [folder / BUNDLE_NAME / "Contents/Info.plist" for folder in (SYSTEM_APPLICATIONS, home / "Applications")]
-        files = [Path(sys.prefix) / "uv-receipt.toml", *apps, _desktop_kept.record(), home / UPDATE_FAILED]
+        files = [Path(sys.prefix) / "uv-receipt.toml", *apps, _desktop_kept.record()]
+        files += [home / UPDATE_FAILED, home / UPDATE_SETTLED]
         with self._lock:
             plan = (self.plan.applying, json.dumps(self.plan.to_json(), sort_keys=True))
         looked = None if self._looked is None else self._looked[1:]  # not when: that changes with every check
@@ -199,42 +203,63 @@ class AutoUpdater(Schedule):
         if (why := self._app_behind.news(now)) is not None:
             log_event(log, "update.auto.desktop", status="deferred", before=version, reason=f"the app is open: {why}")
 
-    def _app_message(self) -> str | None:
-        """That the Mac app stays behind, only while the app here still is that one, and why the last try failed."""
+    def _app_message(self) -> tuple[str, bool] | None:
+        """That the app here stays behind, or did not start, while it still is the one here; and if a button helps."""
         if self._app_overdue is None or (found := desktop_app_here()) is None:
             return None
         if found.version != self._app_overdue:  # it followed since the last look
             self._app_overdue = None
             return None
+        if found.version == self._version:  # it did not start, and the app before is not back
+            told = app_did_not_start(Path.home(), self._version)
+            return (" ".join(told.splitlines()), False) if told else None
+        if (settled := desktop_update_settled(Path.home(), self._version)) is not None:
+            words = APP_DID_NOT_START if settled.macos is None else APP_TOO_NEW
+            return words.format(app=found.version, reason=settled.reason), settled.macos is None
         words, failure = APP_STAYS.format(app=found.version), desktop_update_failure(Path.home(), self._version)
-        return words if failure is None or failure.running else f"{words} The last try did not work: {failure.reason}"
+        if failure is not None and not failure.running:
+            words = f"{words} The last try did not work: {failure.reason}"
+        return words, True
 
     @override
     def status(self) -> AutoUpdateStatus:
         """The plan's status; when nothing else is to be said, that the Mac app stays behind."""
         found = super().status()
-        if found.message is not None or found.development is not None or (words := self._app_message()) is None:
+        if found.message is not None or found.development is not None or (told := self._app_message()) is None:
             return found
-        return found.model_copy(update={"message": words, "update_app": True})
+        return found.model_copy(update={"message": told[0], "update_app": told[1]})
 
     @override
     def dismiss(self) -> AutoUpdateStatus:
         """The message was read, in one window for all of them."""
-        if self.status().update_app:
+        if (told := self._app_message()) is not None and self.status().message == told[0]:
             self._app_overdue = None
             self._app_behind.read()
         return super().dismiss()
 
-    def app_waits(self, flavor: str) -> tuple[str, datetime | None] | None:
+    def app_waits(self) -> tuple[str, datetime | None] | None:
         """Why the open Mac app's countdown may not start yet, and when that is tried again; None when it may."""
         if self.reason() is not None:  # no automatic updates here: nothing is fetched, and no countdown starts
             return None
-        return self._app_ahead.holds(self._version, flavor, self._clock())
+        return self._app_ahead.holds(self._version, self._clock())
 
     def _app_refreshes(self) -> bool:
-        """Whether hz keeps a Mac app here at its version, and the last try to fetch it does not wait."""
+        """Whether hz keeps a Mac app here at its version, and the last try to fetch it does not wait.
+
+        An app that did not start here, or needs a newer macOS, is not tried again. The first is told for every version,
+        the other once. If it is the one here and runs by now, somebody got it to: the installer looks, and forgets it.
+        """
         if desktop_isolated() or platform.system() != "Darwin" or without_app(self._version):
             return False
+        if (settled := desktop_update_settled(Path.home(), self._version)) is not None:
+            app, failed = desktop_app_here(), "" if settled.macos else self._version
+            self._app_overdue = None
+            if app is None or app.version is None:
+                return False
+            if app.version != self._version or app_did_not_start(Path.home(), self._version):
+                stays = self._app_behind.overdue(str(app.version), settled=True, failed=failed)
+                self._app_overdue = app.version if stays else None
+            return app.version == self._version and is_open(Path(app.path))
         receipt = Path.home() / ".config/heinzel/desktop-installation.json"
         return os.path.lexists(receipt) and not self._app_ahead.waits(self._version, self._clock())
 

@@ -15,7 +15,7 @@ from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
-from heinzel.kernel._desktop_app import app_hint, label
+from heinzel.kernel._desktop_app import label
 from heinzel.modules.system._models import (
     ChannelReport,
     KeptReport,
@@ -130,6 +130,9 @@ NOT_COMPARED, MADE_UP_FOR = "hz could not compare its files yet", "Its backgroun
 Kept here, not imported, and no field of its own: see `render_update`."""
 NO_WAY_BACK = "This update had no copy to go back to"
 """How it says that it went on without one (`updater/_update_back.WITHOUT_COPY`)."""
+APP_STAYS = "The Mac app stays "
+"""How `services.install._channels.app_stays` begins. Kept here too: an hz updated in place loads this file after the
+install, and still holds what its list of steps had loaded before (`updater/_update_steps`) as it was."""
 SETTLED = frozenset({"verified", "not-installed", "self"})
 
 
@@ -213,19 +216,19 @@ def _app_row(head: "HeadRefresh", after: str) -> tuple[str, str, str]:
     """The desktop app's row: its variant and versions, whether it was quit and reopened, or what finishes it."""
     detail = head.detail.removesuffix(".")
     before, running = head.before, head.was_running
-    name, hint = label(head.variant), app_hint(head)
+    name = label(head.variant)
     if head.status == "failed":
         return CROSS, name, detail
-    if head.status == "verified" and detail == _channels.app_stays(head.version).removesuffix("."):
-        return CHECK, name, detail  # hz is a build, which has no app
+    if head.status == "verified" and detail.startswith(APP_STAYS):
+        return CHECK, name, detail  # hz is a build, which has no app, or its app needs a newer macOS
     if head.status != "verified":
         return WARN, name + (f" {before}" if before else ""), detail
     if not detail.startswith("Updated") and (before is None or before == after):
-        return CHECK, f"{name} {after}", ("newest, running" if running else "newest") + hint
+        return CHECK, f"{name} {after}", "newest, running" if running else "newest"
     words = (f"{before} → {after}" if before else f"updated to {after}") + (
         ", quit and reopened" if head.reopened else ""
     )
-    return CHECK, name, words + hint
+    return CHECK, name, words
 
 
 def _summary(result: UpdateResult, *, warned: bool) -> str:

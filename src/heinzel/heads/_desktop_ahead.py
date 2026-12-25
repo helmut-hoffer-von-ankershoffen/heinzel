@@ -20,7 +20,6 @@ from heinzel.heads import _desktop_messages as say
 from heinzel.heads._desktop_release import DesktopFlavor
 from heinzel.heads._desktop_report import SILENT
 from heinzel.heads._desktop_seal import ForeignAppError
-from heinzel.kernel._desktop_app import desktop_app_here
 from heinzel.services.core._remembered import remembered
 
 AGAIN = timedelta(minutes=30)
@@ -66,7 +65,7 @@ class AppAhead:
         last = self._last(version)
         if last is None or now >= (remembered(last.until, now, LATER) or now):
             return False
-        return last.why is not None or not _desktop_kept.ready(version, _flavor())
+        return last.why is not None or not _desktop_kept.ready(version, DesktopFlavor.NATIVE)
 
     @contextmanager
     def trying(self, version: str, now: datetime) -> Generator[None]:
@@ -90,13 +89,13 @@ class AppAhead:
         if self._result is begun:  # nothing was downloaded: the open app was only looked at
             self._result = before
 
-    def holds(self, version: str, flavor: str, now: datetime) -> tuple[str, datetime | None] | None:
+    def holds(self, version: str, now: datetime) -> tuple[str, datetime | None] | None:
         """Why no countdown may start for `version`, and when it is tried again; None once its app can be had.
 
         A failed try holds until one succeeds. A download that could not be kept holds nothing: the installer loads the
         app itself. Without any try it holds for `FIRST` only: an app hz has no record of is never fetched ahead.
         """
-        if _desktop_kept.ready(version, flavor):
+        if _desktop_kept.ready(version, DesktopFlavor.NATIVE):
             return None
         if (last := self._last(version)) is not None:
             if last.why is None:
@@ -107,25 +106,19 @@ class AppAhead:
         return (DOWNLOADS, None) if now - self._asked < FIRST else None
 
     def fetch(self, version: str, now: datetime) -> None:
-        """Download and verify the release for the installed app's flavor, unless it is here already; inside `trying`.
+        """Download and verify the native app's release, unless it is here already; inside `trying`.
 
         Raises:
             HeinzelError: If it can't be had or is not the expected app.
             OSError: If it can't be written.
         """
-        flavor = _flavor()
-        if _desktop_kept.ready(version, flavor):
+        if _desktop_kept.ready(version, DesktopFlavor.NATIVE):
             return
         from heinzel.heads._desktop_closing import verified_archive  # noqa: PLC0415 - only when there is one to fetch
 
         with TemporaryDirectory(prefix="heinzel-app-") as folder:
-            verified_archive(version, Path(folder), SILENT, flavor)
+            verified_archive(version, Path(folder), SILENT)
         self._result = _Result(version, None, now + LATER)
-
-
-def _flavor() -> DesktopFlavor:
-    app = desktop_app_here()
-    return DesktopFlavor((app and app.variant) or DesktopFlavor.NATIVE)
 
 
 def _due(why: Exception, now: datetime) -> datetime:

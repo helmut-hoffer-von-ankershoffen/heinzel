@@ -79,6 +79,8 @@ class _Kept(BaseModel):
     behind: timedelta = timedelta()
     """How long the app at this version is too old, awake and with hz running."""
     told: bool = False
+    failed: str = ""
+    """The version whose failed start here was read last: the next one that does not start is news again."""
     logged: dict[str, datetime] = Field(default_factory=dict[str, datetime])
     """When the log last gave each reason."""
     cancelled: str = ""
@@ -97,6 +99,7 @@ class AppBehind:
         self.word: AppWord | None = None
         """The app's last word; for the log alone."""
         self._kept = self._noted() or _Kept()
+        self._failed = self._kept.failed
         self._app, self._behind = self._kept.app, self._kept.behind
         """The app this server looks at, and how long it is behind by this server's own count."""
         self._saved = True
@@ -132,8 +135,12 @@ class AppBehind:
             private_write(self._path, self._kept.model_dump_json() + "\n")
             self._saved = True
 
-    def overdue(self, version: str) -> bool:
-        """Whether the app at `version`, looked at now, stays behind for `LONG`, and nobody has read that yet."""
+    def overdue(self, version: str, *, settled: bool = False, failed: str = "") -> bool:
+        """Whether the app at `version`, looked at now, stays behind for `LONG`, and nobody has read that yet.
+
+        `settled` when it stays for good, not for want of a quiet moment: that is said at once. `failed` is the version
+        that did not start in its place: each one is said, for each time the person's app was quit.
+        """
         with self._latest():
             before, self._looked = self._looked, self._awake()
             if self._kept.app != version:
@@ -145,13 +152,16 @@ class AppBehind:
                 self._behind += timedelta(seconds=self._looked - before)
             if self._behind - self._kept.behind >= _SAVED:
                 self._keep(behind=self._behind)
-            return self._behind >= LONG and not self._kept.told
+            self._failed = failed or self._kept.failed
+            if failed:
+                return failed != self._kept.failed
+            return (settled or self._behind >= LONG) and not self._kept.told
 
     def read(self) -> None:
         """A person read that the app stays behind: nothing more is said about this version of it."""
         with self._latest():
             if self._kept.app == self._app:  # else another one is here by now, and nobody read about that
-                self._keep(told=True)
+                self._keep(told=True, failed=self._failed)
 
     def cancel(self, version: str) -> None:
         """Somebody cancelled the restart for the app of hz `version`; the page says so with each question."""

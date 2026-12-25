@@ -5,6 +5,7 @@ later import that process makes loads the new file, which then takes names from 
 script runs inside a published interpreter, standard library only, with its own HOME, and writes one manifest:
 
     resident MODULE NAME...        a module in memory after the CLI boot, with its runtime names
+    planned MODULE NAME...         the same for one that comes later, but before `hz system update` installs
     define MODULE CLASS...         the classes a resident module defines itself (`__module__` is the module)
     fields MODULE CLASS NAME...    the fields of such a class that is a pydantic model
     takes METHOD ARGUMENT,...      what a method of `heinzel.Module` can be called with; `Module` itself for a new one
@@ -29,6 +30,7 @@ Stored compressed: the names are a published version's own, and text scans of th
 
 import ast
 import contextlib
+import importlib
 import inspect
 import io
 import os
@@ -39,6 +41,12 @@ import time
 import urllib.request
 from collections.abc import Callable, Iterator
 from pathlib import Path
+
+PLANNED = tuple(
+    f"heinzel.modules.system.updater.{name}"
+    for name in ("_announced", "_recovery_staging", "_unreadable", "_update_rules", "_update_steps")
+)
+"""What `hz system update` loads after the boot and before it installs, for its plan and its list of steps."""
 
 
 def _heinzel(name: str | None) -> bool:
@@ -219,7 +227,8 @@ def _record() -> None:
     from heinzel import __version__
 
     lines = [f"version {__version__}"]
-    for name in sorted(module for module in sys.modules if _heinzel(module)):
+    resident = sorted(module for module in sys.modules if _heinzel(module))
+    for name in resident:
         names = sorted(vars(sys.modules[name]))
         lines.append(" ".join(["resident", name, *names]))
         classes = [n for n in names if _defined_class(sys.modules[name], n)]
@@ -241,6 +250,9 @@ def _record() -> None:
         for target, names in found:
             lines.append(f"lazy {module} {target} {','.join(names)}".rstrip())
     lines += sorted(calls)
+    for name in PLANNED:  # last: loading them brings more into memory, which the lines above must not see
+        if name not in resident:
+            lines.append(" ".join(["planned", name, *sorted(vars(importlib.import_module(name)))]))
     sys.__stdout__.write("\n".join(dict.fromkeys(lines)) + "\n")
 
 
