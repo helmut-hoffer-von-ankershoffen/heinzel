@@ -2,12 +2,13 @@
 
 import re
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 
 import pytest
 
 from heinzel import CalendarSource, CallIdentity, Config, CurrentUser, Module
 from heinzel.kernel import CAPABILITIES
-from heinzel.modules.heinzel import _job_known, _job_operations
+from heinzel.modules.heinzel import _job_known, _job_operations, _job_runs
 from heinzel.modules.heinzel._job_journal import JobJournal
 from heinzel.modules.heinzel._job_models import HeinzelJob, JobRun, JobWhen
 from heinzel.modules.heinzel._job_tools import JobTools
@@ -79,9 +80,12 @@ def weekday_brief(helga):  # noqa: F811
     return other
 
 
-def without_read(done):
-    """The runs as `done` finds them, where no end says what was read."""
-    return lambda *asked: ((run_id, began, None) for run_id, began, _ in done(*asked))
+def without_read(events):
+    """The records as an hz before this one wrote them: the end of a run does not say what was read."""
+    return [
+        each.model_copy(update={"data": {name: value for name, value in each.data.items() if name != "read"}})
+        for each in events
+    ]
 
 
 def ran(helga, job, hours, read, outcome="done"):  # noqa: F811
@@ -252,11 +256,15 @@ def test_the_last_report_counts_also_behind_many_failed_runs(helga, failed, says
     """An hourly job whose AI could not be reached for 60 hours, then a look at one day of mail."""
     brief(helga)
     job = weekday_brief(helga)
-    if not says:  # the end as an hz before this one wrote it
-        monkeypatch.setattr(_job_known, "_done", without_read(_job_known._done))
     ran(helga, job, 60, ["mail", "calendar"])
     for number in range(failed):
         ran(helga, job, 59 - number, [], outcome="failed")
+    if not says:
+        crud = helga.crud
+        old = SimpleNamespace(events=without_read(crud.repository.control_read(helga.session).events))
+        repository = SimpleNamespace(control_read=lambda _session: old)
+        before = SimpleNamespace(repository=repository, read_body=crud.read_body)
+        monkeypatch.setattr(_job_runs, "Reports", lambda _crud, *job: _job_known.Reports(before, *job))
     helga.steps = [READS[0], ("mcp__hz__mail_new", {"hours": 24})]
     _, run = helga.run(job)
     assert any("only what came since" in line for line in run.unread)

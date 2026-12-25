@@ -155,7 +155,7 @@ def test_a_private_morning_needs_no_folder_and_no_press(pip):
     [let], run = pip.run(MORNING, "calendar")
     assert (let.schedule, run.outcome, run.report) == ("0 7 * * MON,TUE,WED,THU,FRI", "done", pip.report)
     assert DINNER in pip.said[1]
-    assert pip.notices.sent == [("Pip", "There is something to read for you in the chat.")]
+    assert pip.notices.sent == [("Pip", "Something may need you. Read it in the chat.")]
 
 
 def test_a_team_s_monday_reads_the_tracker_and_nothing_nobody_approved(pip):

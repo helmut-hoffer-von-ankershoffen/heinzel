@@ -398,7 +398,12 @@ def test_a_run_that_read_private_data_keeps_its_words_off_the_lock_screen(house,
     house.job(MayRead(data="work-items"), tell=tell)
     house.steps = [("job_tell", {"text": "Ada is ill."})] if tell == "needs-you" else []
     house.due()
-    assert house.notices.sent == [("New Heinzel", "There is something to read for you in the chat.")]
+    run = house.last()
+    says = {
+        "every-time": f"The report of {(run.meant_for or run.started_at).astimezone():%H:%M} is in the chat.",
+        "needs-you": "Something may need you. Read it in the chat.",
+    }
+    assert house.notices.sent == [("New Heinzel", says[tell])]
 
 
 def test_a_run_works_through_claude_code_too(tmp_path):

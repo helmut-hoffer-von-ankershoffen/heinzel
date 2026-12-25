@@ -84,12 +84,12 @@ list is short, and the list is short enough to be read.
    also at night, takes the place of the one before it in the list, and is gone once the next is due; quiet mode holds
    it, and 13 in an hour are the most for all jobs together. Any other waits for working hours, and the same one is not
    sent twice in a row. A Heinzel that may use private data keeps its words off the lock screen: the notice has the
-   Heinzel's name and says only that there is something to read. A later chat hears a run as data, never as words of
-   the person or of the Heinzel. If the job says so, its latest report stands on Today with its time; one that failed
-   since is said first, as is that the background service is off, and several share one card. Agents get neither that
-   card nor the reports: over MCP a Heinzel's chat says that there was a run and nothing of what it says.
-   For the same reason `mail new` is no MCP tool: a person reads it at a terminal or in the app, and a Heinzel by its
-   own tools under the yes on the card.
+   Heinzel's name and says only what waits: a report, a run that did not get done, or something that may need the
+   person. A later chat hears a run as data, never as words of the person or of the Heinzel. If the job says so, its
+   latest report stands on Today with its time; one that failed since is said first, as is that the background service
+   is off, and several share one card. Agents get neither that card nor the reports: over MCP a Heinzel's chat says that
+   there was a run and nothing of what it says. For the same reason `mail new` is no MCP tool: a person reads it at a
+   terminal or in the app, and a Heinzel by its own tools under the yes on the card.
 10. **The background service alone runs a due job**, and one run of a job at a time. A time runs at most once, also
     after a crash. If hz is ended in the middle of a run, the service says so in the chat within a minute.
 11. **Who thinks is no part of a job.** It runs on every AI access a chat with a Heinzel runs on (ADR 0159). While

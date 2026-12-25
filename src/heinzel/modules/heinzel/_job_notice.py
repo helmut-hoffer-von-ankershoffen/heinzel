@@ -1,7 +1,8 @@
 """The one notification a run of a job may send its person (ADR 0194, point 7).
 
-One for each run, only as the job says. After a run that may read the person's data it says only that there is something
-to read, under the Heinzel's name: a phone shows it to everybody who looks at it, and a title can tell, too. What needs
+One for each run, only as the job says. After a run that may read the person's data it says only what waits, in hz's
+own words and under the Heinzel's name: a report, a run that did not get done, or something that may need the person. A
+phone shows it to everybody who looks at it, and a title can tell, too. What needs
 the person, and a trouble, is not sent again in the words of the run before. What was held back for that is remembered
 too, so that the same trouble stays quiet until a run has nothing to tell or something else. A job that tells every time
 does so with every report, at its time also at night: its person ordered it, and silence would look as if it had not
@@ -32,8 +33,8 @@ from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.spec._unseen import without_unseen
 
 MAX_NOTICE: Final = 300
-UNSAID: Final = "There is something to read for you in the chat."
-"""What a run says outside that may read the person's data."""
+UNSAID: Final = "Something may need you. Read it in the chat."
+"""What a run says outside that may read the person's data, when its Heinzel has something to tell."""
 
 
 def told_before(events: Iterable[SessionEvent], job_id: str, run_id: str) -> str:
@@ -76,11 +77,12 @@ class RunNotice:
         events = self._crud.repository.control_read(self._session).events
         return told_before(events, self._job.job_id, self._run_id)
 
-    def send(self, text: str, *, ordered: bool = False) -> str:
+    def send(self, text: str, *, ordered: bool = False, outside: str = UNSAID) -> str:
         """Send it, unless this run has sent one or the run before said the same; the answer says which.
 
         `ordered`: the person wants this one from every run. It comes at its time, also at night and when the run before
-        said the same, and is gone once the next one is due.
+        said the same, and is gone once the next one is due. `outside`: hz's words instead of `text`, when that may hold
+        what the person's data says.
 
         Raises:
             HeinzelError: If hz can't send notices here.
@@ -99,7 +101,7 @@ class RunNotice:
             _emitter(self._notifications(), f"{self._session}:{self._job.job_id}" if ordered else None)(
                 NoticeKind.HEINZEL,
                 self._job.title if not self._private else helper.name if helper is not None else "A Heinzel",
-                UNSAID if self._private else text,
+                outside if self._private else text,
                 route=f"/heinzel?chat={self._session}",
                 command="hz heinzel sessions",
                 key=f"heinzel-job:{self._run_id}",
