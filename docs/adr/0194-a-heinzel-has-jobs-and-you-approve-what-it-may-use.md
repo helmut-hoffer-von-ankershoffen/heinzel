@@ -96,7 +96,8 @@ list is short, and the list is short enough to be read.
   answer it reads there. It can't widen its access that way, and hz's line in the chat says what changed.
 - Bad, because a person who asked about their day presses once more for a changed job in that chat.
 - Bad, because schedules of ADR 0049 stay beside jobs until each is moved over. New ones are made as jobs only.
-- Not yet: a folder, mail and documents, a choice among mailboxes and calendars, an amount for a run and for a month. Until then a run is held by five minutes and 12 requests.
+- Not yet: a folder, documents, a choice among mailboxes and calendars for one Heinzel, an amount for a run and for a
+  month. Until then a run reads every calendar the person has switched on, and is held by five minutes and 12 requests.
 
 ### Confirmation
 

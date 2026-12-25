@@ -136,6 +136,7 @@ def test_a_due_job_has_its_turn_and_its_report_stands_in_the_chat(house):
     ]
     assert f"It is {slot.astimezone():%A, %Y-%m-%d, %H:%M}" in house.prompts[0]
     assert "What to do: Say whether the blog is well." in house.prompts[0]
+    assert house.prompts[0].endswith("whatever language the data and dates are in.")
     assert not list(folder_of(house.kernel.settings.state_dir).glob("*"))
 
 
