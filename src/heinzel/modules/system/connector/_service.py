@@ -28,11 +28,11 @@ from heinzel.services.core._health_runs import HealthLook
 from heinzel.services.core._looks import Looks, reader
 
 PROBLEMS = (Status.DEGRADED, Status.DOWN)
-_BRANDS = {"brave": "Brave Search", "github": "GitHub", "gitlab": "GitLab"}
+_BRANDS = {"brave": "Brave Search", "github": "GitHub", "gitlab": "GitLab", "imap": "Mailbox"}
 
 
 def title_of(name: str, summary: str) -> str:
-    """A module's name as its authors write it: the casing its summary uses (`GitHub`), a known brand, or `Zoom`."""
+    """A module's name as its authors write it: the casing its summary uses (`GitHub`), a name kept here, or `Zoom`."""
     words = name.rpartition(".")[2].replace("-", " ").replace("_", " ")
     if brand := _BRANDS.get(words.lower()):
         return brand
