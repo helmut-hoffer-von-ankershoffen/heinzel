@@ -172,7 +172,7 @@ def test_closed_result_rejects_what_names_no_tool_or_has_extra_fields(tmp_path):
     for wire in (
         {"kind": "tool", "name": "rm -rf ~", "arguments": {"command": "ignored"}, "text": None},
         {"kind": "tool", "name": "", "arguments": {}, "text": None},
-        {"kind": "tool", "name": "fixture:read", "arguments": None, "text": None},
+        {"kind": "tool", "name": "", "arguments": None, "text": None},
         {"kind": "tool", "name": "fixture:read", "arguments": {}, "text": "and more"},
         {"kind": "text", "name": None, "arguments": None, "text": "ok", "unexpected": "x"},
     ):
@@ -226,10 +226,11 @@ def test_a_tool_the_model_names_itself_is_that_same_call_of_use_tool(tmp_path, n
 
 
 def test_a_slip_of_the_model_does_not_end_the_turn(tmp_path):
-    policy = admission(max_requests=4)
+    policy = admission(max_requests=5)
     sent = []
     wires = [
         {"kind": "tool", "name": "clock_now", "arguments": {}, "text": None},  # no such tool, and no `use_tool`
+        {"kind": "tool", "name": "add", "arguments": None, "text": None},  # as a real one did with a long list
         {"kind": "tool", "name": "add", "arguments": {"one": "x"}, "text": None},
         {"kind": "tool", "name": "add", "arguments": {"one": 1, "two": 2}, "text": None},
         {"kind": "text", "name": None, "arguments": None, "text": "3"},
@@ -238,13 +239,13 @@ def test_a_slip_of_the_model_does_not_end_the_turn(tmp_path):
     def fake(command, **more):
         return _answering(wires[len(sent)], sent)(command, **more)
 
-    agent = Agent(fixture_model(fake_cli(tmp_path), policy, FixtureVerifier(), lambda: policy, execute=fake), retries=2)
+    agent = Agent(fixture_model(fake_cli(tmp_path), policy, FixtureVerifier(), lambda: policy, execute=fake), retries=3)
     agent.tool_plain(add)
     assert asyncio.run(agent.run("private")).output == "3"
     heard = [request["messages"][-1]["parts"][0]["content"] for request in sent[1:]]
     assert "Unknown tool name: 'clock_now'. Available tools: 'add'" in heard[0]
-    assert [each["loc"] for each in heard[1]] == [["one"], ["two"]]
-    assert heard[2] == "3"
+    assert [each["loc"] for each in heard[1]] == [each["loc"] for each in heard[2]] == [["one"], ["two"]]
+    assert heard[3] == "3"
 
 
 def test_an_answer_in_words_is_the_output_when_a_text_is_all_it_needs(tmp_path):
