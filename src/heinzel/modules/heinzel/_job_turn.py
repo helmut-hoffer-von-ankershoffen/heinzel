@@ -21,8 +21,9 @@ from typing import TYPE_CHECKING, Any, Final
 from heinzel import Kernel
 from heinzel.modules.heinzel._data_journal import WORDS
 from heinzel.modules.heinzel._data_rights import TurnDataRights
+from heinzel.modules.heinzel._job_day import Thinking
 from heinzel.modules.heinzel._job_language import language_line
-from heinzel.modules.heinzel._job_models import Access, HeinzelJob, JobRun, MayRead, Thinking
+from heinzel.modules.heinzel._job_models import Access, HeinzelJob, JobRun, MayRead
 from heinzel.modules.heinzel._job_reads import reading_tools
 from heinzel.modules.heinzel._job_times import moment_words
 from heinzel.modules.heinzel._job_unread import Unread
@@ -93,6 +94,7 @@ class JobTurn:
     title: str = ""
     thinking: Thinking | None = None
     """How hard it thinks, when the person said so."""
+    run_id: str = ""
     meters: "list[TurnMeter]" = field(default_factory=list)
     """What the turn uses, from the moment it begins: also a turn that fails has used it."""
 

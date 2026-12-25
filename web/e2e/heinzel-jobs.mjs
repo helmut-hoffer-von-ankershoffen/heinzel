@@ -59,6 +59,7 @@ const asked = (letter, rest = {}) => ({
   state: "open",
   has: read(),
   job: null,
+  day: null,
   was: null,
   after_reading: false,
   problem: null,
@@ -107,7 +108,7 @@ function workspace({
   widgets = [],
 } = {}) {
   const none = () => ({ session_id: pip, items: [], next_cursor: null });
-  const limit = { usd: 1, used_usd: 0.12, until: null, went_on: 0 };
+  const limit = { usd: 1, used_usd: 0.12, until: null, went_on: 0, unpriced: false };
   const now = { limit, jobs, asks, access, role, service, runs: jobs.length ? [run("run-1")] : [], saved: [] };
   const problem =
     ai === "claude-code"
@@ -261,6 +262,7 @@ function workspace({
       }
       assert.equal(press.digest, ask.digest, "the press names the text that was shown");
       now.asks = now.asks.filter((open) => open !== ask);
+      if (press.yes && ask.day) now.limit = { ...now.limit, usd: ask.day.usd, until: null };
       if (press.yes && ask.heinzel) {
         const [job] = ask.heinzel.jobs;
         const first = { ...run("run-first"), job_id: job.job_id, outcome: "running", seconds: null, report: "" };
@@ -291,7 +293,8 @@ function workspace({
       return begun;
     },
     "/api/heinzel/limit-jobs": ({ usd }) => {
-      now.limit = { ...now.limit, usd: usd || null, until: usd && now.limit.used_usd >= usd ? at(9) : null };
+      const most = usd === "none" ? null : Number(usd);
+      now.limit = { ...now.limit, usd: most, until: most !== null && now.limit.used_usd >= most ? at(9) : null };
       return state();
     },
     "/api/heinzel/go-on": () => {
@@ -541,9 +544,9 @@ async function watch(options) {
 /** Its jobs have used up their day: what that means, the one press that goes on, and how much it may be. */
 async function held(options) {
   const hz = workspace({ jobs: [{ job: talks, state: "on", next_run: at(9), last_run: run("run-1") }] });
-  hz.now.limit = { usd: 1, used_usd: 1.024, until: at(9), went_on: 0 };
+  hz.now.limit = { ...hz.now.limit, used_usd: 1.024, until: at(9) };
   const { page, context, press, sound, errors } = await opened(options.browser, { ...options, view: "held", hz });
-  const why = "Paused until tomorrow: its jobs used about $1.02 today, and their limit is $1.00 a day.";
+  const why = "Paused until tomorrow: its jobs used about $1.02 today at list prices, and their limit is $1.00 a day.";
   await page.getByText(why).waitFor();
   await sound("paused");
   await press(page.getByRole("button", { name: "Go on today" }));
@@ -553,9 +556,26 @@ async function held(options) {
   await costs.getByRole("combobox", { name: "What its jobs may use in a day" }).selectOption("Up to $5.00");
   await page.waitForFunction(() => document.querySelector('select[id] option[value="5"]:checked'));
   assert.equal(hz.now.limit.usd, 5);
+  await costs.getByText("You let them go on today: about $1.02 used so far.").waitFor();
   await sound("limit", costs);
   assert.deepEqual(errors, []);
   await context.close();
+
+  // Said in the chat, more than before is a card, and its press is the yes.
+  const day = { usd: 8, no_limit: false, go_on: false };
+  const said = workspace({
+    jobs: [{ job: talks, state: "on", next_run: at(9), last_run: run("run-1") }],
+    asks: [asked("a", { day })],
+  });
+  const chat = await opened(options.browser, { ...options, view: "held", name: "held-ask", hz: said });
+  const card = chat.page.getByRole("region", { name: "Pip asks for another limit" });
+  await says(card, ["Up to $8.00. Until now: Up to $1.00.", "On a plan that is no bill"]);
+  await chat.sound("asks", card);
+  await chat.press(card.getByRole("button", { name: "Allow" }));
+  await chat.page.getByText("Done. It counts at once.").waitFor();
+  assert.equal(said.now.limit.usd, 8);
+  assert.deepEqual(chat.errors, []);
+  await chat.context.close();
 }
 
 /** Leading a team: Pip asks on Today for one thing more, the text changes under the press, and the new one gets a yes. */

@@ -154,7 +154,7 @@ elif n == 2 and digest:
  name='use_tool'; args={{'name':'playbook:propose','arguments':{{'template':'draftfixture:draft',
         'sha256':digest,'expected_revision':0,'contract':'Inspect the approved source','timeout_seconds':30}}}}
 elif n == report or (n > report and (n-report-1) % 3 == 2):
- name=payload['outputs'][-1]
+ name=payload['report']; assert name
  args={{'report':'Done'}}
 elif (n-report-1) % 3 == 0:
  name='use_tool'; args={{'name':'connected_read','arguments':{{}}}}

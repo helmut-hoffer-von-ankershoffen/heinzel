@@ -65,7 +65,7 @@ open({str(counter)!r}+'-input','w').write(json.dumps(payload))
 if n < len(script):
  wire={{'kind':'tool','name':'use_tool','arguments':{{'name':script[n][0],'arguments':script[n][1]}},'text':None}}
 else:
- name=payload['outputs'][-1]
+ name=payload['report']; assert name
  wire={{'kind':'tool','name':name,'arguments':{{'report':'Mira is ready for your review.'}},'text':None}}
 print(json.dumps({{'type':'result','subtype':'success','is_error':False,'permission_denials':[],
  'structured_output':wire}}))

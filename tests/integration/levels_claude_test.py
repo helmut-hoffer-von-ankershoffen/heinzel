@@ -11,6 +11,7 @@ from heinzel.modules.heinzel._turn_use import TurnMeter
 from heinzel.modules.heinzel._user_chat import UserChatService
 from heinzel.modules.system.runner._process import run_bounded
 from heinzel.modules.system.runner._snapshot import RunnerSnapshotService
+from heinzel.services.core._claude_wire import answering
 from tests.unit.modules.user_chat_test import FixtureConfig, fake_claude, setup_chat
 
 pytestmark = pytest.mark.integration
@@ -43,6 +44,9 @@ def test_a_claude_code_turn_passes_the_levels_alias_and_records_it(tmp_path, lev
     assert turns
     # After them only the unchanging words of the turn, for the model's cache.
     assert all(command[1:-1] == [*COMMAND_FLAGS, MODEL_FLAG, alias, "--system-prompt"] for command in turns)
+    [words] = {command[-1] for command in turns}
+    assert words.endswith(answering(allow_text=True)) or "The listed outputs:" in words
+    assert "hello" not in words
 
 
 def test_only_a_level_alias_passes_through_the_flags():

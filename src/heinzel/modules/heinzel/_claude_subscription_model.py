@@ -5,6 +5,7 @@ The verifier is a trusted host boundary, not an assertion from the CLI, model, u
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._cut_off",
     "heinzel.modules.heinzel._subscription_slots",
     "heinzel.modules.heinzel._tool_words",
     "heinzel.modules.heinzel._turn_authority_fence",
@@ -18,6 +19,7 @@ import math
 import re
 import tempfile
 import threading
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -68,6 +70,7 @@ from heinzel.kernel._claude_code import (
     valid_version,
 )
 from heinzel.kernel._logging import log_event
+from heinzel.modules.heinzel._cut_off import use_until_cut
 from heinzel.modules.heinzel._subscription_slots import SubscriptionSlots
 from heinzel.modules.heinzel._tool_words import DETAILS, ToolWords, meant, spoken, tool_lines
 from heinzel.modules.heinzel._turn_authority_fence import TurnAuthorityFence
@@ -84,6 +87,8 @@ _MAX_RESPONSE = 128 * 1024
 _MAX_REQUESTS = 100
 _TOOL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}")
 """What the name of a tool looks like, here or behind `use_tool`; anything else is no answer in the agreed form."""
+_FENCED = re.compile(r"```(?:json)?\s*\n(.*?)\s*```", re.DOTALL)
+_OBJECT = re.compile(r'\{\s*"')
 _MAX_SECONDS = 7200
 __all__ = [
     "COMMAND_FLAGS",
@@ -135,15 +140,29 @@ class SubscriptionVerifier(Protocol):
         ...
 
 
-async def _run_cancelable(execute: Callable[..., Outcome], command: list[str], **kwargs: object) -> Outcome:
+async def _run_cancelable(
+    execute: Callable[..., Outcome],
+    command: list[str],
+    *,
+    cut: Callable[[str], None] | None = None,
+    **kwargs: object,
+) -> Outcome:
+    """Run it off the loop. Whoever stops waiting ends the process, and `cut` hears what it had printed until then.
+
+    Raises:
+        asyncio.CancelledError: If the caller stops waiting.
+    """
     cancel = threading.Event()
     worker = asyncio.create_task(asyncio.to_thread(execute, command, **kwargs, cancel=cancel))
     try:
         return await asyncio.shield(worker)
     except asyncio.CancelledError:
         cancel.set()
+        printed = ""
         with contextlib.suppress(Exception):  # Process details remain private.
-            await asyncio.shield(worker)
+            printed = (await asyncio.shield(worker)).stdout
+        if cut is not None:
+            cut(printed)
         raise
 
 
@@ -257,7 +276,8 @@ def _usage(use: ClaudeUse | None) -> RequestUsage:
 def _actions(wires: list[Any], names: list[str], outputs: list[ToolDefinition]) -> list[ToolCallPart]:
     """Every action among several answers to one request, as an API's model may ask for several at once.
 
-    An output among them waits: it was written before the actions had a result, and the next request asks for it.
+    An output among them waits: it was written before the actions had a result, and the next request asks for it. A
+    sentence beside an action is for nobody, as when it comes alone.
 
     Raises:
         SubscriptionDeniedError: If one names no tool at all.
@@ -265,7 +285,12 @@ def _actions(wires: list[Any], names: list[str], outputs: list[ToolDefinition]) 
     delivered = {tool.name for tool in outputs}
     found: list[ToolCallPart] = []
     for wire in wires:
-        if wire.kind == "tool" and wire.name is not None and wire.name not in delivered and not wire.text:
+        if (
+            wire.kind == "tool"
+            and wire.name is not None
+            and wire.name not in delivered
+            and (wire.arguments or not wire.text)
+        ):
             call = _called(wire.name, wire.arguments or {}, names)
             if all((call.tool_name, call.args) != (other.tool_name, other.args) for other in found):
                 found.append(call)
@@ -293,27 +318,34 @@ def _main(outputs: list[ToolDefinition]) -> str | None:
     return needed[0] if field.get("type") == "string" else None
 
 
-def _written_out(text: str) -> dict[str, Any]:
-    """The JSON object `text` is; empty when it is anything else."""
-    if not text.lstrip().startswith("{"):
-        return {}
+def _written_out(text: str) -> dict[str, Any] | None:
+    """The JSON object `text` is, also in a code fence; empty for one that is broken, None when it is anything else."""
+    fenced = _FENCED.fullmatch(text.strip())
+    bare = fenced[1] if fenced is not None else text.strip()
+    if _OBJECT.match(bare) is None:
+        return None
     try:
-        found: object = json.loads(text)
+        found: object = json.loads(bare)
     except ValueError:
         return {}
-    return cast("dict[str, Any]", found) if isinstance(found, dict) else {}
+    return cast("dict[str, Any]", found) if isinstance(found, dict) else None
 
 
 def _said(text: str, outputs: list[ToolDefinition]) -> TextPart | ToolCallPart:
     """An answer in words where the turn wants its output tool: the same as naming that tool with these words.
 
     So it is when there is one such tool and a text is all it needs. Else the engine tells the model what it wants.
-    Sometimes the text is that tool's arguments, written out as JSON: then it is the call with these.
+    Sometimes the text is that tool's arguments, written out as JSON: then it is the call with these. Other JSON is not
+    what a person reads, and the model is asked once more; only in a code fence it may be what they wanted.
     """
-    if len(outputs) == 1 and (whole := _written_out(text)):
+    whole = _written_out(text) if len(outputs) == 1 else None
+    if whole is not None:
         schema = outputs[0].parameters_json_schema
-        if set(schema.get("required", [])) <= whole.keys() <= set(schema.get("properties", {})):
-            return ToolCallPart(outputs[0].name, whole)
+        fits = {name: value for name, value in whole.items() if name in schema.get("properties", {})}
+        if fits and set(schema.get("required", [])) <= fits.keys():
+            return ToolCallPart(outputs[0].name, fits)
+        if not whole or not text.lstrip().startswith("`"):
+            return TextPart(text)
     field = _main(outputs)
     if field is not None:
         limit = outputs[0].parameters_json_schema["properties"][field].get("maxLength", len(text))
@@ -436,6 +468,14 @@ class ClaudeSubscriptionModel(Model):
     def system(self) -> str:
         return "claude-code"
 
+    def _until_cut(self, printed: str, sent: int, began: float) -> ClaudeUse:
+        ran = time.monotonic() - began
+        return _claude_wire.use_of(printed) or use_until_cut(printed, sent, ran, self._policy.model)
+
+    def _hear(self, use: ClaudeUse | None) -> None:
+        if use is not None and self._used is not None:
+            self._used(use)
+
     async def request(  # noqa: C901, PLR0912, PLR0915 - one fail-closed admission boundary
         self,
         messages: list[ModelMessage],
@@ -523,6 +563,8 @@ class ClaudeSubscriptionModel(Model):
                 # The ledger lock can block; do not launch on a policy revoked while waiting.
                 if self._current_policy() != self._policy:
                     raise SubscriptionDeniedError(Denial.ACCESS_CHANGED)  # noqa: TRY301
+                sent = sum(len(text.encode(errors="replace")) for text in (*options, payload))
+                began = time.monotonic()
                 outcome = await _run_cancelable(
                     self._execute,
                     [str(executable), *command_flags(self._policy.model), *options],
@@ -531,10 +573,12 @@ class ClaudeSubscriptionModel(Model):
                     env=environment,
                     timeout=self._policy.timeout_seconds,
                     limit=_claude_wire.MAX_STREAM,
+                    cut=lambda printed: self._hear(self._until_cut(printed, sent, began)),
                 )
             use = _claude_wire.use_of(outcome.stdout)
-            if use is not None and self._used is not None:
-                self._used(use)
+            if use is None and outcome.timed_out:
+                use = self._until_cut(outcome.stdout, sent, began)
+            self._hear(use)
             wire = structured_result(outcome)
             outputs = model_request_parameters.output_tools
             several = [type(wire).model_validate(answer) for answer in _claude_wire.answers(outcome.stdout)]

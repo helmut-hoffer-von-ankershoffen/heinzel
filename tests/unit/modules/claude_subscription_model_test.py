@@ -21,6 +21,7 @@ from pydantic_ai.messages import (
 )
 from pydantic_ai.models import ModelRequestParameters
 from pydantic_ai.tools import ToolDefinition
+from pydantic_ai.usage import RequestUsage
 
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._claude_subscription_model import (
@@ -30,6 +31,7 @@ from heinzel.modules.heinzel._claude_subscription_model import (
 )
 from heinzel.modules.heinzel._claude_subscription_model import ClaudeSubscriptionModel as _ClaudeSubscriptionModel
 from heinzel.modules.heinzel._engine import build_agent
+from heinzel.services.core._claude_wire import answering
 from tests._fake_claude import request_of
 
 
@@ -285,8 +287,8 @@ def test_an_answer_in_words_is_the_output_when_a_text_is_all_it_needs(tmp_path):
     wire["text"] = '{"report": "**Today**\\n- By 20:00"}'  # the output's arguments, written out
     [part] = parts("report")
     assert (part.tool_name, part.args) == ("final_result", {"report": "**Today**\n- By 20:00"})
-    wire["text"] = '{"weather": "mild"}'
-    assert parts("report")[0].args == {"report": wire["text"]}
+    wire["text"] = '{"weather": "mild"}'  # no person reads that: the engine asks once more
+    assert [part.content for part in parts("report")] == [wire["text"]]
     wire["text"] = "It is 13:00."
     for other in (parts("report", limit=3), parts("steps"), parts("report", "steps"), parts()):
         assert [part.content for part in other] == ["It is 13:00."]  # the engine asks for its output tool then
@@ -473,6 +475,88 @@ def test_what_the_model_asks_for_at_once_is_done_at_once_and_its_report_waits_fo
     assert called(look, look) == ["mcp__hz__org_agenda"]
     assert called(look, early) == ["mcp__hz__org_agenda"]
     assert called(early, early) == ["final_result"]
+
+
+def test_a_sentence_beside_one_of_several_actions_loses_neither(tmp_path):
+    policy = admission()
+    first = {"kind": "tool", "name": "hz.org_agenda", "arguments": {"days": 2}, "text": "First the agenda."}
+    second = {"kind": "tool", "name": "hz.org_calendar", "arguments": {}}
+    asks = ModelRequestParameters(
+        function_tools=[ToolDefinition(name="mcp__hz__org_agenda"), ToolDefinition(name="mcp__hz__org_calendar")],
+        output_tools=[ToolDefinition(name="final_result", kind="output")],
+        allow_text_output=False,
+    )
+    fake = _answering(second, beside=[first, second])
+    model = fixture_model(fake_cli(tmp_path), policy, FixtureVerifier(), lambda: policy, execute=fake)
+    prompt = [ModelRequest(parts=[UserPromptPart(content="private")])]
+    parts = asyncio.run(model.request(prompt, None, asks)).parts
+    assert [(part.tool_name, part.args) for part in parts] == [
+        ("mcp__hz__org_agenda", {"days": 2}),
+        ("mcp__hz__org_calendar", {}),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("text", "report"),
+    [
+        ('```json\n{"report": "Two things need you."}\n```', "Two things need you."),
+        ('{"report": "Two things need you.", "title": "Your day"}', "Two things need you."),
+        ('{"report": "She said "now" and left."}', None),
+        ('{"answer": "Two things need you."}', None),
+        ("```json\n{'report': 'Two things'}\n```", "the same"),  # no JSON, so perhaps what the person wanted to see
+        ('```json\n{"port": 80}\n```', "the same"),
+        ("{left} is what I would write.", "the same"),
+    ],
+)
+def test_a_report_written_as_json_is_taken_out_or_asked_for_once_more(tmp_path, text, report):
+    """The person reads it on Today and in a notification, and never its wrapping."""
+    policy, sent = admission(), []
+    replies = iter([{"kind": "text", "text": text}, {"kind": "text", "text": "Two things need you."}])
+
+    def fake(command, *, input=None, **more):  # noqa: A002 - the runner's keyword
+        if command[-1].startswith("--"):
+            return _answering({})(command, input=input, **more)
+        return _answering(next(replies), sent)(command, input=input, **more)
+
+    model = fixture_model(fake_cli(tmp_path), policy, FixtureVerifier(), lambda: policy, execute=fake)
+    answer = asyncio.run(Agent(model, output_type=Report).run("What needs me?"))
+    assert answer.output.report == (text if report == "the same" else report or "Two things need you.")
+    assert len(sent) == (2 if report is None else 1)
+
+
+@pytest.mark.parametrize(
+    ("lines", "alias", "seconds", "use", "cost"),
+    [
+        # Two messages, one of them in two lines, and half a line at the end.
+        (
+            [
+                {"id": "a", "model": "claude-haiku-5-5", "usage": {"input_tokens": 3, "output_tokens": 5}},
+                {"id": "a", "model": "claude-haiku-5-5", "usage": {"input_tokens": 3, "output_tokens": 900}},
+                {"id": "b", "model": "claude-haiku-5-5", "usage": {"cache_read_input_tokens": 9000}},
+            ],
+            "haiku",
+            2,
+            (3, 9000, 0, 900),
+            "claude-haiku-5-5",
+        ),
+        # Nothing arrived: the most it can have been.
+        ([], "sonnet", 60, (0, 0, 10_000, 6000), "claude-sonnet-5-5"),
+        ([], None, 60, (0, 0, 10_000, 6000), "claude-opus-5-5"),
+        ([{"id": "a", "model": "claude-of-tomorrow", "usage": {"input_tokens": 9}}], "haiku", 0, (9, 0, 0, 0), "haiku"),
+    ],
+)
+def test_a_request_that_was_cut_off_counts_as_the_most_it_can_have_used(lines, alias, seconds, use, cost):
+    from heinzel.modules.heinzel._cut_off import use_until_cut
+
+    printed = "\n".join(json.dumps({"type": "assistant", "message": line}) for line in lines) + '\n{"type": "assis'
+    found = use_until_cut(printed, 30_000, seconds, alias)
+    assert (found.input_tokens, found.cache_read_tokens, found.cache_write_tokens, found.output_tokens) == use
+    known = cost if "-" in cost else f"claude-{cost}-5-5"
+    spent = RequestUsage(input_tokens=sum(use[:3]), cache_read_tokens=use[1], cache_write_tokens=use[2])
+    spent.output_tokens = use[3]
+    answer = ModelResponse(parts=[], usage=spent, model_name=known, provider_name="anthropic")
+    assert found.cost_usd == pytest.approx(float(answer.cost().total_price), abs=1e-6)
+    assert found.cost_usd > 0
 
 
 def test_the_wire_never_shows_a_name_the_cli_would_take_for_a_tool_of_its_own(tmp_path):
@@ -877,7 +961,8 @@ def test_the_access_check_runs_the_same_admission_as_chat(tmp_path):
 
     assert check_access(executable, fake, "Reply OK", 5) == ("2.1.321", "OK")
     assert seen[:2] == [["--version"], ["--help"]]
-    assert seen[2][:-1] == [*COMMAND_FLAGS, "--system-prompt"]
+    assert seen == [["--version"], ["--help"], [*COMMAND_FLAGS, "--system-prompt", answering(allow_text=True)]]
+    assert 'StructuredOutput(kind="text"' in seen[2][-1]
     with pytest.raises(SubscriptionDeniedError) as error:
         check_access(executable, lambda command, **_: Outcome(0, "2.2.1 (Claude Code)\n", ""), "Reply OK", 5)
     assert error.value.reason == "contract-unproven"

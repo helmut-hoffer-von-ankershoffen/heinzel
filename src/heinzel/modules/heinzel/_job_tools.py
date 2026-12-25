@@ -30,20 +30,19 @@ from typing import TYPE_CHECKING, Annotated, Any, Final, Literal, get_args
 from pydantic import ConfigDict, Field, JsonValue, ValidationError
 
 from heinzel import HeinzelError, Kernel
+from heinzel.modules.heinzel._job_day import DayAsk, DayLimit, Thinking
 from heinzel.modules.heinzel._job_journal import JobJournal, StandingJob
-from heinzel.modules.heinzel._job_limit import dollars, go_on, limit_of, set_limit
+from heinzel.modules.heinzel._job_limit import LEAST, ask_day, dollars, limit_of, set_limit
 from heinzel.modules.heinzel._job_models import (
     Access,
     ClockTime,
     DataWord,
-    DayLimit,
     HeinzelJob,
     JobWhen,
     MayFolder,
     MayRead,
     NewHeinzel,
     Tell,
-    Thinking,
     Weekday,
 )
 from heinzel.modules.heinzel._job_notice import MAX_NOTICE, RunNotice
@@ -186,7 +185,8 @@ class _Uses(_Words):
 
 
 class _DayLimit(_Words):
-    usd: Annotated[float, Field(ge=0, le=1000, allow_inf_nan=False)] | None = None
+    usd: Annotated[float, Field(ge=0.01, le=1000, allow_inf_nan=False)] | None = None
+    no_limit: bool = False
     go_on: bool = False
 
 
@@ -275,7 +275,7 @@ def _difference(before: StandingJob, now: StandingJob) -> str:
             ("Name", quoted(old.title), quoted(new.title)),
             ("Times", when_in_words(old.when), when_in_words(new.when)),
             ("Task", *(quoted(each, start) for each in tasks)),
-            ("Thinking", *(each.thinking or "as hz chooses" for each in (old, new))),
+            ("Thinking", *(getattr(each, "thinking", None) or "as hz chooses" for each in (old, new))),
             ("On Today", *("yes" if each.today else "no" for each in (old, new))),
             ("State", *("paused" if each.paused else "on" for each in (before, now))),
         )
@@ -370,9 +370,11 @@ class JobTools:
             _short(
                 "day_limit",
                 "What all your own jobs together may use in a day; then they pause until tomorrow. Only when your "
-                "person speaks of money or a limit, or lets paused jobs go on.",
+                "person speaks of money or a limit, or lets paused jobs go on. Less counts at once; anything else is "
+                "a card your person presses. To use nothing at all, pause your jobs with job_change.",
                 {
-                    "usd": {"type": "number", "description": "US dollars a day; 0: no limit."},
+                    "usd": {"type": "number", "minimum": LEAST, "description": "US dollars a day."},
+                    "no_limit": {"type": "boolean", "description": "true: they may use as much as they need."},
                     "go_on": {
                         "type": "boolean",
                         "description": "true: they go on today although the limit is reached.",
@@ -501,39 +503,39 @@ class JobTools:
         )
 
     def _day_limit(self, day: _DayLimit) -> str:
-        """Change what the jobs may use in a day, or let them go on; their person asked for it just now.
+        """Lower what the jobs may use in a day; more, no limit or going on today waits for the person's press.
 
         Raises:
-            HeinzelError: If the turn has read what a stranger may have written.
+            HeinzelError: If nothing would change.
         """
-        if self._heard_a_stranger():
-            msg = (
-                "you read or heard your person's private data in this chat, and it may hold a stranger's words; so you "
-                "can't change the limit here. They can do that themselves on your page in the app"
-            )
-            raise HeinzelError(msg)
         crud, before = self._journal.crud, limit_of(self._journal.crud, self._session)
-        if day.usd is not None:
-            set_limit(crud, self._session, day.usd or None)
-        if day.go_on:
-            go_on(crud, self._session)
+        go_on, usd = day.go_on and before.until is not None, None if day.no_limit else day.usd
+        lowers = usd is not None and (before.usd is None or usd < before.usd)
+        if not go_on and (before.usd is None if day.no_limit else usd in {None, before.usd}):
+            msg = "Nothing would change: job_list says how the day stands"
+            raise HeinzelError(msg)
+        if go_on or not lowers or self._heard_a_stranger():
+            asked = DayAsk(usd=usd, no_limit=day.no_limit, go_on=go_on)
+            ask_day(crud, self._session, asked, after_reading=self._heard_a_stranger())
+            return (
+                "Nothing has changed yet: this stands on a card right below your answer and counts once your person "
+                "presses its button. Say so in one short sentence."
+            )
+        set_limit(crud, self._session, usd)
         self._changed()
         self._day_before = self._day_before or before
         now = limit_of(crud, self._session)
-        limit = f"at most {dollars(now.usd)} a day" if now.usd is not None else "no limit"
         stands = "your jobs are paused until tomorrow" if now.until is not None else "your jobs run at their times"
-        return f"It counts at once: {limit}, about {dollars(now.used_usd)} used today, and {stands}."
+        used = f"about {dollars(now.used_usd)} used today at list prices"
+        return f"It counts at once: at most {dollars(now.usd or 0)} a day, {used}, and {stands}."
 
     def _limit_words(self) -> str:
         """What this turn changed about the day's limit, in hz's words; empty when nothing."""
         if (before := self._day_before) is None:
             return ""
         now = limit_of(self._journal.crud, self._session)
-        said = [dollars(each.usd) if each.usd is not None else "no limit" for each in (before, now)]
-        lines = [f"Its jobs may use in a day: {said[1]}. Before: {said[0]}."] if said[0] != said[1] else []
-        if before.until is not None and now.until is None:
-            lines.append("Its jobs go on today.")
-        return " ".join(lines)
+        was, is_now = (dollars(each.usd) if each.usd is not None else "no limit" for each in (before, now))
+        return f"Its jobs may use in a day: {is_now}. Before: {was}." if was != is_now else ""
 
     def _heard_a_stranger(self) -> bool:
         """Whether words somebody else may have written are in this turn; an older hz in memory can't tell."""
@@ -573,8 +575,10 @@ class JobTools:
             task=new.task,
             when=when,
             tell=new.tell,
-            thinking=new.thinking,
             today=new.today,
+            **(
+                {"thinking": new.thinking} if new.thinking is not None else {}
+            ),  # an older hz in memory has no such field
         )
         access = Access(may=new.access())
         look = look_for(new.name, new.look)

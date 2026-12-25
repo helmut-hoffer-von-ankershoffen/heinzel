@@ -4,6 +4,7 @@ from typing import Annotated, Literal
 
 from pydantic import AwareDatetime, ConfigDict, Field, StringConstraints, model_validator
 
+from heinzel.modules.heinzel._job_day import DayAsk, DayLimit, Thinking
 from heinzel.modules.heinzel._job_source import JobSource
 from heinzel.modules.heinzel._session_models import HeinzelAppearance, RequestId, SessionId
 from heinzel.spec._model import BaseModel
@@ -19,7 +20,6 @@ OneLine = StringConstraints(pattern=r"^[^\x00-\x1f\x7f\x85\u2028\u2029]*$")
 ClockTime = Annotated[str, StringConstraints(pattern=r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$")]
 Weekday = Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 Tell = Literal["needs-you", "every-time", "never"]
-Thinking = Literal["quick", "normal", "thorough"]
 DataWord = Literal["work-items", "mail", "calendar", "documents"]
 Folder = Annotated[str, StringConstraints(min_length=2, max_length=1000, pattern=r"^(?:/|~/)[^\x00-\x1f\x7f]*$")]
 """A folder as a full path; `~/` is the home folder, and hz keeps the real path it leads to."""
@@ -149,6 +149,7 @@ class HeinzelAsk(BaseModel):
         default=None, description="All this Heinzel may use after a yes, not only what is new."
     )
     heinzel: NewHeinzel | None = Field(default=None, description="Another Heinzel.")
+    day: DayAsk | None = Field(default=None, description="What its jobs may use in a day (ADR 0203).")
     job: HeinzelJob | None = Field(
         default=None,
         description="One of its own jobs as it would be after a yes. A Heinzel asks for that once it has read private "
@@ -170,12 +171,12 @@ class HeinzelAsk(BaseModel):
 
     @model_validator(mode="after")
     def one_thing(self) -> "HeinzelAsk":
-        """Exactly one of access, a Heinzel or a job.
+        """Exactly one of access, a Heinzel, a job or the limit of a day.
 
         Raises:
             ValueError: If it asks for nothing or for more than one thing.
         """
-        if [self.access, self.heinzel, self.job].count(None) != 2:  # noqa: PLR2004 - all but one
+        if [self.access, self.heinzel, self.job, self.day].count(None) != 3:  # noqa: PLR2004 - all but one
             msg = "A question asks for one thing"
             raise ValueError(msg)
         return self
@@ -208,17 +209,6 @@ class JobRun(BaseModel):
         default=None,
         description="What it cost in US dollars, on a plan what it is worth at list prices; null when not known.",
     )
-
-
-class DayLimit(BaseModel):
-    """How much the jobs of a Heinzel may use in one day, and how today stands."""
-
-    usd: float | None = Field(description="In US dollars, on a plan at list prices; null: no limit.")
-    used_usd: float = Field(description="What today's runs have used so far.")
-    until: AwareDatetime | None = Field(
-        default=None, description="When the jobs go on by themselves, if they have used up their day; null otherwise."
-    )
-    went_on: int = Field(default=0, description="How often the person let them go on today all the same.")
 
 
 class JobView(BaseModel):

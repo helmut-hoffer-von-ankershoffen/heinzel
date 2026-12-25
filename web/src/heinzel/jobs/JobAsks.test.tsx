@@ -143,6 +143,46 @@ it("shows what would be new about a job beside what stands today, and warns afte
   expect(await press?.json()).toEqual({ session_id: pip, ask_id: "ask-job", digest: "c".repeat(64), yes: true });
 });
 
+it("names another level of a job, for the yes covers it too", async () => {
+  hz(heinzelJobs({ asks: [change({ job: morning({ thinking: "thorough" }) })] }), () => heinzelJobs());
+  show();
+  const card = await screen.findByRole("region", { name: CHANGE });
+  expect(within(card).getByRole("region", { name: "How hard it thinks" })).toHaveTextContent("ThoroughUntil now: Auto");
+});
+
+const wish = (day: Partial<NonNullable<HeinzelAsk["day"]>>) =>
+  ask({ access: null, why: "", day: { usd: null, no_limit: false, go_on: false, ...day } });
+
+it("raises the limit of a day only after a press, with what holds until then", async () => {
+  const start = heinzelJobs({ asks: [wish({ usd: 5 })] });
+  const { calls, set } = hz(start, () => set(heinzelJobs()));
+  show();
+  const card = await screen.findByRole("region", { name: "Pip asks for another limit" });
+  expect(card).toHaveTextContent("What its jobs may use in a day: Up to $5.00. Until now: Up to $1.00.");
+  expect(card).toHaveTextContent("On a plan that is no bill, but your plan has less left.");
+  await expectAccessible(card);
+  await userEvent.click(within(card).getByRole("button", { name: "Allow" }));
+  expect(await screen.findByText("Done. It counts at once.")).toBeVisible();
+  const [press] = posted(calls, "/heinzel/answer-ask");
+  expect(await press?.json()).toMatchObject({ digest: "a".repeat(64), yes: true });
+});
+
+it("lets paused jobs go on today after a press", async () => {
+  const limit = { usd: 1, used_usd: 1.02, until: "2026-03-05T00:00:00+01:00", went_on: 0, unpriced: false };
+  hz(heinzelJobs({ asks: [wish({ go_on: true })], limit }), () => heinzelJobs());
+  show();
+  const card = await screen.findByRole("region", { name: "Pip asks to go on today" });
+  expect(card).toHaveTextContent("Its jobs used about $1.02 today and are paused. They go on, for up to $1.00 more.");
+  expect(within(card).getByRole("button", { name: "Go on today" })).toBeEnabled();
+});
+
+it("says that no limit is asked for", async () => {
+  hz(heinzelJobs({ asks: [wish({ no_limit: true })] }), () => heinzelJobs());
+  show();
+  const card = await screen.findByRole("region", { name: "Pip asks for another limit" });
+  expect(card).toHaveTextContent("What its jobs may use in a day: No limit. Until now: Up to $1.00.");
+});
+
 it("marks what is new and what fell out of a long task", async () => {
   const task = "Check my email and all my calendars, including the family calendar. Keep it brief.";
   const now = "Check my email and all my calendars. Leave out newsletters. Keep it brief.";
@@ -172,7 +212,7 @@ it("shows the whole job when there is nothing to compare it with, with every cha
     within(card)
       .getAllByRole("heading", { level: 4 })
       .map((item) => item.textContent),
-  ).toEqual(["What it does", "When", "Name", "Notification", "Report"]);
+  ).toEqual(["What it does", "When", "Name", "Notification", "How hard it thinks", "Report"]);
   expect(card).not.toHaveTextContent(/Until now|stays as it is/);
 });
 

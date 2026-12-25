@@ -5,8 +5,8 @@ own words and its tools, goes in front as the system prompt. The conversation fo
 Claude Code marks the end of both for the model's cache, so the next request reads all but its newest messages at a
 tenth of the price. A block is therefore written the same way every time: no clock, no id and no count in it.
 
-The system prompt stands in the command line, where other programs of the same person can read it: nothing the person
-said, and nothing about them, may be in it.
+The system prompt stands in the command line, which other programs on this computer can read, on Linux those of other
+people too: nothing the person said, and nothing about them, may be in it.
 
 A file of its own, which no published hz has loaded (ADR 0180).
 """
@@ -14,7 +14,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 import json
 import math
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Final, cast
 
 SYSTEM_FLAG: Final = "--system-prompt"
@@ -138,6 +138,16 @@ def _dollars(value: object) -> float | None:
     return float(value) if math.isfinite(value) and value >= 0 else None
 
 
+def counted(usage: dict[str, object]) -> ClaudeUse:
+    """The tokens in Claude Code's own words, of a whole request or of one message."""
+    return ClaudeUse(
+        input_tokens=_count(usage.get("input_tokens")),
+        cache_read_tokens=_count(usage.get("cache_read_input_tokens")),
+        cache_write_tokens=_count(usage.get("cache_creation_input_tokens")),
+        output_tokens=_count(usage.get("output_tokens")),
+    )
+
+
 def use_of(stdout: str) -> ClaudeUse | None:
     """What the request used, also when its answer was no use; None when Claude Code said nothing of it."""
     rows = results(stdout)
@@ -145,15 +155,11 @@ def use_of(stdout: str) -> ClaudeUse | None:
         return None
     row = rows[-1]
     usage = row.get("usage")
-    counts = cast("dict[str, object]", usage) if isinstance(usage, dict) else {}
     by_model = row.get("modelUsage")
     models = cast("dict[str, object]", by_model) if isinstance(by_model, dict) else {}
-    use = ClaudeUse(
+    use = replace(
+        counted(cast("dict[str, object]", usage) if isinstance(usage, dict) else {}),
         model=max(models, key=lambda name: _written(models[name]), default=None),
-        input_tokens=_count(counts.get("input_tokens")),
-        cache_read_tokens=_count(counts.get("cache_read_input_tokens")),
-        cache_write_tokens=_count(counts.get("cache_creation_input_tokens")),
-        output_tokens=_count(counts.get("output_tokens")),
         cost_usd=_dollars(row.get("total_cost_usd")),
     )
     return use if use.all_input or use.output_tokens or use.cost_usd else None

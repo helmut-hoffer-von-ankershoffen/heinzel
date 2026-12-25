@@ -7,6 +7,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._job_day",
     "heinzel.modules.heinzel._job_journal",
     "heinzel.modules.heinzel._job_left",
     "heinzel.modules.heinzel._job_limit",
@@ -33,10 +34,11 @@ from rich.console import RenderableType
 from heinzel import CurrentUser, HeinzelError, Kernel, Module, NothingDue, TextWidget, WidgetViews
 from heinzel.kernel import PRIVATE_WRITE, DaemonAttestation
 from heinzel.kernel.ai._agent_writes import caller_or_none
+from heinzel.modules.heinzel._job_day import Thinking
 from heinzel.modules.heinzel._job_journal import JobJournal, StandingJob
 from heinzel.modules.heinzel._job_left import FOLDER
+from heinzel.modules.heinzel._job_limit import LEAST, answer_day, limit_of, open_day_ask, set_limit
 from heinzel.modules.heinzel._job_limit import go_on as let_go_on
-from heinzel.modules.heinzel._job_limit import limit_of, set_limit
 from heinzel.modules.heinzel._job_models import (
     MAX_ROLE,
     MAX_TASK,
@@ -50,7 +52,6 @@ from heinzel.modules.heinzel._job_models import (
     JobView,
     JobWhen,
     Tell,
-    Thinking,
 )
 from heinzel.modules.heinzel._job_reader import is_the_owner
 from heinzel.modules.heinzel._job_reads import readable, refuse_unable
@@ -159,7 +160,10 @@ def jobs_view(crud: SessionCrud, kernel: Kernel, session: str) -> HeinzelJobs:
         role=now.role,
         jobs=[_view(journal, session, job, retired=now.retired, held_until=limit.until) for job in now.jobs],
         access=now.access,
-        asks=[ask if ask.heinzel is None else ask.model_copy(update={"problem": new}) for ask in now.asks],
+        asks=[
+            ask if ask.heinzel is None else ask.model_copy(update={"problem": new})
+            for ask in [*now.asks, *filter(None, [open_day_ask(crud, session) if not now.retired else None])]
+        ],
         problem=chat.access_problem(session),
         zone=zone_name(),
         home=str(Path.home()),
@@ -303,13 +307,24 @@ def _register_limit(module: Module) -> None:
         current: CurrentUser,
         session_id: Identity,
         usd: Annotated[
-            float,
-            Field(ge=0, le=1000, allow_inf_nan=False, description="US dollars a day, at list prices; 0: no limit."),
+            str,
+            Field(
+                pattern=r"^(?:none|\d{1,4}(?:\.\d{1,2})?)$",
+                description="US dollars a day at list prices, like 2.50; none: no limit.",
+            ),
         ],
     ) -> HeinzelJobs:
-        """Say how much a Heinzel's jobs may use in a day; then they pause until tomorrow."""
+        """Say how much a Heinzel's jobs may use in a day; then they pause until tomorrow.
+
+        Raises:
+            HeinzelError: If it isn't you, or the amount is less than a cent.
+        """
         _owner(current)
-        set_limit(service, session_id, usd or None)
+        limit = None if usd == "none" else float(usd)
+        if limit is not None and limit < LEAST:
+            msg = "A cent is the least; to let its jobs use nothing, pause them"
+            raise HeinzelError(msg)
+        set_limit(service, session_id, limit)
         return _changed(service, kernel, session_id)
 
     @module.operation(
@@ -366,7 +381,11 @@ def _register_access(module: Module) -> None:
             HeinzelError: If it isn't you in the app, or the question is closed or changed.
         """
         _pressed(current)
-        made = JobJournal(service).answer(session_id, ask_id, digest, yes=yes)
+        made = None
+        if answer_day(service, session_id, ask_id, digest, yes=yes):
+            _jobs_changed.tell(kernel.settings.state_dir)
+        else:
+            made = JobJournal(service).answer(session_id, ask_id, digest, yes=yes)
         if made is not None:
             created, new = made
             _jobs_changed.tell(kernel.settings.state_dir)

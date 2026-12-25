@@ -21,7 +21,7 @@ from heinzel.modules.heinzel._job_models import (
     NewHeinzel,
 )
 from heinzel.modules.heinzel._job_records import ANSWERED, ASKED
-from heinzel.modules.heinzel._job_tools import job_id_for, look_for
+from heinzel.modules.heinzel._job_tools import JobTools, job_id_for, look_for
 from heinzel.modules.heinzel._session_bodies import immutable_body
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import MessageRequest
@@ -445,16 +445,51 @@ def test_what_somebody_approved_before_it_had_a_new_field_stays_approved(kernel,
                 JobJournal(crud).access(session)
 
 
-def test_the_limit_of_a_day_is_an_amount_the_person_says_and_zero_is_none(through, saved):
+def test_the_limit_of_a_day_is_an_amount_or_the_word_none(through, saved):
     del saved
-    assert through("limit-jobs", usd=2.5).limit.usd == 2.5
+    assert through("limit-jobs", usd="2.50").limit.usd == 2.5
     with pytest.raises((HeinzelError, ValidationError, TypeError)):
         through("limit-jobs")  # else a look at the command's name would take the limit away
+    for wrong in ("0", "0.00", "-1", "", "1e3", "nan", "many"):  # to use nothing is a pause, not "no limit"
+        with pytest.raises((HeinzelError, ValidationError)):
+            through("limit-jobs", usd=wrong)
     assert through("jobs").limit.usd == 2.5
-    assert through("limit-jobs", usd=0).limit.usd is None
     for who in ({"way": "mcp-stdio", "caller": "agent"}, {"caller": "local-agent"}):
         with pytest.raises(HeinzelError):
-            through("limit-jobs", usd=5, **who)
+            through("limit-jobs", usd="5", **who)
         with pytest.raises(HeinzelError):
             through("go-on", **who)
-    assert through("jobs").limit.usd is None
+    assert through("limit-jobs", usd="none").limit.usd is None
+
+
+def test_more_for_a_day_waits_for_a_press_in_the_app(through, saved, kernel, user, session):
+    del saved
+    with user.local("cli"):
+        JobTools(kernel.resolve(SessionCrud), session, None).dispatch("day_limit", {"usd": 5})
+    [ask] = through("jobs").asks
+    assert (ask.day.usd, ask.state, ask.by) == (5, "open", "heinzel")
+    for who in ({"way": "cli"}, {"way": "api-bearer", "caller": "token"}, {"caller": "heinzel"}):
+        with pytest.raises(HeinzelError):
+            answer(through, ask, **who)
+    assert through("jobs").limit.usd == 1
+    after = answer(through, ask)
+    assert (after.limit.usd, after.asks, after.created) == (5, [], None)
+
+
+@pytest.mark.parametrize("level", [None, "thorough"])
+def test_an_hz_of_before_there_were_levels_reads_a_job_all_the_same(kernel, user, session, through, level):
+    """It forbids fields it doesn't know, and one job it can't read stops them all; so the level stands beside."""
+    known = {"job_id", "title", "task", "when", "tell", "today"}
+    [view] = through("save-job", task=TASK, title=TITLE, thinking=level).jobs
+    assert view.job.thinking == level
+    with user.local("cli"):
+        crud = kernel.resolve(SessionCrud)
+        [kept] = [event for event in crud.repository.control_read(session).events if event.kind == "job.saved"]
+        assert crud.read_body(session, kept).keys() == known
+        assert kept.data.get("thinking") == level
+        ask = JobJournal(crud).ask(session, CLOCK, by="heinzel")
+        [asked] = [event for event in crud.repository.control_read(session).events if event.kind == ASKED]
+        body = crud.read_body(session, asked)
+    assert body["heinzel"]["jobs"][0].keys() == known
+    assert digest_of(body["heinzel"]) == body["digest"] == ask.digest
+    assert "day" not in body

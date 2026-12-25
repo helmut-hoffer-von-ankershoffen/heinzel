@@ -8087,9 +8087,46 @@
         "title": "DataRights",
         "type": "object"
       },
+      "DayAsk": {
+        "description": "What a Heinzel asks about the limit of its jobs' day.",
+        "properties": {
+          "go_on": {
+            "default": false,
+            "description": "Let the jobs go on today, for as much once more.",
+            "title": "Go On",
+            "type": "boolean"
+          },
+          "no_limit": {
+            "default": false,
+            "description": "No limit from then on.",
+            "title": "No Limit",
+            "type": "boolean"
+          },
+          "usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "So many US dollars a day; null: that stays as it is.",
+            "title": "Usd"
+          }
+        },
+        "title": "DayAsk",
+        "type": "object"
+      },
       "DayLimit": {
         "description": "How much the jobs of a Heinzel may use in one day, and how today stands.",
         "properties": {
+          "unpriced": {
+            "default": false,
+            "description": "Whether hz knows no price for the AI that did the latest run: then the limit can't hold the jobs.",
+            "title": "Unpriced",
+            "type": "boolean"
+          },
           "until": {
             "anyOf": [
               {
@@ -11224,6 +11261,17 @@
             ],
             "title": "By",
             "type": "string"
+          },
+          "day": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DayAsk"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What its jobs may use in a day (ADR 0203)."
           },
           "digest": {
             "description": "What the press must name.",
@@ -30980,11 +31028,10 @@
             "type": "string"
           },
           "usd": {
-            "description": "US dollars a day, at list prices; 0: no limit.",
-            "maximum": 1000.0,
-            "minimum": 0.0,
+            "description": "US dollars a day at list prices, like 2.50; none: no limit.",
+            "pattern": "^(?:none|\\d{1,4}(?:\\.\\d{1,2})?)$",
             "title": "Usd",
-            "type": "number"
+            "type": "string"
           }
         },
         "required": [
@@ -35743,7 +35790,7 @@
     },
     "/heinzel/limit-jobs": {
       "post": {
-        "description": "Say how much a Heinzel's jobs may use in a day; then they pause until tomorrow.",
+        "description": "Say how much a Heinzel's jobs may use in a day; then they pause until tomorrow.\n\nRaises:\n    HeinzelError: If it isn't you, or the amount is less than a cent.",
         "operationId": "heinzel_limit_jobs",
         "requestBody": {
           "content": {

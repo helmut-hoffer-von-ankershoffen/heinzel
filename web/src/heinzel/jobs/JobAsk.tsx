@@ -11,11 +11,15 @@ import { seen } from "./words";
 const lines = (text: string) => text.split("\n").map(seen).join("\n");
 
 /** Each part of a job in words, in the order a person asks for them. */
-const PARTS: readonly { part: "task" | "when" | "title" | "tell" | "today"; words: (job: HeinzelJob) => string }[] = [
+const PARTS: readonly {
+  part: "task" | "when" | "title" | "tell" | "thinking" | "today";
+  words: (job: HeinzelJob) => string;
+}[] = [
   { part: "task", words: ({ task }) => lines(task) },
   { part: "when", words: ({ when }) => whenWords(when) },
   { part: "title", words: ({ title }) => seen(title) },
   { part: "tell", words: ({ tell }) => t(`jobs.new.tell.${tell}`, { place: "" }) },
+  { part: "thinking", words: ({ thinking }) => t(`jobs.field.thinking.${thinking ?? "auto"}`) },
   { part: "today", words: ({ today }) => t(today ? "jobs.other.today.yes" : "jobs.other.today.no") },
 ];
 

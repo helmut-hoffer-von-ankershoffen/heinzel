@@ -1143,6 +1143,9 @@ export interface paths {
         /**
          * Say how much a Heinzel's jobs may use in a day; then they pause until tomorrow.
          * @description Say how much a Heinzel's jobs may use in a day; then they pause until tomorrow.
+         *
+         *     Raises:
+         *         HeinzelError: If it isn't you, or the amount is less than a cent.
          */
         post: operations["heinzel_limit_jobs"];
         delete?: never;
@@ -10530,10 +10533,39 @@ export interface components {
             session_id: string;
         };
         /**
+         * DayAsk
+         * @description What a Heinzel asks about the limit of its jobs' day.
+         */
+        DayAsk: {
+            /**
+             * Go On
+             * @description Let the jobs go on today, for as much once more.
+             * @default false
+             */
+            go_on: boolean;
+            /**
+             * No Limit
+             * @description No limit from then on.
+             * @default false
+             */
+            no_limit: boolean;
+            /**
+             * Usd
+             * @description So many US dollars a day; null: that stays as it is.
+             */
+            usd?: number | null;
+        };
+        /**
          * DayLimit
          * @description How much the jobs of a Heinzel may use in one day, and how today stands.
          */
         DayLimit: {
+            /**
+             * Unpriced
+             * @description Whether hz knows no price for the AI that did the latest run: then the limit can't hold the jobs.
+             * @default false
+             */
+            unpriced: boolean;
             /**
              * Until
              * @description When the jobs go on by themselves, if they have used up their day; null otherwise.
@@ -12208,6 +12240,8 @@ export interface components {
              * @enum {string}
              */
             by: "heinzel" | "person";
+            /** @description What its jobs may use in a day (ADR 0203). */
+            day?: components["schemas"]["DayAsk"] | null;
             /**
              * Digest
              * @description What the press must name.
@@ -23507,9 +23541,9 @@ export interface components {
             session_id: string;
             /**
              * Usd
-             * @description US dollars a day, at list prices; 0: no limit.
+             * @description US dollars a day at list prices, like 2.50; none: no limit.
              */
-            usd: number;
+            usd: string;
         };
         /** heinzel_new_chat_Input */
         heinzel_new_chat_Input: {
@@ -24735,6 +24769,7 @@ export type SchemaDataMissed = components['schemas']['DataMissed'];
 export type SchemaDataQuestion = components['schemas']['DataQuestion'];
 export type SchemaDataRight = components['schemas']['DataRight'];
 export type SchemaDataRights = components['schemas']['DataRights'];
+export type SchemaDayAsk = components['schemas']['DayAsk'];
 export type SchemaDayLimit = components['schemas']['DayLimit'];
 export type SchemaDayLine = components['schemas']['DayLine'];
 export type SchemaDefaultView = components['schemas']['DefaultView'];

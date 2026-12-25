@@ -8,8 +8,8 @@ import { expectAccessible, mockApi } from "@/test/render";
 import { HeldUntilTomorrow, LimitChoice } from "./DayLimit";
 import type { HeinzelJobs } from "./types";
 
-const held = { usd: 1, used_usd: 1.024, until: "2026-03-05T00:00:00+01:00", went_on: 0 };
-const free = { usd: 1, used_usd: 0.12, until: null, went_on: 0 };
+const held = { usd: 1, used_usd: 1.024, until: "2026-03-05T00:00:00+01:00", went_on: 0, unpriced: false };
+const free = { usd: 1, used_usd: 0.12, until: null, went_on: 0, unpriced: false };
 const jobs = (limit: HeinzelJobs["limit"]) => heinzelJobs({ jobs: [view()], limit });
 
 const sent = (calls: Request[], path: string) =>
@@ -19,7 +19,9 @@ it("says that the jobs wait for tomorrow, and one press lets them go on", async 
   const { calls } = mockApi({ "/api/heinzel/go-on": jobs(free) });
   const { container } = renderPage(<HeldUntilTomorrow sessionId={pip} jobs={jobs(held)} />);
   expect(
-    screen.getByText("Paused until tomorrow: its jobs used about $1.02 today, and their limit is $1.00 a day."),
+    screen.getByText(
+      "Paused until tomorrow: its jobs used about $1.02 today at list prices, and their limit is $1.00 a day.",
+    ),
   ).toBeVisible();
   await expectAccessible(container);
   await userEvent.click(screen.getByRole("button", { name: "Go on today" }));
@@ -42,8 +44,8 @@ it("sets another amount, or none, at once", async () => {
   await userEvent.selectOptions(choice, "No limit");
   await waitFor(async () =>
     expect(await sent(calls, "/api/heinzel/limit-jobs")).toEqual([
-      { session_id: pip, usd: 2 },
-      { session_id: pip, usd: 0 },
+      { session_id: pip, usd: "2" },
+      { session_id: pip, usd: "none" },
     ]),
   );
 });
@@ -52,6 +54,19 @@ it("keeps an amount that is none of the choices", () => {
   mockApi({});
   renderPage(<LimitChoice sessionId={pip} jobs={jobs({ ...free, usd: 0.75 })} />);
   expect(screen.getByRole("combobox")).toHaveDisplayValue("Up to $0.75");
+});
+
+it("says that it can't hold an AI whose price hz doesn't know", () => {
+  mockApi({});
+  renderPage(<LimitChoice sessionId={pip} jobs={jobs({ ...free, unpriced: true })} />);
+  expect(screen.getByText(/^The price of its AI is not known here, so this limit can't hold its jobs/)).toBeVisible();
+  expect(screen.queryByText(/^Then they pause/)).not.toBeInTheDocument();
+});
+
+it("says that more than the limit was used because the person let them go on", () => {
+  mockApi({});
+  renderPage(<LimitChoice sessionId={pip} jobs={jobs({ ...free, used_usd: 1.3, went_on: 1 })} />);
+  expect(screen.getByText("You let them go on today: about $1.30 used so far.")).toBeVisible();
 });
 
 it("says why when hz did not take it", async () => {

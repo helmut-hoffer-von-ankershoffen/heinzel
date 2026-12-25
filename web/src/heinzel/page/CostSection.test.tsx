@@ -38,6 +38,20 @@ describe("what a Heinzel costs", () => {
     await expectAccessible(container);
   });
 
+  it("says that a price is not known, never that it was little", async () => {
+    const onKey = (key: string, cost: number, unpriced: number) => ({ ...row(key, "Helmi", 12, cost), unpriced });
+    const job = [onKey(`${sessionId}/job-a`, 0, 12), onKey(`${sessionId}/job-b`, 0.4, 3)];
+    mockApi({ "/api/ai/usage": { breakdowns: { heinzel: [{ ...onKey(sessionId, 0.4, 16), runs: 30 }], job } } });
+    renderPage(<CostSection sessionId={sessionId} />);
+    expect((await screen.findByText("This month")).nextSibling).toHaveTextContent(
+      "Worth about $0.40 · your plan covers it, and more at a price hz doesn't know",
+    );
+    const [first, second] = screen.getAllByText("Helmi");
+    expect(first?.nextSibling).toHaveTextContent("Price not known");
+    expect(second?.nextSibling).toHaveTextContent("about $0.40 for 12 runs, and more at a price hz doesn't know");
+    expect(screen.getByText("Talking with you").nextSibling).toHaveTextContent("Price not known");
+  });
+
   it("is not there for a Heinzel that used nothing yet", async () => {
     mockApi({ "/api/ai/usage": { breakdowns: { heinzel: [row("hz-other", "Tom", 9, 9)], job: [] } } });
     const { client } = renderPage(<CostSection sessionId={sessionId} />);

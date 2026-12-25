@@ -12,6 +12,8 @@ export type HeinzelJobs = Full<Schemas["HeinzelJobs"]>;
 /** What hz answers to a press; after a yes to a new Heinzel, `created` is its session. */
 export type Answered = Full<Schemas["Answered"]>;
 export type HeinzelAsk = HeinzelJobs["asks"][number];
+/** What a Heinzel asks about the limit of its jobs' day. */
+export type DayAsk = NonNullable<HeinzelAsk["day"]>;
 export type NewHeinzel = NonNullable<HeinzelAsk["heinzel"]>;
 /** All a Heinzel may use, in every one of its jobs. */
 export type Access = HeinzelJobs["access"];

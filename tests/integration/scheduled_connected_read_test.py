@@ -524,7 +524,7 @@ elif len(parts) == 1:
  ref=value['observed_items'][0]['reference']
  name='use_tool'; args={{'name':'notification:send','arguments':{{'item_ref':ref,'title':'Title','body':'Body'}}}}
 else:
- name=payload['outputs'][-1]
+ name=payload['report']; assert name
  args={{'report':'Done'}}
 wire={{'kind':'tool','name':name,'arguments':args,'text':None}}
 print(json.dumps({{'type':'result','subtype':'success','is_error':False,'permission_denials':[],'structured_output':wire}}))

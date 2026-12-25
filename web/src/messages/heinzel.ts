@@ -68,6 +68,8 @@ export const heinzel = {
   "page.doing.never": "Not yet",
   "page.cost": "What it costs",
   "page.cost.month": "This month",
+  "page.cost.noPrice": "Price not known",
+  "page.cost.noPrice.some": "{words}, and more at a price hz doesn't know",
   "page.cost.chat": "Talking with you",
   "page.cost.run": "{money} for 1 run",
   "page.cost.runs": "{money} for {count} runs",

@@ -94,10 +94,10 @@ it("changes the time, the notification and Today, each with nothing beside it (a
   await userEvent.click(screen.getByRole("switch", { name: "Show its report on your Today page" }));
   await waitFor(() => expect(saved.at(-1)).toMatchObject({ tell: "never", today: true, at: ["06:30"] }));
   const thinks = screen.getByRole("combobox", { name: "How hard it thinks" });
-  expect(thinks).toHaveDisplayValue("hz chooses");
+  expect(thinks).toHaveDisplayValue("Auto");
   await userEvent.selectOptions(thinks, "Thorough");
   await waitFor(() => expect(saved.at(-1)).toMatchObject({ thinking: "thorough", today: true }));
-  await userEvent.selectOptions(thinks, "hz chooses");
+  await userEvent.selectOptions(thinks, "Auto");
   await waitFor(() => expect(saved.at(-1)).toMatchObject({ thinking: null }));
 });
 

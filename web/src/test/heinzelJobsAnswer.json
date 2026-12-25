@@ -61,10 +61,11 @@
           "may": []
         }
       },
+      "day": null,
       "job": null,
       "was": null,
       "after_reading": false,
-      "digest": "829f91bcb6f93ff9f8ad40350bb96e626e187234ae95ee73eef94fff25f059f6",
+      "digest": "2856d750f542c95cd7baeb4af87d28b6069eccff0061d73623145468e7ed53f8",
       "asked_at": "2026-03-04T12:00:00Z",
       "state": "open",
       "has": {
@@ -86,6 +87,7 @@
         ]
       },
       "heinzel": null,
+      "day": null,
       "job": null,
       "was": null,
       "after_reading": false,
@@ -105,7 +107,8 @@
     "usd": 1.0,
     "used_usd": 0.0,
     "until": null,
-    "went_on": 0
+    "went_on": 0,
+    "unpriced": false
   },
   "service": false,
   "readable": ["calendar", "work-items"],

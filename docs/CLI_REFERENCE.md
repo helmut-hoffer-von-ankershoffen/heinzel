@@ -1428,7 +1428,7 @@ $ hz heinzel limit-jobs [OPTIONS] {session_id} {usd}
 **Arguments**:
 
 * `session_id <str>`: [required]
-* `usd <float>`: US dollars a day, at list prices; 0: no limit.  [required]
+* `usd <str>`: US dollars a day at list prices, like 2.50; none: no limit.  [required]
 
 **Options**:
 

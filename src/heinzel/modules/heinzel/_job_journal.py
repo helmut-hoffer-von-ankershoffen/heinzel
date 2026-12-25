@@ -9,6 +9,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._job_day",
     "heinzel.modules.heinzel._job_records",
     "heinzel.modules.heinzel._session_bodies",
     "heinzel.modules.heinzel._session_crud",
@@ -23,11 +24,12 @@ import unicodedata
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any, Final, cast
+from typing import TYPE_CHECKING, Any, Final, cast, get_args
 
 from pydantic import ValidationError
 
 from heinzel import HeinzelError, SessionEvent, SessionWriter
+from heinzel.modules.heinzel._job_day import Thinking
 from heinzel.modules.heinzel._job_models import Access, HeinzelAsk, HeinzelJob, JobRun, MayFolder, NewHeinzel
 from heinzel.modules.heinzel._job_records import (
     ANSWERED,
@@ -67,9 +69,18 @@ def digest_of(asked: "Access | NewHeinzel | HeinzelJob | JsonValue") -> str:
     A question that was stored is checked by its own text: a field that a later hz adds isn't in it, so what somebody
     approved stays approved. That field's default must therefore mean what held before there was one.
     """
-    fields = asked.model_dump(mode="json") if isinstance(asked, BaseModel) else asked
+    fields = _stored(asked) if isinstance(asked, BaseModel) else asked
     text = json.dumps(fields, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(text.encode()).hexdigest()
+
+
+def _stored(asked: "Access | NewHeinzel | HeinzelJob") -> "dict[str, JsonValue]":
+    """What is asked, as it is stored. A level nobody chose isn't in it, for an hz of before there were any reads it."""
+    fields: dict[str, Any] = asked.model_dump(mode="json")
+    for job in [fields] if isinstance(asked, HeinzelJob) else fields.get("jobs", []):
+        if job["thinking"] is None:
+            del job["thinking"]
+    return fields
 
 
 def placed(access: Access) -> Access:
@@ -164,8 +175,11 @@ class JobJournal:
         return ask
 
     def _job(self, session: str, event: SessionEvent) -> HeinzelJob:
+        stored = self.crud.read_body(session, event)
+        if isinstance(stored, dict) and (level := event.data.get("thinking")) in get_args(Thinking):
+            stored = {**stored, "thinking": level}
         try:
-            return HeinzelJob.model_validate(self.crud.read_body(session, event))
+            return HeinzelJob.model_validate(stored)
         except ValidationError:
             msg = "A saved job of this Heinzel can't be read; remove it and make it again"
             raise HeinzelError(msg) from None
@@ -265,9 +279,13 @@ class JobJournal:
             if before is None and len(facts.jobs) >= MAX_JOBS:
                 msg = f"A Heinzel can have {MAX_JOBS} jobs; remove one first"
                 raise HeinzelError(msg)
-            body = immutable_body(writer, "job", job.model_dump(mode="json"), control=True)
+            # The level stands beside the job: an hz of before there were any reads the job and chooses for itself.
+            words = job.model_dump(mode="json", exclude={"thinking"})
+            body = immutable_body(writer, "job", words, control=True)
             new_times = before is None or before.when != job.when
             data = {**body.model_dump(mode="json"), "job_id": job.job_id, "new_times": new_times, **self._who()}
+            if job.thinking is not None:
+                data["thinking"] = job.thinking
             writer.append(SAVED, data=data)
             return job
 
@@ -345,11 +363,14 @@ class JobJournal:
             if len(now.asks) >= MAX_OPEN:
                 msg = f"This Heinzel waits for {MAX_OPEN} answers already; answer some of them first"
                 raise HeinzelError(msg)
-            self._keep(writer, ask, about)
+            self._keep(writer, ask, about, asked)
             return ask.model_copy(update={"has": now.access, "was": self._was(session, facts_of(events), ask)})
 
-    def _keep(self, writer: SessionWriter, ask: HeinzelAsk, about: str) -> None:
-        body = immutable_body(writer, "job-ask", ask.model_dump(mode="json"), control=True)
+    def _keep(
+        self, writer: SessionWriter, ask: HeinzelAsk, about: str, asked: Access | NewHeinzel | HeinzelJob
+    ) -> None:
+        words = ask.model_dump(mode="json", exclude={"day"}) | {about: _stored(asked)}
+        body = immutable_body(writer, "job-ask", words, control=True)
         data = {**body.model_dump(mode="json"), "about": about, "digest": ask.digest, **self._who()}
         if ask.job is not None:
             data["job_id"] = ask.job.job_id
@@ -413,7 +434,7 @@ class JobJournal:
                     digest=digest_of(new.access),
                     asked_at=datetime.now(UTC),
                 )
-                self._keep(writer, ask, "access")
+                self._keep(writer, ask, "access", new.access)
                 writer.append(ANSWERED, key=ask_id, data={"yes": True, "digest": ask.digest, **self._who()})
         for job in new.jobs:
             self.save(session, job)

@@ -23,10 +23,10 @@ from rich.console import Group, RenderableType
 from rich.text import Text
 
 from heinzel.modules.heinzel._data_journal import WORDS
+from heinzel.modules.heinzel._job_day import DayAsk, DayLimit
 from heinzel.modules.heinzel._job_limit import dollars
 from heinzel.modules.heinzel._job_models import (
     Access,
-    DayLimit,
     HeinzelAsk,
     HeinzelJob,
     HeinzelJobs,
@@ -79,7 +79,7 @@ def _job_lines(job: HeinzelJob) -> list[str]:
         *_said("What to do:", job.task),
         f"  Runs: {when_in_words(job.when)}",
         f"  Tells you: {_TELLS[job.tell]}",
-        *([f"  Thinks: {_THINKS[job.thinking]}"] if job.thinking is not None else []),
+        *([f"  Thinks: {_THINKS[level]}"] if (level := getattr(job, "thinking", None)) is not None else []),
     ]
 
 
@@ -123,6 +123,8 @@ def _ask_lines(ask: HeinzelAsk) -> list[str]:
                 "  Today it is:",
                 *(f"  {line}" for line in [*_said("Its job:", ask.was.title), *_job_lines(ask.was)]),
             ]
+    elif ask.day is not None:
+        lines = [f"{who}: {_day_words(ask.day)}"]
     else:
         lines = [f"{who}: what it may use in its jobs", *_access_lines(ask.access or Access(), ask.has)]
     if ask.after_reading:
@@ -132,6 +134,13 @@ def _ask_lines(ask: HeinzelAsk) -> list[str]:
     if ask.problem:
         lines += _said("It could not work now:", ask.problem)
     return [*lines, "  You answer it with a press on the card in the app."] if ask.state == "open" else lines
+
+
+def _day_words(day: DayAsk) -> str:
+    """What a Heinzel asks about the limit of its jobs."""
+    more = "no limit for its jobs any more" if day.no_limit else ""
+    more = more or (f"its jobs may use {dollars(day.usd)} a day" if day.usd is not None else "")
+    return " and ".join(filter(None, [more, "its jobs go on today, for as much once more" if day.go_on else ""]))
 
 
 def render_ask(ask: HeinzelAsk) -> RenderableType:
@@ -155,12 +164,15 @@ def _view_lines(view: JobView) -> list[str]:
     return lines
 
 
-def _limit_line(limit: DayLimit) -> str:
+def _limit_line(limit: DayLimit, session: str) -> str:
     """What the jobs may use in a day, and whether they wait for the next one."""
-    used = f"about {dollars(limit.used_usd)} used today"
+    used = f"about {dollars(limit.used_usd)} used today at list prices"
     if limit.until is not None:
-        return f"Paused until tomorrow: {used}, the limit of a day. `hz heinzel go-on` lets them go on."
-    return f"A day: {f'{dollars(limit.usd)} at most' if limit.usd is not None else 'no limit'}, {used}"
+        return f"Paused until tomorrow: {used}, the limit of a day. To go on today: hz heinzel go-on {session}"
+    most = f"{dollars(limit.usd)} at most" if limit.usd is not None else "no limit"
+    if limit.unpriced:
+        return f"A day: {most}, but hz knows no price for the AI of its latest run, so the limit can't hold its jobs"
+    return f"A day: {most}, {used}{'; you let them go on' if limit.went_on else ''}"
 
 
 def render_jobs(result: HeinzelJobs) -> RenderableType:
@@ -172,7 +184,7 @@ def render_jobs(result: HeinzelJobs) -> RenderableType:
     if not result.jobs:
         parts.append(Text("\nNo jobs yet."))
     else:
-        parts.append(Text(f"\n{_limit_line(result.limit)}"))
+        parts.append(Text(f"\n{_limit_line(result.limit, result.session_id)}"))
     missing = [f"  {each.problem}" for each in result.sources if each.problem]
     parts.append(Text("\n".join(["", "In its jobs:", *_access_lines(result.access), *missing])))
     parts += [Text("\n".join(["", *_ask_lines(ask)])) for ask in result.asks]

@@ -6,6 +6,7 @@ import type { HeinzelLook } from "@/components/heinzel";
 import { t } from "@/i18n";
 import { AccessAsk } from "./AccessAsk";
 import { AskBoundary, Unreadable } from "./AskBoundary";
+import { DayAsk } from "./DayAsk";
 import { JobAsk } from "./JobAsk";
 import { CreatedHeinzel, NewHeinzelCard } from "./NewHeinzelCard";
 import { useAnswerAsk, useHeinzelJobs } from "./queries";
@@ -13,7 +14,8 @@ import type { HeinzelAsk, HeinzelJobs, NewHeinzel } from "./types";
 
 /** One place on the screen for one matter: a newer question about access, or about the same job, takes the older one's
  * place, and says so. */
-const place = (ask: HeinzelAsk) => (ask.access ? "access" : ask.job ? `job ${ask.job.job_id}` : ask.ask_id);
+const place = (ask: HeinzelAsk) =>
+  ask.access ? "access" : ask.job ? `job ${ask.job.job_id}` : ask.day ? "day" : ask.ask_id;
 
 /** hz's own sentence; for anything that is not hz's answer, words that fit every failure. */
 export const reasonOf = (error: unknown): string =>
@@ -21,7 +23,7 @@ export const reasonOf = (error: unknown): string =>
     ? `${error.message.replace(/[.!]?$/, "")}.`
     : t("jobs.noAnswer");
 
-type Said = { yes: boolean; heinzel: NewHeinzel | null; job: boolean; created: string | null };
+type Said = { yes: boolean; heinzel: NewHeinzel | null; job: boolean; day: boolean; created: string | null };
 type Refused = { place: string; digest: string; reason: string };
 
 type AsksProps = {
@@ -67,7 +69,7 @@ function Asks({ sessionId, name, look, refresh = "", about }: AsksProps) {
       { ask_id: ask.ask_id, digest, yes },
       {
         onSuccess: ({ created = null }) => {
-          setSaid({ yes, heinzel: ask.heinzel, job: ask.job !== null, created });
+          setSaid({ yes, heinzel: ask.heinzel, job: ask.job !== null, day: ask.day !== null, created });
           box.current?.focus(); // the pressed card goes away: the keyboard stays where it was
         },
         onError: (error) => setRefused({ place: place(ask), digest, reason: reasonOf(error) }),
@@ -85,7 +87,7 @@ function Asks({ sessionId, name, look, refresh = "", about }: AsksProps) {
       {said && !(said.yes && said.heinzel) && (
         <p role="status" className="text-muted-foreground">
           {said.yes
-            ? t(said.job ? "jobs.other.done" : "jobs.may.done", { name })
+            ? t(said.day ? "jobs.day.done" : said.job ? "jobs.other.done" : "jobs.may.done", { name })
             : t(said.heinzel ? "jobs.new.no" : "jobs.done.no")}
         </p>
       )}
@@ -102,7 +104,7 @@ function Asks({ sessionId, name, look, refresh = "", about }: AsksProps) {
             return (
               <li key={place(ask)}>
                 <AskBoundary of={ask.digest} name={name}>
-                  {!ask.heinzel && !ask.access && !ask.job && <Unreadable name={name} />}
+                  {!ask.heinzel && !ask.access && !ask.job && !ask.day && <Unreadable name={name} />}
                   {ask.heinzel && (
                     <NewHeinzelCard
                       {...card}
@@ -121,6 +123,17 @@ function Asks({ sessionId, name, look, refresh = "", about }: AsksProps) {
                       access={ask.access}
                       home={jobs.home}
                       sources={jobs.sources}
+                      name={name}
+                      look={look}
+                      onAnswer={(yes, digest) => press(ask, yes, digest)}
+                    />
+                  )}
+                  {ask.day && (
+                    <DayAsk
+                      {...card}
+                      ask={ask}
+                      day={ask.day}
+                      limit={jobs.limit}
                       name={name}
                       look={look}
                       onAnswer={(yes, digest) => press(ask, yes, digest)}

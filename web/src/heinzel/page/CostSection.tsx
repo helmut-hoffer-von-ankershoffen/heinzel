@@ -16,20 +16,32 @@ const REFRESH_MS = 60_000;
 const sum = (rows: SchemaUsageRow[], of: (row: SchemaUsageRow) => number) =>
   rows.reduce((before, row) => before + of(row), 0);
 
+/** `words` for a price; `unpriced` requests had none, and then it is not little but unknown. */
+const priced = (usd: number, unpriced: number, words: () => string) =>
+  unpriced === 0 ? words() : usd > 0 ? t("page.cost.noPrice.some", { words: words() }) : t("page.cost.noPrice");
+
 /** `all` it used this month, then its `jobs`, and what is left for the talk with its person. */
 function Month({ all, jobs }: { all: SchemaUsageRow; jobs: SchemaUsageRow[] }) {
   const talks = all.runs - sum(jobs, (row) => row.runs);
   const rows = [
-    { key: "all", name: t("page.cost.month"), words: costWords(all.cost_usd, all.covered_usd) },
+    {
+      key: "all",
+      name: t("page.cost.month"),
+      words: priced(all.cost_usd, all.unpriced, () => costWords(all.cost_usd, all.covered_usd)),
+    },
     ...jobs.map((row) => ({
       key: row.key,
       name: row.name,
-      words: t(row.runs === 1 ? "page.cost.run" : "page.cost.runs", { money: money(row.cost_usd), count: row.runs }),
+      words: priced(row.cost_usd, row.unpriced, () =>
+        t(row.runs === 1 ? "page.cost.run" : "page.cost.runs", { money: money(row.cost_usd), count: row.runs }),
+      ),
     })),
   ];
   if (jobs.length > 0 && talks > 0) {
-    const rest = money(Math.max(0, all.cost_usd - sum(jobs, (row) => row.cost_usd)));
-    const words = t(talks === 1 ? "page.cost.answer" : "page.cost.answers", { money: rest, count: talks });
+    const rest = Math.max(0, all.cost_usd - sum(jobs, (row) => row.cost_usd));
+    const words = priced(rest, all.unpriced - sum(jobs, (row) => row.unpriced), () =>
+      t(talks === 1 ? "page.cost.answer" : "page.cost.answers", { money: money(rest), count: talks }),
+    );
     rows.push({ key: "chat", name: t("page.cost.chat"), words });
   }
   return (

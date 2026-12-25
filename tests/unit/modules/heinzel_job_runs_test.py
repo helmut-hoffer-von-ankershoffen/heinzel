@@ -21,6 +21,7 @@ from heinzel.modules.heinzel._data_rights import TurnDataRights
 from heinzel.modules.heinzel._job_journal import JobJournal
 from heinzel.modules.heinzel._job_language import language_line
 from heinzel.modules.heinzel._job_left import LeftRun, RunFile, born, folder_of, left_runs
+from heinzel.modules.heinzel._job_limit import USUAL, limit_of, open_day_ask
 from heinzel.modules.heinzel._job_models import Access, HeinzelJob, JobRun, JobWhen, MayRead
 from heinzel.modules.heinzel._job_records import PAUSED, RESUMED
 from heinzel.modules.heinzel._job_runs import JobRuns, job_lets
@@ -199,11 +200,15 @@ def test_a_run_nobody_watches_changes_nothing(house):
         ("job_change", {"task": "Do something else.", "every_minutes": 5}),
         ("heinzel_propose", {"name": "Bo", "role": "x", "title": "x", "task": "x", "every_minutes": 5}),
         ("access_ask", {"reads": ["mail"]}),
+        ("day_limit", {"usd": 0.1}),
+        ("day_limit", {"no_limit": True}),
         ("job_list", {}),
         ("agent:propose", {}),
     ]
     house.due()
     assert house.last().outcome == "done"
+    assert limit_of(house.crud, house.session).usd == USUAL
+    assert open_day_ask(house.crud, house.session) is None
     assert house.journal.standing(house.session) == before
     assert house.offered == {"job_tell"}
 

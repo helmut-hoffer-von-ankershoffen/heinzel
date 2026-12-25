@@ -10,10 +10,10 @@ import { useDayLimit } from "./queries";
 import type { HeinzelJobs } from "./types";
 
 const CHOICES = [0.5, 1, 2, 5];
-/** What hz takes for no limit. */
-const NONE = 0;
+/** hz's own word for no limit. */
+const NONE = "none";
 
-const dollars = (usd: number) => `$${usd.toFixed(2)}`;
+export const dollars = (usd: number) => `$${usd.toFixed(2)}`;
 
 /** The jobs wait for tomorrow: why, and the press that lets them go on, for as much once more. */
 export function HeldUntilTomorrow({ sessionId, jobs: { limit } }: { sessionId: string; jobs: HeinzelJobs }) {
@@ -50,7 +50,7 @@ export function LimitChoice({ sessionId, jobs: { limit } }: { sessionId: string;
       <StableSelect
         id={id}
         value={String(limit.usd ?? NONE)}
-        onValue={(value) => change.mutate({ usd: Number(value) })}
+        onValue={(usd) => change.mutate({ usd })}
         className="min-h-11 rounded-lg border border-border bg-input px-3 py-2 text-sm"
       >
         {[...own, ...CHOICES].map((usd) => (
@@ -58,9 +58,12 @@ export function LimitChoice({ sessionId, jobs: { limit } }: { sessionId: string;
             {t("jobs.limit.upTo", { usd: dollars(usd) })}
           </option>
         ))}
-        <option value={String(NONE)}>{t("jobs.limit.none")}</option>
+        <option value={NONE}>{t("jobs.limit.none")}</option>
       </StableSelect>
-      <p className="text-xs text-muted-foreground">{t("jobs.limit.means")}</p>
+      <p className="text-xs text-muted-foreground">{t(limit.unpriced ? "jobs.limit.unpriced" : "jobs.limit.means")}</p>
+      {limit.went_on > 0 && !limit.until && limit.usd !== null && (
+        <p className="text-xs text-muted-foreground">{t("jobs.limit.wentOn", { used: dollars(limit.used_usd) })}</p>
+      )}
       {change.isError && (
         <p role="alert" className="text-sm">
           {t("jobs.limit.failed", { reason: reasonOf(change.error) })}

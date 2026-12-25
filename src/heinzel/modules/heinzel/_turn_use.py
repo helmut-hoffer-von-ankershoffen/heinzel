@@ -6,10 +6,15 @@ once, by the bridge to Claude Code or by the guard of a plugin's model, and the 
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._notice_identity",
+]
+
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from functools import partial
 from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import Field
@@ -52,6 +57,8 @@ class TurnMeter:
     heinzel: str | None = None
     job: str | None = None
     job_title: str | None = None
+    counted: Callable[[float | None], None] | None = None
+    """Hears what each request was worth, for the day's limit of a Heinzel's jobs (ADR 0203)."""
     entries: list[UsageEntry] = field(default_factory=list[UsageEntry], init=False)
 
     def record(self, entry: UsageEntry) -> None:
@@ -71,6 +78,8 @@ class TurnMeter:
                 self.write(entry)
         except Exception as exc:  # noqa: BLE001 - the answer is worth more than its line in the ledger
             log_event(logger, "ai.usage.record_failed", level=logging.WARNING, error=type(exc).__name__)
+        if self.counted is not None:
+            self.counted(entry.cost_usd)
 
     def claude(self, use: "ClaudeUse") -> None:
         """Keep one request of the Claude Code bridge, which works only with a plan's login."""
@@ -133,7 +142,10 @@ def meter_of(  # noqa: PLR0913, PLR0917 - whose turn it is, and where its reques
     helper = notice_helper(crud, session, "what a turn used")
     meter = TurnMeter(session, turn, cause, write, heinzel=helper.name if helper is not None else None)
     if job is not None:
+        from heinzel.modules.heinzel._job_limit import keep_use  # noqa: PLC0415 - only a run counts for the day
+
         meter.job, meter.job_title = job.job_id, job.title
+        meter.counted = partial(keep_use, crud, session, job.job_id, job.run_id)
         job.meters.append(meter)
     return meter
 

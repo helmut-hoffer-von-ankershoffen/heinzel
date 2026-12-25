@@ -134,11 +134,11 @@ export function useTakeBack(sessionId: string) {
   });
 }
 
-/** How much its jobs may use in a day (0: no limit), or that they go on today although they have used it. */
+/** How much its jobs may use in a day (an amount, or `none`), or that they go on today although they have used it. */
 export function useDayLimit(sessionId: string) {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: async (wish: "go-on" | { usd: number }): Promise<HeinzelJobs> => {
+    mutationFn: async (wish: "go-on" | { usd: string }): Promise<HeinzelJobs> => {
       if (wish === "go-on")
         return mine(sessionId, await unwrap(api.POST("/heinzel/go-on", { body: { session_id: sessionId } })));
       const body = { session_id: sessionId, usd: wish.usd };

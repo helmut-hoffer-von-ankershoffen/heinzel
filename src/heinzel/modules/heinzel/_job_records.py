@@ -123,11 +123,13 @@ def _of_a_job(facts: Facts, job: str, event: SessionEvent) -> None:
 
 def open_asks(events: Iterable[SessionEvent]) -> int:
     """How many questions wait for the person; none of a retired Heinzel."""
+    from heinzel.modules.heinzel._job_limit import day_asked  # noqa: PLC0415 - it reads the kinds of this file
+
     retired, found = False, list(events)
     for event in found:
         if event.kind in {RETIRED, RESTORED}:
             retired = event.kind == RETIRED
-    return 0 if retired else len(facts_of(found).open)
+    return 0 if retired else len(facts_of(found).open) + (day_asked(found) is not None)
 
 
 def outcome_of(started: SessionEvent, ended: SessionEvent | None, now: datetime) -> str:

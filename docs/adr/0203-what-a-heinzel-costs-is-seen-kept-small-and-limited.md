@@ -49,21 +49,24 @@ miss.
 
 1. **Every request is a line in the ledger** (ADR 0057), also one that failed: whose chat, which answer, which job, what
    was read anew and from the cache, and who pays (`plan` or `api`). On a plan the price is what it is worth at list
-   prices and is shown that way. No line has a word of the conversation.
+   prices and is shown that way. No line has a word of the conversation. A request to Claude Code that hz cut off counts
+   with what had arrived, and what nobody knows as the most it can have been: the input by the length of what was sent,
+   the output by the time it had.
 2. **The answer and the Heinzel's page say what it came to**: this month in all, each job with its runs, and the talk.
 
 **Small**
 
 3. **What never changes stands in front.** A request to Claude Code has hz's own words and its tools as the system
    prompt, then one block for each message, written the same way every time: no clock, no id and no count. So the next
-   request reads all but its newest messages from the cache. Other programs of the same person can read a command line:
+   request reads all but its newest messages from the cache. Other programs on the computer can read a command line:
    nothing the person said, and nothing about them, stands in it.
 4. **A tool is one line**: its name, its arguments with their kinds, what it does. The rest is told when the model asks
    for it or a call did not fit.
 5. **A report is plain text beside its other fields, never JSON inside JSON**, and no field of the answer may be null.
    An answer that lost its report on the way is refused by Claude Code itself and written again. Every answer it took
    counts: several actions named at once are all carried out, and an output beside them waits for their results. A
-   sentence beside a report that stands in its field is dropped.
+   sentence beside an action, or beside a report that stands in its field, is dropped. A report that comes wrapped in
+   JSON is taken out of it or asked for once more; nobody reads the wrapping.
 6. **The kind of job chooses the level** where the person chose Auto: a job that reads nothing runs on Low, one that
    reads on Medium. The person may say it for one job, "use the thorough one" or "the cheap one will do", and take it
    back; that wins over the Heinzel's own level, and an exact model wins over both.
@@ -71,13 +74,23 @@ miss.
 **Limited**
 
 7. **A Heinzel's jobs may use one dollar a day** at list prices, on a plan too, until its person says another amount or
-   none. The sum is made from the end records of the runs, also of failed ones. An AI that names no price counts as
-   nothing.
-8. **At the limit the jobs pause until midnight** of the workspace's clock, with one notice. A run that has begun is
-   never cut off, so a day may end a little above. One press, or the word for it in the chat, lets them go on for the
-   same amount once more. "Try it now" works all the same, and so does the talk.
-9. **Only the person changes the limit**: in the app, at a terminal, or in the chat they watch, unless that chat has read
-   or heard private data. No agent does it over MCP, and no run.
+   none. Each request of a run is written into the Heinzel's journal as soon as it is over, so a run that failed, was cut
+   off or ended with hz counts too. Where hz knows no price for the AI, the page, the terminal and the Heinzel say that
+   the limit can't hold its jobs, and never that they cost little.
+8. **At the limit the jobs pause until midnight** of the workspace's clock, with a notice each time they do. A run that
+   comes at its time is looked at twice: when it is due, and again under the lock that lets one turn of a Heinzel run at
+   a time. So of several jobs due together none begins after the limit is reached. A run that has begun is never cut
+   off, so a day may end one run above. One press lets them go on for the same amount once more. "Try it now" works all
+   the same, and so does the talk.
+9. **Only the person's press allows more.** Said in the chat, a lower limit counts at once. More, no limit or going on
+   today is a card, whatever the turn has read: a page, a mail or an answer of another tool may have said it. Once it
+   has read private data, a lower one is a card too. No agent changes it over MCP, and no run does.
+
+**Beside an older hz**
+
+10. **An hz without levels and limits goes on with the same Heinzels.** A job's level stands beside the job in the
+    journal, not in it, so an older one reads the job and lets the kind of job choose. Only while a question about a new
+    or changed job with a level of its own waits, that older one can't read this Heinzel; the answer ends that.
 
 ### Consequences
 
@@ -85,13 +98,17 @@ miss.
   daily brief to about 60, both at list prices.
 - Good: a job somebody set to every five minutes costs a dollar a day at most, and its person hears of it.
 - Bad: hz explains its own answer format to a model, and has to be tried again for real when the models change.
-- Bad: a plugin whose models name no price is not held by the day's limit; its own caps (ADR 0159) still hold.
+- Bad: a plugin whose models name no price is not held by the day's limit, and the person is told; its own caps
+  (ADR 0159) still hold. A request to such a model that is cut off leaves no line.
+- Bad: a request that waited for nothing until it was cut off, because the network was gone, counts as if the model had
+  written all that time.
 - Not yet: an amount for all Heinzels together, and one for a month.
 
 ### Confirmation
 
 Tests hold the format: two requests of a turn begin with the same bytes, no private word stands on the command line, and
-a lost report is asked for again. Tests with a fixed day hold the limit, its one notice and the press. Whether the
+a lost report is asked for again. Tests hold the limit when jobs start together, are cut off, begin anew or end with
+hz, and the press that alone allows more. The record of a running rc74 is among those every new file is held against. Whether the
 reports are as good as before is checked by real tries on made-up calendars, in review only.
 
 ## More Information
