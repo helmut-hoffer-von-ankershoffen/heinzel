@@ -6,6 +6,7 @@ Only the deterministic local tool below can execute. Other requests become priva
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._about_itself",
+    "heinzel.modules.heinzel._answer_said",
     "heinzel.modules.heinzel._answer_words",
     "heinzel.modules.heinzel._budget_reservation",
     "heinzel.modules.heinzel._claude_subscription_model",
@@ -62,6 +63,7 @@ from pydantic_ai.models import Model
 
 from heinzel import ConfiguredApiAccess, CurrentUser, HeinzelError, Kernel
 from heinzel.modules.heinzel._about_itself import about_itself
+from heinzel.modules.heinzel._answer_said import answer_of
 from heinzel.modules.heinzel._answer_words import ANSWERING
 from heinzel.modules.heinzel._budget_reservation import initialize_budget
 from heinzel.modules.heinzel._claude_subscription_model import ClaudeSubscriptionModel
@@ -715,7 +717,7 @@ class InteractiveTurn(TurnRecords):
                 if result.outcome is None or result.status not in {"completed", "waiting"}:
                     msg = "The turn did not complete; its outcome requires inspection before retry"
                     raise HeinzelError(msg)
-                text = result.outcome.summary or result.outcome.question or result.outcome.report
+                text = answer_of(dict(result.outcome))
                 waiting = result.status == "waiting"
             else:
                 async with work.watching(StopWatch(repo, session_id, turn).wanted):

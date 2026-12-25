@@ -707,7 +707,7 @@ def test_a_turn_that_asks_the_owner_is_marked_and_handed_to_the_chat_relay(tmp_p
         questions = Questions()
         service.questions = questions  # type: ignore[assignment]
         answer = asyncio.run(service.answer(session, "hello"))
-        assert answer.message.text == "Which calendar?"
+        assert answer.message.text == "Needs a detail\n\nWhich calendar?"
         events = crud.repository.control_read(session).events
         marked = [e for e in events if e.kind == QUESTION_ASKED]
         assert [e.data["message_id"] for e in marked] == [answer.message.id]

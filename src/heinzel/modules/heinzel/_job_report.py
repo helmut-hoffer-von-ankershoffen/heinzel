@@ -6,31 +6,22 @@ stand on Today as the brief of the day. It is asked once more; a second stray wo
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
-import re
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Final
 
 from pydantic_ai import ModelRetry
 from pydantic_ai.capabilities import AbstractCapability
 
-from heinzel import clean_text
+from heinzel.modules.heinzel._answer_said import answer_of, is_stray
 from heinzel.modules.heinzel._engine import Outcome, TurnDeps
 
 if TYPE_CHECKING:
     from pydantic_ai import RunContext
 
-_STRAY: Final = re.compile(r"[^\W\d]+[^\w\s]*", re.ASCII)
-"""One word of letters; a number, such as `7` or `23°C`, can be all a job wants, and so can a word without spaces."""
 _AGAIN: Final = (
     "“{word}” is all your person would read, and that is no report. Write now what they should read. If one word is "
     "the whole answer, say it in a sentence."
 )
-
-
-def is_stray(text: str) -> bool:
-    """Whether `text` is one word and no more, or nothing a person can see."""
-    text = clean_text(text).strip()
-    return not text or _STRAY.fullmatch(text.strip("*_`\"'")) is not None
 
 
 @dataclass
@@ -48,8 +39,11 @@ class ReportCheck(AbstractCapability[TurnDeps]):
         del output_context
         if ctx.partial_output or self._asked or not isinstance(output, Outcome):
             return output
-        word = output.summary or output.report
+        word = answer_of(dict(output))
         if is_stray(word):
             self._asked = True
             raise ModelRetry(_AGAIN.format(word=word.strip()))
         return output
+
+
+__all__ = ["ReportCheck", "is_stray"]

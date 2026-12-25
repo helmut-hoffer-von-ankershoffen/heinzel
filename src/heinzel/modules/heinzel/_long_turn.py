@@ -9,6 +9,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._answer_said",
     "heinzel.modules.heinzel._plugin_turn",
     "heinzel.modules.heinzel._reply_shown",
 ]
@@ -28,6 +29,7 @@ from heinzel import HeinzelError
 from heinzel.kernel import ModelUnavailableError, SubscriptionUsageLimitError
 from heinzel.kernel._claude_code import Denial, SubscriptionDeniedError
 from heinzel.kernel.ai._ai_models import PluginModelError
+from heinzel.modules.heinzel._answer_said import answer_of
 from heinzel.modules.heinzel._engine import EngineCheckpoint, EngineResult, Outcome, TurnDeps, TurnLimits, run_turn
 from heinzel.modules.heinzel._key_limit import LimitReachedError
 from heinzel.modules.heinzel._plugin_turn import TurnNoLongerHoldsError
@@ -259,7 +261,7 @@ def answer_text(turn: LongTurn, pace: TurnPace, work: TurnWork, steps: Sequence[
     """
     unknown = unknown_text(work.writing())
     outcome = turn.outcome
-    text = turn.written if outcome is None else outcome.summary or outcome.question or outcome.report
+    text = turn.written if outcome is None else answer_of(dict(outcome))
     if turn.limit is not None:  # why it stopped is said in any case: what it had written may look complete
         closing = closing_text("tokens", pace, steps, turn.problem, unknown, turn.limit.then)
         return f"{text}\n\n{closing}" if text else closing

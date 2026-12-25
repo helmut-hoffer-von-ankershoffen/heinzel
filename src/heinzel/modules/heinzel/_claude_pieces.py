@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, Any, Final, Self, cast
 from pydantic_core import from_json
 
 from heinzel.kernel._claude_code import command_flags
+from heinzel.modules.heinzel._answer_said import growing
 from heinzel.modules.heinzel._reply_shown import ReplyShown
 
 if TYPE_CHECKING:
@@ -41,8 +42,6 @@ _FORM: Final = ("stream-json", "--verbose", "--include-partial-messages")
 _NEEDS: Final = frozenset(option for option in _FORM if option.startswith("-"))
 _ANSWER: Final = "StructuredOutput"
 """What Claude Code calls the form in which it answers."""
-_FIELDS: Final = ("summary", "question", "report")
-"""What people read of an output, in the order the final message picks it (`_interactive_turn`)."""
 _LISTED: Final = re.compile(r" {0,8}(-.*?)(?: {2,}|$)")
 """The options a line of the help defines; a description stands further right, or after two blanks."""
 _MOST: Final = 16
@@ -87,12 +86,12 @@ def _inside(event: dict[str, object], name: str) -> dict[str, object]:
     return cast("dict[str, object]", found) if isinstance(found, dict) else {}
 
 
-def _written(form: str) -> dict[str, object]:
-    """The form as far as it is written; empty while nothing can be told of it."""
+def _written(form: str, *, whole: bool = False) -> dict[str, object]:
+    """The form as far as it is written, or only what is `whole` in it; empty while nothing can be told of it."""
     # A piece may end between the two halves of one sign; the first half waits for the second.
-    whole = form.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "ignore")
+    signs = form.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "ignore")
     try:
-        value: object = from_json(whole, allow_partial="trailing-strings")
+        value: object = from_json(signs, allow_partial=True if whole else "trailing-strings")
     except ValueError:
         return {}
     return cast("dict[str, object]", value) if isinstance(value, dict) else {}
@@ -114,8 +113,7 @@ def words(form: str, outputs: frozenset[str]) -> str:
     if _acts(answer, outputs):
         return ""
     if answer.get("kind") == "tool":
-        fields = _inside(answer, "arguments")
-        return next((text for name in _FIELDS if isinstance(text := fields.get(name), str) and text), "")
+        return growing(_inside(answer, "arguments"), _inside(_written(form, whole=True), "arguments"))
     text = answer.get("text")
     if answer.get("kind") != "text" or not isinstance(text, str) or text.lstrip().startswith("{"):
         return ""

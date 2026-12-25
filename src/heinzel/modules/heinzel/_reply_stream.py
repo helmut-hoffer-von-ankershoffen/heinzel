@@ -1,11 +1,13 @@
-"""A Heinzel's reply as the model writes it: the outcome's `summary` or `question`, relayed while it streams.
+"""A Heinzel's reply as the model writes it: the fields of the outcome people read, relayed while they stream.
 
 A turn's model answers with hz's typed `Outcome`: through Pydantic AI's output tool, or as JSON text when the model
-takes no forced tool choice, as Claude doesn't once it thinks for itself. Either way the reply people read is a field
-of that JSON. This capability listens to Pydantic AI's own run events (listening is what makes `AgentRun.next()`
-stream each model request), parses the outcome so far as partial JSON and relays the reply's new text to the screen
-(`_reply_shown`), the same event the old general chat streamed (ADR 0045, ADR 0159). When the field being shown
-changes, or a retried request starts the reply over, the whole text is sent again.
+takes no forced tool choice, as Claude doesn't once it thinks for itself. Either way the reply people read is in
+fields of that JSON (`_answer_said`). This capability listens to Pydantic AI's own run events (listening is what makes
+`AgentRun.next()` stream each model request), parses the outcome so far as partial JSON and relays the new text to the
+screen (`_reply_shown`), the same event the old general chat streamed (ADR 0045, ADR 0159). When something comes in
+front of what stands there, or a retried request starts the reply over, the whole text is sent again. What a request
+leaves on the screen goes with the next one, and so do words beside the call of a tool: hz carries out the call and
+drops them.
 
 Nothing here is persisted: the journal keeps only the final, validated message (ADR 0122). A model that can't stream
 gets no capability and answers whole; Claude Code's own words are read from its events (`_claude_pieces`).
@@ -13,7 +15,7 @@ gets no capability and answers whole; Claude Code's own words are read from its 
 
 import json
 from dataclasses import dataclass, field
-from typing import cast
+from typing import TYPE_CHECKING, Literal, cast
 
 from pydantic_ai import RunContext
 from pydantic_ai.messages import (
@@ -31,11 +33,12 @@ from pydantic_ai.models.function import FunctionModel
 from pydantic_core import from_json
 
 from heinzel.kernel import Emit
+from heinzel.modules.heinzel._answer_said import growing
 from heinzel.modules.heinzel._engine import TurnDeps
 from heinzel.modules.heinzel._reply_shown import ReplyShown
 
-REPLY_FIELDS = ("summary", "question")
-"""The outcome's fields people read, in the order the final message picks them."""
+if TYPE_CHECKING:
+    from pydantic_ai.models import ModelRequestContext
 
 
 def streams(model: Model) -> bool:
@@ -45,20 +48,17 @@ def streams(model: Model) -> bool:
     return type(model).request_stream is not Model.request_stream
 
 
+def _fields(arguments: str, partial: "bool | Literal['trailing-strings']") -> dict[str, object]:
+    try:
+        value: object = from_json(arguments, allow_partial=partial)
+    except ValueError:
+        return {}
+    return cast("dict[str, object]", value) if isinstance(value, dict) else {}
+
+
 def reply_text(arguments: str) -> str | None:
     """The reply in the outcome's JSON so far; None while none of its fields has begun, and for text that is no JSON."""
-    try:
-        value: object = from_json(arguments, allow_partial="trailing-strings")
-    except ValueError:
-        return None
-    if not isinstance(value, dict):
-        return None
-    fields = cast("dict[str, object]", value)
-    for name in REPLY_FIELDS:
-        text = fields.get(name)
-        if isinstance(text, str) and text:
-            return text
-    return None
+    return growing(_fields(arguments, "trailing-strings"), _fields(arguments, partial=True)) or None
 
 
 @dataclass
@@ -70,6 +70,17 @@ class ReplyStream(ReplyShown):
     _calls: dict[int, str | None] = field(default_factory=dict[int, str | None], init=False)
     """The tool call each part is, None for a text."""
     _output: int | None = field(default=None, init=False)
+
+    async def before_model_request(
+        self, ctx: RunContext[TurnDeps], request_context: "ModelRequestContext"
+    ) -> "ModelRequestContext":
+        """Another request is made: whatever stands on the screen was no answer, and its parts are counted anew."""
+        del ctx
+        self._arguments.clear()
+        self._calls.clear()
+        self._output = None
+        self.show("")
+        return request_context
 
     async def on_event(self, ctx: RunContext[TurnDeps], *, event: AgentStreamEvent) -> None:
         """Follow the part that holds the outcome and relay the reply's new text."""
@@ -94,6 +105,7 @@ class ReplyStream(ReplyShown):
                 args if isinstance(args, str) else "" if args is None else event.part.args_as_json_str()
             )
             self._calls[event.index] = event.part.tool_call_id
+            self._relay()
         elif isinstance(event.part, TextPart):
             self._arguments[event.index], self._calls[event.index] = event.part.content, None
         else:
@@ -116,6 +128,9 @@ class ReplyStream(ReplyShown):
 
     def _relay(self) -> None:
         if self._output is None:
+            return
+        if self._calls.get(self._output) is None and any(call is not None for call in self._calls.values()):
+            self.show("")  # Pydantic AI carries out the calls of an answer and drops a text beside them
             return
         text = reply_text(self._arguments.get(self._output, ""))
         if text is not None:

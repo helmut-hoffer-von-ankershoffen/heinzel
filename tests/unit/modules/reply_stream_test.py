@@ -1,15 +1,16 @@
 """A Heinzel's turn streams its reply as the model writes it, and the journal keeps only the final message.
 
 The model streams hz's typed outcome through Pydantic AI's output tool, or as JSON text when it takes no forced tool
-choice; `ReplyStream` relays the reply field's new text as `text` events through the operation's `Progress` (ADR 0045,
-ADR 0159). A model that can't stream answers whole, a failing relay never fails the turn, and no partial text reaches
-the journal (ADR 0122).
+choice; `ReplyStream` relays the new text of what people read of it as `text` events through the operation's
+`Progress` (ADR 0045, ADR 0159). A model that can't stream answers whole, a failing relay never fails the turn, and no
+partial text reaches the journal (ADR 0122).
 """
 
 import asyncio
 import json
 from collections.abc import AsyncIterator, Mapping
 
+import httpx2
 import pytest
 from pydantic_ai.messages import (
     FinalResultEvent,
@@ -28,7 +29,7 @@ from pydantic_ai.profiles import ModelProfile
 
 from heinzel import CurrentUser, UsageEntry
 from heinzel.modules.heinzel._reply_stream import ReplyStream, reply_streams, reply_text, streams
-from tests.unit.modules.user_chat_plugin_test import REPLY, Plugin, Settings, answer, service
+from tests.unit.modules.user_chat_plugin_test import REPLY, Offers, Plugin, Settings, answer, anthropic_model, service
 from tests.unit.modules.user_chat_test import setup_chat
 
 pytestmark = pytest.mark.unit
@@ -101,6 +102,99 @@ def test_a_plugin_turn_streams_its_reply_piece_by_piece_and_keeps_only_the_final
     assert [(u.cause, u.access, u.model) for u in usage] == [("chat", "acme", "fast")]  # the guard ran on the stream
 
 
+BAKED = "First you weigh the flour, then you knead the dough 🍞, and in the end it bakes for an hour."
+
+
+def on_the_wire(body: dict[str, object], *blocks: dict[str, object]) -> httpx2.Response:
+    """One answer of Claude's API in its own events, with the pieces as short as the API writes them."""
+    usage = {"input_tokens": 9, "output_tokens": 9}
+    message = {"id": "msg_1", "type": "message", "role": "assistant", "model": body["model"], "content": []}
+    events: list[dict[str, object]] = [{"type": "message_start", "message": message | {"usage": usage}}]
+    for index, block in enumerate(blocks):
+        kind, value = str(block["type"]), str(block.get("text", block.get("thinking", block.get("input"))))
+        empty = {"thinking": {"thinking": "", "signature": ""}, "text": {"text": ""}, "tool_use": {"input": {}}}[kind]
+        name, field = {
+            "thinking": ("thinking_delta", "thinking"),
+            "text": ("text_delta", "text"),
+            "tool_use": ("input_json_delta", "partial_json"),
+        }[kind]
+        events.append({"type": "content_block_start", "index": index, "content_block": block | empty})
+        events.extend(
+            {"type": "content_block_delta", "index": index, "delta": {"type": name, field: value[at : at + 9]}}
+            for at in range(0, len(value), 9)
+        )
+        events.append({"type": "content_block_stop", "index": index})
+    stop = "tool_use" if blocks[-1]["type"] == "tool_use" else "end_turn"
+    events += [{"type": "message_delta", "delta": {"stop_reason": stop}, "usage": usage}, {"type": "message_stop"}]
+    text = "".join(f"event: {event['type']}\ndata: {json.dumps(event)}\n\n" for event in events)
+    return httpx2.Response(200, headers={"content-type": "text/event-stream"}, content=text.encode())
+
+
+def said(**fields: str) -> dict[str, object]:
+    return {"type": "text", "text": json.dumps(fields, ensure_ascii=False)}
+
+
+def on_a_key(tmp_path, monkeypatch, *answers: tuple[dict[str, object], ...]):
+    """A turn on Claude's own API, as a key reaches it; nothing leaves this computer."""
+    monkeypatch.setattr("pydantic_ai.models.ALLOW_MODEL_REQUESTS", True)
+    left, events = list(answers), Events()
+
+    def api(request: httpx2.Request) -> httpx2.Response:
+        body = json.loads(request.content)
+        assert body["stream"]
+        return on_the_wire(body, *left.pop(0))
+
+    replied, _kinds, messages, _usage = turn(tmp_path, Offers(model_factory=anthropic_model(api)), events)
+    assert left == []
+    assert events.pop(0) == ("turn", {"turn": messages[-1].turn_id})
+    return replied.message.text, events
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"report": BAKED},  # nearly every answer of Claude: only this field has to be there
+        {"report": "Answered", "summary": BAKED},
+        {"summary": BAKED, "report": "Answered"},
+    ],
+)
+def test_an_answer_on_a_key_grows_in_whichever_field_it_stands(tmp_path, monkeypatch, fields):
+    text, events = on_a_key(tmp_path, monkeypatch, (said(**fields),))
+    assert text == BAKED
+    assert events.text() == BAKED  # once, and nothing of the other field beside it
+    assert len(events) > 5  # word by word
+    if next(iter(fields)) != "report":
+        assert not any(data.get("replace") for _kind, data in events)  # a report after it is never on the screen
+
+
+def test_words_beside_a_tool_call_leave_the_screen_and_the_answer_after_it_grows(tmp_path, monkeypatch):
+    look: dict[str, object] = {"type": "tool_use", "id": "t1", "name": "look", "input": '{"at": "calendar"}'}
+    thinks: dict[str, object] = {"type": "thinking", "thinking": "I have to look first."}
+    first = (thinks, said(report="I look at your calendar first."), look)
+    text, events = on_a_key(tmp_path, monkeypatch, first, (said(report=BAKED),))  # the second one does not think
+    assert text == BAKED
+    gone = events.index(("text", {"text": "", "replace": True}))  # hz does what the call asks and drops these words
+    assert Events(events[:gone]).text() == "I look at your calendar first."
+    after = Events(events[gone + 1 :])
+    assert after.text() == BAKED
+    assert len(after) > 5
+
+
+def test_the_explanation_grows_and_the_question_under_it(tmp_path, monkeypatch):
+    why, asks = "By myself I can't order anything: an order always needs your yes.", "Shall I remind you at 18:00?"
+    text, events = on_a_key(tmp_path, monkeypatch, (said(report=why, question=asks),))
+    assert text == events.text() == f"{why}\n\n{asks}"
+    assert not any(data.get("replace") for _kind, data in events)  # nothing on the screen moves
+
+
+def test_an_answer_hz_refuses_leaves_the_screen_before_the_next_one(tmp_path, monkeypatch):
+    refused = said(report="Nothing to do", nothing_to_do="maybe")
+    text, events = on_a_key(tmp_path, monkeypatch, (refused,), (said(report=BAKED),))
+    assert text == BAKED
+    assert ("text", {"text": "", "replace": True}) in events
+    assert events.text() == BAKED
+
+
 def test_a_model_that_cannot_stream_answers_whole_with_nothing_relayed(tmp_path):
     events = Events()
     replied, _kinds, messages, usage = turn(tmp_path, Plugin(), events)
@@ -171,16 +265,21 @@ def test_only_a_model_that_streams_gets_the_relay():
     ("arguments", "expected"),
     [
         ('{"report": "Answered", "summary": "Good morning, ev', "Good morning, ev"),
-        ('{"report": "Answ', None),
+        ('{"report": "Answ', "Answ"),
+        ('{"report": "Answered", "summary": "', None),  # the field people read has begun: its first word comes
+        ('{"summary": "Done", "report": "Answered"}', "Done"),
+        ('{"report": "That needs a day.", "question": "Which d', "That needs a day.\n\nWhich d"),
+        ('{"report": "Answered", "question": null, "summary": null}', "Answered"),
+        ('{"reason": "Nothing new", "lessons": [], "nothing_to_do": true', None),  # none of these is for people
         ('{"question": "Which day?"}', "Which day?"),
-        ('{"summary": "Done", "question": "Next?"}', "Done"),
+        ('{"summary": "Done", "question": "Next?"}', "Done\n\nNext?"),
         ('{"summary": ""', None),
         ("[1, 2", None),
         ("not json", None),
         ("", None),
     ],
 )
-def test_the_reply_is_the_summary_or_question_written_so_far(arguments, expected):
+def test_the_reply_is_the_field_people_read_as_far_as_it_is_written(arguments, expected):
     assert reply_text(arguments) == expected
 
 
