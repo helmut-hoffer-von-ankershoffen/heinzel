@@ -13,6 +13,7 @@ from heinzel.modules.heinzel._job_models import Access, HeinzelAsk, HeinzelJob, 
 from heinzel.modules.heinzel._job_reads import reading_tools, refuse_unable
 from heinzel.modules.heinzel._job_records import ANSWERED, ASKED, PAUSED, REMOVED, RETIRED, SAVED, TAKEN
 from heinzel.modules.heinzel._job_runs import JobRuns
+from heinzel.modules.heinzel._job_tools import JobTools
 from heinzel.modules.heinzel._job_turn import JobRights
 from tests._fail_closed import Case, Gate, assert_fails_closed, give, ids, inner
 
@@ -93,6 +94,12 @@ def ask_tool(evidence, world):
 
 def ask_right(evidence, _world):
     return JobRights(None, None, PIP, "turn", kinds=evidence["kinds"]).refusal("calendar")
+
+
+def ask_own_words(evidence, _world):
+    """Whether a time the person wrote still counts in a chat that has heard a stranger."""
+    rights = SimpleNamespace(reads_now=lambda: give(evidence["said"])) if evidence["knows"] else SimpleNamespace()
+    return JobTools._may_ask(SimpleNamespace(_reads_now=evidence["read"], _rights=rights))
 
 
 def ask_as(evidence, world, gate):
@@ -204,6 +211,17 @@ GATES = [
         good=lambda: Case(kinds=frozenset({"calendar"})),
         also={"another kind": (("kinds",), frozenset({"mail"})), "no kind": (("kinds",), frozenset())},
         refused=lambda said: isinstance(said, str) and said.startswith("Not read"),
+    ),
+    Gate(
+        function=JobTools._may_ask,
+        ask=ask_own_words,
+        good=lambda: Case(read=False, said=False, knows=True),
+        parts=[("read",), ("said",)],
+        also={
+            "a page or a server's answer came in just now": (("read",), True),
+            "the person's data came in just now": (("said",), True),
+            "an hz in memory that can't tell": (("knows",), False),
+        },
     ),
     Gate(
         function=_job_operations._pressed,

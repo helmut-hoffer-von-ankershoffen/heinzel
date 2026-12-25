@@ -663,8 +663,9 @@ class JobTools:
 
     def _may_ask(self) -> bool:
         """Whether the person's own message can still open what waits: not once this turn itself has read something."""
-        return not (
-            self._reads_now or (self._rights is not None and bool(getattr(self._rights, "reads_now", lambda: True)()))
+        rights = self._rights
+        return self._reads_now is False and (
+            rights is None or getattr(rights, "reads_now", lambda: True)() is False  # an older hz in memory can't tell
         )
 
     def _heard_a_stranger(self) -> bool:
