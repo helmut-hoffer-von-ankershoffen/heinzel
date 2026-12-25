@@ -26,12 +26,14 @@ export function stayAtEnd(list: HTMLElement, end: HTMLElement): AtEnd {
   let height = list.clientHeight;
   let width = list.clientWidth;
   let bottom = 0;
+  let long = 0;
   let atEnd = false;
   let follows = false;
   const remember = (visible: number) => {
     // A hidden panel has no height and no position of its own.
     if (list.clientHeight === 0) return;
     bottom = list.scrollTop + visible;
+    long = list.scrollHeight;
     atEnd = end.getBoundingClientRect().bottom <= list.getBoundingClientRect().top + visible + SLACK;
   };
   const shown = () => {
@@ -72,6 +74,10 @@ export function stayAtEnd(list: HTMLElement, end: HTMLElement): AtEnd {
     shown,
     grown: () => {
       if (!follows || list.clientHeight === 0) return;
+      // The browser tells of a scroll a moment later, and the next words can come first: look where the list stands.
+      // A list that has lost words has moved by itself, so that says nothing about the person.
+      if (list.scrollHeight >= long) scrolled();
+      if (!follows) return;
       toEnd();
       shown();
     },

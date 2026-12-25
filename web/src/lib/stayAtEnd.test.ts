@@ -126,6 +126,29 @@ it("lets go at the first line somebody scrolls up, and follows again from the en
   expect(list.scrollTop).toBe(800);
 });
 
+it("lets go of somebody whose scroll the browser has not reported yet", () => {
+  const { list, end, view } = conversation(500, 500);
+  const at = stayAtEnd(list, end);
+  list.scrollTop = 300;
+  view.content = 1100;
+  at.grown(); // the next words come before the event of that scroll
+  expect(list.scrollTop).toBe(300);
+  list.dispatchEvent(new Event("scroll"));
+  expect(at.follows()).toBe(false);
+});
+
+it("goes on following when the next words come before anybody heard that the refused ones left", () => {
+  const { list, end, view } = conversation(500, 500);
+  const at = stayAtEnd(list, end);
+  view.content = 1400;
+  at.grown();
+  view.content = 1000;
+  list.scrollTop = 500; // the browser moves the list back to what is left
+  view.content = 1100;
+  at.grown();
+  expect(list.scrollTop).toBe(600);
+});
+
 it("goes on following when an answer that was refused leaves the list", () => {
   const { list, end, view } = conversation(500, 500);
   const at = stayAtEnd(list, end);
