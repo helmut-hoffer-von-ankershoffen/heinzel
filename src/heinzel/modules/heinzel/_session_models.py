@@ -322,6 +322,10 @@ class SessionMessage(BaseModel):
     job_run: MessageJobRun | None = Field(
         default=None, description="The job's run this message belongs to; null for everything else."
     )
+    changed: bool = Field(
+        default=False,
+        description="Whether the Heinzel changed itself or its jobs in the turn of this answer; `changes` says what.",
+    )
 
 
 class RecipientPreview(BaseModel):

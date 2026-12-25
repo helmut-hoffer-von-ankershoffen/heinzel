@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 
 ROLE: Final = "job.role"
 SAVED: Final = "job.saved"
-"""A job, new or changed; the newest one of its id counts."""
+"""A job, new or changed; the newest one of its id counts. `paused` says that too, when an Undo wrote it."""
 PAUSED: Final = "job.paused"
 RESUMED: Final = "job.resumed"
 REMOVED: Final = "job.removed"
@@ -30,8 +30,8 @@ TOLD: Final = "job.told"
 """The notification of a run, by the run's key; `held` when the run before had said the same."""
 ASKED: Final = "heinzel.asked"
 JOB_ASKED: Final = "job.asked"
-"""A question about one job. A kind of its own, which an hz from before it passes over: it could not read the question
-as `heinzel.asked`, and would then show none of this Heinzel."""
+"""A question about a job, the role or another Heinzel. A kind of its own, which an hz from before it passes over: it
+could not read the question as `heinzel.asked`, and would then show none of this Heinzel."""
 ANSWERED: Final = "heinzel.answered"
 TAKEN: Final = "heinzel.access-taken"
 """The person took back all this Heinzel may use."""
@@ -65,33 +65,42 @@ def facts_of(events: Iterable[SessionEvent]) -> Facts:
     """Go through the records once; the newest word counts."""
     facts = Facts()
     for event in events:
-        if event.kind == ROLE:
-            facts.role = event
-        elif event.kind == RETIRED:
-            facts.paused |= set(facts.jobs)  # after a restore the person starts them again
-        elif event.kind == TAKEN:
-            facts.access = None
-        elif event.kind in QUESTIONS and event.key:
-            _asked(facts, event.key, event)
-        elif event.kind == ANSWERED and event.key:
-            _answered(facts, event.key, event)
-        elif isinstance(job := event.data.get("job_id"), str):
-            _of_a_job(facts, job, event)
+        apply(facts, event)
     return facts
+
+
+def apply(facts: Facts, event: SessionEvent) -> None:
+    """Let one more record count."""
+    if event.kind == ROLE:
+        facts.role = event
+    elif event.kind == RETIRED:
+        facts.paused |= set(facts.jobs)  # after a restore the person starts them again
+    elif event.kind == TAKEN:
+        facts.access = None
+    elif event.kind in QUESTIONS and event.key:
+        _asked(facts, event.key, event)
+    elif event.kind == ANSWERED and event.key:
+        _answered(facts, event.key, event)
+    elif isinstance(job := event.data.get("job_id"), str):
+        _of_a_job(facts, job, event)
 
 
 def _asked(facts: Facts, ask: str, event: SessionEvent) -> None:
     about, job = event.data.get("about"), event.data.get("job_id")
-    if about in {
-        "access",
-        "job",
-    }:  # it names all of the access, or the whole job, so it takes the place of the one before
-        _close(facts, about, job)
+    if isinstance(about, str) and about != "heinzel":
+        # It names all of the access, the role or the job: it takes the older one's place.
+        _close(facts, about, job, event.data.get("their_job"))
     facts.open[ask] = event
 
 
-def _close(facts: Facts, about: str, job: object) -> None:
-    for old in [k for k, e in facts.open.items() if (e.data.get("about"), e.data.get("job_id")) == (about, job)]:
+def _close(facts: Facts, about: str, job: object, theirs: object = None) -> None:
+    """`theirs`: about another Heinzel, the one job of it; a question about all of it and one about a job meet too."""
+    for old in [
+        ask
+        for ask, event in facts.open.items()
+        if (event.data.get("about"), event.data.get("job_id")) == (about, job)
+        and (theirs is None or event.data.get("their_job") in {None, theirs})
+    ]:
         del facts.open[old]
 
 
@@ -112,17 +121,24 @@ def _of_a_job(facts: Facts, job: str, event: SessionEvent) -> None:
         if job not in facts.jobs or event.data.get("new_times") is not False:
             facts.since[job] = event.ts
         facts.jobs[job] = event
+        if (paused := event.data.get("paused")) is not None:  # an Undo brings back the words and this in one record
+            _pause(facts, job, event, paused=paused is True)
     elif job not in facts.jobs:
         return
-    elif event.kind == PAUSED:
-        facts.paused.add(job)
-    elif event.kind == RESUMED:
-        facts.paused.discard(job)
-        facts.since[job] = event.ts
+    elif event.kind in {PAUSED, RESUMED}:
+        _pause(facts, job, event, paused=event.kind == PAUSED)
     elif event.kind == REMOVED:
         del facts.jobs[job], facts.since[job]
         facts.paused.discard(job)
         _close(facts, "job", job)
+
+
+def _pause(facts: Facts, job: str, event: SessionEvent, *, paused: bool) -> None:
+    if paused:
+        facts.paused.add(job)
+    else:
+        facts.paused.discard(job)
+        facts.since[job] = event.ts
 
 
 def open_asks(events: Iterable[SessionEvent]) -> int:
@@ -146,10 +162,19 @@ def outcome_of(started: SessionEvent, ended: SessionEvent | None, now: datetime)
 def with_runs(
     messages: "Iterable[SessionMessage]", events: Iterable[SessionEvent], now: datetime
 ) -> "list[SessionMessage]":
-    """The messages, each with the job's run it belongs to: by its own id if it asked, by its turn if it answered."""
-    runs = _message_runs(events, now)
+    """The messages, each with the job's run it belongs to: by its own id if it asked, by its turn if it answered.
+
+    An answer also says whether the Heinzel changed itself or a job in its turn, so that Undo can stand below it.
+    """
+    found = list(events)
+    runs, changed = _message_runs(found, now), {e.turn for e in found if e.data.get("by") == "heinzel"} - {None}
     return [
-        message.model_copy(update={"job_run": runs.get(message.id) or runs.get(message.turn_id or "")})
+        message.model_copy(
+            update={
+                "job_run": runs.get(message.id) or runs.get(message.turn_id or ""),
+                "changed": message.role == "assistant" and message.turn_id in changed,
+            }
+        )
         for message in messages
     ]
 

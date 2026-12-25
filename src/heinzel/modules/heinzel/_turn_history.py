@@ -142,9 +142,10 @@ class Summary:
     @classmethod
     def within(cls, room: int, text: str, older: Older) -> Self:
         """A summary of `older` that takes at most `room` bytes; one written longer is cut at its end and says so."""
-        cut = _size(text) > room
-        while _size(text) > room:
-            text = text[: len(text) * 9 // 10].rstrip() + "…"
+        cut, kept = _size(text) > room, text
+        while kept and _size(text) > room:  # with no room at all it ends at nothing
+            kept = kept[: len(kept) * 9 // 10]
+            text = f"{kept.rstrip()}…" if kept else ""
         return cls(text, older.through, older.messages, older.incomplete or cut)
 
     def entry(self) -> dict[str, Any]:

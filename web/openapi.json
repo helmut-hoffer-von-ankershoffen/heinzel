@@ -1697,7 +1697,7 @@
         "type": "object"
       },
       "Answered": {
-        "description": "How the Heinzel stands after an answer, and which one was made by it.",
+        "description": "How the Heinzel stands after an answer, and which one was made or changed by it.",
         "properties": {
           "access": {
             "$ref": "#/components/schemas/heinzel__modules__heinzel___job_models__Access",
@@ -1710,6 +1710,17 @@
             },
             "title": "Asks",
             "type": "array"
+          },
+          "changed": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChangedHeinzel"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The other Heinzel a yes has changed, or null."
           },
           "created": {
             "anyOf": [
@@ -3824,6 +3835,66 @@
         "title": "Chain",
         "type": "object"
       },
+      "ChangePart": {
+        "description": "One thing that is different.",
+        "properties": {
+          "now": {
+            "description": "After, in full; empty when there is nothing.",
+            "title": "Now",
+            "type": "string"
+          },
+          "was": {
+            "description": "Before, in full; empty when there was nothing.",
+            "title": "Was",
+            "type": "string"
+          },
+          "what": {
+            "description": "What it is.",
+            "enum": [
+              "role",
+              "name",
+              "look",
+              "title",
+              "task",
+              "when",
+              "tell",
+              "thinking",
+              "today",
+              "state"
+            ],
+            "title": "What",
+            "type": "string"
+          }
+        },
+        "required": [
+          "what",
+          "was",
+          "now"
+        ],
+        "title": "ChangePart",
+        "type": "object"
+      },
+      "ChangeRef": {
+        "description": "Another change, in one line.",
+        "properties": {
+          "change_id": {
+            "description": "That change.",
+            "title": "Change Id",
+            "type": "string"
+          },
+          "line": {
+            "description": "What it changed.",
+            "title": "Line",
+            "type": "string"
+          }
+        },
+        "required": [
+          "change_id",
+          "line"
+        ],
+        "title": "ChangeRef",
+        "type": "object"
+      },
       "Changed": {
         "additionalProperties": false,
         "description": "The meeting shown a moment ago changed: said once, quietly.",
@@ -3878,6 +3949,42 @@
           "was"
         ],
         "title": "Changed",
+        "type": "object"
+      },
+      "ChangedHeinzel": {
+        "description": "Another Heinzel that a yes has changed.",
+        "properties": {
+          "changes": {
+            "description": "What changed about it, as `changes` names it, each with an Undo.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "name": {
+            "description": "Its name.",
+            "title": "Name",
+            "type": "string"
+          },
+          "retired": {
+            "default": false,
+            "description": "Whether it is retired now; `restore` brings it back.",
+            "title": "Retired",
+            "type": "boolean"
+          },
+          "session_id": {
+            "description": "The one that changed.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "name"
+        ],
+        "title": "ChangedHeinzel",
         "type": "object"
       },
       "Channel": {
@@ -11440,7 +11547,7 @@
           },
           "after_reading": {
             "default": false,
-            "description": "Whether the Heinzel had read or heard private data when it wrote this: a mail or a calendar entry may hold a stranger's words, so say that beside the question. `why` is empty then.",
+            "description": "Whether the Heinzel had read or heard private data or something from outside when it wrote this: a mail, a page or a tool's answer may hold a stranger's words, so say that beside the question. `why` is empty then.",
             "title": "After Reading",
             "type": "boolean"
           },
@@ -11508,6 +11615,28 @@
             ],
             "description": "One of its own jobs as it would be after a yes. A Heinzel asks for that once it has read private data; before, it changes the words and times of its job at once."
           },
+          "look": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HeinzelAppearance"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How that other Heinzel looks."
+          },
+          "other": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OtherHeinzel"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A change of another Heinzel: said in its own chat it counts at once, said here it takes a yes. `was` is that job as it stands today."
+          },
           "problem": {
             "anyOf": [
               {
@@ -11517,8 +11646,19 @@
                 "type": "null"
               }
             ],
-            "description": "Why the other Heinzel could not work now, such as the chosen AI; null when it can.",
+            "description": "Why a yes would not do it now, such as the chosen AI, or another Heinzel that is retired by now; null when it would.",
             "title": "Problem"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HeinzelRole"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What it would be there for after a yes. It asks for that, as for a job, once it has heard words somebody else may have written."
           },
           "session_id": {
             "description": "The Heinzel that asks, or that the person changes.",
@@ -11537,6 +11677,14 @@
             "title": "State",
             "type": "string"
           },
+          "touches": {
+            "description": "The jobs of the other Heinzel it is about, as they stand today.",
+            "items": {
+              "$ref": "#/components/schemas/HeinzelJob"
+            },
+            "title": "Touches",
+            "type": "array"
+          },
           "was": {
             "anyOf": [
               {
@@ -11547,6 +11695,12 @@
               }
             ],
             "description": "That job as it stands today, to show what is new."
+          },
+          "was_role": {
+            "default": "",
+            "description": "What it is there for today, to show what is new.",
+            "title": "Was Role",
+            "type": "string"
           },
           "why": {
             "default": "",
@@ -11564,6 +11718,173 @@
           "asked_at"
         ],
         "title": "HeinzelAsk",
+        "type": "object"
+      },
+      "HeinzelChange": {
+        "description": "One change of what a Heinzel is there for, its name, its look or one of its jobs.",
+        "properties": {
+          "after_reading": {
+            "default": false,
+            "description": "Whether the Heinzel had read or heard private data or something from outside when it wrote this: a mail, a page or a tool's answer may hold a stranger's words.",
+            "title": "After Reading",
+            "type": "boolean"
+          },
+          "asked": {
+            "default": false,
+            "description": "Whether the person said yes to it on a card.",
+            "title": "Asked",
+            "type": "boolean"
+          },
+          "at": {
+            "description": "When it happened.",
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "by": {
+            "description": "Who did it.",
+            "enum": [
+              "person",
+              "heinzel"
+            ],
+            "title": "By",
+            "type": "string"
+          },
+          "change_id": {
+            "description": "This change.",
+            "pattern": "^change-[0-9]{1,12}$",
+            "title": "Change Id",
+            "type": "string"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The job; null for the Heinzel itself.",
+            "title": "Job Id"
+          },
+          "kind": {
+            "description": "Whether a job came or went, or was changed.",
+            "enum": [
+              "changed",
+              "made",
+              "removed"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "line": {
+            "description": "What changed, in one line.",
+            "title": "Line",
+            "type": "string"
+          },
+          "no_undo": {
+            "default": "",
+            "description": "Why there is no Undo, when that is not plain.",
+            "title": "No Undo",
+            "type": "string"
+          },
+          "parts": {
+            "description": "Each thing, before and after.",
+            "items": {
+              "$ref": "#/components/schemas/ChangePart"
+            },
+            "title": "Parts",
+            "type": "array"
+          },
+          "title": {
+            "default": "",
+            "description": "The job's name then.",
+            "title": "Title",
+            "type": "string"
+          },
+          "turn_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The turn of its chat in which it happened.",
+            "title": "Turn Id"
+          },
+          "undo": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UndoOffer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What Undo would do; null when there is none."
+          },
+          "undoes": {
+            "description": "The changes this one took back.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Undoes",
+            "type": "array"
+          },
+          "undone": {
+            "default": false,
+            "description": "Whether it was taken back.",
+            "title": "Undone",
+            "type": "boolean"
+          },
+          "why": {
+            "default": "",
+            "description": "Why, in the Heinzel's own words; empty when nobody said.",
+            "title": "Why",
+            "type": "string"
+          }
+        },
+        "required": [
+          "change_id",
+          "at",
+          "by",
+          "kind",
+          "line"
+        ],
+        "title": "HeinzelChange",
+        "type": "object"
+      },
+      "HeinzelChanges": {
+        "description": "What changed about a Heinzel, the newest first. What it may use is not among it, and no Undo gives that back.",
+        "properties": {
+          "changes": {
+            "description": "Each change.",
+            "items": {
+              "$ref": "#/components/schemas/HeinzelChange"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "more": {
+            "default": false,
+            "description": "Whether there are older ones.",
+            "title": "More",
+            "type": "boolean"
+          },
+          "session_id": {
+            "description": "The Heinzel.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id"
+        ],
+        "title": "HeinzelChanges",
         "type": "object"
       },
       "HeinzelJob": {
@@ -11886,6 +12207,24 @@
           }
         },
         "title": "HeinzelLook",
+        "type": "object"
+      },
+      "HeinzelRole": {
+        "additionalProperties": false,
+        "description": "What a Heinzel is there for: the words it works by, in its chat and in each of its runs.",
+        "properties": {
+          "words": {
+            "description": "In plain words.",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Words",
+            "type": "string"
+          }
+        },
+        "required": [
+          "words"
+        ],
+        "title": "HeinzelRole",
         "type": "object"
       },
       "HeinzelSummary": {
@@ -13228,6 +13567,12 @@
             "description": "When it runs next.",
             "title": "Next Run"
           },
+          "saved": {
+            "default": 0,
+            "description": "Which writing of it this is; save-job takes it as `saw`.",
+            "title": "Saved",
+            "type": "integer"
+          },
           "state": {
             "description": "Whether its times count.",
             "enum": [
@@ -13280,6 +13625,32 @@
             ],
             "description": "Instead of clock times: every so many minutes.",
             "title": "Every Minutes"
+          },
+          "first": {
+            "anyOf": [
+              {
+                "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With every so many minutes: the first time of the day, e.g. 08:00; null means day and night.",
+            "title": "First"
+          },
+          "last": {
+            "anyOf": [
+              {
+                "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With `first`: no run after this time, one exactly then counts; before `first` it is the next day.",
+            "title": "Last"
           },
           "times": {
             "description": "Clock times, HH:MM.",
@@ -15743,7 +16114,7 @@
           },
           "role": {
             "description": "What it is there for, in plain words.",
-            "maxLength": 600,
+            "maxLength": 2000,
             "minLength": 1,
             "title": "Role",
             "type": "string"
@@ -17105,6 +17476,75 @@
           "end"
         ],
         "title": "Option",
+        "type": "object"
+      },
+      "OtherHeinzel": {
+        "description": "A change of another Heinzel that its person said to this one.",
+        "properties": {
+          "job": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HeinzelJob"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its job as it would be after a yes; null when only its state changes."
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The one job it is about; null for all of them.",
+            "title": "Job Id"
+          },
+          "name": {
+            "description": "Its name.",
+            "title": "Name",
+            "type": "string"
+          },
+          "session_id": {
+            "description": "The Heinzel that would change.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "several": {
+            "default": false,
+            "description": "Whether it has other jobs too, so the card says which one it is.",
+            "title": "Several",
+            "type": "boolean"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "enum": [
+                  "pause",
+                  "resume",
+                  "retire"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether it pauses, goes on or is retired; null when that stays as it is.",
+            "title": "State"
+          }
+        },
+        "required": [
+          "session_id",
+          "name"
+        ],
+        "title": "OtherHeinzel",
         "type": "object"
       },
       "Overlap": {
@@ -22752,6 +23192,12 @@
             "title": "Blocks",
             "type": "array"
           },
+          "changed": {
+            "default": false,
+            "description": "Whether the Heinzel changed itself or its jobs in the turn of this answer; `changes` says what.",
+            "title": "Changed",
+            "type": "boolean"
+          },
           "cost_usd": {
             "anyOf": [
               {
@@ -28323,6 +28769,29 @@
         "title": "TurnUse",
         "type": "object"
       },
+      "UndoOffer": {
+        "description": "What one press on Undo would do.",
+        "properties": {
+          "also": {
+            "description": "Later changes of the same thing that go too, newest first; the press must name exactly these.",
+            "items": {
+              "$ref": "#/components/schemas/ChangeRef"
+            },
+            "title": "Also",
+            "type": "array"
+          },
+          "result": {
+            "description": "What will be different then: as it is today, and as it will be. Empty when a job comes or goes.",
+            "items": {
+              "$ref": "#/components/schemas/ChangePart"
+            },
+            "title": "Result",
+            "type": "array"
+          }
+        },
+        "title": "UndoOffer",
+        "type": "object"
+      },
       "Uninstalled": {
         "description": "What `uninstall` removed.",
         "properties": {
@@ -32260,12 +32729,31 @@
             "description": "Every so many minutes; 60 is every full hour.",
             "title": "Every Minutes"
           },
+          "first": {
+            "default": "",
+            "description": "With every so many minutes: not before this time, like 08:00.",
+            "title": "First",
+            "type": "string"
+          },
           "job_id": {
             "default": "",
             "description": "The job this replaces; empty: a new one.",
             "maxLength": 128,
             "title": "Job Id",
             "type": "string"
+          },
+          "last": {
+            "default": "",
+            "description": "And not after this one, like 22:00.",
+            "title": "Last",
+            "type": "string"
+          },
+          "saw": {
+            "default": 0,
+            "description": "Its `saved` as you saw it: only what you changed since counts. 0: all of it.",
+            "minimum": 0.0,
+            "title": "Saw",
+            "type": "integer"
           },
           "session_id": {
             "description": "The stable personal session id returned by new-chat or sessions.",
@@ -32508,9 +32996,22 @@
         "properties": {
           "role": {
             "description": "What it is there for, in plain words.",
-            "maxLength": 600,
+            "maxLength": 2000,
             "title": "Role",
             "type": "string"
+          },
+          "saw": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The words you write this over; others by now: refused.",
+            "title": "Saw"
           },
           "session_id": {
             "description": "The stable personal session id returned by new-chat or sessions.",
@@ -32629,6 +33130,51 @@
           "kind"
         ],
         "title": "heinzel_take_back_data_Input",
+        "type": "object"
+      },
+      "heinzel_undo_change_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "also": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Every later change that goes with it, as `changes` names them.",
+            "title": "Also"
+          },
+          "change_id": {
+            "description": "The change, as `changes` names it.",
+            "pattern": "^change-[0-9]{1,12}$",
+            "title": "Change Id",
+            "type": "string"
+          },
+          "newest": {
+            "default": "",
+            "description": "The newest change you saw; refused when the same thing changed since.",
+            "maxLength": 64,
+            "title": "Newest",
+            "type": "string"
+          },
+          "session_id": {
+            "description": "The stable personal session id returned by new-chat or sessions.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "change_id"
+        ],
+        "title": "heinzel_undo_change_Input",
         "type": "object"
       },
       "org_attention_web_act_Input": {
@@ -34738,6 +35284,61 @@
           }
         },
         "summary": "Choose which personal Heinzel speaks for your calendar: countdown, push and menu bar head.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/changes": {
+      "get": {
+        "description": "Show what changed about a Heinzel and its jobs: when, who did it, why, before and after.\n\nRaises:\n    HeinzelError: If an agent asks.",
+        "operationId": "heinzel_changes",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "How many, newest first.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "description": "How many, newest first.",
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HeinzelChanges"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Show what changed about a Heinzel and its jobs: when, who did it, why, before and after.",
         "tags": [
           "heinzel"
         ]
@@ -38733,6 +39334,48 @@
           }
         },
         "summary": "Show owner-private host-observed tool decisions, without their arguments.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/undo-change": {
+      "post": {
+        "description": "Take one change back; the old words, times or look count again at once.",
+        "operationId": "heinzel_undo_change",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_undo_change_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HeinzelChanges"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Take one change back; the old words, times or look count again at once.",
         "tags": [
           "heinzel"
         ]

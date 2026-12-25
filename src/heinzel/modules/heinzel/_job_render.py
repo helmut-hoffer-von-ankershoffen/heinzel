@@ -1,4 +1,4 @@
-"""How the terminal shows a Heinzel's jobs, its questions and its runs (ADR 0194).
+"""How the terminal shows a Heinzel's jobs, its questions, its runs and what changed (ADR 0194).
 
 The yes is a press in the app; here a question shows the same words. All of it is text, never markup: a Heinzel wrote
 parts of it.
@@ -22,6 +22,7 @@ from rich.cells import cell_len, chop_cells
 from rich.console import Group, RenderableType
 from rich.text import Text
 
+from heinzel.modules.heinzel._change_models import ChangePart, HeinzelChange, HeinzelChanges, What
 from heinzel.modules.heinzel._data_journal import WORDS
 from heinzel.modules.heinzel._job_day import DayAsk, DayLimit
 from heinzel.modules.heinzel._job_limit import dollars
@@ -37,6 +38,7 @@ from heinzel.modules.heinzel._job_models import (
 )
 from heinzel.modules.heinzel._job_times import when_in_words
 from heinzel.modules.heinzel._job_unread import HEAD
+from heinzel.modules.heinzel._other_models import NewState, OtherHeinzel
 
 if TYPE_CHECKING:  # an hz of before there were reports on Today loads this file and knows neither
     from heinzel.modules.heinzel._job_models import JobReport, JobReports
@@ -105,6 +107,21 @@ def _entry_lines(may: MayFolder | MayRead, *, new: bool) -> list[str]:
     ]
 
 
+_NEW_STATE: Final[dict[NewState, str]] = {"pause": "pause", "resume": "go on", "retire": "retire"}
+
+
+def _other_lines(who: str, ask: HeinzelAsk, other: OtherHeinzel) -> list[str]:
+    """How another Heinzel would be, and how it is."""
+    wish = f"would {_NEW_STATE[other.state]}" if other.state is not None else "would change"
+    lines = _said(f"{who}: another Heinzel {wish},", other.name, "")
+    if other.job is not None:
+        lines += [*_said("Its job:", other.job.title), *_job_lines(other.job)]
+    if ask.touches:
+        lines.append("  Today it is:")
+    today = (line for job in ask.touches for line in [*_said("Its job:", job.title), *_job_lines(job)])
+    return [*lines, *(f"  {line}" for line in today)]
+
+
 def _ask_lines(ask: HeinzelAsk) -> list[str]:
     who = "The Heinzel asks" if ask.by == "heinzel" else "Asked in your name"
     if ask.heinzel is not None:
@@ -125,10 +142,15 @@ def _ask_lines(ask: HeinzelAsk) -> list[str]:
             ]
     elif ask.day is not None:
         lines = [f"{who}: {_day_words(ask.day)}"]
+    elif ask.other is not None:
+        lines = _other_lines(who, ask, ask.other)
+    elif ask.role is not None:
+        lines = _said(f"{who}: to be there for something else:", ask.role.words, "")
+        lines += _said("Today it is there for:", ask.was_role) if ask.was_role else []
     else:
         lines = [f"{who}: what it may use in its jobs", *_access_lines(ask.access or Access(), ask.has)]
     if ask.after_reading:
-        lines.append("  Written after it read your private data; a mail or an entry there may hold a stranger's words.")
+        lines.append("  Written after it read your data or something from outside; that may hold a stranger's words.")
     if ask.why:
         lines += _said("The reason, in its own words:", ask.why)
     if ask.problem:
@@ -234,3 +256,62 @@ def _report_lines(each: "JobReport") -> list[str]:
 def render_run(run: JobRun) -> RenderableType:
     """How it went, and the report."""
     return Text("\n".join(_whole_run(run)))
+
+
+# What changed ---------------------------------------------------------------------------------------------------------
+
+_LABELS: Final[dict[What, str]] = {
+    "role": "There for",
+    "name": "Name",
+    "look": "Look",
+    "title": "Name",
+    "task": "What to do",
+    "when": "Runs",
+    "tell": "Tells you",
+    "today": "On Today",
+    "state": "State",
+}
+
+
+def _who(change: HeinzelChange) -> str:
+    if change.undoes:
+        return "You took a change back"
+    if change.by == "person":
+        return "You"
+    read = " after it had read your data or something from outside" if change.after_reading else ""
+    return f"The Heinzel{read}{', with your yes' if change.asked else ''}"
+
+
+def _part_lines(part: ChangePart) -> list[str]:
+    now = _said(f"{_LABELS[part.what]}:", part.now or "nothing")
+    return [*now, *_said("Before:", part.was, "    ")] if part.was else now
+
+
+def _undo_lines(change: HeinzelChange, session: str, newest: str) -> list[str]:
+    if change.undone:
+        return ["  Undone."]
+    if change.undo is None:
+        return [f"  No Undo: {change.no_undo}."] if change.no_undo else []
+    also = "".join(f" --also {each.change_id}" for each in change.undo.also)
+    return [
+        *(line for each in change.undo.also for line in _said("Undo takes back too:", each.line)),
+        f"  Undo: hz heinzel undo-change {session} {change.change_id}{also} --newest {newest}",
+    ]
+
+
+def _change_lines(change: HeinzelChange, session: str, newest: str) -> list[str]:
+    return [
+        *_said(f"{_local(change.at)}  {_who(change)}:", change.line, ""),
+        *(_said("Why, in its own words:", change.why) if change.why else []),
+        *(line for part in change.parts if change.kind == "changed" for line in _part_lines(part)),
+        *_undo_lines(change, session, newest),
+    ]
+
+
+def render_changes(result: HeinzelChanges) -> RenderableType:
+    """Each change with what was there before, and how to take it back."""
+    if not result.changes:
+        return Text("Nothing has changed yet.")
+    newest = result.changes[0].change_id
+    parts = ["\n".join(_change_lines(each, result.session_id, newest)) for each in result.changes]
+    return Text("\n\n".join([*parts, *(["There are older ones: --limit 200"] if result.more else [])]))

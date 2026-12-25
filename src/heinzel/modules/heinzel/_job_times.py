@@ -6,24 +6,62 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = ["heinzel.modules.heinzel._next_run"]
 
 import os
+from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Final
+from typing import Any, Final
 
-from heinzel.modules.heinzel._job_models import JobWhen
+from heinzel.modules.heinzel._job_models import MINUTES_APART, JobWhen
 from heinzel.modules.heinzel._next_run import next_run
 from heinzel.spec._timezones import is_timezone
 
 _WEEK: Final = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 _LOCALTIME: Final = Path("/etc/localtime")
 _EPOCH: Final = datetime(1970, 1, 1, tzinfo=UTC)
+_DAY: Final = 24 * 60
+_BY_DAY: Final = ("08:00", "22:00")
+"""What “only by day” means until the person says other times."""
+
+
+def _minutes(clock: str) -> int:
+    return int(clock[:2]) * 60 + int(clock[3:])
+
+
+def clock_times(when: JobWhen) -> list[str]:
+    """The clock times of a day: as said, or every so many minutes between two of them; none for day and night."""
+    if when.every_minutes is None or when.first is None or when.last is None:
+        return sorted(when.times)
+    first, length = _minutes(when.first), (_minutes(when.last) - _minutes(when.first)) % _DAY
+    every = range(first, first + length + 1, when.every_minutes)
+    return [f"{at // 60 % 24:02}:{at % 60:02}" for at in every]
+
+
+def _between(when: JobWhen, first: str) -> dict[str, str]:
+    """As few cron expressions as say it: one for all hours with the same minutes, by the first time it means.
+
+    What comes after midnight belongs to the evening before: Friday from 22:00 to 02:00 ends on Saturday.
+    """
+    hours: dict[tuple[bool, str], list[str]] = {}
+    for time in clock_times(when):
+        hours.setdefault((bool(when.days) and time < first, time[:2]), []).append(time[3:])
+    alike: dict[tuple[bool, tuple[str, ...]], list[str]] = {}
+    for (night, hour), minutes in hours.items():
+        alike.setdefault((night, tuple(sorted(minutes))), []).append(hour)
+    return {
+        f"{with_these[0]}:{minutes[0]}": f"{','.join(str(int(each)) for each in minutes)} "
+        f"{','.join(str(int(hour)) for hour in sorted(with_these))} * * {_days(when, later=night)}"
+        for (night, minutes), with_these in alike.items()
+    }
 
 
 def crons(when: JobWhen) -> dict[str, str]:
     """One cron expression for each clock time, by that time; `every` for an interval that fits into hour or day.
 
     So every 60 minutes is on the full hour of the workspace's clock, also where that is not the full hour elsewhere.
+    Between two times of the day it begins at the first one.
     """
+    if when.first is not None:
+        return _between(when, when.first)
     if (every := when.every_minutes) is not None:
         fits = {60: "0 * * * *", 1440: "0 0 * * *"}
         if 60 % every == 0:
@@ -31,8 +69,13 @@ def crons(when: JobWhen) -> dict[str, str]:
         elif every % 60 == 0 and 1440 % every == 0:
             fits.setdefault(every, f"0 */{every // 60} * * *")
         return {"every": fits[every]} if every in fits else {}
-    days = ",".join(day.upper() for day in _WEEK if day in when.days) or "*"
+    days = _days(when)
     return {time: f"{int(time[3:])} {int(time[:2])} * * {days}" for time in sorted(when.times)}
+
+
+def _days(when: JobWhen, *, later: bool = False) -> str:
+    """The days of the week for a cron expression; `later`: the day after each of them."""
+    return ",".join(day.upper() for at, day in enumerate(_WEEK) if _WEEK[at - later] in when.days) or "*"
 
 
 def interval(when: JobWhen) -> timedelta | None:
@@ -46,6 +89,53 @@ def next_time(when: JobWhen, now: datetime) -> datetime | None:
         return _EPOCH + every * ((now - _EPOCH) // every + 1)
     found = [slot for cron in crons(when).values() if (slot := next_run(cron, now)) is not None]
     return min(found, default=None)
+
+
+def times_between(when: JobWhen, after: datetime, until: datetime, most: int = 1000) -> list[datetime]:
+    """When it was due after `after` and not after `until`, the oldest first; `most` at most."""
+    found = list[datetime]()
+    while len(found) < most and (slot := next_time(when, after)) is not None and slot <= until:
+        found.append(slot)
+        after = slot
+    return found
+
+
+def runs_a_week(when: JobWhen) -> float:
+    """How often it comes in a week."""
+    if when.every_minutes is not None and when.first is None:
+        return 7 * _DAY / when.every_minutes
+    return len(clock_times(when)) * (len(when.days) or 7)
+
+
+def by_day(when: JobWhen) -> JobWhen | None:
+    """The other choice for a job that comes more than once a day: only by day, or day and night; else None."""
+    if when.every_minutes is None or when.every_minutes > _DAY // 2 or when.every_minutes % MINUTES_APART or when.days:
+        return None
+    first, last = _BY_DAY if when.first is None else (None, None)
+    return JobWhen(every_minutes=when.every_minutes, first=first, last=last)
+
+
+def changed(before: JobWhen, said: Mapping[str, Any]) -> JobWhen:
+    """The times after a change that names only some of them: “every two hours” leaves “8 to 22” as it is.
+
+    `said` has the words of the Heinzel's tool: `every_minutes`, `from`, `to`, or `at`, and `days`. The same time twice
+    as `from` and `to` is day and night, and no days at all are every day.
+    """
+    if said.get("at"):
+        return JobWhen(times=said["at"], days=said.get("days", before.days))
+    if not {"every_minutes", "from", "to"} & set(said):
+        return JobWhen.model_validate(before.model_dump() | {"days": said.get("days", before.days)})
+    row = sorted(before.times) if _full_hours_in_a_row(before.times) else []
+    first = said.get("from", row[0] if row else before.first)
+    last = said.get("to", row[-1] if row else before.last)
+    if first == last:
+        first = last = None
+    return JobWhen(
+        every_minutes=said.get("every_minutes", 60 if row else before.every_minutes),
+        first=first,
+        last=last,
+        days=said.get("days", before.days if first is not None else []),
+    )
 
 
 def over_at(when: JobWhen, now: datetime) -> datetime:
@@ -66,16 +156,19 @@ def _full_hours_in_a_row(times: list[str]) -> bool:
 
 def when_in_words(when: JobWhen) -> str:
     """The times as a person says them, for the terminal and for the Heinzel."""
+    days = ", ".join(day.capitalize() for day in _WEEK if day in when.days) or "every day"
     if when.every_minutes is not None:
-        if when.every_minutes == 24 * 60:
+        if when.every_minutes == _DAY and when.first is None:
             return "every day at 00:00"
         hours, rest = divmod(when.every_minutes, 60)
-        if rest:
-            return f"every {when.every_minutes} minutes, day and night"
-        return f"every {'hour' if hours == 1 else f'{hours} hours'}, on the hour, day and night"
+        often = (
+            f"every {when.every_minutes} minutes" if rest else "every hour" if hours == 1 else f"every {hours} hours"
+        )
+        if when.first is not None:
+            return f"{f'{days}, ' if when.days else ''}{often} from {when.first} to {when.last}"
+        return f"{often}, day and night" if rest else f"{often}, on the hour, day and night"
     if not when.times:
         return "only when asked"
-    days = ", ".join(day.capitalize() for day in _WEEK if day in when.days) or "every day"
     times = sorted(when.times)
     return (
         f"{days}, every hour from {times[0]} to {times[-1]}"

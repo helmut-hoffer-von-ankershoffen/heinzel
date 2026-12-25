@@ -13,6 +13,7 @@ export const READ_ONLY: ReadonlySet<string> = new Set([
   "hz document read",
   "hz document search",
   "hz graph",
+  "hz heinzel changes",
   "hz heinzel chat-turn-state",
   "hz heinzel chat-turn-steps",
   "hz heinzel check",

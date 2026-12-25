@@ -9,6 +9,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel._data_journal",
     "heinzel.modules.heinzel._job_journal",
+    "heinzel.modules.heinzel._job_known",
     "heinzel.modules.heinzel._job_left",
     "heinzel.modules.heinzel._job_limit",
     "heinzel.modules.heinzel._job_notice",
@@ -18,7 +19,6 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_times",
     "heinzel.modules.heinzel._job_tools",
     "heinzel.modules.heinzel._job_turn",
-    "heinzel.modules.heinzel._job_unread",
     "heinzel.modules.heinzel._self_chat_questions",
     "heinzel.modules.heinzel._session_bodies",
     "heinzel.modules.heinzel._session_crud",
@@ -45,6 +45,7 @@ from heinzel import CatchUp, CurrentUser, HeinzelError, JobInactive, JobLet, Ker
 from heinzel.kernel import Progress
 from heinzel.modules.heinzel._data_journal import WORDS
 from heinzel.modules.heinzel._job_journal import JobJournal
+from heinzel.modules.heinzel._job_known import Reports
 from heinzel.modules.heinzel._job_left import RunFile, left_runs
 from heinzel.modules.heinzel._job_limit import limit_of, tell_if_held, used_by
 from heinzel.modules.heinzel._job_models import Access, HeinzelJob, JobRun
@@ -54,8 +55,7 @@ from heinzel.modules.heinzel._job_records import facts_of
 from heinzel.modules.heinzel._job_sources import not_asked
 from heinzel.modules.heinzel._job_times import crons, interval
 from heinzel.modules.heinzel._job_tools import JobTools
-from heinzel.modules.heinzel._job_turn import PACE, REQUESTS, JobTurn, kinds_of, line_of, said_to
-from heinzel.modules.heinzel._job_unread import called
+from heinzel.modules.heinzel._job_turn import PACE, REQUESTS, JobTurn, clock_words, kinds_of, line_of, said_to
 from heinzel.modules.heinzel._self_chat_questions import short_lived_process
 from heinzel.modules.heinzel._session_bodies import immutable_body
 from heinzel.modules.heinzel._session_crud import SessionCrud
@@ -82,10 +82,6 @@ MARGIN: Final = timedelta(minutes=2)
 EARLY: Final = timedelta(seconds=1)
 LONGEST: Final = timedelta(minutes=5) + BUSY + MARGIN
 """How long a run may take in all; the five minutes are `PACE`'s."""
-_FIRST_LOOK: Final = timedelta(hours=24)
-"""How far back the mail of a job without a report before must go, or the run says that it did not."""
-_LOOKED_BACK: Final = 10
-"""The runs of the same job that say what it usually reads, and when its last report was made."""
 
 
 class _DayUsedUpError(HeinzelError):
@@ -233,8 +229,8 @@ class JobRuns:
             report, unread, read = tools.report, tools.missing(), tools.unread.read()
             why = _not_done(message, tools)
             outcome = "failed" if why else "done"
-            if not why and (never := tools.unread.never_looked_at(tools.expected)):
-                outcome, why = "partly", f"It did not look at your {' and your '.join(called(kind) for kind in never)}."
+            if not why and (left := tools.unread.left_out(tools.expected)):
+                outcome, why = "partly", left
         except _DayUsedUpError as exc:
             outcome, why = "skipped", str(exc)
         except HeinzelError as exc:
@@ -264,17 +260,15 @@ class JobRuns:
         """
         if problem := self._chat.access_problem(session):
             raise HeinzelError(problem)
-        standing, before = self._journal.standing(session), self._journal.runs(session, job.job_id, _LOOKED_BACK)
-        done = [each for each in before if each.outcome in {"done", "partly"}]
-        last = done[0].started_at if done else None
-        said = said_to(job, standing.role, run, last)
+        standing, before = self._journal.standing(session), Reports(self._crud, session, job.job_id)
+        said = said_to(job, standing.role, run, before.last)
         level = getattr(job, "thinking", None)  # an hz in memory may hold a job from before there were any
         turn = JobTurn(said, tools, kinds_of(access), job.job_id, job.title, level, run.run_id, meters)
-        mail = next((each.started_at for each in done if "mail" in each.read), last)
-        tools.unread.back_to = {"mail": mail or run.started_at - _FIRST_LOOK}
+        if "mail" in turn.reads:
+            tools.unread.back_to = {"mail": before.known_until("mail", run.started_at)}
         alone = len(standing.jobs) == 1  # else the yes may be for another job, and this one says what it used to read
         tools.not_asked = not_asked(self._kernel, turn.reads)
-        tools.expected = turn.reads if alone else turn.reads & {kind for each in done for kind in each.read}
+        tools.expected = turn.reads if alone else turn.reads & before.usual()
         if gone := turn.reads - readable(self._kernel):
             what = " and your ".join(WORDS[kind] for kind in sorted(gone))
             msg = f"Nothing here can read your {what} any more, so it did not look; bring that back, or take it out"
@@ -286,6 +280,8 @@ class JobRuns:
             if any(may not in now for may in access.may):
                 msg = "You took back what this Heinzel may use while it ran"
                 raise HeinzelError(msg)
+
+        tools.still = verify
 
         def prepare() -> None:
             # Only now: a line in the chat that waits for its report would keep the person's own messages waiting.
@@ -367,14 +363,15 @@ class JobRuns:
             self._say_failure(session, job, ended)
         if job.tell == "never" or notice.used:
             return
-        text = ""
+        text, outside, at = "", "", clock_words(ended.meant_for or ended.started_at)
         if ended.outcome == "failed":
             text = f"This run did not get done: {ended.reason}"
+            outside = f"The run of {at} did not get done. The chat says why."
         elif job.tell == "every-time":
-            text = ended.report
+            text, outside = ended.report, f"The report of {at} is in the chat."
         if text:
             with contextlib.suppress(HeinzelError):  # the report in the chat is there all the same
-                notice.send(text, ordered=ended.outcome != "failed")
+                notice.send(text, ordered=ended.outcome != "failed", outside=outside)
 
     def _say_failure(self, session: str, job: HeinzelJob, ended: JobRun) -> None:
         """Answer the run's line in the chat with what went wrong, in hz's own words, unless it has an answer."""

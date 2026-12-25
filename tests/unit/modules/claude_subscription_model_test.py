@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 from pydantic import BaseModel
 from pydantic_ai import Agent
+from pydantic_ai.exceptions import OutputRetriesExceeded
 from pydantic_ai.messages import (
     ModelRequest,
     ModelResponse,
@@ -248,6 +249,71 @@ def test_a_tool_the_model_names_itself_is_that_same_call_of_use_tool(tmp_path, n
     assert (part.tool_name, part.args) == ("use_tool", {"name": name, "arguments": CLOCK})
 
 
+def _turn(tmp_path, wires):
+    """What a turn answers when Claude Code gives these answers, and the last thing it hears before each next one."""
+    policy, sent = admission(max_requests=6), []
+
+    def fake(command, **more):
+        return _answering(wires[min(len(sent), len(wires) - 1)], sent)(command, **more)
+
+    model = fixture_model(fake_cli(tmp_path), policy, FixtureVerifier(), lambda: policy, execute=fake)
+    try:
+        said = asyncio.run(build_agent(model, "Be brief.").run("private", deps=None)).output.report
+    except OutputRetriesExceeded:
+        said = None
+    last = [request["messages"][-1][0] for request in sent[1:]]
+    return said, [part.get("result", part.get("message")) for part in last]
+
+
+def _report(text):
+    return {"kind": "tool", "name": "final_result", "arguments": {"report": text}, "text": None}
+
+
+@pytest.mark.parametrize("text", [None, "", " \n\t"])
+def test_an_answer_without_words_goes_back_to_the_model(tmp_path, text):
+    wordless = {"kind": "text", "name": None, "arguments": None, "text": text}
+    said, heard = _turn(tmp_path, [wordless, _report("Done")])
+    assert said == "Done"
+    assert [[each["loc"] for each in errors] for errors in heard] == [[["report"]]]
+
+
+def test_an_answer_in_words_takes_one_request(tmp_path):
+    words = {"kind": "text", "name": None, "arguments": None, "text": "It is 13:00."}
+    assert _turn(tmp_path, [words]) == ("It is 13:00.", [])
+
+
+def test_an_answer_in_the_json_of_the_output_is_read_as_that(tmp_path):
+    written = {"kind": "text", "name": None, "arguments": None, "text": '{"report": "It is 13:00."}'}
+    assert _turn(tmp_path, [written]) == ("It is 13:00.", [])
+
+
+@pytest.mark.parametrize(
+    "text", ['{"beds": 3}\nThat is how the file looks.', '{"beds": 3}', '{"beds": {"one": "blue"}, "more": 1}']
+)
+def test_an_answer_that_begins_with_a_json_example_is_an_answer_in_words(tmp_path, text):
+    assert _turn(tmp_path, [{"kind": "text", "name": None, "arguments": None, "text": text}]) == (text, [])
+
+
+def test_an_answer_too_long_for_a_report_goes_back_to_the_model(tmp_path):
+    long = {"kind": "text", "name": None, "arguments": None, "text": "x" * 2001}
+    said, heard = _turn(tmp_path, [long, _report("Shorter")])
+    assert (said, len(heard)) == ("Shorter", 1)
+
+
+def test_a_report_without_words_goes_back_to_the_model(tmp_path):
+    said, heard = _turn(tmp_path, [_report(" \n"), _report("Done")])
+    assert said == "Done"
+    assert len(heard) == 1
+    assert "Your report has no words" in heard[0]
+
+
+@pytest.mark.parametrize("wire", [{"kind": "text", "name": None, "arguments": None, "text": " "}, _report(" ")])
+def test_no_answer_without_words_reaches_a_person(tmp_path, wire):
+    said, heard = _turn(tmp_path, [wire])
+    assert said is None
+    assert len(heard) == 2
+
+
 def test_a_slip_of_the_model_does_not_end_the_turn(tmp_path):
     policy = admission(max_requests=5)
     sent = []
@@ -290,8 +356,10 @@ def test_an_answer_in_words_is_the_output_when_a_text_is_all_it_needs(tmp_path):
     wire["text"] = '{"report": "**Today**\\n- By 20:00"}'  # the output's arguments, written out
     [part] = parts("report")
     assert (part.tool_name, part.args) == ("final_result", {"report": "**Today**\n- By 20:00"})
-    wire["text"] = '{"weather": "mild"}'  # no person reads that: the engine asks once more
+    wire["text"] = '{"weather": "mild and dry"}'  # a sentence in a wrapping of its own: the engine asks once more
     assert [part.content for part in parts("report")] == [wire["text"]]
+    wire["text"] = '{"weather": "mild"}'  # that can be what the person wanted to see
+    assert parts("report")[0].args == {"report": wire["text"]}
     wire["text"] = "It is 13:00."
     for other in (parts("report", limit=3), parts("steps"), parts("report", "steps"), parts()):
         assert [part.content for part in other] == ["It is 13:00."]  # the engine asks for its output tool then

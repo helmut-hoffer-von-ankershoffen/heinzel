@@ -67,6 +67,7 @@ def make(settings, clock, mac):
         )
         service.watcher = lambda: 0
         service.problems = set
+        service.pause = lambda seconds: setattr(clock, "now", clock.now + timedelta(seconds=seconds))
         return service
 
     return build
@@ -213,11 +214,14 @@ def test_chat_gets_its_notices_before_the_process_ends(make, clock, mac, refuses
     assert sent == [True]
 
 
-def test_while_an_app_shows_notices_the_job_looks_again_at_its_next_slot(make, mac):
+def test_while_an_app_shows_notices_the_job_looks_again_at_its_next_slot(make, clock, mac):
     service = make()
     tell(service, "One")
     service.watched()
-    assert isinstance(make().show_waiting(), JobInactive)
+    job = make()
+    job.pause = lambda _seconds: service.watched()  # it says so again, as an open app does every two seconds
+    clock.now += timedelta(seconds=1)
+    assert isinstance(job.show_waiting(), JobInactive)
     assert mac.asked == []
 
 

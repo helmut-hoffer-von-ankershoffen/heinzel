@@ -2,11 +2,13 @@
 
 import re
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 
 import pytest
 
 from heinzel import CalendarSource, CallIdentity, Config, CurrentUser, Module
 from heinzel.kernel import CAPABILITIES
+from heinzel.modules.heinzel import _job_known, _job_operations, _job_runs
 from heinzel.modules.heinzel._job_journal import JobJournal
 from heinzel.modules.heinzel._job_models import HeinzelJob, JobRun, JobWhen
 from heinzel.modules.heinzel._job_tools import JobTools
@@ -78,12 +80,20 @@ def weekday_brief(helga):  # noqa: F811
     return other
 
 
-def ran(helga, job, hours, read):  # noqa: F811
-    """A run of `job` that ended well so many hours ago and read these kinds."""
+def without_read(events):
+    """The records as an hz before this one wrote them: the end of a run does not say what was read."""
+    return [
+        each.model_copy(update={"data": {name: value for name, value in each.data.items() if name != "read"}})
+        for each in events
+    ]
+
+
+def ran(helga, job, hours, read, outcome="done"):  # noqa: F811
+    """A run of `job` that ended so many hours ago and read these kinds."""
     began = datetime.now(UTC) - timedelta(hours=hours)
     run = JobRun(run_id=f"run-{hours}", job_id=job.job_id, started_at=began, outcome="running")
     helga.journal.start_run(helga.session, run, timedelta(minutes=5))
-    end = {"outcome": "done", "report": "Nothing.", "seconds": 2.0, "read": read}
+    end = {"outcome": outcome, "report": "Nothing." if outcome == "done" else "", "seconds": 2.0, "read": read}
     helga.journal.end_run(helga.session, run.model_copy(update=end))
 
 
@@ -188,3 +198,84 @@ def test_a_job_can_be_changed_by_a_press_after_the_brief(helga):  # noqa: F811
         helga.journal.answer(helga.session, ask.ask_id, ask.digest, yes=True)
     now = helga.journal.standing(helga.session)
     assert (now.jobs[0].job.when.times, now.asks) == (["06:30"], [])
+
+
+# What the second look still found ------------------------------------------------------------------------------------
+
+
+def test_a_run_whose_calendars_all_failed_is_done_only_partly(helga, world):  # noqa: F811
+    world.broken = dict.fromkeys(("own", "family", "club"), "The service is away.")
+    helga.report = "Nothing is on today."
+    run = brief(helga)
+    assert run.unread
+    assert (run.outcome, run.reason) == ("partly", "It could not read your calendar.")
+
+
+def test_an_older_hz_can_read_a_run_that_is_done_partly(helga, world):  # noqa: F811
+    """0.9.99rc74 knows no `partly` and would say that the report is not kept any more."""
+    world.broken = dict.fromkeys(("own", "family", "club"), "The service is away.")
+    run = brief(helga)
+    [end] = [each for each in helga.crud.repository.control_read(helga.session).events if each.kind == "job.ended"]
+    assert (end.data["outcome"], helga.crud.read_body(helga.session, end)["outcome"]) == ("done", "done")
+    assert helga.journal.run(helga.session, run.run_id).outcome == "partly"
+
+
+@pytest.mark.parametrize("when", ["between the reads", "while the AI writes"])
+def test_what_is_taken_back_during_a_run_stands_nowhere_afterwards(helga, when):  # noqa: F811
+    first, calls = helga.model, []
+
+    def taking(messages, info):
+        calls.append(1)
+        if len(calls) == (2 if when == "between the reads" else 3):
+            identity = CallIdentity(helga.user.owner(), "web-session", "someone", "hz", ALL)
+            with helga.user.using(identity):
+                helga.journal.take_access(helga.session)
+        return first(messages, info)
+
+    helga.model = taking
+    helga.report = "Dr. Lovelace has your results."
+    run = brief(helga)
+    assert (run.outcome, run.report) == ("failed", "")
+    assert "took back" in run.reason
+    said = helga.crud.snapshot(helga.session).messages[-1].text
+    assert "Dr. Lovelace" not in said
+    assert "took back" in said
+
+
+@pytest.mark.parametrize("runs", [True, False])
+def test_the_card_of_an_old_report_says_that_no_new_one_comes(helga, monkeypatch, runs):  # noqa: F811
+    """The brief of last week, and else nothing says why there is none of today."""
+    monkeypatch.setattr(_job_operations, "_service_runs", lambda _kernel: runs)
+    brief(helga)
+    assert any("background service is off" in note for note in card(helga).notes) is not runs
+
+
+@pytest.mark.parametrize("failed", [3, 12])
+@pytest.mark.parametrize("says", [True, False])
+def test_the_last_report_counts_also_behind_many_failed_runs(helga, failed, says, monkeypatch):  # noqa: F811
+    """An hourly job whose AI could not be reached for 60 hours, then a look at one day of mail."""
+    brief(helga)
+    job = weekday_brief(helga)
+    ran(helga, job, 60, ["mail", "calendar"])
+    for number in range(failed):
+        ran(helga, job, 59 - number, [], outcome="failed")
+    if not says:
+        crud = helga.crud
+        old = SimpleNamespace(events=without_read(crud.repository.control_read(helga.session).events))
+        repository = SimpleNamespace(control_read=lambda _session: old)
+        before = SimpleNamespace(repository=repository, read_body=crud.read_body)
+        monkeypatch.setattr(_job_runs, "Reports", lambda _crud, *job: _job_known.Reports(before, *job))
+    helga.steps = [READS[0], ("mcp__hz__mail_new", {"hours": 24})]
+    _, run = helga.run(job)
+    assert any("only what came since" in line for line in run.unread)
+
+
+def test_done_runs_that_could_not_read_the_mail_do_not_count(helga):  # noqa: F811
+    brief(helga)
+    job = weekday_brief(helga)
+    ran(helga, job, 60, ["mail", "calendar"])
+    for number in range(12):
+        ran(helga, job, 59 - number, ["calendar"])
+    helga.steps = [READS[0], ("mcp__hz__mail_new", {"hours": 24})]
+    _, run = helga.run(job)
+    assert any("only what came since" in line for line in run.unread)

@@ -24,7 +24,7 @@ const blog = {
   job_id: "job-blog",
   title: "Look after the blog",
   task: "Look whether the blog is well: the page answers, no link is dead, and the last text went out. Only look, and tell me what is wrong.",
-  when: { times: ["00:25", "07:25"], days: [], every_minutes: null },
+  when: { times: ["00:25", "07:25"], days: [], every_minutes: null, first: null, last: null },
   tell: "needs-you",
   today: false,
   thinking: null,
@@ -33,7 +33,7 @@ const talks = {
   job_id: "job-talks",
   title: "Get my one-to-ones ready",
   task: "Look at what changed in the issues since last week and at my calendar. For each one-to-one of this week, write me what went well, what is stuck and one question to ask.",
-  when: { times: ["08:00"], days: ["mon"], every_minutes: null },
+  when: { times: ["08:00"], days: ["mon"], every_minutes: null, first: null, last: null },
   tell: "every-time",
   today: false,
   thinking: null,
@@ -42,7 +42,7 @@ const meals = {
   job_id: "job-meals",
   title: "Plan the meals",
   task: "Look at my calendar for the evenings of the week. Write a meal for each one, quick where I come home late, and a list of what to buy.",
-  when: { times: ["18:00"], days: ["sun"], every_minutes: null },
+  when: { times: ["18:00"], days: ["sun"], every_minutes: null, first: null, last: null },
   tell: "every-time",
   today: false,
   thinking: null,
@@ -61,12 +61,17 @@ const asked = (letter, rest = {}) => ({
   job: null,
   day: null,
   was: null,
+  role: null,
+  was_role: "",
+  other: null,
+  look: null,
+  touches: [],
   after_reading: false,
   problem: null,
   ...rest,
 });
 /** What a press for a finger is looked at in, when a state is looked at as a whole. */
-const PARTS = /^(Jobs|What it may use|Waiting for|Pip asks)/;
+const PARTS = /^(Jobs|What it may use|Changes|Waiting for|Pip asks)/;
 const at = (hours) => new Date(Date.now() + hours * 3_600_000).toISOString();
 /** The next full hour of `every` hours, counted from 06:00 UTC, which is 07:00 in Berlin in winter. */
 const nextFull = (every, more = 0, from = 6) => {
@@ -91,6 +96,40 @@ const run = (id, rest = {}) => ({
 
 /** What a Heinzel or one of its jobs used this month, all of it covered by the plan. */
 const spent = (key, name, cost_usd, runs) => ({ key, name, cost_usd, covered_usd: cost_usd, runs, unpriced: 0 });
+/** What a Heinzel changed about its job in one answer, as the list says it. */
+const changed = (id, rest = {}) => ({
+  change_id: `change-${id}`,
+  at: at(-1),
+  by: "heinzel",
+  asked: false,
+  after_reading: false,
+  why: "You want to read it before the train leaves.",
+  turn_id: "t1",
+  kind: "changed",
+  job_id: blog.job_id,
+  title: blog.title,
+  line: `“${blog.title}”: runs every day at 06:30`,
+  parts: [{ what: "when", was: "every day at 00:25 and 07:25", now: "every day at 06:30" }],
+  undoes: [],
+  undone: false,
+  undo: { also: [], result: [{ what: "when", was: "every day at 06:30", now: "every day at 07:00" }] },
+  no_undo: "",
+  ...rest,
+});
+
+const often = ({ every_minutes: every, first, last }) =>
+  `${every === 60 ? "every hour" : `every ${every / 60} hours`}${first ? ` from ${first} to ${last}` : ""}`;
+/** What a yes to a card about other times saves: made from that very question, so a wrong one is seen after the press. */
+const savedFrom = ({ was, other }) => {
+  const [before, after] = [often(was.when), often(other.job.when)];
+  return {
+    job_id: other.job.job_id,
+    title: other.job.title,
+    line: `“${other.job.title}”: runs ${after}`,
+    parts: [{ what: "when", was: before, now: after }],
+    undo: { also: [], result: [{ what: "when", was: after, now: before }] },
+  };
+};
 
 const NOT_YET = "hz can't do this yet; you can say no, or leave the question open";
 
@@ -109,7 +148,8 @@ function workspace({
 } = {}) {
   const none = () => ({ session_id: pip, items: [], next_cursor: null });
   const limit = { usd: 1, used_usd: 0.12, counted_usd: 0.12, until: null, went_on: 0, unpriced: false };
-  const now = { limit, jobs, asks, access, role, service, runs: jobs.length ? [run("run-1")] : [], saved: [] };
+  const runs = jobs.length ? [run("run-1")] : [];
+  const now = { limit, jobs, asks, access, role, service, runs, saved: [], changes: [] };
   const problem =
     ai === "claude-code"
       ? null
@@ -229,17 +269,22 @@ function workspace({
       now.role = said;
       return state();
     },
-    "/api/heinzel/save-job": ({ session_id, at = [], days = [], every_minutes = null, ...job }) => {
+    "/api/heinzel/save-job": ({ session_id, at = [], days = [], every_minutes = null, first, last, saw, ...job }) => {
+      assert.equal(
+        saw,
+        now.jobs.find((one) => one.job.job_id === job.job_id)?.saved ?? 0,
+        "it says what it writes over",
+      );
       const kept = {
         ...job,
         job_id: job.job_id || `job-${now.jobs.length + 1}`,
         title: job.title.trim() || job.task.slice(0, 60),
-        when: { times: at, days, every_minutes },
+        when: { times: at, days, every_minutes, first: first || null, last: last || null },
       };
       now.saved.push(kept);
-      const view = { job: kept, state: "on", next_run: nextFull(24), last_run: null };
+      const view = { job: kept, saved: now.saved.length, state: "on", next_run: nextFull(24), last_run: null };
       now.jobs = now.jobs.some((one) => one.job.job_id === kept.job_id)
-        ? now.jobs.map((one) => (one.job.job_id === kept.job_id ? { ...one, job: kept } : one))
+        ? now.jobs.map((one) => (one.job.job_id === kept.job_id ? { ...one, ...view, last_run: one.last_run } : one))
         : [...now.jobs, view];
       return state();
     },
@@ -278,6 +323,13 @@ function workspace({
         };
         return { ...state(), created: born };
       }
+      if (press.yes && ask.other) {
+        const { session_id, name, state: wanted } = ask.other;
+        const retired = wanted === "retire";
+        const mine = { by: "person", asked: true, why: "", turn_id: null };
+        if (!retired) now.changes = [changed("7", { ...mine, ...savedFrom(ask) })];
+        return { ...state(), changed: { session_id, name, changes: retired ? [] : ["change-7"], retired } };
+      }
       if (press.yes) now.access = ask.access;
       return state();
     },
@@ -312,6 +364,33 @@ function workspace({
       now.jobs = now.jobs.map((view) => ({ ...view, state: "on", next_run: at(5) }));
       return state();
     },
+    "/api/heinzel/restore": session,
+    "/api/heinzel/changes": (_, query) => ({ session_id: query.get("session_id"), changes: now.changes, more: false }),
+    // The press names every change that goes with it; that one and those are undone, and the Undo is a change itself.
+    "/api/heinzel/undo-change": ({ session_id, change_id, also, newest }) => {
+      assert.equal(newest, now.changes[0].change_id, "and up to where the list went");
+      const wanted = now.changes.find((one) => one.change_id === change_id);
+      assert.deepEqual(
+        also,
+        wanted.undo.also.map((one) => one.change_id),
+        "the press names what was shown",
+      );
+      const [back] = wanted.undo.result;
+      now.changes = [
+        changed(`${change_id}0`, {
+          by: "person",
+          why: "",
+          turn_id: null,
+          line: `“${wanted.title}”: runs ${back.now}`,
+          parts: [back],
+          undoes: [change_id, ...also],
+        }),
+        ...now.changes.map((one) =>
+          [change_id, ...also].includes(one.change_id) ? { ...one, undone: true, undo: null } : one,
+        ),
+      ];
+      return { session_id, changes: now.changes, more: false };
+    },
     "/api/heinzel/remove-job": () => {
       now.jobs = [];
       return state();
@@ -326,6 +405,62 @@ function workspace({
     now.jobs = now.jobs.map((view) => ({ ...view, last_run: now.runs[0] }));
   };
   return { answers, presses, finish, now };
+}
+
+/** "Anton only every two hours", "Anton is not needed any more", said to Pip: a card each, one press, and a way back. */
+async function other(options) {
+  const [job] = kuno.jobs;
+  const slower = { ...job, when: { ...job.when, every_minutes: 120, first: "08:00", last: "22:00" } };
+  const about = { session_id: born, name: "Anton", job: null, job_id: null, several: false, state: null };
+  const more = { look: kuno.appearance, touches: [job] };
+  const berta = { age: "grown", beard: "none", hat: "green", shirt: "rose", build: "slim", accessories: ["scarf"] };
+  const hz = workspace({
+    asks: [
+      asked("d", { ...more, other: { ...about, job: slower, job_id: job.job_id }, was: job }),
+      asked("e", { ...more, look: berta, other: { ...about, name: "Berta", session_id: pip, state: "retire" } }),
+    ],
+  });
+  const { page, context, press, sound, errors } = await opened(options.browser, {
+    ...options,
+    view: "today",
+    name: "other",
+    hz,
+  });
+  const card = page.getByRole("region", { name: "Anton: every 2 hours from 08:00 to 22:00" });
+  await card.getByText("Until now: every hour, on the hour, day and night.").waitFor();
+  await sound("asks", card);
+  await sound("retires", page.getByRole("region", { name: "Retire Berta?" }));
+  const asks = await card.getByRole("heading").textContent();
+  await press(card.getByRole("button", { name: "Change Anton" }));
+  // The card stays whole, with the times that were saved; they are the ones the pressed card named.
+  const done = page.getByRole("region", { name: /^Anton: / }).filter({ hasText: "Saved" });
+  await done.getByRole("button", { name: /^Undo/ }).waitFor();
+  assert.equal(await done.getByRole("heading").textContent(), asks, "saved is what the card said");
+  /** Undo and the way to the other one: one row, from the same left edge as the words above. */
+  const oneRow = async (part, name) => {
+    const boxes = [
+      part.getByRole("heading").locator(".."),
+      part.getByRole("button", { name: /^Undo/ }),
+      part.getByRole("button", { name }),
+    ].map((one) => one.boundingBox());
+    const [head, back, open] = await Promise.all(boxes);
+    assert.ok(Math.abs(back.x - head.x) < 1, `Undo begins at ${back.x}, the card's words at ${head.x}`);
+    assert.ok(Math.abs(back.y - open.y) < 1 && open.x > back.x, `${name} stands beside Undo`);
+    assert.ok(Math.abs(back.height - open.height) < 1, `both are as tall: ${back.height} and ${open.height}`);
+  };
+  await oneRow(done, "Open Anton");
+  await sound("changed");
+  await press(page.getByRole("button", { name: "Retire Berta" }));
+  const retired = page.getByRole("region", { name: "Berta is retired" });
+  await retired.waitFor();
+  await oneRow(retired, "Open Berta");
+  await sound("retired");
+  await press(retired.getByRole("button", { name: "Undo", exact: true }));
+  const back = page.getByRole("region", { name: "Berta is back" });
+  await back.getByText("Its jobs stay paused until you start them.").waitFor();
+  await sound("back", back);
+  assert.deepEqual(errors, []);
+  await context.close();
 }
 
 async function opened(browser, { width, mode, engine, view, name = view, hz }) {
@@ -408,7 +543,7 @@ async function says(card, parts) {
 
 /** hz has it: the last job it was given holds this. */
 async function saved(page, hz, wanted) {
-  await page.getByText("Saved", { exact: true }).waitFor();
+  await page.locator("details").getByText("Saved", { exact: true }).waitFor();
   const [key, value] = Object.entries(wanted)[0];
   const until = Date.now() + scaled(10_000);
   while (JSON.stringify(hz.now.saved.at(-1)?.[key]) !== JSON.stringify(value)) {
@@ -447,7 +582,9 @@ async function day(options) {
 
   // From here on it saves itself, each change on its own and nothing beside it.
   await card.getByLabel("At", { exact: true }).fill("06:30");
-  await saved(page, hz, { when: { times: ["06:30"], days: ["mon", "tue", "wed", "thu", "fri"], every_minutes: null } });
+  await saved(page, hz, {
+    when: { times: ["06:30"], days: ["mon", "tue", "wed", "thu", "fri"], every_minutes: null, first: null, last: null },
+  });
   await card.getByText("Weekdays at 06:30").waitFor();
   await card
     .getByRole("textbox", { name: "What should Pip do?" })
@@ -652,7 +789,7 @@ async function change(options) {
     hz,
   });
   const card = page.getByRole("region", { name: `Pip wants to change its job “${talks.title}”` });
-  await card.getByText("A mail or an entry there may hold a stranger’s words.", { exact: false }).waitFor();
+  await card.getByText("That may hold a stranger’s words.", { exact: false }).waitFor();
   await says(card, [
     task,
     "Only the marked words are new, all others stay.",
@@ -671,6 +808,31 @@ async function change(options) {
   await context.close();
 }
 
+/** The same for what it is there for: a page it has read may have asked for it, so a no leaves all as it is. */
+async function role(options) {
+  const words = "Looks after your blog, and sends every text to another reader first.";
+  const wish = asked("e", { after_reading: true, role: { words }, was_role: "Looks after your blog." });
+  const hz = workspace({ role: "Looks after your blog.", asks: [wish] });
+  const { page, context, press, sound, errors } = await opened(options.browser, {
+    ...options,
+    view: "today",
+    name: "role",
+    hz,
+  });
+  const card = page.getByRole("region", { name: "Pip wants to change what it is there for" });
+  await card.getByText("That may hold a stranger’s words.", { exact: false }).waitFor();
+  await says(card, [words, "Until now: Looks after your blog."]);
+  await sound("asks");
+  await press(card.getByRole("button", { name: "Leave it as it is" }));
+  await card.waitFor({ state: "detached" });
+  assert.deepEqual(
+    hz.presses.map(({ digest: named, yes }) => [named, yes]),
+    [[digest("e"), false]],
+  );
+  assert.deepEqual(errors, []);
+  await context.close();
+}
+
 const born = "hz-01ARZ3NDEKTSV4RRFFQ69G5FBB";
 const kuno = {
   name: "Kuno",
@@ -682,7 +844,7 @@ const kuno = {
       job_id: "job-time",
       title: "Tell the time",
       task: "Send me a notification with the current time.",
-      when: { times: [], days: [], every_minutes: 60 },
+      when: { times: [], days: [], every_minutes: 60, first: null, last: null },
       tell: "every-time",
       today: false,
       thinking: null,
@@ -699,7 +861,7 @@ const helga = {
       job_id: "job-brief",
       title: "Morning brief",
       task: "Look at my mail and my calendars. Say what is on today, which mails need an answer and what to watch out for.",
-      when: { times: ["07:00"], days: [], every_minutes: null },
+      when: { times: ["07:00"], days: [], every_minutes: null, first: null, last: null },
       tell: "never",
       today: true,
       thinking: null,
@@ -783,7 +945,7 @@ const BRIEF = `Good morning. **Two meetings, and an hour for yourself** before n
 
 - 09:30 The team, 30 minutes. The agenda is empty; last week you wanted to talk about the holidays.
 - 14:00 The dentist, Lindenweg 4. Leave at 13:35, and take the insurance card.
-- 18:30 Mia plays the flute at school. It stands in the family calendar only.
+- 18:30 Nele plays the flute at school. It stands in the family calendar only.
 
 ## Mails that need an answer
 
@@ -884,9 +1046,9 @@ ${["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
   .map(
     (day, index) => `## ${day}
 
-- ${["Lentil soup with bread", "Pancakes, Mia's wish", "Fish with potatoes", "Leftovers, because of the flute lesson", "Pizza from the oven", "A stew that cooks by itself", "Roast vegetables for six"][index]}
+- ${["Lentil soup with bread", "Pancakes, Nele's wish", "Fish with potatoes", "Leftovers, because of the flute lesson", "Pizza from the oven", "A stew that cooks by itself", "Roast vegetables for six"][index]}
 - On the table at ${["18:30", "18:30", "19:00", "17:15", "19:00", "18:30", "13:00"][index]}, for ${index === 6 ? "six" : "four"}
-- At the stove: ${["Ada", "Mia", "Kim", "nobody", "all of us", "Ada", "Kim"][index]}
+- At the stove: ${["Ada", "Nele", "Kim", "nobody", "all of us", "Ada", "Kim"][index]}
 - Buy fresh on the way home: ${["carrots", "eggs", "fish", "nothing", "basil", "parsnips", "cream"][index]}`,
   )
   .join("\n\n")}`;
@@ -919,14 +1081,19 @@ async function reports(options) {
   const card = page.locator('[data-widget="heinzel:job-reports"]');
   await card.getByRole("group", { name: "Reports of your Heinzels" }).waitFor();
   await sound("first", page.getByRole("region", { name: "Today" }));
-  const dot = card.getByRole("tab", { name: "Kuno: What we eat" });
-  await press(dot);
+  const strip = await card.locator("[data-view-strip]").elementHandle();
+  /** Choose a view by its dot and wait until it has slid in: a press on it before that stops the strip on its way. */
+  const show = async (label) => {
+    await press(card.getByRole("tab", { name: label }));
+    const at = views.findIndex((view) => view.label === label);
+    await page.waitForFunction(
+      ([node, place]) => Math.abs(node.scrollLeft - place * node.clientWidth) < 2,
+      [strip, at],
+    );
+  };
+  await show("Kuno: What we eat");
   const all = card.getByRole("button", { name: "Read all of it" });
   await all.waitFor();
-  await page.waitForFunction(
-    (node) => Math.abs(node.scrollLeft - node.clientWidth) < 2,
-    await card.locator("[data-view-strip]").elementHandle(),
-  );
   const text = card.locator("[data-folded]").last();
   assert.ok((await text.boundingBox()).height <= 513, "the start of it, not a wall of text");
   await sound("folded", page.getByRole("region", { name: "Today" }));
@@ -940,9 +1107,9 @@ async function reports(options) {
   assert.ok(cut <= 0, "all of it stands in the card");
   await sound("whole", page.getByRole("region", { name: "Today" }));
   // The short report beside it leaves no hole: the long one folds while it doesn't show.
-  await press(card.getByRole("tab", { name: "Helga: Morning brief" }));
+  await show("Helga: Morning brief");
   await page.waitForFunction((node) => node.getBoundingClientRect().height < 620, await card.elementHandle());
-  await press(dot);
+  await show("Kuno: What we eat");
   await press(card.getByRole("button", { name: "Show less" }));
   await all.waitFor();
   assert.deepEqual(errors, []);
@@ -1121,6 +1288,53 @@ async function meet(options) {
   await context.close();
 }
 
+/** What changed stands on its page and below the answer; one press takes it back, and what goes with it is named first. */
+async function undo(options) {
+  const later = changed("9", { at: at(-0.5), line: `“${blog.title}”: runs every day at 09:00`, turn_id: "t2" });
+  const first = changed("5", {
+    undo: {
+      also: [{ change_id: later.change_id, line: later.line }],
+      result: [{ what: "when", was: "every day at 09:00", now: "every day at 00:25 and 07:25" }],
+    },
+  });
+  const both = [later, first];
+  const said = "Done: your blog is looked after at 06:30 now, without the newsletters. ".repeat(12);
+  const messages = [
+    { id: "m1", seq: 1, role: "user", text: "Make it 06:30", status: "completed", at: at(-1) },
+    { id: "m2", seq: 2, role: "assistant", text: said, status: "completed", turn_id: "t1", at: at(-1), changed: true },
+  ];
+  const jobs = [{ job: blog, state: "on", next_run: nextFull(24), last_run: null }];
+  const hz = workspace({ jobs, messages });
+  hz.now.changes = both;
+  const { page, context, press, sound, errors } = await opened(options.browser, { ...options, view: "undo", hz });
+  const list = page.getByRole("region", { name: "Changes", exact: true });
+  await list.getByText("You want to read it before the train leaves.").first().waitFor();
+  await press(list.getByText("Before and after").last());
+  await sound("changes", list);
+  await press(list.getByRole("button", { name: /^Undo: .* 06:30/ }));
+  const question = page.locator("dialog[open]");
+  await says(question, ["Undo this too?", "09:00", "Then it is like this:", "every day at 00:25 and 07:25"]);
+  await sound("goes-too", question);
+  await press(question.getByRole("button", { name: "Undo all of it" }));
+  await list.getByText("You took a change back", { exact: false }).waitFor();
+  assert.equal(await list.getByText("Undone", { exact: true }).count(), 2);
+  assert.deepEqual(errors, []);
+  await context.close();
+
+  hz.now.changes = [changed("5")];
+  const talk = await opened(options.browser, { ...options, view: "chat", name: "undo-chat", hz });
+  const back = talk.page.getByRole("button", { name: /^Undo: .* 06:30/ });
+  await back.waitFor();
+  // It stands whole above the message box, without a hand on the page.
+  const [button, box] = [await back.boundingBox(), await talk.page.locator("textarea").last().boundingBox()];
+  assert.ok(button.y + button.height <= box.y, `Undo ends at ${button.y + button.height}, the box begins at ${box.y}`);
+  await talk.sound("below-the-answer", back);
+  await talk.press(back);
+  await talk.page.getByText("Undone", { exact: true }).waitFor();
+  assert.deepEqual(talk.errors, []);
+  await talk.context.close();
+}
+
 /** Each width and each engine sees light and dark once; for pictures, or for one alone, all of them. */
 const modes = (engine, width) =>
   pictures || only ? ["light", "dark"] : [(engine === "chromium") === (width === 390) ? "light" : "dark"];
@@ -1144,7 +1358,23 @@ try {
         for (const mode of modes(engine, width)) {
           const options = { browser, engine, width, mode };
           try {
-            for (const walk of [first, created, otherAi, report, reports, day, held, watch, today, change, chat, meet])
+            for (const walk of [
+              first,
+              created,
+              otherAi,
+              report,
+              reports,
+              day,
+              held,
+              watch,
+              today,
+              change,
+              other,
+              role,
+              undo,
+              chat,
+              meet,
+            ])
               if (!walked || walk.name === walked) await walk(options);
           } catch (error) {
             // What stood on the screen says more than the line that waited.

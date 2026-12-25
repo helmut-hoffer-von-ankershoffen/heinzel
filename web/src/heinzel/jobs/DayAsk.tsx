@@ -9,7 +9,7 @@ import type { DayAsk as Asked, HeinzelJobs } from "./types";
 function today({ go_on, no_limit, usd }: Asked, limit: HeinzelJobs["limit"]) {
   const most = usd ?? limit.usd;
   if (no_limit || most === null) return t("jobs.day.unlimited");
-  if (limit.unpriced) return t("jobs.limit.unpriced"); // no amount would hold them
+  if (limit.unpriced) return t("jobs.day.unknown");
   const more = go_on ? most : Math.max(0, most - limit.counted_usd);
   return t("jobs.day.today", { more: dollars(more), all: dollars(limit.used_usd + more) });
 }

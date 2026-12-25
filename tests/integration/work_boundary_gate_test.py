@@ -324,7 +324,10 @@ def test_clients_that_only_hold_on_keep_nobody_out(servers, monkeypatch, said):
     with contextlib.ExitStack() as held:
         held.callback(gate.close)
         for _ in range(7):
-            held.enter_context(socket.create_connection(("127.0.0.1", gate.port), 5)).sendall(said.encode())
+            client = held.enter_context(socket.create_connection(("127.0.0.1", gate.port), process_hang()))
+            client.sendall(said.encode())
+            if said == HALF:  # its server is there before the next client comes, so the newest one is the asker's below
+                assert client.recv(4096).startswith(b"HTTP/1.1 200 ")
         for _ in range(2):  # the second one finds the first, which nobody sent away
             client, answer = held.enter_context(asked(gate, f"CONNECT {LISTED}:443 HTTP/1.1"))
             assert answer == "HTTP/1.1 200 Connected"

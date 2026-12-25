@@ -19,6 +19,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_times",
     "heinzel.modules.heinzel._job_today",
     "heinzel.modules.heinzel._job_tools",
+    "heinzel.modules.heinzel._other_models",
     "heinzel.modules.heinzel._session_crud",
     "heinzel.modules.heinzel._user_chat",
 ]
@@ -33,14 +34,12 @@ from rich.console import RenderableType
 
 from heinzel import CurrentUser, HeinzelError, Kernel, Module, NothingDue, TextWidget, WidgetViews
 from heinzel.kernel import PRIVATE_WRITE, DaemonAttestation
-from heinzel.kernel.ai._agent_writes import caller_or_none
 from heinzel.modules.heinzel._job_day import Thinking
 from heinzel.modules.heinzel._job_journal import JobJournal, StandingJob
 from heinzel.modules.heinzel._job_left import FOLDER
 from heinzel.modules.heinzel._job_limit import LEAST, answer_day, limit_of, open_day_ask, set_limit
 from heinzel.modules.heinzel._job_limit import go_on as let_go_on
 from heinzel.modules.heinzel._job_models import (
-    MAX_ROLE,
     MAX_TASK,
     Access,
     Answered,
@@ -61,6 +60,7 @@ from heinzel.modules.heinzel._job_sources import kinds_in, sources
 from heinzel.modules.heinzel._job_times import next_time, zone_name
 from heinzel.modules.heinzel._job_today import reports_for_today, today_card
 from heinzel.modules.heinzel._job_tools import job_id_for
+from heinzel.modules.heinzel._other_models import MAX_ROLE
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import RequestId, SessionId
 from heinzel.modules.heinzel._user_chat import UserChatService
@@ -80,15 +80,15 @@ def _owner(current: CurrentUser) -> str:
     Raises:
         HeinzelError: If the caller is not the owner, may not write their private data, or is an agent.
     """
-    context, caller = current.context(), caller_or_none()
-    if (
-        context.principal != current.owner()
-        or PRIVATE_WRITE not in context.permissions
-        or (caller is not None and caller.kind != "person")
-    ):
+    context = current.context()
+    if PRIVATE_WRITE not in context.permissions or not is_the_owner(current):
         msg = "Only you change a Heinzel's jobs, and no agent does it for you"
         raise HeinzelError(msg)
     return context.authentication
+
+
+owner_only = _owner
+"""The same, for the operations beside these."""
 
 
 def _pressed(current: CurrentUser) -> None:
@@ -145,6 +145,7 @@ def _view(
     before = held_until - timedelta(microseconds=1) if held_until is not None else datetime.now(UTC)
     return JobView(
         job=job.job,
+        saved=job.saved,
         state="paused" if job.paused else "on",
         next_run=next_time(job.job.when, before) if runs else None,
         last_run=next(iter(journal.runs(session, job.job.job_id)), None),
@@ -206,16 +207,19 @@ def _register_jobs(module: Module) -> None:
     @module.operation(
         private=True, read_only=False, heads=HEADS, audience="everyday", agents="never", render=_render("render_jobs")
     )
-    def set_role(
+    def set_role(  # noqa: PLR0913, PLR0917 - the words, and what they are written over
         service: SessionCrud,
         kernel: Kernel,
         current: CurrentUser,
         session_id: Identity,
         role: Annotated[str, Field(max_length=MAX_ROLE, description="What it is there for, in plain words.")],
+        saw: Annotated[
+            str | None, Field(max_length=MAX_ROLE, description="The words you write this over; others by now: refused.")
+        ] = None,
     ) -> HeinzelJobs:
         """Say what a Heinzel is there for; it hears that in every run."""
         _owner(current)
-        JobJournal(service).set_role(session_id, role)
+        JobJournal(service).set_role(session_id, role, saw=saw)
         return jobs_view(service, kernel, session_id)
 
     @module.operation(
@@ -231,6 +235,8 @@ def _register_jobs(module: Module) -> None:
         every_minutes: Annotated[
             int | None, Field(ge=5, le=1440, description="Every so many minutes; 60 is every full hour.")
         ] = None,
+        first: Annotated[str, Field(description="With every so many minutes: not before this time, like 08:00.")] = "",
+        last: Annotated[str, Field(description="And not after this one, like 22:00.")] = "",
         at: Annotated[list[str] | None, Field(description="Or clock times, like 07:00.")] = None,
         days: Annotated[list[str] | None, Field(description="With clock times, like mon; empty: every day.")] = None,
         tell: Annotated[Tell, Field(description="When it sends a notification.")] = "needs-you",
@@ -239,6 +245,9 @@ def _register_jobs(module: Module) -> None:
         thinking: Annotated[
             Thinking | None, Field(description="How hard it thinks in each run; empty: hz chooses by the job.")
         ] = None,
+        saw: Annotated[
+            int, Field(ge=0, description="Its `saved` as you saw it: only what you changed since counts. 0: all of it.")
+        ] = 0,
     ) -> HeinzelJobs:
         """Give a Heinzel a job, or write one anew; it counts at once.
 
@@ -248,7 +257,15 @@ def _register_jobs(module: Module) -> None:
         _owner(current)
         named = title.strip() or " ".join(task.split())[:60].strip()
         try:
-            when = JobWhen.model_validate({"every_minutes": every_minutes, "times": at or [], "days": days or []})
+            when = JobWhen.model_validate(
+                {
+                    "every_minutes": every_minutes,
+                    "first": first or None,
+                    "last": last or None,
+                    "times": at or [],
+                    "days": days or [],
+                }
+            )
             job = HeinzelJob(
                 job_id=job_id or job_id_for(named),
                 title=named,
@@ -260,7 +277,8 @@ def _register_jobs(module: Module) -> None:
             )
         except ValidationError as exc:
             raise HeinzelError(exc.errors()[0]["msg"].removeprefix("Value error, ")) from None
-        JobJournal(service).save(session_id, job)
+        journal = JobJournal(service)
+        journal.save_over(session_id, job, saw) if saw else journal.save(session_id, job)
         return _changed(service, kernel, session_id)
 
     @module.operation(
@@ -381,17 +399,17 @@ def _register_access(module: Module) -> None:
             HeinzelError: If it isn't you in the app, or the question is closed or changed.
         """
         _pressed(current)
-        made = None
+        done = None
         if not answer_day(service, session_id, ask_id, digest, yes=yes):
-            made = JobJournal(service).answer(session_id, ask_id, digest, yes=yes)
+            done = JobJournal(service).answer(session_id, ask_id, digest, yes=yes)
         _jobs_changed.tell(kernel.settings.state_dir)  # a yes may also have changed a job's times, or the day's limit
-        if made is not None:
-            created, new = made
-            for job in new.jobs:
+        if done is not None and done.made is not None and done.new is not None:
+            for job in done.new.jobs:
                 with contextlib.suppress(HeinzelError):  # the Heinzel is there all the same, and runs at its times
-                    runs.first(created, job.job_id)
+                    runs.first(done.made, job.job_id)
         stands = jobs_view(service, kernel, session_id).model_dump()
-        return Answered.model_validate(stands | {"created": made[0] if made is not None else None})
+        made, changed = (done.made, done.changed) if done is not None else (None, None)
+        return Answered.model_validate(stands | {"created": made, "changed": changed})
 
 
 def _register_runs(module: Module) -> None:

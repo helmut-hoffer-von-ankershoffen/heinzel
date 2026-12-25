@@ -35,6 +35,7 @@ import { setConversationBusy } from "@/chat/conversationBusy";
 import { DataQuestions } from "@/chat/DataQuestions";
 import { rememberHeinzel } from "@/chat/defaultHeinzel";
 import {
+  anewId,
   COMPOSER_LENGTH,
   type DurableRequest,
   SEND_REQUESTED,
@@ -71,6 +72,7 @@ import { Button } from "@/components/ui/button";
 import { JobAsks } from "@/heinzel/jobs/JobAsks";
 import { useChatFollowsRuns } from "@/heinzel/jobs/queries";
 import { RunLine } from "@/heinzel/jobs/RunLine";
+import { TurnChanges } from "@/heinzel/jobs/UndoChange";
 import { appearanceLook } from "@/heinzel/look";
 import { useWrongAi } from "@/heinzel/wrongAi";
 import { t } from "@/i18n";
@@ -681,8 +683,11 @@ function DurableSessionView({
       await client.invalidateQueries({ queryKey: ["heinzel", kind, sessionId] });
     await client.invalidateQueries({ queryKey: keys.heinzel.sessions }); // the word under the name
   };
-  /** `retry`: a message that got no answer, instead of what stands in the composer. */
-  const send = async (retry?: DurableRequest) => {
+  /**
+   * `retry`: a message that got no answer, instead of what stands in the composer. `from`: "link-" for a text nobody
+   * typed here; hz counts it as somebody else's words (ADR 0198, `passed_on` in `_connected_heard.py`).
+   */
+  const send = async (retry?: DurableRequest, from: "link-" | "" = "") => {
     if (agentChatUnavailable) return;
     if (recoveryBlocked || storageError) {
       setError(true);
@@ -818,7 +823,7 @@ function DurableSessionView({
       request_id,
       message,
       accepted: alreadyAccepted,
-    } = retry ?? pending ?? { request_id: crypto.randomUUID(), message: text };
+    } = retry ?? pending ?? { request_id: `${from}${crypto.randomUUID()}`, message: text };
     const request: DurableRequest = { request_id, message, ...(alreadyAccepted ? { accepted: true } : {}) };
     if ((retry || !pending) && !updateComposer({ pending: request })) {
       setError(true);
@@ -937,13 +942,14 @@ function DurableSessionView({
     if (next) await send(next);
     else if (authorityCurrent()) await refreshConversation();
   };
-  const anew = (message: string): DurableRequest => ({ request_id: crypto.randomUUID(), message });
+  /** The same words under a fresh id; `id`: the one they had, for it says whether the person typed them. */
+  const anew = (message: string, id?: string): DurableRequest => ({ request_id: anewId(id), message });
   const retryOwn = () => {
     if (!pending) return;
     // hz never had it, or never began to answer it: the very same request, which can only be answered once.
     if (!pending.accepted || turnState.data?.status === "pending") return void send(pending);
     void settle(pending.request_id, true, beginOwn, (ended) => {
-      if (ended === "left") return anew(pending.message);
+      if (ended === "left") return anew(pending.message, pending.request_id);
       dropPending(pending.message);
       return null;
     });
@@ -963,7 +969,7 @@ function DurableSessionView({
     if (!foreignHead) return;
     const { id, text: message } = foreignHead;
     if (headState.data?.status === "pending") return void send({ request_id: id, message, accepted: true });
-    void settle(id, true, beginHead, (ended) => (ended === "left" ? anew(message) : null));
+    void settle(id, true, beginHead, (ended) => (ended === "left" ? anew(message, id) : null));
   };
   const leaveHead = () => {
     if (foreignHead) void settle(foreignHead.id, true, beginHead, () => null);
@@ -1265,11 +1271,13 @@ function DurableSessionView({
   useLayoutEffect(() => {
     if (added > 0 && composerInput.current) cursorToEnd(composerInput.current);
   }, [added]);
-  // A Shortcut or chat link asked to send this text at once (ADR 0170): sent once the composer shows it and can send.
+  // The message box, a Shortcut or a chat link asked to send this text at once (ADR 0170): sent once the composer shows
+  // it and can send. Only what the person typed goes out as their own words.
   useEffect(() => {
     if (composerDisabled) return;
     const take = () => {
-      if (takeDurableSend(sessionId, text)) void send();
+      const from = takeDurableSend(sessionId, text);
+      if (from) void send(undefined, from === "link" ? "link-" : "");
     };
     take();
     window.addEventListener(SEND_REQUESTED, take);
@@ -1503,7 +1511,7 @@ function DurableSessionView({
                     sent={(query.data?.messages ?? [])
                       .slice(index + 1)
                       .some((next) => next.role === "user" && next.text === message.text)}
-                    onRetry={() => void send(anew(message.text))}
+                    onRetry={() => void send(anew(message.text, message.id))}
                   />
                 ) : own &&
                   message.seq > lastReply &&
@@ -1530,6 +1538,7 @@ function DurableSessionView({
                 ) : (
                   record
                 )}
+                {message.changed && message.turn_id && <TurnChanges sessionId={sessionId} turnId={message.turn_id} />}
                 {message.role === "user" && message.origin === "self-chat" && <AnsweredInChat />}
                 {message.role === "user" && message.origin === "daemon" && !(isHead && headWaits) && !isLeft && (
                   <DaemonTurnInspection

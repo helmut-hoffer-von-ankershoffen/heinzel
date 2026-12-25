@@ -1,14 +1,12 @@
-// The question about one of a Heinzel's own jobs (ADR 0194), which it asks once it has read private data: what would be
-// new, beside what stands today, word for word and never folded, because the yes covers the whole job.
+// The questions about a Heinzel's own words (ADR 0194, 0198), which it asks once it has read what a stranger may have
+// written: what would be new, beside what stands today, word for word and never folded, because the yes covers all of it.
 import { useId } from "react";
 import { t } from "@/i18n";
 import { QuestionCard, type QuestionProps } from "./QuestionCard";
 import { type Piece, sideBySide } from "./sideBySide";
 import type { HeinzelJob } from "./types";
 import { whenWords } from "./when";
-import { seen } from "./words";
-
-const lines = (text: string) => text.split("\n").map(seen).join("\n");
+import { lines, seen } from "./words";
 
 /** Each part of a job in words, in the order a person asks for them. */
 const PARTS: readonly {
@@ -39,7 +37,8 @@ const Marked = ({ pieces, as: Mark }: { pieces: readonly Piece[]; as: "ins" | "d
     ),
   );
 
-function Part({ label, now, before }: { label: string; now: string; before: string | null }) {
+/** One thing as it is or would be, and below it as it was. */
+export function Part({ label, now, before }: { label: string; now: string; before: string | null }) {
   const id = useId();
   const both = before === null ? null : sideBySide(before, now);
   // Where nothing fell out, the text above holds all of the old one: saying so is shorter than the text once more.
@@ -62,18 +61,13 @@ function Part({ label, now, before }: { label: string; now: string; before: stri
   );
 }
 
-export function JobAsk({ job, ...question }: QuestionProps & { job: HeinzelJob }) {
-  const { was } = question.ask;
+/** What would be different about a job, each part beside how it is. */
+export function JobParts({ job, was }: { job: HeinzelJob; was: HeinzelJob | null }) {
   const changed = was ? PARTS.filter(({ words }) => words(job) !== words(was)) : [];
   // With nothing to compare with, the whole job stands there.
   const shown = changed.length > 0 ? changed : PARTS;
   return (
-    <QuestionCard
-      {...question}
-      asks={t("jobs.other.asks", { name: question.name, title: seen((was ?? job).title) })}
-      yes={t("jobs.other.yes")}
-      no={t("jobs.other.no")}
-    >
+    <>
       {shown.map(({ part, words }) => (
         <Part
           key={part}
@@ -83,6 +77,35 @@ export function JobAsk({ job, ...question }: QuestionProps & { job: HeinzelJob }
         />
       ))}
       {shown.length < PARTS.length && <p className="text-muted-foreground">{t("jobs.other.rest")}</p>}
+    </>
+  );
+}
+
+export function JobAsk({ job, ...question }: QuestionProps & { job: HeinzelJob }) {
+  const { was } = question.ask;
+  return (
+    <QuestionCard
+      {...question}
+      asks={t("jobs.other.asks", { name: question.name, title: seen((was ?? job).title) })}
+      yes={t("jobs.other.yes")}
+      no={t("jobs.other.no")}
+    >
+      <JobParts job={job} was={was} />
+    </QuestionCard>
+  );
+}
+
+/** What it is there for, as it would be. */
+export function RoleAsk({ words, ...question }: QuestionProps & { words: string }) {
+  const was = question.ask.was_role;
+  return (
+    <QuestionCard
+      {...question}
+      asks={t("role.asks", { name: question.name })}
+      yes={t("jobs.other.yes")}
+      no={t("jobs.other.no")}
+    >
+      <Part label={t("changes.part.role")} now={lines(words)} before={was ? lines(was) : null} />
     </QuestionCard>
   );
 }

@@ -899,7 +899,7 @@ describe("personal conversation links", () => {
   });
 
   it("sends a Shortcut's or link's text at once, exactly once (ADR 0170)", async () => {
-    const accepted: Array<{ message: string }> = [];
+    const accepted: Array<{ message: string; request_id: string }> = [];
     mockApi({
       ...shell,
       "/api/heinzel/session": snapshot,
@@ -917,11 +917,13 @@ describe("personal conversation links", () => {
         };
       },
     });
-    expect(queueDurableSend(sessionId, "What is on today?")).toBe("queued");
+    expect(queueDurableSend(sessionId, "What is on today?", "link")).toBe("queued");
     renderAt(`/heinzel?chat=${sessionId}`);
     await waitFor(() => expect(accepted.map((body) => body.message)).toEqual(["What is on today?"]));
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(accepted).toHaveLength(1);
+    // Anybody can write a link, so hz hears that nobody typed this here (ADR 0198).
+    expect(accepted[0]?.request_id).toMatch(/^link-/);
   });
 
   it("preserves an accepted message across a lost answer and retries only its exact request", async () => {

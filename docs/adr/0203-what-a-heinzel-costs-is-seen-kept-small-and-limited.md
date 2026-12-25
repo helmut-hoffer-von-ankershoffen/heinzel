@@ -97,8 +97,10 @@ miss.
 
 ### Consequences
 
-- Good: ten turns that used $1.94 use $0.056. An hourly job that says the time comes to about 20 cents a month and a
-  daily brief to about 60, both at list prices.
+- Good: ten turns that used $1.94 use $0.056. At list prices an hourly job that says the time comes to 14 to 33 cents a
+  month, and a daily brief over two calendars to about 77, with nothing in the cache when a run begins.
+- Neutral: the cache keeps a text for an hour and asks double for that. It pays in a chat and within a run of several
+  requests; for a job that makes one request an hour it saves nothing unless the run before is less than an hour ago.
 - Good: a job somebody set to every five minutes costs a dollar a day at most, and its person hears of it.
 - Bad: hz explains its own answer format to a model, and has to be tried again for real when the models change.
 - Bad: a plugin whose models name no price is not held by the day's limit, and the person is told; its own caps

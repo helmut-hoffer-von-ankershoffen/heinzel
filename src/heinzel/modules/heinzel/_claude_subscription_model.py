@@ -321,24 +321,28 @@ def _main(outputs: list[ToolDefinition]) -> str | None:
 
 
 def _written_out(text: str) -> dict[str, Any] | None:
-    """The JSON object `text` is, also in a code fence; empty for one that is broken, None when it is anything else."""
+    """The JSON object `text` is, also in a code fence; empty for one that is broken, None when it is anything else.
+
+    An object with words behind it is an example in an answer.
+    """
     fenced = _FENCED.fullmatch(text.strip())
     bare = fenced[1] if fenced is not None else text.strip()
     if _OBJECT.match(bare) is None:
         return None
     try:
-        found: object = json.loads(bare)
+        found, end = json.JSONDecoder().raw_decode(bare)
     except ValueError:
         return {}
-    return cast("dict[str, Any]", found) if isinstance(found, dict) else None
+    return cast("dict[str, Any]", found) if end == len(bare) else None
 
 
 def _said(text: str, outputs: list[ToolDefinition]) -> TextPart | ToolCallPart:
     """An answer in words where the turn wants its output tool: the same as naming that tool with these words.
 
     So it is when there is one such tool and a text is all it needs. Else the engine tells the model what it wants.
-    Sometimes the text is that tool's arguments, written out as JSON: then it is the call with these. Other JSON is not
-    what a person reads, and the model is asked once more; only in a code fence it may be what they wanted.
+    Sometimes the text is that tool's arguments, written out as JSON: then it is the call with these. Other JSON that is
+    broken or has a sentence in it is not what a person reads, and the model is asked once more. In a code fence, or
+    with nothing but values, it may be what they wanted.
     """
     whole = _written_out(text) if len(outputs) == 1 else None
     if whole is not None:
@@ -346,7 +350,8 @@ def _said(text: str, outputs: list[ToolDefinition]) -> TextPart | ToolCallPart:
         fits = {name: value for name, value in whole.items() if name in schema.get("properties", {})}
         if fits and set(schema.get("required", [])) <= fits.keys():
             return ToolCallPart(outputs[0].name, fits)
-        if not whole or not text.lstrip().startswith("`"):
+        wrapped = any(isinstance(value, str) and " " in value.strip() for value in whole.values())
+        if not whole or (wrapped and not text.lstrip().startswith("`")):
             return TextPart(text)
     field = _main(outputs)
     if field is not None:
@@ -366,7 +371,7 @@ def _filled(
     field = _main(outputs)
     if text and arguments and field is not None and name == outputs[0].name and field not in arguments:
         return {**arguments, field: text}, None
-    return arguments, text or None
+    return arguments, text if text and text.strip() else None
 
 
 def _call(name: str, arguments: dict[str, JsonValue], names: list[str]) -> ToolCallPart:
@@ -599,6 +604,8 @@ class ClaudeSubscriptionModel(Model):
                 parts = [_called(name, arguments or {}, names)]
             elif text and not arguments and _in_words(wire.kind, wire.name, outputs):
                 parts = [TextPart(text) if asked.allow_text_output else _said(text, outputs)]
+            elif wire.kind == "text" and text is None and not arguments:
+                parts = []  # an answer without words is none: the engine asks for one, and ends the turn at last
             else:
                 raise SubscriptionDeniedError(Denial.OUTPUT_INVALID)  # noqa: TRY301
             return ModelResponse(parts, model_name=self.model_name, usage=_usage(use))

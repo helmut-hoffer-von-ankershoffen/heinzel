@@ -13,7 +13,7 @@ const EMPTY: HeinzelJob = {
   job_id: "",
   title: "",
   task: "",
-  when: { times: ["07:00"], days: [], every_minutes: null },
+  when: { times: ["07:00"], days: [], every_minutes: null, first: null, last: null },
   tell: "every-time",
   today: false,
   thinking: null,
@@ -45,9 +45,12 @@ export function NewJob({
       return;
     }
     const known = new Set(before.jobs.map((view) => view.job.job_id));
-    save.mutate(job, {
-      onSuccess: ({ jobs }) => onClose(jobs.find((view) => !known.has(view.job.job_id))?.job.job_id ?? null),
-    });
+    save.mutate(
+      { words: job },
+      {
+        onSuccess: ({ jobs }) => onClose(jobs.find((view) => !known.has(view.job.job_id))?.job.job_id ?? null),
+      },
+    );
   };
   return (
     <form

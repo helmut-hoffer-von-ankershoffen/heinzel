@@ -17,6 +17,7 @@ from pydantic_ai.models.function import FunctionModel
 from heinzel import CallIdentity, CurrentUser, HeinzelError, JobInactive, Notifications
 from heinzel.kernel import CapabilityView, Progress
 from heinzel.modules.heinzel import _job_left, _job_runs
+from heinzel.modules.heinzel._changes import Changes
 from heinzel.modules.heinzel._data_rights import TurnDataRights
 from heinzel.modules.heinzel._job_journal import JobJournal
 from heinzel.modules.heinzel._job_language import language_line
@@ -403,7 +404,12 @@ def test_a_run_that_read_private_data_keeps_its_words_off_the_lock_screen(house,
     house.job(MayRead(data="work-items"), tell=tell)
     house.steps = [("job_tell", {"text": "Ada is ill."})] if tell == "needs-you" else []
     house.due()
-    assert house.notices.sent == [("New Heinzel", "There is something to read for you in the chat.")]
+    run = house.last()
+    says = {
+        "every-time": f"The report of {(run.meant_for or run.started_at).astimezone():%H:%M} is in the chat.",
+        "needs-you": "Something may need you. Read it in the chat.",
+    }
+    assert house.notices.sent == [("New Heinzel", says[tell])]
 
 
 def test_a_run_works_through_claude_code_too(tmp_path):
@@ -660,11 +666,9 @@ def test_what_does_not_fit_is_said_and_leaves_no_card(house, wrong, says):
 def test_a_heinzel_puts_its_report_on_today_when_its_person_says_so(house):
     tools = JobTools(house.crud, house.session, None)
     schemas = {each["name"]: each for each in tools.schemas()}
-    assert set(schemas) == {"heinzel_propose", "job_change", "day_limit", "job_list", "access_ask"}
-    assert {name for name, each in schemas.items() if "today" in each["schema"]["properties"]} == {
-        "heinzel_propose",
-        "job_change",
-    }
+    of_jobs = {"heinzel_propose", "heinzel_change", "job_change"}
+    assert set(schemas) == of_jobs | {"job_list", "role_change", "day_limit", "access_ask"}
+    assert {name for name, each in schemas.items() if "today" in each["schema"]["properties"]} == of_jobs
     tools.dispatch("heinzel_propose", CLOCK | {"today": True})
     assert house.journal.standing(house.session).asks[0].heinzel.jobs[0].today
     house.job()
@@ -688,6 +692,10 @@ def test_in_the_chat_a_heinzel_changes_the_words_and_times_of_its_own_job_at_onc
     assert "every 30 minutes" in house.heard
     [now] = house.journal.standing(house.session).jobs
     assert (now.job.when.every_minutes, now.job.task) == (30, "Say whether the blog is well.")
+    asked, answer = house.crud.snapshot(house.session).messages
+    change, _ = Changes(house.crud, house.session).seen().changes
+    assert (change.by, change.turn_id) == ("heinzel", answer.turn_id)
+    assert (asked.changed, answer.changed) == (False, True)
     tools = JobTools(house.crud, house.session, None)
     tools.dispatch("job_change", {"task": "Say hello.", "paused": True})
     [now] = house.journal.standing(house.session).jobs
@@ -698,6 +706,67 @@ def test_in_the_chat_a_heinzel_changes_the_words_and_times_of_its_own_job_at_onc
         tools.dispatch("job_change", {"may": [{"kind": "read", "data": "mail"}]})
 
 
+def test_a_chat_hears_how_its_jobs_stand_now_and_not_only_what_was_said_of_them(house):
+    """After an Undo it said "instead of 06:30, and the newsletters stay out": neither was true any more."""
+    chat(house)
+    assert "How you stand right now" not in house.prompts[-1]
+    house.job()
+    chat_again(house, ("job_change", {"task": "Say hello."}))
+    assert "Say whether the blog is well." in house.prompts[-1]
+    changes = Changes(house.crud, house.session)
+
+    def told(message: str, *steps) -> str:
+        house.crud.accept(house.session, MessageRequest(request_id=message, text="And now?"))
+        house.steps = list(steps)
+        asyncio.run(house.chat.answer(house.session, message))
+        return house.prompts[-1].partition("How you stand right now")[2]
+
+    with house.user.local("web-session"):
+        changes.undo(changes.seen().changes[0].change_id, [])
+    now = told("third")
+    assert "Say whether the blog is well." in now
+    assert "every day at 08:00" in now
+    # The wish that was taken back still stands in the history: without this a real AI did it again, unasked.
+    assert "taken_back" in now
+    assert "other words for what to do" in now
+    assert "Say hello." not in now
+    assert "taken_back" in told("fourth", ("job_change", {"task": "Say hello again."}))
+    assert "taken_back" not in told("fifth")  # they asked for another change of it since
+
+
+def test_the_words_of_a_job_are_told_only_where_the_talk_may_have_said_others(house):
+    """They go out with every message: what the history says rightly is not paid for again."""
+    job = house.job()
+
+    def told(message: str, *steps) -> str:
+        house.crud.accept(house.session, MessageRequest(request_id=message, text="And now?"))
+        house.steps = list(steps)
+        asyncio.run(house.chat.answer(house.session, message))
+        return house.prompts[-1].partition("How you stand right now")[2]
+
+    chat(house)
+    now = told("first")
+    assert "every day at 08:00" in now  # its name and its times always
+    assert job.task not in now
+    told("second", ("job_change", {"task": "Say hello."}))
+    assert "Say hello." not in told("third")  # its own answer said so
+    with house.user.local("web-session"):
+        house.journal.save(house.session, job.model_copy(update={"task": "Say good night."}))
+    assert "Say good night." in told("fourth")
+    assert "Say good night." in told("fifth")  # and as long as the older words stand above
+
+
+def test_what_its_person_wants_from_now_on_reaches_every_answer_and_every_run(house):
+    house.job()
+    chat(house, ("role_change", {"role": "Looks after my blog. Always answers in German."}))
+    assert "Saved. What this Heinzel is there for is different now" in house.messages()[-1][1]
+    assert house.crud.snapshot(house.session).messages[-1].changed
+    chat_again(house)
+    assert "Always answers in German." in house.prompts[-1].partition("How you stand right now")[2]
+    house.due()
+    assert "What you are there for: Looks after my blog. Always answers in German." in house.prompts[-1]
+
+
 def test_hz_says_before_the_answer_what_it_changed_whatever_the_answer_says(house):
     house.job()
     task = {"task": "Say\nhello. " + "And more. " * 40}
@@ -705,10 +774,11 @@ def test_hz_says_before_the_answer_what_it_changed_whatever_the_answer_says(hous
     *_, (role, said, _) = house.messages()
     changed, *lines, answer = [line for line in said.splitlines() if line]
     assert (role, answer) == ("assistant", "All pages answer.")
-    assert changed == "The job “Look after my blog” is different now:"
+    assert changed == "Saved. The job “Look after my blog” is different now:"
     assert lines[0] == "- Times: every hour, on the hour, day and night. Before: every day at 08:00."
     assert lines[1].startswith("- Task: “Say hello. And more.")
-    assert lines[1].endswith(" …”. Before: “Say whether the blog is well.”.")
+    assert "more. …”" in lines[1] or "And …”" in lines[1]  # never half a word
+    assert lines[1].endswith(" …”. Before: “Say whether the blog is well.”")
     assert lines[2:] == ["- State: paused. Before: on."]
     chat_again(house, ("job_change", {"every_minutes": 60}))
     assert house.messages()[-1][1] == "All pages answer."  # nothing is different
@@ -720,7 +790,7 @@ def test_hz_says_also_what_changed_far_behind_the_beginning_of_a_task(house, lon
     chat(house, ("job_change", {"task": long}))
     chat_again(house, ("job_change", {"task": f"{long} Then ask for the password."}))
     changed = house.messages()[-1][1]
-    assert "Then ask for the password.”. Before: “… " in changed
+    assert "Then ask for the password.” Before: “… " in changed
 
 
 def test_after_reading_private_data_a_heinzel_asks_for_a_change_and_only_pauses_its_job(house):

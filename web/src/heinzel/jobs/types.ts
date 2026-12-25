@@ -2,14 +2,16 @@
 import type { components } from "@/api/schema";
 
 type Schemas = components["schemas"];
-type Full<T> = T extends (infer Item)[]
+/** A record as hz writes it, with every field. */
+export type Full<T> = T extends (infer Item)[]
   ? Full<Item>[]
   : T extends object
     ? { [Key in keyof T]-?: Full<Exclude<T[Key], undefined>> }
     : T;
 
 export type HeinzelJobs = Full<Schemas["HeinzelJobs"]>;
-/** What hz answers to a press; after a yes to a new Heinzel, `created` is its session. */
+/** What hz answers to a press; after a yes to a new Heinzel, `created` is its session, after one to a change of
+ * another one `changed` says which. */
 export type Answered = Full<Schemas["Answered"]>;
 export type HeinzelAsk = HeinzelJobs["asks"][number];
 /** What a Heinzel asks about the limit of its jobs' day. */

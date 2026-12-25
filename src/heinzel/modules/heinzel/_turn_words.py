@@ -32,14 +32,16 @@ Step = tuple[str, str]
 _SHOWN = 12
 _SAID: Mapping[str, tuple[str, str]] = {
     "heinzel:propose": ("Suggested a new Heinzel", "Suggest a new Heinzel"),
+    "heinzel:change": ("Suggested a change of another Heinzel", "Suggest a change of another Heinzel"),
     "access:ask": ("Asked to use more of your data", "Ask to use more of your data"),
     "job:change": ("Changed one of its jobs", "Change one of its jobs"),
     "job:list": ("Looked at its jobs", "Look at its jobs"),
     "job:tell": ("Sent you a notice", "Send you a notice"),
+    "role:change": ("Changed what it is there for", "Change what it is there for"),
 }
 """A turn's own steps about jobs, as what it did and as what it did not. A record has the name with a colon, which every
 version reads; the model calls the tool `heinzel_propose`."""
-_ON_A_CARD = frozenset({"heinzel:propose", "access:ask"})
+_ON_A_CARD = frozenset({"heinzel:propose", "heinzel:change", "access:ask"})
 """What the person now answers with a press on a card in the chat."""
 _CARD = "Look at the card in this chat."
 

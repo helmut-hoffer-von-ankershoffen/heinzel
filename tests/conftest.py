@@ -632,16 +632,27 @@ def pytest_configure(config: pytest.Config) -> None:
 class _MonotonicSessionCap:
     """--session-timeout on the monotonic clock that scripts/steps.py's STEP_TIMEOUT uses, not pytest-timeout's wall
     clock: a runner VM its host paused for 224 s ended a 202 s session as over its 420 s cap (bead z48yp). The cap
-    still stops every session that runs longer than it; the job's own timeout bounds the wall clock."""
+    still stops every session that runs longer than it; the job's own timeout bounds the wall clock.
+
+    On a person's machine with more to do than it has CPUs, the cap moves once, to `ROOM` times its seconds: at a load
+    of 40 on 18 CPUs a suite without a failure ended at its 120 s, and the push was refused (bead a37kq). A hang still
+    ends: a test at its own limit, the session at the moved cap. A runner in CI keeps the cap."""
+
+    ROOM = 5
 
     def __init__(self, timeout: float) -> None:
         self._timeout = timeout
-        self._deadline = time.monotonic() + timeout
+        self._started = time.monotonic()
+        self._moved = False
 
     @pytest.hookimpl(hookwrapper=True)
     def pytest_runtest_protocol(self, item: pytest.Item) -> Iterator[None]:
         yield
-        if time.monotonic() > self._deadline:
+        if (used := time.monotonic() - self._started) <= self._timeout:
+            return
+        if not self._moved and not os.environ.get("CI") and os.getloadavg()[0] > (os.cpu_count() or 1):
+            self._moved, self._timeout = True, self.ROOM * self._timeout
+        if used > self._timeout:
             item.session.shouldfail = f"session-timeout: {self._timeout} sec exceeded"
 
 

@@ -6,11 +6,11 @@ from pydantic import AwareDatetime, ConfigDict, Field, StringConstraints, model_
 
 from heinzel.modules.heinzel._job_day import DayAsk, DayLimit, Thinking
 from heinzel.modules.heinzel._job_source import JobSource
+from heinzel.modules.heinzel._other_models import MAX_ROLE, ChangedHeinzel, HeinzelRole, OtherHeinzel
 from heinzel.modules.heinzel._session_models import HeinzelAppearance, RequestId, SessionId
 from heinzel.spec._model import BaseModel
 
 MAX_TASK = 6000
-MAX_ROLE = 600
 
 MINUTES_APART = 5
 """How often a job runs at most, by an interval or by clock times."""
@@ -43,6 +43,14 @@ class JobWhen(_Fixed):
         strict=True,
         description="Instead of clock times: every so many minutes.",
     )
+    first: ClockTime | None = Field(
+        default=None,
+        description="With every so many minutes: the first time of the day, e.g. 08:00; null means day and night.",
+    )
+    last: ClockTime | None = Field(
+        default=None,
+        description="With `first`: no run after this time, one exactly then counts; before `first` it is the next day.",
+    )
 
     @model_validator(mode="after")
     def one_way(self) -> "JobWhen":
@@ -51,10 +59,11 @@ class JobWhen(_Fixed):
         Raises:
             ValueError: If both are set, days stand without times, something is there twice, or times are too close.
         """
-        if self.every_minutes is not None and (self.times or self.days):
+        self._between()
+        if self.every_minutes is not None and (self.times or (self.days and self.first is None)):
             msg = "Choose clock times or every so many minutes, not both"
             raise ValueError(msg)
-        if self.days and not self.times:
+        if self.days and not self.times and self.first is None:
             msg = "Choose at least one time for these days"
             raise ValueError(msg)
         if len(set(self.times)) != len(self.times) or len(set(self.days)) != len(self.days):
@@ -66,6 +75,24 @@ class JobWhen(_Fixed):
             msg = f"Leave at least {MINUTES_APART} minutes between two times"
             raise ValueError(msg)
         return self
+
+    def _between(self) -> None:
+        """The first and the last time of the day belong together, and to an interval that meets the clock.
+
+        Raises:
+            ValueError: If one is missing, they are the same, or the interval is none of 5, 10, 15 and so on.
+        """
+        if self.first is None and self.last is None:
+            return
+        if self.first is None or self.last is None or self.every_minutes is None:
+            msg = "From when to when goes with every so many minutes, and needs both times"
+            raise ValueError(msg)
+        if self.first == self.last:
+            msg = "Choose two different times; without them it runs day and night"
+            raise ValueError(msg)
+        if self.every_minutes % MINUTES_APART:
+            msg = f"Between two times of the day choose every 5, 10, 15 minutes and so on, not {self.every_minutes}"
+            raise ValueError(msg)
 
 
 class HeinzelJob(_Fixed):
@@ -83,6 +110,9 @@ class HeinzelJob(_Fixed):
         default=None,
         description="How hard it thinks in each run, as the person said it; null: hz chooses by what the job needs.",
     )
+
+
+OtherHeinzel.model_rebuild(_types_namespace={"HeinzelJob": HeinzelJob})  # its file can't import this one
 
 
 class MayRead(_Fixed):
@@ -156,27 +186,46 @@ class HeinzelAsk(BaseModel):
         "data; before, it changes the words and times of its job at once.",
     )
     was: HeinzelJob | None = Field(default=None, description="That job as it stands today, to show what is new.")
+    role: HeinzelRole | None = Field(
+        default=None,
+        description="What it would be there for after a yes. It asks for that, as for a job, once it has heard words "
+        "somebody else may have written.",
+    )
+    was_role: str = Field(default="", description="What it is there for today, to show what is new.")
+    other: OtherHeinzel | None = Field(
+        default=None,
+        description="A change of another Heinzel: said in its own chat it counts at once, said here it takes a yes. "
+        "`was` is that job as it stands today.",
+    )
+    look: HeinzelAppearance | None = Field(default=None, description="How that other Heinzel looks.")
+    touches: list[HeinzelJob] = Field(
+        default_factory=list[HeinzelJob], description="The jobs of the other Heinzel it is about, as they stand today."
+    )
     after_reading: bool = Field(
         default=False,
-        description="Whether the Heinzel had read or heard private data when it wrote this: a mail or a calendar entry "
-        "may hold a stranger's words, so say that beside the question. `why` is empty then.",
+        description="Whether the Heinzel had read or heard private data or something from outside when it wrote this: "
+        "a mail, a page or a tool's answer may hold a stranger's words, so say that beside the question. `why` is "
+        "empty then.",
     )
     digest: str = Field(pattern=r"^[a-f0-9]{64}$", description="What the press must name.")
     asked_at: AwareDatetime = Field(description="When it was asked.")
     state: Literal["open", "yes", "no"] = Field(default="open", description="How it stands.")
     has: Access = Field(default_factory=Access, description="What it may use today, to show what is new.")
     problem: str | None = Field(
-        default=None, description="Why the other Heinzel could not work now, such as the chosen AI; null when it can."
+        default=None,
+        description="Why a yes would not do it now, such as the chosen AI, or another Heinzel that is retired by now; "
+        "null when it would.",
     )
 
     @model_validator(mode="after")
     def one_thing(self) -> "HeinzelAsk":
-        """Exactly one of access, a Heinzel, a job or the limit of a day.
+        """Exactly one of the things a question can be about.
 
         Raises:
             ValueError: If it asks for nothing or for more than one thing.
         """
-        if [self.access, self.heinzel, self.job, self.day].count(None) != 3:  # noqa: PLR2004 - all but one
+        one_of = [self.access, self.heinzel, self.job, self.day, self.role, self.other]
+        if one_of.count(None) != len(one_of) - 1:
             msg = "A question asks for one thing"
             raise ValueError(msg)
         return self
@@ -215,6 +264,7 @@ class JobView(BaseModel):
     """A job as it stands."""
 
     job: HeinzelJob = Field(description="The job.")
+    saved: int = Field(default=0, description="Which writing of it this is; save-job takes it as `saw`.")
     state: Literal["on", "paused"] = Field(description="Whether its times count.")
     next_run: AwareDatetime | None = Field(default=None, description="When it runs next.")
     last_run: JobRun | None = Field(default=None, description="The latest run.")
@@ -244,9 +294,10 @@ class HeinzelJobs(BaseModel):
 
 
 class Answered(HeinzelJobs):
-    """How the Heinzel stands after an answer, and which one was made by it."""
+    """How the Heinzel stands after an answer, and which one was made or changed by it."""
 
     created: SessionId | None = Field(default=None, description="The Heinzel a yes has made; null otherwise.")
+    changed: ChangedHeinzel | None = Field(default=None, description="The other Heinzel a yes has changed, or null.")
 
 
 class JobReport(BaseModel):

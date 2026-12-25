@@ -56,6 +56,7 @@ _WORDS: Mapping[str, str] = {
     "profile:propose": "Suggest a name and look",
     "schedule:current": "Read this Heinzel's schedule",
     "schedule:propose": "Suggest a schedule",
+    "role:change": "Change what it is there for",
     "skill:propose-draft": "Suggest a skill",
     "source:current": "Read this Heinzel's source",
     "source:propose": "Suggest a source",
