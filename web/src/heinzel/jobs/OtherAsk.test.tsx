@@ -2,6 +2,7 @@
 // (ADR 0198). Everything in here is made up.
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useLocation } from "react-router";
 import { beforeEach, expect, it } from "vitest";
 import { posted, renderPage } from "@/test/heinzelPage";
 import { ask, heinzelJobs, job, pip } from "@/test/jobs";
@@ -78,8 +79,13 @@ function hz(
     },
     ...more,
   });
-  renderPage(<JobAsks sessionId={pip} name="Pip" look={{}} />);
+  renderPage(<Page />, `/heinzel/${pip}`);
   return calls;
+}
+/** Pip's cards, or on another page its address. */
+function Page() {
+  const { pathname } = useLocation();
+  return pathname.endsWith(pip) ? <JobAsks sessionId={pip} name="Pip" look={{}} /> : <p>At {pathname}</p>;
 }
 const did = { session_id: anton, name: "Anton", changes: ["change-9"], retired: false };
 
@@ -98,8 +104,7 @@ it("says how often Anton would come and how often he comes, and one press change
   expect(done).toContainElement(undo);
   await expectAccessible(done);
   expect(await posted(calls, "/heinzel/answer-ask")[0]?.json()).toMatchObject({ session_id: pip, yes: true });
-  const open = within(done).getByRole("link", { name: "Open Anton" });
-  expect(open).toHaveAttribute("href", `/heinzel/${anton}`);
+  const open = within(done).getByRole("button", { name: "Open Anton" });
   expect(open).toHaveTextContent("Open Anton"); // words, not an arrow that leaves the person guessing
   expect(open.parentElement).toContainElement(undo);
   await userEvent.click(undo);
@@ -107,6 +112,13 @@ it("says how often Anton would come and how often he comes, and one press change
   expect(within(back).getByText("Undone")).toBeVisible();
   expect(within(back).queryByText("Saved")).toBeNull();
   expect(await posted(calls, "/undo-change")[0]?.json()).toMatchObject({ session_id: anton, change_id: "change-9" });
+});
+
+it("opens the page of the changed Heinzel", async () => {
+  hz(slower(), did);
+  await userEvent.click(await screen.findByRole("button", { name: "Change Anton" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Open Anton" }));
+  expect(await screen.findByText(`At /heinzel/${anton}`)).toBeVisible();
 });
 
 it("names the job where Anton has more than one, before the press and after it", async () => {
@@ -160,7 +172,7 @@ it("retires Anton on a red card, and brings him back with one press", async () =
   await userEvent.click(within(card).getByRole("button", { name: "Retire Anton" }));
   const retired = await screen.findByRole("region", { name: "Anton is retired" });
   expect(retired).toHaveTextContent("Saved");
-  expect(within(retired).getByRole("link", { name: "Open Anton" })).toBeVisible();
+  expect(within(retired).getByRole("button", { name: "Open Anton" })).toBeVisible();
   await userEvent.click(within(retired).getByRole("button", { name: "Undo" }));
   expect(await screen.findByRole("region", { name: "Anton is back" })).toHaveTextContent(
     "Its jobs stay paused until you start them.",

@@ -413,7 +413,7 @@ async function other(options) {
     const boxes = [
       part.getByRole("heading").locator(".."),
       part.getByRole("button", { name: /^Undo/ }),
-      part.getByRole("link", { name }),
+      part.getByRole("button", { name }),
     ].map((one) => one.boundingBox());
     const [head, back, open] = await Promise.all(boxes);
     assert.ok(Math.abs(back.x - head.x) < 1, `Undo begins at ${back.x}, the card's words at ${head.x}`);

@@ -2,7 +2,7 @@
 // is different stands there with its Undo, as it does on the other one's own page.
 import { ArrowRight, Undo2 } from "lucide-react";
 import { useId } from "react";
-import { Link } from "react-router";
+import { useNavigate } from "react-router";
 import type { HeinzelLook } from "@/components/heinzel";
 import { Button } from "@/components/ui/button";
 import { appearanceLook } from "@/heinzel/look";
@@ -92,6 +92,7 @@ export function ChangedOther({
   several: boolean;
 }) {
   const { session_id: id, retired } = changed;
+  const navigate = useNavigate();
   const title = useId();
   const back = useBringBack(id);
   const all = useHeinzelChanges(id, !retired).data?.changes ?? [];
@@ -102,11 +103,9 @@ export function ChangedOther({
   const now = only?.undone ? all.find((one) => one.undoes.includes(only.change_id)) : only;
   const when = others.length === 0 ? onlyTimes(now) : null;
   const open = (
-    <Button asChild data-pane-action>
-      <Link to={`/heinzel/${id}`}>
-        <ArrowRight aria-hidden />
-        {t("jobs.new.page", { name })}
-      </Link>
+    <Button type="button" data-pane-action onClick={() => void navigate(`/heinzel/${id}`)}>
+      <ArrowRight aria-hidden />
+      {t("jobs.new.page", { name })}
     </Button>
   );
   return (
