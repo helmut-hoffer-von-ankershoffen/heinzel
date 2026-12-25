@@ -31,6 +31,7 @@ if TYPE_CHECKING:
 
 from heinzel.heads import _desktop_kept
 from heinzel.heads._desktop_behind import AppWord
+from heinzel.heads._desktop_reopen import REOPEN_BEHIND
 from heinzel.kernel._desktop_update_failure import desktop_update_failure, desktop_update_started, may_replace_app
 from heinzel.kernel._logging import log_event
 from heinzel.services.core import _github_limit
@@ -81,6 +82,12 @@ class DesktopAppStatus(BaseModel):
     )
     next_try_at: datetime | None = Field(
         default=None, description="When hz tries again by itself; none when nothing failed or a person has to."
+    )
+    may_restart: bool = Field(
+        default=False,
+        description="Whether the app, which asks this itself while its window shows another computer, may restart now "
+        "once nobody sees or uses it: automatic updates are on, its replacement is here, nobody cancelled it, and "
+        "nothing holds it here.",
     )
 
 
@@ -286,14 +293,16 @@ DESKTOP_COMMAND = "hz app install --restart"
 DESKTOP_UPDATE_PATH = "/update-status/desktop"
 
 
-def _start_desktop_update() -> "RunningProcess":
+def _start_desktop_update(*, background: bool = False) -> "RunningProcess":
     """Run this hz's `hz app install --restart` in its own session, so it outlives the app it quits and reopens.
 
     The installer asks the app to quit, waits, never forces it, replaces it and opens it again; it logs every step.
+    In the `background` the app opens again without coming to the front.
     """
+    quietly = {REOPEN_BEHIND: "1"} if background else {}
     return SYSTEM_RUNNER.spawn(
         [sys.executable, *isolated(), "-m", "heinzel", "app", "install", "--restart"],
-        env=subprocess_environment() | {"HZ_UPDATE_CHECK": "false"},
+        env=subprocess_environment() | {"HZ_UPDATE_CHECK": "false"} | quietly,
         detached=True,
     )
 
@@ -322,10 +331,12 @@ def add_updates(  # noqa: PLR0913 - the server's parts and its two busy checks, 
     meeting: Callable[[float], bool] = lambda _wait: False,
     app_waits: AppWaits = lambda _flavor: None,
     app_says: Callable[[AppWord], None] = lambda _word: None,
+    app_follows: Callable[[], bool] = lambda: False,
 ) -> None:
     """Expose only authenticated transport facts; never refresh releases or run the updater during a read.
 
-    `app_says` hears what the app's own page says of its use, for the log.
+    `app_says` hears what the app's own page, or the app, says of its use, for the log. `app_follows` says whether
+    automatic updates run here and nobody cancelled the app's restart.
     """
     frontend = _frontend(static)
     installation = kernel.resolve(Installation)
@@ -339,7 +350,7 @@ def add_updates(  # noqa: PLR0913 - the server's parts and its two busy checks, 
     def status(
         response: Response,
         app: Annotated[
-            AppWord | None, Query(description="What of this Mac's app is in use; only the app's own page says it.")
+            AppWord | None, Query(description="What of this Mac's app is in use; only the app or its own page says it.")
         ] = None,
     ) -> UpdateStatus:
         response.headers["Cache-Control"] = "no-store"
@@ -367,6 +378,9 @@ def add_updates(  # noqa: PLR0913 - the server's parts and its two busy checks, 
         )
         desktop = _desktop_status(app_waits)
         installed = _installed_core(installation) if restartable else None
+        app_idle = not app_busy() and not (desktop is not None and desktop.behind and meeting(1.0))
+        if desktop is not None and desktop.behind and not desktop.held and app_idle:
+            desktop = desktop.model_copy(update={"may_restart": app_follows()})
         return UpdateStatus(
             current=__version__,
             latest=cache.latest if enabled else None,
@@ -380,7 +394,7 @@ def add_updates(  # noqa: PLR0913 - the server's parts and its two busy checks, 
             reason=reason,
             installed=installed,
             idle=not busy() and not (installed is not None and meeting(1.0)),  # idle, a window restarts this server
-            app_idle=not app_busy() and not (desktop is not None and desktop.behind and meeting(1.0)),
+            app_idle=app_idle,
             desktop=desktop,
         )
 
@@ -400,7 +414,7 @@ def _refuse_automatic(
     busy: Callable[[], bool],
     meeting: Callable[[float], bool],
 ) -> None:
-    """Only this Mac's own page may restart the app unasked, while automatic updates are on and nothing runs here.
+    """Only this Mac's own page or app may restart the app unasked, with automatic updates on and nothing running here.
 
     Raises:
         HTTPException: 409 otherwise.
@@ -435,8 +449,10 @@ def _add_desktop_update(  # noqa: PLR0913 - the server's parts and its checks, a
     desktop_update_process: RunningProcess | None = None
 
     @app.post(DESKTOP_UPDATE_PATH, tags=["web"], status_code=202)
-    def update_desktop(request: Request, automatic: bool = False) -> DesktopUpdateStarted:
+    def update_desktop(request: Request, automatic: bool = False, background: bool = False) -> DesktopUpdateStarted:
         """Update the desktop app to this server's release: quit it, replace it and open it again.
+
+        With `background` it opens again without coming to the front: nobody saw it.
 
         \f
 
@@ -459,7 +475,7 @@ def _add_desktop_update(  # noqa: PLR0913 - the server's parts and its checks, a
                 if automatic and (desktop.held or not desktop_update_started(Path.home(), __version__, time.time())):
                     raise HTTPException(status_code=409, detail="The last update of the app failed. Update it by hand.")
                 try:
-                    desktop_update_process = _start_desktop_update()
+                    desktop_update_process = _start_desktop_update(background=background)
                     _report_end(desktop_update_process)
                 except OSError as exc:
                     log_event(_log, "web.update.desktop", outcome="error", error=type(exc).__name__)

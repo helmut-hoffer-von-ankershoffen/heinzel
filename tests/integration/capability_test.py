@@ -285,6 +285,30 @@ def test_doctor_lists_only_the_core_s_own_requirements_when_no_plugin_declares_o
             "detail": "served by claude-code",
             "fix": "",
         },
+        {
+            "name": "tracker:read for tracker list",
+            "status": "up",
+            "detail": "optional: not connected; to use it: hz system plugin search --text tracker",
+            "fix": "",
+        },
+        {
+            "name": "tracker:read for tracker show",
+            "status": "up",
+            "detail": "optional: not connected; to use it: hz system plugin search --text tracker",
+            "fix": "",
+        },
+        {
+            "name": "tracker:write for tracker file",
+            "status": "up",
+            "detail": "optional: not connected; to use it: hz system plugin search --text tracker",
+            "fix": "",
+        },
+        {
+            "name": "tracker:read,write for tracker note",
+            "status": "up",
+            "detail": "optional: not connected; to use it: hz system plugin search --text tracker",
+            "fix": "",
+        },
     ]
 
 
@@ -486,6 +510,10 @@ def test_capability_list_shows_the_new_capabilities_with_their_adapters(prepared
         ("prep remind", "chat:write", "talk"),
         ("system.runner ask", "agent-runner:read", "claude-code"),
         ("system.runner.chat send", "agent-runner:read", "claude-code"),
+        ("tracker list", "tracker:read", None),
+        ("tracker show", "tracker:read", None),
+        ("tracker file", "tracker:write", None),
+        ("tracker note", "tracker:read,write", None),
     ]
     rendered = CliRunner().invoke(build(prepared), ["system", "capability", "list"])
     assert rendered.exit_code == 0

@@ -56,9 +56,11 @@ enum NativeRoute {
         let snapshot = ActivityWidgetData(workspaceScope: scope, generation: "g1", roster: roster)
         composer.prepareCatalog(scope: scope, snapshot: snapshot)
         precondition(composer.roster.first?.id == "heinzel" && composer.pageCount == 1)
+        precondition(!drafts.unsent)
         composer.recipientID = "heinzel"
         composer.text = "Hello"
         precondition(composer.canSend)
+        precondition(drafts.unsent, "A restart of the app would lose this text, also with Quick Chat closed")
         composer.prepareCatalog(scope: scope, snapshot: nil)
         precondition(composer.scope == scope && composer.text == "Hello" && composer.recipientID == "heinzel" && !composer.canSend)
         composer.prepareCatalog(scope: scope, snapshot: snapshot)
@@ -79,7 +81,7 @@ enum NativeRoute {
         while navigation.continuation == nil { await Task.yield() }
         presentingTask.cancel()
         await presentingTask.value
-        precondition(composer.sending && !composer.canSend && composer.pending != nil)
+        precondition(composer.sending && !composer.canSend && composer.pending != nil && drafts.unsent)
         let request = composer.pending!
         composer.startSend()
         composer.discardPending()

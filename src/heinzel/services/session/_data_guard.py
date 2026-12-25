@@ -27,8 +27,8 @@ TAKEN_BACK: Final = (
     "Not read: the person has just taken back that you may read this. Answer without it and don't call it again."
 )
 KEPT_IN: Final = (
-    "Not run: this conversation holds something of the person's own data and nobody is watching this turn, so nothing "
-    "of yours may go out of hz. Finish your answer with what you have, and say briefly what you left out."
+    "Not run: this conversation holds something of the person's own data and nobody follows this turn in the app, so "
+    "nothing of yours may go out of hz. Finish your answer with what you have, and say briefly what you left out."
 )
 """What a tool answers that could carry words out of hz, once an unwatched turn or its history has read such data."""
 DRAFTS: Final = ("heinzel", "drafts")

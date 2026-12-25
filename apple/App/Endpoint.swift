@@ -365,8 +365,44 @@ struct Endpoint: Equatable {
                                        limit: limit)
     }
 
+    #if os(macOS)
+    /// The desktop app beside this hz, as `GET /api/update-status` names it.
+    struct AppStatus: Decodable {
+        let version: String?
+        let variant: String?
+        let behind: Bool
+        /// Nil from an hz that leaves the restart to a page.
+        let mayRestart: Bool?
+
+        enum CodingKeys: String, CodingKey { case version, variant, behind, mayRestart = "may_restart" }
+    }
+
+    /// Whether the app here is older than its hz; only this Mac's own hz is asked. `word` tells its log what holds the app.
+    func readAppStatus(saying word: String?) async throws -> AppStatus? {
+        guard isThisMac else { throw ConnectionError.unverifiedWorkspace }
+        struct Answer: Decodable { let desktop: AppStatus? }
+        let (body, status) = try await readAuthenticatedAPI(
+            "api/update-status", query: word.map { [URLQueryItem(name: "app", value: $0)] } ?? [], timeout: 15)
+        if status == 401 { throw ConnectionError.authentication }
+        guard status == 200 else { throw ConnectionError.unverifiedWorkspace }
+        return try JSONDecoder().decode(Answer.self, from: body).desktop
+    }
+
+    /// Asks this Mac's hz to replace the app and open it again behind what is in front; hz refuses while it is busy.
+    func restartApp() async throws {
+        guard isThisMac else { throw ConnectionError.unverifiedWorkspace }
+        let (_, status) = try await readAuthenticatedAPI(
+            "api/update-status/desktop", method: "POST",
+            query: [URLQueryItem(name: "automatic", value: "true"), URLQueryItem(name: "background", value: "true")],
+            timeout: 15)
+        if status == 401 { throw ConnectionError.authentication }
+        guard status == 202 else { throw ConnectionError.accessDenied }
+    }
+    #endif
+
     private func readAuthenticatedAPI(_ route: String, method: String = "GET", body: Data? = nil,
-                                      query: [URLQueryItem] = [], limit: Int? = nil) async throws -> (Data, Int) {
+                                      query: [URLQueryItem] = [], limit: Int? = nil,
+                                      timeout: TimeInterval = 6) async throws -> (Data, Int) {
         guard let token else { throw ConnectionError.authentication }
         let configuration = URLSessionConfiguration.ephemeral
         #if os(macOS)
@@ -388,7 +424,8 @@ struct Endpoint: Equatable {
         defer { limit == nil ? session.finishTasksAndInvalidate() : session.invalidateAndCancel() }
         let target = origin.appending(path: route)
         var request = URLRequest(
-            url: query.isEmpty ? target : target.appending(queryItems: query), cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 6
+            url: query.isEmpty ? target : target.appending(queryItems: query), cachePolicy: .reloadIgnoringLocalCacheData,
+            timeoutInterval: timeout
         )
         request.httpMethod = method
         if let body {

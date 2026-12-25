@@ -142,12 +142,39 @@ place (ADR 0047, 0083) and runs whether or not a window is open.
 - **An app that stays behind says why** (amended 23 Dec). On the Pro an answer was lost while hz restarted; the page
   waited for it without an end and never asked again, so the app stayed on its old version behind a locked screen. A
   read of the update facts now ends after 8 seconds by the clock and is made once more at once, and all a page needs for
-  the restart fits into one wake. Only the page restarts the app: it knows what is open, and an unsent message or a
-  text in a field does not outlast the app. hz itself never does, also where no page can: a window that shows another
-  computer. The page says with every question what holds the app; the log gives each reason when it first appears and
-  then once a day. After three days, counted while the Mac is awake and hz runs, a message says it, with a button that
+  the restart fits into one wake. Only the app restarts itself, through its page or on its own: it knows what is open,
+  and an unsent message or a text in a field does not outlast the app. hz itself never does. Every question says what
+  holds the app; the log gives each reason when it first appears and then once a day. After three days, counted while the Mac is awake and hz runs, a message says it, with a button that
   updates the app: until the app has followed, or someone has read it once for this version of the app. A try that
   failed leaves the message there, with the reason.
+- **The app asks by itself where no page of this Mac can** (amended 24 Dec: until then an app whose window showed
+  another computer stayed old). While its window shows another computer's workspace, or none, the native Mac app asks
+  this Mac's hz, with the session it attached with: every 5 minutes, and at once when its last window goes out of view,
+  but never twice within 2 minutes, never while the Mac sleeps, and never so that hz is started for it. hz answers
+  in one field, `may_restart`: automatic updates run here, the new app is downloaded, nobody cancelled its restart, and
+  no work and no meeting of this Mac holds it. An hz without that field leaves everything as it was.
+  - The app then restarts only if nobody sees any of its windows and nothing in it is in use, twice, 30 seconds apart.
+    There is no countdown, for nobody would see it; whoever comes back within those seconds keeps the app. In use
+    means: a sheet or dialog, a microphone or camera, music from the app's own player, a countdown that is up or a
+    meeting of the shown workspace that starts or ends within 10 minutes, an answer to an invitation on its way, a
+    download, a prompt not sent yet, a text from another app that waits for its composer, typing, or a page in use in
+    the built-in browser: it plays, holds a text somebody wrote, or has the focus in a frame.
+  - hz prepares the new app for a while before it asks the old one to quit. If somebody came back meanwhile, the app
+    refuses that quit while a window is seen, or while what they left there is in use or not known yet; hz stops
+    there: it waits for no quit any more, opens nothing, says once that the app is in use, and tries again later, as
+    after every failed try. The app knows this one quit by its sender, the installer's
+    osascript, and refuses it once, after its own request only. Cmd-Q, the Dock's Quit, a logout and a shutdown always
+    end the app.
+  - What the app can't find out counts as in use, with these exceptions, which count as not in use: a countdown that is
+    switched off or whose calendar can't be read is no meeting; a microphone whose state macOS does not tell is no
+    call; a page in the built-in browser that refuses the question holds no text, and a text inside a frame without the
+    focus, or inside a component that hides its fields, stays unseen.
+  - What is in use on the other computer's page only that page knows. The app asks it one question and gets one word
+    back, in the same moment. The page is told nothing, gets no part of the app's bridge, and can only hold the restart
+    off, never cause one. A page that does not answer (an older hz there, signed out, hanging) holds it off too, and so
+    does one that could not sign in again by itself: the window must come back to it.
+  - The app keeps the address of that workspace, never a key, for its next start within an hour, opens behind whatever
+    is in front, and goes back there. A window that was closed stays closed.
 - **The app is quit last.** The new app is downloaded and verified first, wherever the open one is. No countdown
   starts before it is here, or while it can't be had; the page says why. Then it is asked
   to quit, its processes must really have ended (for a moment they are closed by name but still in use), the bundle is
@@ -247,6 +274,8 @@ place (ADR 0047, 0083) and runs whether or not a window is open.
 - Bad: an update whose new version needs a newer dependency than the installed one can't apply automatically; it
   fails before installing, says so, and is made by hand.
 - Bad: a second server on the same state folder that didn't apply keeps running the old version until it restarts.
+- Bad: while another computer's workspace stays in view all day, or the hz there is older, the Mac app stays old. The log
+  says why, and after three days so does a message.
 
 ### Confirmation
 
@@ -263,7 +292,10 @@ the trial start writes to a live folder, the default is off, update checks off s
 its minimum age, a pre-release or one of unknown age is announced, other versions than announced or a moved tag are
 kept, two servers lose each other's changes or both apply, any one development fact leaves updates on, or a faked
 installed run counts as development. An integration test fails when a streamed turn stops counting as work before
-its stream or its operation has ended. Vitest
+its stream or its operation has ended. Swift probes
+on a clock of the test fail when the app asks its hz more often than every 2 minutes or while the Mac sleeps, attaches to
+an hz that does not run, sends its key to another computer, restarts seen, in use, or on a page's silence, or closes on
+the installer's quit in front of somebody who came back, or refuses anybody else's. Vitest
 covers both switches, live save and the disabled state with its line. An end-to-end test with a fake newer release,
 run with `HEINZEL_AUTO_UPDATE_TEST=1`, checks in a real browser that both switches show each other's change, then the
 countdown, postpone, trial start and apply.

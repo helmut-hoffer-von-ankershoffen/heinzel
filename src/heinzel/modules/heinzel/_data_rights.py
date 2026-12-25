@@ -134,7 +134,7 @@ class TurnDataRights:
         return (
             "If the person asks about an answer that is left out here, say in one sentence that you can't use it in "
             "this chat because it may repeat their own data, that they can read it and go on in your chat in the app, "
-            "and that choosing Always on the card there lets you use it here too."
+            "and that you can use it here too once they choose Always on the card they get when they ask again there."
         )
 
     def heard(self, turns: frozenset[str]) -> None:
