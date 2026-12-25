@@ -120,7 +120,7 @@ jobs:
           test -n "$run" || { echo "error: the PyPI dispatch created no new run" >&2; exit 1; }
           echo "run=$run" >> "$GITHUB_OUTPUT"
           if [ "$RC" = true ]; then exit 0; fi
-          gh run watch "$run" -R "$GITHUB_REPOSITORY" --exit-status --interval 30 > /dev/null
+          uv run --no-project --frozen --no-build --python 3.15 python scripts/release_chain.py run-succeeded --run "$run"
       - id: core-published
         # The release table of sm takes the time of the upload up to the first step named "Verify PyPI serves".
         name: Verify ${{ steps.commit.outputs.candidate == 'true' && steps.commit.outputs.pypi == 'true' && 'GitHub' || 'PyPI' }} serves the tag's exact Core wheel before composition (or nothing of a plain candidate)
@@ -175,7 +175,9 @@ jobs:
           COMMIT: ${{ steps.commit.outputs.commit }}
           PYPI_RUN: ${{ steps.pypi.outputs.run }} # empty: PyPI had this version already
         run: |
-          if [ -n "$PYPI_RUN" ]; then gh run watch "$PYPI_RUN" -R "$GITHUB_REPOSITORY" --exit-status --interval 30 > /dev/null; fi
+          if [ -n "$PYPI_RUN" ]; then
+            uv run --no-project --frozen --no-build --python 3.15 python scripts/release_chain.py run-succeeded --run "$PYPI_RUN"
+          fi
           uv run --no-project --frozen --no-build --python 3.15 python scripts/release_chain.py core-published \
             --version "$VERSION" --wait 300
           python3 -I scripts/release_control.py status pypi success --commit "$COMMIT" --description "PyPI serves the tag's exact Core wheel"

@@ -1835,10 +1835,11 @@ def test_only_an_rc_is_composed_beside_its_upload_and_every_upload_is_verified_b
     if proofs == ["after compose"]:
         (number,) = recorded
         proof = steps[number]["run"]
-        watched, verified, done = (proof.index(t) for t in ("gh run watch", " core-published ", "status pypi success"))
+        watched, verified, done = (
+            proof.index(t) for t in (" run-succeeded ", " core-published ", "status pypi success")
+        )
         assert watched < verified < done
         assert steps[number]["name"].startswith("Verify PyPI serves ")
-        assert "--exit-status" in proof
         assert "--github-only" not in proof
         assert steps[number]["env"]["PYPI_RUN"] == "${{ steps.pypi.outputs.run }}"
     rc = "steps.commit.outputs.candidate == 'true' && steps.commit.outputs.pypi == 'true'"
@@ -1864,7 +1865,8 @@ def test_the_upload_of_an_rc_is_started_and_named_and_a_finals_is_awaited(tmp_pa
         f'#!/bin/sh\necho "$*" >> "{calls}"\n'
         f'if [ "$1 $2" = "run list" ]; then grep -q "^workflow run" "{calls}" && echo 42 || echo {before}; fi\n'
     )
-    for name in ("curl", "gh"):
+    (tmp_path / "uv").write_text(f'#!/bin/sh\necho "$*" >> "{calls}"\n')
+    for name in ("curl", "gh", "uv"):
         (tmp_path / name).chmod(0o755)
     subprocess.run(
         ["/bin/bash", "-e", "-o", "pipefail", "-c", step["run"]],
@@ -1880,8 +1882,52 @@ def test_the_upload_of_an_rc_is_started_and_named_and_a_finals_is_awaited(tmp_pa
     )
     assert output.read_text() == f"run={used}\n"
     made = calls.read_text().splitlines()
-    assert (f"run watch {used} -R o/r --exit-status --interval 30" in made) is watched
+    assert any(call.endswith(f"scripts/release_chain.py run-succeeded --run {used}") for call in made) is watched
     assert sum(call.startswith("workflow run pypi.yml") for call in made) == (used == 42)
+
+
+@pytest.mark.parametrize("unread", [None, chain.ChainError("GitHub read actions/runs/42 failed: HTTP 502")])
+def test_a_run_github_does_not_show_yet_is_waited_for(monkeypatch, unread):
+    """v0.9.99rc73: the upload was 14 seconds old, GitHub knew no jobs of it yet, and the whole tail ended."""
+    answers = iter(
+        [unread, {"status": "queued"}, {"status": "in_progress"}, {"status": "completed", "conclusion": "success"}]
+    )
+    read = []
+
+    def get(path):
+        read.append(path)
+        answer = next(answers)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    sleeps = []
+    monkeypatch.setattr(chain, "get", get)
+    monkeypatch.setattr(chain.time, "sleep", sleeps.append)
+    assert chain.main(["run-succeeded", "--run", "42"]) == 0
+    assert read == ["actions/runs/42"] * 4  # never its list of jobs, which comes later than the run itself
+    assert sleeps == [chain.POLL] * 3
+
+
+@pytest.mark.parametrize("conclusion", ["failure", "cancelled", "timed_out", None])
+def test_a_run_that_did_not_succeed_ends_the_wait_at_once(monkeypatch, capsys, conclusion):
+    monkeypatch.setattr(chain, "get", lambda _path: {"status": "completed", "conclusion": conclusion})
+    monkeypatch.setattr(chain.time, "sleep", lambda _s: pytest.fail("a run that ended is not waited for"))
+    assert chain.main(["run-succeeded", "--run", "42"]) == 1
+    assert "/actions/runs/42" in capsys.readouterr().out
+
+
+def test_a_run_that_is_never_shown_ends_the_wait_red(monkeypatch, capsys):
+    monkeypatch.setattr(chain, "get", lambda _path: None)
+    monkeypatch.setattr(chain.time, "sleep", lambda _s: None)
+    assert chain.main(["run-succeeded", "--run", "42", "--wait", "-1"]) == 1
+    assert "timed out" in capsys.readouterr().out
+
+
+def test_no_workflow_watches_a_run_by_its_jobs():
+    """`gh run watch` reads the jobs first and gives up on the 404 of a run GitHub made a moment ago."""
+    workflows = (ROOT / ".github/workflows").glob("*.yml")
+    assert [path.name for path in workflows if "gh run watch" in path.read_text()] == []
 
 
 def test_the_token_reaches_the_probe_only_on_a_dispatched_dry_run_from_main():
