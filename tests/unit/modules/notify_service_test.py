@@ -394,7 +394,7 @@ def test_the_daemon_holds_back_while_the_web_app_shows_notices(make, clock, runn
     draft(service)
     service.watched()
     assert service.post_native() == 0
-    clock.now += timedelta(seconds=31)
+    clock.now += timedelta(seconds=11)
     assert service.post_native() == 1
     assert len(runner.commands) == 1
 
@@ -576,7 +576,7 @@ def test_native_notifier_warning_is_single_line_and_preserves_retry(settings, cl
     output = io.StringIO()
     handler = logging.StreamHandler(output)
     handler.setFormatter(TextFormatter())
-    logger = logging.getLogger("heinzel.modules.system.notify._service")
+    logger = logging.getLogger("heinzel.modules.system.notify._at_once")
     logger.addHandler(handler)
     try:
         assert service.post_native() == 0

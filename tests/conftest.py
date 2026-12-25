@@ -11,6 +11,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -26,7 +27,7 @@ from heinzel.modules.system import _github, _release_index
 from heinzel.modules.system.plugin import _feed
 from heinzel.modules.system.prerequisite._host import ToolHost
 from heinzel.modules.system.updater import _adapter_tags
-from heinzel.testing import CATEGORIES, OWN_DIRECTORIES, account_home, isolate_home, reaching_home
+from heinzel.testing import CATEGORIES, OWN_DIRECTORIES, account_home, isolate_home, reaching_home, scaled
 
 TEST_ORIGIN = Origin(distribution="heinzel-test", version="9.9.9", builtin=False)
 
@@ -95,6 +96,18 @@ _ACCOUNT_HOME = account_home()
 
 
 _OWN_HOME = pytest.StashKey[tuple[pytest.MonkeyPatch, Path]]()
+_NOWHERE = pytest.StashKey[Path]()
+
+
+@pytest.hookimpl(specname="pytest_configure")
+def pytest_configure_nowhere(config: pytest.Config) -> None:
+    """Between two tests HZ's folders lead to an empty place, never to the real ones: what a test left running finds
+    them there, and `pytest_runtest_teardown` says so. A notice of a test's Heinzel once stood among the real ones."""
+    place = Path(tempfile.mkdtemp(prefix="hz-nowhere-"))
+    config.stash[_NOWHERE] = place
+    config.add_cleanup(functools.partial(shutil.rmtree, place, ignore_errors=True))
+    for name in OWN_DIRECTORIES:
+        os.environ[name] = str(place / name.lower())
 
 
 def _home_variables(item: pytest.Item) -> tuple[str, ...]:
@@ -140,6 +153,29 @@ def pytest_runtest_teardown(item: pytest.Item, nextitem: pytest.Item | None) -> 
             patch, directory = own
             patch.undo()
             shutil.rmtree(directory, ignore_errors=True)
+        _nothing_was_written_between_tests(item.config.stash[_NOWHERE])
+
+
+def _nothing_was_written_between_tests(place: Path) -> None:
+    """Fail when something wrote where only a run that outlived its test, or a fixture without its own folders, can."""
+    if found := sorted(str(each.relative_to(place)) for each in place.rglob("*") if each.is_file()):
+        for each in place.iterdir():
+            shutil.rmtree(each, ignore_errors=True)
+        pytest.fail(
+            f"this test or one before it left something running that wrote {', '.join(found[:3])} after its end: "
+            "without this place that is the real folder of this hz; wait for it, or give it its own folders"
+        )
+
+
+@pytest.fixture(autouse=True)
+def _a_run_ends_with_its_test(hz_isolation: None) -> Iterator[None]:
+    """The run that a press starts goes on in a thread: it ends before the test's folders and HOME go."""
+    del hz_isolation
+    yield
+    for run in [each for each in threading.enumerate() if each.name == "hz-job-now"]:
+        run.join(scaled(10))
+        if run.is_alive():
+            pytest.fail("the run of a job outlived its test; wait for it, or end it")
 
 
 @pytest.fixture(autouse=True)
@@ -596,16 +632,27 @@ def pytest_configure(config: pytest.Config) -> None:
 class _MonotonicSessionCap:
     """--session-timeout on the monotonic clock that scripts/steps.py's STEP_TIMEOUT uses, not pytest-timeout's wall
     clock: a runner VM its host paused for 224 s ended a 202 s session as over its 420 s cap (bead z48yp). The cap
-    still stops every session that runs longer than it; the job's own timeout bounds the wall clock."""
+    still stops every session that runs longer than it; the job's own timeout bounds the wall clock.
+
+    On a person's machine with more to do than it has CPUs, the cap moves once, to `ROOM` times its seconds: at a load
+    of 40 on 18 CPUs a suite without a failure ended at its 120 s, and the push was refused (bead a37kq). A hang still
+    ends: a test at its own limit, the session at the moved cap. A runner in CI keeps the cap."""
+
+    ROOM = 5
 
     def __init__(self, timeout: float) -> None:
         self._timeout = timeout
-        self._deadline = time.monotonic() + timeout
+        self._started = time.monotonic()
+        self._moved = False
 
     @pytest.hookimpl(hookwrapper=True)
     def pytest_runtest_protocol(self, item: pytest.Item) -> Iterator[None]:
         yield
-        if time.monotonic() > self._deadline:
+        if (used := time.monotonic() - self._started) <= self._timeout:
+            return
+        if not self._moved and not os.environ.get("CI") and os.getloadavg()[0] > (os.cpu_count() or 1):
+            self._moved, self._timeout = True, self.ROOM * self._timeout
+        if used > self._timeout:
             item.session.shouldfail = f"session-timeout: {self._timeout} sec exceeded"
 
 
