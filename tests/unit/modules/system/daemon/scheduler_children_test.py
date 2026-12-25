@@ -253,18 +253,39 @@ def _watched(code: str, limit: float) -> Scheduler:
     return built
 
 
-def test_a_real_child_that_grows_between_two_looks_is_killed_soon():
-    scheduler = _watched("import time; time.sleep(1); kept = b'x' * 400_000_000; time.sleep(300)", 200)
+def test_a_real_child_that_grows_between_two_looks_is_killed_soon(tmp_path):
+    go, grown = tmp_path / "go", tmp_path / "grown"
+    scheduler = _watched(
+        "import os, pathlib, time\n"
+        f"while not os.path.exists({str(go)!r}): time.sleep(0.05)\n"
+        f"kept = b'x' * 400_000_000; pathlib.Path({str(grown)!r}).touch(); time.sleep(300)",
+        200,
+    )
     [run] = scheduler.running["org:resident"]
-    run.look_at = time.monotonic() + scaled(120)
-    started = time.monotonic()
+    run.look_at = time.monotonic() + 3600  # no look is due: only the growth can bring one
+    started, grown_seen = time.monotonic(), []
+
+    def late() -> str:
+        """What took too long. The child's own start is no part of how soon the scheduler ends it once it has grown."""
+        if grown_seen:
+            return "grown and not killed" if time.monotonic() - grown_seen[0] >= scaled(30) else ""
+        return "the child did not grow" if time.monotonic() - started >= process_hang() else ""
+
+    def ready() -> bool:
+        if not grown_seen and grown.exists():
+            grown_seen.append(time.monotonic())
+        wanted = scheduler.wants_step()
+        go.touch()  # only now, so that the child grows while the service sleeps
+        return wanted or bool(late())
+
     try:
         with Wakeups(lambda: None) as wakeups:
             # The first look may see it half grown, still under the limit: as the service does, look again.
-            while not scheduler.states["org:resident"].last_error and time.monotonic() - started < scaled(30):
-                wakeups.wait(scaled(10), scheduler.wants_step, poll=True)
+            while not scheduler.states["org:resident"].last_error:
+                assert not late(), late()
+                wakeups.wait(process_hang(), ready, poll=True)
                 scheduler.step()
-        assert time.monotonic() - started < scaled(30)
+        assert not late(), late()
         assert "above 200" in (scheduler.states["org:resident"].last_error or "")
     finally:
         scheduler.drain(sleep=time.sleep, seconds=0)
