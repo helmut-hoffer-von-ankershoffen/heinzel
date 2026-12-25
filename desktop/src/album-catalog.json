@@ -2,6 +2,312 @@
   "schemaVersion": 1,
   "albums": [
     {
+      "id": "stay-close-until-we-see-the-light",
+      "title": "Stay Close Until We See the Light",
+      "artist": "Latent Heinzels",
+      "cover": {
+        "key": "/media/sha256/f3ed7db29c0a95d5d7ceaa3df0de08db851c2d8d8793ec571ee41fb8a5576da7.webp",
+        "bytes": 25038,
+        "sha256": "f3ed7db29c0a95d5d7ceaa3df0de08db851c2d8d8793ec571ee41fb8a5576da7"
+      },
+      "tracks": [
+        {
+          "id": "kiritimati-were-not-alone",
+          "position": 1,
+          "title": "We're Not Alone",
+          "durationSeconds": 254.884,
+          "poster": {
+            "key": "/media/sha256/4d9b042b5189738bf2e296333eac3dd563de36fc9ede3f7b2a2304f6f04e3069.webp",
+            "bytes": 42730,
+            "sha256": "4d9b042b5189738bf2e296333eac3dd563de36fc9ede3f7b2a2304f6f04e3069"
+          },
+          "media": {
+            "key": "/media/sha256/c9340d4308938c42f7e8f79d0460eb4bd7ade7e4184f51b627eb57c189a4cd47.mp4",
+            "bytes": 18394683,
+            "sha256": "c9340d4308938c42f7e8f79d0460eb4bd7ade7e4184f51b627eb57c189a4cd47",
+            "mimeType": "video/mp4"
+          },
+          "beat": {
+            "bpm": 129.0,
+            "offsetSeconds": 0.0027
+          }
+        },
+        {
+          "id": "melbourne-can-i-pay-for-your-drink",
+          "position": 2,
+          "title": "Can I Pay for Your Drink?",
+          "durationSeconds": 240.0,
+          "poster": {
+            "key": "/media/sha256/f4a554290275a6da59d757f5d4c816ebdf6c7101a0518fee045b369cde9a9269.webp",
+            "bytes": 71354,
+            "sha256": "f4a554290275a6da59d757f5d4c816ebdf6c7101a0518fee045b369cde9a9269"
+          },
+          "media": {
+            "key": "/media/sha256/7a468a2a028e244cef64d88f7d38e8902815b63cc2c956c5e03697c506ac21c1.mp4",
+            "bytes": 17451243,
+            "sha256": "7a468a2a028e244cef64d88f7d38e8902815b63cc2c956c5e03697c506ac21c1",
+            "mimeType": "video/mp4"
+          },
+          "beat": {
+            "bpm": 129.0,
+            "offsetSeconds": 0.0017
+          }
+        },
+        {
+          "id": "tokyo-bounce",
+          "position": 3,
+          "title": "Bounce",
+          "durationSeconds": 269.792,
+          "poster": {
+            "key": "/media/sha256/5314781cbb4ab38b0d57aae4691b2ed70e0ab3e993058b459201a1e2791d93ce.webp",
+            "bytes": 47402,
+            "sha256": "5314781cbb4ab38b0d57aae4691b2ed70e0ab3e993058b459201a1e2791d93ce"
+          },
+          "media": {
+            "key": "/media/sha256/c153fbd4d8d5d401016bf44a466ca50f9b706ee9061bc1fd6e8dbb06bea75999.mp4",
+            "bytes": 19602108,
+            "sha256": "c153fbd4d8d5d401016bf44a466ca50f9b706ee9061bc1fd6e8dbb06bea75999",
+            "mimeType": "video/mp4"
+          },
+          "beat": {
+            "bpm": 129.0,
+            "offsetSeconds": 0.002
+          }
+        },
+        {
+          "id": "shanghai-whisper",
+          "position": 4,
+          "title": "Whisper!",
+          "durationSeconds": 254.917,
+          "poster": {
+            "key": "/media/sha256/328473b4899b84e96d1bcd112dcd312115844a62232ed05089c1de8914cb0191.webp",
+            "bytes": 57556,
+            "sha256": "328473b4899b84e96d1bcd112dcd312115844a62232ed05089c1de8914cb0191"
+          },
+          "media": {
+            "key": "/media/sha256/5a1b8ccf9e99658da970cb50e93cfeb701350794e8cce324d9230221edb20993.mp4",
+            "bytes": 18498216,
+            "sha256": "5a1b8ccf9e99658da970cb50e93cfeb701350794e8cce324d9230221edb20993",
+            "mimeType": "video/mp4"
+          },
+          "beat": {
+            "bpm": 129.0,
+            "offsetSeconds": 0.0031
+          }
+        },
+        {
+          "id": "goa-summit",
+          "position": 5,
+          "title": "Summit",
+          "durationSeconds": 286.542,
+          "poster": {
+            "key": "/media/sha256/df905bf960594cba664e51ffe910dfb6ab48c626c7bfba53987e4bfa6d71defc.webp",
+            "bytes": 19394,
+            "sha256": "df905bf960594cba664e51ffe910dfb6ab48c626c7bfba53987e4bfa6d71defc"
+          },
+          "media": {
+            "key": "/media/sha256/a187b8caeb7db3c601103b6a682ded8df49f77238ab79ebb7122db40655fb149.mp4",
+            "bytes": 20458754,
+            "sha256": "a187b8caeb7db3c601103b6a682ded8df49f77238ab79ebb7122db40655fb149",
+            "mimeType": "video/mp4"
+          },
+          "beat": {
+            "bpm": 129.0,
+            "offsetSeconds": 0.0036
+          }
+        },
+        {
+          "id": "tbilisi-fusion",
+          "position": 6,
+          "title": "Fusion",
+          "durationSeconds": 284.667,
+          "poster": {
+            "key": "/media/sha256/8e44f7c58d1d91465d2f048082c199c34f869a0f74364f07d6c5e0996436fc0d.webp",
+            "bytes": 70592,
+            "sha256": "8e44f7c58d1d91465d2f048082c199c34f869a0f74364f07d6c5e0996436fc0d"
+          },
+          "media": {
+            "key": "/media/sha256/3c06227d56efe3895984eb53c81c7ed5be8e965cc544001b1c16d5f6ff658c54.mp4",
+            "bytes": 20699505,
+            "sha256": "3c06227d56efe3895984eb53c81c7ed5be8e965cc544001b1c16d5f6ff658c54",
+            "mimeType": "video/mp4"
+          },
+          "beat": {
+            "bpm": 129.0,
+            "offsetSeconds": 0.0027
+          }
+        },
+        {
+          "id": "johannesburg-three-two-one-and",
+          "position": 7,
+          "title": "Three, Two, One, And ...",
+          "durationSeconds": 174.917,
+          "poster": {
+            "key": "/media/sha256/8add6355c5b6ee7d2653e9531e8a3238bbd5e9dffb713571f513c5ba9390be97.webp",
+            "bytes": 29074,
+            "sha256": "8add6355c5b6ee7d2653e9531e8a3238bbd5e9dffb713571f513c5ba9390be97"
+          },
+          "media": {
+            "key": "/media/sha256/ee86836761cc9d95fffc3ff8ea90cc4e9371db1eaddce680ab0ec6979fa75952.mp4",
+            "bytes": 12436994,
+            "sha256": "ee86836761cc9d95fffc3ff8ea90cc4e9371db1eaddce680ab0ec6979fa75952",
+            "mimeType": "video/mp4"
+          },
+          "beat": {
+            "bpm": 129.0,
+            "offsetSeconds": 0.0032
+          }
+        },
+        {
+          "id": "berlin-sisyphos-is-out-of-work",
+          "position": 8,
+          "title": "Sisyphos Is Out of Work",
+          "durationSeconds": 269.792,
+          "poster": {
+            "key": "/media/sha256/f7efb10647476c0acfff85d5bf3cf2911e0d5e4d96ce3747b4a83dc3acf376f1.webp",
+            "bytes": 44266,
+            "sha256": "f7efb10647476c0acfff85d5bf3cf2911e0d5e4d96ce3747b4a83dc3acf376f1"
+          },
+          "media": {
+            "key": "/media/sha256/3afc7c47119b119bbd86ec70cdc11b8f9f6162b25c8cc4db6c41ae12d4ead8b5.mp4",
+            "bytes": 19639912,
+            "sha256": "3afc7c47119b119bbd86ec70cdc11b8f9f6162b25c8cc4db6c41ae12d4ead8b5",
+            "mimeType": "video/mp4"
+          },
+          "beat": {
+            "bpm": 129.0,
+            "offsetSeconds": 0.0023
+          }
+        },
+        {
+          "id": "london-can-they-kiss",
+          "position": 9,
+          "title": "Can They Kiss?",
+          "durationSeconds": 208.375,
+          "poster": {
+            "key": "/media/sha256/2008e4cdc38d994ed05ca81ce3e6cc7ede7350371da3e9c2e614ed43b30191d5.webp",
+            "bytes": 65288,
+            "sha256": "2008e4cdc38d994ed05ca81ce3e6cc7ede7350371da3e9c2e614ed43b30191d5"
+          },
+          "media": {
+            "key": "/media/sha256/11e8dc8a1567cb346b89425ebffd89bd4989fff3fee4c8f567a7b737461cc1ec.mp4",
+            "bytes": 15130510,
+            "sha256": "11e8dc8a1567cb346b89425ebffd89bd4989fff3fee4c8f567a7b737461cc1ec",
+            "mimeType": "video/mp4"
+          },
+          "beat": {
+            "bpm": 129.0,
+            "offsetSeconds": 0.0034
+          }
+        },
+        {
+          "id": "sao-paulo-hold-my-hand",
+          "position": 10,
+          "title": "Hold My Hand",
+          "durationSeconds": 232.583,
+          "poster": {
+            "key": "/media/sha256/eecc576d7bdf022e9bb784e59b450fe32257f718e47b9d6021c64d0e788d3083.webp",
+            "bytes": 53098,
+            "sha256": "eecc576d7bdf022e9bb784e59b450fe32257f718e47b9d6021c64d0e788d3083"
+          },
+          "media": {
+            "key": "/media/sha256/bd7de165ed28e9be0bd3dfae18c99e149705fd44b7982f234e0b98aed01add8b.mp4",
+            "bytes": 16910167,
+            "sha256": "bd7de165ed28e9be0bd3dfae18c99e149705fd44b7982f234e0b98aed01add8b",
+            "mimeType": "video/mp4"
+          },
+          "beat": {
+            "bpm": 129.0,
+            "offsetSeconds": 0.0026
+          }
+        },
+        {
+          "id": "new-york-the-perfect-song-at-output",
+          "position": 11,
+          "title": "The Perfect Song at Output",
+          "durationSeconds": 256.75,
+          "poster": {
+            "key": "/media/sha256/5f902eadaff6b61d0ee3146cc3387cc8c89475d1c3cf12b0d8129cbf9ee7b83f.webp",
+            "bytes": 30172,
+            "sha256": "5f902eadaff6b61d0ee3146cc3387cc8c89475d1c3cf12b0d8129cbf9ee7b83f"
+          },
+          "media": {
+            "key": "/media/sha256/cfb31a3460d5273d8e553990bcd199fbb603c83254026c72bce016177cce6ab7.mp4",
+            "bytes": 18488218,
+            "sha256": "cfb31a3460d5273d8e553990bcd199fbb603c83254026c72bce016177cce6ab7",
+            "mimeType": "video/mp4"
+          },
+          "beat": {
+            "bpm": 129.0,
+            "offsetSeconds": 0.0032
+          }
+        },
+        {
+          "id": "san-francisco-drive-me-home-from-the-endup",
+          "position": 12,
+          "title": "Drive Me Home from The EndUp",
+          "durationSeconds": 286.542,
+          "poster": {
+            "key": "/media/sha256/157209dcd6b5166b262e06605dd0c4085796eb11afd2a18886cc0d667c7bf650.webp",
+            "bytes": 23940,
+            "sha256": "157209dcd6b5166b262e06605dd0c4085796eb11afd2a18886cc0d667c7bf650"
+          },
+          "media": {
+            "key": "/media/sha256/6a84c2444c1dab42656fb8296c9616d06f00d0208cb64900028233cada238877.mp4",
+            "bytes": 20611280,
+            "sha256": "6a84c2444c1dab42656fb8296c9616d06f00d0208cb64900028233cada238877",
+            "mimeType": "video/mp4"
+          },
+          "beat": {
+            "bpm": 129.0,
+            "offsetSeconds": 0.0032
+          }
+        },
+        {
+          "id": "honolulu-fireworks-over-waikiki",
+          "position": 13,
+          "title": "Fireworks over Waikiki",
+          "durationSeconds": 269.792,
+          "poster": {
+            "key": "/media/sha256/0e2bad43c8170f49b42ca6880c5b819360e975e04c60463fce54f2eec8a0f090.webp",
+            "bytes": 51718,
+            "sha256": "0e2bad43c8170f49b42ca6880c5b819360e975e04c60463fce54f2eec8a0f090"
+          },
+          "media": {
+            "key": "/media/sha256/de060c3b3496001ea5e20b74297c9842f9c02937f0afd79ef3d3539a10ea8f6b.mp4",
+            "bytes": 18776821,
+            "sha256": "de060c3b3496001ea5e20b74297c9842f9c02937f0afd79ef3d3539a10ea8f6b",
+            "mimeType": "video/mp4"
+          },
+          "beat": {
+            "bpm": 129.0,
+            "offsetSeconds": 0.0039
+          }
+        },
+        {
+          "id": "berlin-breakfast-at-bar-25",
+          "position": 14,
+          "title": "Breakfast at Bar 25",
+          "durationSeconds": 243.75,
+          "poster": {
+            "key": "/media/sha256/393eeb9a8087920f0b1dafa2bc6ddb1ec1ef9d4437a121af8aacb29c00843869.webp",
+            "bytes": 40620,
+            "sha256": "393eeb9a8087920f0b1dafa2bc6ddb1ec1ef9d4437a121af8aacb29c00843869"
+          },
+          "media": {
+            "key": "/media/sha256/50adf91c4e39bbe3f37266c6a3ccfb96db0917ffcc802ad2188e7d9127fef49a.mp4",
+            "bytes": 17576413,
+            "sha256": "50adf91c4e39bbe3f37266c6a3ccfb96db0917ffcc802ad2188e7d9127fef49a",
+            "mimeType": "video/mp4"
+          },
+          "beat": {
+            "bpm": 129.0,
+            "offsetSeconds": 0.0029
+          }
+        }
+      ]
+    },
+    {
       "id": "dreaming-of-electric-snow",
       "title": "Dreaming of Electric Snow",
       "artist": "Latent Heinzels",

@@ -13,6 +13,7 @@ import {
   STYLE_WAIT_MS,
   SUMMARY_LENGTH,
   type ViewEntry,
+  ViewSlot,
   viewComponent,
   viewSDK,
   viewStyles,
@@ -276,6 +277,63 @@ describe("a view's stylesheet", () => {
     expect(sheet(STYLED_SHEET)).not.toBeNull();
     expect(document.querySelectorAll(`link[href$="styled/style.css"]`)).toHaveLength(1);
     expect(styledRenders).toBeLessThan(10);
+  });
+
+  it("goes with the version of the plugin it came with, and comes back with it", async () => {
+    const version = (name: string): ViewEntry => ({
+      id: "example:raised",
+      title: "Raised",
+      fallback: "Raised is unavailable; use the CLI.",
+      slot: "panel",
+      order: 0,
+      refresh: 60,
+      abi: 1,
+      section: null,
+      route: null,
+      bundle: `/plugin-assets/example/${name}/index.js`,
+      styles: [`/plugin-assets/example/${name}/style.css`],
+      actions: {},
+      source: null,
+      problem: null,
+    });
+    let listed = [version("old")];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (request: Request) =>
+        new URL(request.url).pathname === "/api/system/ui/views"
+          ? Response.json(listed)
+          : new Response("{}", { status: 404 }),
+      ),
+    );
+    try {
+      const client = queryClient();
+      for (const name of ["old", "new"])
+        client.setQueryData(["view-factory", "example:raised", version(name).bundle], () => () => <p>{name} view</p>);
+      render(
+        <Providers client={client}>
+          <MemoryRouter>
+            <ViewSlot slot="panel" />
+          </MemoryRouter>
+        </Providers>,
+      );
+      const other = "/plugin-assets/example/new/style.css";
+      const own = "/plugin-assets/example/old/style.css";
+      const update = (entries: ViewEntry[]) => {
+        listed = entries;
+        return act(() => client.refetchQueries({ queryKey: ["ui", "views"] }));
+      };
+      expect(await screen.findByText("old view")).toBeInTheDocument();
+      expect(sheet(own)).not.toBeNull();
+      await update([version("new")]);
+      expect(await screen.findByText("new view")).toBeInTheDocument();
+      expect(sheet(other)).not.toBeNull();
+      expect(sheet(own)).toBeNull(); // a rule the new version no longer has would go on until a reload
+      await update([version("old")]);
+      expect(await screen.findByText("old view")).toBeInTheDocument();
+      expect(sheet(own)).not.toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("waits for a sheet only until it loaded, failed or the budget ran out", async () => {

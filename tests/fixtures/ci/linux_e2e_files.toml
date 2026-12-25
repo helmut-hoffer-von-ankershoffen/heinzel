@@ -32,6 +32,7 @@ unmeasured = 30
 "tests/e2e/footer_panes_mobile_test.py" = 7
 "tests/e2e/from_claude_switch_test.py" = 31
 "tests/e2e/generic_agent_chat_test.py" = 159
+"tests/e2e/grab_strips_test.py" = 8
 "tests/e2e/graphic_rows_test.py" = 30
 "tests/e2e/multi_documents_test.py" = 18
 "tests/e2e/onboarding_team_name_test.py" = 41

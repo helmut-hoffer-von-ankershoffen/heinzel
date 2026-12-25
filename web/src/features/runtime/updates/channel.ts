@@ -40,10 +40,13 @@ export function useChannelReport(value: unknown, enabled = true) {
 }
 
 /** "Beta today: …" and "Dev today: …" in plain words; none until the report answered. */
-export function channelsToday(report: Pick<SchemaChannelReport, "beta" | "dev"> | undefined): string[] {
+export function channelsToday(
+  report: (Pick<SchemaChannelReport, "beta" | "dev"> & { beta_is_stable?: boolean }) | undefined,
+): string[] {
   if (!report) return [];
   return (["beta", "dev"] as const).map((channel) => {
     const version = report[channel];
+    if (channel === "beta" && version && report.beta_is_stable) return t("channel.noBeta", { version });
     return version
       ? t("channel.today", { channel: channelName(channel), version })
       : t("channel.todayUnknown", { channel: channelName(channel) });

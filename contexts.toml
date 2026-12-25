@@ -108,6 +108,13 @@ summary = "the heinzel module: sessions, chat, presence, connected reads"
 src = ["src/heinzel/modules/heinzel/**"]
 package = "heinzel.modules.heinzel"
 
+[context.work]
+summary = "work sessions: the boundary around a coding program, its proof and its stop"
+src = ["src/heinzel/modules/work/**"]
+tests = ["tests/unit/modules/work/**", "tests/integration/work_boundary*_test.py"]
+package = "heinzel.modules.work"
+adapters_only = true
+
 [context.ai]
 summary = "models, agents and experts"
 src = ["src/heinzel/modules/ai/**", "src/heinzel/modules/system/claude/**", "src/heinzel/modules/system/agent/**", "src/heinzel/modules/system/expert/**"]
@@ -265,7 +272,7 @@ upgrade_paths = [
 # its files with a macOS branch are macOS paths.
 # head-kit and system-core are not listed whole (bead 7aejb): their files select the job by what they name
 # (scripts/contexts.py `platform_neutral`), like every other file.
-macos = ["apple", "daemon", "runtime-update", "runtime-lifecycle", "spec", "testing"]
+macos = ["apple", "daemon", "runtime-update", "runtime-lifecycle", "spec", "testing", "work"]
 macos_marker = "macos_specific"
 macos_paths = [
     "src/heinzel/services/core/_activity_clock.py",
@@ -315,7 +322,7 @@ macos_paths = [
 # of these contexts, the paths below, `macos_paths`, `apple_paths`, and every path that is not clearly platform neutral.
 # Which pull requests start the cells at all stays with `upgrade` above. Main, the nightly, release candidates and
 # integration PRs run the full Mac suite; a selector that does not answer runs it too.
-mac_python = ["apple", "daemon", "runtime-update", "runtime-lifecycle"]
+mac_python = ["apple", "daemon", "runtime-update", "runtime-lifecycle", "work"]
 mac_python_paths = [
     "src/_heinzel_launcher.py",
     "src/heinzel/_lifecycle_control.py",

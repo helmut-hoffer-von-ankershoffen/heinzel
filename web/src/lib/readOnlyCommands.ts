@@ -105,9 +105,9 @@ export const READ_ONLY: ReadonlySet<string> = new Set([
   "hz tracker list",
   "hz tracker show",
   "hz ui browser cookie imported",
-  "hz ui browser cookie preview",
-  "hz ui browser cookie profiles",
+  "hz ui browser cookie status",
   "hz ui status",
+  "hz work check",
 ]);
 
 /** These have commands below them that may write: only options may follow. */

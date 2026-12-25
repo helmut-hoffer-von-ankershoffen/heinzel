@@ -2741,6 +2741,12 @@
             "description": "A command to connect a calendar, if available.",
             "title": "Fix"
           },
+          "has_working_locations": {
+            "default": true,
+            "description": "False when the adapter knows that this account can't have working locations.",
+            "title": "Has Working Locations",
+            "type": "boolean"
+          },
           "problem": {
             "anyOf": [
               {
@@ -2810,7 +2816,7 @@
           },
           "working_location_editable": {
             "default": false,
-            "description": "Whether the working location of a day can be set here: the bound adapter defines `set_working_location` and may write the calendar. Says nothing about the granted sign-in scope.",
+            "description": "Whether the working location of a day can be set here: the bound adapter defines `set_working_location` and may write the calendar, and the account can have one. Says nothing about the granted sign-in scope.",
             "title": "Working Location Editable",
             "type": "boolean"
           }
@@ -4061,6 +4067,12 @@
             "description": "The release Beta takes today; none when it can't be asked now.",
             "title": "Beta"
           },
+          "beta_is_stable": {
+            "default": false,
+            "description": "Whether nothing is on Beta now, so that it takes Stable's release.",
+            "title": "Beta Is Stable",
+            "type": "boolean"
+          },
           "changed": {
             "description": "Whether this call switched the channel.",
             "title": "Changed",
@@ -5073,6 +5085,18 @@
             ],
             "description": "The one action that fixes it, as data; left out if none."
           },
+          "by_itself": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What Heinzel does about it by itself, as one plain sentence, so nobody has to act; only what the code really does, left out otherwise.",
+            "title": "By Itself"
+          },
           "cause": {
             "anyOf": [
               {
@@ -5082,7 +5106,7 @@
                 "type": "null"
               }
             ],
-            "description": "The cause in a few words, e.g. `Nobody serves mail`, so heads group checks by cause; left out if none.",
+            "description": "The cause in a few plain words, e.g. `No connector is chosen for mail`, so heads group checks by cause; left out if none.",
             "title": "Cause"
           },
           "detail": {
@@ -5112,6 +5136,18 @@
             "description": "What was checked.",
             "title": "Name",
             "type": "string"
+          },
+          "remedy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the person does about it, as one plain sentence without a command, e.g. `Sign in under AI access in Settings`; left out if `fix` is one already.",
+            "title": "Remedy"
           },
           "status": {
             "$ref": "#/components/schemas/Status",
@@ -5465,6 +5501,18 @@
             "title": "Desktop",
             "type": "boolean"
           },
+          "grant": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For the page that asked, never at a terminal: what it brings along to be shown more for five minutes.",
+            "title": "Grant"
+          },
           "profiles": {
             "default": [],
             "description": "Chrome's profiles on this computer.",
@@ -5483,11 +5531,11 @@
                 "type": "null"
               }
             ],
-            "description": "Why not, when `supported` is false.",
+            "description": "Why there are no profiles, such as macOS not allowing it, and what to do about it.",
             "title": "Reason"
           },
           "supported": {
-            "description": "False where hz has no supported way to read Chrome's cookies.",
+            "description": "False only where nothing can be imported: a computer with no supported way, or without Chrome.",
             "title": "Supported",
             "type": "boolean"
           }
@@ -5496,6 +5544,39 @@
           "supported"
         ],
         "title": "ChromeProfiles",
+        "type": "object"
+      },
+      "ChromeStatus": {
+        "description": "Whether sign-ins from Chrome can be imported here, as far as it shows without a look at Chrome.",
+        "properties": {
+          "desktop": {
+            "default": false,
+            "description": "Whether the Heinzel Mac app is connected, which alone imports.",
+            "title": "Desktop",
+            "type": "boolean"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why not, when `supported` is false.",
+            "title": "Reason"
+          },
+          "supported": {
+            "description": "False on a computer with no supported way to import.",
+            "title": "Supported",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "supported"
+        ],
+        "title": "ChromeStatus",
         "type": "object"
       },
       "ClaudeScan": {
@@ -7403,6 +7484,18 @@
       "CookieSites": {
         "description": "A dry run: the sites an import from this profile could bring in. Nothing was read from the Keychain.",
         "properties": {
+          "grant": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For the page that asked, never at a terminal: what it brings along to be shown more for five minutes.",
+            "title": "Grant"
+          },
           "profile": {
             "description": "The Chrome profile.",
             "title": "Profile",
@@ -7947,6 +8040,12 @@
             "description": "When the background repair (`hz system doctor heal`) last repaired it by itself.",
             "title": "Repaired At"
           },
+          "stalled": {
+            "default": false,
+            "description": "Whether the loaded service has done nothing for too long: a restart helps.",
+            "title": "Stalled",
+            "type": "boolean"
+          },
           "supervisor": {
             "anyOf": [
               {
@@ -8397,6 +8496,40 @@
             "description": "Optional short designation shown beside the label.",
             "title": "Badge"
           },
+          "effect": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "command": "#/components/schemas/RunCommand",
+                    "navigate": "#/components/schemas/Navigate",
+                    "open": "#/components/schemas/OpenUrl",
+                    "operation": "#/components/schemas/RunOperation"
+                  },
+                  "propertyName": "kind"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Navigate"
+                  },
+                  {
+                    "$ref": "#/components/schemas/OpenUrl"
+                  },
+                  {
+                    "$ref": "#/components/schemas/RunOperation"
+                  },
+                  {
+                    "$ref": "#/components/schemas/RunCommand"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What a press on the line does, by keyboard too; without one the line only says it.",
+            "title": "Effect"
+          },
           "icon": {
             "anyOf": [
               {
@@ -8450,8 +8583,20 @@
                 "type": "null"
               }
             ],
-            "description": "Optional semantic state icon.",
+            "description": "Optional semantic state icon, before the text in its tone.",
             "title": "Icon"
+          },
+          "icon_src": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set by the host only: where the app loads `plugin_icon` from; none when the file can't be used.",
+            "title": "Icon Src"
           },
           "live": {
             "anyOf": [
@@ -8482,6 +8627,20 @@
             ],
             "description": "Optional live value rendered after the text.",
             "title": "Live"
+          },
+          "plugin_icon": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "pattern": "^[a-z][a-z0-9-]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "An icon of the plugin's own, `<package>/icons/<name>.svg`, drawn instead of `icon` wherever the app can show it.",
+            "title": "Plugin Icon"
           },
           "secondary": {
             "anyOf": [
@@ -11106,6 +11265,33 @@
         "title": "HeadShare",
         "type": "object"
       },
+      "Headline": {
+        "description": "The most important finding, for a person who is no programmer.",
+        "properties": {
+          "calm": {
+            "default": false,
+            "description": "Whether Heinzel mends all of it by itself and nothing is down: no cause for alarm.",
+            "title": "Calm",
+            "type": "boolean"
+          },
+          "detail": {
+            "description": "Who does something about it and what, then how many more findings there are.",
+            "title": "Detail",
+            "type": "string"
+          },
+          "title": {
+            "description": "What is wrong, in plain words.",
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "detail"
+        ],
+        "title": "Headline",
+        "type": "object"
+      },
       "HealthReport": {
         "description": "All health checks, and the overall status: DOWN beats DEGRADED beats UP.",
         "properties": {
@@ -11119,6 +11305,17 @@
             "description": "Checks by qualified module name.",
             "title": "Checks",
             "type": "object"
+          },
+          "headline": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Headline"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The most important finding in plain words and who acts on it; none if all is up."
           },
           "status": {
             "$ref": "#/components/schemas/Status",
@@ -20355,6 +20552,12 @@
       "Quarantine": {
         "description": "Why the background service no longer runs a job, and what lets it run again.",
         "properties": {
+          "failed_again": {
+            "default": false,
+            "description": "Whether it ran again since and that didn't work either.",
+            "title": "Failed Again",
+            "type": "boolean"
+          },
           "lifted_by": {
             "description": "What lets it run again, with the command that does it now.",
             "title": "Lifted By",
@@ -33364,6 +33567,20 @@
       "ui_browser_cookie_import_Input": {
         "additionalProperties": false,
         "properties": {
+          "grant": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9_-]{43}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What an earlier answer to the same page said to bring along; a terminal has none.",
+            "hidden": true,
+            "title": "Grant"
+          },
           "profile": {
             "default": "Default",
             "description": "Chrome's profile folder, such as Default or Profile 1.",
@@ -33386,6 +33603,55 @@
           "site"
         ],
         "title": "ui_browser_cookie_import_Input",
+        "type": "object"
+      },
+      "ui_browser_cookie_preview_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "grant": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9_-]{43}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What an earlier answer to the same page said to bring along; a terminal has none.",
+            "hidden": true,
+            "title": "Grant"
+          },
+          "profile": {
+            "default": "Default",
+            "description": "Chrome's profile folder, such as Default or Profile 1.",
+            "pattern": "^(Default|Profile [1-9][0-9]{0,2})$",
+            "title": "Profile",
+            "type": "string"
+          }
+        },
+        "title": "ui_browser_cookie_preview_Input",
+        "type": "object"
+      },
+      "ui_browser_cookie_profiles_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "grant": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9_-]{43}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What an earlier answer to the same page said to bring along; a terminal has none.",
+            "hidden": true,
+            "title": "Grant"
+          }
+        },
+        "title": "ui_browser_cookie_profiles_Input",
         "type": "object"
       },
       "ui_browser_cookie_remove_Input": {
@@ -40119,17 +40385,17 @@
     },
     "/system/changelog": {
       "get": {
-        "description": "Show the installed version's changelog as Markdown, or with `--newer` what newer releases bring.\n\nOnly `--newer` uses the network: GETs to the GitHub releases API of the repository in the uv tool receipt (or the\ndefault repository) with a `heinzel/<version>` User-Agent, a few pages at most, and the GitHub token\nof the settings (GH_TOKEN, GITHUB_TOKEN) if one is set; unauthenticated otherwise.\n\nRaises:\n    HeinzelError: If the changelog is not part of this installation, or, with `--newer`, GitHub can't be asked.",
+        "description": "Show the installed version's changelog as Markdown, or with `--newer` what newer releases bring.\n\nOnly `--newer` uses the network: GETs with a `heinzel/<version>` User-Agent to PyPI for the versions and to\n`raw.githubusercontent.com` for the changelog at each release's tag. For another repository in the uv tool receipt,\nor when those don't answer, to the GitHub releases API, a few pages at most, with the GitHub token of the settings\n(GH_TOKEN, GITHUB_TOKEN) if one is set; unauthenticated otherwise.\n\nRaises:\n    HeinzelError: If the changelog is not part of this installation, or, with `--newer`, GitHub can't be asked.",
         "operationId": "system_changelog",
         "parameters": [
           {
-            "description": "Show what the releases newer than the installed version bring instead, newest first; asks GitHub, with GH_TOKEN or GITHUB_TOKEN if set. As JSON: a list of {version, date, notes, url}.",
+            "description": "Show what the newer releases of your update channel bring instead, newest first, at most ten; asks PyPI and GitHub. As JSON: a list of {version, date, notes, url}.",
             "in": "query",
             "name": "newer",
             "required": false,
             "schema": {
               "default": false,
-              "description": "Show what the releases newer than the installed version bring instead, newest first; asks GitHub, with GH_TOKEN or GITHUB_TOKEN if set. As JSON: a list of {version, date, notes, url}.",
+              "description": "Show what the newer releases of your update channel bring instead, newest first, at most ten; asks PyPI and GitHub. As JSON: a list of {version, date, notes, url}.",
               "title": "Newer",
               "type": "boolean"
             }
@@ -46475,23 +46741,19 @@
       }
     },
     "/ui/browser/cookie/preview": {
-      "get": {
-        "description": "Show which sites a Chrome profile has cookies for, without reading any of them; nothing is imported.",
+      "post": {
+        "description": "Show which sites a Chrome profile has cookies for, never a cookie; nothing is imported.\n\nThe Heinzel Mac app asks you first, in its own window. macOS may ask you too.",
         "operationId": "ui_browser_cookie_preview",
-        "parameters": [
-          {
-            "description": "Chrome's profile folder, such as Default or Profile 1.",
-            "in": "query",
-            "name": "profile",
-            "required": false,
-            "schema": {
-              "default": "Default",
-              "description": "Chrome's profile folder, such as Default or Profile 1.",
-              "title": "Profile",
-              "type": "string"
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ui_browser_cookie_preview_Input"
+              }
             }
-          }
-        ],
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -46514,16 +46776,26 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Show which sites a Chrome profile has cookies for, without reading any of them; nothing is imported.",
+        "summary": "Show which sites a Chrome profile has cookies for, never a cookie; nothing is imported.",
         "tags": [
           "ui"
         ]
       }
     },
     "/ui/browser/cookie/profiles": {
-      "get": {
-        "description": "List the Chrome profiles on this Mac you can import sign-ins from.",
+      "post": {
+        "description": "List the Chrome profiles on this Mac you can import sign-ins from.\n\nThe Heinzel Mac app asks you first, in its own window. macOS may ask you too.",
         "operationId": "ui_browser_cookie_profiles",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ui_browser_cookie_profiles_Input"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -46534,6 +46806,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "List the Chrome profiles on this Mac you can import sign-ins from.",
@@ -46579,6 +46861,28 @@
           }
         },
         "summary": "Take a site's imported cookies out of the built-in browser again; its app asks you first.",
+        "tags": [
+          "ui"
+        ]
+      }
+    },
+    "/ui/browser/cookie/status": {
+      "get": {
+        "description": "Say whether sign-ins from Chrome can be imported here, without looking at Chrome.",
+        "operationId": "ui_browser_cookie_status",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChromeStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Say whether sign-ins from Chrome can be imported here, without looking at Chrome.",
         "tags": [
           "ui"
         ]

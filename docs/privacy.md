@@ -161,8 +161,9 @@ to; the music player contacts the band host after you press Play (see "Music tra
   and are subject to its terms.
 - **Soundscapes.** The local web interface embeds YouTube only after you press Play on a streamed soundscape (by default
   through `youtube-nocookie.com`).
-- **Music tracks (the album "Dreaming of Electric Snow" by Latent Heinzels).** Nothing is requested from the music host
-  before you press Play. After Play, the app loads the album's catalog from
+- **Music tracks (the albums "Stay Close Until We See the Light" and "Dreaming of Electric Snow" by Latent Heinzels).**
+  Nothing is requested from the music host before you press Play or open an album's track list. Then the app loads the
+  catalog of both albums and, after Play, the tracks of the one you picked: the catalog from
   `https://latent-heinzels.heinzel.team/media/catalog.json` and the tracks from
   `https://latent-heinzels.heinzel.team/media/sha256/<hash>.mp4`, where `<hash>` is the file's SHA-256. The host is on
   Cloudflare. That host may redirect to the same file on `latent-heinzels.com` or `hard-felt.com`; saving files, the app accepts no

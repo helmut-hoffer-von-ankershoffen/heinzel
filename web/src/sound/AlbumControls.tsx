@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { PaneAction } from "@/components/PaneActions";
 import { Button } from "@/components/ui/button";
 import { AlbumProgress } from "./AlbumProgress";
-import { ALBUM_TITLE, albumAction, useAlbum, useAlbumPosition } from "./album";
+import { albumAction, playAlbum, useAlbum, useAlbumPosition, usePickedAlbum } from "./album";
 import { selectAlbum } from "./store";
 import { ALBUM_SURFACE_CHANGE } from "./useAlbumSurface";
 
@@ -17,6 +17,7 @@ export function AlbumControls({
   onDismissTrackPicker: () => void;
 }) {
   const album = useAlbum();
+  const picked = usePickedAlbum();
   const trackID = album?.media?.selectedTrackID;
   const duration = album?.durationSeconds;
   const extended = trackID === "berlin-evening-extended";
@@ -113,7 +114,8 @@ export function AlbumControls({
           disabled={!album}
           onClick={() => {
             if (!album?.playing) selectAlbum(false);
-            void albumAction(album?.title ? "toggle" : "play");
+            if (album?.title) void albumAction("toggle");
+            else void playAlbum(picked.id);
           }}
         >
           {album?.playing ? "Pause Album" : "Play Album"}
@@ -152,7 +154,7 @@ export function AlbumControls({
               disabled={!album?.media?.tracks.length}
               onChange={(event) => choose(event.target.value)}
             >
-              <option value="">{ALBUM_TITLE} · Album</option>
+              <option value="">{picked.title} · Album</option>
               {album?.media?.tracks.map((track) => (
                 <option key={track.id} value={track.id}>
                   {track.title}
@@ -217,7 +219,7 @@ export function AlbumControls({
             className="max-h-56 overflow-y-auto pb-6 [mask-image:linear-gradient(to_bottom,black_calc(100%-1.5rem),transparent)]"
           >
             {(choosing
-              ? [{ id: "", title: `${ALBUM_TITLE} · Album` }, ...(album?.media?.tracks ?? [])]
+              ? [{ id: "", title: `${picked.title} · Album` }, ...(album?.media?.tracks ?? [])]
               : album?.media?.tracks
             )?.map((track) => (
               // A row is as tall as its title: a long one wraps onto more lines.

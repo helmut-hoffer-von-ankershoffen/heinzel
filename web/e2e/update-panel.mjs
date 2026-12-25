@@ -156,12 +156,26 @@ const STATES = [
   [
     "dev",
     "state=dev",
-    "A newer build is available · install it here",
+    "0.9.94 installs by itself after 09:30",
     "Get the newest Dev build",
     true,
     [
+      "Channel: Dev",
+      "Nothing to do: this happens by itself.",
+      "Skips its tests: installs the newest Dev build of Heinzelmännchen and heinzel-sm 0.4.5, then restarts.",
+    ],
+    // Only a build of Main waits for a person.
+    ["early builds", "You confirm"],
+  ],
+  [
+    "main",
+    "state=main",
+    "A newer build is available · install it here",
+    "Get the newest main build",
+    true,
+    [
       "You get early builds: Heinzelmännchen itself waits for you.",
-      "Installs the newest Dev build of Heinzelmännchen and heinzel-sm 0.4.5, then restarts.",
+      "Installs the newest main build of Heinzelmännchen and heinzel-sm 0.4.5, then restarts.",
     ],
     ["Heinzelmännchen 0.9.94", "to 0.9.94"],
   ],

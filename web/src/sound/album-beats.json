@@ -1,7 +1,63 @@
 {
   "schemaVersion": 1,
-  "method": "onset autocorrelation with a 120 BPM log-normal prior, refined by envelope folding (scripts/album_beats.py)",
+  "method": "onset autocorrelation with a 120 BPM log-normal prior, refined by envelope folding; a set mixed at one tempo keeps it, and its first beat is the onset the kick's low end follows (scripts/album_beats.py)",
   "tracks": {
+    "kiritimati-were-not-alone": {
+      "bpm": 129.0,
+      "offsetSeconds": 0.0027
+    },
+    "melbourne-can-i-pay-for-your-drink": {
+      "bpm": 129.0,
+      "offsetSeconds": 0.0017
+    },
+    "tokyo-bounce": {
+      "bpm": 129.0,
+      "offsetSeconds": 0.002
+    },
+    "shanghai-whisper": {
+      "bpm": 129.0,
+      "offsetSeconds": 0.0031
+    },
+    "goa-summit": {
+      "bpm": 129.0,
+      "offsetSeconds": 0.0036
+    },
+    "tbilisi-fusion": {
+      "bpm": 129.0,
+      "offsetSeconds": 0.0027
+    },
+    "johannesburg-three-two-one-and": {
+      "bpm": 129.0,
+      "offsetSeconds": 0.0032
+    },
+    "berlin-sisyphos-is-out-of-work": {
+      "bpm": 129.0,
+      "offsetSeconds": 0.0023
+    },
+    "london-can-they-kiss": {
+      "bpm": 129.0,
+      "offsetSeconds": 0.0034
+    },
+    "sao-paulo-hold-my-hand": {
+      "bpm": 129.0,
+      "offsetSeconds": 0.0026
+    },
+    "new-york-the-perfect-song-at-output": {
+      "bpm": 129.0,
+      "offsetSeconds": 0.0032
+    },
+    "san-francisco-drive-me-home-from-the-endup": {
+      "bpm": 129.0,
+      "offsetSeconds": 0.0032
+    },
+    "honolulu-fireworks-over-waikiki": {
+      "bpm": 129.0,
+      "offsetSeconds": 0.0039
+    },
+    "berlin-breakfast-at-bar-25": {
+      "bpm": 129.0,
+      "offsetSeconds": 0.0029
+    },
     "berlin-lunch": {
       "bpm": 105.782,
       "offsetSeconds": 0.1301

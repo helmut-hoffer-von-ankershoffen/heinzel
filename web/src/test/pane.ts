@@ -31,15 +31,17 @@ export async function expectPane(pane: HTMLElement) {
 
 /**
  * A pane's row matches its README "Examples" row (design/README.md, "Actions"; 43q): the lead with its words,
- * outlined (rust is a state, never an action's fill), then the named icons in order, every action a 44px target on
- * touch, and the structure check clean.
+ * outlined (rust is a state, never an action's fill), then the others in order, every action a 44px target on touch,
+ * and the structure check clean. In a footer pane the others show their words too (jsdom has room for all of them);
+ * elsewhere they are named icons.
  */
-export function expectReadmeRow(pane: HTMLElement, lead: string, icons: string[]) {
+export function expectReadmeRow(pane: HTMLElement, lead: string, others: string[]) {
+  const footer = Boolean(pane.closest("[data-footer-pane]") ?? pane.querySelector("[data-footer-pane]"));
   const row = paneActions(pane);
   expect(row).not.toBeNull();
   const actions = [...(row as HTMLElement).querySelectorAll<HTMLElement>("[data-pane-action]")];
   const names = actions.map((action) => action.getAttribute("aria-label") ?? action.textContent?.trim());
-  expect(names).toEqual([lead, ...icons]);
+  expect(names).toEqual([lead, ...others]);
   const [first, ...rest] = actions;
   expect(first).toHaveAttribute("data-pane-action", "text");
   expect(first).toHaveTextContent(lead);
@@ -47,7 +49,12 @@ export function expectReadmeRow(pane: HTMLElement, lead: string, icons: string[]
     expect(action.className).not.toMatch(/\bbg-primary\b/);
     expect(action.className).toMatch(/pointer-coarse:h-11/);
   }
-  for (const icon of rest) {
+  for (const [index, words] of others.entries())
+    if (footer) {
+      expect(rest[index]).toHaveAttribute("data-pane-action", "text");
+      expect(rest[index]).toHaveTextContent(words);
+    }
+  for (const icon of footer ? [] : rest) {
     expect(icon).toHaveAttribute("data-pane-action", "icon");
     expect(icon).toHaveAttribute("title");
     expect(icon.className).toMatch(/pointer-coarse:w-11/);

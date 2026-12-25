@@ -121,7 +121,7 @@ from heinzel.modules.heinzel._results import (
     Severity,
     Step,
 )
-from heinzel.modules.heinzel._retention import Sweep, expired
+from heinzel.modules.heinzel._retention import PRUNE, Sweep, expired, retention_check
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_jobs import session_jobs
 from heinzel.modules.heinzel._starter import from_template, is_name, slug, starter
@@ -139,9 +139,6 @@ PIN_CHANGED = "pin-changed"
 MAX_INPUT_BYTES = 256 * 1024
 """An input whose JSON is larger fails the run rather than being cut silently: the agent would draft from half."""
 MAX_PROMPT_BYTES = 1024 * 1024
-PRUNE = "hz heinzel prune"
-PRUNE_GRACE = timedelta(days=2)
-"""The daemon prunes daily, at a slot a sleeping laptop may miss; files expired for longer mean nothing prunes them."""
 RUNNER_TOOLS = {"claude-code": "read_only_tools", "command": "command_read_only_tools"}
 """The `[system.runner]` setting that lists the read-only tools each core runner accepts (ADR 0029)."""
 
@@ -1122,6 +1119,7 @@ class HeinzelService:
                     status=Status.DEGRADED,
                     detail=f"names no team contract: {', '.join(stray)}",
                     fix="Fix the names in [heinzel] schedule_team; `hz heinzel list` shows the team's contracts",
+                    cause="Heinzels of your team are scheduled that don't exist",
                 )
             )
         if not checks:
@@ -1134,40 +1132,7 @@ class HeinzelService:
                     fix="hz heinzel new my-first-heinzel",
                 )
             )
-        return [*checks, self._retention_check()]
-
-    def _retention_check(self) -> Check:
-        """How much `hz heinzel prune` would delete now; degraded once expired files outlast the daemon's daily prune.
-
-        It only lists, never deletes: doctor is a read.
-        """
-        name = "heinzel retention"
-        days = self._workflow.retention_days
-        if days == 0:
-            return Check(name=name, status=Status.UP, detail="drafts and records are kept forever (retention_days = 0)")
-        cutoff = self._clock() - timedelta(days=days)
-        try:
-            sweep = expired(self.data_dir, cutoff, delete=False)
-        except HeinzelError as exc:
-            return Check(name=name, status=Status.DEGRADED, detail=str(exc), fix=f"Fix it, then run {PRUNE}")
-        if sweep.problems:
-            return Check(
-                name=name,
-                status=Status.DEGRADED,
-                detail="; ".join(sweep.problems),
-                fix=f"Fix the permissions or move the entry aside, then run {PRUNE}",
-            )
-        if not sweep.found:
-            return Check(name=name, status=Status.UP, detail=f"nothing older than {days} days")
-        detail = f"{_amount(sweep)} older than {days} days; {PRUNE} deletes them"
-        if sweep.found[0].created < cutoff - PRUNE_GRACE:
-            return Check(
-                name=name,
-                status=Status.DEGRADED,
-                detail=f"{detail}; nothing has pruned them for {PRUNE_GRACE.days} days",
-                fix=f"{PRUNE}, or install the daemon, which prunes daily: hz system daemon install",
-            )
-        return Check(name=name, status=Status.UP, detail=detail)
+        return [*checks, retention_check(self.data_dir, self._workflow.retention_days, self._clock())]
 
     # Retention -------------------------------------------------------------------------------------------------------
 
@@ -1216,11 +1181,17 @@ class HeinzelService:
                 status=Status.DEGRADED,
                 detail=f"{len(errors)} error(s), first: {errors[0]}".replace("\n", " "),
                 fix=_recheck(contract),
+                cause=f"The contract {contract.name} has a mistake",
             )
         kind, why = self._why_not_scheduled(contract) or (None, None)
         if kind == PIN_CHANGED:
             return Check(
-                name=name, status=Status.DEGRADED, detail=why or "", fix=f"hz heinzel show team:{contract.name}"
+                name=name,
+                status=Status.DEGRADED,
+                detail=why or "",
+                fix=f"hz heinzel show team:{contract.name}",
+                cause=f"The contract {contract.name} changed since you approved it, so it waits",
+                remedy="Read it and approve it again",
             )
         unmet = [s for s in self._requirements(contract) if s.problem]
         if unmet and why is None:
@@ -1229,6 +1200,7 @@ class HeinzelService:
                 status=Status.DEGRADED,
                 detail="; ".join(f"{s.requirement}: {s.problem}" for s in unmet),
                 fix=unmet[0].fix or "",
+                cause=f"The contract {contract.name} needs something that isn't connected",
             )
         return Check(name=name, status=Status.UP, detail=why or "scheduled")
 
@@ -1454,11 +1426,6 @@ def source_of(chosen: tuple[str, object] | None) -> str:
 
 def _name_problem(name: str) -> str | None:
     return None if is_name(name) else f"use lowercase words joined by dashes, e.g. {slug(name)}"
-
-
-def _amount(sweep: Sweep) -> str:
-    """What a sweep found, counted for a person: drafts, records and their size."""
-    return f"{sweep.drafts} draft(s) and {sweep.records} record(s), {math.ceil(sweep.bytes / 1024)} KiB,"
 
 
 def _write(path: Path, text: str, *, exclusive: bool = False) -> None:

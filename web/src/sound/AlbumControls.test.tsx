@@ -7,11 +7,13 @@ import { shell } from "@/test/fixtures";
 import { mockApi } from "@/test/render";
 import { renderAt } from "@/test/renderApp";
 import { AlbumControls } from "./AlbumControls";
-import { ALBUM_TITLE, type AlbumAction, type AlbumSnapshot } from "./album";
+import type { AlbumAction, AlbumSnapshot } from "./album";
+import { ALBUMS, FIRST_ALBUM } from "./albums";
 import { DRAWER_EVENT, registerDrawerSlot, registerSlot, resetDock, setDocked } from "./dock";
 import { resetSound, resume, soundState } from "./store";
 import { ALBUM_SURFACE_CHANGE, useAlbumSurface } from "./useAlbumSurface";
 
+const ALBUM_TITLE = FIRST_ALBUM.title;
 const downloading: AlbumSnapshot = {
   phase: "downloading",
   verified: 2,
@@ -153,6 +155,128 @@ it("restores a paused native session and closes on a system Stop without sending
   act(() => window.dispatchEvent(new Event("heinzel-album-change")));
   await waitFor(() => expect(card).not.toBeInTheDocument());
   expect(album.mock.calls.every(([action]) => action === "status")).toBe(true);
+});
+
+describe("two albums", () => {
+  const SET = ALBUMS[0] ?? FIRST_ALBUM;
+  const lists: Record<string, { id: string; title: string }[]> = {
+    [FIRST_ALBUM.id]: [
+      { id: "berlin-morning", title: "Berlin Morning" },
+      { id: "berlin-evening", title: "Berlin Evening" },
+    ],
+    [SET.id]: [
+      { id: "kiritimati-were-not-alone", title: "We're Not Alone" },
+      { id: "tokyo-bounce", title: "Bounce" },
+    ],
+  };
+  /** A host with both albums, its last state saved before there were two or with either. */
+  function host(albumID: string = FIRST_ALBUM.id, answer: () => Promise<void> = async () => undefined) {
+    let status: AlbumSnapshot = {
+      ...downloading,
+      phase: "ready",
+      playing: false,
+      media: { albumID, selectedTrackID: null, tracks: lists[albumID] ?? [], extendedVideo: null },
+    };
+    const album = vi.fn(async (action: AlbumAction, options?: { albumID?: string }) => {
+      if (action === "play") {
+        await answer();
+        const id = options?.albumID ?? FIRST_ALBUM.id;
+        const tracks = lists[id] ?? [];
+        status = {
+          ...status,
+          playing: true,
+          title: tracks[0]?.title ?? "",
+          media: { albumID: id, selectedTrackID: tracks[0]?.id ?? null, tracks, extendedVideo: null },
+        };
+      }
+      return status;
+    });
+    vi.stubGlobal("heinzelDesktop", { album, albums: ALBUMS.map(({ id }) => id), clientFlavor: "native" });
+    return album;
+  }
+  const radio = (dialog: HTMLElement, title: string) =>
+    within(dialog).getByRole("radio", { name: new RegExp(title.replace(/[.?]/g, "\\$&")) });
+  const reopen = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(await screen.findByRole("button", { name: /^Choose a soundscape/ }));
+    return screen.getByRole("dialog", { name: "Sound" });
+  };
+
+  it("lists both, newest first, each with its cover, title and second line, and marks the one that plays", async () => {
+    const album = host();
+    const { user, dialog } = await open();
+    const rows = within(dialog)
+      .getAllByRole("radio")
+      .filter((row) => row.querySelector("img"));
+    expect(rows.map((row) => row.textContent)).toEqual([
+      "Stay Close Until We See the LightA DJ set: 14 midnights",
+      "Dreaming of Electric SnowOne winter day in four cities",
+    ]);
+    expect(rows.map((row) => row.querySelector("img")?.getAttribute("src"))).toEqual([
+      expect.stringContaining(SET.id),
+      expect.stringContaining(FIRST_ALBUM.id),
+    ]);
+    for (const row of rows) expect(row).toHaveAttribute("aria-checked", "false");
+    expect(album.mock.calls.every(([action]) => action === "status")).toBe(true); // nothing plays or loads by itself
+
+    await user.click(radio(dialog, SET.title));
+    expect(album).toHaveBeenCalledWith("play", { albumID: SET.id });
+    const player = await screen.findByRole("region", { name: `${SET.title} player` });
+    expect(within(player).getByRole("img", { name: SET.title })).toHaveAttribute(
+      "src",
+      expect.stringContaining(SET.id),
+    );
+    const tracks = within(player).getByRole("combobox", { name: "Choose album track" });
+    await waitFor(() => expect(within(tracks).getAllByRole("option")).toHaveLength((lists[SET.id]?.length ?? 0) + 1));
+    expect(
+      within(tracks)
+        .getAllByRole("option")
+        .map((option) => option.textContent),
+    ).toEqual([`${SET.title} · Album`, "We're Not Alone", "Bounce"]);
+    const credit = within(player).getByRole("link", { name: "Latent Heinzels" });
+    expect(credit).toHaveAttribute("href", "https://latent-heinzels.com/stay-close-until-we-see-the-light/movie/1/");
+    expect(credit).toHaveAttribute("title", "Open this track's page");
+
+    const again = await reopen(user);
+    expect(radio(again, SET.title)).toHaveAttribute("aria-checked", "true");
+    expect(radio(again, FIRST_ALBUM.title)).toHaveAttribute("aria-checked", "false");
+    await user.click(radio(again, FIRST_ALBUM.title));
+    expect(album).toHaveBeenLastCalledWith("play", { albumID: FIRST_ALBUM.id });
+    expect(await screen.findByRole("region", { name: `${FIRST_ALBUM.title} player` })).toBeVisible();
+    expect(screen.queryByRole("region", { name: `${SET.title} player` })).toBeNull();
+  });
+
+  it("shows the album just picked while the host still loads it, without the last one's track", async () => {
+    let finish = () => {};
+    let waiting = Promise.resolve();
+    host(FIRST_ALBUM.id, () => waiting);
+    const { user, dialog } = await open();
+    await user.click(radio(dialog, FIRST_ALBUM.title));
+    await screen.findByText("Playing · Berlin Morning");
+    waiting = new Promise((resolve) => {
+      finish = resolve;
+    });
+    await user.click(radio(await reopen(user), SET.title));
+    const player = await screen.findByRole("region", { name: `${SET.title} player` });
+    expect(within(player).queryByText(/Berlin Morning/)).toBeNull();
+    act(() => finish());
+    expect(await within(player).findByText("Playing · We're Not Alone")).toBeInTheDocument();
+    // Picked as an album, it shows its cover, not its first track's poster.
+    expect(within(player).getByRole("img", { name: SET.title })).toBeInTheDocument();
+  });
+
+  it("offers only the first album in an app from before there were two, with the words that app knows", async () => {
+    const album = vi.fn(async (_action: AlbumAction, _options?: unknown) => downloading);
+    vi.stubGlobal("heinzelDesktop", { album });
+    const { user, dialog } = await open();
+    expect(within(dialog).queryByRole("radio", { name: /Stay Close/ })).toBeNull();
+    await user.click(radio(dialog, FIRST_ALBUM.title));
+    expect(album).toHaveBeenLastCalledWith("play");
+  });
+
+  it("offers no album in a plain browser", async () => {
+    const { dialog } = await open();
+    expect(within(dialog).getAllByRole("radio")).toHaveLength(1);
+  });
 });
 
 it("uses native album state and transport in the collapsed rail without starting ordinary audio", async () => {

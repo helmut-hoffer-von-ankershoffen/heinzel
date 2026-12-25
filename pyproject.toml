@@ -19,12 +19,12 @@ classifiers = [
     "Programming Language :: Python :: 3.15",
     "Typing :: Typed",
 ]
-dependencies = ["croniter>=6.2.4", "cryptography>=50.0", "fastapi>=0.161", "keyring>=25.6", "mcp>=2.3", "packaging>=25.0", "platformdirs>=4.5", "pluggy>=1.6.0,<2", "psutil==7.2.2", "pydantic>=2.12.0,<3", "pydantic-ai-slim==2.61.0", "pydantic-settings>=2.11.0,<3", "pyyaml>=6.0.3,<7", "rich>=14.2.0", "tomlkit>=0.13", "typer>=0.23.0", "uv==0.13.7", "uvicorn>=0.54", "wsproto>=1.3"]
+dependencies = ["croniter>=6.2.4", "cryptography>=50.0", "fastapi>=0.161", "keyring>=25.6", "mcp>=2.3", "packaging>=25.0", "platformdirs>=4.5", "pluggy>=1.6.0,<2", "psutil==7.2.2", "pydantic>=2.12.0,<3", "pydantic-ai-slim>=2.61.0,<=2.84.0", "pydantic-settings>=2.11.0,<3", "pyyaml>=6.0.3,<7", "rich>=14.2.0", "tomlkit>=0.13", "typer>=0.23.0", "uv==0.13.7", "uvicorn>=0.54", "wsproto>=1.3"]
 
 [project.optional-dependencies]
 # A vendor's client for the `pydantic-ai` AI access option (ADR 0050, 0057); the core imports only pydantic_ai.
-anthropic = ["pydantic-ai-slim[anthropic]==2.61.0"]
-openai = ["pydantic-ai-slim[openai]==2.61.0", "pyjwt[crypto]>=2.15.1,<3"]
+anthropic = ["pydantic-ai-slim[anthropic]==2.84.0"]
+openai = ["pydantic-ai-slim[openai]==2.84.0", "pyjwt[crypto]>=2.15.1,<3"]
 
 [project.scripts]
 hz = "_heinzel_launcher:cli"
@@ -45,7 +45,7 @@ Issues = "https://github.com/helmut-hoffer-von-ankershoffen/heinzel/issues"
 # Isolated wheel and editable backends, prepared before builds (ADR 0125); never runtime dependencies.
 build = ["hatchling>=1.32.4", "editables>=0.5", "nodejs-wheel-binaries==24.19.0"]
 # What the unit, integration and e2e tests need, and no more: CI installs only this group for the test matrix.
-test = ["bump-my-version>=1.6.7,<2", "coverage>=7.12", "git-cliff>=2.14.0,<3", "httpx>=0.28", "hypothesis>=6.140", "jsonschema>=4.26", "markdown>=3.10", "pydantic-ai-slim[anthropic,openai]==2.61.0", "prek>=0.2", "pyright[nodejs]>=1.1.414", "pytest>=9.0.3,<10", "pytest-timeout>=2.4.0,<3", "pytest-xdist>=3.8", "types-psutil>=7.2.2.20260906"]
+test = ["bump-my-version>=1.6.7,<2", "coverage>=7.12", "git-cliff>=2.14.0,<3", "httpx>=0.28", "hypothesis>=6.140", "jsonschema>=4.26", "markdown>=3.10", "pydantic-ai-slim[anthropic,openai]==2.84.0", "prek>=0.2", "pyright[nodejs]>=1.1.414", "pytest>=9.0.3,<10", "pytest-timeout>=2.4.0,<3", "pytest-xdist>=3.8", "types-psutil>=7.2.2.20260906"]
 # Fuzzing the contract parser (`make fuzz`, weekly in CI); atheris has wheels for x86_64 Linux, Python 3.14 and older; paused on 3.15.
 fuzz = ["atheris>=3.1; sys_platform == 'linux' and platform_machine == 'x86_64' and python_version < '3.15'"]
 dev = [
@@ -350,6 +350,8 @@ normale = "normale" # French, "école normale" in the team short-name vectors
 extend-ignore-re = [
   '\b[0-9a-f]{7,40}\b', # commit hashes in the changelog
   '\[!c\]o[n]fig', # the path glob `[!t]*[!c]onfig.ts` in scripts/release_policy.json (not a word)
+  '\|und\|i[s]t\||\|e[i]n\|eine\|', # the small German words by which a job's language is told (_job_language.py)
+  '"Lies meine Mails [^"]*"', # a job in German, in the test of that
 ]
 
 [tool.typos.files]
@@ -403,7 +405,7 @@ ignore_imports = [
 [[tool.importlinter.contracts]]
 name = "Every module could be a plugin: top-level modules don't import each other, they inject services by type"
 type = "independence"
-modules = ["heinzel.modules.ai", "heinzel.modules.graph", "heinzel.modules.org", "heinzel.modules.system", "heinzel.modules.telemetry", "heinzel.modules.heinzel"]
+modules = ["heinzel.modules.ai", "heinzel.modules.graph", "heinzel.modules.org", "heinzel.modules.system", "heinzel.modules.telemetry", "heinzel.modules.heinzel", "heinzel.modules.work"]
 
 [[tool.importlinter.contracts]]
 name = "Modules use only the kernel's public API, like plugins"
@@ -448,7 +450,7 @@ ignore_imports = [
 [[tool.importlinter.contracts]]
 name = "Contexts import the spec and the ports, not each other (contexts.toml)"
 type = "independence"
-modules = ["heinzel.modules.system.updater", "heinzel.modules.system.lifecycle", "heinzel.modules.system.client", "heinzel.modules.system.daemon", "heinzel.modules.system.plugin", "heinzel.modules.heinzel", "heinzel.modules.ai", "heinzel.modules.ui.browser"]
+modules = ["heinzel.modules.system.updater", "heinzel.modules.system.lifecycle", "heinzel.modules.system.client", "heinzel.modules.system.daemon", "heinzel.modules.system.plugin", "heinzel.modules.heinzel", "heinzel.modules.work", "heinzel.modules.ai", "heinzel.modules.ui.browser"]
 ignore_imports = [
     "heinzel.modules.system.updater._plugin_releases -> heinzel.modules.system.plugin._models",
     "heinzel.modules.system.updater._plugin_releases -> heinzel.modules.system.plugin._sources",

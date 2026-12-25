@@ -340,9 +340,8 @@ describe("Footer items are icons with a state and a pane", () => {
     await user.hover(calendar);
     await user.click(calendar);
     expect(screen.queryByRole("region", { name: "Calendar summary" })).not.toBeInTheDocument();
-    expect(
-      await within(panel).findByText("Meeting reminders need the background service on this computer."),
-    ).toBeInTheDocument();
+    // Without a calendar there is nothing to be reminded of: that sentence stands alone.
+    expect(within(panel).queryByText(/reminders/)).not.toBeInTheDocument();
     await user.click(within(panel).getByRole("button", { name: "Connect a calendar…" }));
     expect(await screen.findByRole("dialog", { name: "Settings" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Calendar write permissions" })).not.toBeInTheDocument();

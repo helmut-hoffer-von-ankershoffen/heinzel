@@ -263,7 +263,7 @@ def test_the_output_names_the_next_automatic_check_and_what_it_holds_back(make_k
     """The web server's real next check and the releases its age gate holds back, in text and JSON (0ttc.1, 0ttc.2)."""
     github_releases(monkeypatch, f"v{stable_latest(__version__)}")  # an rc is never its own Latest (ADR 0114)
     at = datetime(2026, 11, 28, 21, 30, tzinfo=UTC)
-    line = "heinzel-acme 1.1.0 is not accepted yet: automatic updates install it from 2026-11-29 08:00 UTC."
+    line = "heinzel-acme 1.1.0 waits: it is under 24 hours old; it installs itself from 2026-11-29 08:00 UTC."
     kernel = make_kernel(builtins=True)
     kernel.bind(WebService, SimpleNamespace(update_schedule=lambda: UpdateSchedule(next_check_at=at, held=[line])))
     app = build(kernel)
@@ -273,7 +273,7 @@ def test_the_output_names_the_next_automatic_check_and_what_it_holds_back(make_k
         f" ✓ {'hz ' + __version__:<27}{STANDS}",
         "Everything is up to date.",
         f"Next automatic update check: {at.astimezone():%Y-%m-%d %H:%M %Z}.",
-        "Not accepted by automatic updates yet:",
+        "Not installed automatically yet:",
         f"  {line}",
     ]
     assert all(len(text) <= 80 for text in result.stdout.splitlines()[:3])

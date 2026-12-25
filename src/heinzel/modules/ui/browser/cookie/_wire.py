@@ -73,7 +73,7 @@ class RemoveRequest(BaseModel):
 class ImportRequest(BaseModel):
     """`cookies_import` (bead ei58y): the signed Mac app reads, decrypts and writes these sites' cookies itself.
 
-    Names sites only: whoever holds the bridge learns no more than Chrome's cookie file already shows.
+    Names sites only: whoever holds the bridge learns which ones the person chose, and no value.
     """
 
     model_config = ConfigDict(extra="forbid", strict=True)

@@ -99,12 +99,14 @@ def marked(week: CalendarWeek, now: datetime) -> CalendarWeek:
 
 
 def editable(week: CalendarWeek, view: CapabilityView) -> CalendarWeek:
-    """`week`, saying whether its working locations can be set here (the adapter's optional `set_working_location`)."""
+    """`week`, saying whether its working locations can be set here: by this adapter, in this account."""
     if week.problem is not None:
         return week
     return week.model_copy(
         update={
-            "working_location_editable": location_editable(view, week.adapter),
+            # A week read by an older hz that still runs has no such field.
+            "working_location_editable": getattr(week, "has_working_locations", True)
+            and location_editable(view, week.adapter),
             "answerable": view.serves(CALENDAR_WRITE)[1] is None,
         }
     )

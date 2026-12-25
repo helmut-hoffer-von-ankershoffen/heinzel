@@ -1351,11 +1351,11 @@ def test_bookmarks_are_managed_listed_as_a_tree_and_opened_on_desktop_and_phone(
 
 
 @pytest.mark.timeout(600)
-def test_right_sidebar_resizes_by_drag_and_keys_and_keeps_its_width(environment, tmp_path):
-    """The divider drags and answers keys, the width survives a reload, the terminal refits, a phone has no handle."""
+def test_both_side_columns_resize_by_drag_and_keys_and_keep_their_width(environment, tmp_path):
+    """The dividers drag and answer keys, the widths survive a reload, the left column comes back when wide."""
     env, _recorded = environment
     result = drive_ui_script(env, tmp_path, "sidebar-resize.mjs")
-    assert result == {"refit": True, "phone": "no handle"}
+    assert result == {"refit": True, "column": "pulled, folded and back", "phone": "no handle"}
 
 
 @pytest.mark.timeout(600)

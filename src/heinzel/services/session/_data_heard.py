@@ -2,7 +2,7 @@
 
 A Heinzel's run ends in a report nobody watched it write. That a calendar or the mail could not be read must stand
 there also when the model forgets it, so hz keeps it apart from the answer: a read that failed, and what an answer says
-of itself in `problem`, `warnings`, `sources_note` and `left_out`. Only rights with `note_answer` hear of it.
+of itself in `problem`, `warnings`, `sources_note`, `left_out` and `since`. Only rights with `note_answer` hear of it.
 
 What a page, a plugin or an MCP server answered is noted too (`note_stranger`, ADR 0197): it may be a stranger's words.
 
@@ -10,6 +10,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 from collections.abc import Iterable, Iterator, Sequence
+from datetime import datetime
 from typing import Final, cast
 
 from heinzel.spec._private_data import DataKind
@@ -37,7 +38,9 @@ def note_answer(rights: object, call: str, kinds: Iterable[DataKind], result: ob
     """
     if (note := getattr(rights, "note_answer", None)) is not None:
         missing = [*_missing(result), *(["The answer was too long, so its end was left out."] if cut else [])]
-        note(call, tuple(kinds), missing, got=not getattr(result, "problem", None))
+        since = getattr(result, "since", None)
+        since = since if isinstance(since, datetime) else None
+        note(call, tuple(kinds), missing, got=not getattr(result, "problem", None), since=since)
 
 
 def note_stranger(rights: object, where: str) -> None:

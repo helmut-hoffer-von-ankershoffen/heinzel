@@ -57,5 +57,13 @@ class CalendarSources(Protocol):
         """
         ...
 
+    def has_working_locations(self) -> bool:
+        """Whether the signed-in account can have working locations, as far as the adapter knows. Mode: read.
+
+        False only when it knows that it can't, e.g. a private account of a service that has them for companies: hz
+        then doesn't offer to set one. Asked with every week hz reads, after `calendars`, so answer from what is known.
+        """
+        ...
+
 
 __all__ = ["CalendarSource", "CalendarSources"]

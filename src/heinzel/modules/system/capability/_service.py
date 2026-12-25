@@ -120,6 +120,7 @@ class CapabilityService:
                 status=Status.DEGRADED,
                 detail=f"[capabilities] {key} names no capability",
                 fix=f"Use one of {', '.join(sorted(CAPABILITIES))} (with `_` or `-`), or remove the key",
+                cause="A setting names a kind of connector Heinzel doesn't know",
             )
             for key in self.capabilities.unknown_keys
         ]
@@ -191,7 +192,7 @@ class CapabilityService:
                         if others
                         else f"Install a connector that serves {use.capability}"
                     ),
-                    cause=f"{setting}: {use.chosen} can't be used",
+                    cause=f"A connector you chose can't be used: {use.chosen}",
                     action=CheckAction(
                         kind="settings" if others else "install",
                         connector=_module(use) if others else None,
@@ -216,7 +217,7 @@ class CapabilityService:
             )
         return (
             f"Choose which connector serves {capability} ({' or '.join(installed)})",
-            cause or f"Nobody serves {capability}",
+            cause or f"No connector is chosen for {capability}",
             CheckAction(
                 kind="bind",
                 capability=capability,
@@ -250,6 +251,7 @@ class CapabilityService:
                         detail=f"{spec.name} connectors that are on open links on the same hosts ({where}), "
                         "so those links are refused",
                         fix=f"Switch one of them off in [capabilities] {spec.name}, or ask its plugin to fix its links",
+                        cause=f"Some links don't open: two connectors for {spec.name} want them",
                     )
                 )
         return checks
@@ -280,7 +282,7 @@ class CapabilityService:
                     status=Status.DEGRADED,
                     detail=f"{spec.name} is served by the default, {bound}; {', '.join(others)} could serve it",
                     fix=f"Choose the connector for {spec.name}, or {bound} to keep it",
-                    cause=f"{spec.name}: {bound} or {others[0]}",
+                    cause=f"Two connectors can serve {spec.name}: {bound} and {others[0]}",
                     action=CheckAction(
                         kind="bind",
                         capability=spec.name,
@@ -306,6 +308,7 @@ class CapabilityService:
                     f"Check the settings of {adapter.module} with `hz system config show` and set a valid URL or "
                     f"host name in your user configuration; if they are valid, report it to {adapter.distribution}"
                 ),
+                cause=f"Heinzel can't tell where {adapter.let.name} sends your data",
             )
             for adapter in self.capabilities.adapters
             if (adapter.let.capability, adapter.let.adapter) in used

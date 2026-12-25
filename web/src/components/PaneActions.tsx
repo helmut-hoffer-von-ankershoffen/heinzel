@@ -1,7 +1,8 @@
 // Actions (design/README.md, "Actions"): chrome as at most three ghost icons at the right of the title row, content
-// actions in one bottom row under a divider. The first action leads with icon and words, every other one is
-// icon-only (its words are its name and tooltip), destructive last; a lead the row has no room for becomes an icon too.
-import type { LucideIcon } from "lucide-react";
+// actions in one bottom row under a divider. In a footer pane and on a card with a whole text every action shows its
+// words while they fit; elsewhere, and where there is no room, the first action leads with icon and words and every
+// other one is icon-only (its words are its name and tooltip). Destructive last.
+import { ArrowRight, ArrowUpRight, ChevronRight, ExternalLink, type LucideIcon } from "lucide-react";
 import {
   Children,
   type ComponentProps,
@@ -33,7 +34,12 @@ const MODE: Record<Fit, Words> = { all: "all", line: "lead", icon: "none" };
 const LESS = { all: "line", line: "icon" } as const;
 const MORE = { line: "all", icon: "line" } as const;
 /** What the row tells each action: whether it shows its words. Outside a row (chrome) every action is an icon. */
-const Slot = createContext<{ index: number; words: Words; dialog?: boolean }>({ index: 1, words: "lead" });
+const Slot = createContext<{ index: number; words: Words; dialog?: boolean; frame?: boolean }>({
+  index: 1,
+  words: "lead",
+});
+/** Signs that only say "there is more somewhere": in a footer pane they never stand without their words. */
+const ARROWS: ReadonlySet<unknown> = new Set([ArrowRight, ArrowUpRight, ChevronRight, ExternalLink]);
 
 /**
  * The only action row: a divider, then the actions.
@@ -41,8 +47,8 @@ const Slot = createContext<{ index: number; words: Words; dialog?: boolean }>({ 
  * narrow for all of them, the lead shrinks to its icon with its words as tooltip and name (`data-words="none"`): the
  * row never takes a second line (owner rule, 43q). Measured before paint and again on every resize: a row that grows
  * gets the lead's words back.
- * `words="fit"`: a card with a whole text, whose answers must be told apart without a tooltip: every action shows its
- * words while they fit on the line, and only then the row steps back to the lead's.
+ * `words="fit"`: a footer pane, and a card with a whole text, whose actions must be told apart without a tooltip:
+ * every action shows its words while they fit on the line, and only then the row steps back to the lead's.
  * `words="all"` with `align="end"`: a dialog's answers, Cancel first and the committing action last.
  */
 export function PaneActions({
@@ -129,7 +135,7 @@ export function PaneActions({
       {items.map((item, index) => (
         <Slot.Provider
           key={isValidElement(item) ? item.key : index}
-          value={{ index, words: mode, dialog: words === "all" }}
+          value={{ index, words: mode, dialog: words === "all", frame }}
         >
           {item}
         </Slot.Provider>
@@ -222,7 +228,8 @@ export function PaneAction({
     );
   // `whitespace-nowrap` keeps the words on one line, so a row too narrow overflows measurably and steps to fewer
   // words instead of breaking them onto a second line.
-  const words = slot.words === "all" || (slot.words === "lead" && slot.index === 0);
+  const arrow = slot.frame === true && ARROWS.has(Icon);
+  const words = slot.words === "all" || (slot.words === "lead" && slot.index === 0) || arrow;
   const look = {
     size: "sm" as const,
     variant: commits ? ("solid" as const) : ghost ? ("ghost" as const) : ("outline" as const),
@@ -235,6 +242,7 @@ export function PaneAction({
       className,
     ),
     "data-pane-action": words ? "text" : "icon",
+    "data-keeps-words": arrow ? "" : undefined,
     ...(!words || refreshFailed
       ? { "aria-label": refreshName(children, spinning, refreshFailed), title: children }
       : {}),
@@ -315,7 +323,7 @@ export function PaneChrome({ children }: { children: ReactNode }) {
 
 /** Buttons and links a container may show only in its action row, chrome or a list row's own `data-row-actions`; switches, the radios of a segmented choice and form fields are content. */
 const ACTION =
-  'button:not([role="switch"]):not([role="radio"]), a[href]:not([data-prose-link]):not([data-nav-row]), [role="button"], [role="link"]:not([data-prose-link]):not([data-nav-row]), [role="menuitem"]';
+  'button:not([role="switch"]):not([role="radio"]):not([data-nav-row]), a[href]:not([data-prose-link]):not([data-nav-row]), [role="button"], [role="link"]:not([data-prose-link]):not([data-nav-row]), [role="menuitem"]';
 
 /**
  * What breaks the action structure (design/README.md, "Actions") of a pane, card or dialog: an action outside the
@@ -352,7 +360,7 @@ export function actionStructureProblems(container: Element): string[] {
     const words = action.getAttribute("data-pane-action") === "text";
     if (!words && !(action.getAttribute("aria-label") && action.getAttribute("title")))
       problems.push(`"${name(action)}" is icon-only without a name and tooltip`);
-    const expected = mode === "all" || (mode === "lead" && index === 0);
+    const expected = mode === "all" || (mode === "lead" && index === 0) || action.hasAttribute("data-keeps-words");
     if (words !== expected)
       problems.push(`"${name(action)}" ${words ? "shows words; only the lead does" : "is the lead without its words"}`);
   }

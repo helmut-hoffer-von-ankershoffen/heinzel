@@ -764,17 +764,17 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         if message.name == "heinzelAlbum" {
             guard revision == documentRevision, case .idle = provisionalLoad,
                   let action = (message.body as? String) ?? ((message.body as? [String: Any])?["action"] as? String) else { return (nil, "Workspace command unavailable") }
-            let library = AlbumLibrary.shared
             let playback = SoundscapePlayback.shared
             do {
                 switch action {
                 case "status":
                     if playback.dockRequest != nil { openSoundDock() }
-                case "catalog": _ = try await library.catalogTracks()
+                case "catalog": _ = try await playback.library.catalogTracks()
                 case "select":
                     guard let body = message.body as? [String: Any],
-                          Set(body.keys) == Set(["action", "trackID"]),
-                          let id = body["trackID"] as? String, !id.isEmpty, id.utf8.count <= 256 else {
+                          Set(body.keys).subtracting(["albumID"]) == Set(["action", "trackID"]),
+                          let id = body["trackID"] as? String, !id.isEmpty, id.utf8.count <= 256,
+                          body["albumID"] == nil || body["albumID"] as? String == SoundscapeAlbum.of(track: id)?.id else {
                         return (nil, "Choose a catalog track")
                     }
                     try await playback.selectApp(id)
@@ -788,7 +788,11 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
                     try playback.setVolume(gain.doubleValue)
                 case "cover": playback.chooseAlbumArtwork()
                 case "play":
-                    try await playback.playAlbum()
+                    // A page from before there were two albums names none and means the first.
+                    let named = (message.body as? [String: Any])?["albumID"]
+                    let album = named == nil ? SoundscapeAlbum.first : SoundscapeAlbum.all.first { $0.id == named as? String }
+                    guard let album else { return (nil, "Choose an album") }
+                    try await playback.playAlbum(album)
                     playback.chooseAlbumArtwork()
                 #if os(iOS)
                 case "releasePlayback": playback.releasePlayback()
@@ -810,16 +814,16 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
                     let geometry = (message.body as? [String: Any])?["geometry"] as? [String: NSNumber]
                     playback.dockWidth = SoundDockGeometry.requestedWidth(geometry, viewport: workspace.bounds.width)
                     playback.openVideo(trackID: (message.body as? [String: Any])?["trackID"] as? String ?? playback.selectedID)
-                case "pauseDownload": try library.pauseDownloads()
-                case "resumeDownload": try library.resumeDownloads()
-                case "cancelDownload": try library.cancelDownloads()
+                case "pauseDownload": try playback.library.pauseDownloads()
+                case "resumeDownload": try playback.library.resumeDownloads()
+                case "cancelDownload": try playback.library.cancelDownloads()
                 default: return (nil, "Unknown album action")
                 }
-                var snapshot = library.snapshot()
+                var snapshot = playback.library.snapshot()
                 guard revision == documentRevision, verifiedWorkspace(for: message) != nil else {
                     return (nil, "Workspace command unavailable")
                 }
-                snapshot["media"] = library.mediaSnapshot(selectedID: playback.selectedID)
+                snapshot["media"] = playback.library.mediaSnapshot(selectedID: playback.selectedID)
                 snapshot.merge(playback.transportSnapshot()) { _, transport in transport }
                 return (snapshot, nil)
             } catch { return (nil, "Album action failed. Check Sound for download status.") }

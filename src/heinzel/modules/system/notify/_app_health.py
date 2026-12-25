@@ -13,7 +13,11 @@ from heinzel.modules.system.notify._store import Store, integrity_fix
 def notify_checks(store: Store, settings: NotifySettings, notifier: Native, hours: Hours) -> list[Check]:
     """Durable store integrity and how notices reach you; changes nothing."""
     if problem := store.integrity_problem():
-        return [Check(name="notification store", status=Status.DOWN, detail=problem, fix=integrity_fix(problem))]
+        fix, cause = integrity_fix(problem), "Heinzel can't read its saved notices"
+        # What the fix says is for who repairs the file: on a card its first sentence alone would tell nobody anything.
+        remedy = "Doctor shows what to keep and how to repair it"
+        name = "notification store"
+        return [Check(name=name, status=Status.DOWN, detail=problem, fix=fix, cause=cause, remedy=remedy)]
     if not settings.enabled:
         return [Check(name="notifications", status=Status.UP, detail="off ([system.notify] enabled = false)")]
     if not settings.native:
@@ -32,6 +36,8 @@ def notify_checks(store: Store, settings: NotifySettings, notifier: Native, hour
                 status=Status.DEGRADED,
                 detail=f"the last pop-up failed: {problem}",
                 fix="Run `hz system notify install` in your own terminal; the next tick tries again",
+                cause="The last notification couldn't be shown on this computer",
+                by_itself="Heinzel tries again with the next one",
             )
         )
     if settings.native and notifier.name == HEINZEL and notifier.app is not None:
@@ -58,6 +64,8 @@ def app_checks(app: NotifierApp) -> list[Check]:
                 status=Status.DEGRADED,
                 detail=f"{app.path}: {installed.detail}; the next notification replaces it",
                 fix="hz system notify install",
+                cause="The program that shows Heinzel's notifications is out of date",
+                by_itself="Heinzel replaces it with the next notification",
             )
         ]
     else:
@@ -71,6 +79,7 @@ def app_checks(app: NotifierApp) -> list[Check]:
                 detail=f"{len(leftover)} Heinzel Notifier process(es) have run for over {STALE_AFTER // 60} minutes, "
                 "though each should end within a minute; an older build left them running",
                 fix="hz system notify clean",
+                cause="Old programs for Heinzel's notifications are still running",
             )
         )
     else:
@@ -82,12 +91,20 @@ def app_checks(app: NotifierApp) -> list[Check]:
                 status=Status.DEGRADED,
                 detail="the app carries macOS's quarantine flag, so Gatekeeper may stop it; hz installs it without one",
                 fix=f'xattr -d {QUARANTINE} "{app.path}"',
+                cause="macOS may stop the program that shows Heinzel's notifications",
             )
         )
     status = app.status()
     if status == "denied":
         checks.append(
-            Check(name="heinzel notifier permission", status=Status.DEGRADED, detail=DENIED_DETAIL, fix=DENIED_FIX)
+            Check(
+                name="heinzel notifier permission",
+                status=Status.DEGRADED,
+                detail=DENIED_DETAIL,
+                fix=DENIED_FIX,
+                cause="macOS doesn't let Heinzel show notifications",
+                remedy="Allow Heinzel Notifier in System Settings",
+            )
         )
     elif status == "not-determined":
         checks.append(

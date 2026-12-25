@@ -316,7 +316,7 @@ class _Desktop:
             asyncio.run_coroutine_threadsafe(self.websocket.send_text(frame), self.loop)
             return answer.result(wait)
         except concurrent.futures.TimeoutError:
-            msg = "The desktop app did not answer in time."
+            msg = "The Heinzel app did not answer in time."
             raise BrowserError(msg, code="timeout") from None
         except RuntimeError:  # the loop is closed: the server stopped
             raise BrowserError(NEEDS_DESKTOP, code="unavailable") from None

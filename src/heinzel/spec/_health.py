@@ -104,14 +104,26 @@ class Check(BaseModel):
     )
     cause: str | None = Field(
         default=None,
-        description="The cause in a few words, e.g. `Nobody serves mail`, so heads group checks by cause; left out "
-        "if none.",
+        description="The cause in a few plain words, e.g. `No connector is chosen for mail`, so heads group checks by "
+        "cause; left out if none.",
         exclude_if=lambda cause: cause is None,
     )
     action: CheckAction | None = Field(
         default=None,
         description="The one action that fixes it, as data; left out if none.",
         exclude_if=lambda action: action is None,
+    )
+    remedy: str | None = Field(
+        default=None,
+        description="What the person does about it, as one plain sentence without a command, e.g. `Sign in under AI "
+        "access in Settings`; left out if `fix` is one already.",
+        exclude_if=lambda remedy: remedy is None,
+    )
+    by_itself: str | None = Field(
+        default=None,
+        description="What Heinzel does about it by itself, as one plain sentence, so nobody has to act; only what the "
+        "code really does, left out otherwise.",
+        exclude_if=lambda by_itself: by_itself is None,
     )
 
     @model_validator(mode="after")

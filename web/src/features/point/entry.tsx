@@ -1,17 +1,20 @@
-// The way in to "Suggest a change": whether it can be offered, its key, and the place where the picker loads on first
-// use. This is all of it that comes with the page.
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef } from "react";
+// The way in to "Suggest a change": whether it can be offered, its key, and the place where the picker loads, as soon as
+// the page has nothing else to do. This is all of it that comes with the page.
+import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { useSearchParams } from "react-router";
 import { usePointAnswer } from "@/api/queries";
+import { Loaded, part, warm } from "./Loaded";
+import { Starting } from "./Starting";
 import { offerPointing, startPointing, usePoint } from "./store";
 
 export { pointOffered, startPointing, usePointOffered } from "./store";
 
-const load = () => import("./Point");
-const Point = lazy(load);
-/** Spread on what starts it: the picker is loaded while the pointer or the focus arrives, so a press shows it at once. */
-export const POINT_WARM = { onPointerEnter: () => void load(), onFocus: () => void load() };
-const Suggestions = lazy(() => import("./Suggestions"));
+const Point = part(() => import("./Point"));
+/** Spread on what starts it: whoever comes before the page had a quiet moment loads the picker on the way there. */
+export const POINT_WARM = { onPointerEnter: () => warm(Point), onFocus: () => warm(Point) };
+const Suggestions = part(() => import("./Suggestions"));
+/** The longest wait for a quiet moment, in milliseconds. */
+const QUIET = 5000;
 /** Where the list of what was suggested opens, over any screen. */
 export const SUGGESTIONS = "?panel=suggestions";
 export const POINT_KEY = "⇧⌘U";
@@ -38,6 +41,17 @@ export function PointHost() {
   useLayoutEffect(() => {
     offerPointing(ready);
     return () => offerPointing(false);
+  }, [ready]);
+  // Loaded before anybody presses, but never in the way of the page itself.
+  useEffect(() => {
+    if (!ready) return;
+    const load = () => warm(Point);
+    if (!("requestIdleCallback" in window)) {
+      const timer = setTimeout(load, QUIET); // Safari
+      return () => clearTimeout(timer);
+    }
+    const quiet = window.requestIdleCallback(load, { timeout: QUIET });
+    return () => window.cancelIdleCallback(quiet);
   }, [ready]);
   // The shortcut pressed before hz knows whether it can be offered counts once it can, unless the person went on.
   const early = useRef(false);
@@ -69,18 +83,25 @@ export function PointHost() {
   const used = useRef(false);
   used.current ||= stage !== "off" || sent !== null;
   return (
-    <Suspense>
-      {used.current && <Point />}
+    <>
+      {used.current && (
+        <Loaded of={Point} props={{}}>
+          {stage !== "off" && <Starting />}
+        </Loaded>
+      )}
       {params.get("panel") === "suggestions" && (
-        <Suggestions
-          onClose={closeList}
-          onStart={() => {
-            closeList();
-            // After the list is gone: the picker lies over what is then on screen.
-            window.setTimeout(startPointing);
+        <Loaded
+          of={Suggestions}
+          props={{
+            onClose: closeList,
+            onStart: () => {
+              closeList();
+              // After the list is gone: the picker lies over what is then on screen.
+              window.setTimeout(startPointing);
+            },
           }}
         />
       )}
-    </Suspense>
+    </>
   );
 }

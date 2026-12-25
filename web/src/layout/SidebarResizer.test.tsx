@@ -63,6 +63,40 @@ describe("SidebarResizer", () => {
     expect(final).toHaveBeenLastCalledWith(384);
   });
 
+  it("pulls the left column by its right edge: the other way round, within its own bounds", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(
+      <SidebarResizer
+        edge="right"
+        label="Resize navigation"
+        width={256}
+        min={208}
+        max={480}
+        initial={256}
+        onChange={onChange}
+      />,
+    );
+    const handle = screen.getByRole("separator", { name: "Resize navigation" });
+    expect(handle).toHaveAttribute("aria-valuemin", "208");
+    handle.focus();
+    await user.keyboard("{ArrowRight}{ArrowLeft}{Home}{End}");
+    expect(onChange.mock.calls).toEqual([
+      [272, true],
+      [240, true],
+      [208, true],
+      [480, true],
+    ]);
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+      callback(0);
+      return 1;
+    });
+    fireEvent.pointerDown(handle, { pointerId: 1, pointerType: "mouse", clientX: 256, button: 0 });
+    fireEvent.pointerMove(handle, { pointerId: 1, clientX: 300 });
+    expect(onChange).toHaveBeenLastCalledWith(300, false);
+    vi.unstubAllGlobals();
+  });
+
   it("drags with pointer capture, remembers on release and marks the page while dragging", () => {
     const final = vi.fn();
     render(<Harness onFinal={final} />);
