@@ -1,6 +1,7 @@
 // What the Heinzel is there for, in the person's words: one text they can change. It gives no right to anything.
 import { Check, PencilLine, X } from "lucide-react";
 import { type FormEvent, type RefObject, useId, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
@@ -52,8 +53,8 @@ export function RoleLine({
             aria-label={t(role ? "jobs.role.changeLabel" : "jobs.role.say", { name })}
             onClick={() => {
               save.reset();
-              setDraft(role);
-              requestAnimationFrame(() => field.current?.focus());
+              flushSync(() => setDraft(role));
+              field.current?.focus();
             }}
           >
             <PencilLine aria-hidden />

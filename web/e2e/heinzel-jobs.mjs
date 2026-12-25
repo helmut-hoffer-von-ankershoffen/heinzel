@@ -362,9 +362,9 @@ async function give(options) {
   await press(next);
 
   await form.getByRole("heading", { name: "When should Pip do it?" }).waitFor();
-  await form.getByLabel("Time 1").fill("00:25");
+  await form.getByLabel("Time 1", { exact: true }).fill("00:25");
   await press(form.getByRole("button", { name: "Another time" }));
-  await form.getByLabel("Time 2").fill("07:25");
+  await form.getByLabel("Time 2", { exact: true }).fill("07:25");
   await sound("when", form);
   await press(next);
 
@@ -597,11 +597,18 @@ try {
       for (const width of widths)
         for (const mode of modes(engine, width)) {
           const options = { browser, engine, width, mode };
-          await give(options);
-          await answer(options);
-          await today(options);
-          await chat(options);
-          await meet(options);
+          try {
+            for (const walk of [give, answer, today, chat, meet]) await walk(options);
+          } catch (error) {
+            // What stood on the screen says more than the line that waited.
+            const page = browser.contexts().at(-1)?.pages().at(-1);
+            const stood = await page?.evaluate(
+              () => (document.querySelector("dialog[open]") ?? document.body).textContent,
+            );
+            console.error(`${engine} ${width} ${mode} stood at: ${stood}`);
+            if (pictures) await page?.screenshot({ path: `${pictures}/failed-${engine}-${width}-${mode}.png` });
+            throw error;
+          }
           outcomes.push({ browser: engine, width, mode });
         }
     } finally {

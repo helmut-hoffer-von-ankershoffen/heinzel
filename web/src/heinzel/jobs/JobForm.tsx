@@ -3,7 +3,7 @@
 // once. A native modal <dialog>, as ConfirmDialog: the page behind it is inert and Escape leaves.
 import { ArrowLeft, ArrowRight, Check, X } from "lucide-react";
 import { type RefObject, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import type { HeinzelLook } from "@/components/heinzel";
 import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { ConfirmDialog } from "@/heinzel/page/ConfirmDialog";
@@ -71,14 +71,21 @@ export function JobForm({
     // A screen reader hears the new step; the keyboard starts at its top.
     head.current?.focus();
   };
-  const change = (next: Draft) => setForm({ draft: next, step });
+  /** The focus comes with the change, not a frame later: by then the person may type in the next field. */
+  const focusOn = (field: string) => body.current?.querySelector<HTMLElement>(field)?.focus();
+  const change = (next: Draft, place?: string) => {
+    if (!place) {
+      setForm({ draft: next, step });
+      return;
+    }
+    flushSync(() => setForm({ draft: next, step }));
+    focusOn(`[data-place="${place}"]`);
+  };
   const forward = () => {
     if (askJob.isPending) return;
     if (Object.keys(problemsOf(draft, step)).length > 0) {
-      setChecked(true);
-      requestAnimationFrame(() =>
-        body.current?.querySelector<HTMLElement>('[aria-invalid="true"], [data-invalid] input')?.focus(),
-      );
+      flushSync(() => setChecked(true));
+      focusOn('[aria-invalid="true"], [data-invalid] input');
       return;
     }
     if (step < LOOK - 1) {
@@ -107,9 +114,7 @@ export function JobForm({
     else onClose();
   };
   const now = STEPS[step] ?? "what";
-  const focus = (place: string) =>
-    requestAnimationFrame(() => body.current?.querySelector<HTMLElement>(`[data-place="${place}"]`)?.focus());
-  const props = { draft, problems, onChange: change, onFocus: focus };
+  const props = { draft, problems, onChange: change };
   return (
     <>
       {createPortal(
