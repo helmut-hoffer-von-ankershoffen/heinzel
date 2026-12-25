@@ -37,7 +37,12 @@ export function UpdatePlanDetails({
   const names = target.migrating.map((plugin) => plugin.distribution).join(", ");
   return (
     <div className="mt-2 space-y-2 text-sm">
-      {!plan.latest && <p>{t("updates.plan.core.unknown", { current: plan.current })}</p>}
+      {/* The server's own line says why nothing newer is known; on main it stands with the build below. */}
+      {!plan.latest && (
+        <p className="whitespace-pre-line break-words">
+          {(!target.build && plan.core) || t("updates.plan.core.unknown", { current: plan.current })}
+        </p>
+      )}
       {named ? (
         <div>
           <p className="text-xs text-muted-foreground">{t("updates.plan.changes")}</p>

@@ -263,6 +263,18 @@ const STATES: Record<string, Facts> = {
     },
     channel: "dev",
   },
+  // Nobody could say whether the newer build passed its tests: nothing to install, and why.
+  "dev-no-verdict": {
+    status: upToDate,
+    auto: idle,
+    plan: {
+      ...nothingNewer,
+      latest: null,
+      core: "hz 0.9.92 stays: hz couldn't ask whether 0.9.95 passed its tests.",
+      plugins: plan.plugins.map((p) => current(p.distribution, p.installed)),
+    },
+    channel: "dev",
+  },
   // Main is a build of the source, never by itself: a person does.
   main: {
     status,

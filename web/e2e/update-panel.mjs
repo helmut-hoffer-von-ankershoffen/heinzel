@@ -174,6 +174,15 @@ const STATES = [
     ["to 0.9.95", "Install 0.9.95", "Nothing to install"],
   ],
   [
+    "dev-no-verdict",
+    "state=dev-no-verdict&details=1",
+    "Everything is up to date · 0.9.92",
+    null,
+    false,
+    ["Channel: Dev", "hz 0.9.92 stays: hz couldn't ask whether 0.9.95 passed its tests."],
+    ["newest release unknown", "Install 0.9.95"],
+  ],
+  [
     "main",
     "state=main",
     "A newer build is available · install it here",
