@@ -670,7 +670,7 @@ def test_a_heinzel_puts_its_report_on_today_when_its_person_says_so(house):
     tools.dispatch("job_change", {"today": True})
     assert house.journal.standing(house.session).jobs[0].job.today
     said = tools.with_changes("Done. <!--")
-    assert said.index("- On Today: yes. Before: no.") < said.index("Done.")  # an open comment hides what follows it
+    assert said.index("is on Today now.") < said.index("Done.")  # an open comment hides what follows it
 
 
 def test_a_run_that_can_not_read_what_it_may_says_so_and_is_not_done(house):
@@ -754,7 +754,7 @@ def test_the_words_of_a_job_are_told_only_where_the_talk_may_have_said_others(ho
 def test_what_its_person_wants_from_now_on_reaches_every_answer_and_every_run(house):
     house.job()
     chat(house, ("role_change", {"role": "Looks after my blog. Always answers in German."}))
-    assert "Saved. What this Heinzel is there for is different now" in house.messages()[-1][1]
+    assert "is there for something else now: “Looks after my blog. Always" in house.messages()[-1][1]
     assert house.crud.snapshot(house.session).messages[-1].changed
     chat_again(house)
     assert "Always answers in German." in house.prompts[-1].partition("How you stand right now")[2]
@@ -767,14 +767,13 @@ def test_hz_says_before_the_answer_what_it_changed_whatever_the_answer_says(hous
     task = {"task": "Say\nhello. " + "And more. " * 40}
     chat(house, ("job_change", {"every_minutes": 30}), ("job_change", {"every_minutes": 60, "paused": True} | task))
     *_, (role, said, _) = house.messages()
-    changed, *lines, answer = [line for line in said.splitlines() if line]
+    changed, answer = [line for line in said.splitlines() if line]
     assert (role, answer) == ("assistant", "All pages answer.")
-    assert changed == "Saved. The job “Look after my blog” is different now:"
-    assert lines[0] == "- Times: every hour, on the hour, day and night. Before: every day at 08:00."
-    assert lines[1].startswith("- Task: “Say hello. And more.")
-    assert "more. …”" in lines[1] or "And …”" in lines[1]  # never half a word
-    assert lines[1].endswith(" …”. Before: “Say whether the blog is well.”")
-    assert lines[2:] == ["- State: paused. Before: on."]
+    stands, _, task = changed.partition(" does something else now: ")
+    assert " is paused. Its times once it is on again: every hour, on the hour, day and night. " in stands
+    assert task.startswith("“Say hello. And more.")
+    assert "more. …”" in task or "And …”" in task  # never half a word
+    assert task.endswith(" …”. Before: “Say whether the blog is well.”")
     chat_again(house, ("job_change", {"every_minutes": 60}))
     assert house.messages()[-1][1] == "All pages answer."  # nothing is different
 

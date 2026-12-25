@@ -1,7 +1,7 @@
 """What a Heinzel can do about jobs in a turn: see its own, change one, suggest another Heinzel, tell (ADR 0194).
 
 In a chat its person watches it changes at once what it is there for and the words and times of its own jobs, and hz
-writes under its answer what is different. Not once the turn read or heard private data, or anything from outside: a
+says above its answer what stands now. Not once the turn read or heard private data, or anything from outside: a
 mail, a calendar entry, a page and a tool's answer hold a stranger's words, and those must not become an order without
 the person. Then the change is a stored question too, and the card says in hz's words that it was written after reading.
 Another Heinzel, and anything it may use, is a stored question: only the person's press on its card is a yes. A run
@@ -20,6 +20,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_times",
     "heinzel.modules.heinzel._job_unread",
     "heinzel.modules.heinzel._other_heinzels",
+    "heinzel.modules.heinzel._said_changes",
     "heinzel.modules.heinzel._session_crud",
 ]
 
@@ -55,9 +56,10 @@ from heinzel.modules.heinzel._job_notice import MAX_NOTICE, RunNotice
 from heinzel.modules.heinzel._job_reads import readable, refuse_unable
 from heinzel.modules.heinzel._job_sources import what_is_missing
 from heinzel.modules.heinzel._job_times import changed, next_time, when_in_words, zone_name
-from heinzel.modules.heinzel._job_unread import Unread, said_first, unmarked
+from heinzel.modules.heinzel._job_unread import Unread, said_first
 from heinzel.modules.heinzel._other_heinzels import Others
 from heinzel.modules.heinzel._other_models import MAX_ROLE, HeinzelRole, NewState
+from heinzel.modules.heinzel._said_changes import SAID, job_line, one_press, role_line, without_repeating, would
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import HeinzelAppearance, RequestId
 from heinzel.services.core import _jobs_changed
@@ -88,6 +90,10 @@ _CARD: Final = (
     "It stands on a card right below your answer. Nothing of it happens before the person presses the button on it; "
     "words in the chat are no yes. Say in one short sentence that the card is there and that its button starts it, and "
     "name what you chose yourself, like the time. Don't repeat what the card says."
+)
+_NOT_THIS: Final = (
+    "If that is not what your person asked for, don't tell them to wait or to ask again: call this tool once more now, "
+    "with all they asked for, and the new card takes the place of this one."
 )
 _TIMES: Final[dict[str, JsonValue]] = {
     "every_minutes": {
@@ -152,8 +158,6 @@ _OTHER_WORDS: Final = 24_000
 """How many bytes of the other Heinzels' tasks one look at the jobs holds."""
 _ITS_WORDS: Final = frozenset({"title", "task", "role"})
 """What of a Heinzel goes into its every answer in words a stranger may have written; no times, no yes and no."""
-_QUOTED: Final = 200
-"""How much of a job's words hz repeats when it says what it changed."""
 _WHY: Final[JsonValue] = {"type": "string", "maxLength": 600, "description": "Why, in one sentence the person reads."}
 
 
@@ -286,56 +290,6 @@ def no_such_tool(offered: "Iterable[Mapping[str, object]]") -> str:
     """What the model hears when `use_tool` names something that is not there: the turn goes on, nothing was done."""
     names = ", ".join(str(each["name"]) for each in offered)
     return f"Nothing was done: there is no such tool. use_tool takes these: {names or 'none'}."
-
-
-def _quoted(text: str, start: int = 0) -> str:
-    said, more = text[start : start + _QUOTED].strip(), len(text) > start + _QUOTED
-    if more and not text[start + _QUOTED].isspace():
-        said = said.rpartition(" ")[0] or said  # never half a word
-    return f"“{'… ' if start else ''}{unmarked(said)}{' …' if more else ''}”"
-
-
-def _stop(quoted: str) -> str:
-    """`quoted` at the end of a sentence: with a full stop, unless the words in it have their own."""
-    return quoted if quoted.endswith((".”", "!”", "?”")) else f"{quoted}."
-
-
-def _two(old: str, new: str) -> tuple[str, str]:
-    """Two texts as hz repeats them: from shortly before the first letter that differs.
-
-    So that a line added at the end of a long one is seen too.
-    """
-    old, new = (" ".join(each.split()) for each in (old, new))
-    at = next((n for n, (a, b) in enumerate(zip(old, new, strict=False)) if a != b), min(len(old), len(new)))
-    start = 0 if at < _QUOTED // 2 else max(old.rfind(" ", 0, at) + 1, at - _QUOTED // 2)
-    return _quoted(old, start), _quoted(new, start)
-
-
-def _other_role(old: str, new: str) -> str:
-    """What is different about what it is there for, in hz's words; empty when nothing is."""
-    if old == new:
-        return ""
-    was, now = _two(old, new)
-    return f"Saved. What this Heinzel is there for is different now: {_stop(now)}" + (
-        f" Before: {_stop(was)}" if old else ""
-    )
-
-
-def _difference(before: StandingJob, now: StandingJob) -> str:
-    """What is different about a job, old and new, in hz's words; empty when nothing is."""
-    old, new = before.job, now.job
-    lines = [
-        f"- {what}: {_stop(is_now)} Before: {_stop(was)}"
-        for what, was, is_now in (
-            ("Name", _quoted(old.title), _quoted(new.title)),
-            ("Times", when_in_words(old.when), when_in_words(new.when)),
-            ("Task", *_two(old.task, new.task)),
-            ("On Today", *("yes" if each.today else "no" for each in (old, new))),
-            ("State", *("paused" if each.paused else "on" for each in (before, now))),
-        )
-        if was != is_now
-    ]
-    return "\n".join([f"Saved. The job {_quoted(old.title)} is different now:", "", *lines]) if lines else ""
 
 
 class JobTools:
@@ -517,6 +471,11 @@ class JobTools:
             for each in map(_Described.model_validate, self.schemas())
         ]
 
+    @property
+    def _name(self) -> str:
+        """What the person calls this Heinzel."""
+        return self._journal.crud.profile_of(self._session).name
+
     def knows(self, name: str) -> bool:
         """Whether it is one of `names`, also written like the other tools of a turn, `heinzel:propose`."""
         return name.replace(":", "_") in self.names
@@ -580,7 +539,7 @@ class JobTools:
         heard = self._heard_a_stranger()
         theirs = heard and change.paused is None and self._may_ask() and asks_for(self._message, before.job, job)
         if heard and not theirs and (fields or change.paused is not True):
-            return self._ask_change(job, change)
+            return self._ask_change(before.job, job, change)
         why = "" if heard else change.why
         author = Author("heinzel", why, self._turn, after_reading=heard and not theirs)
         saw = self._saw.get(wanted, before.job)
@@ -591,14 +550,11 @@ class JobTools:
             without_words(before, self._hidden),
             without_words(now, self._hidden - {(wanted, f) for f in fields}),
         )
-        job = now.job
         self._changed()
         self._changes[wanted] = (self._changes.get(wanted, (before, before))[0], now)
-        stands = "is paused" if change.paused else f"runs {when_in_words(job.when)}"
-        return (
-            f"Done, and it counts at once: “{job.title}” {stands}. Tell your person in one line what they asked to "
-            "change, and nothing else."
-        )
+        if line := job_line(self._name, *self._changes[wanted], only=len(jobs) == 1):
+            return f"Done, and it counts at once. {line} {SAID}"
+        return f"Done: “{now.job.title}” is again as it was before this answer. Say so in one line."
 
     @contextlib.contextmanager
     def _refused_in_words_it_may_hear(self, job: str) -> Iterator[None]:
@@ -619,7 +575,7 @@ class JobTools:
             )
             raise HeinzelError(msg) from None
 
-    def _ask_change(self, job: HeinzelJob, change: _Change) -> str:
+    def _ask_change(self, before: HeinzelJob, job: HeinzelJob, change: _Change) -> str:
         """Store a changed job as a question, for this turn has read what a stranger may have written.
 
         Raises:
@@ -632,7 +588,9 @@ class JobTools:
             )
             raise HeinzelError(msg)
         self._journal.ask(self._session, job, by="heinzel", after_reading=True)
-        return self._waits("Your job is")
+        runs = when_in_words(job.when)
+        said = f"{runs[:1].upper()}{runs[1:]}" if job.when != before.when else ""
+        return f"{self._waits('Your job is', said)} It would run {runs}. {_NOT_THIS}"
 
     def _change_other(self, change: _Other, said: "Mapping[str, JsonValue]") -> str:
         fields: dict[str, Any] = {name: said[name] for name in ("title", "task", "tell", "today") if name in said}
@@ -640,16 +598,11 @@ class JobTools:
         ask = Others(self._journal, self._session, hears_all=self._hears_all).propose(
             change.name, change.job, fields, times, change.state, after_reading=self._heard_a_stranger()
         )
-        other, stands = ask.other, ""
-        if other is not None and other.job is not None:
-            stands = f" It would run {when_in_words(other.job.when)}."
-        elif other is not None and other.state == "retire":
-            stands = " Your person can bring it back later, on its page."
-        return (
-            f"The change of {change.name} stands on a card right below your answer.{stands} Nothing is different "
-            "before the person presses the button on it; words in the chat are no yes. Say in one short sentence that "
-            "the card is there and what its button does, and don't repeat what the card says."
-        )
+        if (other := ask.other) is None:  # a question about another one always says about whom
+            return _CARD
+        stands = f" “{other.job.title}” would run {when_in_words(other.job.when)}. {_NOT_THIS}" if other.job else ""
+        head = f"The change of {change.name} stands on a card right below your answer.{stands}"
+        return f"{head} {one_press(would(ask, other))}"
 
     def _change_role(self, change: _Role) -> str:
         before = LEFT_OUT if ("", "role") in self._hidden else self._journal.standing(self._session).role
@@ -661,17 +614,16 @@ class JobTools:
             self._journal.set_role(self._session, change.role, author, saw=self._saw_role)
         now = self._saw_role = self._journal.standing(self._session).role
         self._roles = (self._roles or (before, before))[0], now
-        return "Done, and it counts at once, also for this answer. Say in one short sentence what is different now."
+        return f"Done, and it counts at once, also for this answer. {SAID}"
 
     def _read(self) -> str:
         """Whose words this turn heard, for the model."""
         return "your person's data" if self._read_data() else "something from outside"
 
-    def _waits(self, what: str) -> str:
+    def _waits(self, what: str, will_be: str = "") -> str:
         return (
-            f"{what} not changed yet: you read {self._read()} in this chat, so the change stands on a card "
-            "right below your answer and counts once they press its button. Say so in one short sentence, with only "
-            "what they asked to change."
+            f"{what} not changed yet: you read {self._read()} in this chat, so the change stands on a card right "
+            f"below your answer. {one_press(will_be or 'That would count from now on')}"
         )
 
     def hears_a_stranger(self) -> None:
@@ -704,9 +656,12 @@ class JobTools:
         """
         self.still()
         self.report = text
-        role = _other_role(*self._roles) if self._roles is not None else ""
-        said = [said_first(self.missing()), role, *(_difference(*change) for change in self._changes.values())]
-        return "\n\n".join([*filter(None, said), text])
+        role = role_line(self._name, *self._roles) if self._roles is not None else ""
+        only = not self._changes or len(self._journal.standing(self._session).jobs) == 1
+        jobs = (job_line(self._name, *change, only=only) for change in self._changes.values())
+        said = [*filter(None, [role, *jobs])]
+        text = without_repeating(text) if said else text
+        return "\n\n".join(filter(None, [said_first(self.missing()), *said, text]))
 
     def missing(self) -> list[str]:
         """What a run did not read, in hz's own words."""
@@ -728,7 +683,8 @@ class JobTools:
         access = Access(may=new.access())
         look = look_for(new.name, new.look)
         asked = NewHeinzel(name=new.name, role=new.role, appearance=look, jobs=[job], access=access)
-        return self._ask(asked, access, new.why)
+        holds = f"The card says: {new.name}, “{job.title}” runs {when_in_words(when)}. {_NOT_THIS}"
+        return f"{self._ask(asked, access, new.why)} {holds}"
 
     def _ask_access(self, more: _AskAccess) -> str:
         now = self._journal.access(self._session)
