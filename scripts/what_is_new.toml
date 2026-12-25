@@ -4,9 +4,12 @@
 
 1530 = []  # behind a flag: nobody has it yet
 1531 = ["hz stays quick with many pages open."]
+1533 = ["A Heinzel can read your work items, calendar and documents once you press yes."]
+1537 = []  # nobody notices it
 1538 = ["Suggestions about Heinzel can go to a list of their own."]
 1541 = ["Macs get only the native app."]
 1543 = []  # for those who write plugins
+1544 = ["Share and Copy link wait until the link is ready."]
 1553 = ["A tool that needs no sign-in no longer offers you one."]
 1559 = ["No job starts any more in the middle of an update."]
 1562 = [
