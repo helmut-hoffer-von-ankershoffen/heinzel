@@ -178,6 +178,7 @@ Status says whether we agreed. The second line of the Status column says whether
 | [0191](0191-ending-is-easy-and-what-comes-next-decides-the-choices.md) Ending is easy, and what comes next decides the choices | proposed · 22 Dec<br>partial |  |
 | [0192](0192-a-heinzel-works-in-a-folder-you-give-it-as-a-hosted-coding-session.md) A Heinzel works in a folder you give it, as a hosted coding session | proposed · 24 Dec<br>planned |  |
 | [0193](0193-a-heinzel-reads-a-kind-of-your-data-once-you-pressed-yes.md) A Heinzel reads a kind of your data once you pressed yes | proposed · 24 Dec<br>built |  |
+| [0194](0194-a-heinzel-has-jobs-and-you-approve-what-each-may-do.md) A Heinzel has jobs, and you approve what each may do | proposed · 25 Dec<br>partial |  |
 
 </div>
 <!-- adr-index:end -->
