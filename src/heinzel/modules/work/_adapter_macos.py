@@ -20,6 +20,7 @@ from pathlib import Path
 from heinzel import HeinzelError
 from heinzel.modules.work._adapter_gate import Dial, Gate, dial
 from heinzel.modules.work._boundary import Boundary
+from heinzel.modules.work._folders import disk_path
 from heinzel.modules.work._rules import Rule, digest, profile, rules
 
 SANDBOX = "/usr/bin/sandbox-exec"
@@ -72,7 +73,8 @@ class Program:
             HeinzelError: If there is no such program.
         """
         try:
-            real = self.path.resolve(strict=True)
+            found = self.path.resolve(strict=True)
+            real = disk_path(found.parent) / found.name  # of a file with two names the disk may tell the other
             with real.open("rb") as file:
                 return Measured(real, self.version, hashlib.file_digest(file, "sha256").hexdigest())
         except OSError as exc:

@@ -8,14 +8,17 @@ import pytest
 
 from heinzel import HeinzelError
 from heinzel.modules.work._boundary import Boundary, prepare_git
+from heinzel.modules.work._folders import DATA_VOLUME, disk_path
+from tests.unit.modules.work.folders_test import spelled
 
 pytestmark = pytest.mark.unit
 
 
 @pytest.fixture
 def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    home = (tmp_path / "home").resolve()
+    home = disk_path(tmp_path) / "home"
     (home / ".ssh").mkdir(parents=True)
+    (home / ".config").mkdir()
     monkeypatch.setenv("HOME", str(home))
     return home
 
@@ -69,12 +72,82 @@ def test_a_link_to_the_home_folder_is_the_home_folder(boundary, home):
     assert "not for it" in refusal(replace(boundary, toolchains=(home / "innocent",)))
 
 
+@pytest.mark.parametrize(
+    ("folder", "other"),
+    [
+        (".ssh", ".SSH"),
+        (".ssh", ".\N{LATIN SMALL LETTER LONG S}sh"),
+        (".config", ".con\N{LATIN SMALL LIGATURE FI}g"),
+        ("hz", "HZ"),
+    ],
+)
+def test_a_private_folder_in_other_letters_is_private(boundary, home, folder, other):
+    same = spelled(home / folder, home / other)
+    assert "not for it" in refusal(replace(boundary, toolchains=(same,)), home / "hz")
+    (home / folder / "inner").mkdir()
+    assert "lies in" in refusal(replace(boundary, toolchains=(same / "inner",)), home / "hz")
+
+
+@pytest.mark.parametrize("folder", ["", "..", ".ssh", "hz"])
+def test_a_private_folder_by_the_data_volume_is_private(boundary, home, folder):
+    same = spelled(home / folder, DATA_VOLUME / (home / folder).relative_to("/"))
+    assert "folder" in refusal(replace(boundary, toolchains=(same,)), home / "hz")
+
+
+@pytest.mark.parametrize("folder", [DATA_VOLUME, DATA_VOLUME.parent, DATA_VOLUME.parent.parent])
+def test_the_data_volume_holds_everything(boundary, folder):
+    if not DATA_VOLUME.is_dir():
+        pytest.skip("this system has no data volume")
+    assert "not for it" in refusal(replace(boundary, toolchains=(folder,)))
+
+
+def test_a_home_folder_given_in_other_letters_is_the_home_folder(boundary, home, monkeypatch):
+    same = spelled(home, home.parent / "HOME")
+    assert "not for it" in refusal(replace(boundary, toolchains=(same,)))
+    monkeypatch.setenv("HOME", str(same))
+    (home / ".ssh/keys").mkdir()
+    assert "not for it" in refusal(replace(boundary, toolchains=(home,)))
+    assert "lies in" in refusal(replace(boundary, toolchains=(home / ".ssh/keys",)))
+    assert boundary.checked([home / "hz"]) == boundary
+
+
+@pytest.mark.parametrize("private", ["tools/later", "tools/later/deep", "code/../tools/later"])
+def test_no_tool_folder_may_hold_a_private_folder_that_comes_later(boundary, home, private):
+    assert "not for it" in refusal(boundary, home / private)
+
+
+def test_a_private_folder_that_comes_later_counts_in_other_letters_too(boundary, home):
+    assert "not for it" in refusal(boundary, spelled(home / "tools", home / "TOOLS") / "later")
+
+
+def test_a_sign_in_folder_that_is_a_link_is_where_it_leads(boundary, home):
+    (home / "dotfiles/aws/inner").mkdir(parents=True)
+    (home / ".aws").symlink_to(home / "dotfiles/aws")
+    assert "not for it" in refusal(replace(boundary, toolchains=(home / "dotfiles",)))
+    assert "lies in" in refusal(replace(boundary, toolchains=(home / "dotfiles/aws/inner",)))
+
+
+def test_a_folder_given_in_other_letters_becomes_the_disk_s_own(boundary, home):
+    tools = spelled(home / "tools", home / "TOOLS")
+    double = replace(boundary, toolchains=(tools, home / "tools"), temporary=boundary.temporary.with_name("Temporary"))
+    assert double.checked() == boundary
+
+
+def test_a_folder_that_cannot_be_opened_is_refused(boundary, home):
+    (home / "closed").mkdir(mode=0)
+    assert "can't be opened" in refusal(replace(boundary, toolchains=(home / "closed",)))
+
+
 def test_the_folders_may_not_lie_in_each_other(boundary):
     inner = boundary.worktree / "inner"
     inner.mkdir()
     assert "in each other" in refusal(replace(boundary, temporary=inner))
     assert "in each other" in refusal(replace(boundary, toolchains=(inner,)))
+    assert "in each other" in refusal(replace(boundary, toolchains=(boundary.worktree.parent,)))
     assert "in each other" in refusal(replace(boundary, temporary=boundary.worktree))
+    same = spelled(boundary.worktree, boundary.worktree.with_name("WORK"))
+    assert "in each other" in refusal(replace(boundary, temporary=same / "INNER"))
+    assert "in each other" in refusal(replace(boundary, toolchains=(same,)))
 
 
 def test_a_worktree_in_a_folder_named_git_is_refused(boundary):

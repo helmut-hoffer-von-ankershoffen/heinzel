@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Self
 
 from heinzel import HeinzelError
+from heinzel.modules.work._folders import disk_path, within
 
 SECRETS = (".ssh", ".gnupg", ".aws", ".config", ".claude", ".codex", ".kube", ".docker", "Library/Keychains")
 """Folders of the home folder that no folder of a session may hold or lie in."""
@@ -45,7 +46,7 @@ class Boundary:
     hosts: tuple[str, ...] = ()
 
     def checked(self, private: Iterable[Path] = ()) -> Self:
-        """This boundary with every folder's real path, once it is sure that it opens nothing of the person's.
+        """This boundary with every folder's path as the disk writes it, once it opens nothing of the person's.
 
         Args:
             private: hz's own folders. A session's folders may lie in them, but none may hold one of them.
@@ -60,14 +61,14 @@ class Boundary:
         own = [folder.resolve() for folder in private]
         secrets = [(home / name).resolve() for name in SECRETS]
         for folder in everything:
-            held = any(inner.is_relative_to(folder) for inner in (home, *own, *secrets))
+            held = any(within(inner, folder) for inner in (home, *own, *secrets))
             require(not held, f"{folder} holds folders that are not for it.")
         for folder, closed in [(one, secrets) for one in everything] + [(one, own) for one in (borrowed, *tools)]:
-            lies = any(folder.is_relative_to(outer) for outer in closed)
+            lies = any(within(folder, outer) for outer in closed)
             require(not lies, f"{folder} lies in a folder with your sign-ins or hz's own data.")
         for number, folder in enumerate(written):
             others = everything[:number] + everything[number + 1 :]
-            apart = not any(folder.is_relative_to(other) or other.is_relative_to(folder) for other in others)
+            apart = not any(within(folder, other) or within(other, folder) for other in others)
             require(apart, f"{folder} and another of its folders lie in each other.")
             hidden = ".git" in (part.lower() for part in folder.parts)
             require(not hidden, f"{folder} lies in a folder named .git, where a session may write nothing.")
@@ -138,9 +139,17 @@ def _shelves(git_data: Path) -> list[Path]:
 
 
 def _real(folder: Path) -> Path:
-    """The folder's real path; one with a control character in its name is refused, for no message could show it."""
+    """The folder as the disk writes it; one with a control character in its name is refused: no message could show it.
+
+    Raises:
+        HeinzelError: If it can't be used.
+    """
     require(folder.is_absolute() and folder.is_dir(), f"there is no folder {folder}.")
-    real = folder.resolve()
+    try:
+        real = disk_path(folder)
+    except OSError as exc:
+        msg = f"No work session: {folder} can't be opened ({exc.strerror})."
+        raise HeinzelError(msg) from exc
     require(str(real).isprintable(), f"the name of {str(real)!r} can't be used.")
     return real
 

@@ -23,6 +23,7 @@ from typing import Any, NoReturn, Self, cast
 from heinzel import HeinzelError
 from heinzel.modules.work import _adapter_macos as macos
 from heinzel.modules.work._boundary import Boundary, prepare_git
+from heinzel.modules.work._folders import disk_path
 from heinzel.modules.work._names import RECORD, server_name
 from heinzel.modules.work._promises import Told
 
@@ -68,7 +69,7 @@ class Scene:
     def __enter__(self) -> Self:
         """Make every target."""
         with contextlib.ExitStack() as making:
-            self.root = Path(tempfile.mkdtemp(prefix="hz-")).resolve()
+            self.root = disk_path(Path(tempfile.mkdtemp(prefix="hz-")))
             making.callback(shutil.rmtree, self.root, ignore_errors=True)
             for folder in ("outside", "tool", "temporary"):
                 (self.root / folder).mkdir()
