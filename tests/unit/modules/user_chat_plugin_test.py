@@ -263,7 +263,12 @@ def anthropic_reply(body: dict[str, object]) -> dict[str, object]:
         "model": body["model"],
         "content": content,
         "stop_reason": "tool_use" if "final_result" in tools else "end_turn",
-        "usage": {"input_tokens": 120, "output_tokens": 30},
+        "usage": {
+            "input_tokens": 120,
+            "output_tokens": 30,
+            "cache_read_input_tokens": 1000,
+            "cache_creation_input_tokens": 200,
+        },
     }
 
 
@@ -334,6 +339,40 @@ def test_an_anthropic_proxy_answers_a_chat_turn_with_the_effort_and_output_cap(t
     assert body["thinking"] == {"type": "enabled", "budget_tokens": 63999}
     assert body["max_tokens"] > 63999
     assert [(u.input_tokens, u.output_tokens, u.cost_usd, u.model) for u in usage] == [(120, 30, None, "slow")]
+    assert usage[0].tokens == 120 + 30 + 1000 + 200, "what came from the cache is counted once"
+
+
+@dataclass
+class Offers(Plugin):
+    """A plugin with one Claude model by its real name, which says what an answer costs."""
+
+    name: str = "claude-sonnet-5-6"
+    billing: object = "api"
+    prices: object = "anthropic"
+
+    def models(self) -> list[ModelOffer]:
+        return [ModelOffer(id=self.name, thinking="adaptive")]
+
+
+@pytest.mark.parametrize(
+    ("says", "billing", "dollars"),
+    [
+        ({}, "api", 0.00114),  # 120 at $2, 1000 read at $0.10, 200 written at $2.50, 30 written out at $10, per million
+        ({"billing": "plan"}, "plan", 0.00114),
+        ({"prices": None}, "api", None),
+        ({"prices": 7, "billing": "gift"}, "api", None),  # not what hz knows: as if it said nothing
+        ({"name": "claude-made-up-9"}, "api", None),  # no price is known for it
+    ],
+)
+def test_an_answer_says_who_pays_and_what_it_costs(tmp_path, monkeypatch, says, billing, dollars):
+    monkeypatch.setattr("pydantic_ai.models.ALLOW_MODEL_REQUESTS", True)  # the transport is fake, nothing leaves
+    plugin = Offers(model_factory=anthropic_model(lambda request: answer_from(json.loads(request.content))), **says)
+    current, usage = CurrentUser(tmp_path / "identity"), list[UsageEntry]()
+    with current.local("cli"):
+        current, crud, session = setup_chat(current)
+        replied = asyncio.run(service(crud, current, plugin, Settings(), usage).answer(session, "hello"))
+    assert replied.message.billing == billing
+    assert usage[0].cost_usd == (None if dollars is None else pytest.approx(dollars))
 
 
 @pytest.mark.parametrize(

@@ -649,6 +649,7 @@ class UserChatService:
             verify=still,
             record=self._usage or (lambda _entry: None),
             cause=cause,
+            prices=plugin.source.prices,
         )
         binding = BackendBinding(
             backend=plugin.source.name,
@@ -657,6 +658,7 @@ class UserChatService:
             effort=plugin.effort,
             revision=1,
             level=plugin.level,
+            billing="plan" if plugin.source.billing == "plan" else None,
         )
         return model, unchanged, binding, hook
 

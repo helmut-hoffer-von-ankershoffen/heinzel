@@ -125,8 +125,8 @@ _READ_TOOLS: dict[str, Callable[[dict[str, JsonValue]], str]] = {"text.word_coun
 
 
 def _billing(binding: BackendBinding) -> Literal["plan", "api"]:
-    """A plugin's models (mode `api`) bill per token at no known price; a CLI model is a subscription plan."""
-    return "api" if binding.mode == "api" else "plan"
+    """What the way to the AI says; else a plugin's models (mode `api`) bill per token and a CLI model is a plan."""
+    return binding.billing or ("api" if binding.mode == "api" else "plan")
 
 
 class InteractiveTurn:

@@ -4,7 +4,8 @@ The plugin built a plain `pydantic_ai.models.Model`; hz's engine runs it with Py
 capability hooks each model request: before it, it checks (off the event loop, without calling the plugin) that what
 hz owns still holds: the owner, the access, the chosen model and effort, the budget mode and the plugin's version.
 It adds the chosen effort in the model's own style and hz's output cap. After a response it records the tokens the
-model reported, with no dollar cost; a usage log that fails is logged, never a failed answer. A failure becomes a
+model reported, with dollars when the plugin says whose list prices hold; a usage log that fails is logged, never a
+failed answer. A failure becomes a
 clean `PluginModelError` that never repeats a provider's response body, an exception's text or a header.
 """
 
@@ -27,6 +28,7 @@ from heinzel.kernel import ModelOffer, UsageCause
 from heinzel.kernel._logging import log_event
 from heinzel.kernel.ai._ai_models import PluginModelError, effort_settings, model_failure
 from heinzel.modules.heinzel._engine import TurnDeps
+from heinzel.services.ai._spent import fresh_input, list_price
 
 logger = logging.getLogger(__name__)
 
@@ -50,6 +52,8 @@ class PluginTurnGuard(AbstractCapability[TurnDeps]):
     verify: Callable[[], None]
     record: Callable[[UsageEntry], None]
     cause: UsageCause = "chat"
+    prices: str | None = None
+    """The provider whose list prices hold for the model; None when the plugin names none."""
     responses: int = field(default=0, init=False)
 
     def get_model_settings(self) -> ModelSettings:
@@ -94,11 +98,11 @@ class PluginTurnGuard(AbstractCapability[TurnDeps]):
             cause=self.cause,
             access=self.access,
             model=response.model_name or self.offer.id,
-            input_tokens=usage.input_tokens,
+            input_tokens=fresh_input(usage),
             output_tokens=usage.output_tokens,
             cache_read_tokens=usage.cache_read_tokens,
             cache_write_tokens=usage.cache_write_tokens,
-            cost_usd=None,
+            cost_usd=list_price(response, self.prices),
         )
         try:
             self.record(entry)
@@ -115,6 +119,7 @@ def guard(  # noqa: PLR0913 - every part of the turn's policy, by keyword
     verify: Callable[[], None],
     record: Callable[[UsageEntry], None],
     cause: UsageCause,
+    prices: str | None = None,
 ) -> PluginTurnGuard:
     """The capability for one turn on `offer` through the AI access option `access`."""
-    return PluginTurnGuard(access, offer, effort_settings(offer, effort), verify, record, cause)
+    return PluginTurnGuard(access, offer, effort_settings(offer, effort), verify, record, cause, prices)

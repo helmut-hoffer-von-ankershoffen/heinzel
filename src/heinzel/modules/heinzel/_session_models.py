@@ -91,6 +91,11 @@ class BackendBinding(BaseModel):
         description="The Heinzel's level this turn asked for and ran as, when levels choose the model (ADR 0158).",
         exclude_if=lambda value: value is None,
     )
+    billing: Billing | None = Field(
+        default=None,
+        description="Who pays for the turn, when the plugin's models run on a subscription plan.",
+        exclude_if=lambda value: value is None,
+    )
 
 
 class AttachmentRef(BaseModel):

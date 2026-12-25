@@ -24,7 +24,7 @@ from pydantic_ai.models.test import TestModel
 from heinzel import Budget, Config, Credentials, CurrentUser, HeinzelError, McpServer, Progress, Settings, ToolProfile
 from heinzel.kernel import AiModelsSource, EnvironmentBackend, ModelOffer, _claude_code
 from heinzel.kernel.ai import _ai_models
-from heinzel.kernel.ai._ai_models import OUTPUT_TOKENS, PROMPT_CACHE
+from heinzel.kernel.ai._ai_models import EFFORT_BUDGETS, OUTPUT_TOKENS, PROMPT_CACHE
 from heinzel.modules.ai.access._engine_history import SessionHistory
 from heinzel.modules.ai.access._engine_runner import ENGINE, EngineModel, EngineRunner, SelectedModels
 from heinzel.modules.ai.access._models import AccessSettings
@@ -313,7 +313,7 @@ def test_a_plugin_s_chosen_model_and_effort(tmp_path: Path) -> None:
     assert (chosen.label, chosen.settings) == (
         "acme-large",
         {
-            "max_tokens": OUTPUT_TOKENS,
+            "max_tokens": EFFORT_BUDGETS["high"] + OUTPUT_TOKENS,
             "anthropic_thinking": {"type": "adaptive"},
             "anthropic_effort": "high",
             **PROMPT_CACHE,

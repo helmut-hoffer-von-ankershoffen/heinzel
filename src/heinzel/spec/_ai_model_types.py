@@ -31,7 +31,7 @@ from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Literal, Protocol
 
 from pydantic import ConfigDict, Field, StringConstraints
 
-from heinzel.spec._agent_models import Effort
+from heinzel.spec._agent_models import Billing, Effort
 from heinzel.spec._config import ModuleSettings
 from heinzel.spec._errors import HeinzelError
 from heinzel.spec._model import BaseModel
@@ -138,7 +138,9 @@ class AiModels(Protocol):
     """A plugin's models, run by hz's Pydantic AI engine (capability `ai-models`, interface 1.0, ADR 0159).
 
     Provide it with `module.provides("ai-models", modes={"read"}, hosts=[...], name="acme")`. Optional plain
-    attributes `title` and `summary` (str) name the AI access option; the adapter's name is used when absent.
+    attributes `title` and `summary` (str) name the AI access option; the adapter's name is used when absent. Two more
+    say what an answer costs: `billing`, `"plan"` when a subscription pays and else `"api"`, and `prices`, the provider
+    whose list prices hold for these models, e.g. `"anthropic"`; without it hz records tokens and no dollars.
     Optional method: `test(model_id: str) -> AccessTest`, the plugin's own live check; without it, hz sends one short
     request through `model()`.
     """
@@ -217,6 +219,17 @@ class AiModelsSource:
     unanswered: Path | None = None
     """Where hz keeps the ids of models that didn't answer `hz ai access test --all`, a private file in the profile's
     state; none: nothing is kept and no model is marked."""
+
+    @property
+    def billing(self) -> Billing:
+        """Who pays for an answer: `plan` when the plugin says a subscription does, else `api`."""
+        return "plan" if getattr(self.adapter, "billing", None) == "plan" else "api"
+
+    @property
+    def prices(self) -> str | None:
+        """The provider whose list prices hold for these models; None when the plugin names none."""
+        named = getattr(self.adapter, "prices", None)
+        return named if isinstance(named, str) and named else None
 
 
 class AiModelOptions:

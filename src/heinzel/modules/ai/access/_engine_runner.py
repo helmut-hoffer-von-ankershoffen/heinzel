@@ -55,6 +55,7 @@ from heinzel.modules.ai.access._mcp_stdio import McpError, StdioMcp, tool_name
 from heinzel.modules.ai.access._models import AccessSettings, Bindings
 from heinzel.modules.ai.access._pydantic import NAME as MODEL_API
 from heinzel.modules.ai.access._pydantic import PydanticAiAccess
+from heinzel.services.ai._spent import fresh_input
 
 if TYPE_CHECKING:
     from pydantic_ai.messages import ModelMessage
@@ -437,7 +438,7 @@ class EngineRunner:
                 "warnings": kept,
                 "turns": used.requests,
                 "usage": TokenUsage(
-                    input_tokens=used.input_tokens,
+                    input_tokens=fresh_input(used),
                     output_tokens=used.output_tokens,
                     cache_read_tokens=used.cache_read_tokens,
                     cache_write_tokens=used.cache_write_tokens,

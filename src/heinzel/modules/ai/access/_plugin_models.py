@@ -88,7 +88,7 @@ class PluginModelsAccess:
             installed=bool(offers),
             models=[o.id for o in offers],
             unavailable_models=[o.id for o in offers if o.available is False],
-            billing="api",
+            billing=source.billing,
             core_engine=True,
             runner=ENGINE_RUNNER,
         )

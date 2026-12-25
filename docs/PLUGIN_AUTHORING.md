@@ -408,14 +408,15 @@ marks for its intelligence level (ADR 0158). Reference
 | `AiModels.model(model_id) -> Model` | A ready `pydantic_ai.models.Model`, built without calling it. Called only with a listed, available id, off the event loop, once per turn. Raise `ModelUnavailableError` for an id you can't serve. |
 | `AiModels.test(model_id) -> AccessTest` | Optional: your own live check. Without it, Heinzel sends one short request. |
 | `title`, `summary` | Optional attributes: what the option is called and one sentence about it. |
+| `billing`, `prices` | Optional attributes: `"plan"` when a subscription pays, else `"api"`; and the provider whose list prices hold for these models, such as `"anthropic"`. Without `prices` Heinzel records tokens and no dollars. |
 | `ModelOffer` | `id` (required), and optional `title` (shown instead of the id), `description`, `aliases`, `context_window`, `efforts`, `tools` (default true), `thinking` (`"adaptive"` or `"budget"`: Anthropic's two effort styles, which Heinzel maps; leave unset to handle effort yourself) `available` (default true; false keeps it visible, marked unavailable, and refused) and `level` (`"low"`, `"medium"` or `"high"`: the model Heinzel picks for that level; mark at most one offer per level). |
 | `ModelUnavailableError(model_id, others=None, reason="")` | The model can't be used now; the message names others to pick. |
 
 Within interface 1.x, changes are additive only: new optional fields and new optional methods. Never put a secret
 into an exception message: Heinzel shows failure messages, cut short.
 
-Heinzel sets each request's `max_tokens` itself: 16384 tokens of output, plus the thinking budget for a `budget`
-model. It also turns on Pydantic AI's Anthropic prompt
+Heinzel sets each request's `max_tokens` itself: 16384 tokens of output, plus room for the thinking of a
+`budget` or `adaptive` model, which counts in the same number. It also turns on Pydantic AI's Anthropic prompt
 caching of instructions and tool definitions; models of other APIs ignore it. The conformance kit only warns when
 `model()` accepts an unknown or unavailable id, since Heinzel never asks for one; refuse it anyway.
 
