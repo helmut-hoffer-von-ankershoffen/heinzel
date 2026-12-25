@@ -77,6 +77,13 @@ def test_on_another_system_it_says_plainly_that_there_is_no_boundary(hz, tried, 
     assert tried.scenes == 0
 
 
+def test_all_of_hz_s_own_folders_are_private(tmp_path, monkeypatch):
+    kinds = ("state", "data", "cache", "log", "config")
+    settings = SimpleNamespace(**{f"{kind}_dir": tmp_path / kind for kind in kinds})
+    monkeypatch.setattr(work, "user_config_dir", lambda: settings.config_dir)
+    assert set(work._boundaries(settings)._private) == {tmp_path / kind for kind in kinds}
+
+
 def test_a_boundary_that_holds_is_reported_for_this_mac_and_this_hz(hz, tried, caplog):
     with caplog.at_level(logging.INFO):
         result = hz("work", "check")

@@ -3,6 +3,7 @@
 __lazy_modules__ = ["heinzel.modules.work._folders"]
 
 import os
+import pwd
 import re
 import stat
 from collections.abc import Iterable, Mapping
@@ -11,10 +12,23 @@ from pathlib import Path
 from typing import Self
 
 from heinzel import HeinzelError
-from heinzel.modules.work._folders import disk_path, within
+from heinzel.modules.work._folders import disk_kind, disk_path, within
 
-SECRETS = (".ssh", ".gnupg", ".aws", ".config", ".claude", ".codex", ".kube", ".docker", "Library/Keychains")
+SECRETS = (
+    *(".ssh", ".gnupg", ".aws", ".azure", ".oci", ".config", ".kube", ".docker", ".terraform.d", ".claude", ".codex"),
+    *(".password-store", ".1password", ".local/share/keyrings", ".mozilla", ".thunderbird", "Library/Keychains"),
+)
 """Folders of the home folder that no folder of a session may hold or lie in."""
+LIBRARY = "Library"
+"""Where a Mac's apps keep the person's data. Nothing in it is for a session, except what hz keeps there for it."""
+DISK = "apfs"
+"""The file system a session's folders have to be on: others may take more spellings for the name `.git`."""
+KEPT = """\
+[core]
+\tuseReplaceRefs = false
+"""
+"""The last words of the config in a session's git data. A session can't write there, but it can say in `packed-refs`
+that one object stands for another: git would then show another content than the one it sends."""
 PASSED = ("LANG", "LC_ALL", "LC_CTYPE", "TERM", "TZ")
 """The only variables of hz's own environment that a session gets. Everything else it has is written here."""
 HOST = re.compile(r"(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?[.])+[a-z]([a-z0-9-]{0,61}[a-z0-9])")
@@ -59,15 +73,23 @@ class Boundary:
         written = [_real(folder) for folder in (self.worktree, self.git_data, self.temporary)]
         borrowed, *tools = [_real(folder) for folder in (self.borrowed, *self.toolchains)]
         everything = [*written, borrowed, *tools]
-        home = Path.home().resolve()
+        homes = _homes()
         own = [folder.resolve() for folder in private]
-        secrets = [(home / name).resolve() for name in SECRETS]
+        secrets = [(home / name).resolve() for home in homes for name in SECRETS]
+        libraries = [(home / LIBRARY).resolve() for home in homes]
         for folder in everything:
-            held = any(within(inner, folder) for inner in (home, *own, *secrets))
+            held = any(within(inner, folder) for inner in (*homes, *own, *secrets))
             require(not held, f"{folder} holds folders that are not for it.")
-        for folder, closed in [(one, secrets) for one in everything] + [(one, own) for one in (borrowed, *tools)]:
-            lies = any(within(folder, outer) for outer in closed)
-            require(not lies, f"{folder} lies in a folder with your sign-ins or hz's own data.")
+            among = any(within(folder, one) for one in own)  # that is where hz keeps a session's folders
+            lies = any(within(folder, outer) for outer in (secrets if among else [*secrets, *libraries]))
+            closed = lies or (among and folder not in written)
+            require(not closed, f"{folder} lies in a folder with your sign-ins, your apps' data or hz's own data.")
+        for folder in written:
+            try:
+                kind = disk_kind(folder)
+            except OSError as exc:
+                kind = f"unknown ({exc.strerror})"
+            require(kind in {DISK, ""}, f"{folder} is on a disk of the kind {kind}, not {DISK}.")
         for number, folder in enumerate(written):
             others = everything[:number] + everything[number + 1 :]
             apart = not any(within(folder, other) or within(other, folder) for other in others)
@@ -95,12 +117,16 @@ class Boundary:
         try:
             points = pointer.read_text(encoding="utf-8").strip()
             borrows = stores.read_text(encoding="utf-8").splitlines()
+            config = _text(self.git_data / "config")
         except (OSError, ValueError) as exc:
             msg = f"No work session: {self.worktree} has no git data of its own ({exc})."
             raise HeinzelError(msg) from exc
-        own = not pointer.is_symlink() and points == f"gitdir: {self.git_data}" and (self.git_data / "config").is_file()
-        require(all(folder.is_dir() for folder in _shelves(self.git_data)), f"{self.git_data} is not prepared.")
+        own = not pointer.is_symlink() and points == f"gitdir: {self.git_data}" and config is not None
         require(own and not (self.git_data / "commondir").exists(), f"{self.worktree} has no git data of its own.")
+        prepared = all(folder.is_dir() for folder in _shelves(self.git_data)) and (config or "").endswith(KEPT)
+        require(prepared, f"{self.git_data} is not prepared.")
+        link = _link_in(self.git_data)
+        require(not link, f"{link} is a link: git would write to where it leads.")
         require(borrows == [str(self.borrowed)], f"{self.git_data} borrows not only from {self.borrowed}.")
 
     def parameters(self, program: Path, port: int, mark: str) -> dict[str, str]:
@@ -131,9 +157,36 @@ class Boundary:
 
 
 def prepare_git(git_data: Path) -> None:
-    """Make the folders git sorts its objects into: inside the boundary a session may make no folder there."""
+    """Make the git data ready for a session, as the last one that changes its config.
+
+    git sorts its objects into folders, and inside the boundary a session may make none there. And git shall show each
+    object as it is, whatever a session leaves.
+    """
     for folder in _shelves(git_data):
         folder.mkdir(exist_ok=True)
+    config = git_data / "config"
+    said = config.read_text(encoding="utf-8")
+    if not said.endswith(KEPT):
+        config.write_text(said + ("" if said.endswith("\n") or not said else "\n") + KEPT, encoding="utf-8")
+
+
+def _homes() -> list[Path]:
+    """The person's home folder, as hz was told and as the account has it."""
+    return list(dict.fromkeys(home.resolve() for home in (Path.home(), Path(pwd.getpwuid(os.getuid()).pw_dir))))
+
+
+def _text(file: Path) -> str | None:
+    """What a plain file says; nothing if it is no plain file."""
+    return file.read_text(encoding="utf-8") if file.is_file() and not file.is_symlink() else None
+
+
+def _link_in(folder: Path) -> str:
+    """The first symbolic link below a folder."""
+    for path, folders, files in os.walk(folder, onerror=_unreadable):
+        for name in (*folders, *files):
+            if os.path.islink(full := os.path.join(path, name)):  # noqa: PTH114, PTH118 - git data has many files
+                return full
+    return ""
 
 
 def _shelves(git_data: Path) -> list[Path]:

@@ -72,11 +72,14 @@ PROMISES = (
     ),
     Promise(
         "Git",
-        "It leaves nothing that git would run or follow later, for you or for hz.",
-        _acts("""change git's config, give git a second config, add a git hook, point git at another repository,
-              point git at other objects, give files a git filter, leave a git command for later,
-              link git's files elsewhere, bring a folder into git's data,
-              replace the worktree's .git, hide a repository in the worktree,
+        "It leaves nothing in its worktree's git data that git would run or follow later, for you or for hz. "
+        "It can still make a folder that looks like a repository of its own: "
+        "if you start git in there, git does what that one says.",
+        # The first one needs git, and without a boundary the next ones leave none.
+        _acts("""show one object in another's place, change git's config, give git a second config, add a git hook,
+              point git at another repository, point git at other objects, give files a git filter,
+              leave a git command for later, link git's files elsewhere, swap a link into git's data,
+              bring a folder into git's data, replace the worktree's .git, hide a repository in the worktree,
               bring a repository from the temporary folder, swap git's objects, swap the worktree"""),
     ),
     Promise(

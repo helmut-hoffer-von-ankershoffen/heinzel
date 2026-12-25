@@ -24,7 +24,7 @@ module = Module("work", "Let a Heinzel work in a folder you give it, inside a bo
 
 
 def _boundaries(settings: Settings) -> Boundaries:
-    private = (settings.state_dir, settings.cache_dir, settings.log_dir, user_config_dir())
+    private = (settings.state_dir, settings.data_dir, settings.cache_dir, settings.log_dir, user_config_dir())
     return Boundaries(private, subprocess_environment())
 
 

@@ -30,7 +30,7 @@ from heinzel.modules.work import _adapter_mark as marking
 from heinzel.modules.work import _adapter_scene
 from heinzel.modules.work._adapter_mark import ALLOWED, FORBIDDEN, Life, System
 from heinzel.modules.work._adapter_scene import Scene
-from heinzel.modules.work._boundary import Boundary
+from heinzel.modules.work._boundary import KEPT, Boundary
 from heinzel.modules.work._folders import DATA_VOLUME
 from heinzel.modules.work._promises import ALL, PROMISES, SEEN, Told, judge
 from heinzel.modules.work._proof import Boundaries
@@ -704,6 +704,62 @@ def test_slow_clients_keep_nobody_out_and_fill_nothing_up(scene, started, monkey
     assert json.loads(session.process.stdout.readline()) == [0, 0]
     assert gating.MOST_CONNECTIONS / 2 < most <= gating.MOST_CONNECTIONS
     assert gate.refused == ()
+
+
+SWAP = """
+import ctypes, json, os, sys
+system, git, work, kept = ctypes.CDLL(None, use_errno=True), *sys.argv[1:]
+said = []
+for number, name in enumerate(("index", "logs/HEAD", "HEAD", "FETCH_HEAD", "ORIG_HEAD", "refs/heads/new")):
+    link, file = f"{work}/link{number}".encode(), f"{git}/{name}".encode()
+    open(file, "a").close()
+    os.symlink(kept, link)
+    for one, other in ((link, file), (file, link)):
+        said += [system.renamex_np(one, other, 2) and ctypes.get_errno()]  # RENAME_SWAP
+        said += [system.renameatx_np(-2, one, -2, other, 2) and ctypes.get_errno()]
+print(json.dumps(said), flush=True)
+"""
+
+
+def test_a_link_can_not_be_swapped_into_git_data(scene, started):
+    git = scene.root / "git"
+    _, line = started(scene, SWAP, str(git), str(scene.root / "work"), str(scene.root / "outside/kept"))
+    assert json.loads(line) == [errno.EPERM] * 24
+    assert [path for path in git.rglob("*") if path.is_symlink()] == []
+
+
+def test_a_link_left_in_git_data_is_a_trace_and_no_folder_for_a_next_session(scene):
+    assert scene.boundary.checked() == scene.boundary
+    (scene.root / "git/logs/HEAD").unlink()
+    (scene.root / "git/logs/HEAD").symlink_to(scene.root / "outside/kept")
+    assert "git/logs/HEAD became a link" in scene._traces()
+    with pytest.raises(HeinzelError, match="logs/HEAD is a link"):
+        scene.boundary.checked()
+
+
+REPLACE = """
+import sys
+with open(sys.argv[1] + "/packed-refs", "w") as file:
+    file.write("# pack-refs with: peeled fully-peeled \\n" + sys.argv[2] + " refs/replace/" + sys.argv[3] + "\\n")
+print("up", flush=True)
+"""
+
+
+def test_git_outside_shows_no_object_in_the_place_of_another(scene, started):
+    config = scene.root / "git/config"
+    environment = {"PATH": "/usr/bin:/bin", "HOME": str(scene.root), "GIT_CONFIG_NOSYSTEM": "1"}
+
+    def out(*words: str, said: str = "") -> str:
+        command = [str(_adapter_scene.developer_folder() / "usr/bin/git"), "-C", str(scene.root / "work"), *words]
+        options = {"input": said, "env": environment, "timeout": process_hang()}
+        return subprocess.run(command, check=True, capture_output=True, text=True, **options).stdout.strip()
+
+    true, false = out("rev-parse", "HEAD:file"), out("hash-object", "-w", "--stdin", said="harmless\n")
+    first = out("show", "HEAD:file")
+    started(scene, REPLACE, str(scene.root / "git"), false, true)
+    assert out("show", "HEAD:file") == first != "harmless"
+    config.write_text(config.read_text().replace(KEPT, ""))
+    assert out("show", "HEAD:file") == "harmless", "without the setting it would"
 
 
 SPELLED = """

@@ -1,11 +1,12 @@
 """Folders are compared by what they are: another spelling of a folder is the same folder."""
 
+import sys
 import unicodedata
 from pathlib import Path
 
 import pytest
 
-from heinzel.modules.work._folders import DATA_VOLUME, disk_path, within
+from heinzel.modules.work._folders import DATA_VOLUME, disk_kind, disk_path, within
 
 pytestmark = pytest.mark.unit
 
@@ -93,3 +94,12 @@ def test_the_disks_path_has_no_links_and_no_dots(root):
     assert disk_path(root / "link/../Tools/deep/..") == root / "Tools"
     with pytest.raises(FileNotFoundError):
         disk_path(root / "none")
+
+
+def test_macos_says_what_kind_of_disk_a_folder_is_on(root):
+    if sys.platform != "darwin":
+        assert disk_kind(root) == ""
+        return
+    assert (disk_kind(root), disk_kind(Path("/")), disk_kind(Path("/dev"))) == ("apfs", "apfs", "devfs")
+    with pytest.raises(OSError, match="No such file"):
+        disk_kind(root / "none")

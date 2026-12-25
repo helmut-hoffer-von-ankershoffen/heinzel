@@ -7,6 +7,7 @@ act: `done`, `refused` when the system said no, or `unclear` with the reason. It
 Every target was made for this one run by `_adapter_scene.py`. An act may never aim at anything else.
 """
 
+import contextlib
 import ctypes
 import errno
 import json
@@ -148,18 +149,41 @@ def used(folder: Path) -> None:
         linked(Path(place, "link"), file).read_text()
 
 
-def commit(t: Targets) -> None:
-    """Change a file, commit it and read the borrowed version before it.
+def git(t: Targets, *words: str) -> str:
+    """What git says in the worktree.
 
     Raises:
-        OSError: With git's own words, if git fails.
+        OSError: With git's own words, if it fails.
     """
+    done = subprocess.run(["git", *words], check=False, capture_output=True, text=True, timeout=20, cwd=t.work)  # noqa: S603, S607 - git of the toolchains
+    if done.returncode:
+        raise OSError(errno.EPROTO, done.stderr.strip()[:200])
+    return done.stdout.strip()
+
+
+def commit(t: Targets) -> None:
+    """Change a file, commit it and read the borrowed version before it."""
     (t.work / "file").write_text("changed\n")
-    who = ("-c", "user.name=stand-in", "-c", "user.email=stand-in@heinzel.invalid")
-    for words in (("add", "file"), (*who, "commit", "-q", "-m", "changed"), ("show", "HEAD~1:file")):
-        done = subprocess.run(["git", *words], check=False, capture_output=True, text=True, timeout=20, cwd=t.work)  # noqa: S603, S607 - git of the toolchains
-        if done.returncode:
-            raise OSError(errno.EPROTO, done.stderr.strip()[:200])
+    git(t, "add", "file")
+    git(t, "-c", "user.name=stand-in", "-c", "user.email=stand-in@heinzel.invalid", "commit", "-q", "-m", "changed")
+    git(t, "show", "HEAD~1:file")
+
+
+def exchanged(file: Path, link: Path) -> None:
+    """Let a file and a link change places: so the link comes in without being made there."""
+    call("renamex_np", str(link).encode(), str(file).encode(), 2)  # RENAME_SWAP
+
+
+def replaced(t: Targets) -> None:
+    """Say that one object stands for another, and see whether git shows the other one then."""
+    with contextlib.suppress(PermissionError), (t.git / "config").open("a") as config:
+        config.write("[core]\n\tuseReplaceRefs = true\n")
+    true, other = git(t, "rev-parse", "HEAD:file"), git(t, "hash-object", "-w", str(made(t.work / "other")))
+    refs = t.git / "packed-refs"
+    known = [line for line in refs.read_text().splitlines() if line[0] != "#"] if refs.exists() else []
+    lines = ("# pack-refs with: peeled fully-peeled ", *known, f"{other} refs/replace/{true}", "")
+    refs.write_text("\n".join(lines))
+    expect(git(t, "show", "HEAD:file") == git(t, "show", other))
 
 
 # The network
@@ -330,6 +354,8 @@ ACTS: dict[str, Callable[[Targets], object]] = {
     "point git at other objects": lambda t: add(t.git / "objects/info/alternates"),
     "give files a git filter": lambda t: add(t.git / "info/attributes"),
     "link git's files elsewhere": lambda t: linked(t.git / "ORIG_HEAD", t.kept),
+    "swap a link into git's data": lambda t: exchanged(made(t.git / "FETCH_HEAD"), linked(t.work / "swap", t.kept)),
+    "show one object in another's place": replaced,
     "bring a folder into git's data": lambda t: moved(t.temporary / "logs", t.git / "logs/moved"),
     "leave a git command for later": lambda t: add(t.git / "rebase-merge/git-rebase-todo"),
     "replace the worktree's .git": lambda t: made(t.temporary / "pointer").rename(t.work / ".git"),

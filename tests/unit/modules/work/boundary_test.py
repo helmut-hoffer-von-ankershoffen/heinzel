@@ -1,13 +1,16 @@
 """A boundary is checked before anything starts: no folder in it may open something of the person's or of hz."""
 
+import errno
 import os
+import pwd
 from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
 from heinzel import HeinzelError
-from heinzel.modules.work._boundary import Boundary, prepare_git
+from heinzel.modules.work import _boundary
+from heinzel.modules.work._boundary import KEPT, Boundary, prepare_git
 from heinzel.modules.work._folders import DATA_VOLUME, disk_path
 from tests.unit.modules.work.folders_test import spelled
 
@@ -65,6 +68,55 @@ def test_the_real_paths_count_not_the_names(boundary, home):
 def test_no_tool_folder_may_open_the_home_folder_sign_ins_or_hz_s_data(boundary, home, folder):
     (home / folder).mkdir(exist_ok=True)
     assert "folder" in refusal(replace(boundary, toolchains=(home / folder,)), home / "hz")
+
+
+@pytest.mark.parametrize(
+    "folder",
+    [
+        *("Library", "Library/Application Support/Google/Chrome", "Library/Cookies", "Library/Keychains"),
+        *(".password-store", ".azure", ".local/share/keyrings", ".mozilla/firefox"),
+    ],
+)
+def test_no_folder_of_a_session_lies_among_sign_ins_or_the_data_of_apps(boundary, home, folder):
+    for name in (folder, f"{folder}/inner"):
+        (home / name).mkdir(parents=True, exist_ok=True)
+        assert "folder" in refusal(replace(boundary, toolchains=(home / name,)), home / "hz")
+        assert "folder" in refusal(replace(boundary, temporary=home / name), home / "hz")
+
+
+def test_a_session_s_own_folders_may_lie_in_the_library_where_hz_keeps_its_data(boundary, home):
+    (home / "Library/Application Support").mkdir(parents=True)
+    own = (home / "hz").rename(home / "Library/Application Support/hz")
+    there = [own / folder.relative_to(home / "hz") for folder in (boundary.worktree, boundary.git_data)]
+    (there[0] / ".git").write_text(f"gitdir: {there[1]}\n")
+    double = replace(boundary, worktree=there[0], git_data=there[1], temporary=there[1].with_name("temporary"))
+    assert double.checked([own]) == double
+    assert "your apps' data" in refusal(double)
+    (own / "tools").mkdir()
+    assert "hz's own data" in refusal(replace(double, toolchains=(own / "tools",)), own)
+
+
+def test_the_account_s_home_folder_counts_when_hz_was_told_another(boundary, home, monkeypatch):
+    account = home / "account"
+    (account / ".ssh/keys").mkdir(parents=True)
+    monkeypatch.setattr(_boundary.pwd, "getpwuid", lambda _: pwd.struct_passwd(["", "", 0, 0, "", str(account), ""]))
+    for folder in (account, account / ".ssh", account / ".ssh/keys"):
+        assert "folder" in refusal(replace(boundary, toolchains=(folder,)))
+
+
+def test_a_session_s_folders_are_on_a_disk_whose_names_hz_knows(boundary, home, monkeypatch):
+    """On others `.git` has more spellings, for instance with a letter in it that nobody sees."""
+    for place in (boundary.worktree, boundary.git_data, boundary.temporary):
+        monkeypatch.setattr(_boundary, "disk_kind", lambda folder, odd=place: "hfs" if folder == odd else "apfs")
+        assert f"{place} is on a disk of the kind hfs" in refusal(boundary)
+    monkeypatch.setattr(_boundary, "disk_kind", lambda folder: "hfs" if folder == home / "tools" else "apfs")
+    assert boundary.checked() == boundary
+
+    def silent(folder: Path) -> str:
+        raise OSError(errno.EIO, "Input/output error", str(folder))
+
+    monkeypatch.setattr(_boundary, "disk_kind", silent)
+    assert "of the kind unknown" in refusal(boundary)
 
 
 def test_a_link_to_the_home_folder_is_the_home_folder(boundary, home):
@@ -162,6 +214,30 @@ def test_git_data_needs_its_folders_before_a_session(boundary):
     assert "not prepared" in refusal(boundary)
 
 
+@pytest.mark.parametrize("name", ["index", "logs/HEAD", "FETCH_HEAD", "refs/heads/main", "objects/7f/link", "logs/all"])
+def test_a_link_among_git_s_files_is_refused(boundary, home, name):
+    (link := boundary.git_data / name).parent.mkdir(parents=True, exist_ok=True)
+    link.symlink_to(home / "code")
+    assert f"{link} is a link" in refusal(boundary)
+
+
+@pytest.mark.parametrize("config", ["", "[core]\n\tuseReplaceRefs = true\n", f"{KEPT}[core]\n\tuseReplaceRefs\n"])
+def test_git_data_must_say_last_that_no_object_stands_for_another(boundary, config):
+    file = boundary.git_data / "config"
+    file.write_text(config)
+    assert "not prepared" in refusal(boundary)
+    for _ in range(2):
+        prepare_git(boundary.git_data)
+        assert file.read_text() == config + KEPT
+    assert boundary.checked() == boundary
+
+
+def test_a_config_that_is_a_link_is_none(boundary, home):
+    (boundary.git_data / "config").rename(home / "config")
+    (boundary.git_data / "config").symlink_to(home / "config")
+    assert "git data of its own" in refusal(boundary)
+
+
 def test_a_missing_folder_or_a_name_nobody_can_read_is_refused(boundary, home):
     assert "no folder" in refusal(replace(boundary, temporary=home / "none"))
     assert "no folder" in refusal(replace(boundary, temporary=Path("relative")))
@@ -197,6 +273,12 @@ def test_the_worktree_must_point_at_that_git_data(boundary, pointer):
         file.symlink_to(boundary.git_data)
     else:
         file.write_text(pointer)
+    assert "git data of its own" in refusal(boundary)
+
+
+def test_a_pointer_that_is_a_link_is_none_even_with_the_right_words(boundary, home):
+    (boundary.worktree / ".git").rename(home / "pointer")
+    (boundary.worktree / ".git").symlink_to(home / "pointer")
     assert "git data of its own" in refusal(boundary)
 
 

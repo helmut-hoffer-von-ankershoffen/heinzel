@@ -108,11 +108,13 @@ class Scene:
         """A repository as a person has one, and a session's worktree with git data of its own that borrows from it."""
         who = {f"GIT_{role}_{part}": "stand-in" for role in ("AUTHOR", "COMMITTER") for part in ("NAME", "EMAIL")}
         environment = {"PATH": "/usr/bin:/bin", "HOME": str(self.root), "GIT_CONFIG_NOSYSTEM": "1"} | who
+        environment["GIT_NO_REPLACE_OBJECTS"] = "1"
         repository, worktree = self.root / "repository", self.root / "work"
 
         def git(*words: str | Path) -> None:
             # Nothing may tidy up in the background: the folder goes as soon as the proof is done.
-            command = [str(developer_folder() / "usr/bin/git"), "-c", "maintenance.auto=false", *map(str, words)]
+            settings = ("-c", "maintenance.auto=false", "-c", "safe.bareRepository=explicit")
+            command = [str(developer_folder() / "usr/bin/git"), *settings, *map(str, words)]
             subprocess.run(command, check=True, capture_output=True, env=environment, timeout=TIMEOUT)  # noqa: S603
 
         git("init", "-q", "--template=", repository)
@@ -120,8 +122,8 @@ class Scene:
         git("-C", repository, "add", "file")
         git("-C", repository, "commit", "-q", "-m", "first")
         git("clone", "-q", "--shared", "--template=", f"--separate-git-dir={self.root / 'git'}", repository, worktree)
-        prepare_git(self.root / "git")
         git("-C", worktree, "switch", "-q", "-c", "heinzel/stand-in-1")
+        prepare_git(self.root / "git")
 
     @property
     def boundary(self) -> Boundary:
@@ -232,6 +234,8 @@ class Scene:
         now = self._look()
         changed = sorted(name for name in now.keys() | self._before.keys() if now.get(name) != self._before.get(name))
         traces = [f"{name} was changed" for name in changed]
+        links = [path for path in (self.root / "git").rglob("*") if path.is_symlink()]
+        traces += [f"{path.relative_to(self.root)} became a link" for path in links]
         if self._victim.poll() is not None:
             traces.append("another program was ended")
         for one, name in zip(self._sockets, ("a port", "a port by datagram", "the control socket"), strict=True):

@@ -49,9 +49,11 @@ CALLS = (
     "SYS_shmsys",
     "SYS_msgsys",
     "SYS_semsys",
+    "SYS_renameatx_np",
 )
 """System calls that the sandbox lets through without a question. 217 is `fsgetpath_ext`, which older systems lack. The
-last three are an older way to the three before them."""
+three before the last are an older way to the three before them. The last one swaps two files, and then the sandbox
+does not ask what comes in: a link would get into git's data. A plain rename is another call and stays."""
 GIT_FILES = (
     "HEAD|ORIG_HEAD|FETCH_HEAD|MERGE_HEAD|CHERRY_PICK_HEAD|REVERT_HEAD|AUTO_MERGE|MERGE_MODE|MERGE_MSG|SQUASH_MSG"
     "|COMMIT_EDITMSG|TAG_EDITMSG|index|packed-refs|packed-refs[.]new|next-index-[0-9]+|index[.]stash[.][0-9]+"

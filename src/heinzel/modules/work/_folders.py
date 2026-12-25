@@ -4,14 +4,18 @@ A Mac's disk takes `.SSH` and `.ssh` for one name, and `.config` even when its `
 person's folders a second time below `/System/Volumes/Data`. So no comparison here trusts a spelling.
 """
 
+import ctypes
 import fcntl
 import os
+import sys
 import unicodedata
 from pathlib import Path
 
 DATA_VOLUME = Path("/System/Volumes/Data")
 LONGEST = 1024
 """The size macOS wants for a path it writes (`MAXPATHLEN`)."""
+STATFS_SIZE, KIND_AT = 4096, 72
+"""More than macOS writes about a file system (`struct statfs`), and where the name of its kind begins."""
 
 
 def within(inner: Path, outer: Path) -> bool:
@@ -49,6 +53,23 @@ def disk_path(path: Path) -> Path:
         return Path(os.fsdecode(fcntl.fcntl(opened, ask, bytes(LONGEST)).partition(b"\0")[0]))
     finally:
         os.close(opened)
+
+
+def disk_kind(path: Path) -> str:
+    """The kind of file system a folder is on, as macOS calls it, such as `apfs`; empty on another system.
+
+    Raises:
+        OSError: If macOS doesn't say.
+    """
+    if str(sys.platform) != "darwin":  # `str` hides from a type checker that this is never so on its own system
+        return ""
+    system, told = ctypes.CDLL(None, use_errno=True), ctypes.create_string_buffer(STATFS_SIZE)
+    # An Intel Mac has an older function under the plain name; the one that is meant is the only one of Apple silicon.
+    ask = getattr(system, "statfs$INODE64", system.statfs)
+    if ask(os.fsencode(path), told):
+        code = ctypes.get_errno()
+        raise OSError(code, os.strerror(code), str(path))
+    return told.raw[KIND_AT : KIND_AT + 16].partition(b"\0")[0].decode("ascii", "replace")
 
 
 def _number(path: Path) -> tuple[int, int] | None:
