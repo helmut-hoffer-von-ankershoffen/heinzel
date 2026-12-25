@@ -9,6 +9,11 @@
 A look at all receipts checks a pack as a whole by its last line, and then every receipt in it by its own id and by the
 id of the one before it, as for receipts in files of their own. A lost pack shows because the next one, or the first
 receipt in a file of its own, names the last id of the one before it. What was found is kept until the file changes.
+
+The receipts in a pack can't change without its sum. So the packing notes the sums of the packs whose receipts were
+checked one by one (`CHECKED`), and a look reads the receipts only of a pack whose sum isn't there. Every byte still
+counts, and the note is worth nothing but time: without it all are checked again.
+
 The packing is a process of its own each time, so it checks only the packs it goes on with (`packs_of`).
 
 A single file goes only after its receipt is in a pack. So a reader takes the single files first and the packs after
@@ -33,6 +38,8 @@ from heinzel import HeinzelError
 FOLDER = "packed"
 """The folder of the packs, in the folder of the receipts; an hz that knows no packs doesn't look into it."""
 SUFFIX = ".jsonl"
+CHECKED = ".checked.json"
+"""In the folder of the packs: the sums of those whose receipts were checked one by one, and formed a chain."""
 FORMAT = 1
 LONGEST_HEAD = 4096
 """No first line has more bytes: a job's name fits into a file name."""
@@ -128,12 +135,60 @@ def seal(body: bytes) -> bytes:
     return b'{"sha256":"%s"}\n' % hashlib.sha256(body).hexdigest().encode()
 
 
+def sum_in(last: bytes) -> str:
+    """The sum the last line of a pack names; of another line, some text that is no sum."""
+    return last.removeprefix(b'{"sha256":"').removesuffix(b'"}\n').decode(errors="replace")
+
+
+def sum_of(path: Path) -> str:
+    """The sum the pack `path` names, without a look at the rest of it.
+
+    Raises:
+        OSError: If it can't be read, or is too short.
+    """
+    with path.open("rb") as handle:
+        handle.seek(-len(seal(b"")), os.SEEK_END)
+        return sum_in(handle.read())
+
+
+def checked(directory: Path) -> frozenset[str]:
+    """The sums of the packs below `directory`, the folder of the receipts, that were checked receipt by receipt."""
+    path = directory / FOLDER / CHECKED
+    try:
+        return _sums(str(path), signature(path.stat()))
+    except (OSError, ValueError):
+        return frozenset()
+
+
+@lru_cache(maxsize=16)
+def _sums(file: str, _state: tuple[int, int, int, int]) -> frozenset[str]:
+    """What the note says, kept until it changes; a read that fails isn't kept.
+
+    Raises:
+        OSError: If it can't be read.
+        ValueError: If it isn't JSON.
+    """
+    said: object = json.loads(Path(file).read_text(encoding="utf-8"))
+    return frozenset(str(one) for one in cast("list[object]", said)) if isinstance(said, list) else frozenset()
+
+
 def opened(path: Path, job: str) -> tuple[Head, list[bytes]]:
     """The first line of a pack of `job` and the lines of its receipts, if its last line says it is as it was written.
 
     Raises:
         HeinzelError: If it isn't, or is of a newer hz; it says what to do.
         OSError: If it can't be read.
+    """
+    head, lines, _sum = _opened(path, job)
+    return head, lines
+
+
+def _opened(path: Path, job: str) -> tuple[Head, list[bytes], str]:
+    """What `opened` gives, and the sum of the pack.
+
+    Raises:
+        HeinzelError: As `opened`.
+        OSError: As `opened`.
     """
     found = path.stat()
     if not stat.S_ISREG(found.st_mode) or found.st_size > LARGEST:
@@ -144,7 +199,7 @@ def opened(path: Path, job: str) -> tuple[Head, list[bytes]]:
     lines = data[:end].split(b"\n")[1:-1]  # `splitlines` would also split at line ends within a receipt
     if end <= 0 or data[end:] != seal(data[:end]) or head.count != len(lines):
         raise HeinzelError(_damaged(path, job))
-    return head, lines
+    return head, lines, sum_in(data[end:])
 
 
 def _head(first: bytes, path: Path, job: str) -> Head:
@@ -165,15 +220,17 @@ def _head(first: bytes, path: Path, job: str) -> Head:
     return head
 
 
-def proved(path: Path, job: str) -> tuple[Head, list[bytes]]:
+def proved(path: Path, job: str, known: Collection[str] = ()) -> tuple[Head, list[bytes]]:
     """What `opened` gives, if also every receipt has its own id and names the one before it.
+
+    A pack whose sum is among the `known` ones holds what was checked before, so its receipts aren't read again.
 
     Raises:
         HeinzelError: If that isn't so, or the pack is of a newer hz; it says what to do.
         OSError: If it can't be read.
     """
-    head, lines = opened(path, job)
-    if not _is_chain(head, lines):
+    head, lines, said = _opened(path, job)
+    if said not in known and not _is_chain(head, lines):
         raise HeinzelError(_damaged(path, job))
     return head, lines
 
@@ -308,7 +365,8 @@ def _looked_at(file: str, job: str, _state: tuple[int, int, int, int]) -> tuple[
     Raises:
         OSError: If it can't be read; that isn't kept.
     """
+    path = Path(file)
     try:
-        return proved(Path(file), job)[0], ""
+        return proved(path, job, checked(path.parents[2]))[0], ""
     except HeinzelError as exc:
         return None, str(exc)

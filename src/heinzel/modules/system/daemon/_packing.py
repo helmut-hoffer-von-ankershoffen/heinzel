@@ -8,6 +8,7 @@ a pack, or in both with the same content:
 2. It is read back from there. Every receipt must have its id and name the one before it.
 3. It takes its place in one step.
 4. Only then the single files go, a few at a time, through the index of the runs (`RunReceipts.remove`).
+5. At the end of a round the sums of the packs that were read back are noted, so no look reads their receipts again.
 
 Killed anywhere, the next packing finds what is in both and goes on with step 4. One hz packs at a time: a second one
 could write a pack from an older look at it, and so lose what the first one added.
@@ -38,22 +39,26 @@ from datetime import datetime, timedelta
 from itertools import batched
 from pathlib import Path
 from typing import TYPE_CHECKING
+from urllib.parse import unquote
 
 from heinzel import HeinzelError, __version__
 from heinzel.modules.system.daemon._ledger import judged
 from heinzel.modules.system.daemon._left_copy import left_copy
 from heinzel.modules.system.daemon._receipt_packs import (
+    CHECKED,
     FOLDER,
     FORMAT,
     LARGEST,
     SUFFIX,
     Head,
     Pack,
+    checked,
     folder_of,
     opened,
     packs_of,
     proved,
     seal,
+    sum_of,
 )
 from heinzel.modules.system.daemon._runtime import PRIVATE_FILE, fsync_dir, lock, private_dir, write_private
 from heinzel.services.core._durable_state import load
@@ -185,6 +190,8 @@ class _Round:
         self.receipts = receipts
         self.directory = receipts.directory
         self.gone = 0
+        self.written: set[Path] = set()
+        """The packs this round wrote and read back."""
 
     def pack(self, old: Sequence[str]) -> int:
         """Pack what can be packed of the files `old`, up to `AT_ONCE`; how many went.
@@ -201,7 +208,24 @@ class _Round:
             while not self.gone and look < len(old):
                 look *= 4
                 self._some(old[:look])
+        if self.written:
+            with contextlib.suppress(OSError):  # without the note a look takes longer, and finds the same
+                self._note_checked()
         return self.gone
+
+    def _note_checked(self) -> None:
+        """Note the sums of all packs whose receipts were checked, those of a lost note after another check.
+
+        Raises:
+            OSError: If the note can't be written.
+        """
+        known, sums = checked(self.directory), set[str]()
+        for path in (self.directory / FOLDER).glob(f"*/*{SUFFIX}"):
+            with contextlib.suppress(HeinzelError, OSError):  # a damaged pack: the doctor and the job list say so
+                if (said := sum_of(path)) not in known and path not in self.written:
+                    proved(path, unquote(path.parent.name))
+                sums.add(said)
+        write_private(self.directory / FOLDER / CHECKED, json.dumps(sorted(sums), indent=0) + "\n")
 
     def _some(self, files: Sequence[str]) -> None:
         """Pack what can be packed of `files`, job by job. One job's trouble doesn't keep the others from it.
@@ -250,6 +274,7 @@ class _Round:
         loose = [one for one in singles if one.id not in packed]
         for members in _portions(_following(tail, loose)[: max(0, AT_ONCE - self.gone)]):
             tail = _written(self.directory, job, tail, members)
+            self.written.add(tail.path)
             self._remove([one.file for one in members])
 
     def _remove(self, files: Sequence[str]) -> None:

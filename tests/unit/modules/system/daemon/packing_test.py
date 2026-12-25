@@ -7,8 +7,8 @@ import os
 import shutil
 import sqlite3
 import sys
-from collections.abc import Callable
-from contextlib import closing
+from collections.abc import Callable, Generator
+from contextlib import closing, contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -160,15 +160,20 @@ def other_number(lines: list[bytes], more: int = 1) -> None:
 
 
 def reads_all(receipts: RunReceipts, monkeypatch) -> list[str]:
-    """What the next runs say when they read all receipts instead of asking the index."""
+    """What the next runs say when they check all receipts, and when they make the index anew from them."""
     said: list[str] = []
-    real = RunReceipts._read_all
+    real, check = RunReceipts._read_all, RunReceipts._all_whole
 
     def noted(self: RunReceipts, db: sqlite3.Connection, checked: str) -> None:
         said.append("read all")
         real(self, db, checked)
 
+    def looked(self: RunReceipts, db: sqlite3.Connection, start: str) -> bool:
+        said.append("checked all")
+        return check(self, db, start)
+
     monkeypatch.setattr(RunReceipts, "_read_all", noted)
+    monkeypatch.setattr(RunReceipts, "_all_whole", looked)
     return said
 
 
@@ -302,7 +307,7 @@ def test_a_run_knows_what_is_packed_and_goes_on_with_the_chain(folder, receipts,
     receipts.index.unlink()
     assert run(receipts, 0) == "rendered before"  # read from the packs
     assert run(receipts, 1001, check="a start") == "ran"
-    assert said == ["read all"] * 2
+    assert said == ["read all", "checked all"]
     assert Ledger(folder).broken() == {}
     assert len(Ledger(folder).chain(JOB)) == COUNT + 2
 
@@ -662,6 +667,90 @@ def test_what_hz_cannot_have_written_is_not_even_read(change, folder, receipts, 
     change(path)
     monkeypatch.setattr(Path, "read_bytes", lambda p: pytest.fail("read") if p == path else read(p))
     assert Ledger(folder).broken().keys() == {JOB}
+
+
+@contextmanager
+def no_receipt_of_a_pack_is_read(monkeypatch) -> Generator[None]:
+    """A process that read nothing yet, and may not read a pack receipt by receipt."""
+    receipt_packs._looked_at.cache_clear()
+    with monkeypatch.context() as watched:
+        watched.setattr(receipt_packs, "_packed", lambda _line: pytest.fail("a receipt in a pack was read"))
+        yield
+
+
+def test_a_look_reads_no_receipt_of_a_pack_that_was_checked_before(folder, receipts, monkeypatch):
+    pack_all(receipts)
+    with no_receipt_of_a_pack_is_read(monkeypatch):
+        assert Ledger(folder).broken() == {}
+        assert Ledger(folder).last(JOB).idempotency_key == f"{JOB}@{COUNT - 1}"
+    assert len(Ledger(folder).chain(JOB)) == COUNT
+
+
+def test_neither_does_a_start_and_its_runs_still_know_what_is_packed(folder, receipts, monkeypatch):
+    pack_all(receipts)
+    with no_receipt_of_a_pack_is_read(monkeypatch):
+        assert run(receipts, 0, check="a start") == "rendered before"
+        assert run(receipts, 1000, check="a start") == "ran"
+    assert Ledger(folder).broken() == {}
+
+
+def test_a_start_that_finds_an_index_of_other_receipts_makes_it_anew(folder, receipts, monkeypatch):
+    pack_all(receipts)
+    with closing(sqlite3.connect(receipts.index)) as db, db:
+        db.execute("UPDATE heads SET id = 'another' WHERE job = ?", (OTHER,))
+        db.execute("DELETE FROM rendered WHERE job = ?", (OTHER,))
+    said = reads_all(receipts, monkeypatch)
+    assert run(receipts, 1000, check="a start") == "ran"
+    assert said == ["checked all", "read all"]
+    assert run(receipts, 0, OTHER) == "rendered before"
+
+
+@pytest.mark.parametrize("said", [None, "", "{}", "[1, null]", '"x"', "\x00"])
+def test_a_note_of_what_was_checked_that_is_lost_or_senseless_costs_only_time(said, folder, receipts, monkeypatch):
+    pack_all(receipts, NOW - timedelta(days=5))
+    note, path = folder / "packed" / receipt_packs.CHECKED, packs(folder, JOB)[0]
+    assert len(json.loads(note.read_text())) == len(packs(folder))
+    note.unlink() if said is None else note.write_text(said)
+    whole = path.read_bytes()
+    resealed(path, other_content)
+    assert Ledger(folder).broken().keys() == {JOB}
+    path.write_bytes(whole)
+    assert Ledger(folder).broken() == {}
+    pack_all(receipts)  # the packs it doesn't know are checked once more, and noted
+    with no_receipt_of_a_pack_is_read(monkeypatch):
+        assert Ledger(folder).broken() == {}
+
+
+def test_only_a_pack_whose_receipts_are_whole_is_noted(folder, receipts):
+    pack_all(receipts, NOW - timedelta(days=5))
+    first, last = packs(folder, JOB)
+    (folder / "packed" / receipt_packs.CHECKED).unlink()
+    resealed(first, other_content)
+    pack_all(receipts)
+    assert len(json.loads((folder / "packed" / receipt_packs.CHECKED).read_text())) == len(packs(folder)) - 1
+    assert Ledger(folder).broken().keys() == {JOB}
+    assert last.exists()
+
+
+def test_a_note_that_cannot_be_written_stops_no_packing(folder, receipts, monkeypatch):
+    def full(path: Path, _text: str) -> None:
+        raise OSError(errno.ENOSPC, "No space left on device", str(path))
+
+    monkeypatch.setattr(packing, "write_private", full)
+    assert packing.pack_some(receipts, NOW) > 0
+    assert Ledger(folder).broken() == {}
+
+
+def test_a_changed_byte_in_a_pack_that_was_checked_is_found(folder, tmp_path):
+    write(folder, JOB, [START + EVERY * n for n in range(4)])
+    pack_all(RunReceipts(folder, tmp_path / run_receipts.FILE))
+    [path] = packs(folder)
+    data = path.read_bytes()
+    for at in range(0, len(data), 13):
+        path.write_bytes(data[:at] + bytes([data[at] ^ 1]) + data[at + 1 :])
+        assert Ledger(folder).broken().keys() == {JOB}
+    path.write_bytes(data)
+    assert Ledger(folder).broken() == {}
 
 
 def test_every_byte_of_a_pack_counts(folder, tmp_path):

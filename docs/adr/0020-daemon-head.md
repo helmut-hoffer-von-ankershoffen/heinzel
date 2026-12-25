@@ -222,7 +222,8 @@ personal part.
   receipt no other can, so two at the same time don't break the chain. A run no longer sees damage further back in
   its chain. For that, the first run after each start of the background service checks every receipt of every job
   while the others wait, and so does the doctor at each look; a job found broken doesn't run until its receipts are
-  whole again. The tick, the job list and `status` still read all receipts.
+  whole again. If all are whole and end where the index says, the index stays. The tick, the job list and `status`
+  still look at all receipts.
 - **Old receipts are packed, never deleted** (25 December 2026; before, each kept its own file for good: 25,800 files
   after 17 days on a busy Mac, which the doctor, the start of the service and `status` all walked). Receipts older than
   three days go into one file per job and month, `<data_dir>/receipts/packed/<job>/<month>-<first id>.jsonl`. With
@@ -231,7 +232,11 @@ personal part.
     the first receipt, the last id and the number; then each receipt has a line with its unchanged content and the name
     its file had; the last line is the SHA-256 of everything above. So the chain goes from pack to pack and on into the
     single files. A look at all receipts, the doctor's and the one at the start of the service, checks in a pack what it
-    checks in single files: every byte, every receipt's own id, and the id of the one before it. A month has a second
+    checks in single files: every byte, every receipt's own id, and the id of the one before it. It takes the last two
+    from an earlier check if it can: the packing reads each pack back receipt by receipt, and notes its sum in
+    `packed/.checked.json`. While a pack has a noted sum, its receipts are those that were checked, so a look only sums
+    up its bytes. A pack that was changed and closed anew has another sum, and is read receipt by receipt, as all are
+    when the note is lost. A month has a second
     pack only if the first grew beyond 8 MB or the clock went back. A file of more than 64 MB is no pack of hz and isn't
     read; a receipt too large for one keeps its own file, and so do those after it.
   - A receipt goes from its own file into a pack in steps that a kill, a full disk or a second hz can't turn into a
