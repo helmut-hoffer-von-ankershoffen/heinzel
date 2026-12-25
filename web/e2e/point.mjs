@@ -366,6 +366,36 @@ async function done({ page, shot, accessible }) {
   await accessible('dialog[open][aria-modal="true"]');
   await shot("7-list");
   // From the list one can go on at once.
-  await list.getByRole("button", { name: "Suggest a change" }).click();
-  await page.getByRole("dialog", { name: "Pick what should be different" }).waitFor();
+  for (let turn = 0; turn < 12; turn += 1) {
+    await list.getByRole("button", { name: "Suggest a change" }).click();
+    try {
+      await page.getByRole("dialog", { name: "Pick what should be different" }).waitFor({ timeout: 4000 });
+    } catch {
+      const state = await page.evaluate(() => ({
+        url: location.href.replace(/token=[^&]*/, ""),
+        points: [...document.querySelectorAll("[data-point],[data-point-bar]")].map((e) => [
+          e.dataset.point ?? "bar",
+          e.isConnected,
+          e.matches(":popover-open"),
+          e.parentElement?.tagName,
+          JSON.stringify(e.getBoundingClientRect()),
+          getComputedStyle(e).display,
+        ]),
+        dialogs: [...document.querySelectorAll("dialog")].map((d) => [
+          d.getAttribute("aria-labelledby"),
+          d.open,
+          d.matches(":modal"),
+        ]),
+        text: document.body.innerText.slice(0, 300),
+      }));
+      console.error("MISSING turn", turn, JSON.stringify(state), "PROBLEMS", JSON.stringify(problems));
+      process.exitCode = 3;
+      return;
+    }
+    await page.keyboard.press("Escape");
+    await page.getByRole("dialog", { name: "Pick what should be different" }).waitFor({ state: "detached" });
+    await page.goto(new URL("/?panel=suggestions", page.url()).href);
+    await page.locator("#splash").waitFor({ state: "hidden" });
+    await list.getByRole("button", { name: "Suggest a change" }).waitFor();
+  }
 }

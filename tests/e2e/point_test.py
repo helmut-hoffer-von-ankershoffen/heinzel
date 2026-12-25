@@ -131,4 +131,17 @@ def test_a_person_points_at_a_card_sends_a_wish_and_hears_when_it_is_done(tmp_pa
         timeout=scaled(120),
     )
     assert looked.returncode == 0, looked.stdout + looked.stderr
-    walk("done", *DONE)
+    seen = []
+    for run in [DONE, DONE, DONE]:
+        driven = subprocess.run(
+            [*WEB, "exec", "node", "e2e/point.mjs", address, str(shots), "done", *run],
+            cwd=REPO,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=scaled(400),
+        )
+        said = f"RUN {run} {driven.returncode} {driven.stderr[-3000:]}"
+        seen.append(said)
+    assert all(" 0 " in line for line in seen), "\n".join(seen)
