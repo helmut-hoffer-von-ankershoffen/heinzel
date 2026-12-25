@@ -248,11 +248,14 @@ const STATES: Record<string, Facts> = {
     plan: { ...plan, plugins: [...plan.plugins, ...many.map((name) => update(name, "1.2.2", "1.2.3"))] },
   },
   // hz follows Dev: a click installs that channel's newest build, which no stable version names.
-  dev: {
+  // Dev installs release candidates by itself, as Stable does its releases: the server asks for them.
+  dev: { status, auto: { ...waits, next_window_at: at(9, 30) }, plan, channel: "dev" },
+  // Main is a build of the source, never by itself: a person does.
+  main: {
     status,
     auto: idle,
-    plan: { ...plan, core: "hz 0.9.92 follows dev: its newest build is installed." },
-    channel: "dev",
+    plan: { ...plan, core: "hz 0.9.92 follows main: its newest build is installed." },
+    channel: "main",
   },
   // The click finds a newer release than the one the button named: nothing installs, the pane shows the new plan.
   changed: {
@@ -304,6 +307,9 @@ const sse = (event: string, data: unknown) =>
 // tells it. Without it the page shows the built-in fallback theme.
 const themes = (window as unknown as { hzFixtureThemes?: object }).hzFixtureThemes;
 
+/** The newest release the pane knows. */
+const newest = (facts.status as typeof status).latest ?? (facts.status as typeof status).current;
+
 window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
   const request = input instanceof Request ? input : new Request(input, init);
   const url = new URL(request.url);
@@ -324,14 +330,12 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Res
       installed: "0.9.92",
       installed_candidate: false,
       installed_ahead: false,
-      beta: "0.9.94",
-      // Dev names the newest release the pane knows (`status.latest`), so the pane says one set of versions.
+      // Beta and Dev name the newest release the pane knows, so the pane says one set of versions: a Beta that is newer
+      // than Dev, or than "Everything is up to date", is never published.
+      beta: newest,
       ...(params.get("dev") === "rc"
         ? { dev: "0.9.95rc1", dev_candidate: true }
-        : {
-            dev: (facts.status as typeof status).latest ?? (facts.status as typeof status).current,
-            dev_candidate: false,
-          }),
+        : { dev: newest, dev_candidate: false }),
     });
   if (url.pathname === "/api/stream/system/update" && url.searchParams.get("preview") !== "true" && facts.changedTo)
     // The server installs exactly the plan the click named, or nothing: here a newer release appeared since.

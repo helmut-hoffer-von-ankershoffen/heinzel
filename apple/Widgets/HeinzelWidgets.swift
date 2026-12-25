@@ -921,6 +921,8 @@ private struct SoundscapeWidgetView: View {
         state.flatMap { $0.title.isEmpty ? nil : $0.title } ?? "Soundscape"
     }
 
+    private var album: SoundscapeAlbum { state?.album ?? .first }
+
     private var repeatActive: Bool { SoundscapeRepeat.isActive(repeatMode) }
 
     private var canControlPlayback: Bool {
@@ -946,10 +948,11 @@ private struct SoundscapeWidgetView: View {
                 HStack(spacing: 4) {
                     if !medium { artworkControl.frame(width: 44, height: 44) }
                     VStack(alignment: .leading, spacing: 1) {
-                        Text("Dreaming of Electric Snow")
+                        Text(album.title)
                             .font(.caption.weight(.semibold))
                             .lineLimit(2)
-                        Text("By Latent Heinzels")
+                            .minimumScaleFactor(0.75)
+                        Text("By \(SoundscapeAlbum.artist)")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
@@ -1013,7 +1016,7 @@ private struct SoundscapeWidgetView: View {
         VStack(alignment: .leading, spacing: 4) {
             // Large stacks the player over the chats, so only the track title fits there.
             if family == .systemExtraLarge {
-                Text("\(SoundscapePlayback.albumTitle) · \(SoundscapePlayback.albumArtist)")
+                Text("\(album.title) · \(SoundscapeAlbum.artist)")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -1072,7 +1075,7 @@ private struct SoundscapeWidgetView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 faceControl(showInfo: false)
             }
-            Text("Dreaming of Electric Snow").font(.system(size: 10)).lineLimit(2)
+            Text(album.title).font(.system(size: 10)).lineLimit(2)
             HStack(spacing: 4) {
                 Text(durationLabel).font(.caption2).monospacedDigit()
                 if let id = state?.selectedID, state?.canWatch == true {
@@ -1146,8 +1149,8 @@ private struct SoundscapeWidgetView: View {
     // The art sits on the card's own background (no panel fill) and keeps its colours when the desktop widget is
     // inactive or accented, where an opaque image was otherwise flattened into a grey square (8n26m). Its corners are
     // concentric with the widget's.
-    // A square that the art fills edge to edge: a poster of another shape is cropped to its centre, never
-    // letterboxed with bars (e42gs).
+    // A square cover fills its square edge to edge; an upright poster stands whole in it, on the card, without bars
+    // (e42gs).
     @ViewBuilder private var artwork: some View {
         Color.clear
             .aspectRatio(1, contentMode: .fit)
@@ -1155,17 +1158,25 @@ private struct SoundscapeWidgetView: View {
                 if let url = artworkFile ?? state?.artworkURL {
                     #if os(macOS)
                     if let image = NSImage(contentsOf: url) {
-                        Image(nsImage: image).resizable().widgetAccentedRenderingMode(.fullColor).scaledToFill()
+                        cornered(Image(nsImage: image).resizable().widgetAccentedRenderingMode(.fullColor).scaledToFit(),
+                                 upright: image.size.height > image.size.width)
                     } else { artworkPlaceholder }
                     #else
                     if let image = UIImage(contentsOfFile: url.path) {
-                        Image(uiImage: image).resizable().widgetAccentedRenderingMode(.fullColor).scaledToFill()
+                        cornered(Image(uiImage: image).resizable().widgetAccentedRenderingMode(.fullColor).scaledToFit(),
+                                 upright: image.size.height > image.size.width)
                     } else { artworkPlaceholder }
                     #endif
                 } else { artworkPlaceholder }
             }
-            .clipShape(ContainerRelativeShape())
             .accessibilityHidden(true)
+    }
+
+    /// A square follows the card's corners. On an upright poster those would cut into its lettering, so it gets small
+    /// corners of its own.
+    @ViewBuilder private func cornered(_ art: some View, upright: Bool) -> some View {
+        if upright { art.clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous)) }
+        else { art.clipShape(ContainerRelativeShape()) }
     }
 
     /// Large sizes fill the square with a tinted tile; a bare note in a big empty area read as unfinished.
@@ -1186,7 +1197,7 @@ private struct SoundscapeWidgetView: View {
                 .accessibilityLabel("Open player: \(title)")
         } else {
             Link(destination: SoundscapeLink.picker) { artwork }
-                .accessibilityLabel("Choose a track from Dreaming of Electric Snow")
+                .accessibilityLabel("Choose a track from \(album.title)")
         }
     }
 

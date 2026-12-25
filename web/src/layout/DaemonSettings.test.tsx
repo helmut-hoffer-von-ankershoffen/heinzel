@@ -18,6 +18,7 @@ const running: SchemaDaemonStatus = {
   version: "1.2.3",
   installed_version: "1.2.3",
   version_mismatch: false,
+  stalled: false,
   jobs: 3,
   failing: [],
   interval_minutes: 5,
@@ -481,6 +482,25 @@ describe("Daemon Settings", () => {
     show({ platform: "unsupported", installed: false, loaded: false });
     expect(await screen.findByText(/needs launchd or systemd/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Install" })).not.toBeInTheDocument();
+  });
+
+  it.each([{ stalled: true }, { idle: "no job has run for 4 minutes: the service is there but starts none" }])(
+    "offers the restart Doctor sends people here for, and doesn't claim that it runs: %o",
+    async (found) => {
+      const { user } = show(found);
+      await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Needs attention"));
+      const restart = screen.getByRole("button", { name: "Restart" });
+      const pause = screen.getByRole("button", { name: "Pause" });
+      expect(restart.compareDocumentPosition(pause)).toBe(Node.DOCUMENT_POSITION_FOLLOWING); // the first keeps its word
+      await user.click(restart);
+      expect(await screen.findByText("Restart sent. Waiting for its next check-in.")).toBeInTheDocument();
+    },
+  );
+
+  it("offers no restart while the service works", async () => {
+    show();
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Running"));
+    expect(screen.queryByRole("button", { name: "Restart" })).toBeNull();
   });
 
   it("reports failing jobs as needing attention instead of claiming healthy operation", async () => {

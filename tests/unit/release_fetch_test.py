@@ -355,3 +355,30 @@ def test_a_script_that_is_stopped_takes_its_read_along(world: World):
         time.sleep(scaled(0.05))
     assert len(world.tries()) == 1
     assert world.running() == []
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="bash 5 tries a fork again, and root has no limit")
+def test_what_bash_itself_says_of_a_read_it_cannot_start_is_shown(world: World):
+    script, begun = world.root / "release.sh", "      set -m\n"
+    world.limits(1, 1, 1)
+    text = script.read_text()
+    assert (text.count(begun), text.count("trap '")) == (1, 1)
+    text = text.replace(begun, f"{begun}      ulimit -S -u 1\n")
+    text = text.replace("trap '", "room=$(ulimit -S -u); trap 'ulimit -S -u $room; ")  # the shortage is over by then
+    script.write_text(text)
+    code, said = world.ended(world.start())
+    assert code not in (0, 75)
+    assert "fork: Resource temporarily unavailable" in said
+
+
+def test_only_the_harmless_line_of_bash_is_left_out(world: World):
+    script, started = world.root / "release.sh", "      set +m\n"
+    harmless = "release.sh: child setpgid (7 to 7): Operation not permitted"
+    text = script.read_text()
+    assert text.count(started) == 1
+    script.write_text(
+        text.replace(started, f'{started}      printf "%s\\n" "{harmless}" "another word" >>"$work/shell"\n')
+    )
+    _, said = world.ended(world.start())
+    assert "another word" in said
+    assert "setpgid" not in said

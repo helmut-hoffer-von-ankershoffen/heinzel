@@ -547,6 +547,60 @@ try {
           );
           assert.deepEqual(transport, [], `${where}: no transport command around cover full screen`);
         }
+
+        // Two albums: both stand in the speaker's list, a pick plays that one, and square and upright art show whole in
+        // a card that keeps its height.
+        const albumCard = page.getByRole("region", { name: /^(Dreaming of Electric Snow|Stay Close .*) player$/ });
+        const pickAlbum = async (title) => {
+          const speaker = page.getByRole("button", { name: /^Choose a soundscape/ });
+          if (!(await speaker.isVisible())) await openNavigation(page);
+          await speaker.click();
+          const sound = page.getByRole("dialog", { name: "Sound", exact: true });
+          await sound.getByRole("slider").first().waitFor();
+          await inWindow(sound, `${where} popover with both albums`);
+          const rows = sound.getByRole("radio").filter({ has: page.locator("img") });
+          assert.deepEqual(
+            await rows.evaluateAll((all) => all.map((row) => row.querySelector("span > span").textContent)),
+            ["Stay Close Until We See the Light", "Dreaming of Electric Snow"],
+            `${where}: both albums, newest first`,
+          );
+          await shot(`albums-before-${title.split(" ")[0].toLowerCase()}`);
+          await rows.filter({ hasText: title }).click();
+          await sound.waitFor({ state: "hidden" });
+          if (!(await albumCard.isVisible())) await openNavigation(page);
+          await page.getByRole("region", { name: `${title} player`, exact: true }).waitFor();
+        };
+        const look = async (what) => {
+          const facts = await albumCard.evaluate(async (card) => {
+            const image = card.querySelector("[data-player-stage] img");
+            await image.decode();
+            return {
+              height: Math.round(card.getBoundingClientRect().height),
+              fit: getComputedStyle(image).objectFit,
+              upright: image.naturalHeight > image.naturalWidth,
+            };
+          });
+          assert.equal(facts.fit, "contain", `${where} ${what}: whole art`);
+          await shot(`albums-${what}`);
+          return facts;
+        };
+        await pickAlbum("Stay Close Until We See the Light");
+        const cover = await look("second-cover");
+        await albumCard.getByRole("button", { name: "Next track", exact: true }).click();
+        await albumCard.locator("p", { hasText: "Can I Pay for Your Drink?" }).waitFor();
+        const second = await look("second-track");
+        assert.ok(cover.upright && second.upright, `${where}: the second album's art is upright`);
+        const page2 = "https://latent-heinzels.com/stay-close-until-we-see-the-light/movie/2/";
+        assert.equal(await albumCard.getByRole("link", { name: "Latent Heinzels" }).getAttribute("href"), page2);
+        await albumCard.getByRole("button", { name: "Share", exact: true }).click();
+        assert.deepEqual(await page.evaluate(() => window.shared.at(-1)), {
+          title: "Can I Pay for Your Drink?",
+          url: page2,
+        });
+        await pickAlbum("Dreaming of Electric Snow");
+        const first = await look("first-cover");
+        assert.equal(first.upright, false, `${where}: the first album's art is square`);
+        assert.deepEqual([cover.height, second.height], [first.height, first.height], `${where}: one card height`);
         assert.deepEqual(errors, [], `${where}: page errors`);
         results.push({ engine: engineName, form, ok: true });
         await context.close();

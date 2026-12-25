@@ -19,6 +19,7 @@ from heinzel.modules.system.updater._schedule_policy import AgeGate
 from heinzel.modules.system.updater._update_rules import plugin_plan
 from heinzel.testing import scaled
 from tests._git import TEMPLATE
+from tests._local_time import local
 
 REAL_LS_REMOTE = _adapter_tags.ls_remote  # the suite's autouse fixture replaces it with an offline one
 
@@ -360,7 +361,7 @@ def test_a_release_too_new_for_the_age_gate_is_listed_with_when_it_is_accepted()
     news = PyPIPluginReleases(receipt, github=github, requires=lambda name: []).announceable(5.0, gate)
     assert news.releases == {}
     assert news.held == [
-        "heinzel-weather 0.4.1 is not accepted yet: automatic updates install it from 2026-10-21 08:00 UTC."
+        f"heinzel-weather 0.4.1 waits: it is under 24 hours old; it installs itself from {local('2026-10-21 08:00')}."
     ]
     old = AgeGate(24, TAGGED + timedelta(hours=25))
     assert list(PyPIPluginReleases(receipt, github=github, requires=lambda name: []).announceable(5.0, old).releases)
@@ -390,7 +391,7 @@ def test_a_frequently_tagged_plugin_can_move_while_its_newest_tag_waits(dev):
     news = PyPIPluginReleases(receipt, github=github, requires=lambda name: []).announceable(5.0, gate)
     assert news.releases == {"heinzel-weather": PluginRelease("0.4.1", TAGGED, commit=NEW["heinzel-weather"])}
     assert news.held == [
-        "heinzel-weather 0.4.2 is not accepted yet: automatic updates install it from 2026-10-22 04:00 UTC."
+        f"heinzel-weather 0.4.2 waits: it is under 24 hours old; it installs itself from {local('2026-10-22 04:00')}."
     ]
 
 

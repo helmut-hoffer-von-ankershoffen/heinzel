@@ -747,7 +747,10 @@ def check_answer(
     """The next check, why there is none, and what is held, for `hz system update` (`Schedule.check_schedule`)."""
     holds: list[JsonValue] = [*calm, *plan.held_plugins]
     if plan.core_held is not None:
-        accepting = f"hz {shown_version(plan.core_held)} is not accepted yet: its release has not passed acceptance."
+        accepting = (
+            f"hz {shown_version(plan.core_held)} waits: it has not passed its acceptance tests yet; "
+            "it installs itself once it has."
+        )
         holds.insert(0, plan.core_held_reason or accepting)
     if reason is None and waiting:
         reason = "The web server has not scheduled its next check yet."

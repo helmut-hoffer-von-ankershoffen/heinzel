@@ -19,18 +19,15 @@
 .hz-culture-item:hover { background:#40261f; }
 .hz-culture-item .hz-culture-line { font-size:12px; line-height:1.35; }
 .hz-culture-go { color:var(--apricot); font-size:12px; font-weight:700; }
-.hz-culture-ad { position:absolute; bottom:4px; right:6px; padding:0 5px; border-radius:3px; background:#261612; color:var(--soft); font-size:10px; line-height:1.5; }
 @container culture (max-width:999px) {
   .hz-culture { grid-template-columns:repeat(3,minmax(0,1fr)); }
   .hz-culture-lead { --rim:16px; grid-column:1 / -1; min-height:78px; padding-block:10px; }
   .hz-culture-lead::after { margin-block:-10px; }
-  .hz-culture-item { gap:1px; padding:8px 10px; min-height:62px; border-top:1px solid var(--hair); }
+  .hz-culture-item { justify-content:flex-start; gap:1px; padding:8px 10px; min-height:62px; border-top:1px solid var(--hair); }
   .hz-culture-lead + .hz-culture-item { border-left:0; padding-left:16px; }
   .hz-culture-item .hz-culture-over { font-size:11px; }
   .md-typeset .hz-culture-item strong { font-size:13.5px; }
   .hz-culture-go, .hz-culture-item .hz-culture-line { display:none; }
-  .hz-culture-item:nth-of-type(4) { grid-area:2 / 3; }
-  .hz-culture-ad { position:static; grid-area:2 / 3; place-self:start end; margin:4px 6px 0 0; }
 }
 /* Wide enough for the line to run on below the button, before the picture starts. */
 @container culture ((min-width:560px) and (max-width:999px)) or (min-width:1240px) {

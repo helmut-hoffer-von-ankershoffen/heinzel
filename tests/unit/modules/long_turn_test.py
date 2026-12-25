@@ -241,9 +241,9 @@ def test_at_the_step_limit_the_last_request_says_what_is_done_and_the_next_messa
     assert (reply.text, reply.status, reply.ending) == ("Five pages read, two are left.", "budget", "requests")
     assert len(desk.asked) == 6
     assert [bool(info.function_tools) for info in desk.asked] == [True] * 5 + [False]
-    closing = desk.sent[-1][-1].parts[-1]
-    assert isinstance(closing, UserPromptPart)
-    assert "limit of 6 steps" in str(closing.content)
+    # Pydantic AI adds a line of its own after it: the tools are gone.
+    closing = [part for part in desk.sent[-1][-1].parts if isinstance(part, UserPromptPart)]
+    assert "limit of 6 steps" in str(closing[0].content)
     assert desk.chat.turn_state(desk.session, "long").status == "completed"  # nothing to set aside
     desk.respond = lambda _messages, info: say(info, "Going on.")
     assert desk.ask("next", "Go on").text == "Going on."

@@ -16,6 +16,7 @@ __lazy_modules__ = ["heinzel.modules.heinzel._data_journal"]
 import re
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from typing import Final
 
 from heinzel import clean_text
@@ -26,6 +27,8 @@ from heinzel.spec._text import redact_emails
 _MOST: Final = 8
 """How many lines stand before a report."""
 _ROOM: Final = 240
+_SECONDS_LATER: Final = timedelta(minutes=2)
+"""A run reads some seconds after it began, and so did the one before it: a gap as short as that is none."""
 _TO_THE_MODEL: Final = ("Not read: ", "Tell the person. ")
 """Words of hz's answer to the model which are not for the person."""
 _ADDRESS: Final = re.compile(r"\b[a-z][a-z0-9+.-]*://|\bwww\.", re.IGNORECASE)
@@ -49,6 +52,7 @@ class _Answer:
     kinds: tuple[DataKind, ...]
     missing: tuple[str, ...]
     got: bool
+    since: datetime | None
 
 
 class Unread:
@@ -57,15 +61,34 @@ class Unread:
     def __init__(self) -> None:
         """Nothing was asked yet."""
         self._answers: dict[str, _Answer] = {}
+        self.back_to: dict[DataKind, datetime] = {}
+        """Since when the person knows nothing of a kind yet: an answer that goes back less far left something out."""
 
-    def note(self, call: str, kinds: Sequence[DataKind], missing: Sequence[str], *, got: bool) -> None:
-        """Keep how `call` ended: what it could not read, and whether it read anything."""
+    def note(
+        self,
+        call: str,
+        kinds: Sequence[DataKind],
+        missing: Sequence[str],
+        *,
+        got: bool,
+        since: datetime | None = None,
+    ) -> None:
+        """Keep how `call` ended: what it could not read, whether it read anything, and how far back it looked."""
         if kinds:
-            self._answers[call] = _Answer(tuple(kinds), tuple(filter(None, map(_line, missing))), got)
+            self._answers[call] = _Answer(tuple(kinds), tuple(filter(None, map(_line, missing))), got, since)
+
+    def _too_short(self) -> list[str]:
+        """The kinds whose answers all begin later than what the person knows ends."""
+        said = list[str]()
+        for kind, known in self.back_to.items():
+            begins = [a.since for a in self._answers.values() if a.got and kind in a.kinds and a.since is not None]
+            if begins and (first := min(begins)) > known + _SECONDS_LATER:
+                said.append(f"Your {called(kind)}: only what came since {first.astimezone():%A, %H:%M} was read.")
+        return said
 
     def lines(self) -> list[str]:
         """What was not read, each thing once."""
-        found = dict[str, None]()
+        found = dict.fromkeys(self._too_short())
         for answer in self._answers.values():
             what = " and your ".join(called(kind) for kind in answer.kinds)
             found |= dict.fromkeys(f"Your {what}: {missing}" for missing in answer.missing)

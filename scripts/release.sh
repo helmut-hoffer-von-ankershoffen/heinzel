@@ -22,7 +22,13 @@ reading="" # the process group of a git that reads from the remote right now
 stop_reading() {
   [[ -z "$reading" ]] || kill "-$1" -- "-$reading" 2>/dev/null || true
 }
-trap 'stop_reading TERM; rm -rf "$work"' EXIT
+bash_said() { # what bash itself said of a try, but for one harmless line; the trap shows it when that ended the script
+  # The bash of macOS says "child setpgid: Operation not permitted" about once in 1,000 starts of a job, when it has put
+  # the child into its group already.
+  [[ ! -s "$work/shell" ]] || grep -v 'child setpgid (' "$work/shell" >&2 || true
+  : >"$work/shell"
+}
+trap 'stop_reading TERM; bash_said; rm -rf "$work"' EXIT
 
 # How git and ssh say a clear no, which stops no release: there is no such remote, or no access to it, so nothing could be
 # published there either. "Permission denied" alone is none: git says it of a file in this clone too.
@@ -50,9 +56,7 @@ read_remote() {
       LC_ALL=C git "$@" 2>"$work/said" || status=$?
     else
       set -m
-      # Now and then bash says "child setpgid: Operation not permitted" when it and the new process both make the group.
-      # The group is there; only that line goes nowhere, for git's own words go into the file.
-      { LC_ALL=C git "$@" 2>"$work/said" & } 2>/dev/null
+      { LC_ALL=C git "$@" 2>"$work/said" & } 2>"$work/shell"
       reading=$!
       set +m
       end=$((SECONDS + limit))
@@ -66,10 +70,12 @@ read_remote() {
           stop_reading KILL
           wait "$reading" || true
         } 2>/dev/null # bash reports there which job was terminated
+        bash_said
         reading=""
         continue
       fi
       wait "$reading" 2>/dev/null || status=$?
+      bash_said
       reading=""
     fi
     if answered "$status"; then return "$status"; fi

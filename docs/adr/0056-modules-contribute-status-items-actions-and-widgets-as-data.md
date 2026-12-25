@@ -226,6 +226,12 @@ data.
   SVG (markup from a plugin in the page), recolouring through a CSS mask (it would lose the colours asked for), and a
   union in `icon` (every reader of `icon` would have to handle a new shape).
 
+- Amendment, 2026-12-25: a `DetailLine` may name a `plugin_icon` too, and an `effect`: the line is then one button over
+  its whole width, with the effects an action may have and no new one. A source of music that is offline, or a job that
+  waits, is pressed where it is read, not looked for in the row below. Both fields are optional; an older app shows the
+  words as before. In front of a line stands its icon in the line's tone, or a coloured dot for a tone without an icon;
+  a neutral line has nothing there, because a dot before every line said nothing.
+
 - Amendment, 2026-12-22: a `GraphicWidget` and a `GraphicRow` may name a time zone as `clock_zone`. The app then shows
   the time there from its own clock, with one timer for the page that rests while it is hidden; the time of the last
   reading was up to five minutes old. `value` stays required: the CLI, MCP, an older app and a browser that doesn't

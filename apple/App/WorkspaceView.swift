@@ -193,6 +193,7 @@ struct WorkspaceView: WebRepresentable {
                 const album = (action, options) => window.webkit.messageHandlers.heinzelAlbum.postMessage(
                     action === "seek" ? { action, trackID: options?.trackID, seconds: options?.seconds } :
                     action === "volume" ? { action, gain: options?.gain } :
+                    action === "play" ? (options?.albumID ? { action, albumID: options.albumID } : action) :
                     ["select", "openVideo"].includes(action) ? { action, trackID: typeof options === "string" ? options : options?.trackID, ...(action === "openVideo" ? { geometry: options } : {}) } :
                         options ? { action, geometry: options } : action);
                 const browser = request => window.webkit.messageHandlers.heinzelBrowser.postMessage(request);
@@ -211,7 +212,7 @@ struct WorkspaceView: WebRepresentable {
                     return window.webkit.messageHandlers.heinzelNotices.postMessage({ action: "push-" + request.action, paired, ...share });
                 };
                 Object.defineProperty(window, "heinzelDesktop", {
-                    value: Object.freeze({ clientFlavor: "native", clientOS: \(Self.javascriptString(Self.clientOS)), \(chrome) \(connection) workspaces, browser, notices, \(pushMember) album, share, workspaceAudio: false, \(appBuildMember) \(audioMember) })
+                    value: Object.freeze({ clientFlavor: "native", clientOS: \(Self.javascriptString(Self.clientOS)), \(chrome) \(connection) workspaces, browser, notices, \(pushMember) album, albums: \(Self.albumIDs), share, workspaceAudio: false, \(appBuildMember) \(audioMember) })
                 });
             })();
             """,
@@ -292,6 +293,11 @@ struct WorkspaceView: WebRepresentable {
     addEventListener("click", openExternal);
     addEventListener("auxclick", openExternal);
     """
+
+    /// The albums this app plays, for the page's picker.
+    private static var albumIDs: String {
+        "Object.freeze([\(SoundscapeAlbum.all.map { javascriptString($0.id) }.joined(separator: ", "))])"
+    }
 
     private static func javascriptString(_ value: String) -> String {
         guard let data = try? JSONEncoder().encode(value) else { return "null" }
@@ -397,7 +403,7 @@ final class ApprovedAlbumFilmHandler: NSObject, WKURLSchemeHandler {
               request.httpMethod == "GET" || request.httpMethod == "HEAD",
               let document = webView.url,
               document.scheme == origin.scheme, document.host == origin.host, document.port == origin.port,
-              let file = AlbumLibrary.shared.availableApprovedFilm(),
+              let file = AlbumLibrary.of(.first).availableApprovedFilm(),
               let bytes = try? Data(contentsOf: file, options: .mappedIfSafe) else {
             task.didFailWithError(URLError(.resourceUnavailable)); return
         }

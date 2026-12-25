@@ -1,4 +1,6 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { expect, it, vi } from "vitest";
 import { ChatDiagnostics, diagnosticsEvent } from "./ChatDiagnostics";
 
@@ -25,6 +27,74 @@ const event = {
     },
   ],
 };
+
+function Chat({ closed }: { closed?: () => void }) {
+  const [open, setOpen] = useState(false);
+  const close = () => {
+    closed?.();
+    setOpen(false);
+  };
+  return (
+    <div>
+      <button type="button" onClick={() => setOpen(!open)}>
+        Measure
+      </button>
+      {open && <ChatDiagnostics turns={[]} onClose={close} />}
+      <form data-testid="lower">
+        <textarea aria-label="Message" />
+      </form>
+    </div>
+  );
+}
+
+it("closes on Escape wherever the focus is, and gives it back to its button", async () => {
+  const user = userEvent.setup();
+  const closed = vi.fn();
+  render(<Chat closed={closed} />);
+  const button = screen.getByRole("button", { name: "Measure" });
+  await user.click(button);
+  const pane = screen.getByRole("complementary", { name: "Chat diagnostics" });
+  expect(pane).toHaveFocus();
+  await user.keyboard("{Escape}");
+  expect(pane).not.toBeInTheDocument();
+  expect(button).toHaveFocus();
+
+  // Also for someone who writes in the message box while it measures.
+  await user.click(button);
+  await user.click(screen.getByRole("textbox", { name: "Message" }));
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("complementary", { name: "Chat diagnostics" })).not.toBeInTheDocument();
+  expect(closed).toHaveBeenCalledTimes(2);
+});
+
+it("stands between the head and the message box, also when that grows", async () => {
+  let height = 75;
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    if (this.dataset.testid === "lower") return new DOMRect(0, 1000 - height, 384, height);
+    return new DOMRect(0, 0, 384, this.tagName === "BUTTON" ? 40 : 1000);
+  });
+  let grown = () => {};
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(callback: () => void) {
+        grown = callback;
+      }
+      observe() {}
+      disconnect() {}
+    },
+  );
+  render(<Chat />);
+  fireEvent.click(screen.getByRole("button", { name: "Measure" }));
+  const pane = screen.getByRole("complementary", { name: "Chat diagnostics" });
+  expect(pane.style.top).toBe("40px");
+  expect(pane.style.bottom).toBe("75px");
+  height = 240;
+  act(() => grown());
+  expect(pane.style.bottom).toBe("240px");
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 it("shows gateway discovery separately from directly offered descriptors", () => {
   const snapshot = diagnosticsEvent({

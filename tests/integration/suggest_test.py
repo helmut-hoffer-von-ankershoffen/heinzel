@@ -55,8 +55,8 @@ for _name in CAPABILITIES["tracker"].methods:
     setattr(WorkTracker, _name, _noted(_name))
 
 
-def work() -> Module:
-    module = Module("work", "The tracker of the person's work.")
+def office() -> Module:
+    module = Module("office", "The tracker of the person's work.")
     module.provides("tracker", modes={"read", "write"}, hosts=["work.invalid"])(WorkTracker)
     return module
 
@@ -70,15 +70,15 @@ def _empty_trackers() -> None:
 
 @pytest.fixture
 def booted(make_kernel, monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[..., Kernel]]:
-    """Boots with `work` bound for the person's work and `acme`, if installed, chosen for what they suggest."""
+    """Boots with `office` bound for the person's work and `acme`, if installed, chosen for what they suggest."""
     AcmeTracker.clock[0] = datetime.now(UTC)  # its made-up clock starts in the past, where no look asks
     monkeypatch.setenv("HZ_FEATURES", FEATURE)
 
     def boot(installed: Module | None = None, config: Config | None = None, /, **suggest: object) -> Kernel:
         chosen = {"tracker": "acme"} if installed else {}
-        data = {"capabilities": {"tracker": "work"}, "suggest": {**chosen, **suggest}}
+        data = {"capabilities": {"tracker": "office"}, "suggest": {**chosen, **suggest}}
         extra = {"acme": installed} if installed else {}
-        return make_kernel(builtins=True, config=config or Config(files=(), data=data), work=work(), **extra)
+        return make_kernel(builtins=True, config=config or Config(files=(), data=data), office=office(), **extra)
 
     yield boot
     assert WorkTracker.asked == [], "the tracker of the person's work was used for a suggestion"
@@ -200,12 +200,12 @@ def refused(kernel: Kernel) -> tuple[str, str, str | None]:
 @pytest.mark.parametrize(
     ("chosen", "fix"),
     [
-        ({"tracker": ""}, "acme or work (your work is in it) with `hz system config set suggest.tracker NAME`"),
+        ({"tracker": ""}, "acme or office (your work is in it) with `hz system config set suggest.tracker NAME`"),
         (
             {"tracker": "none"},
-            "acme or work (your work is in it) with `hz system config set suggest.tracker NAME`",
+            "acme or office (your work is in it) with `hz system config set suggest.tracker NAME`",
         ),
-        ({}, "work (your work is in it) with `hz system config set suggest.tracker work`"),
+        ({}, "office (your work is in it) with `hz system config set suggest.tracker office`"),
     ],
     ids=["empty", "none", "only-the-bound-one"],
 )
@@ -226,15 +226,15 @@ def test_with_no_tracker_chosen_nothing_is_sent_and_the_bound_one_never_steps_in
 )
 def test_a_chosen_tracker_that_cannot_take_it_is_named_once_and_no_other_one_is_used(booted, installed, why):
     kernel = booted(installed, tracker="acme")
-    command, named = "hz system config set suggest.tracker work", f"`suggest.tracker` names acme, which {why}"
+    command, named = "hz system config set suggest.tracker office", f"`suggest.tracker` names acme, which {why}"
     assert refused(kernel) == (
-        f"{named}: choose work (your work is in it) with `{command}`.",
+        f"{named}: choose office (your work is in it) with `{command}`.",
         f"The tracker chosen for your suggestions, acme, {why}. Choose one in Settings.",
         "suggest",
     )
     assert findings(kernel) == [("suggest.tracker", named, command)]
     [check] = [each for each in kernel.resolve(CapabilityService).checks() if each.name == "suggest.tracker"]
-    assert check.fix == "Choose another connector in suggest.tracker (work (your work is in it))"
+    assert check.fix == "Choose another connector in suggest.tracker (office (your work is in it))"
 
 
 def test_without_any_tracker_that_takes_issues_it_says_how_to_find_one(make_kernel, monkeypatch):
@@ -275,11 +275,11 @@ def test_settings_offers_the_trackers_that_take_issues_by_their_names(booted):
 
     assert offered(booted(acme())) == {
         "source": "values",
-        "values": ["acme", "work"],
-        "labels": {"acme": "ACME", "work": "Work (your work is in it)"},
+        "values": ["acme", "office"],
+        "labels": {"acme": "ACME", "office": "Office (your work is in it)"},
         "free": False,
     }
-    assert offered(booted(read_only()))["values"] == ["work"]
+    assert offered(booted(read_only()))["values"] == ["office"]
 
 
 def test_what_one_tracker_got_is_never_looked_up_in_another(booted):
@@ -301,7 +301,7 @@ def test_another_choice_counts_at_once_without_a_restart(booted, tmp_path: Path)
     file = tmp_path / "config.toml"
 
     def choose(text: str) -> None:
-        file.write_text(f'[capabilities]\ntracker = "work"\n[suggest]\n{text}\n', encoding="utf-8")
+        file.write_text(f'[capabilities]\ntracker = "office"\n[suggest]\n{text}\n', encoding="utf-8")
 
     choose("")
     files = (ConfigFile("user", file),)
@@ -411,7 +411,9 @@ def test_without_the_preview_or_a_tracker_the_job_asks_nobody(booted, monkeypatc
     listed = client(without).get("/api/suggest/list", headers=AUTH).json()
     assert [shown["key"] for shown in listed["suggestions"]] == ["heinzel-1"]
     assert listed["problem"] == f"{UNCHOSEN} This is how they stood before."
-    command = "No tracker is chosen for Suggest a change: choose work (your work is in it) with `hz system config set "
+    command = (
+        "No tracker is chosen for Suggest a change: choose office (your work is in it) with `hz system config set "
+    )
     assert operate("cli", without, "suggest.list").payload["problem"].startswith(command)
     assert job(without).reason.startswith(command)
     monkeypatch.setenv("HZ_FEATURES", "")

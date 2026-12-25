@@ -49,6 +49,7 @@ from heinzel.modules.system.runner.chat import _policy
 from heinzel.modules.system.runner.chat import _service as _chat_service
 from heinzel.modules.system.ui import _click
 from heinzel.modules.system.ui._models import SaveOnClick
+from heinzel.modules.ui.browser.cookie import _app_list
 from heinzel.services.core import _approval, _claude_code
 from heinzel.services.core._attention_models import Blind, CalendarEvents, Unread
 from heinzel.services.core._identity import CurrentUser, Principal
@@ -162,6 +163,26 @@ def ask_daemon(evidence, _world):
 def ask_cookies(evidence, _world):
     service = SimpleNamespace(_send=lambda *_, **__: give(evidence["answer"]))
     return _cookies.CookieImport._consent(service, "import", None, {"example.org": 1})
+
+
+def ask_forward(evidence, world):
+    """A request for a list, as any local process may send it over the relay."""
+    link = SimpleNamespace(request=lambda _: {"passed": "on"})
+    world.patch.setattr(_cookies, "_bridge", lambda *_, **__: link)
+    world.patch.setattr(_cookies, "book_of", lambda _: None)
+    arguments = give(evidence["arguments"])
+    return _cookies.forward(SimpleNamespace(), evidence["action"], arguments, app=evidence["app"])
+
+
+def ask_listing(evidence, _world):
+    """A list for a caller whose own grant, if any, is not good: only the person's press opens it."""
+
+    def app(action, arguments):
+        if action == "cookies_consent":
+            return give(evidence["press"])
+        return {"passed": "on"} if arguments["grant"] == "g" * 43 else {"state": "ungranted"}
+
+    return _app_list.Listing(app, evidence["brought"])("cookies_profiles", {})
 
 
 def ask_person(evidence, world):
@@ -278,6 +299,73 @@ APPROVALS = [
         },
         refusal=HeinzelError,
         fine={"answer.grant: a truncated answer": "any text: the desktop app checks its own grant at the hand-over"},
+    ),
+    Gate(
+        function=_cookies.forward,
+        ask=ask_forward,
+        good=lambda: Case(action="cookies_sites", arguments={"grant": "g" * 43, "profile": "Default"}, app=True),
+        parts=[("action",), ("arguments",), ("arguments", "profile"), ("arguments", "grant")],
+        also={
+            "the desktop app, which agents drive": (("app",), False),
+            "a path instead of a profile": (("arguments", "profile"), "../Default"),
+            "no press in the app's window": (("arguments",), {"profile": "Default"}),
+            "more than sites and counts": (("arguments", "values"), True),
+            "values handed in": (("action",), "cookies_set"),
+        },
+        refusal=HeinzelError,
+        crash="an action is the relay's `tool`, which `BrowserRelay._serve` takes only as text",
+    ),
+    Gate(
+        function=_app_list.Listing.__call__,
+        ask=ask_listing,
+        good=lambda: Case(press={"allowed": True, "grant": "g" * 43}, brought=None),
+        parts=[("press",), ("press", "allowed"), ("press", "grant")],
+        also={
+            "the person says no": (("press",), {"allowed": False}),
+            "a grant beside a no": (("press", "allowed"), False),
+            "a grant that is none": (("press", "grant"), "yes"),
+            "a made-up grant, and a no": (("press",), {"allowed": False, "grant": "f" * 43}),
+            "no Mac app": (("press",), HeinzelError("no app")),
+        },
+        refusal=HeinzelError,
+    ),
+    Gate(
+        function=_app_list.app_profiles,
+        ask=lambda evidence, _: _app_list.app_profiles(lambda *_: give(evidence["answer"])),
+        good=lambda: Case(answer={"state": "listed", "profiles": [{"id": "Default", "name": "Person"}]}),
+        parts=[("answer",), ("answer", "state"), ("answer", "profiles"), ("answer", "profiles", 0, "id")],
+        also={
+            "macOS keeps the app out": (("answer",), {"state": "blocked"}),
+            "macOS still asks": (("answer",), {"state": "waiting"}),
+            "no Chrome": (("answer",), {"state": "missing"}),
+            "a list that is blocked too": (("answer", "state"), "blocked"),
+            "a field nobody asked for": (("answer", "email"), "x@example.org"),
+            "no Mac app": (("answer",), HeinzelError("no app")),
+        },
+        refusal=HeinzelError,
+        fine={"answer.profiles: an empty list": "Chrome may have no profile: there is nothing to import"},
+    ),
+    Gate(
+        function=_app_list.app_sites,
+        ask=lambda evidence, _: _app_list.app_sites(lambda *_: give(evidence["answer"]), "Default"),
+        good=lambda: Case(
+            answer={"state": "listed", "sites": [{"site": "example.org", "cookies": 3}], "skipped": 0},
+        ),
+        parts=[
+            ("answer",),
+            *[("answer", part) for part in ("state", "sites", "skipped")],
+            *[("answer", "sites", 0, part) for part in ("site", "cookies")],
+        ],
+        also={
+            "macOS keeps the app out": (("answer",), {"state": "blocked"}),
+            "a list that is blocked too": (("answer", "state"), "blocked"),
+            "a cookie's value": (("answer", "sites", 0, "value"), "secret"),
+            "a cookie's name": (("answer", "sites", 0, "name"), "sid"),
+            "a host, not its site": (("answer", "sites", 0, "site"), "mail.example.org"),
+            "no Mac app": (("answer",), HeinzelError("no app")),
+        },
+        refusal=HeinzelError,
+        fine={"answer.sites: an empty list": "a profile may have no cookies: there is nothing to import"},
     ),
     Gate(
         function=_cookies.require_person,

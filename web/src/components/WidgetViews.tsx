@@ -1,4 +1,4 @@
-// A Today card with several views (WidgetViews): swipe between them, or use the dots, the arrows or Left and Right.
+// A Today card with several views (WidgetViews): swipe between them, pull them with the mouse (grabStrips), or use the dots, the arrows or Left and Right.
 // The choice is kept per card with the hidden-widgets preference (`hz system ui select`), so every browser agrees.
 // All views arrive in the card's one refresh; only the view showing is redrawn with it.
 import { useQueryClient } from "@tanstack/react-query";
@@ -172,7 +172,7 @@ export function ViewSwitcher<Widget>({
         onTouchStart={byHand}
         onWheel={byHand}
         // A sign (AboutNumbers) stands in the corner, a little above the head line: the strip would cut its top off.
-        className="flex min-w-0 snap-x snap-mandatory has-[[data-about]]:-mt-1.5 has-[[data-about]]:pt-1.5 overflow-x-auto overflow-y-hidden scroll-smooth [scrollbar-width:none] motion-reduce:scroll-auto [&::-webkit-scrollbar]:hidden"
+        className="flex min-w-0 cursor-grab snap-x snap-mandatory has-[[data-about]]:-mt-1.5 has-[[data-about]]:pt-1.5 overflow-x-auto overflow-y-hidden scroll-smooth [scrollbar-width:none] motion-reduce:scroll-auto [&::-webkit-scrollbar]:hidden"
       >
         {views.map((view, i) => (
           <div

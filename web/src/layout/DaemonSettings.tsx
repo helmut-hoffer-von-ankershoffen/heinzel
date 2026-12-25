@@ -39,6 +39,9 @@ export function DaemonSettings() {
       <Loaded query={status}>
         {(daemon) => {
           const supported = daemon.platform === "darwin" || daemon.platform === "linux";
+          // What Doctor calls a service that does nothing: it sends the person here for a restart.
+          const idle = Boolean(daemon.stalled || daemon.idle);
+          const restarts = daemon.version_mismatch || !daemon.version || !daemon.loaded || idle;
           return (
             <>
               <p role="status">
@@ -49,7 +52,7 @@ export function DaemonSettings() {
                       ? "daemon.paused"
                       : !daemon.loaded
                         ? "daemon.unloaded"
-                        : daemon.failing.length
+                        : daemon.failing.length || idle
                           ? "daemon.attention"
                           : "daemon.running",
                 )}
@@ -69,6 +72,20 @@ export function DaemonSettings() {
               )}
               {!supported && <p>{t("daemon.unsupported")}</p>}
               <PaneActions>
+                {/* First while it is what to do: on a narrow screen only the first keeps its word. */}
+                {supported && daemon.installed && restarts && (
+                  <PaneAction
+                    key="restart"
+                    icon={RotateCw}
+                    disabled={change.isPending || operationBusy || restartUnconfirmed}
+                    onClick={() => {
+                      change.reset();
+                      requestOperation(DAEMON_RESTART);
+                    }}
+                  >
+                    {label("restart")}
+                  </PaneAction>
+                )}
                 {supported &&
                   (daemon.installed ? (
                     <PaneAction
@@ -89,19 +106,6 @@ export function DaemonSettings() {
                       {label("install")}
                     </PaneAction>
                   ))}
-                {supported && daemon.installed && (daemon.version_mismatch || !daemon.version || !daemon.loaded) && (
-                  <PaneAction
-                    key="restart"
-                    icon={RotateCw}
-                    disabled={change.isPending || operationBusy || restartUnconfirmed}
-                    onClick={() => {
-                      change.reset();
-                      requestOperation(DAEMON_RESTART);
-                    }}
-                  >
-                    {label("restart")}
-                  </PaneAction>
-                )}
                 <PaneAction
                   key="refresh"
                   icon={RefreshCw}

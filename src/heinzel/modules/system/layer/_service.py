@@ -22,6 +22,7 @@ from heinzel.modules.system.layer._models import (
     StackView,
 )
 
+UNFIT = "The setups of your company and your teams don't fit together"
 _WORD = re.compile(r"[A-Za-z0-9_./:@-]+")
 
 
@@ -94,18 +95,24 @@ class LayerService:
         if not tree.layers and not tree.problems:
             return []
         checks = [
-            Check(name=f"{p.layer} {p.problem.value}", status=Status.DEGRADED, detail=p.detail, fix=p.fix)
+            Check(name=f"{p.layer} {p.problem.value}", status=Status.DEGRADED, detail=p.detail, fix=p.fix, cause=UNFIT)
             for p in tree.problems
         ]
         stack = self._kernel.layer_stack()
         checks += [
-            Check(name=f"stack {p.problem.value}", status=Status.DEGRADED, detail=p.detail, fix=p.fix)
+            Check(name=f"stack {p.problem.value}", status=Status.DEGRADED, detail=p.detail, fix=p.fix, cause=UNFIT)
             for p in stack.problems
             if p not in tree.problems  # the tree's own are listed above
         ]
         _, conflicts = stack.recommendations()
         checks += [
-            Check(name=f"conflict {c.key}", status=Status.DEGRADED, detail=_disagree(c), fix=_decide(stack, c))
+            Check(
+                name=f"conflict {c.key}",
+                status=Status.DEGRADED,
+                detail=_disagree(c),
+                fix=_decide(stack, c),
+                cause="Your teams recommend different values for the same setting",
+            )
             for c in conflicts
         ]
         if not checks:

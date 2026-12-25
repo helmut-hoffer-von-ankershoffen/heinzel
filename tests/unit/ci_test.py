@@ -25,6 +25,7 @@ import pytest
 import yaml
 
 from heinzel.testing import process_hang, scaled
+from tests._e2e_lanes import workers as e2e_workers
 from tests._git import TEMPLATE, git_environment
 from tests._mac_runner import HOSTED_OR_SELF_HOSTED
 from tests._make import printed
@@ -92,6 +93,7 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
         'test "$PARTS" = success': "fails Coverage when a measuring job of its own run did not pass",
         "python3 -I scripts/coverage_floor.py": "judges this run's coverage floor, standard library only",
         'echo "$GATE_SHA256  sonar_gate.py"': "waits for Sonar's quality gate, standard library only, bytes pinned",
+        "python3 -I scripts/linux_refused.py": "ends a Mac job before anything is installed, standard library only",
         "python3 -I scripts/sonar_ratings.py": "judges Sonar's overall-code ratings, standard library only",
         "echo 'selected=true'": "selects complete CI directly without an external plan",
         'if [ "$GITHUB_REPOSITORY" != helmut-hoffer-von-ankershoffen/heinzel ]': (
@@ -149,6 +151,10 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
         "uv python install 3.15": "the interpreter the scenario runs on",
         '"$(uv python find 3.15)" -I scripts/acceptance/': "runs the advisory upgrade scenario on a hosted runner",
         'echo "::warning title=Advisory scenario failed::': "reports an advisory failure without a red check",
+    },
+    "channel-proof.yml": {
+        "uv python install 3.15": "the interpreter the proof runs on",
+        '"$(uv python find 3.15)" -I scripts/acceptance/channels.py ': "changes the channel of a published hz and back",
     },
     "acceptance.yml": {
         "uv python install 3.15": "the interpreter the harness runs on",
@@ -2000,7 +2006,7 @@ def test_e2e_prepares_core_build_before_suite_and_removes_owned_temp(tmp_path, f
         node = "tests/e2e/docs_test.py::test_readme_instructions"
         assert first.endswith(f"--maxfail=25 {node}")
         assert second.endswith(f"--maxfail=25 --deselect={node}")
-        workers = "-n 2" if sys.platform == "darwin" else "-n 3"  # macOS runs fewer workers on its 3 vCPUs
+        workers = f"-n {e2e_workers()}"  # fewer on a Mac with 3 cores
         assert first.count(workers) == second.count(workers) == 1
         budget = "--session-timeout=" + ("750" if sys.platform == "darwin" else "600")  # ci_macos_budget_test
         assert first.count(budget) == second.count(budget) == 1
@@ -2210,8 +2216,8 @@ def test_macos_specific_tests_are_required_and_serial_on_macos():
     assert (job["name"], job["runs-on"]) == ("macOS tests", HOSTED_OR_SELF_HOSTED)
     assert "macos-tests" in jobs["ci-ok"]["needs"]
     recipe = (REPO / "Makefile").read_text(encoding="utf-8").split("\ntest-macos-specific:", 1)[1].split("\n\n", 1)[0]
-    assert "-m macos_specific" in recipe
-    assert " -n " not in recipe  # serial: no worker contention for the machine-wide notifier tests
+    [launches] = [line for line in recipe.splitlines() if "'macos_specific and e2e'" in line]
+    assert " -n " not in launches  # serial: no worker contention for the machine-wide notifier tests
     assert any(step.get("run") == "make test-macos-specific" for step in job["steps"])
 
 
@@ -2248,8 +2254,10 @@ def test_native_face_compile_has_a_required_serial_job_with_a_real_notifier_buil
     assert commands.index("make notifier") < commands.index(f"make {target}")
     makefile = (REPO / "Makefile").read_text(encoding="utf-8")
     recipe = makefile.split(f"\n{target}:", 1)[1].split("\n\n", 1)[0]
-    assert "-m macos_specific" in recipe
-    assert " -n " not in recipe
+    # The face proof is an e2e test: it is in the smoke's one session and in the serial one of the full target.
+    serial = re.compile(r"-m (macos_specific |'macos_specific and e2e')")
+    [session] = [line for line in recipe.splitlines() if serial.search(line)]
+    assert " -n " not in session
     assert "test-e2e: e2e-prepare" in makefile
 
 
@@ -2559,6 +2567,7 @@ def test_installer_pr_filter_excludes_only_the_separate_scenario_entrypoint():
         ".github/workflows/acceptance.yml",
         "scripts/acceptance/**",
         "!scripts/acceptance/scenario.py",
+        "!scripts/acceptance/channels.py",
         "tests/unit/acceptance_test.py",
     ]
     assert "scripts/acceptance/scenario.py" in scenario_paths
@@ -3664,6 +3673,7 @@ def test_homepage_paths_trigger_docs_build_and_leave_acceptance_harness_scope_in
         ".github/workflows/acceptance.yml",
         "scripts/acceptance/**",
         "!scripts/acceptance/scenario.py",
+        "!scripts/acceptance/channels.py",
         "tests/unit/acceptance_test.py",
     ]
 

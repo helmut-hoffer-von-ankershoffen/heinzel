@@ -88,10 +88,11 @@ import { HeinzelFace } from "@/components/HeinzelFace";
 import { HideToast, useWidgetVisibility } from "@/components/HiddenWidgets";
 import { MACHINE_ENTRY, MachineGallery, MachineNote, type RemoteEntry } from "@/components/MachineGallery";
 import { OperationDialog } from "@/components/OperationDialog";
-import { PaneAction, PaneActions, PaneChrome, PaneTitle } from "@/components/PaneActions";
+import { PaneAction, PaneActions, PaneChrome, PaneLeave, PaneTitle } from "@/components/PaneActions";
 import { ownIcon } from "@/components/PluginIcon";
 import { Progress } from "@/components/Progress";
 import { ShareBar } from "@/components/ShareBar";
+import { StatusLines } from "@/components/StatusLines";
 import { chatOf, TextCard } from "@/components/TextCard";
 import { Button } from "@/components/ui/button";
 import { useViewChoice, ViewSwitcher } from "@/components/WidgetViews";
@@ -103,6 +104,7 @@ import { openLink } from "@/lib/openLink";
 import { appCallFor } from "@/lib/operationCalls";
 import { requestOperation } from "@/lib/operationRun";
 import { usePaneFocus } from "@/lib/paneFocus";
+import { usePreviewPane } from "@/lib/previewPane";
 import { cn } from "@/lib/utils";
 import { knownZone, zoneClock, zoneTime } from "@/lib/zoneTime";
 
@@ -366,24 +368,15 @@ function FooterStatus({
     </>
   );
   const own = (
-    <ul>
-      {(item.detail ?? []).map((line) => (
-        <li key={line.text} className="flex items-center gap-2 rounded-lg px-2.5 py-1.5">
-          <span aria-hidden className={cn("size-2 shrink-0 rounded-full", DOT[line.tone])} />
-          <span className="min-w-0 flex-1" title={line.tooltip ?? undefined}>
-            {line.text}
-            {line.badge && (
-              <span className="ml-2 rounded-md border border-primary/40 px-2 py-0.5 text-xs text-foreground">
-                {line.badge}
-              </span>
-            )}
-            {line.secondary && <span className="block text-xs text-muted-foreground">{line.secondary}</span>}
-          </span>
-          <IconOf icon={line.icon} />
-          {line.live && <span className="font-mono tabular-nums">{liveText(line.live, now)}</span>}
-        </li>
-      ))}
-    </ul>
+    <StatusLines
+      lines={(item.detail ?? []).map(({ effect: press, live, icon, icon_src, ...line }) => ({
+        ...line,
+        icon: ownIcon(icon_src, icon ? ICONS[icon] : undefined),
+        live: live ? liveText(live, now) : null,
+        press: press ? () => run(press) : undefined,
+        leaves: press?.kind === "navigate",
+      }))}
+    />
   );
   // The computer's readings swipe on to the person's other workspaces, where the app knows them.
   const lines =
@@ -568,22 +561,13 @@ function SidebarStatusItem({
 }) {
   const current = useEntry("status", entry, updatedAt);
   const now = useNow(current.item?.live?.kind === "clock" ? 1000 : 30_000);
-  const [open, setOpen] = useState(false);
-  const closing = useRef<number | undefined>(undefined);
   const detailId = useId();
+  const whole = useRef<HTMLSpanElement>(null);
   const box = useRef<HTMLDivElement>(null);
+  const preview = usePreviewPane({ parts: [whole] });
+  const { open } = preview;
   // It stands right after its button and describes it, so the focus stays there.
-  usePaneFocus({ open, pane: box, onClose: () => setOpen(false), into: "none" });
-  // Closed a moment after the pointer leaves, so it can cross the gap up to the detail and its buttons.
-  const show = () => {
-    window.clearTimeout(closing.current);
-    setOpen(true);
-  };
-  const hide = () => {
-    window.clearTimeout(closing.current);
-    closing.current = window.setTimeout(() => setOpen(false), 200);
-  };
-  useEffect(() => () => window.clearTimeout(closing.current), []);
+  usePaneFocus({ open, pane: box, opener: whole, onClose: preview.close, into: "none" });
   const item = current.item;
   if (!item) {
     return current.problem ? (
@@ -598,24 +582,26 @@ function SidebarStatusItem({
   const actions = item.actions ?? [];
   const more = detail.length > 0 || actions.length > 0 || Boolean(item.about);
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: hover only previews what the focusable button shows
-    <span className={cn("relative min-w-0", compact ? "block" : "shrink")} onMouseEnter={show} onMouseLeave={hide}>
+    // Hover only previews what the focusable button shows
+    <span ref={whole} className={cn("relative min-w-0", compact ? "block" : "shrink")} {...preview.area}>
       <button
         type="button"
         title={!more ? label : undefined}
-        onClick={() => (item.effect ? run(item.effect) : setOpen((was) => !was))}
-        onFocus={show}
+        onClick={() => (item.effect ? run(item.effect) : preview.press())}
+        {...preview.line}
         aria-expanded={more ? open : undefined}
         aria-describedby={more ? detailId : undefined}
         className={cn(
-          "flex min-w-0 items-center gap-1.5 rounded px-1 hover:bg-accent/60",
+          "flex min-w-0 items-start gap-1.5 rounded px-1 hover:bg-accent/60",
           compact && "w-full py-1 text-left",
           TONE_TEXT[item.tone],
           !item.effect && !more && "cursor-default",
         )}
       >
-        <IconOf icon={item.icon} src={item.icon_src} />
-        <span className={cn("truncate", item.live?.kind === "clock" && "font-mono tabular-nums")}>{label}</span>
+        <IconOf icon={item.icon} src={item.icon_src} className="mt-[calc((1lh-0.875rem)/2)]" />
+        <span className={cn("min-w-0 wrap-anywhere", item.live?.kind === "clock" && "font-mono tabular-nums")}>
+          {label}
+        </span>
       </button>
       {more && open && (
         <div
@@ -658,18 +644,21 @@ function SidebarStatusItem({
               </li>
             ))}
           </ul>
-          <PaneActions>
-            {ordered(actions).map((action) => (
-              <PaneAction
-                key={action.label}
-                icon={action.icon ? ICONS[action.icon] : effectIcon(action.effect)}
-                destructive={destroys(action.effect)}
-                onClick={() => run(action.effect)}
-              >
-                {action.label}
-              </PaneAction>
-            ))}
-          </PaneActions>
+          <PaneLeave.Provider value={preview.close}>
+            <PaneActions>
+              {ordered(actions).map((action) => (
+                <PaneAction
+                  key={action.label}
+                  icon={action.icon ? ICONS[action.icon] : effectIcon(action.effect)}
+                  destructive={destroys(action.effect)}
+                  leaves={action.effect.kind === "navigate"}
+                  onClick={() => run(action.effect)}
+                >
+                  {action.label}
+                </PaneAction>
+              ))}
+            </PaneActions>
+          </PaneLeave.Provider>
         </div>
       )}
     </span>
@@ -788,7 +777,7 @@ function ActionButton({
   const hint = badge ? t("action.badgeHint", { label: current.badge_label ?? current.label, badge }) : current.label;
   const hintId = `badge-hint-${entry.id}`;
   if (onSelect) {
-    const badgeLabel = badge ? current.badge_label : null;
+    const badgeLabel = current.problem ?? (badge ? current.badge_label : null);
     const compactHintId = `${hintId}-compact`;
     return (
       <HeaderShortcut
@@ -796,7 +785,7 @@ function ActionButton({
         disabled={!effect}
         aria-label={badge ? `${current.label} (${badge})` : current.label}
         aria-describedby={badgeLabel ? compactHintId : undefined}
-        title={current.problem ?? (badgeLabel ? undefined : hint)}
+        title={badgeLabel ? undefined : hint}
         onClick={() => {
           if (!effect) return;
           onSelect();
@@ -1151,10 +1140,10 @@ function WidgetBody({
               const text = (
                 <>
                   <span className={cn("flex justify-between gap-2", TONE_TEXT[item.tone])}>
-                    <span className="truncate">{item.text}</span>
+                    <span className="min-w-0 wrap-anywhere">{item.text}</span>
                     <ListLive live={(item as { live?: Live | null }).live} />
                   </span>
-                  {item.detail && <span className="block truncate text-muted-foreground">{item.detail}</span>}
+                  {item.detail && <span className="block wrap-anywhere text-muted-foreground">{item.detail}</span>}
                 </>
               );
               return (
@@ -1262,15 +1251,7 @@ function RemoteLines({ entry }: { entry: RemoteEntry }) {
   const lines = Array.isArray(entry.item?.detail) ? entry.item.detail : [];
   if (!lines.length) return <MachineNote state="unsupported" inset />;
   return (
-    <ul>
-      {lines.slice(0, 12).map((line, index) => (
-        // biome-ignore lint/suspicious/noArrayIndexKey: a reading has no id and is redrawn whole
-        <li key={index} className="flex items-center gap-2 rounded-lg px-2.5 py-1.5">
-          <span aria-hidden className={cn("size-2 shrink-0 rounded-full", DOT[toneOf(line?.tone)])} />
-          <span className="min-w-0 flex-1 break-words">{textOf(line?.text)}</span>
-        </li>
-      ))}
-    </ul>
+    <StatusLines lines={lines.slice(0, 12).map((line) => ({ text: textOf(line?.text), tone: toneOf(line?.tone) }))} />
   );
 }
 
@@ -1592,7 +1573,7 @@ export function ContributionToggles({ module }: { module: string }) {
   );
 }
 
-/** A widget that declares a place in the menu bar window and the app's "At a glance" group (`menu_bar`, design v3 5.4). */
+/** A widget that declares a place in the menu bar window (`menu_bar`, design v3 5.4). */
 export type MenuBarWidget = SchemaWidgetEntry & {
   menu_bar?: "small" | "medium" | "wide" | null;
   title?: string | null;

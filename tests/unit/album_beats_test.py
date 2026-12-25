@@ -66,6 +66,59 @@ def noise_only(seconds: float) -> array:
     return samples
 
 
+def off_beat_hats(bpm: float, offset: float, seconds: float) -> array:
+    """A soft kick over a held bass note on every beat and a loud, sharp hat halfway to the next."""
+    rate = beats.RATE
+    samples = array("h", bytes(4 * int(seconds * rate)))
+    period = 60 / bpm
+    for frame in range(len(samples) // 2):
+        kick = (frame / rate - offset) % period
+        hat = (frame / rate - offset - period / 2) % period
+        low = 0.1 * math.sin(2 * math.pi * 55 * frame / rate)
+        low += 0.5 * math.exp(-kick * 15) * math.sin(2 * math.pi * 55 * kick)
+        high = 0.9 * math.exp(-hat * 60) * math.sin(2 * math.pi * 1500 * hat)
+        samples[2 * frame] = int(low * 20000)
+        samples[2 * frame + 1] = int(high * 20000)
+    return samples
+
+
+def test_a_set_s_first_beat_is_the_kick_and_not_the_louder_hat_between():
+    """Half a beat late, the Heinzels would land between the kicks all album long."""
+    bpm, offset = 129.0, 0.05
+    period = 60 / bpm
+    samples = off_beat_hats(bpm, offset, 40)
+    envelope = beats.onsets(samples)
+
+    def away(measured: float, wanted: float) -> float:
+        error = (measured - wanted) % period
+        return min(error, period - error)
+
+    # The sharpest onset alone is the hat: this is what the kick has to win against.
+    _, strongest = beats._fold(envelope, beats.FPS * period)
+    assert away(strongest / beats.FPS, offset + period / 2) < 0.03
+    grid = beats.kick_phase(samples, envelope, bpm)
+    assert grid.bpm == bpm
+    assert away(grid.offset, offset) < 0.03
+    assert beats.kick_phase(array("h", bytes(4 * beats.RATE)), [0.0] * beats.FPS, bpm).confidence == 0
+
+
+def test_the_set_s_album_keeps_one_tempo_and_starts_every_track_on_a_beat():
+    catalog = json.loads((ROOT / "desktop/src/album-catalog.json").read_text(encoding="utf-8"))
+    albums = {album["id"]: album["tracks"] for album in catalog["albums"]}
+    for name, tempo in beats.SET_TEMPO.items():
+        for track in albums[name]:
+            assert track["beat"]["bpm"] == tempo, track["id"]
+            # The tracks are cut from the set on a beat, so the first one is at their very start.
+            assert track["beat"]["offsetSeconds"] < 0.02, track["id"]
+
+
+def test_every_track_of_every_album_has_an_id_of_its_own():
+    """The beats, the artwork and the links are kept by track id, whichever album it is on."""
+    catalog = json.loads((ROOT / "desktop/src/album-catalog.json").read_text(encoding="utf-8"))
+    ids = [track["id"] for album in catalog["albums"] for track in album["tracks"]]
+    assert len(ids) == len(set(ids)) == 37 + 14
+
+
 def test_tempo_prefers_the_octave_nearest_a_walking_pace():
     """Autocorrelation also peaks at half and double the tempo; the prior around 120 BPM picks the felt one."""
     grid = beats.measure(beats.onsets(clicks(110, 0.1, 40)))

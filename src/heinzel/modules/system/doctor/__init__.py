@@ -8,6 +8,7 @@ __lazy_modules__ = [
 import os
 import shlex
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 from socket import gethostname
 from typing import Annotated
@@ -37,9 +38,10 @@ from heinzel.modules.system import _channel_file
 from heinzel.modules.system.doctor import _activity, _compute
 from heinzel.modules.system.doctor import _repair_walk as fixing
 from heinzel.modules.system.doctor._saved_state import saved_state_checks
-from heinzel.modules.system.doctor._self_heal import Healer, HealReport
+from heinzel.modules.system.doctor._self_heal import Healer, HealReport, next_look
 from heinzel.services.core import _github_limit
 from heinzel.services.core._config_problem import in_words, of_setting, tables_of
+from heinzel.services.core._headline import Headline, headline
 from heinzel.services.core._health_runs import HealthLook
 from heinzel.services.core._looks import Looks, reader
 from heinzel.services.core._project_settings import environment_name, ignored_project_settings, invalid_project_settings
@@ -63,6 +65,9 @@ class HealthReport(BaseModel):
 
     status: Status = Field(description="Overall status: the worst of all checks.")
     checks: dict[str, list[Check]] = Field(description="Checks by qualified module name.")
+    headline: Headline | None = Field(
+        default=None, description="The most important finding in plain words and who acts on it; none if all is up."
+    )
 
 
 ORDER = [Status.UP, Status.DEGRADED, Status.DOWN]
@@ -113,11 +118,13 @@ def _look(kernel: Kernel) -> HealthReport:
     for (record, _), found in zip(asked, HealthLook(kernel).ask(asked), strict=True):
         if isinstance(found, Exception):  # a broken check is a finding, not a crash
             wrong, then = of_setting(found, tables_of(kernel)) or (in_words(found, kernel), "")
-            checks[record.qualname] = [Check(name="checks", status=Status.DOWN, detail=wrong, fix=then)]
+            cause = f"Heinzel couldn't check {record.qualname.rpartition('.')[2]}"
+            checks[record.qualname] = [Check(name="checks", status=Status.DOWN, detail=wrong, fix=then, cause=cause)]
         else:
             checks[record.qualname] = found
     statuses = [check.status for group in checks.values() for check in group]
-    return HealthReport(status=max(statuses, key=ORDER.index, default=Status.UP), checks=checks)
+    worst = max(statuses, key=ORDER.index, default=Status.UP)
+    return HealthReport(status=worst, checks=checks, headline=headline(checks))
 
 
 class FixReport(BaseModel):
@@ -129,6 +136,9 @@ class FixReport(BaseModel):
     support: str | None = Field(
         default=None, description="When something is not fixed: a short summary to paste to support."
     )
+    next_look: datetime | None = Field(
+        default=None, description="When Heinzel looks again by itself; none when neither its server nor its app runs."
+    )
     health: HealthReport = Field(description="The doctor's report after the repair.")
 
 
@@ -138,6 +148,7 @@ def _render_fix(report: FixReport) -> RenderableType:
         "fixed": "[green]✔ fixed[/green]",
         "planned": "[cyan]→ planned[/cyan]",
         "declined": "[yellow]▲ declined[/yellow]",
+        "waiting": "[cyan]→ waiting[/cyan]",
         "needs-you": "[yellow]▲ needs you[/yellow]",
         "failed": "[red]✖ failed[/red]",
         "blocked-by": "[yellow]▲ blocked[/yellow]",
@@ -150,6 +161,8 @@ def _render_fix(report: FixReport) -> RenderableType:
     parts: list[RenderableType] = [table]
     if report.support:
         parts.append(Text(f"Not everything is fixed. Paste this to support:\n{report.support}"))
+    if report.next_look is not None and any(step.outcome not in fixing.DONE for step in report.steps):
+        parts.append(Text(f"Heinzel looks again by itself at about {report.next_look.astimezone():%H:%M}."))
     parts.append(_render(report.health))
     return Group(*parts)
 
@@ -195,7 +208,12 @@ def fix(
         else []
     )
     return FixReport(
-        dry_run=dry_run, guided=guided, steps=steps, support=fixing.support_summary(steps), health=doctor(kernel)
+        dry_run=dry_run,
+        guided=guided,
+        steps=steps,
+        support=fixing.support_summary(steps),
+        next_look=next_look(kernel.settings.state_dir / "daemon", datetime.now(UTC)),
+        health=doctor(kernel),
     )
 
 
@@ -260,6 +278,7 @@ def core(kernel: Kernel) -> list[Check]:
             status=Status.DOWN,
             detail=f"{sys.version.split()[0]} is too old",
             fix="Use uv-managed Python 3.15: uv tool install --python 3.15 --reinstall heinzel",
+            cause="The Python that runs Heinzel is too old",
         ),
     ]
     uv = find_uv()
@@ -271,6 +290,7 @@ def core(kernel: Kernel) -> list[Check]:
             status=Status.DEGRADED,
             detail="uv is not on PATH or in its standard install directories; plugins and updates can't be managed",
             fix="Install uv: https://docs.astral.sh/uv/",
+            cause="Heinzel can't install updates or plugins: uv is missing",
         )
     )
     checks.append(
@@ -281,6 +301,7 @@ def core(kernel: Kernel) -> list[Check]:
             status=Status.DEGRADED,
             detail=f"not a uv tool environment ({sys.prefix}); `hz system update` is unavailable",
             fix="Install with `uv tool install git+https://github.com/helmut-hoffer-von-ankershoffen/heinzel`",
+            cause="Heinzel can't update itself: it was installed another way",
         )
     )
     checks.extend(
@@ -289,6 +310,7 @@ def core(kernel: Kernel) -> list[Check]:
             status=Status.DEGRADED,
             detail=error,
             fix=f"Update, reinstall or remove the plugin {name}",
+            cause=f"The plugin {name} doesn't work",
         )
         for name, error in kernel.errors.items()
     )
@@ -301,6 +323,8 @@ def core(kernel: Kernel) -> list[Check]:
             status=Status.DEGRADED,
             detail=f"{problem}, so its connected reads are off",
             fix=f"Make it readable for your user, or reinstall the plugin {name}; then restart hz",
+            cause=f"A part of the plugin {name} can't be read and is off",
+            remedy=f"Install the plugin {name} again",
         )
         for name, problem in sources.items()
         if name not in kernel.errors
@@ -315,6 +339,7 @@ def core(kernel: Kernel) -> list[Check]:
             detail=f"{project} sets it, which a project can't; it is ignored",
             fix=f"Take it out of {project}. If you want it, set it for yourself: hz system config set {key} VALUE; for "
             f"this project alone, set {environment_name(key)} in its environment",
+            cause="Heinzel ignores a setting a project may not set",
         )
         for key in ignored_project_settings(kernel)
     )
@@ -324,6 +349,7 @@ def core(kernel: Kernel) -> list[Check]:
             status=Status.DEGRADED,
             detail=f"{project} sets it to a value that isn't valid; it is ignored. {why}",
             fix=f"Correct or delete it in {project}",
+            cause="A setting of a project isn't valid, so Heinzel ignores it",
         )
         for key, why in invalid_project_settings(kernel).items()
     )
@@ -335,14 +361,19 @@ def core(kernel: Kernel) -> list[Check]:
         checks.append(Check(name="github limit", status=Status.UP, detail=_github_limit.sentence(until)))
     checks.append(activity_check(settings))
     checks.extend(saved_state_checks([settings.state_dir, settings.data_dir, user_config_dir()]))
-    for name, directory in (("data_dir", settings.data_dir), ("cache_dir", settings.cache_dir)):
+    folders = (("data_dir", settings.data_dir, "your data"), ("cache_dir", settings.cache_dir, "temporary files"))
+    for name, directory, what in folders:
         existing = next((p for p in (directory, *directory.parents) if p.exists()), None)
         writable = existing is not None and os.access(existing, os.W_OK)
         checks.append(
             Check(name=name, status=Status.UP, detail=str(directory))
             if writable
             else Check(
-                name=name, status=Status.DOWN, detail=f"{directory} is not writable", fix=f"Set HZ_{name.upper()}"
+                name=name,
+                status=Status.DOWN,
+                detail=f"{directory} is not writable",
+                fix=f"Set HZ_{name.upper()}",
+                cause=f"Heinzel may not write to its own folder for {what}",
             )
         )
     return checks
@@ -369,6 +400,7 @@ def continuity_checks(kernel: Kernel) -> list[Check]:
             detail=f"the installed tool in {installation.prefix} differs from the state hz last verified, or a change "
             "left its unfinished marker; changes to the daemon and the web service are refused",
             fix="Run `hz system doctor fix`",
+            cause="Heinzel's files changed, or an update didn't finish",
         )
     ]
 
@@ -378,7 +410,8 @@ def activity_check(settings: Settings) -> Check:
     try:
         report: ActivityReport = _activity.read_report(settings.state_dir)
     except Exception as exc:  # noqa: BLE001 - a broken reader is a finding, not a crash
-        return Check(name="process activity", status=Status.DEGRADED, detail=f"{type(exc).__name__}: {exc}")
+        detail, cause = f"{type(exc).__name__}: {exc}", "Heinzel can't tell how busy it keeps this computer"
+        return Check(name="process activity", status=Status.DEGRADED, detail=detail, cause=cause)
     return _activity.check_for(report)
 
 
@@ -400,6 +433,7 @@ def python_check(settings: Settings, *, tool: bool) -> Check:
             status=Status.DEGRADED,
             detail=f"{detail}; hz {release} needs a newer Python, so its update is held: {held}",
             fix=f"uv python install {python}, then: hz system update" if python else "hz system update",
+            cause="The next update waits, because it needs a newer Python",
         )
     if _below(sys.version_info[:2], python):
         detail += f"; hz {release} needs Python {python}: the next update installs it onto a uv-managed Python {python}"
@@ -428,7 +462,8 @@ def unread_note_checks(kernel: Kernel) -> list[Check]:
         )
         keep = f"hz system update --source {shlex.quote(pin.ref or '')}" if pin is not None else ""
         fix = closed if unsure == _chosen_wheel.UNREAD else f"hz system update; or, to keep this release: {keep}"
-        checks.append(Check(name="chosen release", status=Status.DEGRADED, detail=unsure, fix=fix))
+        cause = "Heinzel can't tell which release you chose"
+        checks.append(Check(name="chosen release", status=Status.DEGRADED, detail=unsure, fix=fix, cause=cause))
     if (problem := _channel_file.ChannelFile(_channel_file.REPOSITORY, settings.cache_dir).problem) is not None:
         damaged = problem == "damaged"
         detail = (
@@ -441,6 +476,7 @@ def unread_note_checks(kernel: Kernel) -> list[Check]:
                 status=Status.DEGRADED,
                 detail=detail if damaged else problem,
                 fix="hz system update" if damaged else "Try again; then make the named file yours again",
+                cause="Updates on Beta and Dev wait: Heinzel can't read their list",
             )
         )
     return checks
@@ -462,6 +498,8 @@ def channel_checks(kernel: Kernel) -> list[Check]:
             fix="Choose a channel: hz system config set hz.update_channel stable"
             if origin == "hz.update_channel"
             else f"Change {origin} on this computer",
+            cause="Heinzel doesn't know your update channel and follows Stable",
+            remedy="Choose a channel under Settings, Updates" if origin == "hz.update_channel" else None,
         )
     ]
 

@@ -386,6 +386,7 @@ def contributions(service: UiService) -> list[Check]:
             status=Status.DEGRADED,
             detail=problem,
             fix="Fix the declaration in its module, or turn the module off: `hz system plugin disable <plugin>`.",
+            cause="A plugin adds something to this app that can't work",
         )
         for key, problem in problems
     ]
