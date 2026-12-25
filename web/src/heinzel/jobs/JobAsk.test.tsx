@@ -28,7 +28,7 @@ it("says who asks, what, when, all it may do and how it tells, with two equal an
     "{yesterday} is the day before the run.",
     "Hears only: broken, checked.",
     "Exit codes 0 and 1 count as an answer.",
-    "Each command stops after 1 minute.",
+    "Each command takes up to 1 minute, then hz ends it.",
     "It has 5 minutes for its report.",
     "Everything else it asks you first.",
     "Whoever can change that folder can change what these commands do.",
@@ -68,7 +68,7 @@ it("puts what is new first and says what it was before", () => {
   const order = [
     "Before: Every day at 00:25 and 07:25",
     "Whether the page answersChanged",
-    "Stops after 90 seconds.",
+    "It takes up to 90 seconds, then hz ends it.",
     "How many pages it hasNew",
     "Read your calendar, in this job onlyNew",
     "Already allowed",

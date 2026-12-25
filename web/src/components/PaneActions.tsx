@@ -215,7 +215,7 @@ export function PaneAction({
       !words && "w-8 px-0 pointer-coarse:w-11",
       slot.words === "lead" && slot.index === 0 && "whitespace-nowrap",
       // Red: the outlined icon in place, or the filled committing button of a dialog that destroys something.
-      destructive && (commits ? "bg-bad text-white" : "text-bad"),
+      destructive && (commits ? "bg-bad text-background" : "text-bad"),
       className,
     ),
     "data-pane-action": words ? "text" : "icon",

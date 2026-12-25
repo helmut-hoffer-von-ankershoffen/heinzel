@@ -60,9 +60,11 @@ function Commands({
 }) {
   const title = useId();
   const short = shortFolder(folder, home);
-  const limits = new Set(entries.map((entry) => entry.command.timeout_seconds));
-  const [limit] = limits;
-  const shared = limits.size === 1 && entries.length > 1;
+  // The usual limit is said once, below; a command with another one says its own.
+  const limits = entries.map((entry) => entry.command.timeout_seconds);
+  const often = (limit: number) => limits.filter((other) => other === limit).length;
+  const usual = [...limits].sort((a, b) => often(b) - often(a) || a - b)[0] ?? 0;
+  const shared = often(usual) > 1;
   return (
     <div className="flex flex-col gap-1">
       <p id={title} className="[overflow-wrap:anywhere]">
@@ -86,12 +88,14 @@ function Commands({
             <code className="block w-full rounded-md bg-muted px-2 py-1.5 font-mono text-xs whitespace-pre-wrap [overflow-wrap:anywhere]">
               {seen(asLine(command.argv))}
             </code>
-            <Notes command={command} stops={!shared} />
+            <Notes command={command} stops={!shared || command.timeout_seconds !== usual} />
           </li>
         ))}
       </ol>
-      {shared && limit !== undefined && (
-        <p className="text-xs text-muted-foreground">{t("jobs.ask.stopsEach", { time: lasting(limit) })}</p>
+      {shared && (
+        <p className="text-xs text-muted-foreground">
+          {t(often(usual) === limits.length ? "jobs.ask.stopsEach" : "jobs.ask.stopsOthers", { time: lasting(usual) })}
+        </p>
       )}
     </div>
   );

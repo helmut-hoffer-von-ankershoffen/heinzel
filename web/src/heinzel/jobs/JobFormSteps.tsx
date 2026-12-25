@@ -17,7 +17,8 @@ type StepProps = {
   onChange: (next: Draft) => void;
 };
 
-const inputClass = "min-h-11 w-full min-w-0 rounded-lg border border-border bg-input px-3 py-2 text-sm";
+const inputClass =
+  "min-h-11 w-full min-w-0 rounded-lg border border-border bg-input px-3 py-2 text-sm aria-invalid:border-2 aria-invalid:border-bad";
 const chipClass =
   "flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-lg border border-border px-3 text-sm has-checked:border-primary has-checked:bg-primary has-checked:text-primary-foreground has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring";
 
@@ -51,7 +52,7 @@ function Field({
         </p>
       )}
       {problem && (
-        <p id={`${id}-problem`} className="text-xs text-bad">
+        <p id={`${id}-problem`} className="text-xs font-medium">
           {problem}
         </p>
       )}
@@ -209,7 +210,7 @@ export function WhenStep({ draft, problems, onChange }: StepProps) {
               </Button>
             )}
             {problems.times && (
-              <p id={`${group}-times`} className="text-xs text-bad">
+              <p id={`${group}-times`} className="text-xs font-medium">
                 {problems.times}
               </p>
             )}
