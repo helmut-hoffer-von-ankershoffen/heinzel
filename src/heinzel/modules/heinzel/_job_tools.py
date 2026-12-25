@@ -45,8 +45,8 @@ RULES: Final = (
         "reads none of the person's data, and the other way round."
     ),
     (
-        "Spending money, deleting for good and an email to many people always wait for the person. Never propose a "
-        "command for one of them; prepare it, and say in the report that it waits."
+        "Any spending, deleting for good and every email, also to one person, always wait for the person. Never "
+        "propose a command for one of them; prepare it, and say in the report that it waits."
     ),
     "`every_minutes` or `times`, or neither for a job that runs only when the person asks.",
     (

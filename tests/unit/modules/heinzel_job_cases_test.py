@@ -190,7 +190,8 @@ def test_a_team_s_monday_reads_the_tracker_and_nothing_the_job_does_not_name(pip
     [let], run = pip.run(MONDAY)
     assert (let.schedule, run.outcome, run.report) == ("30 6 * * MON", "done", pip.report)
     assert CHANGED[0] in pip.said[1]
-    assert "nobody is here to ask" in pip.said[2]
+    assert "Unknown tool name: 'mcp__hz__life_day'" in pip.said[2]  # the card is the list of its tools
+    assert not {"mcp__hz__life_day", "mcp__hz__system_bookmark_add"} & pip.offered
     assert DINNER not in str(pip.said)
 
 

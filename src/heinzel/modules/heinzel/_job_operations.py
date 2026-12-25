@@ -267,8 +267,13 @@ def _register_deciding(module: Module) -> None:
         service: SessionCrud, kernel: Kernel, current: CurrentUser, session_id: Identity, job_id: JobId
     ) -> HeinzelJobs:
         """Let a paused job run again as you approved it; it needs no new yes."""
-        _pressed(current, kernel)
-        JobJournal(service).change(session_id, job_id, RESUMED)
+        journal, prompter = JobJournal(service), _pressed(current, kernel)
+        job = next((each.approved for each in journal.standing(session_id).jobs if each.job_id == job_id), None)
+        if job is not None and prompter is not None:
+            prompter.show(_render("render_job")(job))
+            if not prompter.confirm("Let exactly this run again?", default=False):
+                return jobs_view(service, kernel, session_id)
+        journal.change(session_id, job_id, RESUMED)
         return _changed(service, kernel, session_id)
 
     @module.operation(

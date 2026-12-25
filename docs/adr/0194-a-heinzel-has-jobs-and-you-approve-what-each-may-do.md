@@ -51,27 +51,34 @@ judge before giving it, and hz can hold a Heinzel to it.
    - `read`: a kind of the person's data (ADR 0193), for this job only. A kind counts once an operation reads it without
      carrying a word out of hz, for nobody watches a run and reading ends sending.
    A job has either commands or data: a run with commands has no tool that reads. An unknown kind can't be proposed.
+   The tools of a run are picked from the approved card, one by one: the operations that read a kind it names, asking
+   for a job, and its one notice. Nothing else of hz is there, not even as a proposal, and nothing hz learns later
+   until a card can name it. A job without an entry only thinks and writes its report.
    New kinds, such as writing in a folder, sending or publishing, are changes of this record. Notes on the board and
    drafts stay inside hz and need no entry.
 4. **One question, one press.** A new or changed job is an *ask*: hz's card names the Heinzel, the task, the times and
    every entry in full, new ones first, and *Yes* and *No*, none preselected. The press names the exact text it saw by
    its digest; a different text is refused. *No* ends the question. The approved job goes on unchanged until a change of
-   it is approved.
+   it is approved. No text of a job can look like a line of the card: a long one or one with several lines stands
+   apart. A folder is shown and approved as the real place a link leads to, and characters nobody sees are refused.
 5. **Who can press.** The signed-in app and its paired devices, and a person at a real terminal who saw the same list.
    Not an API token, not MCP, not an agent, not what somebody writes in a chat. The API and scripts can do everything
    else: create, change, pause, remove.
 6. **A Heinzel asks with the same card.** It can propose a job for itself, more entries for one it has, another Heinzel
    with a role and jobs, taking over a task that something else does today, and a move to another workspace. Its reason
    stands on the card as its own words. hz never switches off the old task: the card says who does.
-7. **Three things always wait for the person**, whatever was approved: spending above an amount the card shows, deleting
-   for good, and an email to many people. No kind of entry gives them. A run prepares them and says that they wait. hz
-   can't see what a program does, so a command that does one of them is the one gap: a Heinzel is told never to propose
-   it, and the card shows the person every word.
+7. **Three things always wait for the person**, whatever was approved: any spending, from the first cent; deleting for
+   good, while the Trash and an archive are fine; and every email, also one to a single person. No kind of entry gives
+   them. A run prepares them and says that they wait. hz can't see what a program does, so a command that does one of
+   them is the one gap: a Heinzel is told never to propose it, and the card says so and shows the person every word.
+   An exception, such as one named kind of email that goes out without a press, would be an entry of its own on the
+   card of one job, never a general setting.
 8. **Commands run small.** No shell; the person's own rights; an environment with a search path, the home folder, the
    language and nothing else; a time limit each and for all together; the whole process group ends with it; output is
    cut at a limit, and the cut is said. The folder is the exact one that was approved, belongs to the person, can't be
    written by others, and is looked at again before every run. A command that fails, is missing or is cut off is
-   reported as *not known*, never as good.
+   reported as *not known*, never as good. If the person chose which keys of an answer the Heinzel hears, it hears
+   nothing else, also when the command fails. Each command starts only while the yes still stands.
 9. **What a command prints is data** (ADR 0146). A turn that got such answers has only tools that stay inside hz: the
    board, drafts, asks and the notice to its person. Every raw answer is kept with the run, so that a report can be
    checked against it.
@@ -82,7 +89,8 @@ judge before giving it, and hz can hold a Heinzel to it.
     hand over. *Try it now* is the person's press and needs none. One time runs at most once, also after a crash. If hz
     itself is ended in the middle of a run, the run is over: the service says so in the chat within a minute, and ends
     the command it left only with proof that the process is that command (its number, the moment it was born, its own
-    group). Without that proof it leaves the process alone and says that too.
+    group). With it, everything the command started in that group ends too, and hz says so only once it has. Without
+    that proof it leaves the process alone and says that too.
 12. **A job can move.** Role, look, jobs, notes and drafts are one document without approvals, sign-ins or keys. In
     another workspace every job waits for its yes again, for a folder and a program there are not the same ones.
 13. **Who thinks is no part of a job.** A job names what it may reach, never which model reads it or who pays. The same
@@ -91,6 +99,8 @@ judge before giving it, and hz can hold a Heinzel to it.
 14. **Not yet.** A job that asks for mail or documents is refused with one plain sentence, and so is a yes to the last:
     - *Mail*: no operation reads mail, so a job can't look at it, and can't put an answer into the drafts of a mail
       program. The text of an answer can stand in the report.
+    - *Which mailboxes and which calendars*: today an entry names a whole kind. A choice becomes one more field of the
+      entry, whose default means all of the kind, so that what was approved before stays approved.
     - *Documents*: a search goes out to the service that holds them, and nothing may go out after the first read. A job
       that gathers notes from documents needs a rule of its own for that.
     - *An amount for a run and for a month* on the card. Until then a run is held by its minutes and its 12 requests.
