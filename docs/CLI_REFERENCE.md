@@ -1027,12 +1027,12 @@ $ hz heinzel ask-job [OPTIONS] {session_id} {JSON}
 **Arguments**:
 
 * `session_id <str>`: [required]
-* `JSON <str>`: The whole job, new or changed; the same job_id changes it.  [required]
+* `JSON <str>`: The whole job, new or changed; the same job_id changes it. JSON, @FILE with it, or - for standard input.  [required]
 
 **Options**:
 
 * `--why <str>`: Why, in a sentence or two.
-* `--takes-over JSON`: What does this task today, if something does.
+* `--takes-over JSON`: What does this task today, if something does. JSON, @FILE with it, or - for standard input.
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
@@ -1434,7 +1434,7 @@ $ hz heinzel new-chat [OPTIONS] {request_id}
 **Options**:
 
 * `--name <str>`: Your personal display name for this Heinzel.  [default: New Heinzel]
-* `--appearance JSON`: The complete personal appearance overrides; null leaves the current look unchanged.
+* `--appearance JSON`: The complete personal appearance overrides; null leaves the current look unchanged. JSON, @FILE with it, or - for standard input.
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
@@ -1515,7 +1515,7 @@ $ hz heinzel profile [OPTIONS] {session_id} {request_id} {expected_revision}
 **Options**:
 
 * `--name <str>`: The new personal display name; null leaves it unchanged.
-* `--appearance JSON`: The complete personal appearance overrides; null leaves the current look unchanged.
+* `--appearance JSON`: The complete personal appearance overrides; null leaves the current look unchanged. JSON, @FILE with it, or - for standard input.
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
@@ -1597,7 +1597,7 @@ $ hz heinzel publish-draft-workflow [OPTIONS] {session_id} {request_id} {JSON} {
 
 * `session_id <str>`: [required]
 * `request_id <str>`: [required]
-* `JSON <str>`: The complete exact terms displayed at human review.  [required]
+* `JSON <str>`: The complete exact terms displayed at human review. JSON, @FILE with it, or - for standard input.  [required]
 * `approval_proof <str>`: Private proof supplied only by the trusted in-process confirmation boundary.  [required]
 
 **Options**:
@@ -1942,7 +1942,7 @@ $ hz heinzel share-draft-link [OPTIONS] {session_id} {request_id} {JSON} {approv
 
 * `session_id <str>`: [required]
 * `request_id <str>`: [required]
-* `JSON <str>`: The complete exact terms displayed at human review.  [required]
+* `JSON <str>`: The complete exact terms displayed at human review. JSON, @FILE with it, or - for standard input.  [required]
 * `approval_proof <str>`: Private proof supplied only by the trusted in-process confirmation boundary.  [required]
 
 **Options**:
