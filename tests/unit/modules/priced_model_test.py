@@ -300,6 +300,7 @@ def test_two_step_tool_turn_reserves_separate_output_allocations_and_replays_wit
         assert allocations == [100, 100]
 
 
+@pytest.mark.filterwarnings("ignore:Model 'openai.gpt-4.1-mini-2025-04-14' is deprecated")  # its price list is the test
 def test_direct_responses_payload_enforces_the_reserved_output_allocation(tmp_path, monkeypatch):
     import httpx2
     import pydantic_ai.models

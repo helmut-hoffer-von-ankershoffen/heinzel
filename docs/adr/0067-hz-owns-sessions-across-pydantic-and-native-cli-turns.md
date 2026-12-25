@@ -62,8 +62,8 @@ can choose their paid access without delegating history, grants or approval auth
 6. Every route shares the same typed Outcome, operation gate and effect ledger. A native harness report is validated
    before it can become a draft or proposal. Native tools cannot bypass hz's approval policy. Human proof issuance
    and scoped auto-approval are a separate approval-policy amendment; this decision grants neither by itself.
-7. Pin `pydantic-ai-slim==2.61.0` for the first engine and its serialization fixtures. A reviewed upgrade must pass
-   the Conversation round-trip, checkpoint, retry, deferred-call and model-bridge conformance fixtures. The kernel
+7. Pin `pydantic-ai-slim` (`pyproject.toml` has the version) for the first engine and its serialization fixtures. A
+   reviewed upgrade must pass the Conversation round-trip, checkpoint, retry, deferred-call and model-bridge conformance fixtures. The kernel
    imports no agent SDK; private model bodies never enter the metadata index or telemetry.
 
 ### Consequences

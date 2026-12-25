@@ -140,7 +140,7 @@ TurnStatus = Literal["completed", "skipped", "waiting", "failed", "budget", "tim
 class _SavedCheckpoint(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     format: Literal["hz-turn-checkpoint-1"] = "hz-turn-checkpoint-1"
-    engine: Literal["pydantic-ai:2.61.0"] = "pydantic-ai:2.61.0"
+    engine: Literal["pydantic-ai:2.84.0"] = "pydantic-ai:2.84.0"
     step: int = Field(ge=1)
     node: str = Field(min_length=1, max_length=128)
     context_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
