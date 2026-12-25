@@ -487,7 +487,7 @@ def _ran(home: Path, system: Path, monkeypatch) -> list[str]:
     monkeypatch.setattr(desktop, "is_open", lambda _bundle: True)
     monkeypatch.setattr(previous, "STEADY_SECONDS", 0.0)
     assert list((home / ".Trash").iterdir()) == []
-    previous.seen(system / desktop.BUNDLE_NAME, home / ".config/heinzel")
+    previous.seen(system / desktop.BUNDLE_NAME, "1.0.0", home / ".config/heinzel")
     assert not list(system.glob(".heinzel-*"))
     return [(path / "release").read_text() for path in (home / ".Trash").iterdir()]
 

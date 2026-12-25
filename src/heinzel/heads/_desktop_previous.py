@@ -34,7 +34,11 @@ from heinzel.heads._desktop_seal import ForeignAppError
 from heinzel.heads._desktop_sync import sync_directory
 from heinzel.heads._desktop_unowned import to_trash
 from heinzel.kernel import private_read, private_write
-from heinzel.services.core._desktop_update_settled import forget_settled_update, settle_desktop_update
+from heinzel.services.core._desktop_update_settled import (
+    app_did_not_start,
+    forget_settled_update,
+    settle_desktop_update,
+)
 
 RECORD = "desktop-previous-app.json"
 _KEPT = "app"
@@ -162,25 +166,38 @@ def started(bundle: Path, *, wait: float = START_SECONDS) -> bool:
         time.sleep(_POLL_SECONDS)
 
 
-def seen(bundle: Path, config: Path) -> None:
-    """Let the kept app go when the native one at `bundle` runs now and goes on, whoever opened it."""
-    if kept(config.parent.parent) and started(bundle, wait=0.0):
-        drop(config)
+def unproven(version: str | None, home: Path) -> bool:
+    """Whether the native app of `version`, the one here, has yet to run: an app is kept, or its start failed before."""
+    return kept(home) is not None or bool(app_did_not_start(home, version))
 
 
-def asked_for_update(home: Path) -> None:
+def _ran(version: str, config: Path) -> None:
+    """The app of `version` ran: the one before goes, and nothing is said of a start that failed any more."""
+    drop(config)
+    if app_did_not_start(config.parent.parent, version):
+        forget_settled_update(config.parent.parent)
+
+
+def seen(bundle: Path, version: str, config: Path) -> None:
+    """Let the kept app go when the native one of `version` at `bundle` runs now and goes on, whoever opened it."""
+    if unproven(version, config.parent.parent) and started(bundle, wait=0.0):
+        _ran(version, config)
+
+
+def asked_for_update(version: str, home: Path) -> None:
     """An app quit and asked for its update in this process: the native app does that only once it ran.
 
     The Electron app asks the same when hz quits it to replace it. That process is older than the new app is here.
+    `version` is the one of hz.
     """
     from heinzel.heads import _desktop_installation as installer  # noqa: PLC0415 - it imports this module
 
-    if not kept(home):
+    if not unproven(version, home):
         return
     with installer.locked_installation_config(home.resolve(strict=True)) as config:
         bundle, native = installer.locate_installation(home.resolve(), config)
         if native is not None and psutil.Process().create_time() > bundle.lstat().st_ctime:
-            drop(config)
+            _ran(native.release, config)
 
 
 def forget(home: Path | None = None) -> None:
@@ -196,9 +213,11 @@ def forget(home: Path | None = None) -> None:
 def put_back(version: str | None, home: Path | None = None) -> Path | None:
     """Put the kept app in the place of the native one of `version` that did not start.
 
-    That this version did not start is noted first, so nothing tries it again by itself, however this ends. An app that
-    was changed, or that is older than hz's signed apps, does not go back: it goes to the Trash. One that macOS could
-    not check stays kept for the next try.
+    That this version did not start is noted first, so nothing tries it again by itself, however this ends. Nobody may
+    have watched: the browser and Doctor say the same as the error until the app ran (`app_did_not_start`).
+
+    An app that was changed, or that is older than hz's signed apps, does not go back: it goes to the Trash. One that
+    macOS could not check stays kept for the next try.
 
     Returns:
         Where the old app is again; None when the native app runs after all.
@@ -230,8 +249,18 @@ def put_back(version: str | None, home: Path | None = None) -> Path | None:
             msg = "Another version is in its place by now, or nothing is kept."
             raise installer.DesktopInstallationError(msg)
     except (HeinzelError, OSError, SubprocessError, RuntimeError, ValueError) as exc:
-        msg, problem = f"{say.NOT_STARTED} {exc}", say.not_put_back(kept(home), trashed)
+        msg, told, where = f"{say.NOT_STARTED} {exc}", app_did_not_start(home, version), kept(home)
+        if told and where is None and trashed is None:  # it went to the Trash at an earlier try
+            problem = say.Problem(*told.split("\n"))
+        else:
+            problem = say.not_put_back(where, trashed)
+        if version is not None and told:
+            _settle(home, version, problem)
         raise installer.DesktopInstallationError(msg, problem) from exc
+
+
+def _settle(home: Path, version: str, problem: say.Problem) -> None:
+    settle_desktop_update(home, version, say.NOT_STARTED, left="\n".join(problem.lines()))
 
 
 def _swap_back(version: str | None, home: Path, config: Path) -> Path | None:
@@ -243,14 +272,11 @@ def _swap_back(version: str | None, home: Path, config: Path) -> Path | None:
     if native is not None and came_back(native, config):
         return bundle  # another hz was faster
     note, folder = _read(config), tidy(config)
-    if (
-        note is None
-        or folder is None
-        or native is None
-        or (native.flavor, native.release, bundle.parent) != ("swift", version, folder.parent)
-    ):
+    if note is None or native is None or (native.flavor, native.release) != ("swift", version):
         return None
-    settle_desktop_update(home, native.release, say.NOT_STARTED)
+    _settle(home, native.release, say.not_put_back(None if folder is None else folder / _KEPT))
+    if folder is None or bundle.parent != folder.parent:
+        return None
     with installer.staging_folders(bundle.parent, config, folder) as (staging, files):
         (folder / _KEPT).rename(staging / BUNDLE_NAME)
         old = note.record

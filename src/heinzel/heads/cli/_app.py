@@ -98,7 +98,7 @@ def _refresh_after_exit(kernel: "_head_view.HeadKernel", home: Path | None = Non
     from heinzel.heads._desktop_previous import asked_for_update  # noqa: PLC0415 - packaged app exit only
 
     home = home or Path.home()
-    asked_for_update(home)
+    asked_for_update(__version__, home)
     if without_app(__version__):
         return  # a build has no app: a promise stays, for the next version that has one
     deadline = time.monotonic() + REFRESH_SECONDS
@@ -430,11 +430,11 @@ def _first_start(error: Console, location: Path) -> say.Problem | None:
     """
     from heinzel.heads import _desktop_previous as previous  # noqa: PLC0415 - native start only
 
-    if not previous.kept():
+    found = read_bundle(location)
+    version = None if found is None else found.version
+    if not previous.unproven(version, Path.home()):
         return None
     try:
-        found = read_bundle(location)
-        version = None if found is None else found.version
         if previous.started(location) or (back := previous.put_back(version)) is None:
             previous.forget()
             return None

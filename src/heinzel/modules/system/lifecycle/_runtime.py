@@ -10,7 +10,7 @@ from heinzel.kernel._desktop_app import DesktopApp
 from heinzel.kernel._desktop_update_failure import desktop_update_failure, may_replace_app
 from heinzel.modules.system.lifecycle._web_models import WebStatus
 from heinzel.services.core import _github_limit
-from heinzel.services.core._desktop_update_settled import desktop_update_settled
+from heinzel.services.core._desktop_update_settled import app_did_not_start, desktop_update_settled
 from heinzel.services.install._channels import without_app
 
 
@@ -20,9 +20,13 @@ def runtime_checks(status: Callable[[], WebStatus], installed: str) -> list[Chec
 
 
 def desktop_app_checks(installed: str, app: DesktopApp | None, home: Path) -> list[Check]:
-    """The finding when the app stayed behind because its update failed; none if current, waiting or beside a build."""
-    if app is None or app.version in {None, installed} or without_app(installed):
+    """The finding when the app stayed behind because its update failed, or came and did not start; else none."""
+    if app is None or app.version is None or without_app(installed):
         return []
+    if app.version == installed:
+        told = " ".join(app_did_not_start(home, installed).splitlines())
+        fix = "Try it again with `hz app open`"
+        return [Check(name="runtime: desktop app", status=Status.DEGRADED, detail=told, fix=fix)] if told else []
     if not may_replace_app(Path(app.path)):
         return [
             Check(

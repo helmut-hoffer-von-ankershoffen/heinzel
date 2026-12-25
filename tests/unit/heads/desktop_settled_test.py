@@ -4,6 +4,7 @@ The installer, the web server's looks, the page's status, the holds and the cach
 and the clock are fakes.
 """
 
+import errno
 import importlib.util
 import logging
 from datetime import UTC, datetime, timedelta
@@ -12,8 +13,9 @@ from types import SimpleNamespace
 import pytest
 
 from heinzel import Status, __version__
-from heinzel.heads import _desktop_bundle, _desktop_release
+from heinzel.heads import _desktop_bundle, _desktop_release, _desktop_seal
 from heinzel.heads import _desktop_installation as desktop
+from heinzel.heads import _desktop_previous as previous
 from heinzel.heads._desktop_ahead import AppAhead
 from heinzel.heads._desktop_behind import AppBehind
 from heinzel.heads.cli import _app, _app_closing
@@ -133,6 +135,67 @@ def test_each_version_that_did_not_start_is_told_until_it_was_read(mac, server, 
         server.dismiss()
         assert [*server.looks(1)]
         assert server.status().message is None
+
+
+def nobody_watches(mac, server, monkeypatch, why):
+    """The page restarts the app for its update, and what goes wrong is said to a terminal nobody has."""
+
+    def refuse(bundle):
+        if read_bundle(bundle).variant == "electron":
+            raise OSError(errno.ENOSPC, why) if "disk" in why else _desktop_seal.ForeignAppError(why)
+
+    monkeypatch.setattr(desktop, "require_download", refuse)
+    monkeypatch.setattr(_desktop_seal, "inspect_bundle", lambda b: _desktop_seal.SealReport(b, None, "none", ""))
+    monkeypatch.setattr(_auto_update, "is_open", mac.running)
+    mac.crashes, terminal = 0.0, []
+    for status in server.looks(2):
+        if status.behind and not status.held:
+            assert desktop_update_started(mac.home, __version__, server.now.timestamp())
+            code, said = hz_app("install", "--restart")
+            assert code == 1
+            terminal.append(said)
+    assert (mac.native, mac.open, len(terminal)) == (True, False, 1)
+    return terminal[0]
+
+
+def the_doctor_says(mac):
+    return [check.detail for check in desktop_app_checks(__version__, read_bundle(mac.bundle), mac.home)]
+
+
+@pytest.mark.parametrize("why", ["it was changed", "the disk is full"])
+def test_browser_and_doctor_say_what_nobody_read_in_the_terminal(mac, server, monkeypatch, why):
+    said = nobody_watches(mac, server, monkeypatch, why)
+    where = "It is in the Trash, as " if why == "it was changed" else f"It is still in {mac.kept()[0]}/app."
+    assert where in said
+    assert said.endswith(server.status().message)  # word for word, after the steps of the install
+    assert not server.status().update_app  # the app is this hz's own: no button brings another
+    told = server.status().message
+    assert the_doctor_says(mac) == [told]
+    assert hz_app("open") == (1, told)  # also where the old app went at an earlier try
+    assert server.status().message == told
+    server.dismiss()
+    assert [*server.looks(1)]
+    assert server.status().message is None  # read once
+    assert the_doctor_says(mac) != []
+
+
+@pytest.mark.parametrize("why", ["it was changed", "the disk is full"])
+@pytest.mark.parametrize("seen", ["the server looks", "it quits", "hz app open"])
+def test_nothing_is_said_any_more_once_the_new_app_ran(mac, server, monkeypatch, why, seen):
+    nobody_watches(mac, server, monkeypatch, why)
+    mac.crashes = None
+    if seen == "hz app open":
+        assert hz_app("open")[0] == 0
+    elif seen == "the server looks":
+        mac.open, mac.opened_at = True, mac.now
+        assert [*server.looks(1)]
+    else:
+        after = SimpleNamespace(create_time=lambda: mac.bundle.stat().st_ctime + 1)
+        monkeypatch.setattr(previous, "psutil", SimpleNamespace(Process=lambda: after))
+        monkeypatch.setattr(_app, "_eligible_for_refresh", lambda _kernel: False)
+        _app._refresh_after_exit(None, mac.home)
+    assert (the_doctor_says(mac), server.status().message) == ([], None)
+    assert (mac.kept(), mac.trashed()) == ([], [OLD])
 
 
 def test_an_old_macos_is_told_once_and_truthfully(mac, server, monkeypatch, caplog):

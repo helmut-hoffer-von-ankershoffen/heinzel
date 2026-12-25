@@ -873,7 +873,7 @@ def _install_steps(  # noqa: PLR0913, PLR0917 - the options of install_desktop, 
     if update_only:
         if existing is None:
             return "absent"
-        previous.seen(bundle, config)
+        previous.seen(bundle, existing.release, config)
         if VERSION.fullmatch(version) and _version_parts(existing.release) > _version_parts(version):
             return "current"
         known = (existing.flavor, existing.release) == ("swift", version)

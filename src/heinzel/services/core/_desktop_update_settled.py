@@ -26,15 +26,20 @@ class DesktopUpdateSettled(BaseModel):
     version: str = Field(description="The hz release whose app it is.")
     reason: str = Field(description="Why, in one plain line.")
     macos: str | None = Field(default=None, description="This Mac's macOS, when that app needs a newer one.")
+    left: str = Field(
+        default="",
+        description="What a person reads while that app is the one here: where the app before is, and what to do. It "
+        "counts only then: once the one before is back, it is out of date.",
+    )
 
 
 def _file(home: Path) -> Path:
     return home.resolve() / UPDATE_SETTLED  # a private file is never read through a link, and a home may be one
 
 
-def settle_desktop_update(home: Path, version: str, reason: str, *, macos: str | None = None) -> None:
+def settle_desktop_update(home: Path, version: str, reason: str, *, macos: str | None = None, left: str = "") -> None:
     """Note that the app of `version` is not tried again by itself; on a full disk it is, and noted then."""
-    found = DesktopUpdateSettled(version=version, reason=reason, macos=macos)
+    found = DesktopUpdateSettled(version=version, reason=reason, macos=macos, left=left)
     with suppress(OSError, HeinzelError):
         private_write(_file(home), found.model_dump_json())
 
@@ -46,6 +51,12 @@ def desktop_update_settled(home: Path, version: str) -> DesktopUpdateSettled | N
     except (OSError, ValidationError, UnicodeDecodeError, HeinzelError):
         return None
     return found if found.version == version and found.macos in {None, platform.mac_ver()[0]} else None
+
+
+def app_did_not_start(home: Path, version: str | None) -> str:
+    """What to say of the app of `version`, which is the one here, when it did not start and none came back for it."""
+    found = None if version is None else desktop_update_settled(home, version)
+    return "" if found is None else found.left
 
 
 def forget_settled_update(home: Path) -> None:
