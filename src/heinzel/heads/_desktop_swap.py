@@ -26,9 +26,10 @@ def name_anew(private: Path) -> bool:
     """End a stale look at an app's place that shows the folder now at `private`; whether to look again.
 
     After about one swap in 50,000 on a busy Mac, macOS 27.2 goes on showing the folder from before under the app's
-    name, to every process. Seconds of waiting, a sync and changes beside it did not end that. What macOS remembers of a
-    folder goes when that folder moves, so the one in hz's hidden folder is moved aside and back, if the list of the
-    hidden folder confirms that it is there. What the names show then is for the caller to judge.
+    name, to every process. Seconds of waiting, a sync and changes beside it did not end that; removing the old folder
+    did. That moving it does too is likely but was never seen, so the folder in hz's hidden one is moved aside and back,
+    if the list of the hidden folder confirms that it is there. What the names show then is for the caller to judge: if
+    they are still wrong, hz stops as with every state it does not know, and the old app stays where it is.
     """
     aside = private.with_name(f"{private.name}.aside")
     if os.path.lexists(private):

@@ -1,6 +1,7 @@
 """After an atomic swap macOS can go on showing the old folder under the app's name (bead 18j9a).
 
-The real thing comes about once in 50,000 swaps, and only on a busy Mac: a stand-in shows it here, as it was measured.
+The real thing came about once in 50,000 swaps, and only on a busy Mac: a stand-in shows it here. One part of it is a
+likely guess: the wrong name was seen to end when the old folder was removed, never yet when it was moved.
 """
 
 import errno
@@ -13,6 +14,7 @@ import pytest
 
 from heinzel import __version__
 from heinzel.heads import _desktop_installation as desktop
+from heinzel.heads import _desktop_previous as previous
 from heinzel.heads import _desktop_swap
 from tests.unit.heads import desktop_kill_test as kills
 from tests.unit.heads.desktop_installation_test import local_installation
@@ -26,7 +28,7 @@ class StaleName:
     """macOS 27.2 after swap number `at` of the app: its name shows the folder from before, to everyone.
 
     The list of the folder above is right. Time, a sync and changes beside the app don't end it, and a swap by that name
-    finds nothing. It ends when the old folder itself is moved or removed; with `lasting` not even then.
+    finds nothing. It ends when the old folder is removed, and here also when it is moved; with `lasting` not even then.
     """
 
     def __init__(self, monkeypatch, bundle, *, at=1, lasting=False):
@@ -180,3 +182,33 @@ def test_a_hidden_name_that_is_itself_wrong_moves_nothing(tmp_path, monkeypatch)
     entry = SimpleNamespace(name=app.name, inode=lambda: app.lstat().st_ino + 1)
     monkeypatch.setattr(os, "scandir", lambda _folder: nullcontext([entry]))
     assert not _desktop_swap.name_anew(app)
+
+
+def test_only_a_stale_name_moves_an_app_aside(mac, monkeypatch):
+    moved, move = [], os.rename
+
+    def noted(source, target, **options):
+        moved.append(os.fspath(target))
+        move(source, target, **options)
+
+    monkeypatch.setattr(os, "rename", noted)
+    mac.open = False
+    assert desktop.install_desktop(__version__, mac.executable, update_only=True) == "updated"
+    assert previous.put_back(__version__) == mac.bundle
+    assert desktop.uninstall_desktop(home=mac.home)
+    assert desktop.install_desktop(__version__, mac.executable) == "installed"
+    assert moved
+    assert not [path for path in moved if path.endswith(".aside")]
+
+
+def test_another_folder_at_the_hidden_name_is_not_moved(mac, monkeypatch):
+    public, private = mac.home / "a/x.app", mac.home / "a/in/x.app"
+    for app in (public, private):
+        app.mkdir(parents=True, mode=0o755)
+    move = desktop._Move(public, private, desktop._move_identity(public, private))
+    desktop._rename(private, public, swap=True)
+    private.rename(mac.home / "a/away")
+    private.mkdir(mode=0o755)
+    monkeypatch.setattr(os, "rename", lambda *_args, **_options: pytest.fail("that is not hz's folder"))
+    with pytest.raises(desktop.DesktopInstallationError):
+        move.status()
