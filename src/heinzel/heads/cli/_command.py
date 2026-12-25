@@ -1,10 +1,13 @@
 """Turn an `OperationLet` into a Typer command."""
 
+import contextlib
 import inspect
 import json
+import sys
 from collections.abc import Callable
 from datetime import date, datetime, time
 from enum import StrEnum
+from pathlib import Path
 from types import UnionType
 from typing import TYPE_CHECKING, Annotated, Any, Literal, cast, get_args, get_origin
 
@@ -28,6 +31,7 @@ if TYPE_CHECKING:
 
 from heinzel.kernel.ai._agent_writes import Caller, calling
 from heinzel.services.core._config_problem import sentence
+from heinzel.services.core._service_mark import handed_over
 from heinzel.spec._signatures import parameter_signature
 
 FORMAT_PARAMETER = "output_format"
@@ -107,10 +111,9 @@ def command(  # noqa: PLR0913 - the head's collaborators, plus the optional prol
         kernel.bind(Prompter, ConsolePrompter(console) if has_terminal() and not as_json else Prompter())
         try:
             # The supported service-manager tick is a trusted owner CLI entry point. MCP keeps its own
-            # context, so a model-triggered tick cannot obtain the daemon's standing-grant authority.
-            identity: Literal["daemon", "cli"] = (
-                "daemon" if module == "system.daemon" and operation.name == "tick" else "cli"
-            )
+            # context, so a model-triggered tick cannot obtain the daemon's standing-grant authority. A single job is
+            # the daemon's only in the child the background service started (ADR 0194); typed by hand it is yours.
+            identity: Literal["daemon", "cli"] = "daemon" if _is_daemon(kernel, module, operation.name) else "cli"
             caller = Caller("daemon", "tick") if identity == "daemon" else Caller("person", "cli", attended=True)
             with kernel.resolve(CurrentUser).local(identity), calling(caller):
                 mark_presence(kernel, module)
@@ -148,6 +151,13 @@ def command(  # noqa: PLR0913 - the head's collaborators, plus the optional prol
     run.__doc__ = inspect.getdoc(operation.func)
     run.__name__ = operation.name
     return run
+
+
+def _is_daemon(kernel: "_head_view.HeadKernel", module: str, operation: str) -> bool:
+    """Whether this command is the background service at work: its tick, or a run of a job it started itself."""
+    if module != "system.daemon":
+        return False
+    return operation == "tick" or (operation == "run-job" and handed_over(kernel.settings.state_dir / "daemon"))
 
 
 def _say_failure(
@@ -263,6 +273,8 @@ def _cli_parameter(parameter: inspect.Parameter) -> inspect.Parameter:
         description = next((m.description for m in fields), None)
         hidden = any(_hidden(m) for m in fields)
     parser = _json_parser(annotation) if _structured(annotation) else None
+    if parser is not None:
+        description = f"{description or ''} JSON, @FILE with it, or - for standard input.".strip()
     info = (
         typer.Argument(help=description, metavar=_metavar(annotation), parser=parser, hidden=hidden)
         if parameter.default is inspect.Parameter.empty
@@ -274,6 +286,8 @@ def _cli_parameter(parameter: inspect.Parameter) -> inspect.Parameter:
 
 
 TEMPORAL = (datetime, date, time)
+MAX_JSON_FILE = 256 * 1024
+"""Bytes of JSON a parameter may take from a file or from standard input."""
 
 
 def _structured(annotation: Any) -> bool:  # noqa: ANN401 - any public operation annotation
@@ -291,13 +305,35 @@ def _json_parser(annotation: Any) -> Callable[[str], Any]:  # noqa: ANN401 - ret
     adapter = TypeAdapter[Any](annotation)
 
     def parse(value: str) -> Any:  # noqa: ANN401 - generic public parameter model
+        text = _from_file(value)
         try:
-            return adapter.validate_json(value)
+            return adapter.validate_json(text)
         except ValidationError:
             msg = "Expected JSON matching this operation's parameter schema"
             raise typer.BadParameter(msg) from None
 
     return parse
+
+
+def _from_file(value: str) -> str | bytes:
+    """The JSON itself, or what the file in `@FILE` or standard input (`-`) holds; neither can begin JSON.
+
+    Raises:
+        typer.BadParameter: If there is no such file, or it is too large.
+    """
+    if value != "-" and not value.startswith("@"):
+        return value
+    name = "Standard input" if value == "-" else value[1:]
+    try:
+        with contextlib.nullcontext(sys.stdin.buffer) if value == "-" else Path(name).expanduser().open("rb") as file:
+            data = file.read(MAX_JSON_FILE + 1)
+    except (OSError, RuntimeError) as exc:
+        msg = f"{name} can't be read" + (f": {exc.strerror}" if isinstance(exc, OSError) and exc.strerror else "")
+        raise typer.BadParameter(msg) from None
+    if len(data) > MAX_JSON_FILE:
+        msg = f"{name} is too large; {MAX_JSON_FILE // 1024} KiB is the limit"
+        raise typer.BadParameter(msg)
+    return data
 
 
 def _as_text(annotation: Any) -> Any:  # noqa: ANN401 - any annotation

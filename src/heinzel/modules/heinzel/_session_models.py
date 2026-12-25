@@ -571,7 +571,8 @@ class SessionSummary(BaseModel):
     waiting_count: int = Field(
         default=0,
         ge=0,
-        description="Items open for the owner: open questions about jobs plus a pending check-in proposal.",
+        description="Items open for the owner: open questions about jobs plus a pending check-in proposal; "
+        "write drafts of the removed preview are not counted.",
     )
     runs_last_hour: int = Field(default=0, ge=0, description="Runs (turns) started in the last hour.")
     queued_runs: int = Field(default=0, ge=0, description="Accepted messages whose run has not started yet.")

@@ -22283,7 +22283,7 @@
           },
           "waiting_count": {
             "default": 0,
-            "description": "Items open for the owner: open questions about jobs plus a pending check-in proposal.",
+            "description": "Items open for the owner: open questions about jobs plus a pending check-in proposal; write drafts of the removed preview are not counted.",
             "minimum": 0.0,
             "title": "Waiting Count",
             "type": "integer"
