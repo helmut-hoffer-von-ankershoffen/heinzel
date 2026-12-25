@@ -142,7 +142,8 @@ def test_a_due_job_has_its_turn_and_its_report_stands_in_the_chat(house):
     ]
     assert f"It is {slot.astimezone():%A, %Y-%m-%d, %H:%M}" in house.prompts[0]
     assert "What to do: Say whether the blog is well." in house.prompts[0]
-    assert house.prompts[0].endswith("time zone suggest: “Say whether the blog is well.”")
+    assert "in the language of the job" in house.instructions
+    assert "language" not in house.prompts[0]  # a word about it next to the job made reports of an English job German
     assert not list(folder_of(house.kernel.settings.state_dir).glob("*"))
 
 

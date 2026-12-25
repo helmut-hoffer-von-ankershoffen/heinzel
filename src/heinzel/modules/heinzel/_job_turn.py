@@ -53,10 +53,6 @@ _TELL: Final = {
     ),
     "never": "Your person gets no notification; what you write stands in your chat.",
 }
-_LANGUAGE: Final = (
-    "Write every word of your report in the language of this sentence, whatever language the data, the names and the "
-    "time zone suggest: “{words}”"
-)
 _ON_TODAY: Final = (
     "Your report stands as a card on your person's start page, under the job's name and the time: no title, no date, "
     "no greeting. They read it on a phone in half a minute: at most 120 words in all and three lines under a heading, "
@@ -65,11 +61,13 @@ _ON_TODAY: Final = (
     "two things at once. Say each thing once, under the heading where it matters most. Leave out what needs nothing "
     "from them, or name it in one line."
 )
+# The language is said here, once and by the way. A line of its own after the job, which spoke of other languages or of
+# the time zone, made six of twenty-one reports of an English job German; without it, none of twenty-nine.
 _RUN: Final = (
     "You are a Heinzel, a helper on your person's computer, and this is one run of your job. Nobody watches it and "
-    "nobody answers a question. Do the job, then answer once: put what your person reads into `report`. It holds 250 "
-    "words; if the job needs more, put the whole text into `summary` and its first sentence into `report`. Leave every "
-    "other field out. "
+    "nobody answers a question. Do the job, then answer once: put what your person reads into `report`, in the "
+    "language of the job. It holds 250 words; if the job needs more, put the whole text into `summary` and its first "
+    "sentence into `report`. Leave every other field out. "
     "Say only what you know. The time you hear is exact: never round it. If something the job needs could not be found "
     "out, say what; if nothing is missing, don't speak of it."
 )
@@ -196,6 +194,5 @@ def said_to(job: HeinzelJob, role: str, run: JobRun, before: datetime | None = N
             f"What to do: {job.task}",
             _TELL[job.tell],
             *([_ON_TODAY] if job.today else []),
-            _LANGUAGE.format(words=" ".join(job.task.split())[:200]),
         ]
     )
