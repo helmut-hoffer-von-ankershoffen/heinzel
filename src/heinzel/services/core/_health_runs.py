@@ -138,7 +138,8 @@ class _Errand:
     def __init__(self, kernel: _Kernel, runs: _Runs, asked: Sequence[tuple[_Record, Provider]], limit: float) -> None:
         self._kernel, self._runs, self._asked, self.limit = kernel, runs, asked, limit
         self._guard = threading.Lock()
-        """Held for every change of what follows and of `limit`. A thread changes them only while it is `_thread`."""
+        """Held for every change of what follows and of `limit`. A thread changes what follows only while it is
+        `_thread`; its last change of `limit` may come later, when nobody reads that any more."""
         self._found: list[Answer] = []
         self._over = threading.Event()
         self._stopped: BaseException | None = None

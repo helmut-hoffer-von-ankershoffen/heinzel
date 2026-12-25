@@ -47,8 +47,11 @@ Amended 2026-11-01: the SDK is no longer named; the decision is unchanged.
 Amended 2026-12-25: a check has up to 15 seconds, less after others that did not answer. One that has not answered by
 then becomes a `degraded` finding that names its module, the other checks go on, and hz does not start it again before
 that run comes back. Before, each look at a check that hung cost the web server a thread for good. A check that exits
-is a `down` finding as well. Each check that does not answer halves the time of those after it, down to 5 seconds: a
-first look takes at worst 15 seconds longer with one such check, 22.5 with two and 5 more for each further one, which
-is about two minutes when all 20 of Core's own hang. Later looks of the same process don't wait for them again.
-Consequence: hz ends although a program that such a check started goes on, and whoever reads hz's output through a pipe
-waits for that program if it inherited the output.
+is a `down` finding as well.
+
+Each check that does not answer halves the time of those after it, down to 5 seconds. So a first look takes at worst 15
+seconds longer with one such check, 22.5 with two and 5 more for each further one: about two minutes when all 20 of
+Core's own hang. Later looks of the same process don't wait for them again.
+
+A consequence: hz ends although a program that such a check started goes on, and whoever reads hz's output through a
+pipe waits for that program if it inherited the output.

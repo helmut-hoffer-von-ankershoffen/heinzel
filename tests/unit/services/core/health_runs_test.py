@@ -72,7 +72,7 @@ class Clock:
         """Let a check take so long, and the asker judge it. Once it was left, nobody does: it ends with the test."""
         self.now += seconds
         looked = self.looked
-        while self.looked < looked + 2 and not self.over.wait(0.01):
+        while self.looked < looked + 2 and not self.over.wait(scaled(0.01)):
             pass
 
 
