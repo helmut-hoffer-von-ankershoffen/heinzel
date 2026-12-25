@@ -50,6 +50,7 @@ from heinzel.modules.system.plugin._setup_models import (
     SetupStep,
 )
 from heinzel.services.core._durable_state import load
+from heinzel.services.core._health_runs import Answer, HealthLook
 
 STATE_FILE = "setup-bindings.json"
 """Under the state directory: the bindings setup wrote, with who recommended them, and the playbooks considered."""
@@ -80,14 +81,13 @@ def _line(text: str) -> str:
     return text if len(text) <= LINE else text[: LINE - 1].rstrip() + "…"
 
 
-def _run(kernel: Kernel, provider: Callable[..., list[Check]]) -> list[Check]:
+def _in_checks(answer: Answer) -> list[Check]:
     """A provider's checks; a provider that fails is a down check that says why, never a crash."""
-    try:
-        return kernel.call(provider)
-    except HeinzelError as exc:
-        return [Check(name="checks", status=Status.DOWN, detail=str(exc))]
-    except Exception as exc:  # noqa: BLE001 - isolate plugins; their messages may carry what a terminal shouldn't show
-        return [Check(name="checks", status=Status.DOWN, detail=f"the checks failed ({type(exc).__name__})")]
+    if isinstance(answer, HeinzelError):
+        return [Check(name="checks", status=Status.DOWN, detail=str(answer))]
+    if isinstance(answer, Exception):  # its message may carry what a terminal shouldn't show
+        return [Check(name="checks", status=Status.DOWN, detail=f"the checks failed ({type(answer).__name__})")]
+    return answer
 
 
 class SetupService:
@@ -416,14 +416,22 @@ class SetupService:
                 by_adapter.setdefault(recommendation.adapter, []).append(recommendation.capability)
         modules = {adapter.let.adapter: adapter.module for adapter in self._view.adapters}
         prefix = module or "setup"
+        look = HealthLook(self._kernel)
         rows = [
-            self._row(f"{prefix}:{adapter}", adapter, capabilities, modules.get(adapter), now)
+            self._row(f"{prefix}:{adapter}", adapter, capabilities, modules.get(adapter), now, look=look)
             for adapter, capabilities in by_adapter.items()
         ]
         return Checklist(module=module, rows=rows, done=all(row.state == "connected" for row in rows))
 
-    def _row(
-        self, id_: str, adapter: str, capabilities: list[str], qualname: str | None, now: Mapping[str, str]
+    def _row(  # noqa: PLR0913 - what one row is made of
+        self,
+        id_: str,
+        adapter: str,
+        capabilities: list[str],
+        qualname: str | None,
+        now: Mapping[str, str],
+        *,
+        look: HealthLook,
     ) -> ChecklistRow:
         def row(state: str, line: str, action: RowAction, *, owner_only: bool, serves: list[str]) -> ChecklistRow:
             return ChecklistRow.model_validate(
@@ -465,7 +473,7 @@ class SetupService:
                 owner_only=False,
                 serves=[*serves, *unbound],
             )
-        checks = [check for provider in self._health(qualname) for check in _run(self._kernel, provider)]
+        checks = [check for answer in look.ask(self._health(qualname)) for check in _in_checks(answer)]
         login = next((check.login for check in checks if check.login is not None), None)
         if login is not None and login.signed_in is False:
             action = RowAction(kind="sign-in", connector=adapter, command=login.command)
@@ -478,9 +486,9 @@ class SetupService:
         action = RowAction(kind="check", connector=adapter, command="hz system doctor")
         return row("connected", _signed_in(login), action, owner_only=False, serves=serves)
 
-    def _health(self, qualname: str) -> list[Callable[..., list[Check]]]:
+    def _health(self, qualname: str) -> list[tuple[ModuleRecord, Callable[..., list[Check]]]]:
         return [
-            let.provider
+            (record, let.provider)
             for record, let in self._kernel.lets(HealthLet)
             if record.qualname == qualname and not let.live and self._kernel.available(let.provider)
         ]

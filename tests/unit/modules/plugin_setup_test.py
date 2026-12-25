@@ -2,6 +2,7 @@
 
 import json
 import logging
+import threading
 from pathlib import Path
 
 import pytest
@@ -9,6 +10,8 @@ import pytest
 from heinzel import Check, ConfigEditor, HeinzelError, Login, Module, Progress, Status
 from heinzel.kernel import CAPABILITIES, CapabilityView, Config, Kernel, ModuleRecord, Origin
 from heinzel.modules.system.plugin._setup import STATE_FILE, SetupService
+from heinzel.services.core import _health_runs
+from heinzel.testing import scaled
 
 pytestmark = pytest.mark.unit
 
@@ -265,6 +268,33 @@ def test_the_checklist_has_one_row_per_connector_with_one_action(make_kernel):
     assert rows["drive"].owner_only
     assert not after.done
     assert all(len(row.line) <= 60 for row in after.rows)
+
+
+def test_a_connector_whose_check_hangs_needs_attention_and_holds_no_other_row(make_kernel, monkeypatch):
+    monkeypatch.setattr(_health_runs, "LIMIT", 0.02)
+    monkeypatch.setattr(_health_runs._Run, "left", lambda run, _limit: 0.0 if run.owner == "drive" else scaled(10))
+    go, started = threading.Event(), []
+    drive = Module("drive", "The drive connector.")
+    for capability in ("documents", "mail"):
+        methods = {method: lambda *_a, **_k: None for method in CAPABILITIES[capability].methods}
+        drive.provides(capability, modes={"read"}, name="drive")(type(f"drive_{capability}", (Adapter,), methods))
+
+    @drive.health
+    def hangs() -> list[Check]:
+        started.append("drive")
+        go.wait()
+        return []
+
+    service, _, _ = world(make_kernel, drive=drive)
+    bound = {"tracker": "jira", "documents": "drive", "mail": "drive"}
+    try:
+        for _ in range(3):
+            rows = {row.connector: row for row in service.checklist("acme", bound_now=bound).rows}
+            assert (rows["drive"].state, rows["drive"].line) == ("needs-attention", "A health check does not answer")
+            assert rows["jira"].state == "not-connected"
+    finally:
+        go.set()
+    assert len(started) <= 1
 
 
 def test_rows_go_green_once_signed_in_and_a_binding_of_their_own_is_theirs(make_kernel):

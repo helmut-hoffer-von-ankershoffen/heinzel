@@ -21,7 +21,8 @@ class Looks[T]:
     that had already begun: it may have read a file before the asker changed it.
 
     Nobody waits without end: a health check, a plugin's too, may never come back. After `LIMIT` seconds its look
-    holds nobody any longer and the next one begins, so at most one more runs beside it every `LIMIT` seconds.
+    holds nobody any longer and the next one begins, so at most one more runs beside it every `LIMIT` seconds. The look
+    itself goes on without such a check (`_health_runs`), so it comes to its end as well.
     """
 
     def __init__(self) -> None:

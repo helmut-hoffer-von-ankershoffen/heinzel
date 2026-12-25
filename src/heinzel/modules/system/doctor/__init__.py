@@ -42,6 +42,7 @@ from heinzel.modules.system.doctor._saved_state import saved_state_checks
 from heinzel.modules.system.doctor._self_heal import Healer, HealReport
 from heinzel.services.core import _github_limit
 from heinzel.services.core._config_problem import in_words, of_setting, tables_of
+from heinzel.services.core._health_runs import HealthLook
 from heinzel.services.core._project_settings import environment_name, ignored_project_settings, invalid_project_settings
 from heinzel.services.core._settings import unknown_update_channel
 from heinzel.services.install import _chosen_wheel
@@ -112,15 +113,18 @@ def _reader(kernel: Kernel) -> frozenset[str] | None:
 
 
 def _look(kernel: Kernel) -> HealthReport:
+    asked = [
+        (record, let.provider)
+        for record, let in kernel.lets(HealthLet)
+        if not let.live  # a live one reaches the network; `hz system connector test` runs it on demand (ADR 0055)
+    ]
     checks: dict[str, list[Check]] = {}
-    for record, let in kernel.lets(HealthLet):
-        if let.live:  # reaches the network; `hz system connector test` runs it on demand (ADR 0055)
-            continue
-        try:
-            checks[record.qualname] = kernel.call(let.provider)
-        except Exception as exc:  # noqa: BLE001 - a broken check is a finding, not a crash
-            wrong, then = of_setting(exc, tables_of(kernel)) or (in_words(exc, kernel), "")
+    for (record, _), found in zip(asked, HealthLook(kernel).ask(asked), strict=True):
+        if isinstance(found, Exception):  # a broken check is a finding, not a crash
+            wrong, then = of_setting(found, tables_of(kernel)) or (in_words(found, kernel), "")
             checks[record.qualname] = [Check(name="checks", status=Status.DOWN, detail=wrong, fix=then)]
+        else:
+            checks[record.qualname] = found
     statuses = [check.status for group in checks.values() for check in group]
     return HealthReport(status=max(statuses, key=ORDER.index, default=Status.UP), checks=checks)
 

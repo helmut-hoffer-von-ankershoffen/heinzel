@@ -43,3 +43,7 @@ aggregates them.
 ## More Information
 
 Amended 2026-11-01: the SDK is no longer named; the decision is unchanged.
+
+Amended 2026-12-25: a check has 15 seconds. One that has not answered by then becomes a `degraded` finding that names
+its module, the other checks go on, and it is not started again until its last run comes back. Before, each look at a
+check that hung cost the web server a thread for good.
