@@ -5,3 +5,5 @@ repositories = [
   "helmut-hoffer-von-ankershoffen/heinzel",
   "helmut-hoffer-von-ankershoffen/heinzel-plugins",
 ]
+# Public plugins that the site does not show: tools for building hz itself, of no use to anybody else.
+unlisted = ["heinzel-sm"]

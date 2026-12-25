@@ -2,6 +2,7 @@
 
 import json
 import subprocess
+import threading
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -12,6 +13,8 @@ from heinzel import CapabilityState, Module, Notice, NoticeKind, ResolveWhen
 from heinzel.modules.system.notify import NotifyService, NotifySettings, _resolve
 from heinzel.modules.system.notify._native import Native
 from heinzel.modules.system.notify._watch import watch
+from heinzel.services.core import _health_runs
+from heinzel.testing import scaled
 
 pytestmark = pytest.mark.unit
 
@@ -429,6 +432,49 @@ def test_plugin_and_doctor_conditions_compose_without_extra_doctor_probes(servic
     assert service.resolve() == 0
     assert asked == [1, 1]
     assert shown(service) == []  # resolved notices stay resolved
+
+
+def test_the_notice_about_a_check_that_did_not_answer_goes_once_it_does(service, make_kernel, monkeypatch):
+    """With the real Doctor. The finding is named `checks`; the module that answers again has no check of that name."""
+    from heinzel import Check
+    from heinzel import Status as Health
+    from heinzel.modules.system.doctor import doctor as look
+    from heinzel.modules.system.notify._watch import doctor_problems
+
+    monkeypatch.setattr(_health_runs._Errand, "_patience", lambda _errand: 0.02)
+    monkeypatch.setattr(_health_runs._Run, "left", lambda run, _limit: 0.0 if run.owner == "hangs" else scaled(10))
+    go, hangs, other = threading.Event(), Module("hangs", "Its check hangs."), Module("other", "Its check fails.")
+    failing = [True]
+
+    @hangs.health
+    def hanging() -> list[Check]:
+        go.wait()
+        return [Check(name="disk", status=Health.UP, detail="fine")]
+
+    @other.health
+    def broken() -> list[Check]:
+        if failing:
+            raise OSError
+        return []
+
+    stands_in = Module("doctor", "Doctor without the checks of this computer.")
+    stands_in.operation(look)
+    kernel = make_kernel(system__doctor=stands_in, hangs=hangs, other=other)
+    service.problems = lambda: doctor_problems(kernel)
+    try:
+        assert watch(kernel, service, {NoticeKind.DOCTOR}) == 1
+        assert service.listing(50).notices[0].resolve_when == ResolveWhen(checks_up=["hangs: checks", "other: checks"])
+        assert service.resolve() == 0  # still at work
+    finally:
+        go.set()
+    for thread in threading.enumerate():
+        if thread.name == "hz-health":
+            thread.join(scaled(10))
+    monkeypatch.undo()
+    assert service.resolve() == 0  # the other one still fails
+    failing.clear()
+    assert service.resolve() == 1
+    assert shown(service) == []
 
 
 def test_the_doctor_watcher_attaches_its_checks_as_the_condition(service, make_kernel, monkeypatch):

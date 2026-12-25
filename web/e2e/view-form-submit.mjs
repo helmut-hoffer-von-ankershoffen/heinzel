@@ -1,6 +1,7 @@
 // A plugin view's form (egm): type text and press Send; the dialog shows the exact command; Cancel rejects the
 // view's promise and runs nothing; confirming settles it with the operation's result. Then a note that saves on click:
-// once it may, the key its button names saves it without the dialog, but not while typing and not from a script.
+// once it may, its button says so and the key it names saves without the dialog, but not while typing and not from a
+// script.
 import assert from "node:assert/strict";
 import { chromium, webkit } from "playwright-core";
 
@@ -47,11 +48,12 @@ try {
     await asks.waitFor({ state: "hidden" });
   };
   await close();
-  await page.getByRole("button", { name: "Keep it", exact: true }).click();
+  await page.getByRole("button", { name: "Keep it…", exact: true }).click(); // it says that it asks first
   await asks.getByRole("checkbox", { name: /from now on/i }).check();
   await asks.getByRole("button", { name: /^(Keep|Save|Run)/ }).click();
   await kept(1);
   await close();
+  await page.getByRole("button", { name: "Keep it", exact: true }).waitFor(); // and now that it saves
   await page.getByText("The note", { exact: true }).focus();
   await page.keyboard.press("k");
   await kept(2);
