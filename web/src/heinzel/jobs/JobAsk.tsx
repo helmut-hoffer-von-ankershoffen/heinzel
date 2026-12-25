@@ -44,7 +44,18 @@ const Before = ({ text }: { text: string }) => (
 const written = "whitespace-pre-wrap [overflow-wrap:anywhere]";
 
 /** Everything a yes to this job agrees to; what differs from the approved job says what it was. */
-export function JobText({ job, approved, home }: { job: HeinzelJob; approved: HeinzelJob | null; home?: string }) {
+export function JobText({
+  job,
+  approved,
+  home,
+  times = true,
+}: {
+  job: HeinzelJob;
+  approved: HeinzelJob | null;
+  home?: string;
+  /** False where the times stand right above already: the job's own row. A question always says them. */
+  times?: boolean;
+}) {
   const changed = <T,>(read: (one: HeinzelJob) => T): T | null =>
     approved && read(approved) !== read(job) ? read(approved) : null;
   const when = changed((one) => whenWords(one.when));
@@ -55,10 +66,12 @@ export function JobText({ job, approved, home }: { job: HeinzelJob; approved: He
   return (
     <>
       {title && <Before text={title} />}
-      <Part label={t("jobs.ask.when")}>
-        <p>{whenWords(job.when)}</p>
-        {when && <Before text={when} />}
-      </Part>
+      {times && (
+        <Part label={t("jobs.ask.when")}>
+          <p>{whenWords(job.when)}</p>
+          {when && <Before text={when} />}
+        </Part>
+      )}
       <Part label={t("jobs.ask.task")}>
         <p className={written}>{job.task}</p>
       </Part>

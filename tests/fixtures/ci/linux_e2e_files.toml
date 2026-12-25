@@ -47,6 +47,8 @@ unmeasured = 30
 "tests/e2e/view_form_submit_test.py" = 20
 "tests/e2e/web_chat_page_test.py" = 7
 "tests/e2e/web_durable_composer_test.py" = 13
+# No run here has had it yet: 44 s on a busy Mac.
+"tests/e2e/web_heinzel_jobs_test.py" = 45
 # No run here has had it yet: half its macOS time, as most files here take.
 "tests/e2e/web_long_turn_test.py" = 27
 # No run here has had it yet: half its macOS time, as most files here take.

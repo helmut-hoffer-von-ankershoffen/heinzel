@@ -84,7 +84,7 @@ export function JobRow({
               <h4 className="text-xs font-medium text-muted-foreground">{t("jobs.runs.title")}</h4>
               <JobRuns sessionId={sessionId} jobId={job.job_id} zone={jobs.zone} working={working} />
             </div>
-            <JobText job={job} approved={null} home={jobs.home} />
+            <JobText job={job} approved={null} home={jobs.home} times={false} />
             {failure && <p role="alert">{failure}</p>}
             <div data-row-actions="" className="flex flex-wrap gap-2">
               {view.state === "on" && (

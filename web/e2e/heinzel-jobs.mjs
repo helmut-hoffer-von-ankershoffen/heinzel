@@ -82,6 +82,8 @@ const asked = (job, letter, rest = {}) => ({
   approved: null,
   ...rest,
 });
+/** What a press for a finger is looked at in, when a state is looked at as a whole. */
+const PARTS = /^(Jobs|Waiting for|Pip (wants|asks))/;
 const at = (hours) => new Date(Date.now() + hours * 3_600_000).toISOString();
 const seen = [
   {
@@ -129,8 +131,10 @@ const run = (id, rest = {}) => ({
   ...rest,
 });
 
+const NOT_YET = "hz can't do this yet; you can say no, or leave the question open";
+
 /** hz as the page sees it: one Heinzel, its jobs, and what a press does. */
-function workspace({ jobs = [], asks = [], role = "", service = true, refuse = null } = {}) {
+function workspace({ jobs = [], asks = [], role = "", service = true, refuse = null, messages = [] } = {}) {
   const now = { jobs, asks, role, service, runs: jobs.length ? [run("run-1")] : [] };
   const presses = [];
   const state = () => ({
@@ -142,26 +146,29 @@ function workspace({ jobs = [], asks = [], role = "", service = true, refuse = n
     zone: "Europe/Berlin",
     home: "/Users/ada",
   });
+  const session = () => ({
+    session_id: pip,
+    heinzel_id: pip,
+    kind: "heinzel",
+    name: "Pip",
+    appearance: { age: "grown", build: "regular", accessories: ["scarf"], hat: "teal" },
+    profile_revision: 1,
+    contract_version: null,
+    state: "awake",
+    last_seq: 1,
+    messages,
+    pending_actions: [],
+    questions: [],
+    contracts: [],
+    attachments: [],
+    costs: { spent_usd: 0, session_max_usd: 2, message_max_usd: 0.2, unknown_turns: 0 },
+    schedule: null,
+    has_more: false,
+  });
   const answers = {
-    "/api/heinzel/session": () => ({
-      session_id: pip,
-      heinzel_id: pip,
-      kind: "heinzel",
-      name: "Pip",
-      appearance: { age: "grown", build: "regular", accessories: ["scarf"], hat: "teal" },
-      profile_revision: 1,
-      contract_version: null,
-      state: "awake",
-      last_seq: 1,
-      messages: [],
-      pending_actions: [],
-      questions: [],
-      contracts: [],
-      attachments: [],
-      costs: { spent_usd: 0, session_max_usd: 2, message_max_usd: 0.2, unknown_turns: 0 },
-      schedule: null,
-      has_more: false,
-    }),
+    "/api/heinzel/session": session,
+    "/api/heinzel/new-chat": session,
+    "/api/system/runner/chat/heinzel-actions": () => [],
     "/api/heinzel/sessions": () => ({
       sessions: [
         {
@@ -207,6 +214,7 @@ function workspace({ jobs = [], asks = [], role = "", service = true, refuse = n
     "/api/heinzel/answer-ask": (press) => {
       presses.push(press);
       const ask = now.asks.find((open) => open.ask_id === press.ask_id);
+      if (press.yes && !ask.job) return { status: 400, error: NOT_YET };
       if (refuse && press.digest === refuse.old) {
         now.asks = [refuse.next];
         return { status: 409, error: "This is not the text you saw; look at the question again before you answer" };
@@ -283,7 +291,7 @@ async function opened(browser, { width, mode, engine, view, hz }) {
       else await route.fulfill({ status: body?.status ?? 200, json: body });
     },
   );
-  await page.goto(`${base}/e2e/heinzel-jobs.html?mode=${mode}&${view === "today" ? "view=today" : `heinzel=${pip}`}`);
+  await page.goto(`${base}/e2e/heinzel-jobs.html?mode=${mode}&view=${view}&heinzel=${pip}`);
   const press = (target) => (phone ? target.tap() : target.click());
   let shot = 0;
   /** Every state is checked as it stands: names, contrast, nothing wider than the screen, targets for a finger. */
@@ -313,9 +321,7 @@ async function opened(browser, { width, mode, engine, view, hz }) {
     assert.equal(wide, 0, `${name} fits the screen at ${width}`);
     if (phone)
       // Of the whole page only the parts this journey is about: the older sections have checks of their own.
-      for (const button of await (part ?? page.getByRole("region", { name: /^(Jobs|Waiting for)/ }))
-        .getByRole("button")
-        .all())
+      for (const button of await (part ?? page.getByRole("region", { name: PARTS })).getByRole("button").all())
         if (await button.isVisible()) {
           const box = await button.boundingBox();
           assert.ok(box.height >= 43.5, `${await button.textContent()} is large enough for a finger in ${name}`);
@@ -510,6 +516,69 @@ async function today(options) {
   await context.close();
 }
 
+/** In the chat a run is one line; what hz can't do yet is a sentence, and a no still goes through. */
+async function chat(options) {
+  const began = { run_id: "run-1", job_id: blog.job_id, title: blog.title, meant_for: "2026-03-03T23:25:00Z" };
+  const said = (seq, role, text, more = {}) => ({ id: `m${seq}`, seq, role, text, status: "completed", ...more });
+  const hz = workspace({
+    asks: [
+      asked(null, "e", {
+        by: "heinzel",
+        why: "The recipes are a work of their own, and I would forget them beside the blog.",
+        heinzel: { name: "Mo", role: "Collect the recipes from our letters.", appearance: {}, jobs: [blog] },
+      }),
+    ],
+    messages: [
+      said(1, "user", blog.task, { at: "2026-03-03T23:25:03Z", job_run: { ...began, outcome: "done" } }),
+      said(2, "assistant", run("run-1").report, { turn_id: "t1", at: "2026-03-03T23:25:41Z" }),
+      said(3, "user", blog.task, {
+        at: "2026-03-04T06:25:03Z",
+        job_run: { ...began, run_id: "run-2", meant_for: "2026-03-04T06:25:00Z", outcome: "failed" },
+      }),
+    ],
+  });
+  hz.now.runs = [run("run-2", { outcome: "failed", reason: "The folder is not there any more.", report: "" })];
+  const { page, context, press, sound, errors } = await opened(options.browser, { ...options, view: "chat", hz });
+  await page.getByText("Look after the blog, 00:25", { exact: true }).waitFor();
+  const failed = page.getByText("The folder is not there any more.");
+  await failed.waitFor();
+  await sound("lines", failed);
+  assert.equal(await page.getByText(blog.task).count(), 1, "the task stands on the card only, not as a message");
+  const card = page.getByRole("region", { name: /Mo/ }).last();
+  await card.getByText("Collect the recipes from our letters.").waitFor();
+  await sound("another", card);
+  await press(card.getByRole("button", { name: "Yes, do this" }));
+  await card.getByText(`${NOT_YET}.`).waitFor();
+  await sound("not-yet", card);
+  await press(card.getByRole("button", { name: "No", exact: true }));
+  await page.getByText("All right. Nothing changed.").waitFor();
+  assert.deepEqual(errors, []);
+  await context.close();
+}
+
+/** The first meeting asks what the Heinzel is there for, in the person's words, and hz keeps them. */
+async function meet(options) {
+  const hz = workspace();
+  const { page, context, press, sound, errors } = await opened(options.browser, { ...options, view: "meet", hz });
+  const role = page.getByRole("textbox", { name: "What is it there for?" });
+  await role.waitFor();
+  const list = page.getByRole("list", { name: "Suggestions" });
+  assert.equal(await list.getByRole("button").count(), 3);
+  await press(list.getByRole("button").first());
+  assert.equal(await role.inputValue(), await list.getByRole("button").first().textContent());
+  await role.fill("Look after my blog, so that I can write.");
+  await sound("role", list);
+  await press(page.getByRole("button", { name: "Start", exact: true }));
+  await page.waitForFunction((id) => document.documentElement.dataset.made === id, pip);
+  assert.equal(hz.now.role, "Look after my blog, so that I can write.");
+  assert.deepEqual(errors, []);
+  await context.close();
+}
+
+/** Each width and each engine sees light and dark once; for pictures, or for one alone, all of them. */
+const modes = (engine, width) =>
+  pictures || only ? ["light", "dark"] : [(engine === "chromium") === (width === 390) ? "light" : "dark"];
+
 const server = await journeyServer("heinzel-jobs");
 await server.listen();
 const address = server.httpServer.address();
@@ -526,11 +595,13 @@ try {
     const browser = await launcher.launch();
     try {
       for (const width of widths)
-        for (const mode of ["light", "dark"]) {
+        for (const mode of modes(engine, width)) {
           const options = { browser, engine, width, mode };
           await give(options);
           await answer(options);
           await today(options);
+          await chat(options);
+          await meet(options);
           outcomes.push({ browser: engine, width, mode });
         }
     } finally {
