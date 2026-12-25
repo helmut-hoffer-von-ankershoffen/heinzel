@@ -356,6 +356,23 @@ def test_a_kept_app_the_trash_does_not_take_stays_kept(mac, monkeypatch):
     assert (mac.kept(), mac.trashed()) == ([], [OLD])
 
 
+@pytest.mark.parametrize("takes", [True, False], ids=["the Trash takes it", "the Trash does not"])
+def test_a_second_old_app_is_replaced_only_once_the_first_is_in_the_trash(mac, monkeypatch, takes):
+    """The person put a copy of their own in the place of the new app, which nobody had opened yet."""
+    mac.open = False
+    desktop.install_desktop(__version__, mac.executable, update_only=True)
+    shutil.rmtree(mac.bundle)
+    make_bundle(mac.bundle.parent, "0.0.3", "electron")
+    downloaded(mac, monkeypatch)
+    if not takes:
+        (mac.home / ".Trash").rmdir()
+    code, said = hz_app("install")
+    [folder] = mac.kept()
+    assert (code, mac.native) == ((0, True) if takes else (1, False)), said
+    assert (folder / "app/release").read_text() == ("0.0.3" if takes else OLD)
+    assert not takes or mac.trashed() == [OLD]
+
+
 def test_a_kill_before_the_replacement_keeps_the_way_back(mac, monkeypatch):
     def killed(*_arguments, **_options):
         raise SystemExit
