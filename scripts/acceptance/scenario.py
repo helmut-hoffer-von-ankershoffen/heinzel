@@ -341,9 +341,10 @@ def chat(session):
 def stop_all(case, servers):
     """Stop every owned server and prove cleanup; the first failure is kept, the rest are still stopped."""
     errors = []
+    running = [server for server in servers if not server.stopped]
     for server in servers:
         try:
-            server.stop()
+            server.stop(others=server in running[:-1])
         except HARNESS.StepFailed as error:
             errors.append(str(error))
     HARNESS.check(not errors, "; ".join(errors))
