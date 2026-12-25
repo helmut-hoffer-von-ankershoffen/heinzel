@@ -1,6 +1,7 @@
 // Messages of "Suggest a change" (ADR 0141); assembled in ../i18n.ts (ADR 0039).
 export const point = {
   "point.start": "Suggest a change",
+  "point.starting": "Suggest a change is opening…",
   "point.pick": "Pick what should be different",
   "point.pick.mouse": "Click what should be different.",
   "point.pick.touch": "Tap what should be different.",
