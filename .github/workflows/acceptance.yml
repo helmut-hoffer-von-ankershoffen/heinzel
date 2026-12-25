@@ -110,8 +110,9 @@ on:
     paths:
       - ".github/workflows/acceptance.yml"
       - "scripts/acceptance/**"
-      # The separate acceptance-scenario workflow owns this entry point.
+      # Workflows of their own run these entry points: acceptance-scenario and channel-proof.
       - "!scripts/acceptance/scenario.py"
+      - "!scripts/acceptance/channels.py"
       - "tests/unit/acceptance_test.py"
 
 permissions: {}
@@ -156,7 +157,7 @@ jobs:
     needs: pins
     # A release's own Mac shards ask for the release label, so a machine that gets free takes them before main's Mac
     # jobs (rc37 waited behind them); a pull request's dry run stays a CI job, a fork's stays hosted.
-    runs-on: ${{ matrix.os == 'macos-latest' && vars.SELF_HOSTED_MAC != 'off' && github.repository == 'helmut-hoffer-von-ankershoffen/heinzel' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && fromJSON('["self-hosted","heinzel-mac"]') || matrix.os == 'macos-latest' && vars.SELF_HOSTED_MAC != 'off' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_run' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && fromJSON('["self-hosted","heinzel-mac-ci"]') || matrix.os }}
+    runs-on: ${{ matrix.os == 'macos-latest' && vars.SELF_HOSTED_MAC != 'off' && github.repository == 'helmut-hoffer-von-ankershoffen/heinzel' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && fromJSON('["self-hosted","heinzel-mac"]') || matrix.os == 'macos-latest' && vars.SELF_HOSTED_MAC != 'off' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_run' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && fromJSON(format('["self-hosted","heinzel-mac-ci"{0}]', vars.MAC_ORDER_LABELS == 'on' && (github.event_name == 'schedule' && ',"heinzel-mac-later"' || startsWith(github.head_ref, 'batch/') && ',"heinzel-mac-batch"' || (github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release/') || github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main') && ',"heinzel-mac-pr"') || '')) || matrix.os }}
     timeout-minutes: 240 # a ceiling as before sharding; cases 6 and 10 wait at most 15 min each for anonymous GitHub quota
     permissions:
       contents: read

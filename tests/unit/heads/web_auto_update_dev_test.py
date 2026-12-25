@@ -21,6 +21,7 @@ from heinzel.modules.system.updater._schedule_plan import Plan
 from heinzel.services.core._durable_state import StateUnreadableError
 from heinzel.services.install import _chosen_wheel
 from heinzel.services.install._receipt_pins import RELEASE_WHEEL_PREFIX
+from tests._local_time import local
 from tests.unit.heads.web_auto_update_test import (
     START,
     Receipt,
@@ -180,7 +181,7 @@ def test_a_release_candidate_younger_than_the_wait_is_held_without_asking_its_ve
     made, clock, _, _ = on_dev(make_kernel, tmp_path, source, hours=6)
     advance(made, clock, 5 * 60)
     assert made.status().core_held_reason == (
-        f"Release candidate {RC} waits: it is under 6 hours old; it installs itself from 2026-11-02 15:00 UTC."
+        f"Release candidate {RC} waits: it is under 6 hours old; it installs itself from {local('2026-11-02 15:00')}."
     )
     assert f"accepted {RC}" not in source.asked
     unknown = DevSource(published=None)

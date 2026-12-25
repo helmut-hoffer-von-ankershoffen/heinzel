@@ -12,7 +12,8 @@ from pydantic import ValidationError
 from heinzel import HeinzelError, SessionEvent, SessionStore
 from heinzel.kernel.session import _session as published_records
 from heinzel.kernel.session import _session_store as published_store
-from heinzel.services.session import _session_store
+from heinzel.services.session import _session_io, _session_store
+from heinzel.services.session._session_io import MAX_LINE
 from heinzel.spec import _session as session_records
 
 pytest_plugins = ("tests.fixtures.flushes",)
@@ -279,15 +280,17 @@ def test_unknown_kinds_are_verified_then_skipped_by_the_reader(tmp_path):
     assert sessions.read("one").problem is None
 
 
-@pytest.mark.parametrize("damage", ["partial", "edited", "deleted-last", "sequence", "version"])
+@pytest.mark.parametrize("damage", ["edited", "deleted-last", "cut-last", "oversized", "sequence", "version"])
 def test_damage_is_contained_and_never_repaired_by_a_read(tmp_path, damage):
     sessions = store(tmp_path)
     append(sessions)
     append(sessions, kind="turn.finished", data={"size": 1})
     path = sessions.root / "one/session.jsonl"
     lines = path.read_bytes().splitlines(keepends=True)
-    if damage == "partial":
-        path.write_bytes(b"".join(lines) + b'{"v":1')
+    if damage == "cut-last":  # a confirmed line, so this is no interrupted write
+        path.write_bytes(b"".join(lines)[:-1])
+    elif damage == "oversized":
+        path.write_bytes(b"".join(lines) + b"x" * (MAX_LINE + 1))
     elif damage == "deleted-last":
         path.write_bytes(lines[0])
     else:
@@ -307,6 +310,54 @@ def test_damage_is_contained_and_never_repaired_by_a_read(tmp_path, damage):
     with pytest.raises(HeinzelError):
         append(sessions, kind="turn.finished")
     assert append(sessions, session="two").seq == 1
+
+
+@pytest.mark.parametrize("written", [1, 40, -1])
+@pytest.mark.parametrize("before", [0, 2])
+def test_a_line_that_an_interrupted_write_left_unfinished_locks_nothing(tmp_path, before, written):
+    whole = store(tmp_path / "whole")
+    kept = [append(whole, kind="turn.finished", data={"size": size}) for size in range(before)]
+    append(whole, kind="cut.off", data={"text": "ü" * 40})
+    cut = (whole.root / "one/session.jsonl").read_bytes().splitlines(keepends=True)[-1][:written]
+    sessions = store(tmp_path)
+    for event in kept:
+        append(sessions, kind=event.kind, data=event.data)
+    append(sessions, session="two")
+    path = sessions.root / "one/session.jsonl"
+    if not before:
+        with sessions.writer("one"):
+            path.touch(0o600)
+    good = path.read_bytes()
+    path.write_bytes(good + cut)
+
+    read = sessions.read("one")
+    assert (read.events, read.problem) == (kept, None)
+    assert [head.problem for head in sessions.heads()] == [None, None]
+    assert path.read_bytes() == good + cut  # reading repairs nothing
+
+    after = append(sessions, kind="turn.finished", data={"size": 9})
+    assert sessions.read("one").events == [*kept, after]
+    assert sessions.read("one").problem is None
+    assert [head.problem for head in sessions.reindex()] == [None, None]
+    [aside] = path.parent.glob(".unfinished-*")
+    assert aside.read_bytes() == cut
+    assert aside.stat().st_mode & 0o777 == 0o600
+
+
+def test_a_write_that_a_full_disk_cuts_off_can_be_done_again(tmp_path, monkeypatch):
+    sessions = store(tmp_path)
+    first = append(sessions)
+
+    def full(descriptor):
+        os.ftruncate(descriptor, os.fstat(descriptor).st_size - 5)
+        raise OSError(28, "No space left on device")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(_session_io.os, "fsync", full)
+        with pytest.raises(OSError, match="No space left"):
+            append(sessions, kind="turn.finished")
+    again = append(sessions, kind="turn.finished")
+    assert sessions.read("one").events == [first, again]
 
 
 def test_missing_index_is_rebuilt_and_queries_do_not_open_unchanged_spines(tmp_path, monkeypatch):

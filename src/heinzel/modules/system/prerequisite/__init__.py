@@ -56,6 +56,16 @@ def _fix(item: PrerequisiteCheck) -> str:
     return item.detail
 
 
+def _cause(item: PrerequisiteCheck) -> str:
+    """What is wrong with the tool, for a person who may not know it."""
+    title = item.requirement.title
+    if item.status == "missing":
+        return f"A program is missing on this computer: {title}"
+    if item.status == "incompatible":
+        return f"A program on this computer is too old: {title}"
+    return f"Heinzel can't tell whether a program works: {title}"
+
+
 def render_list(definitions: list[PrerequisiteDefinition]) -> RenderableType:
     """Render declared tools when the CLI needs to present them."""
     from heinzel.modules.system.prerequisite._render import render_list  # noqa: PLC0415 - CLI presentation is loaded only when rendered
@@ -114,6 +124,7 @@ def prerequisites(manager: PrerequisiteService) -> list[Check]:
             if item.status in PREREQUISITE_READY and item.path
             else item.detail,
             fix="" if item.status in PREREQUISITE_READY else _fix(item),
+            cause=None if item.status in PREREQUISITE_READY else _cause(item),
         )
         for item in manager.check(probe=False).checks
         if item.status != "skipped"

@@ -48,6 +48,8 @@ def evaluate(expression: str, **case: str):
         "github.event_name": event,
         "github.event.pull_request.head.repo.full_name": case.get("head", SAME) if event == "pull_request" else "",
         "vars.MAC_FAST_LABEL": case.get("fast", "on"),
+        "vars.MAC_ORDER_LABELS": case.get("order", ""),
+        "github.head_ref": case.get("branch", "feat/x") if event == "pull_request" else "",
         "github.repository": case.get("repo", SAME),
         "github.ref": case.get("ref", "refs/heads/main"),
         "github.repository_owner": OWNER,
@@ -55,11 +57,15 @@ def evaluate(expression: str, **case: str):
         "matrix.os": os,
         "inputs.os": os,
     }
-    body = re.sub(r"fromJSON\('([^']*)'\)", lambda m: repr(json.loads(m.group(1))), body)
-    body = re.sub(r"startsWith\(([^,]+), ('[^']*')\)", r"\1.startswith(\2)", body)
     for name in sorted(names, key=len, reverse=True):
         body = body.replace(name, repr(names[name]))
-    return eval(body.replace("&&", " and ").replace("||", " or "), {"__builtins__": {}})  # noqa: S307 - test-only
+    body = re.sub(r"!(?!=)", " not ", body.replace("&&", " and ").replace("||", " or "))
+    functions = {
+        "fromJSON": json.loads,
+        "startsWith": str.startswith,
+        "format": lambda text, *a: text.replace("{0}", *a),
+    }
+    return eval(body, {"__builtins__": {}, **functions})  # noqa: S307 - test-only
 
 
 RELEASE_SECRETS = ("publish.yml", "release-ios.yml")  # signing and publishing: main or a release tag only
@@ -153,6 +159,36 @@ def test_release_routing_by_event(case, expected):
 )
 def test_routing_by_event(expression, case, expected):
     assert evaluate(expression, **case) == expected
+
+
+@pytest.mark.parametrize(
+    ("case", "urgency"),
+    [
+        ({"event": "push"}, []),  # main names none: a machine started for it can be given nothing less urgent
+        ({"event": "workflow_dispatch", "actor": "github-actions[bot]"}, []),  # main's Mac lane
+        ({"event": "workflow_run"}, []),
+        ({"event": "pull_request", "branch": "release/v1.2.3"}, []),
+        ({"event": "pull_request", "branch": "batch/abc-1-2"}, ["heinzel-mac-batch"]),
+        ({"event": "pull_request", "branch": "feat/x"}, ["heinzel-mac-pr"]),
+        ({"event": "workflow_dispatch", "actor": OWNER, "ref": "refs/heads/feature"}, ["heinzel-mac-pr"]),
+        ({"event": "schedule"}, ["heinzel-mac-later"]),
+    ],
+)
+def test_a_job_names_its_urgency_once_the_hosts_know_the_labels(case, urgency):
+    """The order of the hosts: a release, main, batches, single pull requests, schedules."""
+    assert evaluate(HOSTED_OR_SELF_HOSTED, order="on", **case) == [*CI_SELF_HOSTED, *urgency]
+    assert evaluate(FAST_OR_HOSTED, order="on", **case) == [*FAST_SELF_HOSTED, *urgency]
+    assert evaluate(FAST_OR_HOSTED, order="on", fast="", **case) == [*CI_SELF_HOSTED, *urgency]
+    for off in ("", "off"):  # no host registers the labels yet: a job that asked for one would wait for ever
+        assert evaluate(HOSTED_OR_SELF_HOSTED, order=off, **case) == CI_SELF_HOSTED
+
+
+def test_the_urgency_never_reaches_a_hosted_runner_or_a_release_job():
+    assert evaluate(HOSTED_OR_SELF_HOSTED, event="pull_request", head="someone/heinzel", order="on") == "macos-latest"
+    assert evaluate(RELEASE_HOSTED_OR_SELF_HOSTED, event="push", order="on") == SELF_HOSTED
+    assert evaluate(release_first("matrix.os"), event="workflow_dispatch", order="on") == SELF_HOSTED
+    dry_run = evaluate(release_first("matrix.os"), event="pull_request", ref="refs/pull/1/merge", order="on")
+    assert dry_run == [*CI_SELF_HOSTED, "heinzel-mac-pr"]
 
 
 def test_only_the_long_end_to_end_jobs_ask_for_the_fast_hosts():

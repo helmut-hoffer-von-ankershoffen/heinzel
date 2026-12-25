@@ -20,6 +20,8 @@ struct SoundscapeWidgetState: Codable {
     var phase = "unavailable"
     var downloadFraction: Double?
     var albumArtwork: Bool?
+    /// A state saved before there were two albums names none and means the first.
+    var albumID: String?
     var selectedID: String?
     var video = false
     var posterID: String?
@@ -32,6 +34,8 @@ struct SoundscapeWidgetState: Codable {
     var canPrevious = false
     var canNext = false
     var canWatch = false
+
+    var album: SoundscapeAlbum { .named(albumID) }
 
     var playbackOrigin: Date? {
         guard let sampledAt, let position, position.isFinite, position >= 0 else { return nil }
@@ -130,11 +134,13 @@ final class SoundscapePlayback {
     static let widgetPlaybackRequested = Notification.Name("SoundscapePlayback.widgetPlaybackRequested")
     /// A system transport command for the page's own player; `userInfo["action"]` is play, pause or stop.
     static let webCommandRequested = Notification.Name("SoundscapePlayback.webCommandRequested")
-    static let albumTitle = "Dreaming of Electric Snow"
-    static let albumArtist = "Latent Heinzels"
     typealias ResumeSeek = @MainActor (AVQueuePlayer, CMTime, @escaping @Sendable (Bool) -> Void) -> Void
 
-    private let library: AlbumLibrary
+    private let libraries: [AlbumLibrary]
+    /// The picked album: Next, Previous, Repeat, the widgets and the system player stay inside it.
+    private(set) var album: SoundscapeAlbum
+    /// The picked album's files and download.
+    var library: AlbumLibrary { library(of: album) }
     private let resumeSeek: ResumeSeek
     private let defaults: UserDefaults
     private let publish: @MainActor (SoundscapeWidgetState) -> Void
@@ -204,6 +210,7 @@ final class SoundscapePlayback {
     // Restore only selection, never a previous process's transport availability.
     private struct Selection: Decodable {
         var title: String?
+        var albumID: String?
         var selectedID: String?
         var repeatMode: String?
         var video: Bool?
@@ -213,19 +220,19 @@ final class SoundscapePlayback {
     }
 
     /// Fixture dependencies isolate playback, publishing and the outcome of a resume seek.
-    init(library: AlbumLibrary = .shared, defaults: UserDefaults = .standard,
+    init(libraries: [AlbumLibrary] = AlbumLibrary.all, defaults: UserDefaults = .standard,
          player: AVQueuePlayer = AVQueuePlayer(),
          resumeSeek: @escaping ResumeSeek = { player, time, completion in
              player.seek(to: time, completionHandler: completion)
          },
          publish: @escaping @MainActor (SoundscapeWidgetState) -> Void = { state in
-             let library = AlbumLibrary.shared
+             let library = AlbumLibrary.of(state.album)
              state.write(poster: state.albumArtwork == true ? library.approvedSavedCover() : library.approvedSavedPoster(for: state.selectedID))
              WidgetCenter.shared.reloadTimelines(ofKind: "HeinzelSoundscape")
              WidgetCenter.shared.reloadTimelines(ofKind: ActivityWidgetData.musicChatKind)
          }) {
         self.player = player
-        self.library = library
+        self.libraries = libraries
         self.resumeSeek = resumeSeek
         self.defaults = defaults
         self.publish = publish
@@ -234,6 +241,7 @@ final class SoundscapePlayback {
         player.isMuted = player.volume == 0
         let saved = defaults.data(forKey: "soundscapePlayback")
             .flatMap { try? JSONDecoder().decode(Selection.self, from: $0) }
+        album = .named(saved?.albumID)
         selectedID = saved?.selectedID
         let mode = saved?.repeatMode ?? "Off"
         repeatMode = ["Off", "Album", "Track"].contains(mode) ? mode : "Off"
@@ -337,6 +345,26 @@ final class SoundscapePlayback {
         try library.savedTracks()
     }
 
+    private func library(of album: SoundscapeAlbum) -> AlbumLibrary {
+        libraries.first { $0.album == album } ?? libraries[0]
+    }
+
+    /// Turns to another album: what played stops, and that album waits at its first track.
+    private func turn(to next: SoundscapeAlbum) {
+        guard next != album else { return }
+        clearItem()
+        isPlaying = false
+        album = next
+        tracks = []
+        selectedID = nil
+        currentTitle = "Soundscape"
+        showsAlbumArtwork = true
+        videoSelected = false
+        restoredPosition = 0
+        albumEnded = false
+        errorMessage = nil
+    }
+
     private func loadSaved() throws {
         if loadedURL?.isFileURL == false {
             restoredPosition = playbackPosition
@@ -352,10 +380,15 @@ final class SoundscapePlayback {
         }
     }
 
-    /// App entry: starts automatic saving and permits streaming while files arrive.
-    func playAlbum() async throws {
+    /// App entry: starts automatic saving and permits streaming while files arrive. An album picked by name turns to
+    /// it at once, so its download, its words and a failure are its own; without one the picked album goes on.
+    func playAlbum(_ picked: SoundscapeAlbum? = nil) async throws {
         watchGeneration = UUID()
         let generation = watchGeneration
+        if let picked, picked != album {
+            turn(to: picked)
+            publishWidgetState()
+        }
         do {
             let available = try await library.playableTracks()
             guard watchGeneration == generation else { return }
@@ -446,10 +479,12 @@ final class SoundscapePlayback {
     func selectApp(_ id: String) async throws {
         watchGeneration = UUID()
         let generation = watchGeneration
-        let available = try await library.playableTracks()
+        let target = SoundscapeAlbum.of(track: id) ?? album
+        let available = try await library(of: target).playableTracks()
         guard watchGeneration == generation else { return }
+        guard available.contains(where: { $0.id == id }) else { throw PlaybackError.noSavedTracks }
+        turn(to: target)
         tracks = available
-        guard tracks.contains(where: { $0.id == id }) else { throw PlaybackError.noSavedTracks }
         if selectedID != id { restoredPosition = 0; clearItem() }
         selectedID = id
         showsAlbumArtwork = false
@@ -658,14 +693,17 @@ final class SoundscapePlayback {
         dockRequest = nil
         let generation = UUID()
         watchGeneration = generation
+        // A widget drawn before the album changed still names its own track.
+        let target = SoundscapeAlbum.of(track: id) ?? album
         do {
-            var available = try savedTracks()
+            var available = try library(of: target).savedTracks()
             if !available.contains(where: { $0.id == id }) {
                 if selectedID == id, player.currentItem != nil { available = tracks }
-                else { available = try await library.playableTracks() }
+                else { available = try await library(of: target).playableTracks() }
             }
             guard watchGeneration == generation else { return }
             guard available.contains(where: { $0.id == id }) else { throw PlaybackError.noSavedTracks }
+            turn(to: target)
             if selectedID != id {
                 clearItem()
                 restoredPosition = 0
@@ -701,6 +739,8 @@ final class SoundscapePlayback {
         watchGeneration = UUID()
         let generation = watchGeneration
         let selection = selectedID
+        let target = SoundscapeAlbum.of(track: requested) ?? album
+        let source = library(of: target)
         if requested != selectedID || requested == "" {
             player.pause()
             isPlaying = false
@@ -711,6 +751,7 @@ final class SoundscapePlayback {
             guard let track = available.first(where: { requested == nil || $0.id == requested }) else {
                 throw PlaybackError.watchUnavailable
             }
+            turn(to: target)
             let sameSelection = selectedID == track.id
             let position = sameSelection ? playbackPosition : 0
             if !sameSelection {
@@ -728,7 +769,7 @@ final class SoundscapePlayback {
             requestDock(.track)
         }
         do {
-            let saved = try savedTracks()
+            let saved = try source.savedTracks()
             if saved.contains(where: { requested == nil || $0.id == requested }) {
                 try apply(saved)
                 return
@@ -746,11 +787,11 @@ final class SoundscapePlayback {
         } catch { fail(error.localizedDescription); return }
         Task {
             do {
-                let available = try await library.playableTracks()
+                let available = try await source.playableTracks()
                 guard watchGeneration == generation, showingDock, !showingPicker,
                       selectedID == selection else { return }
                 // Downloads may have completed while the catalog was loading.
-                let saved = try savedTracks()
+                let saved = try source.savedTracks()
                 let resolved = available.map { track in saved.first { $0.id == track.id } ?? track }
                 do { try apply(resolved) }
                 catch { fail(error.localizedDescription) }
@@ -830,6 +871,7 @@ final class SoundscapePlayback {
         state.title = currentTitle
         state.playing = isPlaying
         state.repeatMode = repeatMode
+        state.albumID = album.id
         state.selectedID = selectedID
         state.albumArtwork = showsAlbumArtwork || selectedID == nil
         state.video = videoSelected
@@ -941,19 +983,19 @@ final class SoundscapePlayback {
         }
         let center = MPNowPlayingInfoCenter.default()
         let commands = MPRemoteCommandCenter.shared()
-        let album = source == .album
+        let playsAlbum = source == .album
         for command in [commands.nextTrackCommand, commands.previousTrackCommand,
                         commands.changePlaybackPositionCommand, commands.changeRepeatModeCommand] as [MPRemoteCommand] {
-            command.isEnabled = album
+            command.isEnabled = playsAlbum
         }
-        guard album else {
+        guard playsAlbum else {
             let web = webNowPlaying ?? WebNowPlaying(title: "Soundscape", artist: "", playing: false)
             center.nowPlayingInfo = Self.nowPlayingInfo(title: web.title, artist: web.artist, album: nil,
                                                         duration: nil, elapsed: nil, rate: web.playing ? 1 : 0)
             center.playbackState = web.playing ? .playing : .paused
             return
         }
-        var info = Self.nowPlayingInfo(title: currentTitle, artist: Self.albumArtist, album: Self.albumTitle,
+        var info = Self.nowPlayingInfo(title: currentTitle, artist: SoundscapeAlbum.artist, album: album.title,
                                        duration: albumDuration, elapsed: playbackPosition,
                                        rate: isAdvancing ? Double(player.rate) : 0)
         let poster = showsAlbumArtwork ? nil : library.approvedSavedPoster(for: selectedID)

@@ -88,6 +88,8 @@ type Props = {
   /** The video on YouTube, the one host with a page to open. */
   watchUrl?: string;
   sourceUrl?: string;
+  /** What `sourceUrl` opens, as its tooltip, where that is more than the host's own page. */
+  sourceTitle?: string;
   youtube?: boolean;
   /** Where the sound comes from. */
   host: string;
@@ -103,6 +105,7 @@ export function PlayerCard({
   title,
   watchUrl,
   sourceUrl,
+  sourceTitle,
   youtube = false,
   host,
   children,
@@ -574,7 +577,11 @@ export function PlayerCard({
               {sourceUrl ? (
                 <>
                   By{" "}
-                  <PublicMediaLink href={sourceUrl} className="inline-flex max-w-full items-center gap-1">
+                  <PublicMediaLink
+                    href={sourceUrl}
+                    title={sourceTitle}
+                    className="inline-flex max-w-full items-center gap-1"
+                  >
                     {host}
                     <ExternalLink aria-hidden className="size-3 shrink-0" />
                   </PublicMediaLink>

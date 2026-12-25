@@ -381,20 +381,20 @@ class _SessionApprovalIssuer(ApprovalIssuer):
             return DraftWorkflowShare(draft_host).applied(session, request, arguments.get("review"))
         return self._applied_existing(module, operation, arguments)
 
+    def decline(self, module: str, operation: str, arguments: dict[str, JsonValue]) -> None:
+        self.service.decline(module, operation, arguments)
+
     def _applied_existing(self, module: str, operation: str, arguments: dict[str, JsonValue]) -> bool:
         if module == "heinzel" and operation == "queue-agent-notification":
             return self._applied_notification(arguments)
         if module == "heinzel" and operation in {"approve-connected-read", "approve-connected-read-set"}:
             return self._applied_set(arguments) if operation.endswith("-set") else self._applied_connected(arguments)
         if module == "heinzel" and operation == "approve-agent-schedule":
-            if self.kernel is None:
-                return False
-            return self.kernel.resolve(AutonomousSchedules).applied(*self._model_args(arguments))
+            schedules = None if self.kernel is None else self.kernel.resolve(AutonomousSchedules)
+            return schedules is not None and schedules.applied(*self._model_args(arguments))
         if module == "heinzel" and operation in {"accept-agent-contract", "approve-model-grant"}:
-            service = (
-                ContractReview(self.service) if operation == "accept-agent-contract" else ModelGrants(self.service)
-            )
-            return service.applied(*self._model_args(arguments))
+            approvals = ContractReview if operation == "accept-agent-contract" else ModelGrants
+            return approvals(self.service).applied(*self._model_args(arguments))
         return self.service.applied(module, operation, arguments)
 
 

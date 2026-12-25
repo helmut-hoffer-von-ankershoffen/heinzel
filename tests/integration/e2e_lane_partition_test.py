@@ -5,7 +5,7 @@ from collections import Counter
 
 import pytest
 
-from tests._e2e_lanes import lane_commands
+from tests._e2e_lanes import lane_commands, workers
 
 pytestmark = pytest.mark.integration
 # The e2e session budget: 750 s on macOS hosts (tests/unit/ci_macos_budget_test.py), 600 s elsewhere.
@@ -24,7 +24,7 @@ def selected(nodes: Counter[str], commands: list[list[str]]) -> Counter[str]:
             "-m",
             "e2e",
             "-n",
-            "2" if sys.platform == "darwin" else "3",
+            workers(),
             "-q",
             SESSION_BUDGET,
             "--maxfail=25",
@@ -165,7 +165,7 @@ def test_partition_rejects_unmodeled_or_duplicate_collection(arguments):
         "-m",
         "e2e",
         "-n",
-        "2" if sys.platform == "darwin" else "3",
+        workers(),
         "-q",
         SESSION_BUDGET,
         "--maxfail=25",
@@ -182,7 +182,7 @@ def test_partition_matches_pytest_deselection_prefix_semantics():
         "-m",
         "e2e",
         "-n",
-        "2" if sys.platform == "darwin" else "3",
+        workers(),
         "-q",
         SESSION_BUDGET,
         "--maxfail=25",

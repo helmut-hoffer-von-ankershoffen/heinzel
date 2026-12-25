@@ -1,7 +1,7 @@
 // The plugins' sections beside the meetings (design v3, 3.6 and 7.2): every widget that declares `menu_bar` is a section,
-// drawn with the Today card's own body. In the app's sidebar they are the foldable "At a glance" group; in the menu bar
-// window they are the third column, in the order and with the switches the Mac keeps.
-import { ArrowUpRight, ChevronDown, ChevronRight } from "lucide-react";
+// drawn with the Today card's own body. They are the third column of the menu bar window, in the order and with the
+// switches the Mac keeps. The app's calendar pane shows none of them: it is for the calendar, and Today has the rest.
+import { ArrowUpRight } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { type MenuBarWidget, MenuBarWidgetBody, useMenuBarWidgets } from "@/components/Contributions";
 import { PaneAction } from "@/components/PaneActions";
@@ -11,7 +11,6 @@ import { postToHost } from "@/layout/menuBarHost";
 import { cn } from "@/lib/utils";
 
 const HEIGHT = { small: "max-h-[120px]", medium: "max-h-[240px]", wide: "max-h-[360px]" } as const;
-const FOLD_KEY = "hz.calendar.glance";
 
 /** The first widget of each plugin is on by default, the others off, so Weather shows one card, not two. */
 export function defaultIds(entries: MenuBarWidget[]): string[] {
@@ -97,7 +96,7 @@ export function PluginSection({
   );
 }
 
-/** The sections `ids` names (the window), or every default one (the app's sidebar), in the workspace's order. */
+/** The sections `ids` names, or every default one, in the workspace's order. */
 export function GlanceSections({
   ids,
   onOpen,
@@ -118,45 +117,6 @@ export function GlanceSections({
         <PluginSection key={entry.id} entry={entry} updatedAt={updatedAt} onOpen={onOpen} onDetail={onDetail} />
       ))}
     </div>
-  );
-}
-
-/** The sidebar's foldable group; open on desktop, folded on a phone, and it remembers what the person chose. */
-export function GlanceGroup({
-  onOpen,
-  onDetail,
-  phone,
-}: {
-  onOpen: () => void;
-  onDetail: (path: string) => void;
-  phone: boolean;
-}) {
-  const { entries } = useMenuBarWidgets();
-  const [open, setOpen] = useState(() => {
-    const saved = localStorage.getItem(FOLD_KEY);
-    return saved ? saved === "open" : !phone;
-  });
-  if (defaultIds(entries).length === 0) return null;
-  const toggle = () => {
-    localStorage.setItem(FOLD_KEY, open ? "closed" : "open");
-    setOpen(!open);
-  };
-  const Chevron = open ? ChevronDown : ChevronRight;
-  return (
-    <section aria-label={t("calendar.glance.title")} className="space-y-2 pt-1">
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        aria-expanded={open}
-        className="-ml-2 w-full justify-between text-[13px] tracking-wide uppercase pointer-coarse:min-h-11"
-        onClick={toggle}
-      >
-        {t("calendar.glance.title")}
-        <Chevron aria-hidden="true" />
-      </Button>
-      {open && <GlanceSections onOpen={onOpen} onDetail={onDetail} />}
-    </section>
   );
 }
 

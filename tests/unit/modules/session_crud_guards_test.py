@@ -7,6 +7,7 @@ import pytest
 from pydantic import ValidationError
 
 from heinzel import CurrentUser, HeinzelError
+from heinzel.modules.heinzel import _session_check_in as check_in
 from heinzel.modules.heinzel import _session_crud as crud
 from heinzel.modules.heinzel._session_bodies import immutable_body
 from heinzel.modules.heinzel._session_crud import SessionCrud
@@ -70,14 +71,14 @@ def test_a_saved_schedule_must_be_the_check_in_and_name_a_known_contract():
         text="Check in.",
         created_at=AT,
     )
-    state = crud._ScheduleState(
-        contract_version=1, cron=crud.CHECK_IN_CRON, timezone="UTC", status="proposed", preview_hash="0" * 64
+    state = check_in.ScheduleState(
+        contract_version=1, cron=check_in.CHECK_IN_CRON, timezone="UTC", status="proposed", preview_hash="0" * 64
     )
     with pytest.raises(ValueError, match=r"^$"):
-        crud._validate_schedule_state(state.model_copy(update={"cron": "0 * * * *"}), [contract])
+        check_in.validate_schedule_state(state.model_copy(update={"cron": "0 * * * *"}), [contract])
     with pytest.raises(ValueError, match=r"^$"):
-        crud._validate_schedule_state(state.model_copy(update={"contract_version": 2}), [contract])
-    assert crud._validate_schedule_state(state, [contract]) == state
+        check_in.validate_schedule_state(state.model_copy(update={"contract_version": 2}), [contract])
+    assert check_in.validate_schedule_state(state, [contract]) == state
 
 
 def test_public_inputs_out_of_range_are_refused(services):

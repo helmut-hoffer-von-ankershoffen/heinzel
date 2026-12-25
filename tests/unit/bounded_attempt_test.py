@@ -237,6 +237,53 @@ def test_a_member_in_a_session_of_its_own_is_stopped_too(tmp_path, deadline):
     assert _gone(int(pid_file.read_text()))
 
 
+def _slow_looks(monkeypatch, slow):
+    """The first `slow` calls of `ps` and `pgrep` run into their limit, as on a machine at a load of 40 (cl00k)."""
+    real, looks = subprocess.run, []
+
+    def look(command, **options):
+        looks.append(command[0])
+        if len(looks) <= slow:
+            raise subprocess.TimeoutExpired(command, options["timeout"])
+        return real(command, **options)
+
+    monkeypatch.setattr(bounded.subprocess, "run", look)
+    monkeypatch.setattr(bounded, "POLL", 0.01)
+    return looks
+
+
+def test_a_slow_look_at_the_processes_is_repeated_and_the_attempt_still_stops(tmp_path, deadline, monkeypatch):
+    pid_file = tmp_path / "command"
+    command = ("sh", "-c", f'echo $$ > "{pid_file}"; exec sleep 600')
+    limit = deadline(pid_file)
+    looks = _slow_looks(monkeypatch, bounded.LOOKS - 1)
+    assert bounded.run(limit, command, grace=process_hang()) == bounded.TIMED_OUT
+    assert looks[: bounded.LOOKS] == ["pgrep"] * bounded.LOOKS
+    assert _gone(int(pid_file.read_text()))
+
+
+def test_an_attempt_whose_processes_cannot_be_looked_at_ends_too_and_says_so(tmp_path, deadline, monkeypatch, capsys):
+    """It waited for the install it was there to end, without a limit; nobody can say whether a retry gets the lock."""
+    pid_file = tmp_path / "command"
+    command = ("sh", "-c", f'echo $$ > "{pid_file}"; exec sleep 600')
+    limit = deadline(pid_file)
+    _slow_looks(monkeypatch, 1000)
+    assert bounded.run(limit, command, grace=process_hang()) == bounded.LOCKED
+    assert "cannot see what runs" in capsys.readouterr().err
+    assert _gone(int(pid_file.read_text()))
+
+
+def test_the_command_is_stopped_although_the_process_list_leaves_it_out(tmp_path, deadline, monkeypatch):
+    pid_file = tmp_path / "command"
+    command = ("sh", "-c", f'echo $$ > "{pid_file}"; exec sleep 600')
+    limit, scan = deadline(pid_file), bounded._scan
+    monkeypatch.setattr(
+        bounded, "_scan", lambda: {pid: row for pid, row in scan().items() if pid != int(pid_file.read_text())}
+    )
+    assert bounded.run(limit, command, grace=process_hang()) == bounded.TIMED_OUT
+    assert _gone(int(pid_file.read_text()))
+
+
 def test_a_lock_still_held_after_the_stop_fails_and_names_the_holder(monkeypatch, capsys):
     monkeypatch.setattr(bounded, "_lock_holders", lambda: {2655: "apt-get"})
     monkeypatch.setattr(bounded, "POLL", 0.01)

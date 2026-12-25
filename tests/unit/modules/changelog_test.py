@@ -4,6 +4,7 @@ import urllib.error
 import urllib.request
 from contextlib import contextmanager
 from datetime import UTC, datetime
+from types import SimpleNamespace
 
 import pytest
 from pydantic import SecretStr
@@ -11,7 +12,7 @@ from rich.console import Console
 
 from heinzel import HeinzelError, __version__
 from heinzel.kernel import Installation, Progress
-from heinzel.modules.system import ReleaseNotes, _github
+from heinzel.modules.system import ReleaseNotes, _github, _tagged_notes
 from heinzel.modules.system import changelog as changelog_module
 from heinzel.modules.system._service import DEFAULT_REPOSITORY, MAX_NOTES, MAX_PAGES, PAGE_SIZE, GitHubReleases, clean
 from heinzel.modules.system.changelog import ChangelogSettings, as_markdown, changelog, render, render_released
@@ -19,6 +20,7 @@ from heinzel.modules.system.changelog import ChangelogSettings, as_markdown, cha
 pytestmark = pytest.mark.unit
 
 NO_TOKEN = ChangelogSettings(github_token=None)
+KERNEL = SimpleNamespace(fresh_settings=lambda: SimpleNamespace(update_channel="stable", cache_dir=None))
 
 
 def test_placeholders_and_brackets_are_shown_verbatim():
@@ -59,6 +61,8 @@ class FakeGitHub:
 def github(monkeypatch):
     fake = FakeGitHub()
     monkeypatch.setattr(_github, "_open", fake.open)
+    # Nothing answers at the release tags here, so GitHub's API is asked (`tagged_notes_test.py` has the other way).
+    monkeypatch.setattr(_tagged_notes, "newer", lambda *_args: None)
     return fake
 
 
@@ -170,13 +174,13 @@ def installation(tmp_path):
 
 
 def test_changelog_without_newer_never_asks(github, installation):
-    assert changelog(installation, NO_TOKEN).startswith("# Changelog")
+    assert changelog(installation, NO_TOKEN, KERNEL).startswith("# Changelog")
     assert github.requests == []
 
 
 def test_changelog_newer_asks_the_installed_repository(github, installation):
     github.pages = [[release("v99.0.0"), release(f"v{__version__}")]]
-    [notes] = changelog(installation, NO_TOKEN, newer=True)
+    [notes] = changelog(installation, NO_TOKEN, KERNEL, newer=True)
     assert notes.version == "99.0.0"
     assert f"repos/{DEFAULT_REPOSITORY}/releases" in github.requests[0][0]
 
@@ -193,8 +197,8 @@ def test_changelog_newer_asks_the_installed_repository(github, installation):
 )
 def test_changelog_newer_offline_is_one_clear_error(github, installation, error, reason):
     github.pages = [error]
-    with pytest.raises(HeinzelError, match="Could not ask GitHub for the releases newer than") as raised:
-        changelog(installation, NO_TOKEN, newer=True)
+    with pytest.raises(HeinzelError, match="Could not read what is newer than hz") as raised:
+        changelog(installation, NO_TOKEN, KERNEL, newer=True)
     assert reason in str(raised.value)
     assert f"https://github.com/{DEFAULT_REPOSITORY}/releases" in str(raised.value)
 
@@ -205,7 +209,7 @@ def test_changelog_newer_sends_a_github_token_from_the_environment(github, insta
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv(variable, "t0ken")
     github.pages = [[release("v99.0.0"), release(f"v{__version__}")]]
-    changelog(installation, ChangelogSettings(), newer=True)
+    changelog(installation, ChangelogSettings(), KERNEL, newer=True)
     [(url, headers, _)] = github.requests
     assert url.startswith("https://api.github.com/")
     assert headers["Authorization"] == "Bearer t0ken"
@@ -223,14 +227,14 @@ def test_a_rate_limited_changelog_newer_without_a_token_suggests_one(github, ins
     error = urllib.error.HTTPError("u", 403, "rate limit exceeded", {}, None)  # type: ignore[arg-type]
     github.pages = [error]
     with error, pytest.raises(HeinzelError) as raised:
-        changelog(installation, ChangelogSettings(github_token=token), newer=True)
+        changelog(installation, ChangelogSettings(github_token=token), KERNEL, newer=True)
     assert ("Set GH_TOKEN or GITHUB_TOKEN" in str(raised.value)) is hinted
 
 
 def test_changelog_newer_needs_a_release_version(github, installation, monkeypatch):
     monkeypatch.setattr(changelog_module, "__version__", "not a version")
     with pytest.raises(HeinzelError, match="is no release version"):
-        changelog(installation, NO_TOKEN, newer=True)
+        changelog(installation, NO_TOKEN, KERNEL, newer=True)
     assert github.requests == []
 
 

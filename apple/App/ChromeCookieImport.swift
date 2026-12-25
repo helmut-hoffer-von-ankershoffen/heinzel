@@ -2,7 +2,6 @@
 import CommonCrypto
 import Foundation
 import Security
-import SQLite3
 
 /// Chrome's cookies of the chosen sites, read and decrypted inside this signed app (bead ei58y, ADR 0173).
 ///
@@ -38,6 +37,8 @@ enum ChromeCookieImport {
     enum Refusal: Error, Equatable {
         case malformed, notGranted, badProfile, badSite, keychainMissing, keychainDenied, keychain(OSStatus)
         case noDatabase, unreadableDatabase, oldDatabase
+        /// macOS keeps this app out of Chrome's data until the person allows it.
+        case blocked
     }
 
     struct Request: Equatable, Sendable {
@@ -258,93 +259,76 @@ enum ChromeCookieImport {
 
     // MARK: Chrome's database
 
-    /// The profile's cookie database, copied with its journal into a folder only the person can enter, read
-    /// read-only there and deleted afterwards: a running Chrome is neither locked nor changed. Only rows of `sites`.
+    /// What is at `url`, a link not followed; nil for nothing. A look that macOS does not allow is a refusal of its own,
+    /// never taken for a missing file.
+    static func entry(at url: URL) throws -> stat? {
+        var found = stat()
+        guard lstat(url.path, &found) != 0 else { return found }
+        switch errno {
+        case ENOENT, ENOTDIR: return nil
+        case EPERM, EACCES: throw Refusal.blocked
+        default: throw Refusal.unreadableDatabase
+        }
+    }
+
+    /// Why a read of Chrome's data failed: macOS did not allow it, or anything else.
+    static func refusal(_ error: Error) -> Refusal {
+        if let known = error as? Refusal { return known }
+        var next: NSError? = error as NSError
+        while let error = next {
+            if error.domain == NSPOSIXErrorDomain, [EPERM, EACCES].contains(Int32(error.code)) { return .blocked }
+            if error.domain == NSCocoaErrorDomain,
+               [NSFileReadNoPermissionError, NSFileWriteNoPermissionError].contains(error.code) { return .blocked }
+            next = error.userInfo[NSUnderlyingErrorKey] as? NSError
+        }
+        return .unreadableDatabase
+    }
+
+    /// Whose each cookie of the profile is and until when, for the list of sites: no name and no value is asked for.
+    static func hosts(profile folder: URL) throws -> [(host: String, expires: Double?, partitioned: Bool)] {
+        try ChromeCookieDatabase.with(profile: folder) { database in
+            let columns = "host_key, expires_utc, has_expires, is_persistent, top_frame_site_key"
+            return try ChromeCookieDatabase.query(database, "SELECT \(columns) FROM cookies").compactMap { item in
+                guard let host = item[0].text else { return nil }
+                let expires = expiry(item[1], has: item[2], persistent: item[3])
+                return (host, expires, !(item[4].text ?? "").isEmpty)
+            }
+        }
+    }
+
+    /// Unix seconds; nil for a cookie that ends with the browser session.
+    private static func expiry(
+        _ raw: ChromeCookieDatabase.Cell, has: ChromeCookieDatabase.Cell, persistent: ChromeCookieDatabase.Cell
+    ) -> Double? {
+        guard (has.integer ?? 0) != 0, (persistent.integer ?? 0) != 0, let raw = raw.integer, raw > 0 else { return nil }
+        return Double(raw) / 1_000_000 - windowsEpoch
+    }
+
+    /// The rows of `sites` in the profile's cookie database, and the database's version.
     static func read(
         profile folder: URL, sites: [String], rules: ChromeCookieSites
     ) throws -> (version: Int, rows: [(site: String, row: Row)]) {
-        do { return try readCopy(profile: folder, sites: sites, rules: rules) } catch let refusal as Refusal {
-            throw refusal
-        } catch { throw Refusal.unreadableDatabase }
+        try ChromeCookieDatabase.with(profile: folder) { try rows(in: $0, sites: sites, rules: rules) }
     }
 
-    private static func readCopy(
-        profile folder: URL, sites: [String], rules: ChromeCookieSites
+    private static func rows(
+        in database: OpaquePointer, sites: [String], rules: ChromeCookieSites
     ) throws -> (version: Int, rows: [(site: String, row: Row)]) {
-        let manager = FileManager.default
-        guard let source = [folder.appending(path: "Network/Cookies"), folder.appending(path: "Cookies")].first(where: {
-            // Neither the file nor the folder it is in may be a link to somewhere else.
-            let folder = try? $0.deletingLastPathComponent().resourceValues(forKeys: [.isSymbolicLinkKey])
-            return folder?.isSymbolicLink == false && (try? $0.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])).map {
-                $0.isRegularFile == true && $0.isSymbolicLink != true
-            } ?? false
-        }) else { throw Refusal.noDatabase }
-        let directory = manager.temporaryDirectory.appending(path: "chrome-cookies-\(UUID().uuidString)")
-        try manager.createDirectory(at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
-        defer { try? manager.removeItem(at: directory) }
-        let copy = directory.appending(path: "Cookies")
-        try manager.copyItem(at: source, to: copy)
-        for suffix in ["-wal", "-journal"] {
-            let journal = URL(filePath: source.path + suffix)
-            if manager.fileExists(atPath: journal.path) {
-                try manager.copyItem(at: journal, to: URL(filePath: copy.path + suffix))
-            }
-        }
-        var database: OpaquePointer?
-        guard sqlite3_open_v2(copy.path, &database, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else {
-            sqlite3_close(database)
-            throw Refusal.unreadableDatabase
-        }
-        defer { sqlite3_close(database) }
-        let version = Int(try query(database, "SELECT value FROM meta WHERE key = 'version'").first?[0].text ?? "0") ?? 0
+        let version = Int(try ChromeCookieDatabase.query(database, "SELECT value FROM meta WHERE key = 'version'").first?[0].text ?? "0") ?? 0
         let columns = "host_key, name, path, expires_utc, is_secure, is_httponly, samesite, has_expires, is_persistent, "
             + "top_frame_site_key, value, encrypted_value"
         let chosen = Set(sites)
-        let rows = try query(database, "SELECT \(columns) FROM cookies").compactMap { item -> (site: String, row: Row)? in
+        let rows = try ChromeCookieDatabase.query(database, "SELECT \(columns) FROM cookies").compactMap { item -> (site: String, row: Row)? in
             guard let host = item[0].text, let site = rules.site(of: host), chosen.contains(site) else { return nil }
-            let persistent = (item[7].integer ?? 0) != 0 && (item[8].integer ?? 0) != 0
-            let raw = item[3].integer ?? 0
             return (site, Row(
                 host: host, name: item[1].text ?? "", path: item[2].text.flatMap { $0.isEmpty ? nil : $0 } ?? "/",
-                expires: persistent && raw > 0 ? Double(raw) / 1_000_000 - windowsEpoch : nil,
+                expires: expiry(item[3], has: item[7], persistent: item[8]),
                 secure: (item[4].integer ?? 0) != 0, httpOnly: (item[5].integer ?? 0) != 0,
                 sameSite: Int(item[6].integer ?? -1), partitioned: !(item[9].text ?? "").isEmpty,
                 value: item[10].text ?? "", encrypted: item[11].blob ?? Data()
             ))
         }
         return (version, rows)
-    }
-
-    private enum Cell {
-        case integer(Int64), text(String), blob(Data), null
-        var integer: Int64? { if case let .integer(value) = self { value } else { nil } }
-        var text: String? { if case let .text(value) = self { value } else { nil } }
-        var blob: Data? { if case let .blob(value) = self { value } else { nil } }
-    }
-
-    private static func query(_ database: OpaquePointer?, _ sql: String) throws -> [[Cell]] {
-        var statement: OpaquePointer?
-        guard sqlite3_prepare_v2(database, sql, -1, &statement, nil) == SQLITE_OK else {
-            throw Refusal.unreadableDatabase
-        }
-        defer { sqlite3_finalize(statement) }
-        var rows: [[Cell]] = []
-        while true {
-            let step = sqlite3_step(statement)
-            if step == SQLITE_DONE { return rows }
-            guard step == SQLITE_ROW else { throw Refusal.unreadableDatabase }
-            rows.append((0..<sqlite3_column_count(statement)).map { index in
-                switch sqlite3_column_type(statement, index) {
-                case SQLITE_INTEGER: return .integer(sqlite3_column_int64(statement, index))
-                case SQLITE_TEXT: return .text(String(cString: sqlite3_column_text(statement, index)))
-                case SQLITE_BLOB:
-                    let count = Int(sqlite3_column_bytes(statement, index))
-                    guard count > 0, let bytes = sqlite3_column_blob(statement, index) else { return .blob(Data()) }
-                    return .blob(Data(bytes: bytes, count: count))
-                default: return .null
-                }
-            })
-        }
     }
 
     // MARK: the import
@@ -409,9 +393,7 @@ enum ChromeCookieImport {
             throw Refusal.notGranted
         }
         let folder = chrome.appending(path: request.profile)
-        guard (try? folder.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else {
-            throw Refusal.badProfile
-        }
+        guard try entry(at: folder).map({ $0.st_mode & S_IFMT }) == S_IFDIR else { throw Refusal.badProfile }
         let outcome = try decrypt(profile: folder, sites: request.sites, rules: rules, password: password, now: now)
         return (request, outcome)
     }
@@ -433,15 +415,17 @@ enum ChromeCookieImport {
     }
 }
 
-/// The one grant this app's own consent dialog issued: its purpose, the Chrome profile and the sites the dialog
-/// showed, five minutes at most.
+/// The grants this app's own dialog issued, five minutes at most: one for an import or a removal, with its purpose, the
+/// Chrome profile and the sites the dialog showed, and beside it one that shows lists.
 ///
 /// A request names a grant; only the live one this app made itself, for the same purpose, the same profile and sites
 /// the dialog listed, opens anything. An import grant opens one import: `take` ends it the moment its token is named,
 /// whether or not the rest matched, so a token cannot be replayed, tried against another profile or kept for a second
-/// Keychain read. A removal grant covers the batches of one removal and ends with `end`. Every access is under a lock.
+/// Keychain read. A removal grant covers the batches of one removal and ends with `end`. A `list` grant opens the two
+/// lists for whoever has its token, and nothing else; it outlives the import's question, which follows from its page, and
+/// no import or removal grant opens a list. Every access is under a lock.
 final class ChromeCookieGrants: @unchecked Sendable {
-    enum Purpose: String, Sendable { case `import`, remove }
+    enum Purpose: String, Sendable { case `import`, remove, list }
 
     struct Grant {
         let token: String
@@ -454,8 +438,9 @@ final class ChromeCookieGrants: @unchecked Sendable {
     static let lifetime: TimeInterval = 300
     private let lock = NSLock()
     private var grant: Grant?
+    private var shown: Grant?
 
-    /// A new grant after the person's click in the dialog; it replaces any earlier one.
+    /// A new grant after the person's click in the dialog; it replaces any earlier one of its kind.
     func issue(purpose: Purpose, profile: String?, sites: [String], now: Date) -> String {
         var bytes = [UInt8](repeating: 0, count: 32)
         precondition(SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess)
@@ -463,11 +448,11 @@ final class ChromeCookieGrants: @unchecked Sendable {
             .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
         let made = Grant(token: token, purpose: purpose, profile: profile, sites: Set(sites),
                          until: now.addingTimeInterval(Self.lifetime))
-        lock.withLock { grant = made }
+        lock.withLock { if purpose == .list { shown = made } else { grant = made } }
         return token
     }
 
-    /// End any grant: a new question in the dialog starts from none.
+    /// End the grant of an import or a removal: a new question about one starts from none.
     func clear() {
         lock.withLock { grant = nil }
     }
@@ -505,8 +490,19 @@ final class ChromeCookieGrants: @unchecked Sendable {
         }
     }
 
+    /// Whether `token` is the live grant to show lists; it stays until its time.
+    func shows(_ token: String, now: Date) -> Bool {
+        lock.withLock {
+            if let current = shown, current.until <= now { shown = nil }
+            return shown.map { Self.same($0.token, token) } ?? false
+        }
+    }
+
     func end(_ token: String) {
-        lock.withLock { if let current = grant, Self.same(current.token, token) { grant = nil } }
+        lock.withLock {
+            if let current = grant, Self.same(current.token, token) { grant = nil }
+            if let current = shown, Self.same(current.token, token) { shown = nil }
+        }
     }
 }
 #endif

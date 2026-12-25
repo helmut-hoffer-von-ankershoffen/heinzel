@@ -78,6 +78,7 @@ PASSES = [
     "PASS opaque-card-dark",
     "PASS return-sends",
     "PASS escape-closes",
+    "PASS settings sections",
     "PASS settings versions",
     "PASS settings scrolls",
     "PASS menu bar panel harness",

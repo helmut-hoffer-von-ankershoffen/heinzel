@@ -8,7 +8,7 @@ from time import perf_counter
 
 import pytest
 
-from heinzel import HeinzelError, SessionStore
+from heinzel import SessionStore
 from heinzel.testing import process_hang
 
 pytestmark = pytest.mark.integration
@@ -45,7 +45,7 @@ with store.writer('one') as writer:
     assert sessions.heads()[0].problem is None
 
 
-def test_a_process_killed_mid_append_keeps_a_readable_prefix_and_isolates_the_damage(tmp_path):
+def test_a_process_killed_mid_append_locks_nothing_and_the_next_append_goes_on(tmp_path):
     root = tmp_path / "sessions"
     program = """
 import os, signal, sys
@@ -62,10 +62,11 @@ with store.writer('one') as writer:
     assert result.returncode == -signal.SIGKILL
     sessions = SessionStore(root)
     read = sessions.read("one")
-    assert len(read.events) == 1
-    assert read.problem
-    with sessions.writer("one") as writer, pytest.raises(HeinzelError):
-        writer.append("turn.finished")
+    assert (len(read.events), read.problem) == (1, None)
+    assert [head.problem for head in sessions.heads()] == [None]
+    with sessions.writer("one") as writer:
+        assert writer.append("turn.finished").seq == 2
+    assert [event.kind for event in sessions.read("one").events] == ["turn.started", "turn.finished"]
     with sessions.writer("two") as writer:
         assert writer.append("turn.started").seq == 1
 

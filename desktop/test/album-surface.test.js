@@ -77,7 +77,11 @@ test("only current visible album controls authorize one album command or the ban
   surface.input(event);
   assert.equal(await surface.bandLink(event, "https://example.org/"), false);
   assert.equal(await surface.bandLink(event, "https://latent-heinzels.heinzel.team/"), true);
-  assert.deepEqual(opened, ["https://latent-heinzels.heinzel.team/"]);
+  const track = "https://latent-heinzels.com/stay-close-until-we-see-the-light/movie/3/";
+  assert.equal(await surface.bandLink(event, track), false);
+  surface.input(event);
+  assert.equal(await surface.bandLink(event, track), true);
+  assert.deepEqual(opened, ["https://latent-heinzels.heinzel.team/", track]);
   surface.input(event);
   window.focused = false;
   window.emit("blur");

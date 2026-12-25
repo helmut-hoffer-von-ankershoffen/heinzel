@@ -78,7 +78,7 @@ MAC_JOBS = ("macOS tests", MAC_UNITS, "macOS web end-to-end", MAC_SUPERVISED, MA
 """The five self-hosted Mac jobs: integration sessions 1 and 3 and the macOS-only tests; the unit tests and integration
 sessions 2 and 4; web E2E 1 and 3; supervised and web E2E 2 and 4; CLI E2E and the app builds. They run side by side,
 one VM each."""
-CONSUMERS_PLUGINS_REF = "c7d43faf13b9c74e81b5c9f680be0b320a678bfc"
+CONSUMERS_PLUGINS_REF = "10be894c3f0d43901c2d8017afdc7dd363f1c20c"
 """The heinzel-plugins commit whose `make plan` gives the Consumer matrix below: ci.yml's consumer-check checkout ref.
 Moving that pin can add or drop a plugin, so it moves here too, with CONSUMERS checked against that commit's plan. The
 job that runs the plugins' browser tests checks out the same commit."""

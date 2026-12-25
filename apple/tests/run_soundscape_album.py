@@ -28,8 +28,17 @@ def prepare(run):
         routes[key] = {"path": str(path), "second": second}
         return {"key": key, "bytes": len(data), "sha256": digest, "mimeType": mime}
 
-    tracks = []
-    for index, color in enumerate(("navy", "teal"), 1):
+    # The first album's two tracks, then the second album's: real ids there, because a track id names its album.
+    made = []
+    for index, (track_id, color) in enumerate(
+        (
+            ("example-track-1", "navy"),
+            ("example-track-2", "teal"),
+            ("kiritimati-were-not-alone", "maroon"),
+            ("tokyo-bounce", "olive"),
+        ),
+        1,
+    ):
         media = run / f"track-{index}.mp4"
         poster = run / f"poster-{index}.png"
         subprocess.run(
@@ -45,7 +54,7 @@ def prepare(run):
                 "-f",
                 "lavfi",
                 "-i",
-                f"sine=frequency={330 * index}:sample_rate=44100:duration=1.5",
+                "anullsrc=r=44100:cl=mono:d=1.5",  # silent: a volume probe unmutes the player on a real Mac
                 "-c:v",
                 "libx264",
                 "-pix_fmt",
@@ -65,20 +74,32 @@ def prepare(run):
             check=True,
             timeout=60,
         )
-        tracks.append(
+        made.append(
             {
-                "id": f"example-track-{index}",
-                "position": index,
+                "id": track_id,
+                "position": (index - 1) % 2 + 1,
                 "title": f"Example Track {index}",
                 "media": asset(media, "video/mp4", index == 2),
                 "poster": asset(poster, "image/png"),
             }
         )
-    catalog = {
-        "schemaVersion": 1,
-        "albums": [{"id": "dreaming-of-electric-snow", "cover": tracks[0]["poster"], "tracks": tracks}],
+
+    def album(album_id, tracks):
+        return {"id": album_id, "cover": tracks[0]["poster"], "tracks": tracks}
+
+    def longer(tracks):
+        return [{**tracks[0], "id": f"extra-{number}", "position": number} for number in range(1, 18)]
+
+    first, second = "dreaming-of-electric-snow", "stay-close-until-we-see-the-light"
+    catalogs = {
+        "candidate": [album(second, made[2:]), album(first, made[:2])],
+        "first-only": [album(first, made[:2])],
+        # 17 tracks: within the first album's limit, over the second's.
+        "seventeen": [album(second, longer(made[2:])), album(first, longer(made[:2]))],
     }
-    (run / "candidate-catalog.json").write_text(json.dumps(catalog, indent=2) + "\n")
+    for name, albums in catalogs.items():
+        value = {"schemaVersion": 1, "albums": albums}
+        (run / f"{name}-catalog.json").write_text(json.dumps(value, indent=2) + "\n")
     return routes
 
 
@@ -97,6 +118,9 @@ class AlbumHandler(http.server.BaseHTTPRequestHandler):
             if self.path == "/slow-catalog.json":
                 time.sleep(3)
             return (self.run / "candidate-catalog.json").read_bytes(), "application/json"
+        for name in ("first-only-catalog.json", "seventeen-catalog.json"):
+            if self.path == f"/{name}":
+                return (self.run / name).read_bytes(), "application/json"
         # Only a prepared route is served; nothing of the request reaches the file path or the reply.
         route = next((route for key, route in self.routes.items() if key == self.path), None)
         if route is None:
@@ -179,7 +203,10 @@ def execute(run, routes):
     (run / "source-pins.json").write_text(json.dumps(pins, indent=2) + "\n")
     # Only shared-container lookup is shimmed; the injected product sources are unchanged.
     shim = run / "GroupURL.swift"
-    shim.write_text("import Foundation\nenum ActivityWidgetData { static func sharedCatalogURL() -> URL? { nil } }\n")
+    shim.write_text(
+        "import Foundation\nenum ActivityWidgetData {\n    static func sharedCatalogURL() -> URL? { nil }\n"
+        '    static let musicChatKind = "HeinzelMusicChat"\n}\n'
+    )
     binary = run / "fixture"
     command = [
         "xcrun",
@@ -228,6 +255,12 @@ def execute(run, routes):
             target = run / mode
             shutil.copytree(run / "complete", target)
             probe(mode, target)
+        # A device that used the first album before there were two: its files and its saved state, then the second.
+        shutil.copytree(run / "complete", run / "albums")
+        probe("albums", run / "albums")
+        probe("albums-read", run / "albums")
+        probe("albums-missing", run / "albums-missing", host.url + "/first-only-catalog.json")
+        probe("albums-limits", run / "albums-limits", host.url + "/seventeen-catalog.json")
         for mode in ("controls", "cancel", "rapid-resume"):
             probe(mode, run / mode)
         probe("cancel-read", run / "cancel")
