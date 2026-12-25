@@ -14,9 +14,14 @@ from heinzel.services.core._desktop_update_settled import app_did_not_start, des
 from heinzel.services.install._channels import without_app
 
 
-def runtime_checks(status: Callable[[], WebStatus], installed: str) -> list[Check]:
-    """The finding: the owned service serves the installed version."""
-    return [_service(status(), installed)]
+def runtime_checks(
+    status: Callable[[], WebStatus], installed: str | Path | None, version: str | None = None
+) -> list[Check]:
+    """The finding: the owned service serves the installed version.
+
+    An hz 0.9.66 that has replaced its files gives its tool folder in that place, and its version after it.
+    """
+    return [_service(status(), version or str(installed))]
 
 
 def desktop_app_checks(installed: str, app: DesktopApp | None, home: Path) -> list[Check]:

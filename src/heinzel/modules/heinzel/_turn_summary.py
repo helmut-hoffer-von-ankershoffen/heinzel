@@ -8,7 +8,6 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
-    "heinzel.modules.heinzel._claude_subscription_model",
     "heinzel.modules.heinzel._reply_stream",
     "heinzel.modules.heinzel._session_bodies",
     "heinzel.modules.heinzel._turn_bounds",
@@ -27,11 +26,10 @@ from pydantic_ai.capabilities import AbstractCapability
 from pydantic_ai.models import Model
 
 from heinzel import SessionEvent
-from heinzel.modules.heinzel._claude_subscription_model import ClaudeSubscriptionModel
 from heinzel.modules.heinzel._engine import EngineResult, TurnDeps, TurnLimits, run_turn
 from heinzel.modules.heinzel._reply_stream import ReplyStream
 from heinzel.modules.heinzel._session_bodies import immutable_body
-from heinzel.modules.heinzel._turn_bounds import TurnBounds
+from heinzel.modules.heinzel._turn_bounds import TurnBounds, reopen
 from heinzel.modules.heinzel._turn_history import SUMMARY, Summary, Told, characters_in, newest_that_fit, older_part
 from heinzel.modules.heinzel._turn_stop import TurnWork
 
@@ -154,5 +152,4 @@ async def _asked(  # noqa: PLR0913, PLR0917 - one private request
     finally:
         if not task.done():
             task.cancel()
-        if isinstance(model, ClaudeSubscriptionModel):
-            model.reopen()
+        reopen(model)

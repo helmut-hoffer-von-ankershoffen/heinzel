@@ -37,7 +37,7 @@ try {
   await page.evaluate(axe);
   const violations = await panel.evaluate(async (node) => (await window.axe.run(node)).violations.map(({ id }) => id));
   assert.deepEqual(violations, []);
-  await panel.getByRole("button", { name: "Confirm" }).click();
+  await panel.getByRole("button", { name: "Do it" }).click();
   await panel.getByText(/Recorded state: approved/).waitFor();
   await page.getByRole("button", { name: "Send" }).click();
   await page.getByText("Read complete.").waitFor({ timeout: 30000 });

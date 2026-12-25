@@ -425,13 +425,13 @@ def ask_answer(evidence, _world):
     """An answer to a question of the chat counts only while nothing came after the question."""
     later = [event(evidence["kind"], "x", evidence["seq"], {})]
     crud = crud_of(later)
-    crud._accept_locked = lambda *_: "accepted"
+    crud.accept_within = lambda *_: "accepted"
     return SessionCrud.accept_answer(crud, "s", MessageRequest(request_id="r1", text="yes"), 5)
 
 
 def ask_message(evidence, _world):
     crud = crud_of([])
-    crud._accept_locked = lambda *_: "accepted"
+    crud.accept_within = lambda *_: "accepted"
     request = MessageRequest(request_id="r1", text="x", attachment_ids=evidence["files"])
     return SessionCrud.accept(crud, "s", request)
 

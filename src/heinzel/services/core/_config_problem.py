@@ -45,6 +45,16 @@ def tables_of(kernel: HasSettings) -> list[tuple[type[ModuleSettings], str]]:
     return [*AT_START, *((let.model, record.qualname) for record, let in kernel.lets(SettingsLet))]
 
 
+def user_only(model: type[ModuleSettings]) -> frozenset[str]:
+    """The fields of `model` that only the person's own files and the environment set.
+
+    An hz up to 0.9.98 that has replaced its files keeps its settings models until it restarts: they name these fields
+    themselves, and can't be asked for them.
+    """
+    asked = getattr(model, "user_only_fields", None)
+    return model.ignored_in_project if asked is None else asked()
+
+
 def at_start(problem: Exception, environment: Mapping[str, str] = os.environ) -> tuple[str, str]:
     """What stops hz itself, and what to do. A file that can't be read or parsed says both in its own message."""
     if (found := of_setting(problem, AT_START, environment)) is not None:
@@ -71,7 +81,7 @@ def of_setting(
         if not names:
             return f"{section}: {errors[0]['msg']}", _whole(config, section, _variables(model, section, environment))
         said = [f"{section}.{error['loc'][0]}: {error['msg']}" for error in errors if error["loc"]]
-        steps = [_step(config, section, name, environment, model.user_only_fields()) for name in names]
+        steps = [_step(config, section, name, environment, user_only(model)) for name in names]
         return "; ".join(dict.fromkeys(said)), " ".join(dict.fromkeys(steps))
     return None
 
