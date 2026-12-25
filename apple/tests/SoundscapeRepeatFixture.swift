@@ -46,7 +46,7 @@ final class NaturalEnds {
         let defaults = UserDefaults(suiteName: "example.repeat.\(UUID().uuidString)")!
         let library = AlbumLibrary(root: root, catalogURL: URL(string: args[3])!, session: session)
         var state = SoundscapeWidgetState()
-        let playback = SoundscapePlayback(library: library, defaults: defaults, publish: { state = $0 })
+        let playback = SoundscapePlayback(libraries: [library], defaults: defaults, publish: { state = $0 })
         playback.player.isMuted = true
         defer { playback.pause() }
         var events: [[String: Any]] = []

@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { type AlbumSnapshot, EXTENDED_VIDEO_SHA } from "./album";
+import type { Album } from "./albums";
 
 const artwork = import.meta.glob("./album-art/*.webp", { eager: true, query: "?url", import: "default" }) as Record<
   string,
   string
 >;
-export function albumStill(id: string | null | undefined): string | undefined {
-  return artwork[`./album-art/${id || "cover"}.webp`];
+/** The bundled art of a track, or of an album by its own id: its cover. */
+export function albumStill(id: string): string | undefined {
+  return artwork[`./album-art/${id}.webp`];
 }
 export function approvedFilm(album: AlbumSnapshot | null): string | undefined {
   const media = album?.media;
@@ -34,9 +36,14 @@ export function approvedFilm(album: AlbumSnapshot | null): string | undefined {
     /* Unapproved media has no visible video. */
   }
 }
-export function AlbumVisual({ album }: { album: AlbumSnapshot | null }) {
+/**
+ * What plays, in a frame of one shape for every track: the art shows whole in it, a square cover as an upright poster,
+ * and its own colours, blurred, fill the sides. Without a track (`album` null) it is the cover of `of`.
+ */
+export function AlbumVisual({ album, of }: { album: AlbumSnapshot | null; of: Album }) {
   const id = album?.media?.selectedTrackID;
-  const still = albumStill(id);
+  const poster = id ? albumStill(id) : undefined;
+  const still = poster ?? albumStill(of.id);
   const film = approvedFilm(album);
   const [failed, setFailed] = useState<string>();
   const video = useRef<HTMLVideoElement>(null);
@@ -59,12 +66,19 @@ export function AlbumVisual({ album }: { album: AlbumSnapshot | null }) {
     else element.pause();
   }, [album?.playing, film, synchronize]);
   return (
-    <div className="w-full min-w-0">
+    <div className="relative aspect-video w-full min-w-0 overflow-hidden bg-muted">
+      {still && (
+        <div
+          aria-hidden
+          className="absolute -inset-4 bg-cover bg-center opacity-60 blur-xl"
+          style={{ backgroundImage: `url("${still}")` }}
+        />
+      )}
       {film && failed !== film ? (
         <video
           ref={video}
           key={film}
-          className="h-auto w-full object-contain"
+          className="relative size-full object-contain"
           src={film}
           poster={still}
           muted
@@ -73,11 +87,7 @@ export function AlbumVisual({ album }: { album: AlbumSnapshot | null }) {
           onError={() => setFailed(film)}
         />
       ) : still ? (
-        <img
-          className="aspect-video w-full object-cover"
-          src={still}
-          alt={id ? album?.title : "Dreaming of Electric Snow"}
-        />
+        <img className="relative size-full object-contain" src={still} alt={poster ? album?.title : of.title} />
       ) : null}
     </div>
   );

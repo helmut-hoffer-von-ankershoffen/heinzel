@@ -7,7 +7,13 @@ import { stat } from "node:fs/promises";
 import { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
 
-export const album = JSON.parse(await readFile(new URL("./album-catalog.json", import.meta.url))).albums[0];
+// Newest first, as the picker lists them. Track ids are unique across the albums.
+export const albums = JSON.parse(await readFile(new URL("./album-catalog.json", import.meta.url))).albums;
+// What a page that names no album means: one from before there were two.
+export const firstAlbum = albums.find(({ id }) => id === "dreaming-of-electric-snow");
+const everyTrack = albums.flatMap(({ tracks }) => tracks);
+const albumOf = trackID => albums.find(({ tracks }) => tracks.some(({ id }) => id === trackID));
+const only = (options, ...names) => Object.keys(options).every(key => names.includes(key));
 export function albumIntent(action, options = {}) {
   if (action === "volume" && options && typeof options === "object" && !Array.isArray(options) &&
       Object.keys(options).length === 1 && Object.hasOwn(options, "gain") &&
@@ -15,13 +21,14 @@ export function albumIntent(action, options = {}) {
     return action;
   if (action === "seek" && options && typeof options === "object" && !Array.isArray(options) &&
       Object.keys(options).length === 2 && Object.hasOwn(options, "trackID") && Object.hasOwn(options, "seconds") &&
-      album.tracks.some(track => track.id === options.trackID) && Number.isFinite(options.seconds) && options.seconds >= 0)
+      albumOf(options.trackID) && Number.isFinite(options.seconds) && options.seconds >= 0)
     return action;
   const actions = ["status", "catalog", "cover", "select", "play", "pause", "pausePlayback", "toggle", "next", "previous", "repeat", "download", "pauseDownload", "resumeDownload", "cancelDownload"];
   if (!actions.includes(action) || !options || typeof options !== "object" || Array.isArray(options) ||
-      Object.keys(options).some(key => key !== "trackID") ||
-      (action !== "select" && Object.keys(options).length) ||
-      (action === "select" && !album.tracks.some(track => track.id === options.trackID))) throw new Error("Unknown album intent.");
+      !only(options, ...({ select: ["albumID", "trackID"], play: ["albumID"] }[action] ?? [])) ||
+      (Object.hasOwn(options, "albumID") && !albums.some(({ id }) => id === options.albumID)) ||
+      (action === "select" && !albumOf(options.trackID)) ||
+      (action === "select" && Object.hasOwn(options, "albumID") && albumOf(options.trackID).id !== options.albumID)) throw new Error("Unknown album intent.");
   return action;
 }
 export function verified(bytes, media) {
@@ -83,7 +90,7 @@ export function installWorkspaceFilm(session, current, admitted, root, albumFram
   });
 }
 async function catalogMediaResponse(request, root) {
-  const media = album.tracks.find(t => localURL(t.media) === request.url)?.media;
+  const media = everyTrack.find(t => localURL(t.media) === request.url)?.media;
   if (!media || !["GET", "HEAD"].includes(request.method)) return new Response(null, { status: 404 });
   const filename = await verifiedFile(root, media);
   if (!filename) return new Response(null, { status: 404 });
@@ -104,10 +111,14 @@ async function catalogMediaResponse(request, root) {
 }
 
 export function createAlbumTransport({ BrowserWindow, app, publish, fetchObject = fetch }) {
-  let window, loaded, index = 0, repeatMode = "Off", playing = false, phase = "idle", error = null;
+  let window, loaded, album = firstAlbum, index = 0, repeatMode = "Off", playing = false;
   let revision = 0, queue = Promise.resolve();
-  let pendingBytes = 0, selected = false, sourced = false;
-  let positionSeconds = 0, durationSeconds = null, admission = "remote", controller, downloadJob;
+  let selected = false, sourced = false;
+  let positionSeconds = 0, durationSeconds = null, admission = "remote";
+  // Each album is saved on its own: picking the other one neither stops a download nor shows its state.
+  const transfers = new Map(albums.map(({ id }) =>
+    [id, { phase: "idle", error: null, pendingBytes: 0, controller: null, job: null }]));
+  const transfer = () => transfers.get(album.id);
   let gain = 1;
   const observe = state => {
     playing = state.playing === true && state.ended !== true;
@@ -116,11 +127,12 @@ export function createAlbumTransport({ BrowserWindow, app, publish, fetchObject 
     gain = state.gain;
   };
   const saved = new Set();
+  const kept = tracks => tracks.filter(t => saved.has(t.id));
+  const size = tracks => tracks.reduce((n, t) => n + t.media.bytes, 0);
   const snapshot = () => ({
-    phase, verified: saved.size, total: album.tracks.length,
-    verifiedBytes: album.tracks.filter(t => saved.has(t.id)).reduce((n, t) => n + t.media.bytes, 0),
-    receivedBytes: pendingBytes + album.tracks.filter(t => saved.has(t.id)).reduce((n, t) => n + t.media.bytes, 0),
-    totalBytes: album.tracks.reduce((n, t) => n + t.media.bytes, 0), error,
+    phase: transfer().phase, verified: kept(album.tracks).length, total: album.tracks.length,
+    verifiedBytes: size(kept(album.tracks)), receivedBytes: transfer().pendingBytes + size(kept(album.tracks)),
+    totalBytes: size(album.tracks), error: transfer().error,
     positionSeconds, durationSeconds, playing, gain, title: album.tracks[index].title, repeatMode,
     media: { albumID: album.id, selectedTrackID: selected ? album.tracks[index].id : null,
       tracks: album.tracks.map(({ id, title }) => ({ id, title })),
@@ -138,7 +150,7 @@ export function createAlbumTransport({ BrowserWindow, app, publish, fetchObject 
         sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false,
         partition: `album-audio-${randomUUID()}`,
       } });
-      const allowed = new Set(album.tracks.flatMap(({ media }) => [remoteURL(media), ...redirectURLs(media), localURL(media)]));
+      const allowed = new Set(everyTrack.flatMap(({ media }) => [remoteURL(media), ...redirectURLs(media), localURL(media)]));
       const contents = window.webContents;
       const documentURL = new URL("./album-audio.html", import.meta.url).href;
       const scriptURL = new URL("./album-audio.js", import.meta.url).href;
@@ -170,7 +182,7 @@ export function createAlbumTransport({ BrowserWindow, app, publish, fetchObject 
     if (filename) { saved.add(track.id); return filename; }
     saved.delete(track.id); return null;
   }
-  async function download(track, signal) {
+  async function download(track, signal, state) {
     if (await cached(track)) return;
     const media = track.media;
     let url = remoteURL(media);
@@ -185,7 +197,7 @@ export function createAlbumTransport({ BrowserWindow, app, publish, fetchObject 
     for await (const chunk of response.body) {
       signal.throwIfAborted(); size += chunk.length;
       if (size > media.bytes) throw new Error("Album size mismatch.");
-      chunks.push(chunk); pendingBytes = size; emit();
+      chunks.push(chunk); state.pendingBytes = size; emit();
     }
     const bytes = Buffer.concat(chunks);
     if (!verified(bytes, media)) throw new Error("Album integrity mismatch.");
@@ -196,20 +208,21 @@ export function createAlbumTransport({ BrowserWindow, app, publish, fetchObject 
       await writeFile(temporary, bytes, { mode: 0o600 });
       signal.throwIfAborted(); await rename(temporary, destination); saved.add(track.id);
     } finally { await unlink(temporary).catch(() => {}); }
-    pendingBytes = 0; emit();
+    state.pendingBytes = 0; emit();
   }
   function startDownload(tracks) {
-    if (downloadJob) return;
-    controller = new AbortController(); const signal = controller.signal;
-    phase = "downloading"; error = null; emit();
-    downloadJob = (async () => {
+    const state = transfer(), whole = album.tracks;
+    if (state.job) return;
+    state.controller = new AbortController(); const signal = state.controller.signal;
+    state.phase = "downloading"; state.error = null; emit();
+    state.job = (async () => {
       try {
-        for (const track of tracks) await download(track, signal);
+        for (const track of tracks) await download(track, signal, state);
         signal.throwIfAborted();
-        phase = saved.size === album.tracks.length ? "ready" : "idle";
+        state.phase = kept(whole).length === whole.length ? "ready" : "idle";
       } catch (cause) {
-        if (!signal.aborted) { phase = "failed"; error = cause.message; }
-      } finally { pendingBytes = 0; downloadJob = null; controller = null; emit(); }
+        if (!signal.aborted) { state.phase = "failed"; state.error = cause.message; }
+      } finally { state.pendingBytes = 0; state.job = null; state.controller = null; emit(); }
     })();
   }
   async function source() {
@@ -229,26 +242,30 @@ export function createAlbumTransport({ BrowserWindow, app, publish, fetchObject 
       }
       return snapshot();
     }
-    error = null;
+    const state = transfer();
+    state.error = null;
     if (action === "volume") observe(await audio("volume", options.gain));
     else if (["pauseDownload", "cancelDownload"].includes(action)) {
-      phase = action === "pauseDownload" ? "paused" : "cancelled";
-      controller?.abort(); await downloadJob;
+      state.phase = action === "pauseDownload" ? "paused" : "cancelled";
+      state.controller?.abort(); await state.job;
     } else if (["download", "resumeDownload"].includes(action)) {
-      controller?.abort(); await downloadJob; startDownload(album.tracks);
+      state.controller?.abort(); await state.job; startDownload(album.tracks);
     } else if (action === "repeat") repeatMode = ({ Off: "Album", Album: "Track", Track: "Off" })[repeatMode];
     else if (["pause", "pausePlayback"].includes(action) || (action === "toggle" && playing)) {
-      revision++; const state = await audio("pause");
-      observe(state);
+      revision++;
+      observe(await audio("pause"));
     } else if (!["status", "catalog"].includes(action)) {
       revision++;
-      const oldIndex = index;
+      const oldAlbum = album, oldIndex = index;
+      if (action === "select") album = albumOf(options.trackID);
+      if (action === "play") album = albums.find(({ id }) => id === options.albumID) ?? firstAlbum;
+      if (album !== oldAlbum) index = 0;
       if (action === "select") index = album.tracks.findIndex(t => t.id === options.trackID);
       if (action === "next") index = (index + 1) % album.tracks.length;
       if (action === "previous") index = (index + album.tracks.length - 1) % album.tracks.length;
       selected = true;
-      if (!sourced || oldIndex !== index || action === "next" || action === "previous") {
-        await source(); sourced = true;
+      if (!sourced || oldAlbum !== album || oldIndex !== index || action === "next" || action === "previous") {
+        sourced = false; await source(); sourced = true;
       }
       // Choosing a track is a transport intent: it moves to that track and starts it.
       observe(await audio("play"));
@@ -263,7 +280,7 @@ export function createAlbumTransport({ BrowserWindow, app, publish, fetchObject 
       if (!admitted()) throw new Error("Album document changed.");
       return run(action, options);
     }).catch(cause => {
-      playing = false; phase = "failed"; error = cause.message; emit(); throw cause;
+      playing = false; Object.assign(transfer(), { phase: "failed", error: cause.message }); emit(); throw cause;
     });
     queue = result.catch(() => {});
     return result;
@@ -277,7 +294,7 @@ export function createAlbumTransport({ BrowserWindow, app, publish, fetchObject 
       observe(state); emit();
       if (state.ended) {
         playing = false;
-        if (repeatMode === "Track") { sourced = false; void handle("play").catch(() => {}); }
+        if (repeatMode === "Track") { sourced = false; void handle("play", { albumID: album.id }).catch(() => {}); }
         else if (index + 1 < album.tracks.length || repeatMode === "Album") void handle("next").catch(() => {});
         else emit();
       }

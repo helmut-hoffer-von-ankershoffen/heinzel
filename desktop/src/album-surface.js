@@ -3,6 +3,7 @@
 import { randomUUID } from "node:crypto";
 import { createUserActivation, grantOnNativeInput } from "./ui-navigation.js";
 import { hasExactKeys, surfaceBounds } from "./mini-browser-policy.js";
+import { albumPage } from "./public-media.js";
 import { siblingStack } from "./sibling-stack.js";
 
 const panes = new WeakMap();
@@ -102,7 +103,7 @@ export function createAlbumSurface({ window, createView, openExternal }) {
         Boolean(pane?.shown && window.isFocused() && pane.gesture.consume());
     },
     async bandLink(event, url) {
-      if (url !== "https://latent-heinzels.heinzel.team/" || !api.owns(event.sender, event.senderFrame) || !api.consume("band")) return false;
+      if ((url !== "https://latent-heinzels.heinzel.team/" && !albumPage(url)) || !api.owns(event.sender, event.senderFrame) || !api.consume("band")) return false;
       await openExternal(url);
       return true;
     },

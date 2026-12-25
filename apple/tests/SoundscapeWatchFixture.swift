@@ -27,7 +27,7 @@ import Foundation
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         var state = SoundscapeWidgetState()
-        let playback = SoundscapePlayback(library: library, defaults: defaults, publish: { state = $0 })
+        let playback = SoundscapePlayback(libraries: [library], defaults: defaults, publish: { state = $0 })
         playback.player.isMuted = true
         defer { playback.pause() }
         var evidence: [[String: Any]] = []

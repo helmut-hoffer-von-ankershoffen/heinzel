@@ -19,6 +19,10 @@ envelope at candidate periods: the period whose fold is most peaked wins and the
 fold's peak over its mean is the confidence; a track below `CONFIDENT` (ambient, no steady beat) gets no grid and its
 Heinzels bob gently instead.
 
+An album mixed at one tempo (`SET_TEMPO`) keeps that tempo: measured track by track, a set's sparse parts read as a
+fraction of it. Only the first beat is measured there, and by the kick: an off-beat hat is often the sharper onset, so
+the strongest onset alone puts the hops half a beat late. The beat is the onset the low band answers (`kick_phase`).
+
 Why no library: the decoding needs `ffmpeg` (any build; `brew install ffmpeg`), which the album's own tooling already
 uses; the analysis is a few hundred lines of arithmetic in the standard library, so no audio stack (numpy, numba,
 librosa) enters the project's lock for a script that runs once per album.
@@ -49,8 +53,13 @@ FPS = 100  # onset frames a second
 HOP = RATE // FPS
 MIN_BPM, MAX_BPM, PRIOR_BPM = 40.0, 220.0, 120.0
 BINS = 50  # phase bins of a fold
+SET_TEMPO = {"stay-close-until-we-see-the-light": 129.0}  # album id to the tempo its set was mixed at
+KICK_SECONDS = 0.1  # how long a kick's low end sounds after its onset
 CONFIDENT = 2.0  # fold peak over its mean; steady music is far above, noise and ambience below
-METHOD = "onset autocorrelation with a 120 BPM log-normal prior, refined by envelope folding (scripts/album_beats.py)"
+METHOD = (
+    "onset autocorrelation with a 120 BPM log-normal prior, refined by envelope folding; a set mixed at one tempo "
+    "keeps it, and its first beat is the onset the kick's low end follows (scripts/album_beats.py)"
+)
 
 
 @dataclass(frozen=True)
@@ -197,6 +206,33 @@ def measure(envelope: list[float]) -> Grid:
     return Grid(bpm, phase / FPS, confidence)
 
 
+def kick_phase(samples: array[int], envelope: list[float], bpm: float) -> Grid:
+    """The grid at a known tempo whose beats fall on the kick.
+
+    Both the onsets and the low band's loudness are folded at one beat. Each phase counts as much as its onset is sharp
+    and as the low end right after it is loud, so a hat between two kicks loses to the kick.
+    """
+    period = FPS * 60 / bpm
+    scale = BINS / period
+    onset, low = [0.0] * BINS, [0.0] * BINS
+    for index, value in enumerate(envelope):
+        chunk = samples[index * 2 * HOP : (index + 1) * 2 * HOP : 2]
+        place = int((index % period) * scale) % BINS
+        onset[place] += value
+        low[place] += sum(map(mul, chunk, chunk))
+    total = sum(onset)
+    if not total:
+        return Grid(0.0, 0.0, 0.0)
+    after = max(1, round(KICK_SECONDS * FPS * scale))
+    smooth = [onset[i - 1] * 0.25 + onset[i] * 0.5 + onset[(i + 1) % BINS] * 0.25 for i in range(BINS)]
+    body = [sum(low[(i + step) % BINS] for step in range(after)) for i in range(BINS)]
+    peak = max(range(BINS), key=lambda i: smooth[i] * body[i])
+    left, centre, right = onset[peak - 1], onset[peak], onset[(peak + 1) % BINS]
+    shift = (right - left) / (left + centre + right) if left + centre + right else 0.0
+    phase = ((peak + 0.5 + shift) / scale) % period
+    return Grid(bpm, phase / FPS, smooth[peak] / (total / BINS))
+
+
 def entry(grid: Grid) -> dict[str, float] | None:
     """The catalog's `beat` entry, or None when the track has no steady beat."""
     if grid.confidence < CONFIDENT:
@@ -227,10 +263,13 @@ def main(argv: list[str] | None = None) -> int:
     args.cache.mkdir(parents=True, exist_ok=True)
     catalog = json.loads(CATALOG.read_text(encoding="utf-8"))
     for album in catalog["albums"]:
+        tempo = SET_TEMPO.get(album["id"])
         for track in album["tracks"]:
             if args.only and track["id"] not in args.only:
                 continue
-            grid = measure(onsets(decode(fetch(track["media"], args.cache))))
+            samples = decode(fetch(track["media"], args.cache))
+            envelope = onsets(samples)
+            grid = kick_phase(samples, envelope, tempo) if tempo else measure(envelope)
             beat = entry(grid)
             track.pop("beat", None)
             if beat:

@@ -96,8 +96,7 @@ struct SoundscapeTransferIntent: AppIntent {
 
     @MainActor func perform() async throws -> some IntentResult {
         #if HEINZEL_APP_INTENTS
-        let library = AlbumLibrary.shared
-        try action.apply(to: library)
+        try action.apply(to: SoundscapePlayback.shared.library)
         SoundscapePlayback.shared.publishWidgetState()
         #else
         // Never create an extension-private library if execution routing is wrong.
