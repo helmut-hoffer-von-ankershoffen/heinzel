@@ -104,6 +104,7 @@ export function PluginKey({ option }: { option: SchemaAccessOption }) {
               ? t("aiAccess.setup.monthWrong")
               : t("aiAccess.setup.monthNote", { answer: `$${known.answer.toFixed(2)}` })}
           </p>
+          <p className="text-ui-sm text-muted-foreground">{t("aiAccess.setup.monthCounted")}</p>
         </fieldset>
       )}
       {error && (

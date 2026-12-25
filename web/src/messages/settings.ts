@@ -196,7 +196,9 @@ export const settings = {
   "aiAccess.setup.monthAll": "All Heinzels together",
   "aiAccess.setup.monthEach": "Each Heinzel",
   "aiAccess.setup.monthNote":
-    "At a limit they say so and ask for nothing more until next month, or until you raise it here. No other AI takes over. One answer may cost {answer}. hz counts what it asks for on this computer.",
+    "At a limit they say so and ask for nothing more until next month, or until you raise it here. No other AI takes over. One answer may cost {answer}.",
+  "aiAccess.setup.monthCounted":
+    "Counted on this computer. Another one with the same key counts for itself. A test isn't counted, nor is a contract file, which has its own limit for each run.",
   "aiAccess.setup.monthWrong": "Give an amount above zero, such as 20.",
   "aiAccess.setup.keyStored": "A key is kept; type a new one to replace it",
   "aiAccess.setup.keyKept": "A key is kept in your keychain.",

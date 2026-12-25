@@ -279,6 +279,9 @@ describe("AI access", () => {
     expect(
       within(limits).getByText(/ask for nothing more until next month, or until you raise it here/),
     ).toHaveTextContent("One answer may cost $1.00.");
+    expect(within(limits).getByText(/Another one with the same key counts for itself/)).toHaveTextContent(
+      "A test isn't counted, nor is a contract file",
+    );
     await user.type(within(dialog).getByLabelText("API key"), "sk-fixture-typed");
     await user.clear(all);
     expect(within(dialog).getByText("Give an amount above zero, such as 20.")).toBeInTheDocument();

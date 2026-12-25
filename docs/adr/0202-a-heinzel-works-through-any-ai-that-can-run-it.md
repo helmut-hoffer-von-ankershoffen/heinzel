@@ -72,7 +72,8 @@ choice is the person's, and a failure stays a failure.
    nothing. When hz can't write it down, it doesn't send it.
 10. **The sum of all Heinzels is a journal of its own**, one for each month, beside the owner's other journals. Two
     Heinzels at work at the same moment ask it one after the other, so together they pass a limit by one request at
-    most. It counts what this computer asks for: a key that is used on two computers has the limit on each.
+    most. It counts what this computer asks for: a key that is used on two computers has the limit on each,
+    and the dialog says so. What holds across them is the provider's own limit, such as that of a workspace.
 11. **A model hz knows no price for is not asked on a key.** The page says so before the first message. A plugin that
     says neither who pays nor whose prices hold works as before: only the most tokens of a turn hold it, and Settings
     offers no limits in dollars for it.
