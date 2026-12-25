@@ -251,7 +251,7 @@ class CapabilityService:
                         detail=f"{spec.name} connectors that are on open links on the same hosts ({where}), "
                         "so those links are refused",
                         fix=f"Switch one of them off in [capabilities] {spec.name}, or ask its plugin to fix its links",
-                        cause=f"Some links don't open, because two connectors for {spec.name} want the same ones",
+                        cause=f"Some links don't open: two connectors for {spec.name} want them",
                     )
                 )
         return checks

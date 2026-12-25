@@ -195,7 +195,7 @@ def runner(capabilities: CapabilityView, settings: RunnerSettings) -> list[Check
                     status=Status.DEGRADED,
                     detail="no command is configured" if not settings.command else f"{settings.command[0]} not found",
                     fix=f"Set the agent CLI's command line, e.g.: {SET_COMMAND}",
-                    cause="Heinzel can't find the program it should ask for answers",
+                    cause="Heinzel can't find the AI program it should ask",
                 )
             ]
         if not settings.command_enforces_read_only:
@@ -205,7 +205,7 @@ def runner(capabilities: CapabilityView, settings: RunnerSettings) -> list[Check
                     status=Status.DEGRADED,
                     detail="it refuses to run: nothing records that the command restricts its agent to read-only tools",
                     fix=f"Configure the command's own read-only mode, then record that it does: {TRUST_COMMAND}",
-                    cause="Your own program for answers is off until you say that it only reads",
+                    cause="Your own AI program is off: nobody said that it only reads",
                 )
             ]
         return [Check(name="command", status=Status.UP, detail=" ".join(settings.command))]

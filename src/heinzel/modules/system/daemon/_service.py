@@ -1046,7 +1046,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Pausing, _Resident
                     status=Status.DEGRADED,
                     detail=f"compiling jobs failed, so only declared jobs run: {self.compile_error}",
                     fix="See `hz system daemon logs`; `hz heinzel check` lists problems in contracts",
-                    cause="Some scheduled Heinzels don't run, because Heinzel can't read their contracts",
+                    cause="Some scheduled Heinzels don't run",
                 )
             )
         checks.extend(job_checks(self.jobs(), self._checked_ledger(), self._clock(), self._zone, self.alone))

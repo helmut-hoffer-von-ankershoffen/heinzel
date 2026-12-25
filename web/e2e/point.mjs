@@ -75,9 +75,10 @@ async function send({ page, shot, accessible, pressed }) {
   const said = bar.getByRole("status");
   const card = page
     .getByRole("listitem")
-    .filter({ has: page.getByRole("heading", { name: /^Doctor:/ }) })
+    .filter({ has: page.locator('a[href="/doctor"]') })
     .first();
   await card.waitFor();
+  const cardTitle = await card.getByRole("heading").textContent(); // what the doctor found here
   // A field with a secret, where the picture will be: it must be black in it from the start.
   await card.evaluate((element) => {
     const field = document.createElement("input");
@@ -256,10 +257,16 @@ async function send({ page, shot, accessible, pressed }) {
   await accessible('[data-point="sheet"]');
   await shot("2-write");
   // In sight without opening anything: what goes along in short.
-  await sheet.getByText(/^Goes along: Today, the card “Doctor: .+”, version \d/).click();
-  for (const fact of ["Title", "Page", "Element", "Version", "Window", "Look", "Picture"])
+  await sheet.getByText(`Goes along: Today, the card “${cardTitle.slice(0, 50)}`).click();
+  for (const fact of ["Title", "Page", "Part", "Version", "Window", "Look", "Picture"])
     assert.ok(await sheet.getByRole("term").filter({ hasText: fact }).isVisible(), fact);
-  await sheet.getByRole("term").filter({ hasText: "Picture" }).scrollIntoViewIfNeeded();
+  // Unfolded, the list is in sight by itself: below the edge nobody knew that there was more (bead muiwe).
+  await page.waitForFunction(() => {
+    const list = document.querySelector('[data-point="sheet"] details dl');
+    const box = list?.parentElement?.parentElement?.getBoundingClientRect();
+    const { top, bottom } = list?.getBoundingClientRect() ?? {};
+    return box && top >= box.top && bottom <= box.bottom + 1;
+  });
   await shot("3-what-goes-along");
 
   // Closed by accident, or the page loaded again: what was written is still there.

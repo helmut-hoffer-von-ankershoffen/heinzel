@@ -282,7 +282,7 @@ def core(kernel: Kernel) -> list[Check]:
             status=Status.DEGRADED,
             detail="uv is not on PATH or in its standard install directories; plugins and updates can't be managed",
             fix="Install uv: https://docs.astral.sh/uv/",
-            cause="Heinzel can't install updates or plugins, because a program is missing: uv",
+            cause="Heinzel can't install updates or plugins: uv is missing",
         )
     )
     checks.append(
@@ -293,7 +293,7 @@ def core(kernel: Kernel) -> list[Check]:
             status=Status.DEGRADED,
             detail=f"not a uv tool environment ({sys.prefix}); `hz system update` is unavailable",
             fix="Install with `uv tool install git+https://github.com/helmut-hoffer-von-ankershoffen/heinzel`",
-            cause="Heinzel can't update itself, because it wasn't installed the usual way",
+            cause="Heinzel can't update itself: it was installed another way",
         )
     )
     checks.extend(
@@ -315,7 +315,7 @@ def core(kernel: Kernel) -> list[Check]:
             status=Status.DEGRADED,
             detail=f"{problem}, so its connected reads are off",
             fix=f"Make it readable for your user, or reinstall the plugin {name}; then restart hz",
-            cause=f"A part of the plugin {name} is off, because Heinzel can't read its files",
+            cause=f"A part of the plugin {name} can't be read and is off",
             remedy=f"Install the plugin {name} again",
         )
         for name, problem in sources.items()
@@ -331,7 +331,7 @@ def core(kernel: Kernel) -> list[Check]:
             detail=f"{project} sets it, which a project can't; it is ignored",
             fix=f"Take it out of {project}. If you want it, set it for yourself: hz system config set {key} VALUE; for "
             f"this project alone, set {environment_name(key)} in its environment",
-            cause="A project sets something only you may set, so Heinzel ignores it",
+            cause="Heinzel ignores a setting a project may not set",
         )
         for key in ignored_project_settings(kernel)
     )
@@ -392,7 +392,7 @@ def continuity_checks(kernel: Kernel) -> list[Check]:
             detail=f"the installed tool in {installation.prefix} differs from the state hz last verified, or a change "
             "left its unfinished marker; changes to the daemon and the web service are refused",
             fix="Run `hz system doctor fix`",
-            cause="Heinzel's files changed since it last looked, or an update didn't finish",
+            cause="Heinzel's files changed, or an update didn't finish",
         )
     ]
 
@@ -468,7 +468,7 @@ def unread_note_checks(kernel: Kernel) -> list[Check]:
                 status=Status.DEGRADED,
                 detail=detail if damaged else problem,
                 fix="hz system update" if damaged else "Try again; then make the named file yours again",
-                cause="Heinzel can't read its list of releases, so updates on Beta and Dev wait",
+                cause="Updates on Beta and Dev wait: Heinzel can't read their list",
             )
         )
     return checks
@@ -490,7 +490,7 @@ def channel_checks(kernel: Kernel) -> list[Check]:
             fix="Choose a channel: hz system config set hz.update_channel stable"
             if origin == "hz.update_channel"
             else f"Change {origin} on this computer",
-            cause="Heinzel doesn't know the update channel you chose, so it follows Stable",
+            cause="Heinzel doesn't know your update channel and follows Stable",
             remedy="Choose a channel under Settings, Updates" if origin == "hz.update_channel" else None,
         )
     ]

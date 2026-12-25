@@ -219,7 +219,7 @@ def retention_check(data_dir: Path, days: int, now: datetime) -> Check:
             status=Status.DEGRADED,
             detail=f"{detail}; nothing has pruned them for {PRUNE_GRACE.days} days",
             fix=f"{PRUNE}, or install the daemon, which prunes daily: hz system daemon install",
-            cause=f"Drafts older than {days} days are still here, though they should be deleted",
+            cause="Old drafts are still here, though they should be deleted",
         )
     return Check(name=name, status=Status.UP, detail=detail)
 

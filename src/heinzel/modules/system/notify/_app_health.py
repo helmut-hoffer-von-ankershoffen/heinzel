@@ -79,7 +79,7 @@ def app_checks(app: NotifierApp) -> list[Check]:
                 detail=f"{len(leftover)} Heinzel Notifier process(es) have run for over {STALE_AFTER // 60} minutes, "
                 "though each should end within a minute; an older build left them running",
                 fix="hz system notify clean",
-                cause="Old programs that showed Heinzel's notifications are still running",
+                cause="Old programs for Heinzel's notifications are still running",
             )
         )
     else:
@@ -103,7 +103,7 @@ def app_checks(app: NotifierApp) -> list[Check]:
                 detail=DENIED_DETAIL,
                 fix=DENIED_FIX,
                 cause="macOS doesn't let Heinzel show notifications",
-                remedy="Allow them for Heinzel Notifier under Notifications in System Settings",
+                remedy="Allow Heinzel Notifier in System Settings",
             )
         )
     elif status == "not-determined":

@@ -209,7 +209,7 @@ def saved_state_checks(roots: Path | Sequence[Path]) -> list[Check]:
                     f"mv {shlex.quote(str(path))} {shlex.quote(str(path) + '.unreadable')}" for path in unread[:NAMED]
                 )
                 + " (hz starts the list new; the old file stays beside it)",
-                cause="Heinzel can't read some of its saved lists, so it doesn't change them",
+                cause="Heinzel can't read some of its saved lists",
             )
         )
     if found.cut:

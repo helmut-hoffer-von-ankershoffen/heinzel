@@ -158,7 +158,7 @@ class ClaudeService:
                     status=Status.DEGRADED,
                     detail="The file that remembers switched-off MCP servers cannot be read; every server is off",
                     fix="hz system claude list",
-                    cause="All of Claude's tools are off, because Heinzel can't read which ones you switched off",
+                    cause="All of Claude's tools are off: their list can't be read",
                 )
             )
         broken = [s for s in scan.skipped if s.reason != LINK]  # a refused link is listed, not a fault

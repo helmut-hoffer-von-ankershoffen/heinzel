@@ -35,8 +35,8 @@ def desktop_app_checks(installed: str, app: DesktopApp | None, home: Path) -> li
                 detail=f"the desktop app is still {app.version}, not {installed}: another account installed it, "
                 "and this one may not replace it",
                 fix="Run `hz app install` from that account, or ask an administrator of this Mac",
-                cause="The Heinzel app is older than the rest, and another account of this Mac installed it",
-                remedy="Update it from that account, or ask who manages this Mac",
+                cause="The Heinzel app, installed from another account, is out of date",
+                remedy="Update it from that account",
             )
         ]
     failure = desktop_update_failure(home, installed)

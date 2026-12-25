@@ -13,8 +13,8 @@ from pydantic import Field
 from heinzel.spec._health import Check, Status
 from heinzel.spec._model import BaseModel
 
-LONGEST = 100
-"""Characters of a sentence taken from a check's `detail` or `fix`: more doesn't fit a card on a phone."""
+WRONG, THEN = 80, 56
+"""Characters of a sentence taken from a check's `detail` and `fix`: with more, a card on a phone cuts words off."""
 _TECHNICAL = re.compile(r"[`_@\\{}\[\]<>=|$~/]|--|::|\bhz\b|\w(?:Error|Exception)\b")
 """A command, path, address, setting, account or name from a program."""
 _OWNER = re.compile(r"^[a-z_]+(?:\.[a-z_]+)+: ")
@@ -54,7 +54,7 @@ def _wrong(check: Check) -> str:
     if check.cause:
         return check.cause
     name = _OWNER.sub("", check.name)
-    if not (said := _plain(check.detail)):
+    if not (said := _plain(check.detail, WRONG)):
         return f"Heinzel found a problem with {name}"
     return said if said[0].isupper() and " " in said else f"{name}: {said}"
 
@@ -63,16 +63,16 @@ def _then(check: Check) -> str:
     """Who acts: Heinzel by itself, or the person, whom Doctor shows what the words here can't."""
     if said := _by_itself(check) or getattr(check, "remedy", None):
         return f"{said}."
-    fix = _plain(check.fix)
+    fix = _plain(check.fix, THEN)
     if fix and fix[0].isupper() and " " in fix:  # a command begins with a small letter
         return f"{fix}."
     return "Doctor shows how to fix it." if check.fix else "Doctor shows what it found."
 
 
-def _plain(text: str) -> str:
+def _plain(text: str, longest: int) -> str:
     """The first sentence of `text`, without its full stop; empty if it is long or needs knowledge of programs."""
     first = re.split(r"(?<=[.!?;])\s", " ".join(text.split()), maxsplit=1)[0].rstrip(".;: ")
-    return "" if len(first) > LONGEST or _TECHNICAL.search(first) else first
+    return "" if len(first) > longest or _TECHNICAL.search(first) else first
 
 
 __all__ = ["Headline", "headline"]

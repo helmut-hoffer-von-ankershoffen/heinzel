@@ -94,7 +94,7 @@ def service_checks(status: DaemonStatus, load: str, repair: Literal["tries", "bl
                 status=Status.DEGRADED,
                 detail="the service files or manager identity are not verified for this selected profile",
                 fix="Run `hz system doctor fix`; `--dry-run` shows its plan first",
-                cause="Heinzel can't tell whether the background service on this computer is its own",
+                cause="Heinzel doesn't recognise its background service here",
             )
         ]
     if not status.loaded:

@@ -7,11 +7,12 @@ import pytest
 
 import heinzel
 from heinzel import Check, Status
-from heinzel.services.core._headline import LONGEST, headline
+from heinzel.services.core._headline import THEN, WRONG, headline
 
 pytestmark = pytest.mark.unit
 
 UP, DEGRADED, DOWN = Status.UP, Status.DEGRADED, Status.DOWN
+FITS = {"cause": 64, "remedy": 52, "by_itself": 52}
 CORE = Path(heinzel.__file__).parent
 NOT_IN_THE_REPORT = {
     "modules/system/connector/_service.py": "a live test of one connector, asked for on its page",
@@ -75,6 +76,7 @@ def test_four_checks_name_one_and_count_three():
         ("Run `hz system doctor fix`", "Doctor shows how to fix it. 1 more there."),
         ("claude auth login", "Doctor shows how to fix it. 1 more there."),
         ("Install it from https://example.com", "Doctor shows how to fix it. 1 more there."),
+        ("Choose " + "a" * THEN, "Doctor shows how to fix it. 1 more there."),
         ("Choose a connector for mail; then look again", "Choose a connector for mail. 1 more in Doctor."),
     ],
 )
@@ -93,7 +95,7 @@ def test_without_words_for_a_person_the_fix_is_repeated_only_if_it_is_no_command
         ("feed", "ValueError: bad line", "Heinzel found a problem with feed"),
         ("feed", "signed in as mira@example.com, who may not read it", "Heinzel found a problem with feed"),
         ("feed", "set [feed] url", "Heinzel found a problem with feed"),
-        ("feed", "word " * (LONGEST // 4), "Heinzel found a problem with feed"),
+        ("feed", "word " * (WRONG // 4), "Heinzel found a problem with feed"),
     ],
 )
 def test_a_plugins_own_detail_is_repeated_only_if_anybody_can_read_it(name, detail, title):
@@ -144,15 +146,16 @@ def texts_in(node: ast.AST) -> list[str]:
 
 def test_the_words_of_the_core_need_no_knowledge_of_programs():
     texts = [
-        (where, text)
+        (where, field, text)
         for where, given in problems_of_core()
         for field in ("cause", "remedy", "by_itself")
         if field in given
         for text in texts_in(given[field])
     ]
     assert len(texts) > 50
-    for where, text in texts:
+    for where, field, text in texts:
         said = headline({"m": [Check(name="n", status=DEGRADED, detail=f"X {text}")]})
         assert said is not None
         assert said.title.startswith("X "), f"{where}: {text}"
         assert not text.endswith("."), f"{where}: {text}"
+        assert len(text) <= FITS[field], f"{where}: {text}"  # two lines and one on a phone 390 px wide
