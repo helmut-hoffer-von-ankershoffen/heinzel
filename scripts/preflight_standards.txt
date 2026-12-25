@@ -47,6 +47,8 @@ tests/unit/changelog_intros_test.py
 tests/unit/ci_logs_test.py
 tests/unit/ci_macos_e2e_split_test.py
 tests/unit/ci_macos_tests_split_test.py
+tests/unit/apple_debug_build_test.py
+tests/unit/linux_refused_test.py
 tests/unit/ci_supervised_test.py
 tests/unit/ci_workload_test.py
 tests/unit/collection_lanes_test.py
