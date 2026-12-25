@@ -411,13 +411,18 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
     /// Pages asked whether they are in use that never answered: one stuck in a script is not asked again.
     private static let unanswered = NSHashTable<WKWebView>.weakObjects()
 
-    /// Whether a restart of the app would cut something short that the workspace's page cannot see: someone typing in
-    /// the app, text left in one of its windows, or in any built-in browser a page that plays or holds edited fields.
-    /// Only this Mac's own workspace, which updates the app, may know; nil, with nothing looked at, for any other.
-    /// A page that does not answer within `limit` counts as in use.
+    /// `inUse` for a workspace's page: only this Mac's own workspace, which updates the app, may know; nil, with nothing
+    /// looked at, for any other.
     static func inUse(for endpoint: Endpoint, typing window: TimeInterval = 120,
                       limit: Duration = .seconds(2)) async -> Bool? {
         guard endpoint.isThisMac else { return nil }
+        return await inUse(typing: window, limit: limit)
+    }
+
+    /// Whether a restart of the app would cut something short that the workspace's page cannot see: someone typing in
+    /// the app, text left in one of its windows, or in any built-in browser a page that plays or holds edited fields.
+    /// A page that does not answer within `limit` counts as in use.
+    static func inUse(typing window: TimeInterval = 120, limit: Duration = .seconds(2)) async -> Bool {
         if NSApp?.isActive == true,
            CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown) < window { return true }
         let texts = (NSApp?.windows ?? []).compactMap { $0.isVisible ? $0.firstResponder as? NSTextView : nil }
@@ -447,11 +452,16 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     private static func holdsWork(_ view: WKWebView) async -> Bool {
         if await view.requestMediaPlaybackState() == .playing { return true }
-        // A page that refuses the script (it is loading or gone) holds nothing a person typed.
+        // Mail and chat sites write in a `contenteditable`. What stands in a frame can't be read from here, so one that
+        // has the focus counts. A page that refuses the script (it is loading or gone) holds nothing a person typed.
         let edited = try? await view.callAsyncJavaScript("""
             const text = 'textarea, input:not([type]), input:is([type=text], [type=email], [type=url], [type=tel], [type=number], [type=password])';
-            return [...document.querySelectorAll(text)].some(field => !field.readOnly && field.value !== '' &&
-                field.value !== field.defaultValue && field.getClientRects().length > 0);
+            const shown = field => field.getClientRects().length > 0;
+            return document.activeElement?.matches('iframe, frame, object, embed') === true ||
+                [...document.querySelectorAll(text)].some(field => !field.readOnly && field.value !== '' &&
+                    field.value !== field.defaultValue && shown(field)) ||
+                [...document.querySelectorAll('[contenteditable]')].some(field => field.isContentEditable &&
+                    field.textContent.trim() !== '' && shown(field));
             """, arguments: [:], in: nil, contentWorld: .defaultClient) as? Bool
         return edited == true
     }

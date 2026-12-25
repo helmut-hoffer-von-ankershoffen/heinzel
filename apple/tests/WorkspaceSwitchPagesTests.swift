@@ -148,6 +148,55 @@ import WebKit
         }
     }
 
+    /// What the app asks another computer's page before it restarts itself: one word, and whether it signs in again.
+    @MainActor static func verifyAppUse(in view: WKWebView, for endpoint: Endpoint) async throws {
+        func use(_ answer: String) async throws -> String? {
+            _ = try await view.evaluateJavaScript("window.answer = \(answer); void 0")
+            return await WorkspaceWebSession.use(of: view, for: endpoint)
+        }
+        let old = await WorkspaceWebSession.use(of: view, for: endpoint)
+        precondition(old == nil, "A page of an older hz said \(old ?? "")")
+        _ = try await view.evaluateJavaScript("""
+            window.heard = [];
+            addEventListener('hz:app-use', event => {
+                window.heard.push(JSON.stringify(event.detail));
+                window.answer?.(event.detail);
+            });
+            void 0;
+            """)
+        for word in ["free", "typing", "anything"] {
+            let said = try await use("question => { question.use = '\(word)' }")
+            precondition(said == word, "\(word): \(said ?? "nil")")
+        }
+        for silent in ["null", "() => { throw new Error('no') }", "question => { question.use = {free: true} }",
+                       "question => setTimeout(() => { question.use = 'free' }, 50)"] {
+            let said = try await use(silent)
+            precondition(said == nil, "\(silent): \(said ?? "nil")")
+        }
+        let heard = try await view.evaluateJavaScript("[...new Set(window.heard)].join()") as? String
+        precondition(heard == "{}", "The page was told more than the question: \(heard ?? "nil")")
+        let elsewhere = await WorkspaceWebSession.use(of: view, for: Endpoint("https://wren.example")!)
+        precondition(elsewhere == nil, "Another page than the workspace's answered")
+
+        // The session of the tab ends with the app; only the device key signs in again.
+        for (key, stays) in [("null", false), ("'a-removed-device'", false), ("'fixture-value'", true)] {
+            _ = try await view.evaluateJavaScript("""
+                sessionStorage.setItem('hz.token', 'fixture-value');
+                localStorage.removeItem('hz.device');
+                if (\(key)) localStorage.setItem('hz.device', \(key));
+                void 0;
+                """)
+            let comesBack = await WorkspaceWebSession.staysSignedIn(in: view, for: endpoint)
+            precondition(comesBack == stays, "device key \(key)")
+        }
+
+        // A page that hangs in a script gives no answer, and the app does not wait for one.
+        let began = ContinuousClock.now
+        let hung = try await use("() => { const until = Date.now() + 4000; while (Date.now() < until); }")
+        precondition(hung == nil && ContinuousClock.now - began < .seconds(3.5), "A page that hangs was waited for")
+        print("PASS: another computer's page says what is in use, and learns nothing")
+    }
+
     @MainActor static func main() async throws {
         if CommandLine.arguments[1] == "remote-monitor" {
             await verifyRemoteMonitor()
@@ -164,9 +213,10 @@ import WebKit
         let renew = CommandLine.arguments[1] == "renew-session" || asleep
         let rotate = CommandLine.arguments[1] == "rotated-lifecycle"
         let secondKey = CommandLine.arguments[1] == "second-key"
+        let appUse = CommandLine.arguments[1] == "app-use"
         let signsInLate = CommandLine.arguments[1] == "signs-in-late"
         let firstBytes = CommandLine.arguments[1] == "first-bytes" || signsInLate
-        precondition(pages.count == (recover || rotate || renew || secondKey || firstBytes ? 1 : 9))
+        precondition(pages.count == (recover || rotate || renew || secondKey || appUse || firstBytes ? 1 : 9))
         let firstOpen = CommandLine.arguments[1] == "first-open"
         let fixture = SwitchFixture(firstOpen ? nil : pages[0])
         let host = NSHostingView(rootView: FixtureStack(fixture: fixture))
@@ -240,6 +290,11 @@ import WebKit
             precondition(after?.first as? Int == 200, "The page did not read again with its new session: \(after ?? [])")
             let slept = (after?.last as? NSNumber)?.doubleValue ?? 0
             print("SLEPT \(Int(slept)) ms")
+            return
+        }
+        if appUse {
+            try await wait { fixture.loaded.contains(0) }
+            try await verifyAppUse(in: fixture.tabs[0]!, for: pages[0].endpoint)
             return
         }
         if secondKey {
