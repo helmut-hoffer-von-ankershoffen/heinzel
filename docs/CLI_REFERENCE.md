@@ -25,6 +25,7 @@ $ hz [OPTIONS] COMMAND [ARGS]...
 * `graph`: Show your team&#x27;s contracts: who keeps...
 * `heinzel`: Your Heinzelmännchen: durable Heinzels...
 * `join`: Join a team from its invite line: finds...
+* `mail`: (expert) Your new mail as one list: who...
 * `org`: Your profile, and the team, org and...
 * `report`: Telemetry: log what a Heinzelmännchen did,...
 * `setup`: Set up what is still missing, wizard...
@@ -2189,6 +2190,41 @@ $ hz join [OPTIONS] {URL}
 * `--handle, --as <str>`: Your handle in the team&#x27;s roster.
 * `--answers <file>`: Answer in advance from a TOML file with a table per module, e.g. `role = &quot;engineer&quot;` in the org table; runs without a terminal, for coding agents and teams. Never put secrets in it.
 * `--json`: Print what happened as JSON on stdout.
+* `--help`: Show this message and exit.
+
+## `hz mail`
+
+(expert) Your new mail as one list: who wrote, about what, and how it begins.
+
+**Usage**:
+
+```console
+$ hz mail [OPTIONS] COMMAND [ARGS]...
+```
+
+**Options**:
+
+* `--help`: Show this message and exit.
+
+**Commands**:
+
+* `new`: (expert) Show what came into your inbox...
+
+### `hz mail new`
+
+(expert) Show what came into your inbox lately: who wrote, about what, whether you read it, and how it begins.
+
+**Usage**:
+
+```console
+$ hz mail new [OPTIONS]
+```
+
+**Options**:
+
+* `--hours <int>`: How far back to look, in hours, at most three days.  [default: 24]
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
 
 ## `hz org`

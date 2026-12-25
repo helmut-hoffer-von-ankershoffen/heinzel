@@ -2271,6 +2271,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/mail/new": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show what came into your inbox lately: who wrote, about what, whether you read it, and how it begins.
+         * @description Show what came into your inbox lately: who wrote, about what, whether you read it, and how it begins.
+         */
+        get: operations["mail_new"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/org/agenda": {
         parameters: {
             query?: never;
@@ -13353,6 +13373,55 @@ export interface components {
             title: string;
         };
         /**
+         * MailLine
+         * @description One mail.
+         */
+        MailLine: {
+            /**
+             * Beginning
+             * @description Its first words, without what it quotes; none if it was not opened.
+             */
+            beginning?: string | null;
+            /**
+             * Mailing List
+             * @description Whether it came through a mailing list or a newsletter.
+             * @default false
+             */
+            mailing_list: boolean;
+            /**
+             * Others
+             * @description How many it went to besides one: 0 is a mail to you alone.
+             * @default 0
+             */
+            others: number;
+            /**
+             * Received At
+             * Format: date-time
+             * @description When it came.
+             */
+            received_at: string;
+            /**
+             * Sender
+             * @description Who wrote: the name, or only where the mail comes from. Never the address.
+             */
+            sender: string;
+            /**
+             * Subject
+             * @description Its subject; empty if it has none.
+             */
+            subject: string;
+            /**
+             * Unread
+             * @description Whether you have not opened it yet.
+             */
+            unread: boolean;
+            /**
+             * Url
+             * @description Where you open it; none if it has no web address.
+             */
+            url?: string | null;
+        };
+        /**
          * ManualInstall
          * @description Owner-provided instructions and an optional HTTPS link; these are displayed, never executed.
          */
@@ -14069,6 +14138,40 @@ export interface components {
              * @description What it is there for, in plain words.
              */
             role: string;
+        };
+        /**
+         * NewMail
+         * @description What came into your inbox.
+         */
+        NewMail: {
+            /**
+             * Left Out
+             * @description How many more came than the list shows.
+             * @default 0
+             */
+            left_out: number;
+            /**
+             * Mails
+             * @description The mails, the newest first.
+             */
+            mails: components["schemas"]["MailLine"][];
+            /**
+             * Problem
+             * @description What could not be read, in one sentence; say it when you report. None if nothing.
+             */
+            problem?: string | null;
+            /**
+             * Since
+             * Format: date-time
+             * @description What came before is not in the list.
+             */
+            since: string;
+            /**
+             * Unread
+             * @description How many of all that came you have not opened yet.
+             * @default 0
+             */
+            unread: number;
         };
         /**
          * Node
@@ -24186,6 +24289,7 @@ export type SchemaLiveUntil = components['schemas']['LiveUntil'];
 export type SchemaLogLine = components['schemas']['LogLine'];
 export type SchemaLogin = components['schemas']['Login'];
 export type SchemaLongRun = components['schemas']['LongRun'];
+export type SchemaMailLine = components['schemas']['MailLine'];
 export type SchemaManualInstall = components['schemas']['ManualInstall'];
 export type SchemaMayFolder = components['schemas']['MayFolder'];
 export type SchemaMayRead = components['schemas']['MayRead'];
@@ -24207,6 +24311,7 @@ export type SchemaNavEntry = components['schemas']['NavEntry'];
 export type SchemaNavSettings = components['schemas']['NavSettings'];
 export type SchemaNavigate = components['schemas']['Navigate'];
 export type SchemaNewHeinzel = components['schemas']['NewHeinzel'];
+export type SchemaNewMail = components['schemas']['NewMail'];
 export type SchemaNode = components['schemas']['Node'];
 export type SchemaNodeMetadata = components['schemas']['NodeMetadata'];
 export type SchemaNotice = components['schemas']['Notice'];
@@ -28118,6 +28223,38 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    mail_new: {
+        parameters: {
+            query?: {
+                /** @description How far back to look, in hours, at most three days. */
+                hours?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NewMail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };

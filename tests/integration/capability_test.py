@@ -244,6 +244,12 @@ def test_doctor_lists_only_the_core_s_own_requirements_when_no_plugin_declares_o
             "fix": "",
         },
         {
+            "name": "mail:read for mail new",
+            "status": "up",
+            "detail": "optional: not connected; to use it: hz system plugin search --text mail",
+            "fix": "",
+        },
+        {
             "name": "calendar:read for org agenda",
             "status": "up",
             "detail": "optional: not connected; to use it: hz system plugin search --text calendar",
@@ -499,6 +505,7 @@ def test_capability_list_shows_the_new_capabilities_with_their_adapters(prepared
         ("ai.access test", "ai-access:read", "claude-code"),
         ("document read", "documents:read", None),
         ("document search", "documents:read", None),
+        ("mail new", "mail:read", None),
         ("org agenda", "calendar:read", "agenda"),
         ("org calendar", "calendar:read", "agenda"),
         ("org meetings", "calendar:read", "agenda"),

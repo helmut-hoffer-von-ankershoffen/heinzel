@@ -1,0 +1,140 @@
+"""New mail as one list (`hz mail new`), through an adapter in memory: core ships none (ADR 0094)."""
+
+from datetime import UTC, datetime, timedelta
+from typing import ClassVar
+
+import pytest
+
+from heinzel import Config, HeinzelError, Kernel, MailContent, MailMessage, Module, Participant, Window
+from heinzel.kernel import CAPABILITIES
+from heinzel.modules.heinzel._job_reads import readable
+from heinzel.modules.mail._models import BEGINNING, LISTED, OPENED
+from heinzel.modules.mail._service import read_new
+from heinzel.testing.heads import operate
+
+pytestmark = pytest.mark.integration
+
+NOW = datetime(2026, 12, 25, 7, 0, tzinfo=UTC)
+ADA = Participant(name="Ada Lovelace", email="ada@example.com")
+
+
+class Mailbox:
+    """A mailbox in memory that records what it was asked; `most` is how many mails it hands over at once."""
+
+    mails: ClassVar[list[MailContent]] = []
+    asked: ClassVar[list[str]] = []
+    opened: ClassVar[list[str]] = []
+    broken: ClassVar[set[str]] = set()
+    most: ClassVar[int] = 1000
+
+    def messages(self, query: str, window: Window) -> list[MailMessage]:
+        self.asked.append(query)
+        found = [each.message for each in self.mails if window.since <= each.message.received_at < window.until]
+        if len(found) > self.most:
+            msg = f"The window holds more than {self.most} matching messages"
+            raise HeinzelError(msg)
+        return sorted(found, key=lambda message: message.received_at)
+
+    def read(self, message: str) -> MailContent:
+        self.opened.append(message)
+        if message in self.broken:
+            msg = "too large"
+            raise HeinzelError(msg)
+        return next(each for each in self.mails if each.message.id == message)
+
+
+for _name in CAPABILITIES["mail"].methods:
+    if not hasattr(Mailbox, _name):
+        setattr(Mailbox, _name, lambda *_: pytest.fail("a list of new mail only reads"))
+
+
+@pytest.fixture(autouse=True)
+def _empty(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(Mailbox, "mails", [])
+    monkeypatch.setattr(Mailbox, "asked", [])
+    monkeypatch.setattr(Mailbox, "opened", [])
+    monkeypatch.setattr(Mailbox, "broken", set())
+    monkeypatch.setattr(Mailbox, "most", 1000)
+
+
+def came(
+    number: int, text: str = "Hello.", *, unread: bool = True, headers: dict[str, str] | None = None, **more
+) -> None:
+    """Mail `number`, which came that many hours before now."""
+    fields = {
+        "sender": ADA,
+        "subject": f"Mail {number}",
+        "recipients": [Participant(name="You")],
+        "received_at": NOW - timedelta(hours=number),
+    }
+    labels = ["INBOX", "UNREAD"] if unread else ["INBOX"]
+    message = MailMessage.model_validate({"id": f"m{number}", "labels": labels} | fields | more)
+    Mailbox.mails.append(MailContent(message=message, text=text, headers=headers or {}))
+
+
+def test_says_who_wrote_about_what_and_how_it_begins_and_never_an_address():
+    came(1, "Lunch tomorrow?\n\n> On Monday you wrote:\n> never mind\nAda")
+    came(
+        3, "Sale", unread=False, headers={"List-Id": "<news.example.org>"}, sender=Participant(email="no@shop.example")
+    )
+    came(5, sender=Participant(name="bob@example.net"), recipients=[ADA, ADA, ADA])
+    came(30)
+    found = read_new(Mailbox(), 24, NOW)
+    assert [(each.sender, each.subject, each.unread, each.others, each.mailing_list) for each in found.mails] == [
+        ("Ada Lovelace", "Mail 1", True, 0, False),
+        ("somebody at shop.example", "Mail 3", False, 0, True),
+        ("somebody at example.net", "Mail 5", True, 2, False),
+    ]
+    assert found.mails[0].beginning == "Lunch tomorrow? Ada"
+    assert (found.unread, found.left_out, found.problem, found.since) == (2, 0, None, NOW - timedelta(hours=24))
+    assert "@" not in found.model_dump_json()
+    assert Mailbox.asked == ["label:INBOX"]  # the same question whatever a Heinzel has read before
+
+
+def test_a_full_inbox_opens_what_is_unread_first_and_counts_the_rest():
+    for number in range(LISTED + 7):
+        came(number, "word " * 400, unread=number % 2 == 1, received_at=NOW - timedelta(minutes=number))
+    found = read_new(Mailbox(), 24, NOW)
+    assert (len(found.mails), found.left_out, found.unread) == (LISTED, 7, (LISTED + 7) // 2)
+    opened = [each for each in found.mails if each.beginning]
+    assert len(opened) == OPENED == len(Mailbox.opened)
+    assert all(each.unread for each in opened)
+    assert len(opened[0].beginning or "") <= BEGINNING
+
+
+def test_too_much_for_the_mailbox_gives_the_newest_part_and_says_so():
+    Mailbox.most = 3
+    for number in range(1, 9):
+        came(number)
+    found = read_new(Mailbox(), 12, NOW)
+    assert [each.subject for each in found.mails] == ["Mail 1", "Mail 2", "Mail 3"]
+    assert found.problem == (
+        "Only the newest part of the 12 hours was read: The window holds more than 3 matching messages"
+    )
+    Mailbox.most = 0
+    with pytest.raises(HeinzelError, match="more than 0"):
+        read_new(Mailbox(), 12, NOW)
+
+
+def test_a_mail_that_cannot_be_opened_is_listed_all_the_same():
+    came(1)
+    came(2)
+    Mailbox.broken = {"m1"}
+    found = read_new(Mailbox(), 24, NOW)
+    assert [each.beginning for each in found.mails] == [None, "Hello."]
+    assert found.problem == "1 mail could not be opened; sender and subject are listed."
+
+
+def test_a_run_may_read_it_and_without_a_mailbox_hz_says_how_to_connect_one(make_kernel):
+    module = Module("post", "A mailbox in memory.")
+    module.provides("mail", modes={"read"}, hosts=["mail.invalid"])(Mailbox)
+    kernel: Kernel = make_kernel(
+        builtins=True, post=module, config=Config(files=(), data={"capabilities": {"mail": "post"}})
+    )
+    assert "mail" in readable(kernel)
+    came(1, received_at=datetime.now(UTC) - timedelta(hours=1), subject="[bold]Hi[/bold]")
+    answer = operate("cli", kernel, "mail.new")
+    assert (answer.status, answer.payload["mails"][0]["subject"]) == (0, "[bold]Hi[/bold]")
+    none = operate("cli", make_kernel(builtins=True), "mail.new")
+    assert none.status != 0
+    assert "mail" in str(none.detail).lower()

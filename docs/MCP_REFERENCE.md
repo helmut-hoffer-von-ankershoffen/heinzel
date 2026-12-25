@@ -1535,6 +1535,29 @@ Module `heinzel`. Changes state. Result: `PruneReport {dry_run: boolean, retenti
 }
 ```
 
+## `mail_new`
+
+Show what came into your inbox lately: who wrote, about what, whether you read it, and how it begins.
+
+Module `mail`. Read-only. Result: `NewMail {mails: list[MailLine], since: string, left_out: integer, unread: integer, problem: string \| null}`.
+
+```json
+{
+  "properties": {
+    "hours": {
+      "default": 24,
+      "description": "How far back to look, in hours, at most three days.",
+      "maximum": 72,
+      "minimum": 1,
+      "title": "Hours",
+      "type": "integer"
+    }
+  },
+  "title": "mail_newArguments",
+  "type": "object"
+}
+```
+
 ## `org_show`
 
 Show your profile: who you are, your role, time zone and working hours, and what is still missing.
