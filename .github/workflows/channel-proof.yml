@@ -70,7 +70,7 @@ jobs:
       - name: Summarize the proof
         if: always()
         run: >-
-          "$(uv python find 3.15)" -I scripts/acceptance/channels.py --summary reports/acceptance/channels.json
+          "$(uv python find 3.15)" -I scripts/acceptance/channels.py --summary
           >> "$GITHUB_STEP_SUMMARY"
       - name: Upload the result
         if: always()

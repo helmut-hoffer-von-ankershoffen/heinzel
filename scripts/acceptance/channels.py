@@ -49,6 +49,8 @@ HARNESS = SCENARIO.HARNESS
 STEPS = ("P0", "B1", "B2", "S1", "C1", "B3", "B4", "T1", "B5", "D1", "C2", "T16")
 CASE = "C"
 HARNESS.CASES[CASE] = "change_of_channel"  # this process's copy only
+RESULT = Path("reports/acceptance/channels.json")
+"""Where the result goes unless `--output` says otherwise, and what `--summary` shows on the job's page."""
 ABLE = "0.9.99rc40"
 """The first version that can take this path by the channel's name of today. An earlier Stable refuses every Dev version
 it has just installed, and no later release can change that: its people get the repaired updater with the next one."""
@@ -321,7 +323,7 @@ def parse_args(argv=None):
     parser.add_argument("--from", dest="start", required=True, help="X.Y.Z, X.Y.ZrcN, `stable` or `previous`")
     parser.add_argument("--to", dest="target", default="dev", help="X.Y.ZrcN or `dev`")
     parser.add_argument("--deadline", type=int, default=SCENARIO.UPDATE_DEADLINE, help="Seconds the update may take")
-    parser.add_argument("--output", type=Path, default=Path("reports/acceptance/channels.json"))
+    parser.add_argument("--output", type=Path, default=RESULT)
     parser.add_argument("--diagnostics", type=Path, help="Copy logs, the updater's plan and receipts here")
     args = parser.parse_args(argv)
     if args.start not in NAMES[:2] and not is_version(args.start):
@@ -400,7 +402,7 @@ def main(argv=None):
     HARNESS.write_result(path, result, secrets)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(path, args.output)
-    print(summary(args.output))
+    print(summary(path))
     return 0 if proven or too_old else 1
 
 
@@ -425,7 +427,7 @@ def summary(path):
 
 
 if __name__ == "__main__":
-    if sys.argv[1:2] == ["--summary"] and len(sys.argv) == 3:
-        print(summary(sys.argv[2]))
+    if sys.argv[1:] == ["--summary"]:
+        print(summary(RESULT))
         sys.exit(0)
     sys.exit(main())
