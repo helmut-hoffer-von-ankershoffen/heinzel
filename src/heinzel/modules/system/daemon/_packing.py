@@ -56,6 +56,7 @@ from heinzel.modules.system.daemon._receipt_packs import (
     seal,
 )
 from heinzel.modules.system.daemon._runtime import PRIVATE_FILE, fsync_dir, lock, private_dir, write_private
+from heinzel.services.core._durable_state import load
 
 if TYPE_CHECKING:
     from heinzel.modules.system.daemon._run_receipts import RunReceipts
@@ -94,6 +95,9 @@ def older_hz(receipts: Path, state: Path, running: str | None, now: datetime) ->
     """Why an hz that knows no packs may still meet one on this machine; empty once none can.
 
     `state` is the background service's folder in hz's state folder, `running` the version it has in memory, if any.
+
+    Raises:
+        StateUnreadableError: If the note of when the week began can't be read now; it stays, and the next round asks.
     """
     if running not in {None, __version__}:
         return f"The background service still runs hz {running}; it packs after its restart."
@@ -101,7 +105,7 @@ def older_hz(receipts: Path, state: Path, running: str | None, now: datetime) ->
         return ""  # it would stumble over those already
     if any(path.exists() for path in left_copy(state.parent)):
         return "An update that isn't finished can still go back to the hz before it."
-    since = _reads_packs_since(state / SINCE)
+    since = load(state / SINCE, "The note of when hz began to read packed receipts", _began, lambda: None)
     if since is None or since > now:
         since = now
         write_private(state / SINCE, json.dumps({"since": now.isoformat()}) + "\n")
@@ -110,12 +114,16 @@ def older_hz(receipts: Path, state: Path, running: str | None, now: datetime) ->
     return ""
 
 
-def _reads_packs_since(note: Path) -> datetime | None:
-    try:
-        since = datetime.fromisoformat(json.loads(note.read_text(encoding="utf-8"))["since"])
-    except (OSError, ValueError, TypeError, KeyError):
-        return None
-    return since if since.tzinfo else None
+def _began(text: str) -> datetime | None:
+    """When the week began, as the note says it.
+
+    Raises:
+        ValueError: If that is no time with a time zone.
+    """
+    since = datetime.fromisoformat(json.loads(text)["since"])
+    if since.tzinfo is None:
+        raise ValueError(text)
+    return since
 
 
 def pack_some(receipts: "RunReceipts", now: datetime) -> int:

@@ -814,6 +814,25 @@ def test_a_time_that_makes_no_sense_starts_the_week_anew(said, service, folder, 
     assert packs(folder) == []
 
 
+def test_a_time_that_cannot_be_read_for_a_moment_is_left_alone(service, folder, receipts, monkeypatch):
+    note, real = service.state_dir / packing.SINCE, Path.read_bytes
+    before = note.read_bytes()
+
+    def no_handles(path: Path) -> bytes:
+        if path == note:
+            raise OSError(errno.EMFILE, "Too many open files")
+        return real(path)
+
+    with monkeypatch.context() as busy:
+        busy.setattr(Path, "read_bytes", no_handles)
+        busy.setattr(Path, "read_text", lambda path, **_: no_handles(path).decode())
+        with pytest.raises(HeinzelError, match="can't be read now"):
+            service.pack_receipts()
+    assert note.read_bytes() == before  # the week goes on
+    assert packs(folder) == []
+    assert service.pack_receipts() == {"packed": 2 * (OLD - 1)}
+
+
 def test_nothing_is_packed_while_another_hz_is_in_memory(service, folder, receipts):
     runs(service, version="0.9.98")  # its files are replaced; it reads receipts with what it holds in memory
     assert isinstance(service.pack_receipts(), JobInactive)
