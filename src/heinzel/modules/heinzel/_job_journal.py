@@ -44,7 +44,7 @@ from heinzel.spec._model import BaseModel
 from heinzel.spec._unseen import show_unseen, without_unseen
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Mapping
 
     from pydantic import JsonValue
 
@@ -53,11 +53,14 @@ MAX_OPEN: Final = 20
 MAX_ROLE: Final = 600
 
 
-def digest_of(asked: HeinzelJob | NewHeinzel | Move) -> str:
-    """What a press on this question must name, over every field of what is asked."""
-    if isinstance(asked, HeinzelJob):
-        return asked.digest()
-    text = json.dumps(asked.model_dump(mode="json"), sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+def digest_of(asked: "HeinzelJob | NewHeinzel | Move | JsonValue") -> str:
+    """What a press on this question must name, over every field of what is asked, or over the text as it is stored.
+
+    A question that was stored is checked by its own text: a field that a later hz adds isn't in it, so a job somebody
+    approved stays approved. That field's default must therefore mean what held before there was one.
+    """
+    fields = asked.model_dump(mode="json") if isinstance(asked, BaseModel) else asked
+    text = json.dumps(fields, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(text.encode()).hexdigest()
 
 
@@ -70,6 +73,19 @@ def _placed(job: HeinzelJob) -> HeinzelJob:
         for each in job.may
     ]
     return HeinzelJob.model_validate(job.model_copy(update={"may": may}).model_dump())
+
+
+def _bare_programs(asked: HeinzelJob | NewHeinzel | Move) -> None:
+    """Refuse a program with a folder now, and not at its first run.
+
+    Raises:
+        HeinzelError: If a command names one.
+    """
+    jobs = [asked] if isinstance(asked, HeinzelJob) else asked.jobs if isinstance(asked, NewHeinzel) else []
+    for command in (each for job in jobs for may in job.may if isinstance(may, MayCommands) for each in may.commands):
+        if "/" in command.argv[0]:
+            msg = f"Name the program without a folder, like python3 or sh, instead of {command.argv[0]}"
+            raise HeinzelError(msg)
 
 
 def placed(asked: HeinzelJob | NewHeinzel | Move) -> HeinzelJob | NewHeinzel | Move:
@@ -142,16 +158,17 @@ class JobJournal:
         return {"owner": repository.principal_id, "origin": repository.authentication}
 
     def _ask(self, session: str, event: SessionEvent) -> HeinzelAsk:
+        stored = self.crud.read_body(session, event)
         try:
-            ask = HeinzelAsk.model_validate(self.crud.read_body(session, event))
+            ask = HeinzelAsk.model_validate(stored)
         except ValidationError:
             msg = "A saved question of this Heinzel can't be read; remove the job and ask again"
             raise HeinzelError(msg) from None
-        asked = ask.job or ask.heinzel or ask.move
+        fields = cast("dict[str, JsonValue]", stored)
+        asked = fields.get("job") or fields.get("heinzel") or fields.get("move")
         named = ask.job.job_id if ask.job is not None else None
         if (
-            asked is None
-            or (ask.session_id, ask.ask_id) != (session, event.key)
+            (ask.session_id, ask.ask_id) != (session, event.key)
             or not ask.digest == event.data.get("digest") == digest_of(asked)
             or event.data.get("job_id") != named
         ):
@@ -237,6 +254,7 @@ class JobJournal:
         """
         asked = placed(seen(asked))
         job = asked if isinstance(asked, HeinzelJob) else None
+        _bare_programs(asked)
         with self.crud.repository.control_writer(session) as writer:
             events = self._events(session)
             self._not_retired(events)
@@ -337,28 +355,33 @@ class JobJournal:
                 return
             writer.append(kind, data={"job_id": job_id, **self._who()})
 
-    def start_run(self, session: str, run: JobRun, job: HeinzelJob, longest: timedelta) -> bool:
-        """Record that a run begins, before anything of it happens; False when it began before.
+    def start_run(self, session: str, run: JobRun, longest: "Callable[[HeinzelJob], timedelta]") -> HeinzelJob | None:
+        """Record that a run begins, before anything of it happens; the job to run, or None when it began before.
 
-        `longest` is how long it may take at most: a run without an end after that was cut off.
+        `longest` says how long the job may take at most: a run without an end after that was cut off.
+
+        Raises:
+            HeinzelError: If the job may not run now (`approved`).
         """
         with self.crud.repository.control_writer(session) as writer:
-            if any(e.kind == STARTED and e.key == run.run_id for e in self._events(session)):
-                return False
+            events = self._events(session)
+            if any(e.kind == STARTED and e.key == run.run_id for e in events):
+                return None
+            job = self.approved(session, run.job_id)
             writer.append(
                 STARTED,
                 key=run.run_id,
                 data={
                     "job_id": run.job_id,
                     "title": job.title,
-                    "digest": job.digest(),
+                    "digest": facts_of(events).approved[run.job_id].data["digest"],
                     "meant_for": run.meant_for.isoformat() if run.meant_for is not None else None,
                     "started_at": run.started_at.isoformat(),
-                    "until": (run.started_at + longest).isoformat(),
+                    "until": (run.started_at + longest(job)).isoformat(),
                     **self._who(),
                 },
             )
-            return True
+            return job
 
     def end_run(self, session: str, run: JobRun) -> None:
         """Keep how a run ended, with every raw answer."""
