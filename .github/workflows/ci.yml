@@ -975,6 +975,7 @@ jobs:
 
   macos-tests:
     permissions:
+      actions: read # whether a Linux test of this run already failed
       contents: read
     # Beside macos-units, which takes the unit tests and the other two integration sessions: in one job they were the tail
     # of every merge and every release candidate (23 minutes). CI OK and the release chain require each session in the
@@ -992,6 +993,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Stop when Linux already refused this run
+        if: github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release/') && !startsWith(github.head_ref, 'integrate/') && !startsWith(github.head_ref, 'batch/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I scripts/linux_refused.py || [ "$?" -ne 3 ]
       - uses: ./.github/actions/setup-uv
         id: uv
         with:
@@ -1055,6 +1061,7 @@ jobs:
 
   macos-units:
     permissions:
+      actions: read # whether a Linux test of this run already failed
       contents: read
     name: macOS unit and integration tests
     needs: changes
@@ -1068,6 +1075,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Stop when Linux already refused this run
+        if: github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release/') && !startsWith(github.head_ref, 'integrate/') && !startsWith(github.head_ref, 'batch/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I scripts/linux_refused.py || [ "$?" -ne 3 ]
       - uses: ./.github/actions/setup-uv
         with:
           enable-cache: true
@@ -1095,8 +1107,14 @@ jobs:
           TEST_LEVELS: unit
           VERBOSE: "1" # a worker's INTERNALERROR trace comes first, above what the step wrapper's tail keeps
         run: make test-parallel
+      - name: Stop when Linux refused this run meanwhile
+        id: meanwhile
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release/') && !startsWith(github.head_ref, 'integrate/') && !startsWith(github.head_ref, 'batch/') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I scripts/linux_refused.py || [ "$?" -ne 3 ]
       - name: Integration tests, sessions 2 and 4 (4 workers, stop at the first failure)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' && steps.meanwhile.outcome != 'failure' }}
         env:
           # The fixture reuses the prepared Debug app only after verifying it.
           HZ_TEST_APPLE_DEBUG_BUILD: ${{ runner.temp }}/heinzel-apple-debug
@@ -1109,6 +1127,7 @@ jobs:
 
   macos-web:
     permissions:
+      actions: read # whether a Linux test of this run already failed
       contents: read
     name: macOS web end-to-end
     needs: changes
@@ -1123,6 +1142,11 @@ jobs:
         with:
           fetch-depth: 0 # the install-from-git tests clone this repository
           persist-credentials: false
+      - name: Stop when Linux already refused this run
+        if: github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release/') && !startsWith(github.head_ref, 'integrate/') && !startsWith(github.head_ref, 'batch/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I scripts/linux_refused.py || [ "$?" -ne 3 ]
       - uses: ./.github/actions/setup-uv
         id: uv
         with:
@@ -1170,6 +1194,7 @@ jobs:
   # the tail of every release candidate. CI OK and the release chain require each session in the job that runs it.
   macos-supervised:
     permissions:
+      actions: read # whether a Linux test of this run already failed
       contents: read
     name: macOS supervised and web end-to-end
     needs: changes
@@ -1184,6 +1209,11 @@ jobs:
         with:
           fetch-depth: 0 # the install-from-git tests clone this repository
           persist-credentials: false
+      - name: Stop when Linux already refused this run
+        if: github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release/') && !startsWith(github.head_ref, 'integrate/') && !startsWith(github.head_ref, 'batch/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I scripts/linux_refused.py || [ "$?" -ne 3 ]
       - uses: ./.github/actions/setup-uv
         id: uv
         with:
@@ -1235,6 +1265,7 @@ jobs:
 
   macos-apps:
     permissions:
+      actions: read # whether a Linux test of this run already failed
       contents: read
     name: macOS apps and CLI end-to-end
     needs: changes
@@ -1254,6 +1285,11 @@ jobs:
         with:
           fetch-depth: 0 # the install-from-git tests clone this repository
           persist-credentials: false
+      - name: Stop when Linux already refused this run
+        if: github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release/') && !startsWith(github.head_ref, 'integrate/') && !startsWith(github.head_ref, 'batch/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I scripts/linux_refused.py || [ "$?" -ne 3 ]
       - uses: ./.github/actions/setup-uv
         id: uv
         env:

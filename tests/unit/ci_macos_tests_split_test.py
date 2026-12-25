@@ -125,7 +125,7 @@ def test_the_new_job_is_set_up_like_the_old_one_and_waits_for_no_mac_job():
     old, new = JOBS[OLD], JOBS[NEW]
     assert new["needs"] == old["needs"] == "changes"
     assert new["runs-on"] == old["runs-on"]  # the same trust rule: fork pull requests stay off the VMs
-    assert new["permissions"] == old["permissions"] == {"contents": "read"}
+    assert new["permissions"] == old["permissions"] == {"actions": "read", "contents": "read"}
     assert new["env"]["HZ_TEST_TIMEOUT_SCALE"] == old["env"]["HZ_TEST_TIMEOUT_SCALE"]
     assert "continue-on-error" not in new
     prepared = [step.get("name") for step in old["steps"]].index(
@@ -133,9 +133,12 @@ def test_the_new_job_is_set_up_like_the_old_one_and_waits_for_no_mac_job():
     )
     for mine, its in zip(new["steps"][: prepared + 1], old["steps"][: prepared + 1], strict=True):
         assert {key: value for key, value in its.items() if key != "id" or value == "deps"} == mine
-    for step in new["steps"][prepared + 1 :]:
-        assert "continue-on-error" not in step
-        assert step["if"] == "${{ !cancelled() && steps.deps.outcome == 'success' }}"  # a red session hides none
+    units, meanwhile, integration = new["steps"][prepared + 1 :]
+    # A red session hides none; only a Linux test that failed in the same pull request run does (linux_refused_test.py).
+    assert units["if"] == "${{ !cancelled() && steps.deps.outcome == 'success' }}"
+    assert integration["if"] == units["if"].replace(" }}", " && steps.meanwhile.outcome != 'failure' }}")
+    assert "linux_refused" in meanwhile["run"]
+    assert not any("continue-on-error" in step for step in new["steps"][prepared + 1 :])
 
 
 @pytest.fixture

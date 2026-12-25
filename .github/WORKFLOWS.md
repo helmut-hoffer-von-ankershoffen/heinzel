@@ -35,6 +35,9 @@ browser, Electron, release acceptance) and its limits.
   and `electron` are Linux only.
 - The `macos_specific` tests are unit and integration tests too, so when the whole Mac suite runs its sessions run them,
   and the step of that name only launches the built Notifier (`MACOS_ONLY=e2e`). Otherwise it runs all of them.
+- A Mac job of an ordinary pull request ends at once, red, when a Linux test of its run has already failed
+  (`scripts/linux_refused.py`): the run is refused and its fix starts a new one. An outage does not count, and a Mac job
+  that somebody repeats by itself runs. `batch/*`, `release/*` and `integrate/*` pull requests and main run in full.
 - Job caps follow the measured p95 in `tests/fixtures/ci/macos_sessions.toml` (`tests/unit/ci_macos_budget_test.py`).
 
 ## What runs when
