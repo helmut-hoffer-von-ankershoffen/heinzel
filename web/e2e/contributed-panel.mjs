@@ -59,3 +59,17 @@ export async function contributePanel(page, { delay = 0 } = {}) {
     });
   });
 }
+
+/** One made-up plugin page named `title` at /plugins/specimen, beside what the server really lists. */
+export async function contributePage(page, title) {
+  await page.route("**/api/system/ui/views**", async (route) => {
+    const response = await route.fetch();
+    const view = { id: "specimen:page", module: "specimen", plugin: "heinzel-unforeseen", title };
+    const place = { slot: "page", route: "/plugins/specimen", order: 500, refresh: 60, abi: 1, section: null };
+    const rest = { fallback: "Specimen is unavailable", bundle: null, styles: [], actions: {}, source: null };
+    await route.fulfill({
+      response,
+      json: [...(await response.json()), { ...view, ...place, ...rest, problem: null }],
+    });
+  });
+}

@@ -5,6 +5,7 @@ import * as ReactDOM from "react-dom";
 import * as router from "react-router";
 import { useLocation } from "react-router";
 import { requestMenuAction } from "@/about/menu";
+import { afresh } from "@/api/afresh";
 import { api, type SchemaOperationCall, unwrap } from "@/api/client";
 import { readDeadline, timedOut } from "@/api/deadline";
 import { keys } from "@/api/keys";
@@ -358,7 +359,7 @@ export function InstalledView({
       // The server builds the source call from its owning module; factories receive values, never bearer tokens.
       const url = new URL(`/api${entry.source.path}`, window.location.origin);
       for (const [name, value] of Object.entries(entry.source.query)) url.searchParams.set(name, String(value));
-      const headers = { Authorization: `Bearer ${token() ?? ""}` };
+      const headers = { Authorization: `Bearer ${token() ?? ""}`, ...afresh() };
       const response = await fetch(new Request(url, { headers, signal: readDeadline(signal) }));
       if (!response.ok) throw new ReadError(response.status, "View source is unavailable");
       return response.json();

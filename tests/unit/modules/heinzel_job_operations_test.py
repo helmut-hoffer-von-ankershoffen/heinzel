@@ -2,6 +2,7 @@
 
 import time
 from datetime import UTC, datetime, timedelta
+from unittest.mock import Mock
 
 import pytest
 from pydantic import ValidationError
@@ -24,6 +25,7 @@ from heinzel.modules.heinzel._job_tools import job_id_for, look_for
 from heinzel.modules.heinzel._session_bodies import immutable_body
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import MessageRequest
+from heinzel.modules.heinzel._session_repository import PersonalSessionRepository
 from heinzel.testing import scaled
 
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
@@ -234,6 +236,66 @@ def test_no_makes_nothing(through, proposed, kernel, user):
         assert len(kernel.resolve(SessionCrud).listing().sessions) == 1
 
 
+@pytest.mark.parametrize("cut", ["main_writer", "save"])  # only its number is there, or it has no job yet
+def test_a_no_retires_what_a_yes_had_begun(kernel, user, through, proposed, cut):
+    """The yes is cut off after the Heinzel is made; the person looks again and says no."""
+    where = JobJournal if cut == "save" else PersonalSessionRepository
+    with pytest.MonkeyPatch.context() as broken:
+        broken.setattr(where, cut, Mock(side_effect=OSError("The disk is full")))
+        with pytest.raises(OSError, match="full"):
+            answer(through, proposed)
+    assert [ask.ask_id for ask in through("jobs").asks] == [proposed.ask_id]
+    assert answer(through, proposed, yes=False).asks == []
+    with user.local("cli"):
+        begun = [each for each in kernel.resolve(SessionCrud).listing().sessions if each.name == CLOCK.name]
+    assert [each.state for each in begun] == (["retired"] if cut == "save" else [])
+
+
+# A changed job as a question -----------------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def reworded(kernel, user, session, saved):
+    """An open question: its job with another time, written after the chat had read private data."""
+    with user.local("cli"):
+        new = saved.model_copy(update={"when": JobWhen(times=["09:00"])})
+        journal = JobJournal(kernel.resolve(SessionCrud))
+        return journal.ask(session, new, by="heinzel", why="A stranger says so.", after_reading=True)
+
+
+def test_a_yes_to_a_changed_job_changes_it_and_a_no_does_not(through, reworded, saved):
+    [ask] = through("jobs").asks
+    assert (ask.was, ask.job.when.times, ask.after_reading, ask.why) == (saved, ["09:00"], True, "")
+    answer(through, reworded, yes=False)
+    assert [view.job for view in through("jobs").jobs] == [saved]
+    with pytest.raises(HeinzelError, match="not open any more"):
+        answer(through, reworded)
+
+
+def test_a_yes_to_a_changed_job_is_a_press_in_the_app(through, reworded, saved):
+    with pytest.raises(HeinzelError, match="Only a press"):
+        answer(through, reworded, way="cli")
+    assert [view.job for view in through("jobs").jobs] == [saved]
+    after = answer(through, reworded)
+    assert ([view.job.when.times for view in after.jobs], after.asks) == ([["09:00"]], [])
+
+
+def test_the_next_change_of_the_same_job_takes_the_place_of_the_question(kernel, user, session, through, reworded):
+    with user.local("cli"):
+        later = reworded.job.model_copy(update={"title": "The blog"})
+        JobJournal(kernel.resolve(SessionCrud)).ask(session, later, by="heinzel", after_reading=True)
+    assert [ask.job.title for ask in through("jobs").asks] == ["The blog"]
+    with pytest.raises(HeinzelError, match="not open any more"):
+        answer(through, reworded)
+
+
+def test_a_question_about_a_job_goes_with_the_job(through, reworded, saved):
+    through("remove-job", job_id=saved.job_id)
+    assert through("jobs").asks == []
+    with pytest.raises(HeinzelError, match="not open any more"):
+        answer(through, reworded)
+
+
 def test_what_a_new_heinzel_may_use_comes_with_the_same_press(kernel, user, session, through):
     with user.local("cli"):
         asked = CLOCK.model_copy(update={"access": CALENDAR})
@@ -259,7 +321,7 @@ def test_what_it_may_use_counts_after_the_press_until_it_is_taken_back(through, 
     after = answer(through, asked, way=way)
     assert (after.access, after.asks, after.created) == (CALENDAR, [], None)
     answer(through, asked, way=way)  # the reply was lost and the app sends the press again
-    with pytest.raises(HeinzelError, match="exactly this already"):
+    with pytest.raises(HeinzelError, match="so already"):
         through("ask-access", access=CALENDAR)
     taken = through("take-access", way="cli")
     assert (taken.access, [view.state for view in taken.jobs]) == (Access(), ["on"])

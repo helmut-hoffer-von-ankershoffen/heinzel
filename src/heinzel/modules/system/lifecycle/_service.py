@@ -199,7 +199,7 @@ class WebService(WebRegistration):
     def historical_record(self, record: dict[str, JsonValue] | None, /, *, content: bool = True) -> bool:
         """A valid record whose launcher lacks this installation's recovery binding needs the launcher transition.
 
-        With `content=False` a unit that is only superseded (0.9.73 and earlier) does not count.
+        With `content=False` a unit that is only superseded (an older release's) does not count.
         """
         if record is None:
             return False

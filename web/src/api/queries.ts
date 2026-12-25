@@ -13,13 +13,16 @@ export const useDoctor = () =>
 export const useConfig = () =>
   useQuery({ queryKey: keys.system.config.show, queryFn: () => unwrap(api.GET("/system/config/show")) });
 /** `hz heinzel sessions`: your durable Heinzels, newest first; the chat's header and default Heinzel read it. */
-export const useHeinzelSessions = (enabled = true, pollMs: number | false = false) =>
+export const useHeinzelSessions = (
+  enabled = true,
+  pollMs: number | false | ((list: components["schemas"]["SessionList"] | undefined) => number) = false,
+) =>
   useQuery({
     queryKey: keys.heinzel.sessions,
     queryFn: () => unwrap(api.GET("/heinzel/sessions")),
     enabled,
     retry: false,
-    refetchInterval: pollMs,
+    refetchInterval: typeof pollMs === "function" ? ({ state }) => pollMs(state.data) : pollMs,
   });
 /** `hz heinzel level`: a Heinzel's level, AI provider and exact model, and what a turn would run on now (ADR 0158). */
 export const useHeinzelLevel = (sessionId: string) =>

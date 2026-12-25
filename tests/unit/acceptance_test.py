@@ -301,6 +301,22 @@ def test_noninteractive_cases_supply_fictional_profile_without_inheriting_identi
     assert case.env["HZ_DESKTOP_ISOLATED"] == "1"
 
 
+def test_the_account_button_is_found_by_the_title_the_app_gives_it():
+    """0.9.99rc75 was refused though the app was right: the role in the title had got a better word."""
+
+    class Browser:
+        @staticmethod
+        def locate(selector, _text, _exact):
+            return f"document.querySelector({json.dumps(selector)})"
+
+    looked_for = harness.account_trigger(Browser)
+    assert json.dumps("button[aria-haspopup='menu'][title^=\"Mira Example · \"]") in looked_for
+    sidebar = (harness.Path(__file__).parents[2] / "web/src/layout/Sidebar.tsx").read_text(encoding="utf-8")
+    title = next(line.strip() for line in sidebar.split("ref={trigger}", 1)[1].splitlines() if "title=" in line)
+    assert title.startswith("title={[name, ")
+    assert title.endswith('.join(" · ")}')
+
+
 def test_private_case_child_inherits_desktop_isolation(tmp_path):
     case = harness.Case(
         "2",
@@ -1219,7 +1235,7 @@ class AccountBrowser:
         self.tabs, self.opened, self.clicks = 0, False, []
 
     def locate(self, selector, name, exact):
-        assert selector == "button[aria-haspopup='menu'][title=\"Mira Example · engineer\"]"
+        assert selector == "button[aria-haspopup='menu'][title^=\"Mira Example · \"]"
         assert name == "Mira"
         assert exact is False
         return "account"

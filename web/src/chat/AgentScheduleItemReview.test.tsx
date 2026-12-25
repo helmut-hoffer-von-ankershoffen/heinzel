@@ -43,3 +43,18 @@ it("describes the exact observed-item policy and provider identity fields in sch
   expect(screen.getByText(/Skip scheduled turns from 22:00 to 07:00/)).toHaveTextContent("Europe/Berlin");
   expect(screen.queryByText(/same model-chosen topic/)).not.toBeInTheDocument();
 });
+
+it("offers a declined schedule no more, also when its card is opened anew", async () => {
+  const session = "hz-01ARZ3NDEKTSV4RRFFQ69G5FAV";
+  const proposal = { session_id: session, request_id: "schedule", cadence_seconds: 300, max_requests: 2 };
+  mockApi({ "/api/heinzel/agent-schedule": () => ({ binding: proposal, status: "declined" }) });
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter>
+        <AgentScheduleReview sessionId={session} proposal={proposal as never} />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText(/This schedule was declined/)).toBeInTheDocument();
+  expect(screen.queryByRole("button")).not.toBeInTheDocument();
+});

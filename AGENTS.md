@@ -1,14 +1,29 @@
 # AGENTS.md
 
-Heinzelmännchen (`hz`): a kernel plus modules; each operation is a CLI command, MCP tool and REST endpoint.
-Read before you change: product scope [INTENT.md](INTENT.md), a design [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md),
-code, tests or commits [docs/CODING_STANDARDS.md](docs/CODING_STANDARDS.md). Scoped instructions:
-[tests/](tests/AGENTS.md), [.github/](.github/AGENTS.md), [src/heinzel/kernel/](src/heinzel/kernel/AGENTS.md).
+Heinzelmännchen (`hz`) runs on a person's own computer, drafts a team's busywork and asks before anything leaves it. It is
+a Python kernel plus modules: each operation is a CLI command, MCP tool and REST endpoint; a web app and native Apple apps
+sit on top. The package and import name is `heinzel`, the command `hz`. Scope: [INTENT.md](INTENT.md).
+
+## Where things are
+
+| You change | It is in | Read first |
+| --- | --- | --- |
+| A command, tool or module | `src/heinzel/modules/` | skills `add-operation`, `add-module` |
+| Kernel, services, types | `src/heinzel/kernel/`, `services/`, `spec/` | [kernel/AGENTS.md](src/heinzel/kernel/AGENTS.md), [ARCHITECTURE](docs/ARCHITECTURE.md) |
+| CLI, REST, MCP or web server | `src/heinzel/heads/` | [ARCHITECTURE](docs/ARCHITECTURE.md) |
+| The web app | `web/` | [design](design/README.md), [Mobile UI](docs/CODING_STANDARDS.md#mobile-ui) |
+| A setting | the module's `ModuleSettings` class | [SETTINGS_UX](docs/dev/SETTINGS_UX.md), [SETTINGS_RESTART](docs/dev/SETTINGS_RESTART.md) |
+| Mac, iPhone and iPad app | `apple/` | [apple/README.md](apple/README.md) |
+| A plugin: Google, GitHub, Weather, Clock ... | not here: `plugins/heinzel-<name>/` in [heinzel-plugins](https://github.com/helmut-hoffer-von-ankershoffen/heinzel-plugins) | its AGENTS.md, [PLUGIN_AUTHORING](docs/PLUGIN_AUTHORING.md) |
+| Tests | `tests/` | [tests/AGENTS.md](tests/AGENTS.md) |
+| CI and releases | `.github/`, `scripts/` | [.github/AGENTS.md](.github/AGENTS.md) |
+
+Code, tests and commits follow [CODING_STANDARDS](docs/CODING_STANDARDS.md).
 
 ## Commands
 
-`make setup` first; `make doctor` names what is missing and the fix. Never pipe a make target into `tail` or `grep`
-(`VERBOSE=1` streams everything).
+`make setup` first; `make doctor` names what is missing and the fix. Try the CLI with `uv run hz ...`. Never pipe a make
+target into `tail` or `grep` (`VERBOSE=1` streams everything).
 
 | Task | Command |
 | --- | --- |
@@ -22,7 +37,20 @@ code, tests or commits [docs/CODING_STANDARDS.md](docs/CODING_STANDARDS.md). Sco
 | Why CI failed | `make ci-logs` |
 | Repeat a failure only GitHub shows, in one job | `sm ci one dispatch BRANCH --test ID --kind e2e --os ubuntu-24.04 --throwaway --wait --cleanup` |
 
-Try the CLI with `uv run hz ...`; every operation takes `--json`.
+## Never
+
+- Skip a hook, check or test, or weaken a rule, type check, limit or threshold. Fix the cause. When the same check fails
+  twice, read its log and record the cause before pushing again.
+- Push to `main`, stack pull requests or rebase a pushed branch: branch from `origin/main`, update with
+  `git merge origin/main`.
+- Name an employer, customer, colleague or internal project in files, commits, titles or comments: the repository is
+  public. Never quote a term that `scripts/check_confidentiality.py` reports.
+- Edit `CHANGELOG.md` or version numbers (the release process owns them), generated files (`docs/MODULES.md`,
+  `CLI_REFERENCE.md`, `MCP_REFERENCE.md`, `CONFIGURATION.md`, `web/src/api/schema.d.ts`, the ADR index: `make fix`) or
+  anything in `template/` that is a symlink or generated: edit the original.
+- Import, install or test a concrete plugin in core (ADR 0094).
+- Touch a branch someone else started before you read `gh pr view N` and `gh pr checks N`. Work in your own clone or
+  worktree, one writer per set of files.
 
 ## Rules
 
@@ -30,29 +58,15 @@ Try the CLI with `uv run hz ...`; every operation takes `--json`.
   (skill `write-adr`). The pull request that builds one adds its number to `implemented-by`, sets `implementation` to
   what the code now does and runs `make docs`. Numbers collide between open pull requests: take the next free one on
   `main` before merging and fix every reference.
-- Pull requests only: branch from `origin/main`, never stack. Update a pushed branch with `git merge origin/main`, not a
-  rebase. Conventional titles: the title becomes the squash commit and drives changelog and version. Give a new
-  dependency a reason in the commit body.
-- Fix the cause of a failing hook, check or test. Never skip one, never weaken a rule, type check or threshold. When the
-  same check fails twice, read its log and record the cause before pushing again.
-- `CHANGELOG.md` and version numbers belong to the release process, generated files to `make fix` (`docs/MODULES.md`,
-  `CLI_REFERENCE.md`, `MCP_REFERENCE.md`, `CONFIGURATION.md`, `web/src/api/schema.d.ts`, the ADR index). Files in
-  `template/` are symlinks to the originals or generated from them: edit the originals.
-- The repository is public: no employer, customer, colleague or internal project names in files, commits, titles or
-  comments. Never quote a term that `scripts/check_confidentiality.py` reports.
+- The pull request's title becomes the squash commit and drives changelog and version. Give a new dependency a reason in
+  the commit body.
 - Review a change that is not trivial (skill `review`) and resolve every Critical and Required finding.
 - A standard set by a maintainer, a correction or a repeated instruction becomes the strongest check that can express it
   (skill `codify`).
-- UI: [Mobile UI](docs/CODING_STANDARDS.md#mobile-ui). Use the shared viewport primitives, extend the
-  route/settings mobile sweep for new interactions, test phone layouts in Chromium and WebKit, fix contrast and target
-  sizes in tokens and components, never by relaxing a rule.
+- A new interaction in the web app extends the route/settings mobile sweep; fix contrast and target sizes in tokens and
+  components, never by relaxing a rule.
 - Big work merges dark: a flag in `src/heinzel/spec/_feature_flags.py`, checked with `feature_enabled`, both deleted
   when it ships (ADR 0115). A flag hides behaviour, not schema changes.
-- Public plugins live in heinzel-plugins (ADR 0094). Core never imports, installs or tests a concrete one.
-- Work in your own clone or worktree, one writer per set of files. Read `gh pr view N` and `gh pr checks N` before you
-  touch a branch someone else started.
-- The body of an `integrate/*` pull request is the release summary plus the block that
-  `uv run --script scripts/integration_changelog.py --head integrate/NNN --changelog CHANGELOG.md` prints.
 - Sonar security findings: [docs/dev/SONAR_SECURITY.md](docs/dev/SONAR_SECURITY.md).
 
 ## Release and CI policy (owner decisions)

@@ -114,8 +114,11 @@ export const keys = {
     show: ["org", "show"],
     meetings: ["org", "meetings"],
     reminders: ["org", "calendar-reminders-status"],
+    /** The meetings of every week that was read, for a round over all of them. */
+    everyWeek: ["org", "calendar"],
     calendar: (offset: number) => ["org", "calendar", offset] as const,
     agenda: ["org", "agenda"],
+    calendars: ["org", "calendars"],
   },
   suggest: { ready: ["suggest", "ready"], list: ["suggest", "list"] },
   system: {
