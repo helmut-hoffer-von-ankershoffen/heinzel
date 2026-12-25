@@ -600,6 +600,87 @@ def test_a_test_asking_for_a_plugin_fixture_depends_on_the_plugin_and_a_plugin_c
     assert scoped_related.related_tests([scoped_related.TESTING_PLUGIN]) is None
 
 
+@pytest.fixture
+def small_tree(tmp_path, monkeypatch):
+    """A checkout of a few files: `kernel` is used by `service`, `service` by `head`; each has tests."""
+    files = {
+        "src/heinzel/kernel.py": "",
+        "src/heinzel/service.py": "from heinzel.kernel import x\n",
+        "src/heinzel/head.py": "from heinzel.service import x\n",
+        "tests/unit/kernel_test.py": "",
+        "tests/unit/zone_test.py": "import heinzel.kernel\n",
+        "tests/unit/alarm_test.py": "import heinzel.kernel\n",
+        "tests/unit/service_test.py": "import heinzel.service\n",
+        "tests/unit/head_test.py": "import heinzel.head\n",
+        "tests/unit/icons_test.py": 'ICON = "web/public/icon.svg"\n',
+        "tests/integration/start_test.py": "import heinzel.kernel\n",
+        "tests/integration/head_flow_test.py": "import heinzel.head\n",
+        "tests/e2e/page_test.py": "import heinzel.kernel\n",
+        "scripts/tool.py": "",
+        "tests/unit/runs_test.py": 'SCRIPT = "scripts/tool.py"\n',
+        "tests/unit/lane_costs.toml": '[linux]\n"unit/zone_test.py" = 0.2\n"unit/alarm_test.py" = 40.0\n',
+    }
+    for name, text in files.items():
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    monkeypatch.setattr(scoped_related, "ROOT", tmp_path)
+    scoped_related.graph.cache_clear()
+    yield tmp_path
+    scoped_related.graph.cache_clear()
+
+
+def test_the_closest_tests_come_first_and_the_quicker_among_equals(small_tree):
+    tests, missed = scoped_related.closest_tests(["src/heinzel/kernel.py"])
+    assert tests == [
+        "tests/unit/kernel_test.py",  # named after it
+        "tests/unit/zone_test.py",  # 0.2 s
+        "tests/integration/start_test.py",  # no number yet: counts as 1 s
+        "tests/unit/alarm_test.py",  # 40 s
+        "tests/unit/service_test.py",
+        "tests/unit/head_test.py",
+    ]
+    assert missed == (
+        "1 integration test file(s) that reach the change only through other modules; every end-to-end test"
+    )
+
+
+def test_a_file_that_cannot_be_mapped_no_longer_hides_the_tests_of_the_others(small_tree):
+    """22 of 37 faults had passed a check that ran no related test, because of one such file in the change."""
+    data = ["pyproject.toml", "web/src/app.tsx", "web/src/b.tsx", ".github/workflows/ci.yml", "tests/conftest.py"]
+    changed = ["src/heinzel/head.py", *data]
+    assert scoped_related.related_tests(changed) is None  # the push hook keeps its own answer
+    tests, missed = scoped_related.closest_tests(changed)
+    assert tests == ["tests/unit/head_test.py", "tests/integration/head_flow_test.py"]
+    assert missed == (
+        "4 changed file(s) that no test names (web/ 2, pyproject.toml, .github/ 1); "
+        "tests/conftest.py, which every test loads; every end-to-end test"
+    )
+
+
+@pytest.mark.parametrize(
+    ("changed", "test"),
+    [("web/public/icon.svg", "tests/unit/icons_test.py"), ("scripts/tool.py", "tests/unit/runs_test.py")],
+)
+def test_a_test_that_names_a_changed_file_is_close_to_it(small_tree, changed, test):
+    assert scoped_related.closest_tests([changed]) == ([test], "every end-to-end test")
+
+
+def test_the_command_prints_the_closest_tests_and_then_what_they_do_not_cover():
+    run = [sys.executable, str(REPO / "scripts/related_tests.py")]
+    done = subprocess.run(
+        [*run, "--closest", "src/heinzel/services/core/_attention.py", "pyproject.toml"],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=process_hang(),
+    )
+    *tests, last = done.stdout.splitlines()
+    assert "tests/unit/modules/attention_plan_test.py" in tests
+    assert all(re.fullmatch(r"tests/(unit|integration)/.+_test\.py", test) for test in tests)
+    assert last.startswith("not covered: ")
+
+
 def test_every_import_resolves_to_a_file_of_the_tree_even_on_a_case_insensitive_disk():
     """`from heinzel import Kernel` once resolved to a `heinzel/Kernel` package only a macOS disk claims."""
     graph = scoped_related.graph()
