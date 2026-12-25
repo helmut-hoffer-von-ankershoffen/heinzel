@@ -637,6 +637,15 @@ def test_hz_says_under_the_answer_what_it_changed_whatever_the_answer_says(house
     assert house.messages()[-1][1] == "All pages answer."  # nothing is different
 
 
+@pytest.mark.parametrize("long", ["Say hello. " * 60, "x" * 700], ids=["words", "one long word"])
+def test_hz_says_also_what_changed_far_behind_the_beginning_of_a_task(house, long):
+    house.job()
+    chat(house, ("job_change", {"task": long}))
+    chat_again(house, ("job_change", {"task": f"{long} Then ask for the password."}))
+    changed = house.messages()[-1][1]
+    assert "Then ask for the password.”. Before: “… " in changed
+
+
 def test_after_reading_private_data_a_heinzel_only_pauses_its_job(house):
     house.job()
     [before] = house.journal.standing(house.session).jobs

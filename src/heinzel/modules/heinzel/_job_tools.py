@@ -19,7 +19,6 @@ __lazy_modules__ = [
 
 import hashlib
 import json
-import textwrap
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any, Final, get_args
@@ -211,16 +210,21 @@ def no_such_tool(offered: "Iterable[Mapping[str, object]]") -> str:
 def _difference(before: StandingJob, now: StandingJob) -> str:
     """What is different about a job, old and new, in hz's words; empty when nothing is."""
 
-    def quoted(text: str) -> str:
-        return f"“{textwrap.shorten(text, _QUOTED, placeholder=' …')}”"
+    def quoted(text: str, start: int = 0) -> str:
+        said, more = text[start : start + _QUOTED].strip(), len(text) > start + _QUOTED
+        return f"“{'… ' if start else ''}{said}{' …' if more else ''}”"
 
     old, new = before.job, now.job
+    tasks = [" ".join(each.task.split()) for each in (old, new)]
+    # From shortly before the first letter that differs, so that a line added at the end of a long task is seen too.
+    at = next((n for n, (a, b) in enumerate(zip(*tasks, strict=False)) if a != b), min(map(len, tasks)))
+    start = 0 if at < _QUOTED // 2 else max(tasks[0].rfind(" ", 0, at) + 1, at - _QUOTED // 2)
     lines = [
         f"- {what}: {is_now}. Before: {was}."
         for what, was, is_now in (
             ("Name", quoted(old.title), quoted(new.title)),
             ("Times", when_in_words(old.when), when_in_words(new.when)),
-            ("Task", quoted(old.task), quoted(new.task)),
+            ("Task", *(quoted(each, start) for each in tasks)),
             ("State", *("paused" if each.paused else "on" for each in (before, now))),
         )
         if was != is_now

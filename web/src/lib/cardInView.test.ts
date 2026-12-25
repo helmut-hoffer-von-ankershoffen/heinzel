@@ -78,7 +78,7 @@ it("doesn't follow what the person opened in the card", () => {
   size.card = 500;
   view.arrived();
   list.dispatchEvent(new Event("pointerdown"));
-  size.card = 700; // "The whole task" is open now
+  size.card = 700; // something in it was opened
   resized();
   expect(list.scrollTop).toBe(shown(500));
 });

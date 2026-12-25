@@ -1,6 +1,6 @@
 // The card of a new Heinzel in the chat: how it looks, its name, what it is there for, when it works, where it tells
 // you, what it may use, what it costs and how to end it. One press makes it; nothing on the card can be changed, and its
-// prompts can be read in place. After the press the same card says what hz knows of the first run and the next one.
+// prompts stand there word for word, never folded. After the press the same card says what hz knows of the first run and the next one.
 import { ArrowRight, Bell, BellOff, CirclePause, Clock, Gauge, ShieldCheck, Sun, TriangleAlert } from "lucide-react";
 import { type ReactNode, useId } from "react";
 import { HeinzelAvatar } from "@/components/HeinzelAvatar";
@@ -61,6 +61,13 @@ export function NewHeinzelCard({
         <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{role}</p>
       </Portrait>
       <hr className="border-border" />
+      {/* Never folded: the yes covers these words, and a notification carries the title. */}
+      {jobs.map((job) => (
+        <div key={job.job_id} className="flex flex-col gap-1 border-l-2 border-border pl-3">
+          <p className="font-medium [overflow-wrap:anywhere]">{seen(job.title)}</p>
+          <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{job.task.split("\n").map(seen).join("\n")}</p>
+        </div>
+      ))}
       <ul className="flex flex-col gap-2">
         {jobs.map((job) => (
           <Fact key={job.job_id} icon={Clock}>
@@ -83,15 +90,6 @@ export function NewHeinzelCard({
         )}
         <Fact icon={CirclePause}>{t("jobs.new.end", { name })}</Fact>
       </ul>
-      <details className="text-muted-foreground">
-        <summary className="w-fit cursor-pointer py-1 text-xs pointer-coarse:py-3.5">{t("jobs.new.told")}</summary>
-        {jobs.map((job) => (
-          <div key={job.job_id} className="border-l-2 border-border pl-3">
-            {jobs.length > 1 && <p className="font-medium">{job.title}</p>}
-            <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{job.task.split("\n").map(seen).join("\n")}</p>
-          </div>
-        ))}
-      </details>
       {problem && <p role="alert">{problem}</p>}
       <div className="flex flex-wrap gap-2">
         <Button type="button" variant="solid" data-pane-action disabled={busy} onClick={() => onAnswer(true)}>

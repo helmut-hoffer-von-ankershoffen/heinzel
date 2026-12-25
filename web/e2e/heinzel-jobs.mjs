@@ -629,11 +629,12 @@ async function created(options) {
     assert.deepEqual(await card.getByRole("button").allTextContents(), [`Create ${heinzel.name}`, "Not now"]);
     assert.equal(await card.getByRole("textbox").count(), 0, "nothing on the card is typed into");
     await sound("card", card);
-    const told = card.getByText(heinzel.jobs[0].task);
-    assert.ok(!(await told.isVisible()), "the prompt is closed until somebody wants to read it");
-    await press(card.getByText("The whole task"));
-    await told.waitFor();
-    await sound("told", card);
+    for (const words of [heinzel.jobs[0].title, heinzel.jobs[0].task]) {
+      assert.ok(
+        await card.getByText(words, { exact: true }).isVisible(),
+        `the yes covers it, so it is shown: ${words}`,
+      );
+    }
     await press(card.getByRole("button", { name: `Create ${heinzel.name}` }));
     await page.getByText(after).waitFor();
     assert.deepEqual(hz.presses, [{ session_id: pip, ask_id: "ask-e", digest: digest("e"), yes: true }]);
