@@ -24,7 +24,8 @@ vi.mock("./Point", async (original) => {
 });
 
 const picker = () => screen.queryByRole("dialog", { name: "Pick what should be different" });
-const opening = () => screen.queryByText("Suggest a change is opening…");
+const opening = () => screen.queryByText("Suggest a change is opening…", { selector: "[aria-hidden]" });
+const spoken = () => screen.queryByText("Suggest a change is opening…", { selector: "[role=status]" });
 let quiet = () => {};
 
 // jsdom has neither; the app cancels its wait as it goes, after every test's own end.
@@ -51,7 +52,11 @@ it("loads the picker in a quiet moment, and says that it opens when pressed befo
   await vi.waitFor(() => expect(network.asked).toBe(1));
 
   act(startPointing);
-  expect(opening()).toHaveRole("status"); // in the same moment, nothing awaited
+  expect(opening()).toBeVisible(); // in the same moment, nothing awaited
+  // A screen reader speaks what changes in a status line it knows, not one that comes with its words.
+  const line = opening()?.parentElement?.querySelector("[role=status]");
+  expect(line).toBeEmptyDOMElement();
+  await vi.waitFor(() => expect(spoken()).toBe(line));
   expect(picker()).toBeNull();
   network.answer();
   await vi.waitFor(() => expect(picker()).toBeInTheDocument());
