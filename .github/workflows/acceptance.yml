@@ -19,6 +19,9 @@ run-name: Acceptance ${{ inputs.candidate_wheel_url || inputs.expected_version }
 # one verdict line the release driver reads, as the serial job did. An incomplete or mixed set of shards fails.
 # The Linux update shard checks its VM's anonymous GitHub quota first; when that address is drained for longer than
 # four minutes it hands the unchanged shard to `second-host`, which runs it once (run_acceptance.py SECOND_HOST_AFTER_SECONDS).
+# Strangers behind the same address can also use the quota up while the shard runs. Then its case is REFUSED: nothing was
+# tested. For this one reason, and when no case failed, the shard runs once more on `fresh-machine`. Both runs say so, the
+# refused result stays as an artifact, and a refusal there is final. Without a receipt from there the reduction fails.
 # The published updater's release lookup is anonymous by design, with or without a token: the harness only measures
 # that quota (GET /rate_limit, which costs none of it), announces any wait and refuses after 15 minutes, naming the cause.
 # The macOS shards get the job's read-only token, because our own Macs share one address and its 60 anonymous requests
@@ -176,6 +179,7 @@ jobs:
       CANDIDATE_PROFILE_URL: ${{ inputs.candidate_profile_url || '' }}
       SHARD: ${{ matrix.shard }}
       NO_SANDBOX: ${{ matrix.os == 'ubuntu-24.04' && 'true' || 'false' }} # a disposable hosted VM; Chrome's sandbox needs user namespaces the image restricts
+      FRESH_MACHINE: ${{ matrix.os == 'ubuntu-24.04' && matrix.shard == 'update' && 'true' || 'false' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -215,6 +219,7 @@ jobs:
           --candidate-profile-url "$CANDIDATE_PROFILE_URL"
           --chrome-no-sandbox "$NO_SANDBOX"
           --release-quota-wait-seconds 900
+          --fresh-machine "$FRESH_MACHINE"
           --shard "$SHARD"
       - name: Summarize the shard
         if: always() && steps.host.outputs.second_host != 'true'
@@ -228,8 +233,15 @@ jobs:
           path: /tmp/hz-acceptance-*/case*/shots/*.png
           if-no-files-found: ignore
           retention-days: 3
+      - name: Hand the refused shard to a fresh machine
+        if: hashFiles('reports/fresh-machine/result.json') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: acceptance-fresh-machine-Linux-update-${{ github.run_attempt }}
+          path: reports/fresh-machine/result.json
+          if-no-files-found: error
       - name: Upload the shard receipt
-        if: always() && steps.host.outputs.second_host != 'true'
+        if: always() && steps.host.outputs.second_host != 'true' && hashFiles('reports/fresh-machine/result.json') == ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: acceptance-shard-${{ runner.os }}-${{ matrix.shard }}
@@ -255,6 +267,7 @@ jobs:
       CANDIDATE_PROFILE_URL: ${{ inputs.candidate_profile_url || '' }}
       SHARD: update
       NO_SANDBOX: "true"
+      FRESH_MACHINE: "true"
     steps:
       - name: Download the hand-over marker of this attempt
         # This run's artifacts through the runtime token: no `actions` scope. No marker downloads nothing.
@@ -292,6 +305,7 @@ jobs:
           --candidate-profile-url "$CANDIDATE_PROFILE_URL"
           --chrome-no-sandbox "$NO_SANDBOX"
           --release-quota-wait-seconds 900
+          --fresh-machine "$FRESH_MACHINE"
           --shard "$SHARD"
       - name: Summarize the shard
         if: always() && steps.handed.outputs.run == 'true'
@@ -302,6 +316,92 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: acceptance-screens-Linux-update
+          path: /tmp/hz-acceptance-*/case*/shots/*.png
+          if-no-files-found: ignore
+          retention-days: 3
+      - name: Hand the refused shard to a fresh machine
+        if: steps.handed.outputs.run == 'true' && hashFiles('reports/fresh-machine/result.json') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: acceptance-fresh-machine-Linux-update-${{ github.run_attempt }}
+          path: reports/fresh-machine/result.json
+          if-no-files-found: error
+      - name: Upload the shard receipt
+        if: always() && steps.handed.outputs.run == 'true' && hashFiles('reports/fresh-machine/result.json') == ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: acceptance-shard-Linux-update
+          path: reports/acceptance/result.json
+          if-no-files-found: error
+
+  fresh-machine:
+    # Runs the Linux update shard once more when only the GitHub quota of its machine refused it, else does nothing.
+    name: Acceptance shard (ubuntu-24.04, update, fresh machine)
+    needs: [pins, shard, second-host]
+    if: ${{ !cancelled() && needs.pins.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240 # as on the second host; a refusal here is final
+    permissions:
+      contents: read # never more than release-tail.yml grants this called workflow
+    env:
+      EXPECTED_VERSION: ${{ needs.pins.outputs.expected_version }}
+      EXPECTED_APP_VERSION: ${{ needs.pins.outputs.expected_app_version }}
+      EXPECTED_WHEEL_SHA256: ${{ needs.pins.outputs.accept_wheel_sha256 }}
+      EXPECTED_PROFILE_SHA256: ${{ needs.pins.outputs.accept_profile_sha256 }}
+      CANDIDATE_WHEEL_URL: ${{ inputs.candidate_wheel_url || '' }}
+      CANDIDATE_WHEEL_SHA256: ${{ inputs.candidate_wheel_sha256 || '' }}
+      CANDIDATE_PROFILE_URL: ${{ inputs.candidate_profile_url || '' }}
+      SHARD: update
+      NO_SANDBOX: "true"
+      FRESH_MACHINE: "false"
+    steps:
+      - name: Download the refused result of this attempt
+        # This run's artifacts through the runtime token: no `actions` scope. No marker downloads nothing.
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: acceptance-fresh-machine-Linux-update-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/refused # the checkout below empties the workspace
+          merge-multiple: true
+      - id: handed
+        name: Was the update shard refused for the quota alone?
+        run: |
+          if [ -f "$RUNNER_TEMP/refused/result.json" ]; then echo run=true; else echo run=false; fi >> "$GITHUB_OUTPUT"
+      - if: steps.handed.outputs.run == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: steps.handed.outputs.run == 'true'
+        uses: ./.github/actions/setup-uv
+        with:
+          enable-cache: false
+      - if: steps.handed.outputs.run == 'true'
+        run: uv python install 3.15
+      - name: Run the acceptance harness
+        if: steps.handed.outputs.run == 'true'
+        env:
+          TMPDIR: /tmp
+        run: >-
+          exec "$(uv python find 3.15)" -I scripts/acceptance/run_acceptance.py
+          --expect-version "$EXPECTED_VERSION"
+          --expect-app-version "$EXPECTED_APP_VERSION"
+          --accept-wheel-sha256 "$EXPECTED_WHEEL_SHA256"
+          --accept-profile-sha256 "$EXPECTED_PROFILE_SHA256"
+          --candidate-wheel-url "$CANDIDATE_WHEEL_URL"
+          --candidate-wheel-sha256 "$CANDIDATE_WHEEL_SHA256"
+          --candidate-profile-url "$CANDIDATE_PROFILE_URL"
+          --chrome-no-sandbox "$NO_SANDBOX"
+          --release-quota-wait-seconds 900
+          --fresh-machine "$FRESH_MACHINE"
+          --shard "$SHARD"
+      - name: Summarize the shard
+        if: always() && steps.handed.outputs.run == 'true'
+        run: >-
+          "$(uv python find 3.15)" -I scripts/acceptance/summary.py >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload what the browser saw when a case failed
+        if: failure() && steps.handed.outputs.run == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: acceptance-screens-Linux-update-fresh
           path: /tmp/hz-acceptance-*/case*/shots/*.png
           if-no-files-found: ignore
           retention-days: 3
@@ -316,7 +416,7 @@ jobs:
   acceptance:
     # The name the release driver requires: one job and one verdict per OS, as before sharding.
     name: Acceptance (${{ matrix.os }})
-    needs: [pins, shard, second-host]
+    needs: [pins, shard, second-host, fresh-machine]
     if: ${{ !cancelled() && needs.pins.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10

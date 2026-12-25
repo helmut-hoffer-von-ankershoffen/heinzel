@@ -165,6 +165,9 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
         "if [ -f reports/second-host/quota.json ]": (
             "asks whether the first host handed the update shard to the second host in this attempt"
         ),
+        'if [ -f "$RUNNER_TEMP/refused/result.json" ]': (
+            "asks whether only the GitHub quota of its machine refused the update shard in this attempt"
+        ),
     },
     "docs.yml": {
         "sudo sed -i ": "selects the primary signed Ubuntu archive before browser dependency installation",
@@ -2614,7 +2617,7 @@ def test_sharded_release_acceptance_keeps_one_named_job_receipt_and_verdict_per_
     assert "--bridge-quota-wait-seconds" not in run
     reduce = jobs["acceptance"]
     assert reduce["name"] == "Acceptance (${{ matrix.os }})"
-    assert reduce["needs"] == ["pins", "shard", "second-host"]
+    assert reduce["needs"] == ["pins", "shard", "second-host", "fresh-machine"]
     assert {(entry["os"], entry["runner_os"]) for entry in reduce["strategy"]["matrix"]["include"]} == {
         ("macos-latest", "macOS"),
         ("ubuntu-24.04", "Linux"),
