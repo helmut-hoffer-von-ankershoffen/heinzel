@@ -403,22 +403,23 @@ async function walk(browser, engine, width, touch, still = false) {
   await context.close();
 }
 
-try {
-  for (const [engine, type] of Object.entries({ chromium, webkit })) {
-    if (only && !only.startsWith(engine)) continue;
-    const browser = await type.launch();
-    try {
-      for (const width of [390, 1280]) for (const touch of [true, false]) await walk(browser, engine, width, touch);
-      await walk(browser, engine, 1280, false, true);
-    } catch (error) {
-      const page = browser.contexts().at(-1)?.pages()[0];
-      if (pictures) await page?.screenshot({ path: `${pictures}/failed-${engine}.png` });
-      throw error;
-    } finally {
-      await browser.close();
-    }
+async function walks([engine, type]) {
+  const browser = await type.launch();
+  try {
+    for (const width of [390, 1280]) for (const touch of [true, false]) await walk(browser, engine, width, touch);
+    await walk(browser, engine, 1280, false, true);
+  } catch (error) {
+    const page = browser.contexts().at(-1)?.pages()[0];
+    if (pictures) await page?.screenshot({ path: `${pictures}/failed-${engine}.png` });
+    throw error;
+  } finally {
+    await browser.close();
   }
-} finally {
-  await server.close();
 }
+
+// Both browsers side by side; one that fails does not take the server from the other.
+const engines = Object.entries({ chromium, webkit }).filter(([engine]) => !only || only.startsWith(engine));
+const ends = await Promise.allSettled(engines.map(walks));
+await server.close();
+for (const end of ends) if (end.status === "rejected") throw end.reason;
 console.log(JSON.stringify(result));

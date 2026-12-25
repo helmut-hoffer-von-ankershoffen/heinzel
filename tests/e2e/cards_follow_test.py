@@ -40,7 +40,5 @@ def test_what_a_hand_pulls_comes_along_and_goes_or_springs_back():
     assert result.returncode == 0, result.stderr
     found = json.loads(result.stdout.strip().splitlines()[-1])
     hands = ["390-touch", "390-mouse", "1280-touch", "1280-mouse", "1280-mouse-still"]
-    assert found == {
-        "walked": [f"{engine}-{hand}" for engine in ("chromium", "webkit") for hand in hands],
-        "errors": [],
-    }
+    assert found["errors"] == []
+    assert sorted(found["walked"]) == sorted(f"{engine}-{hand}" for engine in ("chromium", "webkit") for hand in hands)
