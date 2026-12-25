@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { Play } from "lucide-react";
 import { afterEach, expect, it, vi } from "vitest";
 import { FooterItem, footerPaneProblems, paneStructureProblems } from "./FooterItem";
+import { FOOTER_RELOCATED } from "./FooterLayout";
 import { PaneAction, PaneActions } from "./PaneActions";
 
 const clients: QueryClient[] = [];
@@ -101,6 +102,52 @@ it("keeps a footer action fixed at child-only query mutation delivery before res
   const disconnectedBefore = disconnected.mock.calls.length;
   unmount();
   expect(disconnected).toHaveBeenCalledTimes(disconnectedBefore + 1);
+});
+
+it("keeps a pressed action under the pointer when the footer moves its icon, then follows the icon", () => {
+  vi.useFakeTimers();
+  let icon = 549;
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    if (this.tagName === "SPAN" && this.dataset.state === "ok") return new DOMRect(icon, 700, 32, 32);
+    return this.matches(".viewport-popover") ? new DOMRect(0, 0, 288, 150) : new DOMRect();
+  });
+  const moveIcon = (by: number) => {
+    icon += by;
+    fireEvent(window, new Event(FOOTER_RELOCATED));
+  };
+  try {
+    render(
+      <FooterItem
+        label="Updates"
+        state="ok"
+        text="Updates"
+        actions={
+          <PaneAction icon={Play} onClick={() => {}}>
+            Update
+          </PaneAction>
+        }
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Updates" }));
+    const action = screen.getByRole("button", { name: "Update" });
+    const left = () => Number.parseFloat((action.closest(".viewport-popover") as HTMLElement).style.left);
+    expect(left()).toBe(293);
+    // Not pressed, the pane stays with its icon.
+    moveIcon(10);
+    expect(left()).toBe(303);
+    // A late answer took the name beside another icon: this one moves while the button is down.
+    fireEvent.pointerDown(action, { button: 0, isPrimary: true });
+    moveIcon(195);
+    expect(left()).toBe(303);
+    // A finger's click comes a moment after its release, and must still find the button.
+    fireEvent.pointerUp(action, { button: 0, isPrimary: true });
+    vi.advanceTimersByTime(100);
+    expect(left()).toBe(303);
+    vi.advanceTimersByTime(1000);
+    expect(left()).toBe(498);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it("keeps a pinned footer pane above a neighbouring hover preview", async () => {
