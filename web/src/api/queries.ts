@@ -8,13 +8,10 @@ import { keys } from "./keys";
 import type { components } from "./schema";
 import { stream } from "./stream";
 
-/** `hz system doctor`; `every` so many milliseconds again while the screen that asks is open. */
+/** Asked again every so many milliseconds while a screen shows it, and when the person comes back to its window. */
+const again = (every: number | false) => ({ refetchInterval: every, ...(every ? { refetchOnWindowFocus: true } : {}) });
 export const useDoctor = (every: number | false = false) =>
-  useQuery({
-    queryKey: keys.system.doctor,
-    queryFn: () => unwrap(api.GET("/system/doctor")),
-    refetchInterval: every,
-  });
+  useQuery({ queryKey: keys.system.doctor, queryFn: () => unwrap(api.GET("/system/doctor")), ...again(every) });
 
 /** hz just saved what the doctor may have asked for: where its findings are shown it looks again; nobody waits for it. */
 export const askDoctorAgain = (client: QueryClient) =>
@@ -102,7 +99,8 @@ export function usePlayful(): boolean {
   const value = config.data?.settings.find((s) => s.section === "hz" && s.key === "playful")?.value;
   return config.data !== undefined && value !== false;
 }
-export const useProfile = () => useQuery({ queryKey: keys.org.show, queryFn: () => unwrap(api.GET("/org/show")) });
+export const useProfile = (every: number | false = false) =>
+  useQuery({ queryKey: keys.org.show, queryFn: () => unwrap(api.GET("/org/show")), ...again(every) });
 export const useTeam = (enabled = true) =>
   useQuery({ queryKey: keys.team.show, queryFn: () => unwrap(api.GET("/team/show")), enabled });
 /** `hz heinzel list`: your Heinzelmännchen, one per contract; the sidebar and search read the same list. */

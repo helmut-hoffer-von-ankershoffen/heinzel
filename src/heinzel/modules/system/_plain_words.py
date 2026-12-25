@@ -5,7 +5,7 @@ this file by its path, without hz: nothing but the standard library belongs here
 """
 
 import re
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from typing import NamedTuple
 
 MOST = 8
@@ -54,6 +54,7 @@ _ENTRY = re.compile(
 )
 _PULL = re.compile(r"(?P<via>via )?\[\x23(?P<number>\d+)\]\(")
 _COMMENT = re.compile(r"<!--.*?(?:-->|$)", re.DOTALL)
+_SAID = re.compile(rf"^[ \t]*(?:[-*>] )?(?:\*\*)?{LINE}(?:\*\*)?(?P<said>[^\r\n]*)", re.MULTILINE)
 _LINK = re.compile(r"!?\[([^\]]*)\]\([^)]*\)")
 _END = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9“\"]|hz\b)")
 _INSIDE = re.compile(
@@ -140,18 +141,21 @@ def titled(entry: Entry) -> str | None:
 
 def said(body: str) -> list[str] | None:
     """The sentences a pull request's text gives after `What is new:`; None without such a line, [] for "nothing"."""
-    lines = [line.strip() for line in _COMMENT.sub("", body).splitlines()]
-    found = [words(line.removeprefix(LINE)) for line in lines if line.startswith(LINE)]
+    found = [words(line["said"]) for line in _SAID.finditer(_COMMENT.sub("", body))]
     given = [text for text in found if text]
     if not given:
         return None
     return [text for text in given if text.rstrip(".").lower() != NOTHING]
 
 
-def told(section: str, before: str = "") -> list[str]:
-    """What the titles of a release say that was cut before there were lists; `before` is the release before it."""
+def told(section: str, before: str = "", silent: Collection[int] = ()) -> list[str]:
+    """What the titles of a release say that was cut before there were lists; `before` is the release before it.
+
+    Nothing is said about the pull requests in `silent`.
+    """
     new, again = (
-        [line for entry in found if (line := titled(entry)) is not None] for found in fresh(section, before).values()
+        [line for entry in found if entry.number not in silent and (line := titled(entry)) is not None]
+        for found in fresh(section, before).values()
     )
     return chosen(new, again)
 

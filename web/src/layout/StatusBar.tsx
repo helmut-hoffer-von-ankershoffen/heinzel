@@ -117,7 +117,7 @@ function ReleaseNotes({ version }: { version: string }) {
         </div>
       </section>
       {own && (
-        <div className="mt-2 border-t border-border pt-2 text-xs">
+        <div className="mt-3 text-xs">
           <Sentences lines={own.sentences ?? []} />
         </div>
       )}

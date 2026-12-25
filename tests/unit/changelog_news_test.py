@@ -65,6 +65,21 @@ def test_only_what_an_author_wrote_for_people_counts():
     assert "\n\n### ✨ Features\n\n- **web:** The title number 1" in changelog
 
 
+def test_a_line_counts_in_every_part_of_a_joined_text_however_it_is_marked():
+    body = (
+        "Integrates feat(web): one\r\n\r\n# Integrated: one\r\n\r\nWhat is new: You see one.\r\n\r\n"
+        "# Integrated: two\n\n- What is new: You can hear two.\n**What is new:** You can feel three.\n"
+        "> What is new: You can taste four.\n\nNobody asks what is new: here it is no line of its own.\n"
+    )
+    assert news.rule().said(body) == [
+        "You see one.",
+        "You can hear two.",
+        "You can feel three.",
+        "You can taste four.",
+    ]
+    assert news.check("feat: some finished changes", body) == []
+
+
 def test_a_sentence_written_by_hand_counts_instead_of_the_text(monkeypatch):
     monkeypatch.setattr(news, "by_hand", lambda: {1: ["The clock is back."], 2: []})
     entries = [entry("One", 1), entry("Two", 2), entry("Three", 3, via=1)]
@@ -123,7 +138,7 @@ def repo(tmp_path, monkeypatch):
     return path
 
 
-def test_every_version_since_the_last_final_one_is_carried_with_its_own_news(repo):
+def test_every_version_since_the_last_final_one_is_carried_with_its_own_news(repo, monkeypatch):
     lines = [entry(f"Thing number {n} is there", n) for n in range(1, 5)]
     changelog = "# Changelog\n\n" + release("0.9.99rc11", ("✨ Features", lines))
     changelog += release("0.9.98", intro="The clock is back.")
@@ -138,6 +153,9 @@ def test_every_version_since_the_last_final_one_is_carried_with_its_own_news(rep
         ("0.9.98", ["The clock is back."]),
     ]
     assert news.write(written, "0.9.99rc11", iter(()), reader({})) == written, "a second run changes nothing"
+    monkeypatch.setattr(news, "by_hand", lambda: {2: []})  # nobody has it yet
+    written = news.write(changelog, "0.9.99rc11", news.published(repo, "0.9.99rc11"), reader({}))
+    assert "Thing number 2 is there.\n" not in written.partition("### ✨")[0]
 
 
 def test_a_final_version_tells_everything_since_the_final_one_before_it(repo):

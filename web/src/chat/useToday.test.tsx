@@ -30,9 +30,11 @@ const NOTICE = {
 describe("The Doctor card on Today", () => {
   let doctor: unknown;
   let looks = 0;
+  let profile: unknown;
   beforeEach(() => {
     sessionStorage.setItem("hz.token", "test-token");
     looks = 0;
+    profile = { complete: true, missing: [] };
     doctor = report([PROFILE, ...OTHERS], "Your profile isn't complete");
     mockApi({
       "/api/system/doctor": () => {
@@ -40,7 +42,7 @@ describe("The Doctor card on Today", () => {
         return doctor;
       },
       "/api/system/daemon/jobs": [],
-      "/api/org/show": { complete: true, missing: [] },
+      "/api/org/show": () => profile,
       "/api/system/config/show": { files: [], settings: [] },
       "/api/system/config/set": "/config.toml",
       "/api/system/notify/list": { notices: [NOTICE], waiting: 0, native: "" },
@@ -72,10 +74,12 @@ describe("The Doctor card on Today", () => {
 
   it("looks again within a minute for what was solved elsewhere", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
+    profile = { complete: false, missing: ["org.role"] };
     const { result } = show();
-    await waitFor(() => expect(result.current.today.cards).toHaveLength(1));
+    await waitFor(() => expect(result.current.today.cards).toHaveLength(2)); // Doctor's, and "Finish your profile"
     const before = looks;
     doctor = report([], "");
+    profile = { complete: true, missing: [] };
     await act(() => vi.advanceTimersByTimeAsync(60_000));
     expect(looks).toBeGreaterThan(before);
     await waitFor(() => expect(result.current.today.cards).toEqual([]));

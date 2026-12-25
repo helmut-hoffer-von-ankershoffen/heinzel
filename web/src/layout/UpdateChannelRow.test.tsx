@@ -100,15 +100,15 @@ describe("channel words", () => {
   it("says why nothing is on Beta, from what the channels take now, and what it gets until then", () => {
     const empty = (dev: string | null) => channelsToday({ beta: "0.9.98", dev, beta_is_stable: true })[0];
     expect(empty("0.9.99rc75")).toBe(
-      "Beta today: empty, because the test versions of 0.9.99 go to Dev only; until then it gets Stable's 0.9.98.",
+      "Beta today: Stable's 0.9.98 until it gets its own, because the test versions of 0.9.99 go to Dev only.",
     );
     expect(empty("0.9.99")).toBe(
-      "Beta today: empty, because 0.9.99 has not passed all tests for Beta yet; until then it gets Stable's 0.9.98.",
+      "Beta today: Stable's 0.9.98 until it gets its own, because 0.9.99 has not passed all tests for Beta yet.",
     );
     // Dev at Stable's version, at a build, or not known now: no reason is claimed that the channels don't give.
     for (const dev of ["0.9.98", "0.9.99.dev3", null])
       expect(empty(dev)).toBe(
-        "Beta today: empty, because no next version is ready to try; until then it gets Stable's 0.9.98.",
+        "Beta today: Stable's 0.9.98 until it gets its own, because no next version is ready to try.",
       );
   });
 

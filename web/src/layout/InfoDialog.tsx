@@ -137,7 +137,7 @@ function Everything({ newer }: Readonly<{ newer: boolean }>) {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus(), []); // the button that opened it is gone
   return (
-    <div className="mt-6 border-t border-border pt-4">
+    <div className="mt-8">
       <h3 ref={heading} tabIndex={-1} className="mb-3 text-ui font-medium outline-none">
         {t("changelog.everything")}
       </h3>

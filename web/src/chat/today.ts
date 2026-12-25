@@ -144,7 +144,7 @@ function loadDismissed(): Set<string> {
 export function useToday({ deferSetup = false }: { deferSetup?: boolean } = {}) {
   const doctor = useDoctor(MINUTE);
   const jobs = useJobs();
-  const profile = useProfile();
+  const profile = useProfile(MINUTE);
   const notices = useNotices();
   const [dismissed, setDismissed] = useState(loadDismissed);
   const events = eventCards(notices.data);
