@@ -124,6 +124,11 @@ def not_trashed(app: Path) -> str:
     return f"Kept       the app you had before, for macOS did not take it into the Trash: {app}"
 
 
+def not_told_apart(app: Path) -> str:
+    """The step row about an app hz replaced and did not delete, for its note of the person's app can't be read."""
+    return f"Kept       an app that may be your own, for hz can't read its note about it: {app}"
+
+
 def trash_failed(app: Path, *, everyone: bool) -> Problem:
     """Such a copy could not be moved."""
     return Problem(

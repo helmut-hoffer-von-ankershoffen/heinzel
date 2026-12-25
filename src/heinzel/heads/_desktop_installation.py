@@ -676,8 +676,9 @@ def _staging(applications: Path, config: Path, folder: Path | None = None) -> Ge
 def _recover_before_use(home: Path, config: Path) -> bool:
     if not os.path.lexists(config / _JOURNAL):
         previous.tidy(config)
-        system = [SYSTEM_APPLICATIONS] if system_applications_usable() else []
-        clear_stale_staging([config, home / "Applications", *system], lambda app: _in_use(app) or widget.in_use(app))
+        beside = [home / "Applications", *([SYSTEM_APPLICATIONS] if system_applications_usable() else [])]
+        if not previous.unreadable(config):
+            clear_stale_staging([config, *beside], lambda app: _in_use(app) or widget.in_use(app))
         return True
     with _desktop_use(config) as locked:
         if not locked or _any_in_use(home):
@@ -895,6 +896,7 @@ def _install_steps(  # noqa: PLR0913, PLR0917 - the options of install_desktop, 
     if state != "deferred":
         theirs.clear()  # beside an app that was up to date
         _confirm_installed(bundle, config, reporter)
+    notes += map(say.not_told_apart, previous.doubtful(config))
     return state
 
 
@@ -1045,9 +1047,7 @@ def uninstall_desktop(
     notes = [] if notes is None else notes
     with step("uninstall", "run") as result, _locked_config(home, reporter) as config:
         removed = _uninstall_steps(home, config, notes, reporter)
-        previous.drop(config)
-        if (left := previous.place(config)) is not None:
-            notes.append(say.not_trashed(left))
+        notes += previous.uninstalled(config)
         result.update({"outcome": "removed" if removed else "absent", "path": str(removed) if removed else None})
         return removed
 

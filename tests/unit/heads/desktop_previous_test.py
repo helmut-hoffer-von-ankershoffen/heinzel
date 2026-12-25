@@ -8,6 +8,7 @@ import errno
 import json
 import shutil
 import subprocess
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -16,7 +17,7 @@ from rich.console import Console
 from typer.testing import CliRunner
 
 from heinzel import __version__
-from heinzel.heads import _desktop_bundle, _desktop_closing, _desktop_release, _desktop_seal
+from heinzel.heads import _desktop_bundle, _desktop_closing, _desktop_release, _desktop_seal, _desktop_stale
 from heinzel.heads import _desktop_installation as desktop
 from heinzel.heads import _desktop_previous as previous
 from heinzel.heads import _desktop_update as update
@@ -561,26 +562,161 @@ def test_an_uninstall_deletes_no_app_the_person_had_and_got_back(mac, monkeypatc
         assert f"macOS did not take it into the Trash: {mac.kept()[0]}/app" in said
 
 
+def back(mac, monkeypatch, variant="electron", version=OLD):
+    """The app the person had downloaded is in its place again, for hz's own did not start."""
+    downloaded(mac, monkeypatch)
+    shutil.rmtree(mac.bundle)
+    make_bundle(mac.bundle.parent, version, variant)
+    mac.open = False
+    assert hz_app("install")[0] == 0
+    assert previous.put_back(__version__) == mac.bundle
+    assert (mac.release, mac.kept()) == (version, [])
+
+
+def runs_and_quits(mac, monkeypatch):
+    """It is used, the server looks meanwhile, and as it quits it asks for its update, like after every use."""
+    now = SimpleNamespace(create_time=lambda: mac.bundle.stat().st_ctime + 1)
+    monkeypatch.setattr(previous, "psutil", SimpleNamespace(Process=lambda: now))
+    monkeypatch.setattr(_app, "_eligible_for_refresh", lambda _kernel: False)
+    monkeypatch.setattr(_desktop_seal, "inspect_bundle", lambda b: _desktop_seal.SealReport(b, None, "none", ""))
+    mac.crashes = None
+    assert hz_app("open")[0] == 0
+    with suppress(desktop.DesktopInstallationError):  # hz's own version is not tried again
+        desktop.install_desktop(__version__, mac.executable, update_only=True)
+    previous.forget()  # another hz, which waited for its own app to start, sees this one run
+    mac.open = False
+    _app._refresh_after_exit(None, mac.home)
+
+
+@pytest.mark.parametrize(("variant", "version"), [("electron", OLD), ("native", OLD), ("native", __version__)])
+def test_an_uninstall_deletes_no_app_that_came_back_and_was_used(mac, monkeypatch, variant, version):
+    back(mac, monkeypatch, variant, version)
+    for _ in range(2):
+        runs_and_quits(mac, monkeypatch)
+    assert mac.release == version
+    assert hz_app("uninstall")[0] == 0
+    assert (mac.kept(), mac.trashed()) == ([], [version])
+    assert not (mac.config / previous.RECORD).exists()
+
+
+def test_an_app_that_came_back_and_was_used_does_so_after_the_next_version_too(mac, monkeypatch):
+    back(mac, monkeypatch, "native")
+    runs_and_quits(mac, monkeypatch)
+    assert desktop.install_desktop("99.0.0", mac.executable, update_only=True) == "updated"
+    mac.crashes = 0.0
+    assert hz_app("open")[0] == 1
+    assert (mac.release, mac.trashed()) == (OLD, [])
+
+
+@pytest.fixture
+def unreadable(monkeypatch):
+    """The note of the app before can't be read while this is active."""
+
+    @contextmanager
+    def active():
+        def refuse(_path):
+            raise OSError(errno.EIO, "Input/output error")
+
+        with monkeypatch.context() as now:
+            now.setattr(previous, "private_read", refuse)
+            yield
+
+    return active
+
+
+def a_day_later(monkeypatch):
+    """Whatever an ended install left goes now."""
+    monkeypatch.setattr(_desktop_stale, "STALE_SECONDS", -1)
+
+
 @pytest.mark.parametrize("trash", [True, False], ids=["the Trash takes it", "the Trash does not"])
-def test_a_note_that_can_not_be_read_deletes_no_app(mac, monkeypatch, trash):
+def test_a_note_that_can_not_be_read_deletes_no_app(mac, monkeypatch, unreadable, trash):
     """hz can't tell whose app it has replaced then, so none goes for good."""
     downloaded(mac, monkeypatch)
     mac.open = False
     if not trash:
         (mac.home / ".Trash").rmdir()
+    with unreadable():
+        code, said = hz_app("install")
+        assert (code, mac.native) == (0, True)
+        if trash:
+            assert (mac.kept(), mac.trashed()) == ([], [OLD])
+            return
+        a_day_later(monkeypatch)
+        where = f"{mac.kept()[0]}/app"
+        for told in (said, hz_app("install")[1]):
+            assert f"may be your own, for hz can't read its note about it: {where}" in told
+    assert previous.put_back(__version__) == mac.bundle  # once it can be read again
+    assert mac.release == OLD
+
+
+@pytest.mark.parametrize("trash", [True, False], ids=["the Trash takes it", "the Trash does not"])
+def test_an_uninstall_with_a_note_that_can_not_be_read_deletes_no_app(mac, monkeypatch, unreadable, trash):
+    back(mac, monkeypatch, "native")
+    if not trash:
+        (mac.home / ".Trash").rmdir()
+    with unreadable():
+        code, said = hz_app("uninstall")
+        assert (code, mac.bundle.exists()) == (0, False)
+        if trash:
+            assert (mac.kept(), mac.trashed()) == ([], [OLD])
+            assert not (mac.config / previous.RECORD).exists()  # none is here that it could be about
+            return
+        a_day_later(monkeypatch)
+        where = f"{mac.kept()[0]}/app"
+        assert f"may be your own, for hz can't read its note about it: {where}" in said
+        assert where in hz_app("uninstall")[1]
+    (mac.config / previous.RECORD).unlink()
+    assert hz_app("install")[0] == 0
+    assert (Path(where) / "release").read_text() == OLD
+
+
+def test_a_kill_and_a_note_that_can_not_be_read_delete_no_app_later(mac, monkeypatch, unreadable):
+    def killed(*_arguments, **_options):
+        raise SystemExit
+
+    downloaded(mac, monkeypatch)
+    mac.open = False
+    assert hz_app("install")[0] == 0
     with monkeypatch.context() as now:
-
-        def unreadable(_path):
-            raise OSError(errno.EIO, "Input/output error")
-
-        now.setattr(previous, "private_read", unreadable)
+        now.setattr(desktop, "write_record", killed)  # the old app is on its way back, under its own name
+        now.setattr(previous, "clear", killed)
+        with pytest.raises(SystemExit):
+            previous.put_back(__version__)
+    assert [item.name for item in mac.kept()[0].iterdir()] == [mac.bundle.name]
+    a_day_later(monkeypatch)
+    with unreadable():
         assert hz_app("install")[0] == 0
-    assert mac.native
-    if trash:
-        assert (mac.kept(), mac.trashed()) == ([], [OLD])
-    else:
-        assert previous.put_back(__version__) == mac.bundle  # once it can be read again
-        assert mac.release == OLD
+    assert previous.put_back(__version__) == mac.bundle
+    assert mac.release == OLD
+
+
+def test_a_way_back_that_fails_at_its_first_move_deletes_no_app(mac, monkeypatch, unreadable):
+    """And from then on the note can't be read."""
+    monkeypatch.setattr(_desktop_seal, "inspect_bundle", lambda b: _desktop_seal.SealReport(b, None, "none", ""))
+    downloaded(mac, monkeypatch)
+    mac.open, rename, broken = False, Path.rename, []
+    assert hz_app("install")[0] == 0
+    [folder] = mac.kept()
+
+    def full(path, target):
+        if path == folder / "app" and not broken:
+            broken.append(unreadable())
+            broken[0].__enter__()
+            raise OSError(errno.EIO, "Input/output error")
+        return rename(path, target)
+
+    with monkeypatch.context() as now:
+        now.setattr(Path, "rename", full)
+        mac.crashes = 0.0
+        code, said = hz_app("open")
+    a_day_later(monkeypatch)
+    assert (code, mac.native, mac.trashed()) == (1, True, [])
+    assert f"It is still in {folder}/app." in said
+    hz_app("install")
+    broken[0].__exit__(None, None, None)
+    assert hz_app("open")[0] == 1
+    assert (mac.release, mac.open) == (OLD, True)
 
 
 def test_a_downloaded_app_after_a_kill_before_the_swap_still_ends_in_the_trash(mac, monkeypatch):

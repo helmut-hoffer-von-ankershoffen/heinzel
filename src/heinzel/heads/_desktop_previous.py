@@ -9,9 +9,10 @@ for its update as it quit, the old one goes to the Trash, however many versions 
 A note names that folder, and it is written before anything moves. The app itself says the rest: as long as it is in
 the folder it is kept. Both ways are the installer's one journalled swap, so a kill or a full disk at any moment leaves
 the old app in its place or in the noted folder. The note stays when the app is back: it is that one app's mark, so
-that the next version keeps it again, also a native one that the person had downloaded.
+that the next version keeps it again, also a native one that the person had downloaded. While the note can't be read,
+any app that hz replaced may be that one, and hz deletes none.
 
-The installer calls `set_aside`, `tidy`, `clear`, `seen` and `drop` with its lock held; the others take that lock.
+The installer calls `set_aside`, `tidy`, `clear`, `seen` and `uninstalled` with its lock held; the others take it.
 """
 
 import os
@@ -32,6 +33,7 @@ from heinzel.heads._desktop_archive import BUNDLE_NAME
 from heinzel.heads._desktop_receipt import Receipt
 from heinzel.heads._desktop_report import SILENT
 from heinzel.heads._desktop_seal import ForeignAppError
+from heinzel.heads._desktop_stale import STAGE_PREFIX
 from heinzel.heads._desktop_sync import sync_directory
 from heinzel.heads._desktop_unowned import to_trash
 from heinzel.kernel import private_read, private_write
@@ -90,6 +92,11 @@ def _read(config: Path) -> _Previous | None:
         return None
 
 
+def unreadable(config: Path) -> bool:
+    """Whether there is a note that can't be read: any app hz replaced may be the person's then."""
+    return _read(config) is None and os.path.lexists(config / RECORD)
+
+
 def set_aside(record: Receipt, staging: Path, config: Path) -> None:
     """Note that the app of `record` is kept in `staging` once the native one is in its place.
 
@@ -122,32 +129,66 @@ def tidy(config: Path) -> Path | None:
 def clear(folder: Path, config: Path) -> None:
     """Remove `folder` of an ended install, unless it keeps the app that was replaced.
 
-    With a note that is there and can't be read, the app in it may be that one. Then that goes to the Trash.
+    With a note that is there and can't be read, the app in it may be that one. Then that goes to the Trash. It stays if
+    macOS refuses, and so does one that was about to go back: without the `.app`, `_desktop_stale` leaves it alone.
     """
     if tidy(config) == folder:
         return
-    app = folder / BUNDLE_NAME
-    if _read(config) is None and os.path.lexists(config / RECORD) and os.path.lexists(app):
-        try:
-            to_trash(app, config.parent.parent)
-        except OSError:
+    if unreadable(config):
+        app = folder / BUNDLE_NAME
+        if os.path.lexists(app):
+            try:
+                to_trash(app, config.parent.parent)
+            except OSError:
+                with suppress(FileNotFoundError):  # it is in the Trash, but the disk did not confirm it
+                    app.rename(folder / _KEPT)
+        if os.path.lexists(folder / _KEPT):
             return
     with suppress(FileNotFoundError):
         shutil.rmtree(folder)
 
 
+def doubtful(config: Path) -> list[Path]:
+    """Where apps stayed that may be the person's, while the note that would tell can't be read."""
+    from heinzel.heads import _desktop_installation as installer  # noqa: PLC0415 - it imports this module
+
+    if not unreadable(config):
+        return []
+    beside = [bundle.parent for bundle in installer.bundles(config.parent.parent)]
+    return [app for folder in beside for app in folder.glob(f"{STAGE_PREFIX}*/{_KEPT}")]
+
+
 def drop(config: Path) -> Path | None:
-    """Move the kept app to the Trash and say where it is there; None if there is none, or macOS refused: it stays."""
-    trashed = None
-    if (app := place(config)) is not None:
-        try:
-            trashed = to_trash(app, config.parent.parent)
-        except OSError:
-            return None
-        shutil.rmtree(app.parent, ignore_errors=True)
+    """Move the kept app to the Trash and say where it is there; None if there is none, or macOS refused: it stays.
+
+    With none, the note stays too: it is the mark of the app that is back in its place, however often that runs.
+    """
+    if (app := place(config)) is None:
+        return None
+    try:
+        trashed = to_trash(app, config.parent.parent)
+    except OSError:
+        return None
+    shutil.rmtree(app.parent, ignore_errors=True)
     with suppress(OSError):
         (config / RECORD).unlink()
     return trashed
+
+
+def uninstalled(config: Path) -> list[str]:
+    """No app of hz is here any more: the kept one goes to the Trash, and the note, which marks none now.
+
+    Returns:
+        The lines that say where an app stayed all the same.
+    """
+    drop(config)
+    if (app := place(config)) is not None:
+        return [say.not_trashed(app)]
+    if stayed := doubtful(config):
+        return [say.not_told_apart(app) for app in stayed]
+    with suppress(OSError):
+        (config / RECORD).unlink()
+    return []
 
 
 def came_back(record: Receipt, config: Path) -> bool:
