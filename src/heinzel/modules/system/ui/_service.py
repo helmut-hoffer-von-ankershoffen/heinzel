@@ -23,6 +23,7 @@ from heinzel import (
     Config,
     ConfigEditor,
     ContributionLet,
+    DetailLine,
     HeinzelError,
     Kernel,
     LocalWebRuntime,
@@ -258,8 +259,8 @@ class UiService:
             )
             if value is not None:
                 value, problem = self._with_effects(contribution.record, value)
-            if isinstance(value, StatusItem):  # the host alone says where an icon loads from
-                value = value.model_copy(update={"icon_src": self.icon_src(contribution.record, value.plugin_icon)})
+            if isinstance(value, StatusItem):
+                value = self._with_icons(contribution.record, value)
             entries.append(StatusEntry(**self._entry(contribution, problem), item=value))
         return entries
 
@@ -717,6 +718,21 @@ class UiService:
     def icon_src(self, record: ModuleRecord, name: str | None) -> str | None:
         """Where the app loads the module's own icon `name`, or None: the closed icon shows then."""
         return plugin_icons.plugin_icon_url(self._kernel.modules, record, name)
+
+    def _with_icons(self, record: ModuleRecord, item: StatusItem) -> StatusItem:
+        """The item and its lines with where their own icons load from: the host alone says so."""
+
+        def own(line: DetailLine) -> DetailLine:
+            # An hz that updated itself may still hold a line without an icon of the plugin's own.
+            return line.model_copy(update={"icon_src": self.icon_src(record, getattr(line, "plugin_icon", None))})
+
+        return item.model_copy(
+            update={
+                "icon_src": self.icon_src(record, item.plugin_icon),
+                "detail": [own(line) for line in item.detail],
+                "segments": [own(line) for line in item.segments],
+            }
+        )
 
     def icon_problems(self) -> list[tuple[str, str]]:
         """Icons a plugin declares or ships that can't be drawn, as `(id, problem)`."""
