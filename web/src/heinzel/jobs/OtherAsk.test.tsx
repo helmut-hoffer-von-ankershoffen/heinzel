@@ -10,7 +10,13 @@ import { JobAsks } from "./JobAsks";
 import type { HeinzelAsk, HeinzelJobs, JobWhen } from "./types";
 
 const anton = "hz-01ARZ3NDEKTSV4RRFFQ69G5FAX";
-const often = (every: number): JobWhen => ({ ...job().when, times: [], every_minutes: every });
+const often = (every: number, first: string | null = null, last: string | null = null): JobWhen => ({
+  times: [],
+  days: [],
+  every_minutes: every,
+  first,
+  last,
+});
 const clock = job({ job_id: "job-time", title: "The time", task: "Say what time it is.", when: often(60) });
 const wish = (other: Partial<NonNullable<HeinzelAsk["other"]>>, more: Partial<HeinzelAsk> = {}): HeinzelAsk =>
   ask({
@@ -21,7 +27,7 @@ const wish = (other: Partial<NonNullable<HeinzelAsk["other"]>>, more: Partial<He
     ...more,
   });
 const slower = (more: Partial<HeinzelAsk> = {}) =>
-  wish({ job: { ...clock, when: often(120) }, job_id: clock.job_id }, { was: clock, ...more });
+  wish({ job: { ...clock, when: often(120, "08:00", "22:00") }, job_id: clock.job_id }, { was: clock, ...more });
 
 /** hz: the open question, and what a press on it does to Anton. */
 function hz(open: HeinzelAsk, changed: object | null, more: Record<string, unknown> = {}) {
@@ -37,11 +43,11 @@ function hz(open: HeinzelAsk, changed: object | null, more: Record<string, unkno
     kind: "changed",
     job_id: clock.job_id,
     title: clock.title,
-    line: "“The time”: runs every 2 hours",
-    parts: [{ what: "when", was: "every hour", now: "every 2 hours" }],
+    line: "“The time”: runs every 2 hours from 08:00 to 22:00",
+    parts: [{ what: "when", was: "every hour", now: "every 2 hours from 08:00 to 22:00" }],
     undoes: [],
     undone: false,
-    undo: { also: [], result: [{ what: "when", was: "every 2 hours", now: "every hour" }] },
+    undo: { also: [], result: [{ what: "when", was: "every 2 hours from 08:00 to 22:00", now: "every hour" }] },
     no_undo: "",
   };
   const { calls } = mockApi({
@@ -63,13 +69,13 @@ beforeEach(() => sessionStorage.setItem("hz.token", "test-token"));
 
 it("says how often Anton would come and how often he comes, and one press changes him, with Undo", async () => {
   const calls = hz(slower(), did);
-  const card = await screen.findByRole("region", { name: "Anton: every 2 hours" });
+  const card = await screen.findByRole("region", { name: "Anton: every 2 hours from 08:00 to 22:00" });
   expect(card).toHaveTextContent("Until now: every hour, on the hour, day and night.");
   await expectAccessible(card);
   await userEvent.click(within(card).getByRole("button", { name: "Change Anton" }));
   expect(await screen.findByText("Saved")).toBeVisible();
   expect(await posted(calls, "/heinzel/answer-ask")[0]?.json()).toMatchObject({ session_id: pip, yes: true });
-  expect(await screen.findByText("Anton, “The time”: runs every 2 hours.")).toBeVisible();
+  expect(await screen.findByText("Anton, “The time”: runs every 2 hours from 08:00 to 22:00.")).toBeVisible();
   expect(screen.getByRole("link", { name: "Open Anton" })).toHaveAttribute("href", `/heinzel/${anton}`);
   await userEvent.click(screen.getByRole("button", { name: /^Undo/ }));
   expect(await screen.findByText("Undone")).toBeVisible();

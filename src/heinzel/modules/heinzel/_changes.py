@@ -20,6 +20,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._session_crud",
 ]
 
+import re
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import timedelta
@@ -139,7 +140,9 @@ def _belongs(last: _Step, step: _Step) -> bool:
     return words and step.event.ts - last.event.ts <= TOGETHER
 
 
-def _steps(events: Iterable[SessionEvent]) -> tuple[list[_Step], Callable[[Thing], _State]]:
+def _steps(
+    events: Iterable[SessionEvent], born: list[_Step] | None = None
+) -> tuple[list[_Step], Callable[[Thing], _State]]:
     """Every change, the oldest first, and how each thing stands after all of them."""
     facts, profile, found, latest = Facts(), None, dict[str, _Step](), dict[Thing, _Step]()
 
@@ -157,15 +160,21 @@ def _steps(events: Iterable[SessionEvent]) -> tuple[list[_Step], Callable[[Thing
             apply(facts, event)
         if thing is None or before is None or before.same(after := state(thing)):
             continue
-        if event.data.get("birth") is True or (event.kind == PROFILE and before.saved is None):
-            continue  # it came with the Heinzel
         step = _Step(thing, before, after, (event,))
+        if event.data.get("birth") is True or (event.kind == PROFILE and before.saved is None):
+            if born is not None:
+                born.append(step)  # it came with the Heinzel, so it is no change
+            continue
         last = latest.get(thing)
         if last is not None and _belongs(last, step):
             del found[last.change_id]
             step = _Step(thing, last.before, after, (*last.events, event))
         found[step.change_id] = latest[thing] = step
     return list(found.values()), state
+
+
+def _words(text: str) -> set[str]:
+    return set(re.findall(r"\w+", text.casefold()))
 
 
 def _undone(steps: Sequence[_Step], more: Iterable[str] = ()) -> frozenset[str]:
@@ -327,12 +336,12 @@ class Changes:
         undone_now = [each.model_copy(update={"undone": each.change_id in undone}) for each in reversed(changes)]
         return HeinzelChanges(session_id=self._session, changes=undone_now, more=len(steps) > limit)
 
-    def taken_back(self, most: int = 5) -> list[str]:
+    def taken_back(self, most: int = 5, hidden: frozenset[tuple[str, str]] = frozenset()) -> list[str]:
         """What the person took back of the Heinzel's own changes, one line each, the newest first.
 
         Its history still holds the wish such a change came from. Not what it changed again since, for then the person
         asked anew, or what is so again by now. And nothing that was written after a read, for it may be a stranger's:
-        neither the change itself nor a name the job had then.
+        neither the change itself nor a name the job had then. `hidden`: the words this chat may not hear.
         """
         steps, now = _steps(self._crud.repository.control_read(self._session).events)
         if not (undone := _undone(steps)):
@@ -352,14 +361,28 @@ class Changes:
                 and today[what][0] != read.after.get(what, _NOTHING)[0]
             ]
             if differs and step.change_id in undone and not step.marked("after_reading"):
-                lines.append(_changed(read, differs, today.get("title", _NOTHING)[1]))
+                title = "One of its jobs" if (step.thing[1], "title") in hidden else today.get("title", _NOTHING)[1]
+                lines.append(_changed(read, differs, title))
         return lines[:most]
 
     def written_after_a_read(self) -> frozenset[tuple[Thing, What]]:
-        """What stands today as the Heinzel wrote it after it had read something."""
-        steps, _ = _steps(self._crud.repository.control_read(self._session).events)
-        last = {(step.thing, what): step for step in steps for what in self._read(step).differs}
-        return frozenset(key for key, step in last.items() if step.marked("after_reading"))
+        """What stands today as the Heinzel wrote it after it had read something.
+
+        Also what a person has corrected since, as long as one of the words it brought is left: a letter more does not
+        make a stranger's words theirs.
+        """
+        born = list[_Step]()
+        steps, _ = _steps(self._crud.repository.control_read(self._session).events, born)
+        left = dict[tuple[Thing, What], set[str]]()
+        for step in [*born, *steps]:
+            read = self._read(step)
+            for what in _SHOWN if read.damaged else read.differs:
+                key, now = (step.thing, what), _words(read.after.get(what, _NOTHING)[1])
+                if step.marked("after_reading"):
+                    left[key] = left.get(key, set()) & now | (now - _words(read.before.get(what, _NOTHING)[1]) or now)
+                elif key in left:
+                    left[key] &= now
+        return frozenset(key for key, words in left.items() if words)
 
     def _change(self, read: _Read, plan: "_Plan | str | None") -> HeinzelChange:
         event, step = read.step.event, read.step

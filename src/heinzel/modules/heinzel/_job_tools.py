@@ -32,7 +32,7 @@ from pydantic import ConfigDict, Field, JsonValue, ValidationError
 
 from heinzel import HeinzelError, Kernel
 from heinzel.modules.heinzel._about_itself import LEFT_OUT, withheld, without_words
-from heinzel.modules.heinzel._asked_for import asks_for, wrote
+from heinzel.modules.heinzel._asked_for import asks_for
 from heinzel.modules.heinzel._change_models import MAX_WHY, Author
 from heinzel.modules.heinzel._job_journal import JobJournal, StandingJob
 from heinzel.modules.heinzel._job_models import (
@@ -334,10 +334,13 @@ class JobTools:
         written themselves, and nothing they passed on.
         """
         self._journal, self._session, self._kernel = JobJournal(crud), session, kernel
-        self._notice, self._run, self._rights, self._stranger, self._turn = notice, run, rights, stranger, turn
-        self._hidden = frozenset[tuple[str, str]]() if hears_all else withheld(crud, session)
-        self._message, self._reads_now = message, False
+        self._notice, self._run, self._rights, self._turn = notice, run, rights, turn
+        self._message, self._reads_now, self._saw_role = message, False, ""
         self._saw = {} if run else self._as_the_turn_began()
+        words = frozenset[tuple[str, str]]() if run else withheld(crud, session)
+        self._hidden = words if not hears_all else frozenset[tuple[str, str]]()
+        # Its own words go into every answer: those it wrote after it had read something are the stranger's again.
+        self._stranger = stranger or bool(words)
         self._changes: dict[str, tuple[StandingJob, StandingJob]] = {}
         self._roles: tuple[str, str] | None = None
         self.unread = Unread()
@@ -351,7 +354,9 @@ class JobTools:
     def _as_the_turn_began(self) -> dict[str, HeinzelJob]:
         """The jobs a change is written over: what somebody else writes from now on must not get lost."""
         try:
-            return {each.job.job_id: each.job for each in self._journal.standing(self._session).jobs}
+            now = self._journal.standing(self._session)
+            self._saw_role = now.role
+            return {each.job.job_id: each.job for each in now.jobs}
         except (HeinzelError, OSError):
             return {}  # its page says what is damaged; the talk goes on
 
@@ -581,14 +586,15 @@ class JobTools:
 
     def _change_other(self, change: _Other, said: "Mapping[str, JsonValue]") -> str:
         fields: dict[str, Any] = {name: said[name] for name in ("title", "task", "tell", "today") if name in said}
-        if set(_TIMES) & set(said):
-            fields["when"] = change.when().model_dump()
+        times = change.when if set(_TIMES) & set(said) else None
         ask = Others(self._journal, self._session).propose(
-            change.name, change.job, fields, change.state, after_reading=self._heard_a_stranger()
+            change.name, change.job, fields, times, change.state, after_reading=self._heard_a_stranger()
         )
         other, stands = ask.other, ""
         if other is not None and other.job is not None:
             stands = f" It would run {when_in_words(other.job.when)}."
+        elif other is not None and other.state == "retire":
+            stands = " Your person can bring it back later, on its page."
         return (
             f"The change of {change.name} stands on a card right below your answer.{stands} Nothing is different "
             "before the person presses the button on it; words in the chat are no yes. Say in one short sentence that "
@@ -597,12 +603,12 @@ class JobTools:
 
     def _change_role(self, change: _Role) -> str:
         before = LEFT_OUT if ("", "role") in self._hidden else self._journal.standing(self._session).role
-        heard = self._heard_a_stranger()
-        if heard and not (self._may_ask() and wrote(self._message, before, change.role)):
+        if self._heard_a_stranger():
             self._journal.ask(self._session, HeinzelRole(words=change.role), by="heinzel", after_reading=True)
             return self._waits("What you are there for is")
-        self._journal.set_role(self._session, change.role, Author("heinzel", "" if heard else change.why, self._turn))
-        now = self._journal.standing(self._session).role
+        author = Author("heinzel", change.why, self._turn)
+        self._journal.set_role(self._session, change.role, author, saw=self._saw_role)
+        now = self._saw_role = self._journal.standing(self._session).role
         self._roles = (self._roles or (before, before))[0], now
         return "Done, and it counts at once, also for this answer. Say in one short sentence what is different now."
 
@@ -690,7 +696,7 @@ class JobTools:
 
     def _listed(self) -> str:
         now = self._journal.standing(self._session)
-        self._saw = {each.job.job_id: each.job for each in now.jobs}
+        self._saw, self._saw_role = {each.job.job_id: each.job for each in now.jobs}, now.role
         said: dict[str, Any] = {
             "you_are_there_for": LEFT_OUT if ("", "role") in self._hidden else now.role,
             "jobs": [self._job(without_words(job, self._hidden)) for job in now.jobs],

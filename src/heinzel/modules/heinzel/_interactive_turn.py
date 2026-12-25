@@ -359,7 +359,8 @@ class InteractiveTurn:
                 raise HeinzelError(msg)
             room = _MAX_HISTORY_JSON_BYTES if pace is None else pace.history_bytes
             wakes = job is None and user_proposal_policy is not None
-            hears_all = not (untold or (rights is None and read))
+            # Its own words may repeat private data although nobody read any here: it was made or changed elsewhere.
+            hears_all = rights is not None and rights.hears_what_was_read()
             # A summary, also one made during the turn, may repeat any earlier answer.
             summary = kept_summary(self._crud, session_id, events) if pace is not None and not untold else None
             why = rights.why_untold() if rights is not None and untold else None

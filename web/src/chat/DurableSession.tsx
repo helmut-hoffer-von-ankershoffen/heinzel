@@ -679,8 +679,11 @@ function DurableSessionView({
       await client.invalidateQueries({ queryKey: ["heinzel", kind, sessionId] });
     await client.invalidateQueries({ queryKey: keys.heinzel.sessions }); // the word under the name
   };
-  /** `retry`: a message that got no answer, instead of what stands in the composer. */
-  const send = async (retry?: DurableRequest) => {
+  /**
+   * `retry`: a message that got no answer, instead of what stands in the composer. `from`: "link-" for a text nobody
+   * typed here; hz counts it as somebody else's words (ADR 0198, `passed_on` in `_connected_heard.py`).
+   */
+  const send = async (retry?: DurableRequest, from: "link-" | "" = "") => {
     if (agentChatUnavailable) return;
     if (recoveryBlocked || storageError) {
       setError(true);
@@ -816,7 +819,7 @@ function DurableSessionView({
       request_id,
       message,
       accepted: alreadyAccepted,
-    } = retry ?? pending ?? { request_id: crypto.randomUUID(), message: text };
+    } = retry ?? pending ?? { request_id: `${from}${crypto.randomUUID()}`, message: text };
     const request: DurableRequest = { request_id, message, ...(alreadyAccepted ? { accepted: true } : {}) };
     if ((retry || !pending) && !updateComposer({ pending: request })) {
       setError(true);
@@ -1265,7 +1268,7 @@ function DurableSessionView({
   useEffect(() => {
     if (composerDisabled) return;
     const take = () => {
-      if (takeDurableSend(sessionId, text)) void send();
+      if (takeDurableSend(sessionId, text)) void send(undefined, "link-");
     };
     take();
     window.addEventListener(SEND_REQUESTED, take);

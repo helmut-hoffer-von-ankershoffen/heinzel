@@ -268,3 +268,36 @@ def test_a_terminal_shows_the_card_in_words(two):
     said = plain(render_ask(two.card()))
     assert "another Heinzel would change, Anton" in said
     assert "Today it is:" in said
+
+
+def test_only_every_two_hours_and_never_at_night_is_one_card(two):
+    """The two halves of the sentence may come one after the other, and the hours said first stay."""
+    two.says(**TWO)
+    assert "every 2 hours from 08:00 to 22:00" in two.says(**{"from": "08:00", "to": "22:00"})
+    card = two.card()
+    assert (card.other.job.when.every_minutes, card.other.job.when.first, card.other.job.when.last) == (
+        120,
+        "08:00",
+        "22:00",
+    )
+    two.press()
+    two.says(every_minutes=60)
+    assert two.card().other.job.when == JobWhen(every_minutes=60, first="08:00", last="22:00")
+
+
+def test_no_title_from_a_read_reaches_another_heinzel_s_chat(two):
+    """Neither in what each chat hears, nor in an answer of the tool that asks back or says it is so already."""
+    secret = HeinzelJob(job_id="job-secret", title="Dinner with Eve", task="Say it.", when=HOURLY)
+    with two.helga.user.local("cli"):
+        JobJournal(two.helga.crud).save(two.anton, secret, Author("heinzel", turn="t", after_reading=True))
+        answers = [about_itself(two.helga.crud, two.helga.session)]
+    for wish in (TWO, {"job": "Dinner with Eve", "every_minutes": 60}):
+        with pytest.raises(HeinzelError) as refused:
+            two.says(**wish)
+        answers.append(str(refused.value))
+    two.make("Anton", secret.model_copy(update={"job_id": "job-other", "title": "Other"}))
+    with pytest.raises(HeinzelError, match="More than one") as refused:
+        two.says(**TWO)
+    answers.append(str(refused.value))
+    assert not [answer for answer in answers if "Eve" in answer]
+    assert all("left out" in answer for answer in answers)

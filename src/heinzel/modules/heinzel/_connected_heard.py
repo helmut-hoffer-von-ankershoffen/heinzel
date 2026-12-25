@@ -1,8 +1,9 @@
 """What came into a turn beside the guarded operations, and may hold words somebody else has written.
 
 An approved connected read asks no operation, so their guard does not see it (ADR 0193). A shared page or text comes as
-a message of the person (ADR 0183). What the turn hears counts the same: a Heinzel does not change itself at once on
-what a calendar entry or a page says (ADR 0198).
+a message of the person (ADR 0183), and so does the text of a chat link, which anybody may have written (ADR 0170): the
+app sends it at once, under an id of its own. What the turn hears counts the same: a Heinzel does not change itself at
+once on what a calendar entry or a page says (ADR 0198).
 
 A file of its own, which no published hz has loaded (ADR 0180).
 """
@@ -26,8 +27,11 @@ if TYPE_CHECKING:
 
 
 def passed_on(accepted: "SessionEvent") -> bool:
-    """Whether this message is something the person shared from a device: a page or a text of somebody else."""
-    return accepted.data.get("origin") == "web-device" and (accepted.key or "").startswith("message-share-")
+    """Whether the person did not type this message: a page or text shared from a device, or the text of a chat link."""
+    key = accepted.key or ""
+    return key.startswith("message-link-") or (
+        accepted.data.get("origin") == "web-device" and key.startswith("message-share-")
+    )
 
 
 def capability_of(approvals: "ConnectedReadSetApprovals", session: str, handle: str) -> str:

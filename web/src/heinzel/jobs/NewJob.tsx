@@ -13,7 +13,7 @@ const EMPTY: HeinzelJob = {
   job_id: "",
   title: "",
   task: "",
-  when: { times: ["07:00"], days: [], every_minutes: null },
+  when: { times: ["07:00"], days: [], every_minutes: null, first: null, last: null },
   tell: "every-time",
   today: false,
 };

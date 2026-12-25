@@ -17,7 +17,7 @@ __lazy_modules__ = [
 ]
 
 import contextlib
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Any, Final
 
@@ -27,8 +27,15 @@ from heinzel import HeinzelError
 from heinzel.modules.heinzel._about_itself import withheld, without_words
 from heinzel.modules.heinzel._change_models import Author
 from heinzel.modules.heinzel._changes import Changes
-from heinzel.modules.heinzel._job_journal import JobJournal, StandingJob, digest_of
-from heinzel.modules.heinzel._job_models import ChangedHeinzel, HeinzelAsk, HeinzelJob, NewState, OtherHeinzel
+from heinzel.modules.heinzel._job_journal import JobJournal, StandingJob, different, digest_of
+from heinzel.modules.heinzel._job_models import (
+    ChangedHeinzel,
+    HeinzelAsk,
+    HeinzelJob,
+    JobWhen,
+    NewState,
+    OtherHeinzel,
+)
 from heinzel.modules.heinzel._job_times import when_in_words
 from heinzel.modules.heinzel._personal_profile import PersonalProfile
 from heinzel.modules.heinzel._session_crud import is_retired
@@ -87,8 +94,7 @@ class Others:
         said = list[dict[str, Any]]()
         for each in self.living():
             jobs = list[dict[str, str]]()
-            hidden = withheld(self._crud, each.session)
-            for job in (without_words(job, hidden) for job in each.jobs):
+            for job in self._told(each):
                 entry = {"title": job.job.title, "runs": _when(job)}
                 if words:
                     entry["task"] = job.job.task if len(job.job.task) <= words else _TOO_LONG
@@ -119,7 +125,7 @@ class Others:
         if len(found) > 1 and job:
             found = [each for each in found if any(_same(own.job.title, job) for own in each.jobs)]
         if len(found) != 1:
-            titles = _named(own.job.title for each in living if _same(each.name, name) for own in each.jobs)
+            titles = _named(own.job.title for each in living if _same(each.name, name) for own in self._told(each))
             msg = (
                 f"More than one is called “{name}”; their jobs are {titles}. Ask your person in one short sentence "
                 "which one they mean, then name that job in `job`"
@@ -127,8 +133,12 @@ class Others:
             raise HeinzelError(msg)
         return found[0]
 
-    @staticmethod
-    def _which(one: Living, job: str, *, whole: bool) -> list[StandingJob]:
+    def _told(self, one: Living, jobs: list[StandingJob] | None = None) -> list[StandingJob]:
+        """`jobs` of `one`, or all of its, for the model of this chat: without what was written after a read."""
+        hidden = withheld(self._crud, one.session)
+        return [without_words(each, hidden) for each in (one.jobs if jobs is None else jobs)]
+
+    def _which(self, one: Living, job: str, *, whole: bool) -> list[StandingJob]:
         """The jobs of `one` that are meant: the named one, its only one, or all of them if `whole` allows.
 
         Raises:
@@ -142,16 +152,23 @@ class Others:
             return found[:1]
         if not job and (whole or len(one.jobs) == 1):
             return one.jobs
-        titles = _named(each.job.title for each in one.jobs)
+        titles = _named(each.job.title for each in self._told(one))
         msg = f"{one.name} has these jobs: {titles}. Name one in `job`, or ask your person in one sentence which one"
         raise HeinzelError(msg)
 
     # The card ---------------------------------------------------------------------------------------------------------
 
-    def propose(
-        self, name: str, job: str, fields: dict[str, Any], state: NewState | None, *, after_reading: bool
+    def propose(  # noqa: PLR0913 - who, which job, and the three things that may be different
+        self,
+        name: str,
+        job: str,
+        fields: dict[str, Any],
+        times: Callable[[JobWhen], JobWhen] | None,
+        state: NewState | None,
+        *,
+        after_reading: bool,
     ) -> HeinzelAsk:
-        """Put a change of another Heinzel on a card in this chat.
+        """Put a change of another Heinzel on a card in this chat; `times`: its new times, from those before.
 
         Words and times on a card about the same job that waits already are the start: "every two hours" and then "never
         at night" make one card with both.
@@ -161,7 +178,7 @@ class Others:
         """
         one = self.named(name, job)
         if state == "retire":
-            if fields:
+            if fields or times is not None:
                 msg = "Retiring is all there is then: leave out the rest"
                 raise HeinzelError(msg)
             other = OtherHeinzel(session_id=one.session, name=one.name, state="retire")
@@ -174,17 +191,22 @@ class Others:
             ),
             None,
         )
-        meant = self._which(one, job or (waits.job_id if waits is not None and waits.job_id else ""), whole=not fields)
+        meant = self._which(
+            one, job or (waits.job_id if waits is not None and waits.job_id else ""), whole=not (fields or times)
+        )
         was = meant[0].job if len(meant) == 1 else None
         after = None
         if was is not None:
             begun = waits.job if waits is not None and waits.job is not None and waits.job_id == was.job_id else was
+            if times is not None:
+                fields = fields | {"when": times(begun.when).model_dump()}
             after = HeinzelJob.model_validate(begun.model_dump() | fields)
             after = after if fields and after != was else None
         if state is not None and all(each.paused is _PAUSED[state] for each in meant):
             state = None
         if after is None and state is None:
-            msg = f"It is so already: {'; '.join(f'“{each.job.title}”, {_when(each)}' for each in meant)}. Say so"
+            stands = "; ".join(f"“{each.job.title}”, {_when(each)}" for each in self._told(one, meant))
+            msg = f"It is so already: {stands}. Say so"
             raise HeinzelError(msg)
         other = OtherHeinzel(
             session_id=one.session,
@@ -219,7 +241,7 @@ class Others:
         }
         if other.job is not None:
             now = jobs[0].job
-            job = now.model_copy(update=_different(ask.was or now, other.job))
+            job = now.model_copy(update=different(ask.was or now, other.job))
             said |= {"was": now, "other": other.model_copy(update={"job": job})}
         words = other.job is not None and said["other"].job != said["was"]
         if not words and other.state != "retire" and all(each.paused is _PAUSED.get(other.state) for each in jobs):
@@ -239,7 +261,7 @@ class Others:
         if other.state == "retire":
             self._crud.retire(other.session_id, f"card-{ask.ask_id}", origin=self._crud.repository.authentication)
             return ChangedHeinzel(session_id=other.session_id, name=other.name, retired=True)
-        fields = _different(ask.was, other.job) if ask.was is not None and other.job is not None else {}
+        fields = different(ask.was, other.job) if ask.was is not None and other.job is not None else {}
         author = Author(asked=True, after_reading=ask.after_reading)
         jobs = [
             (job.job_id, before != now)
@@ -257,11 +279,6 @@ class Others:
             name=other.name,
             changes=[each.change_id for each in made if each.job_id in changed],
         )
-
-
-def _different(was: HeinzelJob, new: HeinzelJob) -> dict[str, Any]:
-    """The fields that are not the same, as they are in `new`."""
-    return {name: getattr(new, name) for name in HeinzelJob.model_fields if getattr(was, name) != getattr(new, name)}
 
 
 def _when(job: StandingJob) -> str:

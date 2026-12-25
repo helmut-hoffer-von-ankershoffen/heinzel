@@ -13410,6 +13410,16 @@ export interface components {
              */
             every_minutes?: number | null;
             /**
+             * First
+             * @description With every so many minutes: the first time of the day, e.g. 08:00; null means day and night.
+             */
+            first?: string | null;
+            /**
+             * Last
+             * @description With `first`: no run after this time, one exactly then counts; before `first` it is the next day.
+             */
+            last?: string | null;
+            /**
              * Times
              * @description Clock times, HH:MM.
              */
@@ -24206,11 +24216,23 @@ export interface components {
              */
             every_minutes?: number | null;
             /**
+             * First
+             * @description With every so many minutes: not before this time, like 08:00.
+             * @default
+             */
+            first: string;
+            /**
              * Job Id
              * @description The job this replaces; empty: a new one.
              * @default
              */
             job_id: string;
+            /**
+             * Last
+             * @description And not after this one, like 22:00.
+             * @default
+             */
+            last: string;
             /**
              * Saw
              * @description Its `saved` as you saw it: only what you changed since counts. 0: all of it.

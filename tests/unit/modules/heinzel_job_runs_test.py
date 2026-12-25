@@ -656,11 +656,9 @@ def test_what_does_not_fit_is_said_and_leaves_no_card(house, wrong, says):
 def test_a_heinzel_puts_its_report_on_today_when_its_person_says_so(house):
     tools = JobTools(house.crud, house.session, None)
     schemas = {each["name"]: each for each in tools.schemas()}
-    assert set(schemas) == {"heinzel_propose", "job_change", "job_list", "role_change", "access_ask"}
-    assert {name for name, each in schemas.items() if "today" in each["schema"]["properties"]} == {
-        "heinzel_propose",
-        "job_change",
-    }
+    of_jobs = {"heinzel_propose", "heinzel_change", "job_change"}
+    assert set(schemas) == of_jobs | {"job_list", "role_change", "access_ask"}
+    assert {name for name, each in schemas.items() if "today" in each["schema"]["properties"]} == of_jobs
     tools.dispatch("heinzel_propose", CLOCK | {"today": True})
     assert house.journal.standing(house.session).asks[0].heinzel.jobs[0].today
     house.job()

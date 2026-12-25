@@ -256,7 +256,7 @@ def _part_lines(part: ChangePart) -> list[str]:
     return [*now, *_said("Before:", part.was, "    ")] if part.was else now
 
 
-def _undo_lines(change: HeinzelChange, session: str) -> list[str]:
+def _undo_lines(change: HeinzelChange, session: str, newest: str) -> list[str]:
     if change.undone:
         return ["  Undone."]
     if change.undo is None:
@@ -264,16 +264,16 @@ def _undo_lines(change: HeinzelChange, session: str) -> list[str]:
     also = "".join(f" --also {each.change_id}" for each in change.undo.also)
     return [
         *(line for each in change.undo.also for line in _said("Undo takes back too:", each.line)),
-        f"  Undo: hz heinzel undo-change {session} {change.change_id}{also}",
+        f"  Undo: hz heinzel undo-change {session} {change.change_id}{also} --newest {newest}",
     ]
 
 
-def _change_lines(change: HeinzelChange, session: str) -> list[str]:
+def _change_lines(change: HeinzelChange, session: str, newest: str) -> list[str]:
     return [
         *_said(f"{_local(change.at)}  {_who(change)}:", change.line, ""),
         *(_said("Why, in its own words:", change.why) if change.why else []),
         *(line for part in change.parts if change.kind == "changed" for line in _part_lines(part)),
-        *_undo_lines(change, session),
+        *_undo_lines(change, session, newest),
     ]
 
 
@@ -281,5 +281,6 @@ def render_changes(result: HeinzelChanges) -> RenderableType:
     """Each change with what was there before, and how to take it back."""
     if not result.changes:
         return Text("Nothing has changed yet.")
-    parts = ["\n".join(_change_lines(each, result.session_id)) for each in result.changes]
+    newest = result.changes[0].change_id
+    parts = ["\n".join(_change_lines(each, result.session_id, newest)) for each in result.changes]
     return Text("\n\n".join([*parts, *(["There are older ones: --limit 200"] if result.more else [])]))

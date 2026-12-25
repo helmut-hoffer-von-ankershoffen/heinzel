@@ -13288,6 +13288,32 @@
             "description": "Instead of clock times: every so many minutes.",
             "title": "Every Minutes"
           },
+          "first": {
+            "anyOf": [
+              {
+                "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With every so many minutes: the first time of the day, e.g. 08:00; null means day and night.",
+            "title": "First"
+          },
+          "last": {
+            "anyOf": [
+              {
+                "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With `first`: no run after this time, one exactly then counts; before `first` it is the next day.",
+            "title": "Last"
+          },
           "times": {
             "description": "Clock times, HH:MM.",
             "items": {
@@ -32209,11 +32235,23 @@
             "description": "Every so many minutes; 60 is every full hour.",
             "title": "Every Minutes"
           },
+          "first": {
+            "default": "",
+            "description": "With every so many minutes: not before this time, like 08:00.",
+            "title": "First",
+            "type": "string"
+          },
           "job_id": {
             "default": "",
             "description": "The job this replaces; empty: a new one.",
             "maxLength": 128,
             "title": "Job Id",
+            "type": "string"
+          },
+          "last": {
+            "default": "",
+            "description": "And not after this one, like 22:00.",
+            "title": "Last",
             "type": "string"
           },
           "saw": {

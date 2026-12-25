@@ -262,9 +262,14 @@ use. Whatever you did not say, the Heinzel chose, and says so. One press creates
 A job is words and a time, so you change it by saying so in its chat, "make it every two hours", or on its page. That
 counts at once. So does what it is there for: "from now on answer me in German" holds for every answer and every run.
 
+You can say it to any other Heinzel too: "Anton should only come every two hours, and never at night". A card shows how
+Anton's job would be and how it is, and one press changes it. Pausing Anton, starting him again and retiring him are
+such cards as well. If nobody or more than one is called so, you are asked whom you mean.
+
 A mail, a web page or an answer of another service may hold a stranger's words. Once such words are in the chat, also in
-what the Heinzel told you there, a change is a card with the old words beside the new. Only what you say word for word
-counts at once: "make it 06:30". While you are not there, a Heinzel changes nothing, not even its own job.
+what the Heinzel told you there, a change is a card with the old words beside the new. Only a time that you name yourself
+counts at once: "make it 06:30". A link that opens a chat with a text counts as a stranger's words, for anybody can write
+one. While you are not there, a Heinzel changes nothing, not even its own job.
 
 **Every change can be undone.** "Changes" on its page lists what you or the Heinzel changed about its jobs, what it is
 there for, its name and its look: when, who, why, before and after. Undo stands beside each one, and below the answer in

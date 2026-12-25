@@ -9,7 +9,14 @@ import { expectAccessible, mockApi } from "@/test/render";
 import { JobsSection } from "./JobsSection";
 import type { HeinzelJob, HeinzelJobs } from "./types";
 
-type Saved = { session_id: string; at?: string[]; days?: string[]; every_minutes?: number } & Omit<HeinzelJob, "when">;
+type Saved = {
+  session_id: string;
+  at?: string[];
+  days?: string[];
+  every_minutes?: number;
+  first?: string;
+  last?: string;
+} & Omit<HeinzelJob, "when">;
 
 /** hz as it keeps jobs: a saved one replaces the one with its id, and a new one gets an id. */
 function show(start: HeinzelJobs, more: Record<string, unknown> = {}, retired = false) {
@@ -25,8 +32,8 @@ function show(start: HeinzelJobs, more: Record<string, unknown> = {}, retired = 
     "/api/heinzel/save-job": async (request: Request) => {
       const body = (await request.clone().json()) as Saved;
       saved.push(body);
-      const { session_id: _, at = [], days = [], every_minutes = null, ...rest } = body;
-      const when = { times: at, days, every_minutes } as HeinzelJob["when"];
+      const { session_id: _, at = [], days = [], every_minutes = null, first, last, ...rest } = body;
+      const when = { times: at, days, every_minutes, first: first || null, last: last || null } as HeinzelJob["when"];
       const kept = { ...rest, when, job_id: rest.job_id || "job-new", title: rest.title || "Its first words" };
       const jobs = now.jobs.some((one) => one.job.job_id === kept.job_id)
         ? now.jobs.map((one) => (one.job.job_id === kept.job_id ? { ...one, job: kept } : one))
@@ -153,7 +160,7 @@ it("keeps what the Heinzel changed in the chat while a person types something el
   const { set, saved, client } = show(heinzelJobs({ jobs: [view({ job: morning() })] }));
   const box = await task();
   await userEvent.type(box, " Be short.");
-  const earlier = morning({ when: { times: ["06:00"], days: [], every_minutes: null } });
+  const earlier = morning({ when: { ...morning().when, times: ["06:00"], days: [] } });
   set(heinzelJobs({ jobs: [view({ job: earlier, saved: 8 })] }));
   await act(() => client.invalidateQueries());
   await screen.findByText("Every day at 06:00");

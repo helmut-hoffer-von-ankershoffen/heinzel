@@ -16,8 +16,10 @@ const FIELD = "min-h-11 rounded-lg border border-border bg-input px-3 py-2 text-
 type Rhythm = "hour" | "day" | "weekdays" | "other";
 const RHYTHMS = ["hour", "day", "weekdays"] as const;
 
-export function rhythmOf({ times, days, every_minutes: every }: JobWhen): Rhythm {
-  if (every === 60) return "hour";
+const ALWAYS = { first: null, last: null };
+
+export function rhythmOf({ times, days, every_minutes: every, first }: JobWhen): Rhythm {
+  if (every === 60 && first === null) return "hour";
   if (every !== null || times.length !== 1) return "other";
   return everyDay(days) ? "day" : onWorkdays(days) ? "weekdays" : "other";
 }
@@ -25,8 +27,8 @@ export function rhythmOf({ times, days, every_minutes: every }: JobWhen): Rhythm
 /** The job's times after another choice; the time of the day stays where there is one. */
 function whenFor(rhythm: Rhythm, before: JobWhen, time = before.times[0] ?? MORNING): JobWhen {
   if (rhythm === "other") return before;
-  if (rhythm === "hour") return { times: [], days: [], every_minutes: 60 };
-  return { times: [time], days: rhythm === "weekdays" ? WORKDAYS : [], every_minutes: null };
+  if (rhythm === "hour") return { ...ALWAYS, times: [], days: [], every_minutes: 60 };
+  return { ...ALWAYS, times: [time], days: rhythm === "weekdays" ? WORKDAYS : [], every_minutes: null };
 }
 
 const TELLS: readonly Tell[] = ["every-time", "needs-you", "never"];

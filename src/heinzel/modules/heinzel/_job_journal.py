@@ -148,6 +148,11 @@ def _meanwhile(now: str, yours: str) -> str:
     return f"Somebody changed this in the meantime, so yours is not saved. It is now: “{now}”. Yours: “{yours}”"
 
 
+def different(was: HeinzelJob, new: HeinzelJob) -> dict[str, Any]:
+    """The fields that are not the same, as they are in `new`."""
+    return {name: getattr(new, name) for name in HeinzelJob.model_fields if getattr(was, name) != getattr(new, name)}
+
+
 def _still_as_seen(now: HeinzelJob, saw: HeinzelJob, new: HeinzelJob) -> None:
     """Refuse to write over what somebody else has just changed.
 
@@ -283,12 +288,12 @@ class JobJournal:
         """What a question would change, as it stands now: fields to show beside it, never stored with it."""
         if ask.other is not None:
             return {"has": access, **Others(self, session).as_it_stands(ask)}
-        saved = facts.jobs.get(ask.job.job_id) if ask.job is not None else None
-        return {
-            "has": access,
-            "was": self._job(session, saved) if saved is not None else None,
-            "was_role": role if ask.role is not None else "",
-        }
+        said: dict[str, Any] = {"has": access, "was": None, "was_role": role if ask.role is not None else ""}
+        if ask.job is not None and (saved := facts.jobs.get(ask.job.job_id)) is not None:
+            now = self._job(session, saved)
+            # What the person changed since the question was asked stays: a yes covers only what it wanted different.
+            said |= {"was": now, "job": now.model_copy(update=different(ask.was or now, ask.job))}
+        return said
 
     def access(self, session: str) -> Access:
         """All the Heinzel may use now, read afresh."""
@@ -352,10 +357,7 @@ class JobJournal:
             msg = "This is not the job you saw; look at it again before you change it"
             raise HeinzelError(msg)
         seen_then = self._job(session, record)
-        fields = {
-            name: value for name, value in job.model_dump().items() if getattr(seen_then, name) != getattr(job, name)
-        }
-        return self.update(session, job.job_id, fields, author, saw=seen_then)[1].job
+        return self.update(session, job.job_id, different(seen_then, job), author, saw=seen_then)[1].job
 
     def save(self, session: str, job: HeinzelJob, author: Author = THE_PERSON) -> HeinzelJob:
         """Keep a new or a changed job; it counts at once. The job as it stands then.
@@ -478,9 +480,11 @@ class JobJournal:
             ):
                 msg = "This is so already"
                 raise HeinzelError(msg)
-            if isinstance(asked, HeinzelJob) and asked.job_id not in {each.job.job_id for each in now.jobs}:
-                msg = "This Heinzel has no such job"
-                raise HeinzelError(msg)
+            if isinstance(asked, HeinzelJob):
+                was = next((each.job for each in now.jobs if each.job.job_id == asked.job_id), None)
+                if was is None:
+                    msg = "This Heinzel has no such job"
+                    raise HeinzelError(msg)
             ask = HeinzelAsk.model_validate(
                 {
                     "ask_id": f"ask-{secrets.token_hex(16)}",
@@ -549,12 +553,12 @@ class JobJournal:
             )
         ask = self.open_ask(session, ask_id, digest)
         new = ask.heinzel
-        made = self._make(ask_id, new) if yes and new is not None else None
+        made = self._make(ask_id, new, after_reading=ask.after_reading) if yes and new is not None else None
         if new is not None and not yes:
             self._unmake(ask_id)
         author = Author(ask.by, ask.why, asked=True, after_reading=ask.after_reading)
-        if yes and ask.job is not None:
-            self.save(session, ask.job, author)
+        if yes and ask.job is not None and ask.was is not None:
+            self.update(session, ask.job.job_id, different(ask.was, ask.job), author, saw=ask.was)
         if yes and ask.role is not None:
             self.set_role(session, ask.role.words, author)
         changed = Others(self, session).carry_out(ask) if yes and ask.other is not None else None
@@ -569,10 +573,11 @@ class JobJournal:
             writer.append(ANSWERED, key=ask_id, data=data)
         return Done(made, new, changed)
 
-    def _make(self, ask_id: str, new: NewHeinzel) -> str:
+    def _make(self, ask_id: str, new: NewHeinzel, *, after_reading: bool) -> str:
         """Make the Heinzel the person said yes to, or finish the one an earlier press began."""
+        born = Author(birth=True, after_reading=after_reading)
         session = self.crud.new_chat(f"made-{ask_id}", new.name, new.appearance).session_id
-        self.set_role(session, new.role, Author(birth=True))
+        self.set_role(session, new.role, born)
         with self.crud.repository.control_writer(session) as writer:
             if new.access.may and not any(e.kind == ASKED for e in self._events(session)):
                 ask = HeinzelAsk(
@@ -586,7 +591,7 @@ class JobJournal:
                 self._keep(writer, ask, "access")
                 writer.append(ANSWERED, key=ask_id, data={"yes": True, "digest": ask.digest, **self._who()})
         for job in new.jobs:
-            self.save(session, job, Author(birth=True))
+            self.save(session, job, born)
         return session
 
     def _unmake(self, ask_id: str) -> None:

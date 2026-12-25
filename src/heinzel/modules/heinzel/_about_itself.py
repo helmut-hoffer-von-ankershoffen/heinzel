@@ -114,9 +114,9 @@ def about_itself(crud: SessionCrud, session: str, room: int = ROOM, *, hears_all
     """
     try:
         now = JobJournal(crud).standing(session)
-        taken = Changes(crud, session).taken_back()
-        other = _other_words_than_it_may_have_said(crud.repository.control_read(session).events)
         hidden = frozenset[tuple[str, str]]() if hears_all else withheld(crud, session)
+        taken = Changes(crud, session).taken_back(hidden=hidden)
+        other = _other_words_than_it_may_have_said(crud.repository.control_read(session).events)
     except (HeinzelError, OSError, ValidationError):
         return None  # its page says what is damaged; the talk goes on
     others = Others(JobJournal(crud), session).as_heard()

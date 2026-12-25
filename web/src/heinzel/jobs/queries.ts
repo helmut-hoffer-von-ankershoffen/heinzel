@@ -108,9 +108,19 @@ export function useSaveJob(sessionId: string) {
       seen,
     }: { words: Partial<HeinzelJob>; seen: Seen } | { words: HeinzelJob; seen?: undefined }): Promise<HeinzelJobs> => {
       const { job_id, title, task, when, tell, today } = { ...seen?.current.job, ...words } as HeinzelJob;
-      const at =
-        when.every_minutes === null ? { at: when.times, days: when.days } : { every_minutes: when.every_minutes };
-      const body = { session_id: sessionId, job_id, title, task, tell, today, ...at, saw: seen?.current.saved ?? 0 };
+      const { times, days, every_minutes, first, last } = when;
+      const often = every_minutes === null ? { at: times } : { every_minutes, first: first ?? "", last: last ?? "" };
+      const body = {
+        session_id: sessionId,
+        job_id,
+        title,
+        task,
+        tell,
+        today,
+        days,
+        ...often,
+        saw: seen?.current.saved ?? 0,
+      };
       const now: HeinzelJobs = mine(sessionId, await unwrap(api.POST("/heinzel/save-job", { body })));
       const own = now.jobs.find((view) => view.job.job_id === job_id);
       if (seen && own) seen.current = own;

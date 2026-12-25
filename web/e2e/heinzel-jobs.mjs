@@ -24,7 +24,7 @@ const blog = {
   job_id: "job-blog",
   title: "Look after the blog",
   task: "Look whether the blog is well: the page answers, no link is dead, and the last text went out. Only look, and tell me what is wrong.",
-  when: { times: ["00:25", "07:25"], days: [], every_minutes: null },
+  when: { times: ["00:25", "07:25"], days: [], every_minutes: null, first: null, last: null },
   tell: "needs-you",
   today: false,
 };
@@ -32,7 +32,7 @@ const talks = {
   job_id: "job-talks",
   title: "Get my one-to-ones ready",
   task: "Look at what changed in the issues since last week and at my calendar. For each one-to-one of this week, write me what went well, what is stuck and one question to ask.",
-  when: { times: ["08:00"], days: ["mon"], every_minutes: null },
+  when: { times: ["08:00"], days: ["mon"], every_minutes: null, first: null, last: null },
   tell: "every-time",
   today: false,
 };
@@ -40,7 +40,7 @@ const meals = {
   job_id: "job-meals",
   title: "Plan the meals",
   task: "Look at my calendar for the evenings of the week. Write a meal for each one, quick where I come home late, and a list of what to buy.",
-  when: { times: ["18:00"], days: ["sun"], every_minutes: null },
+  when: { times: ["18:00"], days: ["sun"], every_minutes: null, first: null, last: null },
   tell: "every-time",
   today: false,
 };
@@ -240,7 +240,7 @@ function workspace({
       now.role = said;
       return state();
     },
-    "/api/heinzel/save-job": ({ session_id, at = [], days = [], every_minutes = null, saw, ...job }) => {
+    "/api/heinzel/save-job": ({ session_id, at = [], days = [], every_minutes = null, first, last, saw, ...job }) => {
       assert.equal(
         saw,
         now.jobs.find((one) => one.job.job_id === job.job_id)?.saved ?? 0,
@@ -250,7 +250,7 @@ function workspace({
         ...job,
         job_id: job.job_id || `job-${now.jobs.length + 1}`,
         title: job.title.trim() || job.task.slice(0, 60),
-        when: { times: at, days, every_minutes },
+        when: { times: at, days, every_minutes, first: first || null, last: last || null },
       };
       now.saved.push(kept);
       const view = { job: kept, saved: now.saved.length, state: "on", next_run: nextFull(24), last_run: null };
@@ -359,7 +359,7 @@ function workspace({
 /** "Anton only every two hours", "Anton is not needed any more", said to Pip: a card each, one press, and a way back. */
 async function other(options) {
   const [job] = kuno.jobs;
-  const slower = { ...job, when: { ...job.when, every_minutes: 120 } };
+  const slower = { ...job, when: { ...job.when, every_minutes: 120, first: "08:00", last: "22:00" } };
   const about = { session_id: born, name: "Anton", job: null, job_id: null, state: null };
   const more = { look: kuno.appearance, touches: [job] };
   const hz = workspace({
@@ -374,7 +374,7 @@ async function other(options) {
     name: "other",
     hz,
   });
-  const card = page.getByRole("region", { name: "Anton: every 2 hours" });
+  const card = page.getByRole("region", { name: "Anton: every 2 hours from 08:00 to 22:00" });
   await card.getByText("Until now: every hour, on the hour, day and night.").waitFor();
   await sound("asks", card);
   await sound("retires", page.getByRole("region", { name: "Retire Berta?" }));
@@ -509,7 +509,9 @@ async function day(options) {
 
   // From here on it saves itself, each change on its own and nothing beside it.
   await card.getByLabel("At", { exact: true }).fill("06:30");
-  await saved(page, hz, { when: { times: ["06:30"], days: ["mon", "tue", "wed", "thu", "fri"], every_minutes: null } });
+  await saved(page, hz, {
+    when: { times: ["06:30"], days: ["mon", "tue", "wed", "thu", "fri"], every_minutes: null, first: null, last: null },
+  });
   await card.getByText("Weekdays at 06:30").waitFor();
   await card
     .getByRole("textbox", { name: "What should Pip do?" })
@@ -726,7 +728,7 @@ const kuno = {
       job_id: "job-time",
       title: "Tell the time",
       task: "Send me a notification with the current time.",
-      when: { times: [], days: [], every_minutes: 60 },
+      when: { times: [], days: [], every_minutes: 60, first: null, last: null },
       tell: "every-time",
       today: false,
     },
@@ -742,7 +744,7 @@ const helga = {
       job_id: "job-brief",
       title: "Morning brief",
       task: "Look at my mail and my calendars. Say what is on today, which mails need an answer and what to watch out for.",
-      when: { times: ["07:00"], days: [], every_minutes: null },
+      when: { times: ["07:00"], days: [], every_minutes: null, first: null, last: null },
       tell: "never",
       today: true,
     },

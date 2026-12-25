@@ -1833,6 +1833,8 @@ $ hz heinzel save-job [OPTIONS] {session_id} {task}
 
 * `--title <str>`: Its name; empty: the first words of the task.
 * `--every-minutes <int>`: Every so many minutes; 60 is every full hour.
+* `--first <str>`: With every so many minutes: not before this time, like 08:00.
+* `--last <str>`: And not after this one, like 22:00.
 * `--at <list[str]>`: Or clock times, like 07:00.
 * `--days <list[str]>`: With clock times, like mon; empty: every day.
 * `--tell <needs-you|every-time|never>`: When it sends a notification.  [default: needs-you]
