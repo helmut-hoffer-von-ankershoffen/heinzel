@@ -552,6 +552,10 @@ It builds each adapter your module provides as Heinzel does, and checks it again
   offered in the connector's settings with one button that signs in again asking for it. What no sign-in can change
   (an app's redirect address, a token only the vendor's page issues) goes in `configure`, with the page in
   `configure_url`.
+- **A finding in plain words.** The card on Today and the doctor's notice show one finding to a person who may be no
+  programmer. Give a `Check` that can fail a `cause` ("The weather key is missing") and a `remedy` ("Store it under
+  Settings, Credentials"), both without a command, path or full stop. Set `by_itself` only if your code really tries
+  again. Without them only a short plain `detail` and `fix` are repeated, else the name of the check.
 
 A failure lists every problem at once, each with the method and what the contract says. A `ConformanceWarning`
 names what Heinzel tolerates but you should fix, such as one invalid model offer Heinzel skips; with pytest's

@@ -78,7 +78,8 @@ async function send({ page, shot, accessible, pressed }) {
     .filter({ has: page.locator('a[href="/doctor"]') })
     .first();
   await card.waitFor();
-  const cardTitle = await card.getByRole("heading").textContent(); // what the doctor found here
+  // What the doctor found on this machine; a longer title is cut off where the card is named.
+  const cardStart = (await card.getByRole("heading").textContent()).slice(0, 50);
   // A field with a secret, where the picture will be: it must be black in it from the start.
   await card.evaluate((element) => {
     const field = document.createElement("input");
@@ -173,7 +174,7 @@ async function send({ page, shot, accessible, pressed }) {
       assert.ok(box.width >= 44 && box.height >= 44, `${name} is ${box.width} x ${box.height}`);
     }
   } else await page.keyboard.press("ArrowUp");
-  await said.filter({ hasText: /attention$/ }).waitFor({ state: "attached" });
+  await said.filter({ hasText: cardStart, hasNotText: /^Open \(in / }).waitFor({ state: "attached" });
   // The frame lies around the card itself.
   await still();
   const [marked, whole] = [await frame.boundingBox(), await card.boundingBox()];
@@ -257,7 +258,7 @@ async function send({ page, shot, accessible, pressed }) {
   await accessible('[data-point="sheet"]');
   await shot("2-write");
   // In sight without opening anything: what goes along in short.
-  await sheet.getByText(`Goes along: Today, the card “${cardTitle.slice(0, 50)}`).click();
+  await sheet.getByText(`Goes along: Today, the card “${cardStart}`).click();
   for (const fact of ["Title", "Page", "Part", "Version", "Window", "Look", "Picture"])
     assert.ok(await sheet.getByRole("term").filter({ hasText: fact }).isVisible(), fact);
   // Unfolded, the list is in sight by itself: below the edge nobody knew that there was more (bead muiwe).
