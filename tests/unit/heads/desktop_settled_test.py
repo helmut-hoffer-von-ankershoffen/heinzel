@@ -32,7 +32,7 @@ from heinzel.modules.system.updater._update_steps import _app_words
 from heinzel.services.core import _desktop_update_settled
 from heinzel.services.core._desktop_update_settled import desktop_update_settled, settle_desktop_update
 from tests.unit.heads.desktop_installation_test import local_installation
-from tests.unit.heads.desktop_previous_test import OLD, hz_app, mac, too_old
+from tests.unit.heads.desktop_previous_test import OLD, back, hz_app, mac, too_old
 
 pytestmark = pytest.mark.unit
 __all__ = ["local_installation", "mac"]
@@ -196,6 +196,12 @@ def test_nothing_is_said_any_more_once_the_new_app_ran(mac, server, monkeypatch,
         _app._refresh_after_exit(None, mac.home)
     assert (the_doctor_says(mac), server.status().message) == ([], None)
     assert (mac.kept(), mac.trashed()) == ([], [OLD])
+
+
+def test_nothing_is_said_of_an_app_of_the_same_version_that_is_back(mac, monkeypatch):
+    """The person had downloaded this hz's own version, and that one runs here."""
+    back(mac, monkeypatch, "native", __version__)
+    assert the_doctor_says(mac) == []
 
 
 def test_an_old_macos_is_told_once_and_truthfully(mac, server, monkeypatch, caplog):

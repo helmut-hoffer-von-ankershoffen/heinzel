@@ -341,4 +341,7 @@ def _swap_back(version: str | None, home: Path, config: Path) -> Path | None:
         old = note.record
         installer.write_record(staging, files, old.release, Path(old.executable), native=old.flavor == "swift")
         state = installer.install_candidate(bundle, config, staging, files, native, SILENT)
-    return None if state == "deferred" else bundle
+    if state == "deferred":
+        return None
+    settle_desktop_update(home, native.release, say.NOT_STARTED)  # it is not here now: no more to say of it
+    return bundle
