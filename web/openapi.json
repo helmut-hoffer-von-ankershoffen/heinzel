@@ -11042,6 +11042,7 @@
             "description": "A short name for the job.",
             "maxLength": 80,
             "minLength": 1,
+            "pattern": "^[^\\x00-\\x1f\\x7f\\x85\\u2028\\u2029]*$",
             "title": "Title",
             "type": "string"
           },
@@ -14859,6 +14860,7 @@
             "description": "Its name.",
             "maxLength": 100,
             "minLength": 1,
+            "pattern": "^[^\\x00-\\x1f\\x7f\\x85\\u2028\\u2029]*$",
             "title": "Name",
             "type": "string"
           },

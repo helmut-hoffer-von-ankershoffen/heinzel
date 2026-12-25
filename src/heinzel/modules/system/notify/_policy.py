@@ -27,6 +27,11 @@ WORKDAYS = frozenset(range(5))
 """Monday to Friday: the profile has working hours, not working days, yet."""
 _HOURS = re.compile(r"(\d{1,2})\s*[-,]\s*(\d{1,2})")
 RATE_WINDOW = timedelta(hours=1)
+MOST_ORDERED = 12
+"""How many notices a person ordered for their time may have popped up in the hour before another one, all together.
+
+One every five minutes always fits, also when its runs take now a second and now three minutes.
+"""
 
 
 @dataclass(frozen=True, slots=True)
@@ -123,13 +128,14 @@ def order_of(notice: Notice) -> str | None:
 def take_place(notices: list[Notice], new: Notice) -> None:
     """Let an ordered notice take the place of the one before, so that an hourly one is one line and not 24 a day.
 
-    The one before stays as resolved until the next, for the heads to take it off the screen.
+    Those that popped up stay as resolved, off the list, while they count for the hour (`MOST_ORDERED`).
     """
     if (order := order_of(new)) is None:
         return
     address = (new.kind, new.route, new.command)
     same = [n for n in notices if order_of(n) == order and (n.kind, n.route, n.command) == address]
-    gone = {n.id for n in same if n.resolved_at is not None}
+    old = new.at - RATE_WINDOW
+    gone = {n.id for n in same if n.resolved_at is not None and (n.at <= old or not n.popup)}
     notices[:] = [n for n in notices if n.id not in gone]
     resolve_replaced(notices, {index: n for index, n in enumerate(notices) if n in same}, new.at)
 
@@ -165,12 +171,16 @@ def decide(  # noqa: PLR0913 - what the rules look at
 
     Quiet mode holds everything, urgent notices too: it is the switch a person flips to be left alone. The rate
     limit counts the pop-ups of the last hour. Outside working hours a notice that isn't urgent waits for the next
-    start of them instead of being lost. One with an `order` for its time comes then, whatever the hour and the rate.
+    start of them instead of being lost. One with an `order` for its time comes then, whatever the hour and the rate,
+    up to a limit of its own.
     """
     if settings.quiet:
         return Decision(popup=False, held="quiet mode is on: hz system config set system.notify.quiet false", due=now)
     if order is not None:
-        return Decision(popup=True, held=None, due=now)
+        ordered = sum(1 for n in recent if n.popup and order_of(n) and now - RATE_WINDOW < n.at <= now)
+        if ordered <= MOST_ORDERED:
+            return Decision(popup=True, held=None, due=now)
+        return Decision(popup=False, held=f"more than {MOST_ORDERED} notices of jobs this hour", due=now)
     popups = sum(1 for n in recent if n.popup and now - RATE_WINDOW < n.at <= now and order_of(n) is None)
     if popups >= settings.per_hour:
         return Decision(

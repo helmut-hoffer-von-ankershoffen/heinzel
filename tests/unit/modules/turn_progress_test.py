@@ -160,7 +160,7 @@ def told(desk) -> list[dict]:  # noqa: F811
 
 
 def test_a_suggestion_that_stands_on_its_card_is_no_work_to_go_on_with():
-    made = [("job_list", "completed"), ("heinzel_propose", "completed"), ("access_ask", "denied")]
+    made = [("job:list", "completed"), ("heinzel:propose", "completed"), ("access:ask", "denied")]
     assert closing_text("provider", TurnPace(), made) == "Suggested a new Heinzel. Look at the card in this chat."
     stopped = closing_text("stopped", TurnPace(), made)
     assert stopped.splitlines()[2:] == [
@@ -175,7 +175,7 @@ def test_a_suggestion_that_stands_on_its_card_is_no_work_to_go_on_with():
         "",
         "Look at the card in this chat.",
     ]
-    assert "Go on" in closing_text("provider", TurnPace(), [("heinzel_propose", "denied")])
+    assert "Go on" in closing_text("provider", TurnPace(), [("heinzel:propose", "denied")])
 
 
 def test_the_next_turn_hears_what_an_unfinished_answer_had_done_as_data(desk):  # noqa: F811
