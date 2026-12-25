@@ -28,7 +28,8 @@ type _Release = tuple[Version, dt.date | None, str]
 def plain_notes(changelog: str, installed: str) -> list[PlainNotes]:
     """What the installed version and the ones before it bring, newest first: at most `VERSIONS`.
 
-    The installed version always comes first, also when there is nothing to say. Earlier ones count only if there is.
+    The installed version always comes first, also when there is nothing to say. An earlier one without a word counts
+    only when the release cut wrote so.
     A test version counts among those of its own number, and no more once that number is out.
     """
     current = Version(installed)
@@ -39,8 +40,9 @@ def plain_notes(changelog: str, installed: str) -> list[PlainNotes]:
             break
         own, carried = _own(text)
         lines = sentences(text, older[2] if older else "") if own is None else own
+        listed = own is not None
         for name, moment, said in [(version, day, lines), *((v, d, _bullets(t)) for v, d, t in carried)]:
-            if name == current or (said and _counts(name, current) and name not in found):
+            if name == current or ((said or listed) and _counts(name, current) and name not in found):
                 found[name] = PlainNotes(version=str(name), day=moment, sentences=said[: _plain_words.MOST])
     return [found[name] for name in sorted(found, reverse=True)][:VERSIONS]
 

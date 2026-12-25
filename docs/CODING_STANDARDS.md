@@ -190,7 +190,8 @@ known flake cannot block every merge and release:
   They are squash-merged; the PR title must be a conventional commit and becomes the commit on `main`.
 - The text of a `feat`, `fix` or `perf` pull request has the line `What is new: <one sentence for the person who uses
   hz>`, or `What is new: nothing`. hz shows these sentences as "What's new". `scripts/pr.sh` wants the line, CI only
-  says that it is missing ([the rule](dev/WHAT_IS_NEW.md)).
+  says that it is missing ([the rule](dev/WHAT_IS_NEW.md)). The sentence says what a person can do, or no longer has to
+  put up with, without our words for parts of the program.
 - Releases are pull requests too, opened by the Release workflow; merging one tags and publishes it.
 - An integration pull request (a release assembled on an `integrate/*` branch, one squash commit) lists every
   change in its body so the changelog gets one entry each: put the release summary first, then the block

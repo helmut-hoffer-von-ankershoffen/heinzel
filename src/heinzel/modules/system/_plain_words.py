@@ -5,7 +5,7 @@ this file by its path, without hz: nothing but the standard library belongs here
 """
 
 import re
-from collections.abc import Collection, Iterator
+from collections.abc import Iterator, Mapping
 from typing import NamedTuple
 
 MOST = 8
@@ -148,15 +148,19 @@ def said(body: str) -> list[str] | None:
     return [text for text in given if text.rstrip(".").lower() != NOTHING]
 
 
-def told(section: str, before: str = "", silent: Collection[int] = ()) -> list[str]:
+def told(section: str, before: str = "", hand: Mapping[int | None, list[str]] | None = None) -> list[str]:
     """What the titles of a release say that was cut before there were lists; `before` is the release before it.
 
-    Nothing is said about the pull requests in `silent`.
+    The sentences that `hand` has for a pull request count instead of its title.
     """
-    new, again = (
-        [line for entry in found if entry.number not in silent and (line := titled(entry)) is not None]
-        for found in fresh(section, before).values()
-    )
+
+    def lines(entry: Entry) -> list[str]:
+        if hand and entry.number in hand:
+            return hand[entry.number]
+        title = titled(entry)
+        return [] if title is None else [title]
+
+    new, again = ([line for entry in found for line in lines(entry)] for found in fresh(section, before).values())
     return chosen(new, again)
 
 

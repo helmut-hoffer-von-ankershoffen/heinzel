@@ -153,9 +153,15 @@ def test_every_version_since_the_last_final_one_is_carried_with_its_own_news(rep
         ("0.9.98", ["The clock is back."]),
     ]
     assert news.write(written, "0.9.99rc11", iter(()), reader({})) == written, "a second run changes nothing"
-    monkeypatch.setattr(news, "by_hand", lambda: {2: []})  # nobody has it yet
+    monkeypatch.setattr(news, "by_hand", lambda: {2: [], 3: ["The third thing works."]})
     written = news.write(changelog, "0.9.99rc11", news.published(repo, "0.9.99rc11"), reader({}))
-    assert "Thing number 2 is there.\n" not in written.partition("### ✨")[0]
+    assert "#### 0.9.99rc2 - 2026-12-25\n\nSmall repairs, nothing you need to know.\n\n#### 0.9.99rc1" in written
+    assert [notes.sentences for notes in plain_notes(written, "0.9.99rc11")][:4] == [
+        [],
+        ["The third thing works."],
+        [],
+        ["Thing number 1 is there."],
+    ]
 
 
 def test_a_final_version_tells_everything_since_the_final_one_before_it(repo):

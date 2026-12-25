@@ -194,12 +194,10 @@ def _carried(changelog: str, before: list[tuple[str, Section]]) -> Iterator[str]
         listed = f"\n{text}".partition(f"\n{words.NEWS}\n")[2].partition("\n### ")[0].partition("\n#### ")[0]
         said = [line.removeprefix("- ") for line in listed.splitlines() if line.startswith("- ")]
         if not listed:  # cut before there were such lists: its titles say it
-            silent = {number for number, lines in by_hand().items() if not lines}
-            said = words.told(text, older[1][1] if older else "", silent)
-        if said:
-            day = re.search(r"\d{4}-\d\d-\d\d", rest)
-            yield f"#### {name} - {day[0]}" if day else f"#### {name}"
-            yield "\n".join(f"- {line}" for line in said)
+            said = words.told(text, older[1][1] if older else "", by_hand())
+        day = re.search(r"\d{4}-\d\d-\d\d", rest)
+        yield f"#### {name} - {day[0]}" if day else f"#### {name}"
+        yield "\n".join(f"- {line}" for line in said) or NONE
 
 
 def check(title: str, body: str) -> list[str]:

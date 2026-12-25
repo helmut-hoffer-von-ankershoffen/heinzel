@@ -12,8 +12,8 @@ The text of a pull request called `feat`, `fix` or `perf` has a line of its own:
 What is new: On a phone every page now has the full width.
 ```
 
-- **One sentence for the person who uses hz**: what they can do now, or what works again. Not what was wrong before, and
-  not how it was done.
+- **One sentence for the person who uses hz**: what they can do now, or no longer have to put up with. Not how it was
+  done, and without our words for parts of the program.
 - 12 to 160 characters, with a full stop. No code, paths, links, numbers of pull requests or words from inside hz, such
   as `daemon`, `kernel`, CI or tests.
 - `What is new: nothing` when nobody would notice, as for a change to the release tools.
@@ -26,7 +26,7 @@ missing or wrong, and stays green; it runs again whenever the title or text is e
 `TITLE="feat(web): ..." BODY="$(cat text.md)" make news-line`.
 
 For a pull request that is merged already, `scripts/what_is_new.toml` holds its sentences by its number. They count
-instead of the line in its text; `[]` says nothing about it, as for a change behind a flag.
+instead of the line in its text or its title; `[]` says nothing about it, as for a change behind a flag.
 
 ## Where the sentences go
 
