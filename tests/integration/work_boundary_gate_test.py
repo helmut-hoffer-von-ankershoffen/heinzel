@@ -60,6 +60,14 @@ def gate(servers: Servers) -> Iterator[Gate]:
     made.close()
 
 
+def heard(side: socket.socket, length: int) -> bytes:
+    """So many bytes, however they arrive: a socket with a time limit may hand out less, also when asked to wait."""
+    got = b""
+    while len(got) < length and (more := side.recv(length - len(got))):
+        got += more
+    return got
+
+
 @contextlib.contextmanager
 def asked(gate: Gate, request: str) -> Iterator[tuple[socket.socket, str]]:
     """A client that sent this request, and the first line of the answer."""
@@ -74,12 +82,12 @@ def test_a_listed_host_is_reached_and_both_sides_hear_each_other(gate, servers):
         assert answer == "HTTP/1.1 200 Connected"
         client.sendall(first[:7])
         client.sendall(first[7:])
-        assert servers.far[0].recv(len(first), socket.MSG_WAITALL) == first
+        assert heard(servers.far[0], len(first)) == first
         servers.far[0].sendall(BACK[:7])
         servers.far[0].sendall(BACK[7:] + b"and on")
-        assert client.recv(len(BACK) + 6, socket.MSG_WAITALL) == BACK + b"and on"
+        assert heard(client, len(BACK) + 6) == BACK + b"and on"
         client.sendall(b"more")
-        assert servers.far[0].recv(4) == b"more"
+        assert heard(servers.far[0], 4) == b"more"
         client.shutdown(socket.SHUT_WR)
         assert servers.far[0].recv(1) == b""
     assert servers.asked == [LISTED]
@@ -323,7 +331,7 @@ def test_clients_that_only_hold_on_keep_nobody_out(servers, monkeypatch, said):
             client.sendall(hello(LISTED))
             assert servers.far[-1].recv(1) == b"\x16"
             servers.far[-1].sendall(BACK)
-            assert client.recv(len(BACK)) == BACK
+            assert heard(client, len(BACK)) == BACK
         assert len(gate._opening) <= 1
 
 
@@ -339,7 +347,7 @@ def test_nobody_takes_the_place_of_a_client_that_named_its_server(servers, monke
         with contextlib.suppress(ConnectionResetError), socket.create_connection(("127.0.0.1", gate.port), 5) as late:
             assert late.recv(1) == b""
         servers.far[-1].sendall(BACK)
-        assert client.recv(len(BACK)) == BACK
+        assert heard(client, len(BACK)) == BACK
 
 
 def test_a_request_without_end_is_cut(gate, servers):
@@ -369,7 +377,7 @@ def test_a_closed_gate_ends_what_is_open_and_listens_no_more(servers):
     gate = Gate([LISTED], servers)
     with asked(gate, f"CONNECT {LISTED}:443 HTTP/1.1") as (client, _):
         client.sendall(hello(LISTED))
-        assert servers.far[0].recv(5, socket.MSG_WAITALL)[:1] == b"\x16"
+        assert heard(servers.far[0], 5)[:1] == b"\x16"
         gate.close()
         with contextlib.suppress(ConnectionResetError):
             assert client.recv(1) == b""
@@ -389,7 +397,8 @@ def test_a_client_that_was_let_in_just_before_the_gate_closed_gets_no_answer(gat
     with near:
         near.sendall(f"CONNECT {LISTED}:443 HTTP/1.1\r\n\r\n".encode())
         gate._serve(far)
-        assert near.recv(100) == b""
+        with contextlib.suppress(ConnectionResetError):  # what Linux says of an end with words nobody read
+            assert near.recv(100) == b""
     assert servers.asked == []
 
 

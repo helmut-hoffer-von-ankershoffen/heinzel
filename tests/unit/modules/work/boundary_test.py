@@ -3,6 +3,7 @@
 import errno
 import os
 import pwd
+import sys
 from dataclasses import replace
 from pathlib import Path
 
@@ -191,6 +192,7 @@ def test_a_folder_given_in_other_letters_becomes_the_disk_s_own(boundary, home):
     assert double.checked() == boundary
 
 
+@pytest.mark.skipif(sys.platform != "darwin", reason="only macOS opens a folder to learn how the disk writes it")
 def test_a_folder_that_cannot_be_opened_is_refused(boundary, home):
     (home / "closed").mkdir(mode=0)
     assert "can't be opened" in refusal(replace(boundary, toolchains=(home / "closed",)))
