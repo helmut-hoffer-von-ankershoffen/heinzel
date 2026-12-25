@@ -14,10 +14,10 @@ from heinzel import HeinzelError
 from heinzel.heads.web import _share
 from heinzel.kernel import ChatToolError, untrusted
 from heinzel.modules.heinzel import _command_words, _job_place_tools, _job_uses, _message_told
+from heinzel.modules.heinzel._draft_prompt import draft_prompt
 from heinzel.modules.heinzel._job_models import Access
 from heinzel.modules.heinzel._job_place_models import MayTools
 from heinzel.modules.heinzel._lazy_mcp import ExternalTools
-from heinzel.modules.heinzel._service import _prompt
 from heinzel.modules.heinzel._waiting_texts import WaitingTexts
 from heinzel.services.session._data_guard import read_data
 from heinzel.spec._chat_tool_contracts import RESULT_LIMIT
@@ -34,11 +34,11 @@ PLACES = {
     "modules/heinzel/_done_copies.py": 1,  # frames nothing: it knows hz's own line again in what a call brought
     "modules/heinzel/_message_told.py": 1,  # what Heinzels wrote to each other
     "heads/web/_share.py": 1,  # Send to Heinzel: a link or text a device shared
+    "modules/heinzel/_draft_prompt.py": 2,  # the inputs of a contract's run, and what of an input could not be read
     "modules/heinzel/_job_place_tools.py": 2,  # what a place answers a run, and how a tool there is called
     "modules/heinzel/_job_uses.py": 2,  # the tools of a place, for a card that names one it does not have
     "modules/heinzel/_lazy_mcp.py": 1,  # the schema of a found MCP server's tool
     "modules/heinzel/_waiting_texts.py": 1,  # a text it wrote that waits, which may quote a stranger
-    "modules/heinzel/_service.py": 1,  # the inputs of a contract's run
     "services/session/_chat_policy.py": 1,  # what a found MCP server answers, in every chat and turn
     "services/session/_data_guard.py": 2,  # what a Heinzel reads of its owner's data, and what a failed read says
 }
@@ -58,11 +58,19 @@ def schema(text: str) -> str:
     return ExternalTools._schema_page(SimpleNamespace(schema=lambda: {"description": text}), 0)  # type: ignore[arg-type]
 
 
-def fetched(text: str) -> str:
+def drafted(data: str, missing: list[str]) -> str:
     contract = SimpleNamespace(qualified="me/weekly")
     frontmatter = SimpleNamespace(hz=SimpleNamespace(title="Weekly"))
-    inputs = {"mail": SimpleNamespace(data={"body": text}, read="mail.latest")}
-    return _prompt(contract, frontmatter, inputs, "note", "markdown", datetime(2026, 12, 22, tzinfo=UTC))  # type: ignore[arg-type]
+    inputs = {"mail": SimpleNamespace(data={"body": data}, read="mail.latest", missing=missing)}
+    return draft_prompt(contract, frontmatter, inputs, "note", "markdown", datetime(2026, 12, 22, tzinfo=UTC))  # type: ignore[arg-type]
+
+
+def fetched(text: str) -> str:
+    return drafted(text, [])
+
+
+def missing(text: str) -> str:
+    return drafted("hello", [text])
 
 
 def private(text: str) -> str:
@@ -128,6 +136,7 @@ def printed(text: str) -> str:
 
 FRAMES = {"shared": (shared, "untrusted-data"), "answered": (answered, "untrusted-data")}
 FRAMES |= {"schema": (schema, "untrusted-data"), "fetched": (fetched, "input")}
+FRAMES |= {"missing": (missing, "missing")}
 FRAMES |= {place: (frame, "untrusted-data") for place, frame in [("told", told), ("not that way", not_that_way)]}
 FRAMES |= {place: (frame, "untrusted-data") for place, frame in [("on the card", on_the_card), ("no card", no_card)]}
 FRAMES |= {"waits": (waits, "untrusted-data")}

@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from heinzel import Grant, Module, SignInField, SignInOutcome, SignInStatus
-from heinzel.heads import api
+from heinzel.testing.transports import RestHarness
 
 pytestmark = pytest.mark.integration
 
@@ -49,7 +49,7 @@ def web(make_kernel):
     module.provides("documents", modes={"read"}, hosts=["notes.invalid"])(Notes)
     module.sign_in(grants=[Grant(id="notes-read", title="Read", explanation="Lets hz read notes.")])(Typed)
     kernel = make_kernel(builtins=True, notes=module)
-    app = api.build(kernel, head="web", token="fixture-session")
+    app = RestHarness(kernel, head="web", token="fixture-session").app
     return TestClient(app, base_url="http://localhost", raise_server_exceptions=False)
 
 
