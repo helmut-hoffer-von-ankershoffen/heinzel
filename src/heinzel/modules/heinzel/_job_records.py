@@ -105,7 +105,7 @@ def _close(facts: Facts, about: str, job: object, new: SessionEvent | None = Non
     def meets(old: SessionEvent) -> bool:
         return (
             new is None
-            or True in {old.data.get("ends"), new.data.get("ends")}
+            or True in (old.data.get("ends"), new.data.get("ends"))
             or all(old.data.get(what) == new.data.get(what) for what in ("their_job", "state_only"))
         )
 

@@ -98,7 +98,7 @@ class JobTurn:
     thinking: Thinking | None = None
     """How hard it thinks, when the person said so."""
     run_id: str = ""
-    meters: "list[TurnMeter]" = field(default_factory=list)
+    meters: "list[TurnMeter]" = field(default_factory=list["TurnMeter"])
     """What the turn uses, from the moment it begins: also a turn that fails has used it."""
 
     def level(self, own: Level) -> Level:
