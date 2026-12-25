@@ -2,7 +2,7 @@
 
 A Heinzel's run ends in a report nobody watched it write. That a calendar or the mail could not be read must stand
 there also when the model forgets it, so hz keeps it apart from the answer: a read that failed, and what an answer says
-of itself in `problem`, `warnings` and `sources_note`. Only rights with `note_answer` hear of it.
+of itself in `problem`, `warnings`, `sources_note` and `left_out`. Only rights with `note_answer` hear of it.
 
 A file of its own, which no published hz has loaded (ADR 0180).
 """
@@ -23,6 +23,9 @@ def _missing(result: object) -> Iterator[str]:
             yield said
         elif isinstance(said, list | tuple):
             yield from (each for each in cast("Sequence[object]", said) if isinstance(each, str))
+    left_out = getattr(result, "left_out", None)
+    if isinstance(left_out, int) and left_out > 0:
+        yield f"{left_out} more had no room in the list."
 
 
 def note_answer(rights: object, call: str, kinds: Iterable[DataKind], result: object) -> None:

@@ -168,11 +168,10 @@ def test_a_team_s_monday_reads_the_tracker_and_nothing_nobody_approved(pip):
     assert DINNER not in str(pip.said)
 
 
-@pytest.mark.parametrize("kind", ["mail", "documents"])
-def test_what_a_heinzel_can_not_read_yet_is_said_when_it_is_asked_for(pip, kind):
-    assert {"calendar", "work-items"} <= readable(pip.kernel)
-    with pytest.raises(HeinzelError, match=f"can't read your {kind} by itself yet"):
-        pip.run(MORNING, "calendar", kind)
+def test_what_a_heinzel_can_not_read_yet_is_said_when_it_is_asked_for(pip):
+    assert {"calendar", "mail", "work-items"} == readable(pip.kernel)
+    with pytest.raises(HeinzelError, match="can't read your documents by itself yet"):
+        pip.run(MORNING, "calendar", "documents")
     assert pip.journal.standing(pip.session).asks == []
 
 

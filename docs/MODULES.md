@@ -226,7 +226,7 @@ Your new mail as one list: who wrote, about what, and how it begins.
 
 | Operation | CLI | MCP tool | REST | Web | Changes state | Expert |
 | --- | --- | --- | --- | --- | --- | --- |
-| Show what came into your inbox lately: who wrote, about what, whether you read it, and how it begins. | `hz mail new` | `mail_new` | — | `GET /api/mail/new` |  | expert |
+| Show what came into your inbox lately: who wrote, about what, if you read it, and how it begins. | `hz mail new` | `mail_new` | — | `GET /api/mail/new` |  | expert |
 
 ## `org`
 

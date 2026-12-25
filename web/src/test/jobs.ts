@@ -58,6 +58,9 @@ export const ask = (more: Partial<HeinzelAsk> = {}): HeinzelAsk => ({
   asked_at: "2026-03-04T19:00:00Z",
   state: "open",
   has: reads(),
+  job: null,
+  was: null,
+  after_reading: false,
   problem: null,
   ...more,
 });

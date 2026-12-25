@@ -1097,13 +1097,23 @@ function MachineWidgetBody({ widget, run }: { widget: Widget; run: (effect: Effe
   return <WidgetBody widget={widget} run={run} />;
 }
 
-function WidgetBody({ widget: given, run }: { widget: Widget; run: (effect: Effect) => void }) {
+function WidgetBody({
+  widget: given,
+  active = true,
+  run,
+}: {
+  widget: Widget;
+  /** False while another view of its card shows. */
+  active?: boolean;
+  run: (effect: Effect) => void;
+}) {
   const widget = drawn(given);
   switch (widget.kind) {
     case "text":
       return (
         <TextCard
           widget={widget}
+          active={active}
           onOpen={() => {
             const chat = chatOf(widget);
             if (chat) run(chat.effect);
@@ -1300,7 +1310,7 @@ function WidgetCard({
   entry,
   updatedAt,
   run,
-  ask,
+  ask: askDefault,
   onHide,
 }: {
   entry: SchemaWidgetEntry;
@@ -1317,12 +1327,16 @@ function WidgetCard({
   const views = current.views ?? [];
   const shown = drawn(views[choice.index]?.widget ?? widget);
   const tone = "tone" in shown ? shown.tone : "neutral";
-  const title = "title" in widget ? widget.title : widget.label;
+  // Several reports in one card are no report of the first one alone.
+  const reports = views.length > 1 && views.every((view) => drawn(view.widget).kind === "text");
+  const title = reports ? t("contrib.text.reports") : "title" in widget ? widget.title : widget.label;
   const cardActions = shown.kind === "card" || shown.kind === "text" ? (shown.actions ?? []) : [];
   // The page with the whole story: the chat of the Heinzel that wrote it, else the showing view's own, else the
   // card's; none, no Open button (detailOf).
   const chat = shown.kind === "text" ? chatOf(shown) : null;
   const detail = chat?.effect ?? detailOf(current, choice.index);
+  // The Heinzel that wrote it has it in its own chat, one press away; its report is not copied to another one.
+  const ask = chat ? null : askDefault;
   return (
     <li
       className={cn(
@@ -1351,7 +1365,7 @@ function WidgetCard({
       </PaneChrome>
       {views.length > 1 ? (
         <ViewSwitcher title={title} views={views} index={choice.index} choose={choice.choose}>
-          {(view) => <WidgetBody widget={view} run={run} />}
+          {(view, active) => <WidgetBody widget={view} active={active} run={run} />}
         </ViewSwitcher>
       ) : current.id === MACHINE_ENTRY ? (
         <MachineGallery
