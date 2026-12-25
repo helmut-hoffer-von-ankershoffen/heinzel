@@ -2302,8 +2302,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Show what came into your inbox lately: who wrote, about what, if you read it, and how it begins.
-         * @description Show what came into your inbox lately: who wrote, about what, if you read it, and how it begins.
+         * Show what came into your inbox lately, and since when: who wrote, about what, if you read it, how it begins.
+         * @description Show what came into your inbox lately, and since when: who wrote, about what, if you read it, how it begins.
          */
         get: operations["mail_new"];
         put?: never;
@@ -2534,8 +2534,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Show what is coming up in all your calendars, today and the next days, and what could not be read.
-         * @description Show what is coming up in all your calendars, today and the next days, and what could not be read.
+         * Show all of today and the next days in your calendars; never call a time empty that this did not read.
+         * @description Show all of today and the next days in your calendars; never call a time empty that this did not read.
          */
         get: operations["org_coming"];
         put?: never;
@@ -9078,7 +9078,7 @@ export interface components {
         };
         /**
          * Coming
-         * @description The entries of all calendars you have switched on, soonest first.
+         * @description The entries of all calendars you have switched on, in the order they begin.
          */
         Coming: {
             /**
@@ -9088,18 +9088,18 @@ export interface components {
             calendars?: string[];
             /**
              * Covers
-             * @description The days that were read; nothing here says what is on another day.
+             * @description In words, from when to when and in which calendars it was read.
              * @default
              */
             covers: string;
             /**
              * Entries
-             * @description The entries, soonest first.
+             * @description The entries, in the order they begin.
              */
             entries?: components["schemas"]["ComingEntry"][];
             /**
              * Left Out
-             * @description How many of the latest entries had no room in this answer.
+             * @description How many entries that are not over had no room in this answer.
              * @default 0
              */
             left_out: number;
@@ -9110,10 +9110,22 @@ export interface components {
              */
             now: string;
             /**
+             * Over Left Out
+             * @description How many that are over had no room; they give way first.
+             * @default 0
+             */
+            over_left_out: number;
+            /**
              * Problem
              * @description Why nothing was read; none when it was.
              */
             problem?: string | null;
+            /**
+             * Since
+             * Format: date-time
+             * @description The midnight today began with; what ended before is not in the list.
+             */
+            since: string;
             /**
              * Sources Note
              * @description Why only the main calendar was read; none when all of them were.
@@ -9125,6 +9137,12 @@ export interface components {
              * @default 0
              */
             switched_off: number;
+            /**
+             * Today
+             * @description In words, how today stands: what is over, on now and still to come.
+             * @default
+             */
+            today: string;
             /**
              * Until
              * Format: date-time
@@ -9189,6 +9207,13 @@ export interface components {
              * @description When it starts, in your time zone.
              */
             start: string;
+            /**
+             * State
+             * @description Whether it is over, on now, or still to come.
+             * @default coming
+             * @enum {string}
+             */
+            state: "over" | "now" | "coming";
             /**
              * Title
              * @description Its title.
@@ -14628,6 +14653,12 @@ export interface components {
          * @description What came into your inbox.
          */
         NewMail: {
+            /**
+             * Covers
+             * @description In words, from when to when your inbox was read.
+             * @default
+             */
+            covers: string;
             /**
              * Left Out
              * @description How many more came than the list shows.
