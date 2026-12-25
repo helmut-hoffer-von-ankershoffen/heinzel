@@ -174,7 +174,7 @@ hz heinzel profile <session-id> change-look 1 --appearance '{"hat":"teal","acces
 
 A profile change names the revision you saw; if another change arrived first, reload before saving. Repeating a
 request id with the same payload returns the first result; a different payload is refused. An empty appearance object
-restores the defaults. The web app's Heinzelmännchen page does the same, with a preview.
+restores the defaults. In the web app, a Heinzel's own page changes its name and look, with a preview.
 
 Retire a Heinzel you no longer need. It leaves your list and never wakes (no check-in, schedule or draft workflow
 runs), and it takes no new message, not even one sent before you retired it; its whole history stays. Retiring
@@ -246,7 +246,9 @@ tick run by launchd or systemd proves that. After `restart`, wait until `version
 
 ### 14. Give a Heinzel a job
 
-A job is work a Heinzel does for you at certain times, also when you are not there. Say it in any chat:
+A job is work a Heinzel does for you at certain times, also when you are not there. Say it in any chat, or in the box
+on the Heinzelmännchen page. With no Heinzel yet, your first message makes one, with a name and a look you can change
+later:
 
 > Create a Heinzel that pushes a notification with the current time, once an hour.
 
