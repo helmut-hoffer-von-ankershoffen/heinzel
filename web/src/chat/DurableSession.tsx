@@ -1264,11 +1264,13 @@ function DurableSessionView({
   useLayoutEffect(() => {
     if (added > 0 && composerInput.current) cursorToEnd(composerInput.current);
   }, [added]);
-  // A Shortcut or chat link asked to send this text at once (ADR 0170): sent once the composer shows it and can send.
+  // The message box, a Shortcut or a chat link asked to send this text at once (ADR 0170): sent once the composer shows
+  // it and can send. Only what the person typed goes out as their own words.
   useEffect(() => {
     if (composerDisabled) return;
     const take = () => {
-      if (takeDurableSend(sessionId, text)) void send(undefined, "link-");
+      const from = takeDurableSend(sessionId, text);
+      if (from) void send(undefined, from === "link" ? "link-" : "");
     };
     take();
     window.addEventListener(SEND_REQUESTED, take);

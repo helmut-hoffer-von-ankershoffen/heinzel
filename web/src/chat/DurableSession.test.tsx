@@ -917,7 +917,7 @@ describe("personal conversation links", () => {
         };
       },
     });
-    expect(queueDurableSend(sessionId, "What is on today?")).toBe("queued");
+    expect(queueDurableSend(sessionId, "What is on today?", "link")).toBe("queued");
     renderAt(`/heinzel?chat=${sessionId}`);
     await waitFor(() => expect(accepted.map((body) => body.message)).toEqual(["What is on today?"]));
     await new Promise((resolve) => setTimeout(resolve, 50));

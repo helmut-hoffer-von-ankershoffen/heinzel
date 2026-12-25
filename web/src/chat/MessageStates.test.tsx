@@ -588,7 +588,7 @@ describe("Leave it on a message hz never got keeps every other word", () => {
     const { panel, user } = await send("Good morning");
     const leave = await panel.findByRole("button", { name: "Leave it" });
     act(() => {
-      expect(queueDurableSend(helmi, "Remind me of the tax papers")).toBe("busy");
+      expect(queueDurableSend(helmi, "Remind me of the tax papers", "link")).toBe("busy");
     });
     await user.click(leave);
     await waitFor(() => expect(composer(panel)).toBeEnabled());
@@ -623,7 +623,7 @@ describe("Leave it on a message hz never got keeps every other word", () => {
     renderAt("/doctor");
     const { panel } = await send("Good morning");
     await waitFor(() => expect(release).toBeDefined());
-    act(() => void queueDurableSend(helmi, "Remind me of the tax papers"));
+    act(() => void queueDurableSend(helmi, "Remind me of the tax papers", "link"));
     act(() => release?.());
     expect(await panel.findByText("Answer to Good morning")).toBeInTheDocument();
     await waitFor(() => expect(composer(panel)).toBeEnabled());
