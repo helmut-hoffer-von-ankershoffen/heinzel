@@ -28,6 +28,7 @@ from typing import TYPE_CHECKING, Any, Final, cast
 from pydantic import ValidationError
 
 from heinzel import HeinzelError, SessionEvent, SessionWriter
+from heinzel.modules.heinzel._change_models import MAX_WHY, THE_PERSON, Author
 from heinzel.modules.heinzel._job_models import Access, HeinzelAsk, HeinzelJob, JobRun, MayFolder, NewHeinzel
 from heinzel.modules.heinzel._job_records import (
     ANSWERED,
@@ -143,6 +144,19 @@ class JobJournal:
         repository = self.crud.repository
         return {"owner": repository.principal_id, "origin": repository.authentication}
 
+    def marks(self, writer: SessionWriter, author: Author) -> "dict[str, JsonValue]":
+        """Who changes something and what hz knows about it, for the record of the change (`_changes`)."""
+        why = cast("str", without_unseen(author.why)).strip()[:MAX_WHY] if not author.after_reading else ""
+        said: dict[str, JsonValue] = {
+            "by": author.by if author.by != "person" else None,
+            "why": immutable_body(writer, "change-why", why, control=True).model_dump(mode="json") if why else None,
+            "asked": author.asked or None,
+            "after_reading": author.after_reading or None,
+            "undoes": list(author.undoes) or None,
+            "birth": author.birth or None,
+        }
+        return {**self._who(), **{name: value for name, value in said.items() if value is not None}}
+
     # What stands ------------------------------------------------------------------------------------------------------
 
     def _ask(self, session: str, event: SessionEvent) -> HeinzelAsk:
@@ -233,7 +247,7 @@ class JobJournal:
 
     # Words and times, which change at once ----------------------------------------------------------------------------
 
-    def set_role(self, session: str, role: str) -> None:
+    def set_role(self, session: str, role: str, author: Author = THE_PERSON) -> None:
         """Keep what the Heinzel is there for; empty takes the role away.
 
         Raises:
@@ -246,9 +260,9 @@ class JobJournal:
             if text == self._role(session, facts_of(events)):
                 return
             body = immutable_body(writer, "job-role", text, control=True)
-            writer.append(ROLE, data={**body.model_dump(mode="json"), **self._who()})
+            writer.append(ROLE, turn=author.turn, data={**body.model_dump(mode="json"), **self.marks(writer, author)})
 
-    def save(self, session: str, job: HeinzelJob) -> HeinzelJob:
+    def save(self, session: str, job: HeinzelJob, author: Author = THE_PERSON) -> HeinzelJob:
         """Keep a new or a changed job; it counts at once. The job as it stands then.
 
         Raises:
@@ -267,11 +281,11 @@ class JobJournal:
                 raise HeinzelError(msg)
             body = immutable_body(writer, "job", job.model_dump(mode="json"), control=True)
             new_times = before is None or before.when != job.when
-            data = {**body.model_dump(mode="json"), "job_id": job.job_id, "new_times": new_times, **self._who()}
-            writer.append(SAVED, data=data)
+            data = {**body.model_dump(mode="json"), "job_id": job.job_id, "new_times": new_times}
+            writer.append(SAVED, turn=author.turn, data={**data, **self.marks(writer, author)})
             return job
 
-    def change(self, session: str, job_id: str, kind: str) -> None:
+    def change(self, session: str, job_id: str, kind: str, author: Author = THE_PERSON) -> None:
         """Pause, resume or remove a job; doing it twice changes nothing.
 
         Raises:
@@ -289,7 +303,7 @@ class JobJournal:
                 self._not_retired(events)
             if (kind, job_id in facts.paused) in {(PAUSED, True), (RESUMED, False)}:
                 return
-            writer.append(kind, data={"job_id": job_id, **self._who()})
+            writer.append(kind, turn=author.turn, data={"job_id": job_id, **self.marks(writer, author)})
 
     # What it may use, which needs a yes -------------------------------------------------------------------------------
 
@@ -392,7 +406,7 @@ class JobJournal:
         if new is not None and not yes:
             self._unmake(ask_id)
         if yes and ask.job is not None:
-            self.save(session, ask.job)
+            self.save(session, ask.job, Author(ask.by, ask.why, asked=True, after_reading=ask.after_reading))
         with self.crud.repository.control_writer(session) as writer:
             self.open_ask(session, ask_id, digest)
             data: dict[str, JsonValue] = {"yes": yes, "digest": digest, "made": made, **self._who()}
@@ -402,7 +416,7 @@ class JobJournal:
     def _make(self, ask_id: str, new: NewHeinzel) -> str:
         """Make the Heinzel the person said yes to, or finish the one an earlier press began."""
         session = self.crud.new_chat(f"made-{ask_id}", new.name, new.appearance).session_id
-        self.set_role(session, new.role)
+        self.set_role(session, new.role, Author(birth=True))
         with self.crud.repository.control_writer(session) as writer:
             if new.access.may and not any(e.kind == ASKED for e in self._events(session)):
                 ask = HeinzelAsk(
@@ -416,7 +430,7 @@ class JobJournal:
                 self._keep(writer, ask, "access")
                 writer.append(ANSWERED, key=ask_id, data={"yes": True, "digest": ask.digest, **self._who()})
         for job in new.jobs:
-            self.save(session, job)
+            self.save(session, job, Author(birth=True))
         return session
 
     def _unmake(self, ask_id: str) -> None:

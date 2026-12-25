@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 
 ROLE: Final = "job.role"
 SAVED: Final = "job.saved"
-"""A job, new or changed; the newest one of its id counts."""
+"""A job, new or changed; the newest one of its id counts. `paused` says that too, when an Undo wrote it."""
 PAUSED: Final = "job.paused"
 RESUMED: Final = "job.resumed"
 REMOVED: Final = "job.removed"
@@ -61,19 +61,24 @@ def facts_of(events: Iterable[SessionEvent]) -> Facts:
     """Go through the records once; the newest word counts."""
     facts = Facts()
     for event in events:
-        if event.kind == ROLE:
-            facts.role = event
-        elif event.kind == RETIRED:
-            facts.paused |= set(facts.jobs)  # after a restore the person starts them again
-        elif event.kind == TAKEN:
-            facts.access = None
-        elif event.kind == ASKED and event.key:
-            _asked(facts, event.key, event)
-        elif event.kind == ANSWERED and event.key:
-            _answered(facts, event.key, event)
-        elif isinstance(job := event.data.get("job_id"), str):
-            _of_a_job(facts, job, event)
+        apply(facts, event)
     return facts
+
+
+def apply(facts: Facts, event: SessionEvent) -> None:
+    """Let one more record count."""
+    if event.kind == ROLE:
+        facts.role = event
+    elif event.kind == RETIRED:
+        facts.paused |= set(facts.jobs)  # after a restore the person starts them again
+    elif event.kind == TAKEN:
+        facts.access = None
+    elif event.kind == ASKED and event.key:
+        _asked(facts, event.key, event)
+    elif event.kind == ANSWERED and event.key:
+        _answered(facts, event.key, event)
+    elif isinstance(job := event.data.get("job_id"), str):
+        _of_a_job(facts, job, event)
 
 
 def _asked(facts: Facts, ask: str, event: SessionEvent) -> None:
@@ -108,17 +113,24 @@ def _of_a_job(facts: Facts, job: str, event: SessionEvent) -> None:
         if job not in facts.jobs or event.data.get("new_times") is not False:
             facts.since[job] = event.ts
         facts.jobs[job] = event
+        if (paused := event.data.get("paused")) is not None:  # an Undo brings back the words and this in one record
+            _pause(facts, job, event, paused=paused is True)
     elif job not in facts.jobs:
         return
-    elif event.kind == PAUSED:
-        facts.paused.add(job)
-    elif event.kind == RESUMED:
-        facts.paused.discard(job)
-        facts.since[job] = event.ts
+    elif event.kind in {PAUSED, RESUMED}:
+        _pause(facts, job, event, paused=event.kind == PAUSED)
     elif event.kind == REMOVED:
         del facts.jobs[job], facts.since[job]
         facts.paused.discard(job)
         _close(facts, "job", job)
+
+
+def _pause(facts: Facts, job: str, event: SessionEvent, *, paused: bool) -> None:
+    if paused:
+        facts.paused.add(job)
+    else:
+        facts.paused.discard(job)
+        facts.since[job] = event.ts
 
 
 def open_asks(events: Iterable[SessionEvent]) -> int:
