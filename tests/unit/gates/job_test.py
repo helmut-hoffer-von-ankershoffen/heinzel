@@ -2,12 +2,13 @@
 
 from datetime import UTC, datetime
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import pytest
 
 from heinzel import SessionEvent
 from heinzel.kernel import HeinzelError
-from heinzel.modules.heinzel import _direct_tools, _job_operations, _job_reader
+from heinzel.modules.heinzel import _direct_tools, _job_operations, _job_reader, _older_in_memory
 from heinzel.modules.heinzel._job_journal import JobJournal, digest_of
 from heinzel.modules.heinzel._job_models import Access, HeinzelAsk, HeinzelJob, JobWhen, MayRead
 from heinzel.modules.heinzel._job_reads import reading_tools, refuse_unable
@@ -74,6 +75,13 @@ def ask_unable(evidence, _world):
     operation = SimpleNamespace(requires=(), **{name: evidence[name] for name in ("data", "read_only", "contained")})
     record = SimpleNamespace(module=SimpleNamespace(lets=[]))
     refuse_unable(SimpleNamespace(lets=lambda _: give(evidence["kernel"]) or [(record, operation)]), CALENDAR)
+    return "passed"
+
+
+def ask_held(evidence, _world):
+    """What this process loaded before its files were replaced."""
+    with patch.multiple(_older_in_memory, JobJournal=evidence["journal"], JobWhen=evidence["times"]):
+        _older_in_memory.refuse_until_restarted()
     return "passed"
 
 
@@ -188,6 +196,18 @@ GATES = [
         },
         refusal=HeinzelError,
         crash="the kind is a word of an installed module, checked when the module is loaded",
+    ),
+    Gate(
+        function=_older_in_memory.refuse_until_restarted,
+        ask=ask_held,
+        good=lambda: Case(journal=JobJournal, times=JobWhen),
+        parts=[],
+        also={
+            "an older journal saves whole jobs only": (("journal",), SimpleNamespace(save=None)),
+            "older times know no first and no last one": (("times",), SimpleNamespace(model_fields={"times": None})),
+        },
+        refusal=HeinzelError,
+        crash="both are classes this process has loaded",
     ),
     Gate(
         function=reading_tools,

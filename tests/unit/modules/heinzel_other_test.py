@@ -67,6 +67,23 @@ def two(helga) -> Two:  # noqa: F811
     return Two(helga)
 
 
+@pytest.mark.parametrize("hears_all", [True, False])
+def test_each_other_heinzel_is_read_once_for_a_turn(two, monkeypatch, hears_all):
+    """Every message hears of all of them. A read opens the folders of all, so with 120 it took seconds."""
+    crud, read = two.helga.crud, []
+    real = crud.repository.control_read
+
+    def once_more(session, *rest, **more):
+        read.append(session)
+        return real(session, *rest, **more)
+
+    monkeypatch.setattr(crud.repository, "control_read", once_more)
+    with two.helga.user.local("cli"):
+        said = about_itself(crud, two.helga.session, hears_all=hears_all)
+    assert "Anton" in said
+    assert read.count(two.anton) == 1
+
+
 def test_a_wish_about_anton_said_to_helga_is_a_card_and_one_press_changes_anton(two):
     assert "stands on a card right below your answer" in two.says(**TWO)
     anton, ask = two.of(two.anton), two.card()

@@ -26,7 +26,7 @@ from typing import Any, Final
 
 from pydantic import JsonValue, ValidationError
 
-from heinzel import HeinzelError
+from heinzel import HeinzelError, SessionEvent
 from heinzel.modules.heinzel._about_itself import LEFT_OUT, withheld, without_words
 from heinzel.modules.heinzel._change_models import Author
 from heinzel.modules.heinzel._changes import Changes
@@ -51,6 +51,8 @@ class Living:
     session: str
     profile: PersonalProfile
     jobs: list[StandingJob]
+    events: list[SessionEvent]
+    """Its journal, read once: each turn hears of all the others, and one more read opens every folder again."""
 
     @property
     def name(self) -> str:
@@ -77,8 +79,10 @@ class Others:
     def _one(self, session: str) -> Living | None:
         """A Heinzel as it stands; None when it is retired, not finished, or its records can't be read."""
         with contextlib.suppress(HeinzelError, OSError, ValidationError):
-            if not is_retired(self._crud.repository.control_read(session).events):
-                return Living(session, profile_of(self._crud, session), jobs_of(self._journal, session))
+            events = self._crud.repository.control_read(session).events
+            if not is_retired(events):
+                jobs = jobs_of(self._journal, session, events)
+                return Living(session, profile_of(self._crud, session, events), jobs, events)
         return None
 
     def living(self) -> list[Living]:
@@ -107,7 +111,7 @@ class Others:
 
     def _heard_name(self, one: Living) -> str:
         """Its name, for the model of this chat: one that came from a read may be a stranger's words like any other."""
-        hidden = not self._hears_all and ("", "name") in withheld(self._crud, one.session)
+        hidden = not self._hears_all and ("", "name") in withheld(self._crud, one.session, one.events)
         return LEFT_OUT if hidden else one.name
 
     # Whom, and which job ----------------------------------------------------------------------------------------------
@@ -140,7 +144,7 @@ class Others:
 
     def _told(self, one: Living, jobs: list[StandingJob] | None = None) -> list[StandingJob]:
         """`jobs` of `one`, or all of its, for the model of this chat: without what was written after a read."""
-        hidden = withheld(self._crud, one.session)
+        hidden = withheld(self._crud, one.session, one.events)
         return [without_words(each, hidden) for each in (one.jobs if jobs is None else jobs)]
 
     def _which(self, one: Living, job: str, *, whole: bool) -> list[StandingJob]:

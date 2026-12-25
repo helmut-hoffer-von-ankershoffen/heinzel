@@ -93,12 +93,13 @@ def _job(standing: StandingJob, *, changed: bool) -> dict[str, Any]:
     return {"title": standing.job.title, "runs": runs, **({"task": _CHANGED} if changed else {})}
 
 
-def withheld(crud: SessionCrud, session: str) -> frozenset[tuple[str, str]]:
+def withheld(crud: SessionCrud, session: str, events: list[SessionEvent] | None = None) -> frozenset[tuple[str, str]]:
     """What was written after a read, as a job and its field, or an empty job and `role` or `name`.
 
-    For a chat that may not hear what the Heinzel read (ADR 0193): these words may repeat it.
+    For a chat that may not hear what the Heinzel read (ADR 0193): these words may repeat it. `events`: its journal, if
+    it was read already.
     """
-    return frozenset((thing[1], what) for thing, what in Changes(crud, session).written_after_a_read())
+    return frozenset((thing[1], what) for thing, what in Changes(crud, session).written_after_a_read(events))
 
 
 def without_words(standing: StandingJob, hidden: frozenset[tuple[str, str]]) -> StandingJob:

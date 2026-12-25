@@ -249,9 +249,9 @@ class JobJournal:
             StandingJob(self._job(session, event), job in facts.paused, event.seq) for job, event in facts.jobs.items()
         ]
 
-    def jobs(self, session: str) -> list[StandingJob]:
-        """The jobs alone, without the questions beside them."""
-        return self._jobs(session, facts_of(self._events(session)))
+    def jobs(self, session: str, events: list[SessionEvent] | None = None) -> list[StandingJob]:
+        """The jobs alone, without the questions beside them; `events`: the journal, if it was read already."""
+        return self._jobs(session, facts_of(events or self._events(session)))
 
     def standing(self, session: str) -> Standing:
         """Everything that stands now."""

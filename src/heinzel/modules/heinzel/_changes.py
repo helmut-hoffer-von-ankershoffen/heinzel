@@ -232,7 +232,7 @@ class _Read:
 
 
 _NOTHING: Final = (None, "")
-_HAS: "Final[dict[str, tuple[What, ...]]]" = {
+_HAS: Final["dict[str, tuple[What, ...]]"] = {
     "role": ("role",),
     "profile": ("name", "look"),
     "job": ("title", "when", "task", "tell", "thinking", "today", "state"),
@@ -240,7 +240,7 @@ _HAS: "Final[dict[str, tuple[What, ...]]]" = {
 """What there is of each thing, for a record whose words can't be read any more."""
 _LOST: Final = ""
 """Stands for the words of a text that was written after a read and can't be read any more."""
-_SHOWN: "Final[tuple[What, ...]]" = ("role", "name", "look", *_HAS["job"])
+_SHOWN: Final["tuple[What, ...]"] = ("role", "name", "look", *_HAS["job"])
 _TELLS: Final = {
     "needs-you": "a notification when something needs you",
     "every-time": "a notification every time",
@@ -412,15 +412,15 @@ class Changes:
                 lines.append(_changed(read, differs, title))
         return lines[:most]
 
-    def written_after_a_read(self) -> frozenset[tuple[Thing, What]]:
-        """What stands today as the Heinzel wrote it after it had read something.
+    def written_after_a_read(self, events: list[SessionEvent] | None = None) -> frozenset[tuple[Thing, What]]:
+        """What stands today as the Heinzel wrote it after it had read something; `events`: its journal, if at hand.
 
         Also what a person has corrected since, as long as one of the words it brought is left: a letter more does not
         make a stranger's words theirs. A text that comes back just as it stood, by an Undo, is again what it was then.
         What is removed has no words, and gets back its own when it comes back.
         """
         born = list[_Step]()
-        steps, _ = _steps(self._crud.repository.control_read(self._session).events, born)
+        steps, _ = _steps(events or self._crud.repository.control_read(self._session).events, born)
         left, stood = dict[tuple[Thing, What], set[str]](), dict[tuple[Thing, What, str], set[str]]()
         # The name comes first, in a record of its own, so what was made with it says where it is from.
         strange = any(step.marked("after_reading") for step in born)
