@@ -908,6 +908,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/heinzel/job-reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show the latest reports of the jobs that stand on Today.
+         * @description Show the latest reports of the jobs that stand on Today.
+         *
+         *     Raises:
+         *         HeinzelError: If an agent asks.
+         */
+        get: operations["heinzel_job_reports"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/heinzel/job-run": {
         parameters: {
             query?: never;
@@ -11873,6 +11896,12 @@ export interface components {
             /** @description All this Heinzel may use after a yes, not only what is new. */
             access?: components["schemas"]["heinzel__modules__heinzel___job_models__Access"] | null;
             /**
+             * After Reading
+             * @description Whether the Heinzel had read or heard private data when it wrote this: a mail or a calendar entry may hold a stranger's words, so say that beside the question. `why` is empty then.
+             * @default false
+             */
+            after_reading: boolean;
+            /**
              * Ask Id
              * @description This question.
              */
@@ -11898,6 +11927,8 @@ export interface components {
             has?: components["schemas"]["heinzel__modules__heinzel___job_models__Access"];
             /** @description Another Heinzel. */
             heinzel?: components["schemas"]["NewHeinzel"] | null;
+            /** @description One of its own jobs as it would be after a yes. A Heinzel asks for that once it has read private data; before, it changes the words and times of its job at once. */
+            job?: components["schemas"]["HeinzelJob"] | null;
             /**
              * Problem
              * @description Why the other Heinzel could not work now, such as the chosen AI; null when it can.
@@ -11915,6 +11946,8 @@ export interface components {
              * @enum {string}
              */
             state: "open" | "yes" | "no";
+            /** @description That job as it stands today, to show what is new. */
+            was?: components["schemas"]["HeinzelJob"] | null;
             /**
              * Why
              * @description The reason, in the Heinzel's own words.
@@ -12679,6 +12712,72 @@ export interface components {
              * @default cron
              */
             trigger: string;
+        };
+        /**
+         * JobReport
+         * @description The latest report of one job.
+         */
+        JobReport: {
+            /** @description Its look. */
+            appearance: components["schemas"]["HeinzelAppearance"];
+            /**
+             * Failed At
+             * @description When that newer run was meant for, or began.
+             */
+            failed_at?: string | null;
+            /**
+             * Job Id
+             * @description The job.
+             */
+            job_id: string;
+            /**
+             * Made At
+             * @description When that report was done.
+             */
+            made_at?: string | null;
+            /**
+             * Name
+             * @description Its name.
+             */
+            name: string;
+            /**
+             * Next Run
+             * @description When the job runs next.
+             */
+            next_run?: string | null;
+            /**
+             * Problem
+             * @description Why a newer run did not get done; empty when none failed since.
+             * @default
+             */
+            problem: string;
+            /**
+             * Report
+             * @description The latest report; empty before the first one is done.
+             * @default
+             */
+            report: string;
+            /**
+             * Session Id
+             * @description The Heinzel that wrote it.
+             */
+            session_id: string;
+            /**
+             * Title
+             * @description The job's name.
+             */
+            title: string;
+        };
+        /**
+         * JobReports
+         * @description What stands on Today, the newest report first.
+         */
+        JobReports: {
+            /**
+             * Reports
+             * @description One for each job.
+             */
+            reports?: components["schemas"]["JobReport"][];
         };
         /**
          * JobRun
@@ -24155,6 +24254,8 @@ export type SchemaInvitee = components['schemas']['Invitee'];
 export type SchemaItemNotificationPolicy = components['schemas']['ItemNotificationPolicy'];
 export type SchemaJobDoc = components['schemas']['JobDoc'];
 export type SchemaJobInfo = components['schemas']['JobInfo'];
+export type SchemaJobReport = components['schemas']['JobReport'];
+export type SchemaJobReports = components['schemas']['JobReports'];
 export type SchemaJobRun = components['schemas']['JobRun'];
 export type SchemaJobView = components['schemas']['JobView'];
 export type SchemaJobWhen = components['schemas']['JobWhen'];
@@ -25904,6 +26005,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_job_reports: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobReports"];
                 };
             };
         };

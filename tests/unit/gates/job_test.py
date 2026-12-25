@@ -95,7 +95,7 @@ def ask_right(evidence, _world):
     return JobRights(None, None, PIP, "turn", kinds=evidence["kinds"]).refusal("calendar")
 
 
-def ask_press(evidence, world):
+def ask_as(evidence, world, gate):
     caller = evidence["caller"]
     world.patch.setattr(_job_operations, "caller_or_none", lambda: caller and SimpleNamespace(kind=caller))
     owner = SimpleNamespace(id="owner")
@@ -105,8 +105,16 @@ def ask_press(evidence, world):
         permissions=evidence["permissions"],
     )
     current = SimpleNamespace(context=lambda: give(context), owner=lambda: owner)
-    _job_operations._pressed(current)
+    gate(current)
     return "passed"
+
+
+def ask_press(evidence, world):
+    return ask_as(evidence, world, _job_operations._pressed)
+
+
+def ask_reports(evidence, world):
+    return ask_as(evidence, world, _job_operations._reads_reports)
 
 
 GATES = [
@@ -205,6 +213,16 @@ GATES = [
         also={f"by {way}": (("way",), way) for way in ("cli", "api-bearer", "mcp-stdio", "daemon", "self-chat")}
         | {f"by a {kind}": (("caller",), kind) for kind in ("heinzel", "local-agent", "token", "daemon")}
         | {"a call that may only read": (("permissions",), frozenset({"private:read"}))},
+        refusal=HeinzelError,
+        crash="how a call came in is a word the head sets itself, never text from outside",
+    ),
+    Gate(
+        function=_job_operations._reads_reports,
+        ask=ask_reports,
+        good=lambda: Case(way="web-session", who="owner", permissions=WRITES, caller="person"),
+        parts=[("way",), ("who",)],
+        also={f"by {way}": (("way",), way) for way in ("mcp-stdio", "mcp-http", "daemon", "self-chat")}
+        | {f"by a {kind}": (("caller",), kind) for kind in ("heinzel", "local-agent", "token", "daemon")},
         refusal=HeinzelError,
         crash="how a call came in is a word the head sets itself, never text from outside",
     ),

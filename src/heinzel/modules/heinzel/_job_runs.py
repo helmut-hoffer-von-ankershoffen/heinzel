@@ -7,9 +7,11 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._data_journal",
     "heinzel.modules.heinzel._job_journal",
     "heinzel.modules.heinzel._job_left",
     "heinzel.modules.heinzel._job_notice",
+    "heinzel.modules.heinzel._job_reads",
     "heinzel.modules.heinzel._job_records",
     "heinzel.modules.heinzel._job_times",
     "heinzel.modules.heinzel._job_tools",
@@ -37,10 +39,12 @@ from pydantic import JsonValue
 
 from heinzel import CatchUp, CurrentUser, HeinzelError, JobInactive, JobLet, Kernel, Notifications
 from heinzel.kernel import Progress
+from heinzel.modules.heinzel._data_journal import WORDS
 from heinzel.modules.heinzel._job_journal import JobJournal
 from heinzel.modules.heinzel._job_left import RunFile, left_runs
 from heinzel.modules.heinzel._job_models import Access, HeinzelJob, JobRun
 from heinzel.modules.heinzel._job_notice import RunNotice
+from heinzel.modules.heinzel._job_reads import readable
 from heinzel.modules.heinzel._job_records import facts_of
 from heinzel.modules.heinzel._job_times import crons, interval
 from heinzel.modules.heinzel._job_tools import JobTools
@@ -203,6 +207,10 @@ class JobRuns:
             raise HeinzelError(problem)
         tools = JobTools(self._crud, session, self._kernel, notice if job.tell == "needs-you" else None, run=True)
         turn = JobTurn(said_to(job, self._journal.standing(session).role, run), tools, kinds_of(access))
+        if gone := turn.reads - readable(self._kernel):
+            what = " and your ".join(WORDS[kind] for kind in sorted(gone))
+            msg = f"Nothing here can read your {what} any more, so it did not look; bring that back, or take it out"
+            raise HeinzelError(msg)
 
         def verify() -> None:
             self._journal.may_run(session, job.job_id)

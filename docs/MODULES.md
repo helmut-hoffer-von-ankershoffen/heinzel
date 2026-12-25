@@ -153,6 +153,7 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Ask for what a Heinzel may use in its jobs; it counts after your press in the app. | `hz heinzel ask-access` | — | — | `POST /api/heinzel/ask-access` | yes |  |
 | Take back all a Heinzel may use; its jobs go on without it. | `hz heinzel take-access` | — | — | `POST /api/heinzel/take-access` | yes |  |
 | Answer a Heinzel's question with a press in the app; a new Heinzel starts at once. | `hz heinzel answer-ask` | — | — | `POST /api/heinzel/answer-ask` | yes |  |
+| Show the latest reports of the jobs that stand on Today. | `hz heinzel job-reports` | — | — | `GET /api/heinzel/job-reports` |  |  |
 | Run a job now; the app then asks `job-run` how it goes, a terminal waits for the end. | `hz heinzel run-job-now` | — | — | `POST /api/heinzel/run-job-now` | yes |  |
 | List the latest runs of a job with their reports. | `hz heinzel job-runs` | — | — | `GET /api/heinzel/job-runs` |  |  |
 | Show one run with its report. | `hz heinzel job-run` | — | — | `GET /api/heinzel/job-run` |  |  |

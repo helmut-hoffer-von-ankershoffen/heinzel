@@ -859,6 +859,7 @@ $ hz heinzel [OPTIONS] COMMAND [ARGS]...
 * `drafts`: List the drafts runs saved locally, newest...
 * `graph`: (expert) Show the workflow your contracts...
 * `input-snapshot-history`: Show recent private exact-result...
+* `job-reports`: Show the latest reports of the jobs that...
 * `job-run`: Show one run with its report.
 * `job-runs`: List the latest runs of a job with their...
 * `jobs`: Show a Heinzel&#x27;s jobs with their times,...
@@ -1248,6 +1249,22 @@ $ hz heinzel input-snapshot-history [OPTIONS] {session_id}
 **Options**:
 
 * `--limit <int>`: Maximum recent observations to return.  [default: 20]
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel job-reports`
+
+Show the latest reports of the jobs that stand on Today.
+
+**Usage**:
+
+```console
+$ hz heinzel job-reports [OPTIONS]
+```
+
+**Options**:
+
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.

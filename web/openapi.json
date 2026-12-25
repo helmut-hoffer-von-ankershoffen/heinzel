@@ -10921,6 +10921,12 @@
             ],
             "description": "All this Heinzel may use after a yes, not only what is new."
           },
+          "after_reading": {
+            "default": false,
+            "description": "Whether the Heinzel had read or heard private data when it wrote this: a mail or a calendar entry may hold a stranger's words, so say that beside the question. `why` is empty then.",
+            "title": "After Reading",
+            "type": "boolean"
+          },
           "ask_id": {
             "description": "This question.",
             "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
@@ -10963,6 +10969,17 @@
             ],
             "description": "Another Heinzel."
           },
+          "job": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HeinzelJob"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "One of its own jobs as it would be after a yes. A Heinzel asks for that once it has read private data; before, it changes the words and times of its job at once."
+          },
           "problem": {
             "anyOf": [
               {
@@ -10991,6 +11008,17 @@
             ],
             "title": "State",
             "type": "string"
+          },
+          "was": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HeinzelJob"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "That job as it stands today, to show what is new."
           },
           "why": {
             "default": "",
@@ -12309,6 +12337,112 @@
           "last_as_of"
         ],
         "title": "JobInfo",
+        "type": "object"
+      },
+      "JobReport": {
+        "description": "The latest report of one job.",
+        "properties": {
+          "appearance": {
+            "$ref": "#/components/schemas/HeinzelAppearance",
+            "description": "Its look."
+          },
+          "failed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When that newer run was meant for, or began.",
+            "title": "Failed At"
+          },
+          "job_id": {
+            "description": "The job.",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
+            "title": "Job Id",
+            "type": "string"
+          },
+          "made_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When that report was done.",
+            "title": "Made At"
+          },
+          "name": {
+            "description": "Its name.",
+            "title": "Name",
+            "type": "string"
+          },
+          "next_run": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the job runs next.",
+            "title": "Next Run"
+          },
+          "problem": {
+            "default": "",
+            "description": "Why a newer run did not get done; empty when none failed since.",
+            "title": "Problem",
+            "type": "string"
+          },
+          "report": {
+            "default": "",
+            "description": "The latest report; empty before the first one is done.",
+            "title": "Report",
+            "type": "string"
+          },
+          "session_id": {
+            "description": "The Heinzel that wrote it.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "title": {
+            "description": "The job's name.",
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "name",
+          "appearance",
+          "job_id",
+          "title"
+        ],
+        "title": "JobReport",
+        "type": "object"
+      },
+      "JobReports": {
+        "description": "What stands on Today, the newest report first.",
+        "properties": {
+          "reports": {
+            "description": "One for each job.",
+            "items": {
+              "$ref": "#/components/schemas/JobReport"
+            },
+            "title": "Reports",
+            "type": "array"
+          }
+        },
+        "title": "JobReports",
         "type": "object"
       },
       "JobRun": {
@@ -34366,6 +34500,28 @@
           }
         },
         "summary": "Show recent private exact-result comparisons from approved reads, without source contents.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/job-reports": {
+      "get": {
+        "description": "Show the latest reports of the jobs that stand on Today.\n\nRaises:\n    HeinzelError: If an agent asks.",
+        "operationId": "heinzel_job_reports",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobReports"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Show the latest reports of the jobs that stand on Today.",
         "tags": [
           "heinzel"
         ]
