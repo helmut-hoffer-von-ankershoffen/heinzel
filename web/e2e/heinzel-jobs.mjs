@@ -428,7 +428,8 @@ async function day(options) {
   const ask = may.getByRole("region", { name: "Let Pip use this in its jobs?" });
   await says(ask, [
     "Reads your calendars",
-    "Only reads: nothing is sent, changed or deleted",
+    "Only reads, changes and deletes nothing",
+    "What it reads goes to Claude, which writes the report",
     "For all of its jobs, until you take it back",
   ]);
   await sound("may-ask", may);
@@ -629,7 +630,7 @@ async function created(options) {
         "A notification each time, on th", // this Mac; on a phone, the Mac hz runs on
         "Needs no access to anything of yours",
         "Uses a little of your Claude plan",
-        "Pause or retire Kuno at any time",
+        "Change, pause or retire Kuno at any time",
       ],
       /^Created\. The first notification is on its way, the next one comes (tomorrow )?at \d\d:\d\d\.$/,
     ],
@@ -642,11 +643,12 @@ async function created(options) {
         "Shows its report on your Today page",
         "Reads your mail",
         "Reads your calendars",
-        "Only reads: nothing is sent, changed or deleted",
+        "Only reads, changes and deletes nothing",
+        "What it reads goes to Claude, which writes the report",
         "Uses a little of your Claude plan",
-        "Pause or retire Helga at any time",
+        "Change, pause or retire Helga at any time",
       ],
-      /^Created\. It is writing its first report, the next one comes (tomorrow )?at \d\d:\d\d\.$/,
+      /^Created\. Helga is writing the first report for your Today page, the next one comes (tomorrow )?at \d\d:\d\d\.$/,
     ],
   ]) {
     const said = (seq, role, text) => ({ id: `m${seq}`, seq, role, text, status: "completed", at: at(0) });
@@ -679,7 +681,7 @@ async function created(options) {
     assert.deepEqual(hz.presses, [{ session_id: pip, ask_id: "ask-e", digest: digest("e"), yes: true }]);
     const link = page.getByRole("link", { name: `Open ${heinzel.name}` });
     assert.equal(await link.getAttribute("href"), `/heinzel/${born}`);
-    await page.getByText("Change its time, pause it or retire it there.").waitFor();
+    await page.getByText(`You can change, pause or retire ${heinzel.name} at any time.`).waitFor();
     await sound("created", link);
     assert.deepEqual(errors, []);
     await context.close();

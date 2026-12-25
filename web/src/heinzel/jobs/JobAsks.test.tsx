@@ -38,7 +38,8 @@ it("asks for access with what is new, and one press allows exactly this text", a
   expect(screen.getByText(/^You asked me twice this week/)).toBeVisible();
   expect(facts()).toEqual([
     "Reads your calendars",
-    "Only reads: nothing is sent, changed or deleted",
+    "Only reads, changes and deletes nothing",
+    "What it reads goes to the AI it uses, which writes the report",
     "For all of its jobs, until you take it back",
   ]);
   expect(screen.queryByText("New")).toBeNull();
@@ -140,6 +141,17 @@ it("shows what would be new about a job beside what stands today, and warns afte
   expect(await screen.findByText("Changed. It counts from the next run on.")).toBeVisible();
   const [press] = posted(calls, "/heinzel/answer-ask");
   expect(await press?.json()).toEqual({ session_id: pip, ask_id: "ask-job", digest: "c".repeat(64), yes: true });
+});
+
+it("marks what is new and what fell out of a long task", async () => {
+  const task = "Check my email and all my calendars, including the family calendar. Keep it brief.";
+  const now = "Check my email and all my calendars. Leave out newsletters. Keep it brief.";
+  hz(heinzelJobs({ asks: [change({ was: morning({ task }), job: morning({ task: now }) })] }), () => null);
+  show();
+  const part = await screen.findByRole("region", { name: "What it does" });
+  const marked = (kind: string) => [...part.querySelectorAll(kind)].map((item) => item.textContent?.trim());
+  expect(marked("ins")).toEqual(["calendars. Leave out newsletters."]);
+  expect(marked("del")).toEqual(["calendars, including the family calendar."]);
 });
 
 it("shows the whole job when there is nothing to compare it with, with every character nobody would see", async () => {

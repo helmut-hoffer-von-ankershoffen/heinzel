@@ -14,6 +14,7 @@ function show(more: Partial<HeinzelJobs> = {}, retired = false, asked: (wanted: 
   let now = heinzelJobs(more);
   const api = mockApi({
     ...dataRights(pip, {}),
+    "/api/org/calendars": { provider: "larch-days", read: ["Ada", "Family"], switched_off: ["Club"], problem: "" },
     "/api/heinzel/jobs": () => now,
     "/api/heinzel/ask-access": async (request: Request) => {
       const { access } = (await request.clone().json()) as { access: Access };
@@ -34,6 +35,7 @@ function show(more: Partial<HeinzelJobs> = {}, retired = false, asked: (wanted: 
   const page = renderPage(<AccessSection sessionId={pip} name="Pip" look={{}} retired={retired} />);
   return { ...api, ...page, access: () => now.access };
 }
+const CALENDARS = "Ada and Family. Switched off, so not read: Club";
 const rows = async () =>
   within(await screen.findByRole("list", { name: /^In its jobs/ }))
     .getAllByRole("listitem")
@@ -41,10 +43,27 @@ const rows = async () =>
 
 it("lists what it reads and what it could read here, each with one press", async () => {
   const { container } = show({ access: reads("calendar"), readable: ["work-items", "calendar", "mail"] });
-  expect(await rows()).toEqual(["Reads your calendarsTake back", "Your mailLet it read", "Your issuesLet it read"]);
+  await screen.findByText(CALENDARS);
+  expect(await rows()).toEqual([
+    `Reads your calendars${CALENDARS}Take back`,
+    "Your mailLet it read",
+    "Your issuesLet it read",
+  ]);
   expect(screen.getByText("Not possible here yet: your documents.")).toBeVisible();
   expect(await screen.findByText("It asks you when it needs something of yours.")).toBeVisible();
   await expectAccessible(container);
+});
+
+it("says under each what it reads from, and what keeps it from being read", async () => {
+  const problem = "The sign-in to your mailbox has ended. Sign in again in Settings.";
+  const sources = [
+    { data: "mail", provider: "larch-mail", others: [], problem },
+    { data: "calendar", provider: "larch-days", others: [], problem: "" },
+  ] satisfies HeinzelJobs["sources"];
+  show({ access: reads("mail", "calendar"), readable: ["mail", "calendar"], sources });
+  await screen.findByText(CALENDARS);
+  expect(await rows()).toEqual([`Reads your mail${problem}Take back`, `Reads your calendars${CALENDARS}Take back`]);
+  expect(screen.getByRole("button", { name: "Open Settings" })).toBeVisible();
 });
 
 it("shows the card before anything new counts, for all it may use then", async () => {
@@ -61,7 +80,7 @@ it("shows the card before anything new counts, for all it may use then", async (
   await userEvent.click(within(card).getByRole("button", { name: "Allow" }));
   await waitFor(() => expect(access()).toEqual(reads("calendar", "work-items")));
   await waitFor(async () =>
-    expect(await rows()).toEqual(["Reads your calendarsTake back", "Reads your issuesTake back"]),
+    expect(await rows()).toEqual([`Reads your calendars${CALENDARS}Take back`, "Reads your issuesTake back"]),
   );
 });
 
