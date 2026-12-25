@@ -255,6 +255,22 @@ def test_an_answer_without_words_goes_back_to_the_model(tmp_path, text):
     assert "Please return text" in heard[0]
 
 
+def test_an_answer_in_words_takes_one_request(tmp_path):
+    words = {"kind": "text", "name": None, "arguments": None, "text": "It is 13:00."}
+    assert _turn(tmp_path, [words]) == ("It is 13:00.", [])
+
+
+def test_an_answer_in_the_json_of_the_output_is_read_as_that(tmp_path):
+    written = {"kind": "text", "name": None, "arguments": None, "text": '{"report": "It is 13:00."}'}
+    assert _turn(tmp_path, [written]) == ("It is 13:00.", [])
+
+
+def test_an_answer_too_long_for_a_report_goes_back_to_the_model(tmp_path):
+    long = {"kind": "text", "name": None, "arguments": None, "text": "x" * 2001}
+    said, heard = _turn(tmp_path, [long, _report("Shorter")])
+    assert (said, len(heard)) == ("Shorter", 1)
+
+
 def test_a_report_without_words_goes_back_to_the_model(tmp_path):
     said, heard = _turn(tmp_path, [_report(" \n"), _report("Done")])
     assert said == "Done"

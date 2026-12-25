@@ -38,7 +38,6 @@ from pydantic_ai.messages import (
 )
 from pydantic_ai.models import Model, ModelRequestParameters
 from pydantic_ai.settings import ModelSettings
-from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.usage import RequestUsage
 
 from heinzel import HeinzelError
@@ -179,12 +178,16 @@ def _what_was_wrong(part: SystemPromptPart | UserPromptPart | ToolReturnPart | R
     return all(isinstance(each, dict) and {"type", "loc", "msg"} <= each.keys() for each in cast("list[object]", wrong))
 
 
-def _said(text: str, outputs: list[ToolDefinition]) -> TextPart | ToolCallPart:
+def _said(text: str, asks: ModelRequestParameters) -> TextPart | ToolCallPart:
     """An answer in words where the turn wants its output tool: the same as naming that tool with these words.
 
-    So it is when there is one such tool and a text is all it needs. Else the engine tells the model what it wants.
+    So it is when there is one such tool and a text is all it needs. Else the engine tells the model what it wants. Left
+    to itself ("auto") the engine allows a text, takes it only as the JSON of that output, and asks again for all else.
     """
-    if len(outputs) == 1:
+    outputs, taken = asks.output_tools, asks.allow_text_output
+    if taken and asks.output_mode == "auto":
+        taken = text.lstrip().startswith("{")
+    if len(outputs) == 1 and not taken:
         schema = outputs[0].parameters_json_schema
         needed, fields = schema.get("required", []), schema.get("properties", {})
         field: dict[str, Any] = fields.get(needed[0], {}) if len(needed) == 1 else {}
@@ -411,10 +414,8 @@ class ClaudeSubscriptionModel(Model):
             if wire.kind == "tool" and name is not None and wire.arguments is not None and wire.text is None:
                 parts = [_call(name, wire.arguments, names)]
             elif wire.kind == "text" and wire.name is None and wire.arguments is None:
-                if (text := wire.text or "").strip():
-                    parts = [TextPart(text) if model_request_parameters.allow_text_output else _said(text, outputs)]
-                else:
-                    parts = []  # an answer without words is none: the engine asks for one, and ends the turn at last
+                # An answer without words is none: the engine asks for one then, and ends the turn at last.
+                parts = [_said(text, model_request_parameters)] if (text := wire.text or "").strip() else []
             else:
                 raise SubscriptionDeniedError(Denial.OUTPUT_INVALID)  # noqa: TRY301
             return ModelResponse(parts, model_name=self.model_name, usage=RequestUsage(unmeasured_requests=1))
