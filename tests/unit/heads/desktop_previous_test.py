@@ -545,6 +545,44 @@ def test_a_downloaded_app_that_came_back_still_ends_in_the_trash(mac, monkeypatc
     assert mac.trashed() == [OLD]
 
 
+@pytest.mark.parametrize("trash", [True, False], ids=["the Trash takes it", "the Trash does not"])
+def test_an_uninstall_deletes_no_app_the_person_had_and_got_back(mac, monkeypatch, trash):
+    downloaded(mac, monkeypatch)
+    mac.crashes = 0.0
+    assert hz_app("install", "--restart")[0] == 1
+    mac.open = False
+    if not trash:
+        (mac.home / ".Trash").rmdir()
+    code, said = hz_app("uninstall")
+    assert (code, mac.bundle.exists()) == (0, False)
+    if trash:
+        assert (mac.kept(), mac.trashed()) == ([], [OLD])
+    else:
+        assert f"macOS did not take it into the Trash: {mac.kept()[0]}/app" in said
+
+
+@pytest.mark.parametrize("trash", [True, False], ids=["the Trash takes it", "the Trash does not"])
+def test_a_note_that_can_not_be_read_deletes_no_app(mac, monkeypatch, trash):
+    """hz can't tell whose app it has replaced then, so none goes for good."""
+    downloaded(mac, monkeypatch)
+    mac.open = False
+    if not trash:
+        (mac.home / ".Trash").rmdir()
+    with monkeypatch.context() as now:
+
+        def unreadable(_path):
+            raise OSError(errno.EIO, "Input/output error")
+
+        now.setattr(previous, "private_read", unreadable)
+        assert hz_app("install")[0] == 0
+    assert mac.native
+    if trash:
+        assert (mac.kept(), mac.trashed()) == ([], [OLD])
+    else:
+        assert previous.put_back(__version__) == mac.bundle  # once it can be read again
+        assert mac.release == OLD
+
+
 def test_a_downloaded_app_after_a_kill_before_the_swap_still_ends_in_the_trash(mac, monkeypatch):
     def killed(*_arguments, **_options):
         raise SystemExit

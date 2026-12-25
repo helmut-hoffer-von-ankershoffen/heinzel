@@ -11,9 +11,10 @@ the folder it is kept. Both ways are the installer's one journalled swap, so a k
 the old app in its place or in the noted folder. The note stays when the app is back: it is that one app's mark, so
 that the next version keeps it again, also a native one that the person had downloaded.
 
-The installer calls `set_aside`, `tidy`, `seen` and `drop` with its lock held; the others take that lock.
+The installer calls `set_aside`, `tidy`, `clear`, `seen` and `drop` with its lock held; the others take that lock.
 """
 
+import os
 import shutil
 import time
 from contextlib import suppress
@@ -116,6 +117,23 @@ def tidy(config: Path) -> Path | None:
         app.rename(app.with_name(_KEPT))
         sync_directory(app.parent)
     return app.parent
+
+
+def clear(folder: Path, config: Path) -> None:
+    """Remove `folder` of an ended install, unless it keeps the app that was replaced.
+
+    With a note that is there and can't be read, the app in it may be that one. Then that goes to the Trash.
+    """
+    if tidy(config) == folder:
+        return
+    app = folder / BUNDLE_NAME
+    if _read(config) is None and os.path.lexists(config / RECORD) and os.path.lexists(app):
+        try:
+            to_trash(app, config.parent.parent)
+        except OSError:
+            return
+    with suppress(FileNotFoundError):
+        shutil.rmtree(folder)
 
 
 def drop(config: Path) -> Path | None:

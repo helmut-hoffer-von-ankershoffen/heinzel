@@ -569,17 +569,10 @@ def _recover_transaction(bundle: Path, config: Path) -> None:
     if not _native_cleanup_ready(bundle, config, journal):
         return
     for directory, _ in directories:
-        _clear_staging(directory, config)
+        previous.clear(directory, config)
         _sync_directory(directory.parent)
     (config / _JOURNAL).unlink()
     _sync_directory(config)
-
-
-def _clear_staging(folder: Path, config: Path) -> None:
-    """Remove `folder` of an ended install, unless it keeps the app that was replaced (`_desktop_previous`)."""
-    if previous.tidy(config) != folder:
-        with suppress(FileNotFoundError):
-            shutil.rmtree(folder)
 
 
 def _native_cleanup_ready(bundle: Path, config: Path, journal: _Journal) -> bool:
@@ -672,7 +665,7 @@ def _staging(applications: Path, config: Path, folder: Path | None = None) -> Ge
             yield staging, files
         finally:
             if not os.path.lexists(config / _JOURNAL):
-                _clear_staging(staging, config)
+                previous.clear(staging, config)
     finally:
         if not os.path.lexists(config / _JOURNAL):
             with suppress(FileNotFoundError):
@@ -1079,6 +1072,8 @@ def _uninstall_steps(home: Path, config: Path, notes: list[str], reporter: Repor
         if _owned_installation(bundle, config) != existing:
             raise DesktopInstallationError(_CONFLICT, say.not_matching())
         with _staging(applications, config) as (staging, files), reporter.phase(say.remove(bundle)):
+            if previous.came_back(existing, config):  # it may be the person's own: to the Trash, like one that is kept
+                previous.set_aside(existing, staging, config)
             _commit(bundle, config, staging, files, "uninstall")
     return bundle
 
