@@ -92,6 +92,8 @@ const open = async () => {
   const box = await screen.findByLabelText("Message Helmi");
   return { ...view, box, user: userEvent.setup() };
 };
+/** The chat's own Send: the page beside it may have one too. */
+const send = (box: HTMLElement) => within(box.closest("form") as HTMLElement).getByRole("button", { name: "Send" });
 const lines = () => [...document.querySelectorAll<HTMLElement>('[data-message-state="left"]')];
 const press = (user: ReturnType<typeof userEvent.setup>, line: HTMLElement) =>
   user.click(within(line).getByText("Not answered"));
@@ -110,7 +112,7 @@ describe("a message that was left", () => {
     const turns = hz([], [cause]);
     const { box, user, unmount } = await open();
     await user.type(box, "Check my notes");
-    await user.click(screen.getByRole("button", { name: "Send" }));
+    await user.click(send(box));
     const leave = await screen.findByRole("button", { name: "Leave it" });
     await waitFor(() => expect(leave).toBeEnabled());
     await user.click(leave);
