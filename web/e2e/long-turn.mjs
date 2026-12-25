@@ -117,7 +117,9 @@ async function journey(page, width) {
   const place = await send.boundingBox();
   const asked = Date.now();
   await growsWithThePress(page);
-  await send.click();
+  // Pressed at its place, as a person does. `send.click()` counts a quarter of a pixel, all that a grown page leaves
+  // over, as "not stable" and scrolls the page itself before it tries again.
+  await page.mouse.click(place.x + place.width / 2, place.y + place.height / 2);
   await stop.waitFor();
   assert.equal(await send.count(), 0, "Stop stands in the place of Send");
   const { y, ...rest } = await stop.boundingBox();
