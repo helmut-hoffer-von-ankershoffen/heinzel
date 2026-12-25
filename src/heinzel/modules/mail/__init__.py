@@ -58,5 +58,5 @@ def new(
         int, Field(ge=1, le=MAX_HOURS, description="How far back to look, in hours, at most three days.")
     ] = 24,
 ) -> NewMail:
-    """Show what came into your inbox lately: who wrote, about what, if you read it, and how it begins."""
+    """Show new mail in your inbox, and since when: who wrote, about what, if you read it, how it begins."""
     return read_new(mail, hours, datetime.now(UTC))

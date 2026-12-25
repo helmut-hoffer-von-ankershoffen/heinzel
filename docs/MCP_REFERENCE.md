@@ -1537,9 +1537,9 @@ Module `heinzel`. Changes state. Result: `PruneReport {dry_run: boolean, retenti
 
 ## `org_coming`
 
-Show what is coming up in all your calendars, today and the next days, and what could not be read.
+Show all of today and the next days in your calendars; never call a time empty that was not read.
 
-Module `org`. Read-only. Result: `Coming {now: string, until: string, covers: string, problem: string \| null, warnings: list[string], sources_note: string \| null, calendars: list[string], switched_off: integer, left_out: integer, entries: list[ComingEntry]}`.
+Module `org`. Read-only. Result: `Coming {now: string, since: string, until: string, covers: string, today: string, problem: string \| null, warnings: list[string], sources_note: string \| null, calendars: list[string], switched_off: integer, left_out: integer, over_left_out: integer, entries: list[ComingEntry]}`.
 
 ```json
 {

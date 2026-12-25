@@ -74,6 +74,18 @@ def came(
     Mailbox.mails.append(MailContent(message=message, text=text, headers=headers or {}))
 
 
+def test_an_empty_list_says_since_when_on_the_clock_of_this_computer():
+    """ "No mail" is false when only the last day was read, and the hour in another time zone is wrong."""
+    found = read_new(Mailbox(), 13, NOW)
+    since, now = (NOW - timedelta(hours=13)).astimezone(), NOW.astimezone()
+    assert found.covers == (
+        f"Your inbox from {since:%A, %d %B, %H:%M} to now, {now:%A, %H:%M}. Whether mail came before is not known."
+    )
+    assert found.since.utcoffset() == since.utcoffset()
+    came(1)
+    assert read_new(Mailbox(), 13, NOW).mails[0].received_at.utcoffset() == now.utcoffset()
+
+
 def test_says_who_wrote_about_what_and_how_it_begins_and_never_an_address():
     came(1, "Lunch tomorrow?\n\n> On Monday you wrote:\n> never mind\nAda")
     came(

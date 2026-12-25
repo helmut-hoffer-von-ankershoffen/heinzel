@@ -92,6 +92,7 @@ def test_a_pull_reads_the_page_again_exactly_once(make_kernel, tmp_path, monkeyp
         check_browser(returncode, (stderr + "\n" + stdout).replace(server.token, "<redacted-session>"))
     assert json.loads(stdout.strip().splitlines()[-1]) == {"errors": [], "pulled": ["short", "long", "today"]}
     # What hz itself saw: the opening read of each page, then one per pull that went past its point, each asked afresh.
-    # The short page: a pull, Refresh from the menu, and the two on an iPad. The long one: the pull at its top.
+    # The short page: a pull, Refresh from the menu, then on an iPad its opening and two pulls in a row. The long
+    # one: the pull at its top.
     assert [asked for name, asked in reads if name == "long"] == [False, True]
-    assert [asked for name, asked in reads if name == "short"] == [False, True, True, False, True]
+    assert [asked for name, asked in reads if name == "short"] == [False, True, True, False, True, True]
