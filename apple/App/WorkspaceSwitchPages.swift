@@ -95,25 +95,62 @@ struct WorkspaceSwitchPages<PageContent: View>: View {
 
     /// Whether something is written in the page that nobody sent or saved yet; nil when the page does not answer any more.
     static func unsentText(in view: WKWebView) async -> Bool? {
+        await answer(of: """
+            const fields = document.querySelectorAll("textarea, input:not([type]), input[type=text], [contenteditable]");
+            return [...fields].some(field => !field.disabled && !field.readOnly &&
+                Boolean((field.isContentEditable ? field.textContent : field.value)?.trim()));
+            """, in: view, world: .defaultClient) as? Bool
+    }
+
+    /// What a script returns within `limit`; nil when it fails or the page does not answer any more.
+    private static func answer(of script: String, arguments: [String: Any] = [:], in view: WKWebView,
+                               world: WKContentWorld, limit: Duration = .seconds(2)) async -> Any? {
         final class Once { var answered = false }
         let once = Once()
         return await withCheckedContinuation { continuation in
-            func answer(_ value: Bool?) {
+            func answer(_ value: Any?) {
                 guard !once.answered else { return }
                 once.answered = true
+                nonisolated(unsafe) let value = value
                 continuation.resume(returning: value)
             }
-            view.callAsyncJavaScript("""
-                const fields = document.querySelectorAll("textarea, input:not([type]), input[type=text], [contenteditable]");
-                return [...fields].some(field => !field.disabled && !field.readOnly &&
-                    Boolean((field.isContentEditable ? field.textContent : field.value)?.trim()));
-                """, arguments: [:], in: nil, in: .defaultClient) { answer((try? $0.get()) as? Bool) }
+            view.callAsyncJavaScript(script, arguments: arguments, in: nil, in: world) { answer(try? $0.get()) }
             Task {
-                try? await Task.sleep(for: .seconds(2))
+                try? await Task.sleep(for: limit)
                 answer(nil)
             }
         }
     }
+
+    #if os(macOS)
+    /// The page's one word for what of it is in use (`answerAppUse` in the web app); nil from a page that does not say.
+    /// It hears the question alone: nothing about this Mac, its hz or the app's version, and it can start nothing.
+    static func use(of view: WKWebView, for endpoint: Endpoint) async -> String? {
+        guard view.url.map(endpoint.owns) == true else { return nil }
+        return await answer(of: """
+            if (location.origin !== new URL(origin).origin) return null;
+            const question = {};
+            window.dispatchEvent(new CustomEvent('hz:app-use', {detail: question}));
+            return typeof question.use === 'string' ? question.use : null;
+            """, arguments: ["origin": endpoint.origin.absoluteString], in: view, world: .page) as? String
+    }
+
+    /// Whether the page would sign in by itself after a restart of the app: with the device key it keeps. The session
+    /// of its tab alone ends with the app.
+    static func staysSignedIn(in view: WKWebView, for endpoint: Endpoint) async -> Bool {
+        guard view.url.map(endpoint.owns) == true else { return false }
+        return await answer(of: """
+            const key = location.origin === new URL(origin).origin && localStorage.getItem('hz.device');
+            if (!key) return false;
+            const response = await fetch(new URL('/api/lifecycle', location.origin), {
+                headers: {Authorization: 'Bearer ' + key}, mode: 'same-origin',
+                credentials: 'omit', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(5000)
+            });
+            return response.status === 200;
+            """, arguments: ["origin": endpoint.origin.absoluteString], in: view, world: .defaultClient,
+            limit: .seconds(6)) as? Bool == true
+    }
+    #endif
 
     /// Replace the session this tab holds, in place: a reload would drop what the person typed. The next request of the
     /// page uses it, and the `storage` event makes the page read again what the old session was refused.

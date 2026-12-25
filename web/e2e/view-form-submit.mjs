@@ -1,5 +1,6 @@
 // A plugin view's form (egm): type text and press Send; the dialog shows the exact command; Cancel rejects the
-// view's promise and runs nothing; confirming settles it with the operation's result.
+// view's promise and runs nothing; confirming settles it with the operation's result. Then a note that saves on click:
+// once it may, the key its button names saves it without the dialog, but not while typing and not from a script.
 import assert from "node:assert/strict";
 import { chromium, webkit } from "playwright-core";
 
@@ -37,7 +38,33 @@ try {
   await dialog.getByRole("button", { name: "Run it", exact: true }).click();
   await page.getByText(`Result: ${JSON.stringify({ received: TEXT })}`, { exact: true }).waitFor({ timeout: 15000 });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
-  console.log(JSON.stringify({ result: await status.textContent() }));
+  const result = await status.textContent();
+
+  const kept = (count) => page.getByText(`Kept: ${JSON.stringify({ kept: count })}`, { exact: true }).waitFor();
+  const asks = page.getByRole("dialog");
+  const close = async () => {
+    await page.keyboard.press("Escape"); // the dialog that shows what the confirmed write did
+    await asks.waitFor({ state: "hidden" });
+  };
+  await close();
+  await page.getByRole("button", { name: "Keep it", exact: true }).click();
+  await asks.getByRole("checkbox", { name: /from now on/i }).check();
+  await asks.getByRole("button", { name: /^(Keep|Save|Run)/ }).click();
+  await kept(1);
+  await close();
+  await page.getByText("The note", { exact: true }).focus();
+  await page.keyboard.press("k");
+  await kept(2);
+  assert.equal(await asks.count(), 0, "the key its button names saves without asking");
+  await page.getByLabel("Message", { exact: true }).focus();
+  await page.keyboard.press("k");
+  assert.equal(await page.getByLabel("Message", { exact: true }).inputValue(), `${TEXT}k`);
+  await page
+    .getByText("The note", { exact: true })
+    .evaluate((note) => note.dispatchEvent(new KeyboardEvent("keydown", { key: "k", bubbles: true })));
+  await asks.getByRole("button", { name: "Cancel", exact: true }).click();
+  await page.getByText("Rejected: Cancelled", { exact: true }).waitFor();
+  console.log(JSON.stringify({ result }));
 } finally {
   await browser.close();
 }

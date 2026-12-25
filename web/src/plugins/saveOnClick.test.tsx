@@ -12,6 +12,7 @@ import {
   clickSaveFree,
   GESTURE_MS,
   genuineClick,
+  namedControl,
   pressedControl,
   SAVED_MS,
   SaveToast,
@@ -87,6 +88,78 @@ describe("a genuine click", () => {
     for (const typing of [area, field, editable]) expect(pressedControl(typing ?? null, " ")).toBe(false);
   });
 
+  describe("a key that a button names for itself", () => {
+    const key = (name: string, more: Partial<KeyboardEvent> = {}) =>
+      Object.assign(new KeyboardEvent("keydown", { key: name }), more);
+    const held = (name: string, init: KeyboardEventInit) => new KeyboardEvent("keydown", { key: name, ...init });
+    const page = (html: string) => {
+      document.body.innerHTML = `<main><p tabindex="-1">Card</p>${html}</main>`;
+      const view = document.querySelector("main") as Element;
+      return { view, card: view.querySelector("p"), button: view.querySelector("[aria-keyshortcuts]") };
+    };
+
+    it("is a press of that button, wherever in the view the focus is", () => {
+      const { view, card, button } = page('<button aria-keyshortcuts="A">Approve</button>');
+      expect(namedControl(view, card, key("a"))).toBe(button);
+      expect(namedControl(view, card, key("A"))).toBe(button); // caps lock
+      expect(namedControl(view, card, key("b"))).toBeNull();
+    });
+
+    it("needs exactly the keys that are named", () => {
+      const { view, card, button } = page('<button aria-keyshortcuts="Shift+R Control+Alt+R ?">Reject</button>');
+      expect(namedControl(view, card, held("R", { shiftKey: true }))).toBe(button);
+      expect(namedControl(view, card, held("r", { ctrlKey: true, altKey: true }))).toBe(button);
+      expect(namedControl(view, card, held("?", { shiftKey: true }))).toBe(button);
+      for (const init of [{}, { metaKey: true }, { ctrlKey: true }, { shiftKey: true, metaKey: true }])
+        expect(namedControl(view, card, held("r", init))).toBeNull();
+    });
+
+    it("is nothing while typing, for a key held down or for Enter and Space", () => {
+      const { view, card } = page(
+        '<button aria-keyshortcuts="A Enter">Yes</button><textarea></textarea><input><div contenteditable>x</div>',
+      );
+      for (const field of view.querySelectorAll("textarea, input, [contenteditable]"))
+        expect(namedControl(view, field, key("a"))).toBeNull();
+      expect(namedControl(view, card, held("a", { repeat: true }))).toBeNull();
+      expect(namedControl(view, card, held("a", { isComposing: true }))).toBeNull();
+      expect(namedControl(view, card, key("Enter"))).toBeNull();
+    });
+
+    it.each([
+      ["switched off", '<button disabled aria-keyshortcuts="A">Yes</button>'],
+      ["said to be off", '<button aria-disabled="true" aria-keyshortcuts="A">Yes</button>'],
+      ["not on show", '<div hidden><button aria-keyshortcuts="A">Yes</button></div>'],
+      ["behind something", '<div inert><button aria-keyshortcuts="A">Yes</button></div>'],
+      ["named twice", '<button aria-keyshortcuts="A">Yes</button><button aria-keyshortcuts="a">All</button>'],
+      ["no button", '<a href="#x" aria-keyshortcuts="A">Go</a>'],
+    ])("is nothing for a control that is %s", (_, html) => {
+      const { view, card } = page(html);
+      expect(namedControl(view, card, key("a"))).toBeNull();
+    });
+
+    it("counts for one write, and a key that names nothing counts for none", async () => {
+      const { realUseGesture } = (await import("./saveOnClick")) as unknown as { realUseGesture: typeof useGesture };
+      activation(true);
+      const { result } = renderHook(() => realUseGesture());
+      const { view, card, button } = page('<button aria-keyshortcuts="A">Approve</button>');
+      const down = (name: string, isTrusted = true) =>
+        result.current.handlers.onKeyDownCapture({
+          nativeEvent: { key: name, isTrusted, altKey: false, ctrlKey: false, metaKey: false, shiftKey: false },
+          currentTarget: view,
+          target: card,
+          key: name,
+        } as never);
+      down("x");
+      expect(result.current.take(true)).toBe(false);
+      down("a", false);
+      expect(result.current.take(true)).toBe(false);
+      down("a");
+      expect(result.current.control.current).toBe(button);
+      expect(result.current.take(true)).toBe(true);
+      expect(result.current.take(true)).toBe(false);
+    });
+  });
+
   it("counts only trusted presses, and one press is one write", async () => {
     const { realUseGesture } = (await import("./saveOnClick")) as unknown as {
       realUseGesture: typeof useGesture;
@@ -97,7 +170,7 @@ describe("a genuine click", () => {
     document.body.innerHTML = '<button>Save</button><textarea></textarea><div role="button">Pick</div>';
     const [button, area, pick] = document.body.querySelectorAll("*");
     const event = (isTrusted: boolean, target: Element | null | undefined, key?: string) =>
-      ({ nativeEvent: { isTrusted }, target, key }) as never;
+      ({ nativeEvent: { isTrusted, key }, currentTarget: document.body, target, key }) as never;
     onClickCapture(event(false, button));
     onKeyDownCapture(event(true, area, " "));
     expect(result.current.take(true)).toBe(false);
@@ -318,9 +391,9 @@ const Desk = ({ submit }: ViewProps) => (
 
 /**
  * The web head: each write streams its result, or fails with `failures` first; every request is kept. With `held`,
- * each write waits until the test resolves it.
+ * each write waits until the test resolves it. `keep` answers when the choice "from now on" is stored.
  */
-function server(failures: string[] = [], held?: Array<() => void>) {
+function server(failures: string[] = [], held?: Array<() => void>, keep?: () => Promise<Response>) {
   const requests: Request[] = [];
   const fetched = vi.fn(async (input: Request) => {
     requests.push(input.clone());
@@ -332,6 +405,7 @@ function server(failures: string[] = [], held?: Array<() => void>) {
         headers: { "Content-Type": "text/event-stream" },
       });
     }
+    if (keep && input.url.includes("save-on-click")) return keep();
     return Response.json([]);
   });
   vi.stubGlobal("fetch", fetched);
@@ -472,6 +546,26 @@ describe("a view's write that saves on click", () => {
       state: "on",
       operation: "example:save-note",
     });
+  });
+
+  it("keeps to that choice at once, and asks again if it could not be stored", async () => {
+    let answer: (response: Response) => void = () => undefined;
+    const { streams } = server([], undefined, () => new Promise((resolve) => (answer = resolve)));
+    mount(entryWith("offer"));
+    const press = async () => userEvent.click(await screen.findByRole("button", { name: "Save note" }));
+    await press();
+    await screen.findByRole("checkbox", { name: "Save on click from now on" });
+    await act(() => startOperation(() => undefined));
+    act(() => dismissOperation());
+    await press(); // the choice is still on its way
+    await waitFor(() => expect(streams()).toHaveLength(2));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await act(async () => answer(Response.json({ error: "read-only" }, { status: 400 })));
+    await waitFor(() => expect(clickSaveFree()).toBe(true));
+    await press();
+    expect(await screen.findByRole("dialog", { name: "Save a note." })).toBeInTheDocument();
+    expect(streams()).toHaveLength(2);
+    act(() => dismissOperation());
   });
 
   it("saves one write per click: a second write of the same click asks in the dialog", async () => {

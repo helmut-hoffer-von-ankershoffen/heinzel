@@ -425,6 +425,17 @@ final class CountdownModel {
 
     var windowShown: Bool { invited != nil || invitedNote != nil || object != nil && !locked && !away }
 
+    /// Whether a restart of the app would take a countdown away: one is up, or a meeting starts or ends within ten
+    /// minutes. This Mac's hz knows that of its own calendar (`on_screen` in `_meeting_hold.py`); this is the calendar of
+    /// the workspace in the window, where one that was already answered holds the app too.
+    var holdsRestart: Bool {
+        if windowShown || pendingAnswer != nil || answering { return true }
+        let now = Int(clock().timeIntervalSince1970), ahead = 10 * 60, after = 15 * 60
+        if let goAt = served?.goAt, let start = served?.nextStart, goAt - ahead <= now, now < start { return true }
+        let steps = [served?.target, served?.nextStart, served?.runsUntil, coming?.start, running?.end]
+        return steps.compactMap { $0 }.contains { ($0 - ahead..<$0 + after).contains(now) }
+    }
+
     // MARK: Invitations
 
     private(set) var invitations: AttentionInvitations?

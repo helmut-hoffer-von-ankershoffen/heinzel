@@ -1767,7 +1767,8 @@ try {
     await scrollPage.waitForFunction(() => document.querySelector(".xterm-rows")?.textContent?.trim(), null, {
       timeout: 10_000,
     });
-    await shellInput.pressSequentially("printf 'READY_%s\\n' ok; sleep 30");
+    // One program says it is ready and then waits: with two, Ctrl+C can fall between them and the second one lives on.
+    await shellInput.pressSequentially("sh -c \"printf 'READY_%s\\n' ok; exec sleep 30\"");
     await shellInput.press("Enter");
     await scrollPage.waitForFunction(
       () => document.querySelector(".xterm-rows")?.textContent?.includes("READY_ok"),
