@@ -16,6 +16,9 @@ import { actionStructureProblems, PaneActions, PaneLeave, PaneTitle } from "./Pa
 /** The longest name that stands beside an icon, in characters: a whole sentence is for the pane. */
 const LONGEST_WORD = 32;
 
+/** How long an open pane still holds its place after a release: a finger's click follows it a moment later. */
+const CLICK_MS = 300;
+
 export type State = "ok" | "warn" | "bad" | "off";
 
 /** A declared tone as a state: anything not marked good or needing attention is off (grey). */
@@ -151,10 +154,15 @@ export function FooterItem({
       element = pane.current;
     if (!anchor || !element) return;
     let active = true;
+    // An answer that arrives late makes the footer lay itself out anew, and this item's icon may move. The pane goes
+    // with it, but never while something in it is pressed: the release would land beside what was pressed.
+    let pressed = false;
+    let released: number | undefined;
+    let trigger = anchor.getBoundingClientRect();
     const place = () => {
       if (!active) return;
-      const box = element.getBoundingClientRect(),
-        trigger = anchor.getBoundingClientRect();
+      const box = element.getBoundingClientRect();
+      if (!pressed) trigger = anchor.getBoundingClientRect();
       const maxHeight = popoverHeight(trigger);
       const target =
         align === "left"
@@ -174,6 +182,22 @@ export function FooterItem({
     };
     position.current = place;
     place();
+    const press = (event: PointerEvent) => {
+      if (event.button !== 0 || !event.isPrimary) return;
+      window.clearTimeout(released);
+      pressed = true;
+    };
+    const release = () => {
+      if (!pressed) return;
+      window.clearTimeout(released);
+      released = window.setTimeout(() => {
+        pressed = false;
+        place();
+      }, CLICK_MS);
+    };
+    element.addEventListener("pointerdown", press, true);
+    window.addEventListener("pointerup", release, true);
+    window.addEventListener("pointercancel", release, true);
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(place);
     observer?.observe(anchor);
     observer?.observe(element);
@@ -190,6 +214,10 @@ export function FooterItem({
     window.addEventListener("scroll", place, true);
     return () => {
       active = false;
+      window.clearTimeout(released);
+      element.removeEventListener("pointerdown", press, true);
+      window.removeEventListener("pointerup", release, true);
+      window.removeEventListener("pointercancel", release, true);
       position.current = null;
       observer?.disconnect();
       mutations.disconnect();
