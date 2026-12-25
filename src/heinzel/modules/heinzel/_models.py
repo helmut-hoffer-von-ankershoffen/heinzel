@@ -503,6 +503,16 @@ class HeinzelSettings(ModuleSettings):
         json_schema_extra={"x-unit": "usd"},
     )
 
+    all_month_max_usd: float = Field(
+        default=20.0,
+        gt=0,
+        allow_inf_nan=False,
+        title="Most for all Heinzels and month",
+        description="The most all your Heinzels together may cost in US dollars in a calendar month when a key pays "
+        "for each answer, on this computer. Then each of them says so and asks the AI nothing more until next month, "
+        "or until you raise this. No other AI takes over.",
+        json_schema_extra={"x-unit": "usd", "x-live": True},  # read again before every request
+    )
     session_max_usd: float = Field(
         default=10.0,
         gt=0,
@@ -574,6 +584,7 @@ class HeinzelSettings(ModuleSettings):
             "user_dir",
             "schedule_team",
             "max_usd",
+            "all_month_max_usd",
             "session_max_usd",
             "message_max_usd",
             "subscription_budget_mode",

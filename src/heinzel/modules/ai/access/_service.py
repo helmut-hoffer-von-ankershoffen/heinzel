@@ -239,6 +239,7 @@ class AccessService:
                 "suggested": status.suggested,
                 "key": status.key,
                 "goes_to": status.goes_to,
+                "limits": status.limits,
             }
         )
 

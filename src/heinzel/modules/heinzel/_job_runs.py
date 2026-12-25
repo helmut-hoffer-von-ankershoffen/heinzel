@@ -120,7 +120,7 @@ class JobRuns:
         since = facts_of(self._crud.repository.control_read(session).events).since.get(job_id)
         if since is None or slot <= since:
             return JobInactive(reason="the job was not there, or paused, at this time")
-        if (problem := self._chat.access_problem(session)) and self._said_already(session, job_id, problem):
+        if (problem := self._chat.access_problem(session, due=True)) and self._said_already(session, job_id, problem):
             return JobInactive(reason=problem)
         moment = slot.astimezone(UTC).isoformat()
         run_id = f"run-{hashlib.sha256(f'{session}\0{job_id}\0{moment}'.encode()).hexdigest()[:40]}"
@@ -239,12 +239,18 @@ class JobRuns:
         Raises:
             HeinzelError: If the turn can't run.
         """
-        if problem := self._chat.access_problem(session):
+        if problem := self._chat.access_problem(session, due=run.meant_for is not None):
             raise HeinzelError(problem)
         standing, before = self._journal.standing(session), self._journal.runs(session, job.job_id, _LOOKED_BACK)
         done = [each for each in before if each.outcome in {"done", "partly"}]
         last = done[0].started_at if done else None
-        turn = JobTurn(said_to(job, standing.role, run, last), tools, kinds_of(access))
+        turn = JobTurn(
+            said_to(job, standing.role, run, last),
+            tools,
+            kinds_of(access),
+            job_id=job.job_id,
+            title=job.title,
+        )
         alone = len(standing.jobs) == 1  # else the yes may be for another job, and this one says what it used to read
         tools.not_asked = not_asked(self._kernel, turn.reads)
         tools.expected = turn.reads if alone else turn.reads & {kind for each in done for kind in each.read}

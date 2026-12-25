@@ -57,7 +57,7 @@ How hz reaches AI, and what it spends: tokens and cost per run.
 
 | Operation | CLI | MCP tool | REST | Web | Changes state | Expert |
 | --- | --- | --- | --- | --- | --- | --- |
-| Show the tokens and cost of AI runs today and this week, by access, model, Heinzelmännchen or cause. | `hz ai usage` | `ai_usage` | — | `GET /api/ai/usage` |  | expert |
+| Show the tokens and cost of AI runs today, this week and this month, by model, Heinzel, job, cause or access. | `hz ai usage` | `ai_usage` | — | `GET /api/ai/usage` |  | expert |
 | List the models and efforts of the AI access in use, to pick from with `hz chat send --model`. | `hz ai models` | `ai_models` | — | `GET /api/ai/models` |  | expert |
 
 Settings: [`[ai]`](CONFIGURATION.md#ai).
@@ -75,6 +75,8 @@ Pick how hz reaches AI: Claude Code, your company's gateway, or an option a plug
 | Whether a Model API key is stored in your keychain; never shows it. | `hz ai access key` | — | — | `GET /api/ai/access/key` |  | expert |
 | Keep the Model API key you typed in your keychain, replacing any before; it is never shown again. | — | — | — | `POST /api/ai/access/set-key` | yes |  |
 | Remove the Model API key from your keychain. | — | — | — | `POST /api/ai/access/remove-key` | yes |  |
+| Give a plugin's option the key you typed; the plugin keeps it in your keychain and it is never shown again. | — | — | — | `POST /api/ai/access/set-plugin-key` | yes |  |
+| Remove the key a plugin's option keeps in your keychain. | — | — | — | `POST /api/ai/access/remove-plugin-key` | yes |  |
 
 Settings: [`[ai.access]`](CONFIGURATION.md#aiaccess).
 

@@ -5,21 +5,30 @@ capability hooks each model request: before it, it checks (off the event loop, w
 hz owns still holds: the owner, the access, the chosen model and effort, the budget mode and the plugin's version.
 It adds the chosen effort in the model's own style and hz's output cap. After a response it records the tokens the
 model reported, with dollars when the plugin says whose list prices hold; a usage log that fails is logged, never a
-failed answer. A failure becomes a
-clean `PluginModelError` that never repeats a provider's response body, an exception's text or a header.
+failed answer. Where a key pays, a request is written down before it is sent, as the most it can cost (`_key_limit`).
+A failure becomes a clean `PluginModelError` that never repeats a provider's response body, an exception's text or a
+header.
 """
 
 import asyncio
 import logging
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Final, cast
 
 from pydantic_ai import ModelRequestContext, RunContext
 from pydantic_ai.capabilities import AbstractCapability
 from pydantic_ai.capabilities.abstract import WrapModelRequestHandler
-from pydantic_ai.exceptions import AgentRunError, ModelAPIError
+from pydantic_ai.exceptions import (
+    AgentRunError,
+    ConcurrencyLimitExceeded,
+    ModelAPIError,
+    ModelConnectionError,
+    ModelHTTPError,
+    UsageLimitExceeded,
+)
 from pydantic_ai.messages import ModelResponse
 from pydantic_ai.settings import ModelSettings
 
@@ -28,12 +37,20 @@ from heinzel.kernel import Billing, ModelOffer, UsageCause
 from heinzel.kernel._logging import log_event
 from heinzel.kernel.ai._ai_models import PluginModelError, effort_settings, model_failure
 from heinzel.modules.heinzel._engine import TurnDeps
-from heinzel.services.ai._spent import fresh_input, list_price
+from heinzel.services.ai._spent import fresh_input, list_price, price_of
+from heinzel.spec._ai_model_types import OUTPUT_TOKENS
 
 if TYPE_CHECKING:
-    from heinzel.modules.heinzel._key_limit import KeyLimit
+    from heinzel.modules.heinzel._key_limit import Asked, KeyLimit
 
 logger = logging.getLogger(__name__)
+
+FASTEST: Final = 300
+"""The most tokens a model writes in a second."""
+BYTES: Final = 2
+"""A token is so many bytes of a text at least."""
+MAYBE_BILLED: Final = {408, 504}
+"""The answers of a provider that gave up while its model worked."""
 
 
 class TurnNoLongerHoldsError(PluginModelError):
@@ -43,6 +60,25 @@ class TurnNoLongerHoldsError(PluginModelError):
 def failure(exc: Exception, model: str, *, before_response: bool) -> HeinzelError:
     """What hz says about a failed request on a plugin's model: `model_failure`, kept for this turn."""
     return model_failure(exc, model, before_response=before_response)
+
+
+def unbilled(exc: BaseException | None) -> bool:
+    """Whether nobody is billed for a request that failed with `exc`: it was never sent, or the provider refused it.
+
+    A plugin may have put its own words around the reason, so the errors behind it are asked too. Everything else may
+    be billed: a request that timed out, or an answer that broke off.
+    """
+    for _ in range(8):  # a chain of causes, which could be a ring
+        if isinstance(exc, UsageLimitExceeded | ConcurrencyLimitExceeded):
+            return True
+        if isinstance(exc, ModelConnectionError) and exc.phase in {"pool", "connect"}:
+            return True
+        if isinstance(exc, ModelHTTPError):
+            return not exc.in_stream and exc.status_code not in MAYBE_BILLED
+        if exc is None:
+            return False
+        exc = exc.__cause__ or exc.__context__
+    return False
 
 
 @dataclass
@@ -90,48 +126,98 @@ class PluginTurnGuard(AbstractCapability[TurnDeps]):
             await asyncio.to_thread(self.verify)
         except HeinzelError as exc:  # before the first response nothing ran: the turn can be set aside
             raise TurnNoLongerHoldsError(str(exc), before_response=self.responses == 0) from None
-        if self.limit is not None:
-            await asyncio.to_thread(self.limit.check)
+        asked = await asyncio.to_thread(self._ask, request_context)
+        began = time.monotonic()
         try:
             response = await handler(request_context)
         except asyncio.CancelledError:  # stopped while the model worked: it was asked, and nobody knows for how much
-            self._note(None)  # nothing is awaited here: the turn is ending
+            self._broke_off(asked, request_context, time.monotonic() - began)  # no await: the turn is ending
             raise
-        except (HeinzelError, AgentRunError) as exc:
-            if isinstance(
-                unused := getattr(exc, "response", None), ModelResponse
-            ):  # it came, was paid for, is no answer
-                await asyncio.to_thread(self._note, unused)
-            if not isinstance(exc, ModelAPIError):  # the engine's own outcomes: limits, invalid output, cancellation
-                raise
-            mapped = failure(exc, self.offer.id, before_response=self.responses == 0)
-            raise mapped from None
-        except Exception as exc:  # noqa: BLE001 - the provider's error never reaches people verbatim
+        except Exception as exc:  # the provider's error never reaches people verbatim
+            await asyncio.to_thread(self._failed, asked, exc, request_context, time.monotonic() - began)
+            if isinstance(exc, HeinzelError | AgentRunError) and not isinstance(exc, ModelAPIError):
+                raise  # a plugin's own words, or the engine's own outcomes: limits, invalid output, cancellation
             mapped = failure(exc, self.offer.id, before_response=self.responses == 0)
             raise mapped from None
         self.responses += 1
-        await asyncio.to_thread(self._note, response)
+        await asyncio.to_thread(self._note, asked, response)
         return response
 
-    def _note(self, response: ModelResponse | None) -> None:
-        """Record what one request used; None for one that was stopped, whose tokens and cost are unknown."""
-        entry = UsageEntry(
-            at=datetime.now(UTC), cause=self.cause, access=self.access, model=self.offer.id, billing=self.billing
-        )
-        if response is not None:
-            usage = response.usage
-            entry = entry.model_copy(
+    def _ask(self, request: ModelRequestContext) -> "Asked | None":
+        """Hold the request to the person's limits, where a key pays, and write down what it can cost at most.
+
+        Raises:
+            PluginModelError: If hz has no price for the model.
+        """
+        if self.limit is None:
+            return None
+        if (most := self._most(request)) is None:
+            msg = f"hz doesn't know what {self.offer.id} costs, so your limits in US dollars can't hold"
+            raise PluginModelError(msg, before_response=self.responses == 0)
+        return self.limit.ask(most)
+
+    def _most(self, request: ModelRequestContext, seconds: float | None = None) -> float | None:
+        """The most a request can cost in dollars: all it is given to read, kept in the cache, and all it may write.
+
+        One that ended after `seconds` wrote no more than a model writes in that time.
+        """
+        given = len(f"{request.messages!r}{request.model_request_parameters!r}".encode(errors="replace"))
+        written = int(self.settings.get("max_tokens", OUTPUT_TOKENS))
+        if seconds is not None:
+            written = min(written, int(seconds * FASTEST))
+        tokens = given // BYTES
+        costs = [price_of(self.offer.id, self.prices, tokens, written, cached=cached) for cached in (False, True)]
+        return max((usd for usd in costs if usd is not None), default=None)
+
+    def _failed(self, asked: "Asked | None", exc: Exception, request: ModelRequestContext, seconds: float) -> None:
+        """Count a request that ended without an answer, unless nobody is billed for it."""
+        if isinstance(unused := getattr(exc, "response", None), ModelResponse):  # it came, is paid, is no answer
+            self._note(asked, unused)
+        elif not unbilled(exc):
+            self._broke_off(asked, request, seconds)
+        elif self.limit is not None and asked is not None:
+            self.limit.paid(asked, 0)
+
+    def _broke_off(self, asked: "Asked | None", request: ModelRequestContext, seconds: float) -> None:
+        """Keep the most that a request without an answer can have cost.
+
+        With a person there the provider hears at once that nobody listens any more; a job's request may be worked on
+        to its end, so all it may write goes on counting.
+        """
+        if self.limit is not None and asked is not None and not self.limit.job:
+            most = self._most(request, seconds)
+            if most is not None:
+                self.limit.paid(asked, most)
+        self._log(self._entry())
+
+    def _note(self, asked: "Asked | None", response: ModelResponse) -> None:
+        """Record what an answer used, and what it cost where a key pays."""
+        usage, usd = response.usage, list_price(response, self.prices)
+        if self.limit is not None and asked is not None:
+            # A name the price list doesn't know costs what the model does that was asked.
+            paid = price_of(self.offer.id, self.prices, usage.input_tokens, usage.output_tokens) if usd is None else usd
+            if paid is not None:
+                self.limit.paid(asked, paid)
+        self._log(
+            self._entry().model_copy(
                 update={
                     "model": response.model_name or self.offer.id,
                     "input_tokens": fresh_input(usage),
                     "output_tokens": usage.output_tokens,
                     "cache_read_tokens": usage.cache_read_tokens,
                     "cache_write_tokens": usage.cache_write_tokens,
-                    "cost_usd": list_price(response, self.prices),
+                    "cost_usd": usd,
                 }
             )
-        if self.limit is not None and entry.cost_usd is not None:
-            self.limit.add(entry.cost_usd)
+        )
+
+    def _entry(self) -> UsageEntry:
+        """A request of this turn whose tokens and cost nobody knows."""
+        return UsageEntry(
+            at=datetime.now(UTC), cause=self.cause, access=self.access, model=self.offer.id, billing=self.billing
+        )
+
+    def _log(self, entry: UsageEntry) -> None:
         try:
             self.record(entry)
         except Exception as exc:  # noqa: BLE001 - a failing usage log never fails a good answer

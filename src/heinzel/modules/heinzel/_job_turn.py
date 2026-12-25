@@ -85,6 +85,8 @@ class JobTurn:
     tools: "JobTools"
     reads: frozenset[DataKind]
     """The kinds of the person's data it may read."""
+    job_id: str = ""
+    title: str = ""
 
     @property
     def instructions(self) -> str:

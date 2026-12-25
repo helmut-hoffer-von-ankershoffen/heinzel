@@ -181,7 +181,7 @@ $ hz ai models [OPTIONS]
 
 ### `hz ai usage`
 
-(expert) Show the tokens and cost of AI runs today and this week, by access, model, Heinzelmännchen or cause.
+(expert) Show the tokens and cost of AI runs today, this week and this month, by model, Heinzel, job, cause or access.
 
 **Usage**:
 
@@ -191,8 +191,8 @@ $ hz ai usage [OPTIONS]
 
 **Options**:
 
-* `--period <today|week>`: `today` (since local midnight) or `week` (the last seven days).  [default: today]
-* `--by <access|model|heinzel|cause>`: Break down by `access`, `model`, `heinzel` or `cause`.  [default: model]
+* `--period <today|week|month>`: `today` (since local midnight), `week` (the last seven days) or `month` (since the 1st).  [default: today]
+* `--by <access|model|heinzel|cause|job>`: Break down by `access`, `model`, `heinzel`, `cause` or `job`.  [default: model]
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.

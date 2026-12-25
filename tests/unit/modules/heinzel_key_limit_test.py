@@ -1,22 +1,38 @@
 """What a Heinzel may cost when a key pays for each answer: one message, a month, its jobs, and how it goes on."""
 
 import asyncio
+from contextlib import contextmanager
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 
 import pytest
+from pydantic_ai.exceptions import (
+    AgentRunError,
+    ModelConnectionError,
+    ModelHTTPError,
+    ModelTimeoutError,
+    UnexpectedModelBehavior,
+    UsageLimitExceeded,
+)
 from pydantic_ai.messages import ModelResponse, ToolCallPart
 from pydantic_ai.models.function import FunctionModel
 from pydantic_ai.usage import RequestUsage
 
-from heinzel import CurrentUser, JobInactive, SessionEvent, UsageEntry
-from heinzel.modules.heinzel import _key_limit
-from heinzel.modules.heinzel._key_limit import BILLED, billed, first_of_month, month_used_up
+from heinzel import CurrentUser, HeinzelError, JobInactive, SessionEvent, UsageEntry
+from heinzel.kernel import ModelOffer
+from heinzel.modules.heinzel import _job_runs, _job_turn, _key_limit
+from heinzel.modules.heinzel._key_limit import ASKED, BILLED, LimitReachedError, billed, first_of_month, month_used_up
+from heinzel.modules.heinzel._key_total import KeyTotal
 from heinzel.modules.heinzel._level_operations import level_view
 from heinzel.modules.heinzel._models import HeinzelSettings
+from heinzel.modules.heinzel._plugin_turn import guard
+from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import MessageRequest, SessionCosts
+from heinzel.modules.heinzel._session_repository import PersonalSessionRepository
+from heinzel.spec._ai_model_types import PluginModelError
 from tests.unit.modules.heinzel_job_runs_test import House
 from tests.unit.modules.user_chat_plugin_test import Paid, Settings, answer, service
-from tests.unit.modules.user_chat_test import setup_chat
 
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
 
@@ -27,11 +43,12 @@ DEAR = RequestUsage(input_tokens=200_000, output_tokens=0)
 class Chat:
     """A Heinzel on a model that costs twenty cents a request and looks for a tool again and again."""
 
-    def __init__(self, tmp_path, user, **plugin) -> None:
+    def __init__(self, tmp_path, user, request="new", **plugin) -> None:
         self.asked, self.usage, self.ends = 0, list[UsageEntry](), False
-        _, self.crud, self.session = setup_chat(user)
         self.costs = SessionCosts(session_max_usd=10, message_max_usd=1)
-        self.crud.costs = lambda: self.costs
+        self.crud = SessionCrud(PersonalSessionRepository(user), lambda: self.costs)
+        self.session = self.crud.new_chat(request).session_id
+        self.crud.accept(self.session, MessageRequest(request_id="hello", text="Hello"))
         self.plugin = Paid(model_factory=lambda name: FunctionModel(self.model, model_name=name), **plugin)
         self.service = service(self.crud, user, self.plugin, Settings(), self.usage)
 
@@ -47,10 +64,10 @@ class Chat:
             self.crud.accept(self.session, MessageRequest(request_id=request, text=text))
         return asyncio.run(self.service.answer(self.session, request)).message
 
-    def paid(self, usd, at=None):
+    def paid(self, usd):
         """As if it had cost this much before."""
         with self.crud.repository.control_writer(self.session) as writer:
-            writer.append(BILLED, turn="before", data={"usd": usd}, **({"ts": at} if at else {}))
+            writer.append(BILLED, turn="before", data={"usd": usd})
 
 
 @pytest.fixture
@@ -62,7 +79,8 @@ def chat(tmp_path):
 
 def test_the_usual_limits():
     usual = HeinzelSettings()
-    assert (usual.message_max_usd, usual.session_max_usd) == (1.0, 10.0)
+    assert (usual.message_max_usd, _key_limit.JOBS_DAY_USD) == (1.0, 1.0)
+    assert (usual.session_max_usd, usual.all_month_max_usd) == (10.0, 20.0)
 
 
 def test_one_message_ends_at_its_limit_and_go_on_carries_on(chat):
@@ -115,21 +133,50 @@ def test_what_a_plan_covers_is_no_bill(tmp_path):
         assert chat.service.access_problem(chat.session) is None
 
 
-def test_an_answer_that_can_not_be_counted_is_the_last_one(chat, monkeypatch):
-    real = chat.crud.repository.control_writer
+@pytest.fixture
+def disk(chat, monkeypatch):
+    """A disk that can be full: nothing more is written into the Heinzel's journal of what it paid."""
+    real, disk = chat.crud.repository.control_writer, SimpleNamespace(full=lambda: False)
 
+    @contextmanager
     def writer(session):
-        if chat.asked and not chat.ends:
-            chat.ends = True
-            msg = "The disk is full"
-            raise OSError(msg)
-        return real(session)
+        with real(session) as journal:
+            append = journal.append
+
+            def kept(kind, **more):
+                if kind in {ASKED, BILLED} and disk.full():
+                    msg = "The disk is full"
+                    raise OSError(msg)
+                return append(kind, **more)
+
+            journal.append = kept
+            yield journal
 
     monkeypatch.setattr(chat.crud.repository, "control_writer", writer)
+    return disk
+
+
+def test_a_request_that_can_not_be_written_down_is_not_sent(chat, disk):
+    disk.full = lambda: True
     said = chat.say("hello")
-    assert chat.asked == 1
+    assert chat.asked == 0
     assert _key_limit.UNCOUNTED in said.text
     assert said.limit is None
+
+
+def test_a_price_that_can_not_be_kept_leaves_the_most_it_can_be(chat, disk):
+    chat.ends, disk.full = True, lambda: chat.asked == 1
+    assert chat.say("hello").ending is None
+    assert spent(chat) > 0.08, "16,384 tokens of five dollars a million, and what it read"
+    assert everyone(chat) == pytest.approx(spent(chat))
+
+
+def spent(chat) -> float:
+    return billed(chat.crud.repository.control_read(chat.session).events)
+
+
+def everyone(chat) -> float:
+    return KeyTotal(chat.crud.repository).spent(first_of_month())
 
 
 NOW = datetime(2026, 3, 4, 12, tzinfo=UTC)
@@ -155,9 +202,14 @@ class DearHouse(House):
         super().__init__(tmp_path)
         self.asked = 0
         plugin = Paid(model_factory=lambda name: FunctionModel(self.looks, model_name=name))
-        self.chat = service(self.crud, self.user, plugin, Settings(), [])
-        self.crud.costs = lambda: SessionCosts(session_max_usd=0.8, message_max_usd=0.4)
+        self.usage = list[UsageEntry]()
+        self.chat = service(self.crud, self.user, plugin, Settings(), self.usage)
+        self.costs = SessionCosts(session_max_usd=0.8, message_max_usd=0.4)
+        self.crud.costs = lambda: self.costs
         self.runs = type(self.runs)(self.kernel, self.crud, self.chat)
+
+    def paid(self, **since):
+        return billed(self.crud.repository.control_read(self.session).events, **since)
 
     def looks(self, _messages, _info):
         self.asked += 1
@@ -173,11 +225,270 @@ def test_a_run_of_a_job_is_held_to_the_same_limits(tmp_path):
         run = house.last()
         assert house.asked == 2
         assert run.reason == "The Heinzel did not finish its report: it reached your limit of $0.40 for one answer."
-        assert (run.limit, run.cost_usd) == ("heinzel.message_max_usd", pytest.approx(0.4))
-        assert house.runs.now(house.session, "blog", wait=True).cost_usd == pytest.approx(0.4)
+        assert run.limit == "heinzel.message_max_usd"
+        assert house.paid() == pytest.approx(0.4)
+        house.runs.now(house.session, "blog", wait=True)
         assert house.asked == 4
+        assert house.paid() == pytest.approx(0.8)
         pressed = house.runs.now(house.session, "blog", wait=True)
         assert (pressed.outcome, pressed.limit) == ("failed", "heinzel.session_max_usd")
         assert pressed.reason == month_used_up(house.crud, house.session)
         assert isinstance(house.due(), JobInactive), "said once, then it waits quietly"
         assert house.asked == 4
+
+
+def test_no_job_starts_by_itself_once_the_day_has_reached_its_limit(tmp_path, monkeypatch):
+    monkeypatch.setattr(_key_limit, "JOBS_DAY_USD", 0.7)
+    house = DearHouse(tmp_path)
+    house.costs = SessionCosts(session_max_usd=10, message_max_usd=0.4)
+    with house.user.local("cli"):
+        house.job(tell="every-time")
+        assert house.due()["outcome"] == house.due()["outcome"] == "failed"
+        assert (house.asked, house.last().limit) == (4, "heinzel.message_max_usd"), "a run that has begun is finished"
+        assert house.due()["outcome"] == "failed"
+        assert (house.asked, house.last().limit) == (4, None)
+        assert house.last().reason == (
+            "The jobs of this Heinzel have cost $0.70 today, the most for one day. "
+            "They go on tomorrow; Try it now still works."
+        )
+        assert isinstance(house.due(), JobInactive), "said once, then they wait quietly"
+        assert house.chat.access_problem(house.session) is None, "its person can still write to it"
+        assert house.runs.now(house.session, "blog", wait=True).limit == "heinzel.message_max_usd"
+        assert house.asked == 6, "Try it now is the person's own press"
+        monkeypatch.setattr(_key_limit, "midnight", lambda: datetime.now(UTC) + timedelta(seconds=1))
+        assert house.chat.access_problem(house.session, due=True) is None, "a new day"
+
+
+def test_what_the_person_wrote_for_counts_to_no_day_of_its_jobs(chat, monkeypatch):
+    monkeypatch.setattr(_key_limit, "JOBS_DAY_USD", 0.2)
+    chat.costs = SessionCosts(session_max_usd=10, message_max_usd=0.4)
+    assert chat.say("hello").limit == "heinzel.message_max_usd"
+    assert chat.service.access_problem(chat.session, due=True) is None
+
+
+def test_the_ledger_says_for_which_job_it_was(tmp_path):
+    house = DearHouse(tmp_path)
+    with house.user.local("cli"):
+        house.job()
+        house.due()
+    entry = house.usage[0]
+    assert (entry.session, entry.job, entry.cause) == (house.session, "blog", "scheduled")
+    assert entry.job_title
+    assert entry.turn
+
+
+class SlowHouse(DearHouse):
+    """A House whose AI is asked, works, and never answers in time."""
+
+    async def looks(self, _messages, _info):
+        self.asked += 1
+        await asyncio.sleep(30)
+
+
+def test_requests_that_time_out_reach_a_limit_too(tmp_path, monkeypatch):
+    """Each was sent and may be billed: it counts as all it was given to read and all it may write."""
+    pace = replace(_job_turn.PACE, request_seconds=0.05, closing_seconds=0.1, seconds=2.0)
+    for module in (_job_turn, _job_runs):
+        monkeypatch.setattr(module, "PACE", pace)
+    house = SlowHouse(tmp_path)
+    monkeypatch.setattr(_key_limit, "JOBS_DAY_USD", 0.2)
+    house.costs = SessionCosts(session_max_usd=10, message_max_usd=1)
+    with house.user.local("cli"):
+        house.job()
+        ended = [house.due() for _ in range(6)]
+    assert house.asked == 3, "16,384 tokens of five dollars a million are 8 cents, and it read something"
+    assert isinstance(ended[-1], JobInactive)
+    assert {entry.cost_usd for entry in house.usage} == {None}, "the ledger says that nobody knows"
+
+
+def hook_of(chat, *, job=False, model="claude-haiku-4-5"):
+    return guard(
+        access="acme",
+        offer=ModelOffer(id=model),
+        effort=None,
+        verify=lambda: None,
+        record=chat.usage.append,
+        cause="scheduled" if job else "chat",
+        prices="anthropic",
+        billing="api",
+        limit=_key_limit.KeyLimit(chat.crud, chat.session, "t", job=job),
+    )
+
+
+REQUEST = SimpleNamespace(messages=["x" * 2_000_000], model_request_parameters="")
+READ = 1.25
+"""A million tokens at a dollar, kept in the prompt cache for a quarter more."""
+
+
+async def ends_with(hook, exc):
+    async def handler(_request):
+        raise exc
+
+    with pytest.raises((HeinzelError, AgentRunError, asyncio.CancelledError)):
+        await hook.wrap_model_request(SimpleNamespace(), request_context=REQUEST, handler=handler)
+
+
+def test_a_request_is_written_down_before_it_is_sent(chat):
+    """So one that ends with hz itself, or with the computer, counts too."""
+    seen = []
+
+    async def handler(_request):
+        seen.append((spent(chat), everyone(chat)))
+        return ModelResponse(parts=[], usage=DEAR, model_name="claude-haiku-4-5")
+
+    asyncio.run(hook_of(chat).wrap_model_request(SimpleNamespace(), request_context=REQUEST, handler=handler))
+    assert seen == [(pytest.approx(READ + 16384 * 5e-6, rel=0.01),) * 2]
+    assert spent(chat) == everyone(chat) == pytest.approx(0.2), "then its price takes that place"
+
+
+@pytest.mark.parametrize("job", [False, True])
+@pytest.mark.parametrize(
+    "exc",
+    [
+        ModelTimeoutError("m", "read timeout", phase="read"),
+        ModelConnectionError("m", "reset", phase="write"),
+        ModelConnectionError("m", "closed"),
+        ModelHTTPError(504, "m"),
+        ModelHTTPError(529, "m", in_stream=True),
+        UnexpectedModelBehavior("half an answer"),
+        RuntimeError("anything else"),
+        asyncio.CancelledError(),
+    ],
+    ids=lambda exc: f"{type(exc).__name__}-{getattr(exc, 'phase', getattr(exc, 'status_code', ''))}",
+)
+def test_a_request_without_an_answer_counts_as_the_most_it_can_have_cost(chat, exc, job):
+    asyncio.run(ends_with(hook_of(chat, job=job), exc))
+    # A person who is there ends the work with it; what works for a job may write all it was allowed to.
+    assert spent(chat) == everyone(chat) == pytest.approx(READ + (16384 * 5e-6 if job else 0), rel=0.01)
+    assert [entry.cost_usd for entry in chat.usage] == [None]
+
+
+def in_other_words(exc):
+    said = HeinzelError("The plugin says it in its own words")
+    said.__context__ = exc  # as `raise ... from None` leaves it
+    return said
+
+
+@pytest.mark.parametrize(
+    "exc",
+    [
+        ModelConnectionError("m", "no network", phase="connect"),
+        ModelHTTPError(401, "m"),
+        ModelHTTPError(429, "m"),
+        ModelHTTPError(529, "m"),
+        in_other_words(ModelHTTPError(402, "m")),
+        UsageLimitExceeded("too many requests"),
+    ],
+    ids=lambda exc: f"{type(exc).__name__}-{getattr(exc, 'phase', getattr(exc, 'status_code', ''))}",
+)
+def test_a_request_nobody_is_billed_for_costs_nothing(chat, exc):
+    asyncio.run(ends_with(hook_of(chat), exc))
+    assert spent(chat) == everyone(chat) == 0
+    assert chat.usage == []
+
+
+def test_a_stop_counts_what_a_model_writes_in_that_time(chat):
+    """The person was there; twenty seconds of work are no full answer."""
+    hook = hook_of(chat)
+    assert hook._most(REQUEST, 20) == pytest.approx(READ + 6000 * 5e-6, rel=0.01)
+    assert hook._most(REQUEST, 600) == hook._most(REQUEST) == pytest.approx(READ + 16384 * 5e-6, rel=0.01)
+
+
+def test_all_heinzels_together_end_at_their_limit(tmp_path):
+    user = CurrentUser(tmp_path / "identity")
+    with user.local("cli"):
+        first, second = Chat(tmp_path, user), Chat(tmp_path, user, "another")
+        assert first.session != second.session
+        limits = SessionCosts(session_max_usd=10, message_max_usd=0.4, all_month_max_usd=0.7)
+        first.costs = second.costs = limits
+        assert first.say("hello").limit == "heinzel.message_max_usd"
+        said = second.say("hello")
+        assert (first.asked, second.asked) == (2, 2)
+        assert said.limit == "heinzel.all_month_max_usd"
+        assert "all Heinzels together reached your limit of $0.70 a month" in said.text
+        for chat in (first, second):
+            view = level_view(chat.service, chat.crud, chat.session)
+            assert (view.limit, view.runs_as) == ("heinzel.all_month_max_usd", None)
+            assert view.problem == (
+                "All Heinzels together have reached your limit of $0.70 a month. "
+                "They go on next month, or when you raise it."
+            )
+            assert chat.say("more").limit == "heinzel.all_month_max_usd"
+        assert (first.asked, second.asked) == (2, 2)
+        first.costs = second.costs = limits.model_copy(update={"all_month_max_usd": 5})
+        first.ends = second.ends = True
+        assert first.say("raised").ending is None
+        assert level_view(second.service, second.crud, second.session).limit is None
+
+
+def test_a_request_that_is_under_way_counts_for_the_others(tmp_path):
+    """Two Heinzels that work at the same moment pass the limit by one request together, not by one each."""
+    user = CurrentUser(tmp_path / "identity")
+    with user.local("cli"):
+        first, second = Chat(tmp_path, user), Chat(tmp_path, user, "another")
+        first.costs = second.costs = SessionCosts(session_max_usd=10, message_max_usd=1, all_month_max_usd=0.3)
+        asked = _key_limit.KeyLimit(first.crud, first.session, "t").ask(0.35)
+        with pytest.raises(LimitReachedError, match="all Heinzels together"):
+            _key_limit.KeyLimit(second.crud, second.session, "t").ask(0.01)
+        _key_limit.KeyLimit(first.crud, first.session, "t").paid(asked, 0.02)
+        _key_limit.KeyLimit(second.crud, second.session, "t").ask(0.01)
+
+
+def test_the_sum_begins_anew_with_the_month_and_outlives_its_index(chat, monkeypatch):
+    limit = _key_limit.KeyLimit(chat.crud, chat.session, "t")
+    asked = limit.ask(0.5)
+    now = first_of_month()
+    monkeypatch.setattr(_key_limit, "first_of_month", lambda *_: now + timedelta(days=32))
+    limit.paid(asked, 0.3)
+    total = KeyTotal(chat.crud.repository)
+    assert (total.spent(now), total.spent(now + timedelta(days=32))) == (pytest.approx(0.3), 0)
+    root = total._store().root
+    (root / "index.sqlite").unlink()
+    assert total.spent(now) == pytest.approx(0.3)
+
+
+def test_a_sum_that_can_not_be_read_sends_nothing(chat):
+    _key_limit.KeyLimit(chat.crud, chat.session, "t").ask(0.5)
+    store = KeyTotal(chat.crud.repository)._store()
+    journal = next(store.root.glob("month-*/session.jsonl"))
+    journal.write_bytes(journal.read_bytes().replace(b"0.5", b"0.0"))
+    assert "needs repair" in chat.service.access_problem(chat.session)
+    with pytest.raises(LimitReachedError, match="could not keep"):
+        _key_limit.KeyLimit(chat.crud, chat.session, "t").ask(0.5)
+
+
+def test_a_job_waits_too_when_all_heinzels_have_reached_their_limit(tmp_path):
+    house = DearHouse(tmp_path)
+    house.costs = SessionCosts(session_max_usd=10, message_max_usd=1, all_month_max_usd=0.3)
+    with house.user.local("cli"):
+        house.job(tell="every-time")
+        assert house.due()["outcome"] == "failed"
+        assert (house.asked, house.last().limit) == (2, "heinzel.all_month_max_usd")
+        assert house.due()["outcome"] == "failed"
+        assert house.last().reason.startswith("All Heinzels together have reached your limit of $0.30 a month.")
+        assert isinstance(house.due(), JobInactive), "said once, then it waits quietly"
+        assert house.runs.now(house.session, "blog", wait=True).limit == "heinzel.all_month_max_usd"
+        assert house.asked == 2
+
+
+def test_an_answer_under_a_name_without_a_price_costs_what_the_model_asked_for_does(chat):
+    real = chat.model
+    chat.model = lambda messages, info: replace(real(messages, info), model_name="claude-haiku-9")
+    assert chat.say("hello").limit == "heinzel.message_max_usd"
+    assert chat.asked == 5
+
+
+def test_a_model_without_a_price_is_not_asked(tmp_path):
+    user = CurrentUser(tmp_path / "identity")
+    with user.local("cli"):
+        chat = Chat(tmp_path, user, prices="acme")
+        why = chat.service.access_problem(chat.session)
+        assert why == (
+            "hz doesn't know what claude-haiku-4-5 costs, so your limits in US dollars can't hold. "
+            "Choose another model in Settings, AI."
+        )
+        with pytest.raises(HeinzelError, match="doesn't know what claude-haiku-4-5 costs"):
+            chat.say("hello")
+        with pytest.raises(PluginModelError, match="doesn't know what claude-haiku-9 costs"):
+            hook_of(chat, model="claude-haiku-9")._ask(REQUEST)
+        assert (chat.asked, spent(chat)) == (0, 0)

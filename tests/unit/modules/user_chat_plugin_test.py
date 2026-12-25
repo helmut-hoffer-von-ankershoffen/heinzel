@@ -456,9 +456,7 @@ class Offers(Plugin):
     [
         ({}, "api", 0.00114),  # 120 at $2, 1000 read at $0.10, 200 written at $2.50, 30 written out at $10, per million
         ({"billing": "plan"}, "plan", 0.00114),
-        ({"prices": None}, "api", None),
         ({"prices": 7, "billing": "gift"}, "api", None),  # not what hz knows: as if it said nothing
-        ({"name": "claude-made-up-9"}, "api", None),  # no price is known for it
     ],
 )
 def test_an_answer_says_who_pays_and_what_it_costs(tmp_path, monkeypatch, says, billing, dollars):
@@ -471,6 +469,19 @@ def test_an_answer_says_who_pays_and_what_it_costs(tmp_path, monkeypatch, says, 
     assert replied.message.billing == billing
     assert usage[0].billing == billing
     assert usage[0].cost_usd == (None if dollars is None else pytest.approx(dollars))
+
+
+@pytest.mark.parametrize("says", [{"prices": None}, {"name": "claude-made-up-9"}])
+def test_a_key_whose_answers_have_no_price_is_not_used(tmp_path, says):
+    """The plugin says that a key pays, and nobody knows how much: no limit in dollars could hold it."""
+    current = CurrentUser(tmp_path / "identity")
+    plugin = Offers(model_factory=lambda _name: pytest.fail("the model was built"), **says)
+    with current.local("cli"):
+        current, crud, session = setup_chat(current)
+        chat = service(crud, current, plugin, Settings(), [])
+        with pytest.raises(HeinzelError, match=f"hz doesn't know what {plugin.name} costs"):
+            asyncio.run(chat.answer(session, "hello"))
+        assert "Choose another model in Settings, AI." in chat.access_problem(session)
 
 
 @pytest.mark.parametrize(

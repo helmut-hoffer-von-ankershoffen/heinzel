@@ -6013,6 +6013,12 @@ export interface components {
             /** @description The last `hz ai access test` of it, if any. */
             last_test?: components["schemas"]["LastTest"] | null;
             /**
+             * Limits
+             * @description Whether each answer is billed and hz knows its price, so your limits in dollars hold.
+             * @default false
+             */
+            limits: boolean;
+            /**
              * Model
              * @description The model it runs now, when it says.
              */
@@ -18654,6 +18660,12 @@ export interface components {
          * @description The same visible budget for every head and backend, with plan estimates labelled separately.
          */
         SessionCosts: {
+            /**
+             * All Month Max Usd
+             * @description The most all Heinzels together may cost in a month when a key pays, in US dollars.
+             * @default 20
+             */
+            all_month_max_usd: number;
             /**
              * Message Max Usd
              * @description The most the next answer may cost when a key pays, in US dollars.

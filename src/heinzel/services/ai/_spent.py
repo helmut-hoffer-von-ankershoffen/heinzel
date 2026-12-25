@@ -27,12 +27,19 @@ def fresh_input(usage: Counted) -> int:
     return max(usage.input_tokens - usage.cache_read_tokens - usage.cache_write_tokens, 0)
 
 
-def price_of(model: str, provider: str | None, input_tokens: int, output_tokens: int) -> float | None:
-    """`list_price` of one answer of `model` that only its counts are left of, such as a connection test."""
+def price_of(
+    model: str, provider: str | None, input_tokens: int, output_tokens: int, *, cached: bool = False
+) -> float | None:
+    """`list_price` of an answer of `model` that only its counts are left of.
+
+    `cached`: all it was given to read went into the prompt cache, which costs more than reading it.
+    """
     from pydantic_ai.messages import ModelResponse  # noqa: PLC0415 - a heavy import, only after an answer
     from pydantic_ai.usage import RequestUsage  # noqa: PLC0415
 
-    usage = RequestUsage(input_tokens=input_tokens, output_tokens=output_tokens)
+    usage = RequestUsage(
+        input_tokens=input_tokens, output_tokens=output_tokens, cache_write_tokens=input_tokens if cached else 0
+    )
     return list_price(ModelResponse(parts=[], usage=usage, model_name=model), provider)
 
 

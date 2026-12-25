@@ -106,6 +106,7 @@ class PluginModelsAccess:
             unavailable_models=[o.id for o in offers if o.available is False],
             billing=source.billing,
             goes_to=source.goes_to,
+            limits=source.billing == "api" and source.prices is not None,
             core_engine=True,
             heinzels=True,
             runner=ENGINE_RUNNER,

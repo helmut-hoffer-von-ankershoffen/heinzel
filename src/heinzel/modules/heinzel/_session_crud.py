@@ -35,7 +35,7 @@ from heinzel.kernel._approval import (
 from heinzel.modules.heinzel._activity import OVERLOAD_QUEUE, ActivityFacts, activity, recently, run_counts
 from heinzel.modules.heinzel._job_reader import for_an_agent, for_its_reader
 from heinzel.modules.heinzel._job_records import open_asks
-from heinzel.modules.heinzel._key_limit import billed, first_of_month
+from heinzel.modules.heinzel._key_limit import costs_so_far
 from heinzel.modules.heinzel._left_turns import left_messages, queue_head
 from heinzel.modules.heinzel._levels import HeinzelIntelligence, LevelChange
 from heinzel.modules.heinzel._personal_profile import PersonalProfile
@@ -1766,16 +1766,7 @@ class SessionCrud(ApprovalIssuer):
             messages=projected,
             queue_head=self.read_message(session_id, head) if head else None,
             set_aside=left_messages(events, projected),
-            costs=costs.model_copy(
-                update={
-                    "spent_usd": round(billed(events, since=first_of_month(self.clock())), 6),
-                    "unknown_turns": costs.unknown_turns
-                    + sum(
-                        event.kind == "interactive.started" and event.data.get("billing") in {"plan", "api"}
-                        for event in events
-                    ),
-                }
-            ),
+            costs=costs_so_far(costs, events, self.clock()),
             has_more=more,
             next_cursor=next_cursor,
             next_after_seq=page[-1].seq if more else None,

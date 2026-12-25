@@ -15,7 +15,6 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._connected_read_sets",
     "heinzel.modules.heinzel._key_limit",
     "heinzel.modules.heinzel._left_turns",
-    "heinzel.modules.heinzel._levels",
     "heinzel.modules.heinzel._models",
     "heinzel.modules.heinzel._plugin_choice",
     "heinzel.modules.heinzel._scheduled_notifications",
@@ -40,27 +39,27 @@ from typing import TYPE_CHECKING, Literal
 from heinzel import Config, CurrentUser, HeinzelError, Kernel, Notifications, UsageEntry
 from heinzel.kernel import (
     PRIVATE_WRITE,
-    CapabilitySettings,
     Emit,
-    RunnerSnapshot,
     RunnerSnapshotProvider,
     UsageCause,
 )
 from heinzel.kernel import ProcessOutcome as Outcome
 from heinzel.kernel import run_bounded_process as run_bounded
 from heinzel.kernel.ai._agent_writes import caller_or_none
-from heinzel.kernel.ai._ai_models import PluginModelChoice, build_model, choose, list_offers
-from heinzel.modules.heinzel._chat_access import CLAUDE_CODE, no_chat_access, no_price
+from heinzel.kernel.ai._ai_models import build_model
+from heinzel.modules.heinzel._chat_access import CLAUDE_CODE
 from heinzel.modules.heinzel._claude_verifier import ClaudeVerifier
 from heinzel.modules.heinzel._connected_grants import ConnectedReadGrants
 from heinzel.modules.heinzel._connected_read_set_approvals import ConnectedReadSetApprovals
 from heinzel.modules.heinzel._connected_read_set_reviews import ConnectedReadSetReviews
 from heinzel.modules.heinzel._connected_read_sets import ConnectedReadSets
-from heinzel.modules.heinzel._key_limit import KeyLimit, month_used_up
+from heinzel.modules.heinzel._key_limit import in_ledger, limit_of
 from heinzel.modules.heinzel._left_turns import leaving, tools_called
-from heinzel.modules.heinzel._levels import HeinzelIntelligence, LevelChoice, declared_levels, resolve
 from heinzel.modules.heinzel._models import HeinzelSettings
-from heinzel.modules.heinzel._plugin_choice import PluginModels, PluginTurnChoice
+from heinzel.modules.heinzel._plugin_choice import (  # noqa: TC001 - a published hz finds them here
+    PluginModels,
+    PluginTurnChoice,
+)
 from heinzel.modules.heinzel._scheduled_notifications import ScheduledNotificationPolicy, ScheduledNotifications
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import (
@@ -68,6 +67,7 @@ from heinzel.modules.heinzel._session_models import (
     BackendBinding,
 )
 from heinzel.modules.heinzel._subscription_slots import SubscriptionSlots
+from heinzel.modules.heinzel._turn_access import TurnAccess
 from heinzel.modules.heinzel._turn_activity import TurnActivityProjection, interactive_turn_id
 from heinzel.modules.heinzel._turn_at_rest import record_and_running
 from heinzel.modules.heinzel._turn_pace import SPARE_REQUESTS, TurnPace, chat_pace
@@ -86,7 +86,6 @@ from heinzel.modules.heinzel._user_chat_models import (
     UserTurnState,
     UserTurnStop,
 )
-from heinzel.services.ai._sign_in import signed_out
 
 if TYPE_CHECKING:
     from pydantic_ai.capabilities import AbstractCapability
@@ -113,7 +112,7 @@ def _person_watches() -> bool:
     return caller is not None and caller.kind == "person" and caller.attended
 
 
-class UserChatService:
+class UserChatService(TurnAccess):
     """Dispatch one already accepted direct-user message using current selected access, never a schedule."""
 
     def __init__(  # noqa: PLR0913 - independent host authority and model seams
@@ -160,115 +159,6 @@ class UserChatService:
             raise HeinzelError(msg)
         return self._connected()
 
-    def plugin_selected(self, session: str | None = None) -> PluginTurnChoice | None:
-        """The plugin model the selected AI access runs on hz's engine, or None for Claude Code (ADR 0159).
-
-        With a `session`, the Heinzel's level and provider choose it (ADR 0158).
-
-        Raises:
-            HeinzelError: If the plugin's models can't serve a turn now: the dollar caps can't be enforced, or the
-                chosen model is unavailable (`ModelUnavailableError`, naming others to pick).
-        """
-        if self._models is None:
-            return None
-        config = self._load()
-        intelligence = self._intelligence(session)
-        access = self._access(config, intelligence)
-        if access is None or not self._models.offers(access):
-            return None
-        limits = config.settings(HeinzelSettings, "heinzel")
-        choice = config.settings(PluginModelChoice, "ai.access")
-        source = self._models.source(access)
-        if capped := no_price(source, limits.subscription_budget_mode):
-            raise HeinzelError(capped)
-        offers, _note = list_offers(source)
-        level = None
-        if intelligence is not None:
-            picked = resolve(access, intelligence.level, declared_levels(offers), offers, exact=intelligence.model)
-            level = picked.record
-            if picked.model is not None:
-                offer = choose(offers, picked.model, picked.effort)
-                setting = (choice.plugin_model, choice.plugin_effort)
-                return PluginTurnChoice(limits, source, offer, picked.effort, *setting, session, intelligence, level)
-        # No Heinzel, or a plugin that marks no level: its pinned default runs, as Settings set it. The pin belongs to
-        # the way chosen in Settings; a Heinzel on a way of its own gets that plugin's first usable model.
-        chosen = access == config.settings(CapabilitySettings, "capabilities").ai_access
-        pinned = (choice.plugin_model, choice.plugin_effort) if chosen else (None, None)
-        offer = choose(offers, *pinned)
-        effort = pinned[1] if offer.thinking is not None else None
-        return PluginTurnChoice(
-            limits, source, offer, effort, choice.plugin_model, choice.plugin_effort, session, intelligence, level
-        )
-
-    def _plugin_held(self, session: str | None = None) -> tuple[object, ...] | None:
-        """What `held` says now, read from the configuration and the profile only: no call to the plugin."""
-        if self._models is None:
-            return None
-        config = self._load()
-        intelligence = self._intelligence(session)
-        access = self._access(config, intelligence)
-        if access is None or not self._models.offers(access):
-            return None
-        choice = config.settings(PluginModelChoice, "ai.access")
-        limits = config.settings(HeinzelSettings, "heinzel")
-        source = self._models.source(access)
-        held = (source.name, source.version, choice.plugin_model, choice.plugin_effort, limits.subscription_budget_mode)
-        return held if intelligence is None else (*held, intelligence)
-
-    def access_problem(self, session: str | None = None) -> str | None:
-        """Why no turn can start on the chosen AI access, without calling a model; None when one can."""
-        try:
-            held = self._plugin_held(session)
-            if held is None or self._models is None:
-                self.selected(session)
-                return None
-            source = self._models.source(str(held[0]))
-            mode = self._load().settings(HeinzelSettings, "heinzel").subscription_budget_mode
-            spent = month_used_up(self._crud, session) if session is not None and source.billing == "api" else None
-            return no_price(source, mode) or signed_out(source) or spent
-        except HeinzelError as exc:
-            return str(exc)
-
-    def _intelligence(self, session: str | None) -> HeinzelIntelligence | None:
-        """The Heinzel's intelligence, which chooses its model (ADR 0158); None without a Heinzel."""
-        if session is None:
-            return None
-        return self._crud.intelligence(session)[0]
-
-    def _access(self, config: Config, intelligence: HeinzelIntelligence | None) -> str | None:
-        """The AI access a turn runs on: the Heinzel's provider when it has one, else the configured one.
-
-        Raises:
-            HeinzelError: If Heinzels can't work through the Heinzel's own provider.
-        """
-        configured = config.settings(CapabilitySettings, "capabilities").ai_access
-        if intelligence is None or intelligence.provider is None or intelligence.provider == configured:
-            return configured
-        if intelligence.provider != CLAUDE_CODE and (
-            self._models is None or not self._models.offers(intelligence.provider)
-        ):
-            raise HeinzelError(no_chat_access(intelligence.provider, None, own=True))
-        return intelligence.provider
-
-    def claude_level(self, session: str) -> LevelChoice | None:
-        """The Claude Code model a turn of the Heinzel runs on, by Claude Code's own levels (ADR 0158).
-
-        None without a Heinzel, or when the access isn't Claude Code.
-
-        Raises:
-            HeinzelError: If the Heinzel has an exact model, which Claude Code's chat can't be held to.
-        """
-        intelligence = self._intelligence(session)
-        if intelligence is None:
-            return None
-        from heinzel.kernel._claude_code import LEVEL_MODELS  # noqa: PLC0415 - Claude Code's levels only on its path
-
-        config = self._load()
-        provider = self._access(config, intelligence)
-        if provider != CLAUDE_CODE:  # not Claude Code: its levels don't apply, and `selected` refuses the turn
-            return None
-        return resolve(provider, intelligence.level, LEVEL_MODELS, [], exact=intelligence.model)
-
     def binding_terms(self, session: str | None = None) -> dict[str, object]:
         """What an approved schedule or draft is bound to: the access and model it runs on now, never a credential.
 
@@ -296,29 +186,6 @@ class UserChatService:
             "runner_revision": runner.revision,
             **({"level_model": level.model} if level is not None and level.model is not None else {}),
         }
-
-    def selected(self, session: str | None = None) -> tuple[HeinzelSettings, RunnerSnapshot]:
-        """The limits and the Claude Code settings a turn runs on; with a `session`, the Heinzel's own AI counts.
-
-        Raises:
-            HeinzelError: If the turn's AI isn't Claude Code, or its settings don't hold for a subscription.
-        """
-        config = self._load()
-        choices = config.settings(CapabilitySettings, "capabilities")
-        access = self._access(config, self._intelligence(session))
-        # The runner is the configured access' own choice: a Heinzel that names Claude Code itself doesn't need it.
-        runs = choices.agent_runner if access == choices.ai_access else access
-        runner = self._runner_settings.snapshot(config)
-        limits = config.settings(HeinzelSettings, "heinzel")
-        if access != CLAUDE_CODE or runs != CLAUDE_CODE:
-            raise HeinzelError(no_chat_access(access, runs))
-        if limits.subscription_budget_mode != "plan-unknown":
-            msg = "Claude subscription usage has unknown dollar cost and cannot enforce the configured USD caps"
-            raise HeinzelError(msg)
-        from heinzel.modules.heinzel._claude_subscription_model import require_no_model_override  # noqa: PLC0415 - model runtime only when checking selected AI access
-
-        require_no_model_override(runner.model)
-        return limits, runner
 
     def _owner(
         self, session: str, request: str, *, allow_daemon_origin: bool = False, allow_chat_origin: bool = False
@@ -448,7 +315,7 @@ class UserChatService:
             model, unchanged, binding = await self._claude_model(session, turn, verify, admitted, duration)
         else:
             cause: UsageCause = "chat" if user_proposals else "scheduled"
-            model, unchanged, binding, hook = await self._plugin_model(plugin, verify, cause, session, turn)
+            model, unchanged, binding, hook = await self._plugin_model(plugin, verify, cause, session, turn, job)
             hooks.append(hook)
             limits = limits.model_copy(update={"total_tokens": PLUGIN_TURN_TOKENS})
         from heinzel.modules.heinzel._reply_stream import reply_streams  # noqa: PLC0415 - model execution only during a turn
@@ -632,8 +499,14 @@ class UserChatService:
         )
         return model, unchanged, binding
 
-    async def _plugin_model(
-        self, plugin: "PluginTurnChoice", verify: Callable[[], None], cause: UsageCause, session: str, turn: str
+    async def _plugin_model(  # noqa: PLR0913, PLR0917 - the model, and whose turn it is
+        self,
+        plugin: "PluginTurnChoice",
+        verify: Callable[[], None],
+        cause: UsageCause,
+        session: str,
+        turn: str,
+        job: "JobTurn | None",
     ) -> "tuple[Model, Callable[[], bool], BackendBinding, PluginTurnGuard]":
         """The plugin's own Pydantic AI model and hz's capability for the turn (ADR 0159).
 
@@ -663,11 +536,11 @@ class UserChatService:
             offer=plugin.offer,
             effort=plugin.effort,
             verify=still,
-            record=self._usage or (lambda _entry: None),
+            record=in_ledger(self._crud, session, turn, job, self._usage),
             cause=cause,
             prices=plugin.source.prices,
             billing=plugin.source.billing,
-            limit=KeyLimit(self._crud, session, turn) if plugin.source.billing == "api" else None,
+            limit=limit_of(self._crud, session, turn, plugin.source, cause),
         )
         binding = BackendBinding(
             backend=plugin.source.name,

@@ -428,6 +428,12 @@ class SessionCosts(BaseModel):
     message_max_usd: float = Field(
         description="The most the next answer may cost when a key pays, in US dollars.", ge=0, allow_inf_nan=False
     )
+    all_month_max_usd: float = Field(
+        description="The most all Heinzels together may cost in a month when a key pays, in US dollars.",
+        default=20.0,
+        gt=0,
+        allow_inf_nan=False,
+    )
     unknown_turns: int = Field(description="Turns whose actual spend requires reconciliation.", default=0, ge=0)
 
 

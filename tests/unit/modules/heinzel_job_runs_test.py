@@ -268,7 +268,7 @@ def test_a_job_waits_and_says_why_once_while_another_ai_is_chosen(house, tell):
     house.due()
     house.notices.sent.clear()
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(house.chat, "access_problem", lambda _session=None: CODEX)
+        patch.setattr(house.chat, "access_problem", lambda _session=None, **_due: CODEX)
         house.due()
         waits = [house.due() for _ in range(3)]
     assert waits == [JobInactive(reason=CODEX)] * 3

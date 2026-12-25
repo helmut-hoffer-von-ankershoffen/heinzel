@@ -77,7 +77,7 @@ does not inherit it.
 
 | Key | Environment variable | Default | Description |
 | --- | --- | --- | --- |
-| `daily_budget_usd` | `HZ_AI__DAILY_BUDGET_USD` | `5.0` | What you mean to spend on AI a day, in US dollars: the footer's meter fills against it and turns amber at 75% and red at 100%. Nothing is stopped by it; each run keeps its own cap. Never read from a project's hz.toml. |
+| `daily_budget_usd` | `HZ_AI__DAILY_BUDGET_USD` | `5.0` | What you mean to spend on AI a day, in US dollars: the footer's meter fills against it and turns amber at 75% and red at 100%. What a subscription covers doesn't count. Nothing is stopped by it; each run keeps its own cap. Never read from a project's hz.toml. |
 
 ## `[ai.access]`
 
@@ -114,6 +114,7 @@ does not inherit it.
 | `user_dir` | `HZ_HEINZEL__USER_DIR` | platform-specific | The folder of your own contracts; those with a schedule run on your daemon. Never read from a project's hz.toml. |
 | `schedule_team` | `HZ_HEINZEL__SCHEDULE_TEAM` | platform-specific | Team contracts your daemon runs on their schedule, by name; add @sha256: and a hash to run only the version you approved. The others run only when started by hand, so a team's contracts don't run on everyone's daemon. Example: ["weekly-report"]. Never read from a project's hz.toml. |
 | `max_usd` | `HZ_HEINZEL__MAX_USD` | `1.0` | The most one run of a contract may cost in US dollars, scheduled or by hand, whatever the contract asks for. A scheduled run's retries share it. Never read from a project's hz.toml. |
+| `all_month_max_usd` | `HZ_HEINZEL__ALL_MONTH_MAX_USD` | `20.0` | The most all your Heinzels together may cost in US dollars in a calendar month when a key pays for each answer, on this computer. Then each of them says so and asks the AI nothing more until next month, or until you raise this. No other AI takes over. Never read from a project's hz.toml. |
 | `session_max_usd` | `HZ_HEINZEL__SESSION_MAX_USD` | `10.0` | The most one Heinzel may cost in US dollars in a calendar month when a key pays for each answer: its chat and its jobs together. Then it says so and asks the AI nothing more until next month, or until you raise this. What a plan covers doesn't count. Never read from a project's hz.toml. |
 | `message_max_usd` | `HZ_HEINZEL__MESSAGE_MAX_USD` | `1.0` | The most one answer of a Heinzel may cost in US dollars when a key pays for it, also in a run of a job. Then it stops and says so; it may pass this by its last step. Never read from a project's hz.toml. |
 | `subscription_budget_mode` | `HZ_HEINZEL__SUBSCRIPTION_BUDGET_MODE` | `'plan-unknown'` | Subscription plans use provider limits and report unknown dollar cost; USD caps govern APIs. With a dollar cap, every turn must stay under the dollar limit, so subscription turns are blocked for now. Choices: usd-cap, plan-unknown. Never read from a project's hz.toml. |

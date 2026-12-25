@@ -38,6 +38,23 @@ def no_chat_access(access: str | None, runner: str | None, *, own: bool = False)
     return f"Heinzels can't work through {_NAMES[chosen]} yet. Choose another AI {where}."
 
 
+def key_pays(source: "AiModelsSource") -> bool:
+    """Whether each answer of `source` is billed and has a price, so that the person's limits in dollars hold it."""
+    return source.billing == "api" and (source.prices is not None or getattr(source.adapter, "billing", None) == "api")
+
+
+def unpriced(source: "AiModelsSource", model: str) -> str | None:
+    """Why `model` is not asked on a key: with no price for it, none of the person's limits could hold."""
+    from heinzel.services.ai._spent import price_of  # noqa: PLC0415 - the price list, only where a key pays
+
+    if not key_pays(source) or price_of(model, source.prices, 1, 1) is not None:
+        return None
+    return (
+        f"hz doesn't know what {model} costs, so your limits in US dollars can't hold. "
+        "Choose another model in Settings, AI."
+    )
+
+
 def no_price(source: "AiModelsSource", mode: str) -> str | None:
     """Why no answer of `source` can stay under a dollar limit, when the person wants one for every answer (`mode`)."""
     if mode == "plan-unknown" or (source.billing == "api" and source.prices is not None):

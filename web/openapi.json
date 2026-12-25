@@ -177,6 +177,12 @@
             ],
             "description": "The last `hz ai access test` of it, if any."
           },
+          "limits": {
+            "default": false,
+            "description": "Whether each answer is billed and hz knows its price, so your limits in dollars hold.",
+            "title": "Limits",
+            "type": "boolean"
+          },
           "model": {
             "anyOf": [
               {
@@ -22364,6 +22370,13 @@
       "SessionCosts": {
         "description": "The same visible budget for every head and backend, with plan estimates labelled separately.",
         "properties": {
+          "all_month_max_usd": {
+            "default": 20.0,
+            "description": "The most all Heinzels together may cost in a month when a key pays, in US dollars.",
+            "exclusiveMinimum": 0.0,
+            "title": "All Month Max Usd",
+            "type": "number"
+          },
           "message_max_usd": {
             "description": "The most the next answer may cost when a key pays, in US dollars.",
             "minimum": 0.0,

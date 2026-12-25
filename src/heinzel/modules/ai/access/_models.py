@@ -265,6 +265,10 @@ class AccessOption(BaseModel):
         default="",
         description="Who gets what you write and what your Heinzels read, e.g. `Anthropic`; empty when it doesn't say.",
     )
+    limits: bool = Field(
+        default=False,
+        description="Whether each answer is billed and hz knows its price, so your limits in dollars hold.",
+    )
     heinzels: bool = Field(
         default=False, description="Whether Heinzels can chat, use hz's tools and do their jobs through it."
     )
