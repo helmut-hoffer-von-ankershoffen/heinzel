@@ -40,6 +40,11 @@ def summarize(result):
         step = problem.get("step", "")
         detail = f"{step}: {text}" if step else text
         lines.append(f"| {ident} {case['name']} | {case['status']} | {case.get('seconds')} | {detail[:240]!r} |")
+    if result.get("fresh_machine"):
+        lines += ["", f"**{result['fresh_machine']}**"]
+    if before := result.get("refused_before"):
+        reasons = before if isinstance(before, str) else "; ".join(f"{shard}: {why}" for shard, why in before.items())
+        lines += ["", f"Second machine: the first one was refused. {reasons}"]
     if result.get("preflight_failure"):
         lines += ["", f"Preflight failure: {result['preflight_failure']}"]
     return "\n".join(lines) + "\n"

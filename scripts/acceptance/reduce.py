@@ -299,6 +299,7 @@ def release_receipt(study, supplied):
         },
         "verdict": combined,
         "why": HARNESS.why_refused(study["cases"]),
+        "refused_before": {name: r["refused_before"] for name, r in receipts.items() if r.get("refused_before")},
         "cases": copy.deepcopy(study["cases"]),
         "sharding": {
             "shards": {name: list(HARNESS.SHARDS[name]) for name in HARNESS.SHARDS},
