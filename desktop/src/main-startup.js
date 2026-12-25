@@ -1,10 +1,11 @@
-// Startup: start the owned service, open the first product window; or show the Connection window.
+// Startup: acquire the gate, start the owned service, open the first product window; or show the Connection window.
 import { app } from "electron";
+import { acquireDesktopGate } from "./owned-cli.js";
 import { createController } from "./main-controller.js";
 import { registerWorkspaceIpc } from "./main-ipc.js";
 import { installAppMenu } from "./main-menu.js";
 import { installMenuBar } from "./main-menu-bar.js";
-import { showConnection } from "./main-picker.js";
+import { keepDesktopGate, showConnection } from "./main-picker.js";
 import { ctx } from "./main-state.js";
 import { startupProblem } from "./workspace-controller.js";
 
@@ -17,7 +18,13 @@ export function startWhenReady() {
     installAppMenu();
     // CLI and Settings ask this owner to start, check or stop the MCP server; it starts nothing by itself.
     void ctx.mcpOwner?.start();
-    return ctx.ownedCli.start().then((connection) => {
+    return (ctx.managedMac ? acquireDesktopGate() : Promise.resolve(null)).then((gate) => {
+      if (gate) {
+        keepDesktopGate(gate);
+      }
+      if (ctx.stopping) return null;
+      return ctx.ownedCli.start();
+    }).then((connection) => {
       if (ctx.stopping || !connection) return;
       if (!ctx.ownedCli.isRunning()) throw new Error("The local service stopped during startup.");
       ctx.localConnection = connection;

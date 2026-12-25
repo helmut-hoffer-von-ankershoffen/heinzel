@@ -76,6 +76,65 @@ export function developmentCli(env = process.env) {
   return typeof chosen === "string" && isAbsolute(chosen) && !chosen.includes("\0") ? chosen : "hz";
 }
 
+/** Hold the installer's exclusive gate until this process exits. */
+export function acquireDesktopGate(home = homedir(), { spawn = nodeSpawn, timeoutMs = 5000 } = {}) {
+  const parents = [home, join(home, ".config"), join(home, ".config", "heinzel")];
+  const lock = join(parents[2], "desktop-use.lock");
+  const journal = join(parents[2], "desktop-installation-journal.json");
+  let fd;
+  let child;
+  try {
+    const uid = process.getuid();
+    const safeParents = () => parents.map((name) => {
+      const info = lstatSync(name);
+      if (!info.isDirectory() || info.uid !== uid || (info.mode & 0o022)) throw new Error();
+      return info;
+    });
+    const identity = (a, b) => a.dev === b.dev && a.ino === b.ino && a.uid === b.uid && a.mode === b.mode && a.nlink === b.nlink;
+    const before = safeParents();
+    fd = openSync(lock, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    const info = fstatSync(fd);
+    if (!info.isFile() || info.uid !== uid || info.nlink !== 1 || (info.mode & 0o077)) throw new Error();
+    child = spawn("/usr/bin/lockf", ["-t", "0", "/dev/fd/3", "/bin/sh", "-c", "printf 'ready\\n'; exec /bin/cat"], {
+      stdio: ["pipe", "pipe", "ignore", fd], shell: false,
+    });
+    closeSync(fd);
+    fd = undefined;
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      let output = "";
+      const fail = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        child.stdin.destroy();
+        child.kill();
+        reject(new Error("Heinzelmännchen could not secure its installation."));
+      };
+      const timer = setTimeout(fail, timeoutMs);
+      child.once("error", fail);
+      child.once("close", fail);
+      child.stdout.on("data", (data) => {
+        if (settled) return;
+        output += data.toString("utf8");
+        if (output !== "ready\n") { if (!"ready\n".startsWith(output)) fail(); return; }
+        try {
+          const after = safeParents();
+          if (!identity(info, lstatSync(lock)) || before.some((parent, i) => !identity(parent, after[i]))) throw new Error();
+          try { lstatSync(journal); throw new Error(); } catch (error) { if (error.code !== "ENOENT") throw error; }
+          settled = true;
+          clearTimeout(timer);
+          resolve(child);
+        } catch { fail(); }
+      });
+    });
+  } catch {
+    if (fd !== undefined) closeSync(fd);
+    child?.kill();
+    return Promise.reject(new Error("Heinzelmännchen could not secure its installation."));
+  }
+}
+
 /**
  * The last line attach wrote to stderr as a short reason: no paths, links or token-like strings, at most
  * REASON_LIMIT characters. Null when there is nothing to say.

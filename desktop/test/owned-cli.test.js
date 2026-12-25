@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 import test from "node:test";
-import { ATTACH_ARGUMENTS, attachReason, createOwnedCli, developmentCli, installedCli } from "../src/owned-cli.js";
+import { ATTACH_ARGUMENTS, acquireDesktopGate, attachReason, createOwnedCli, developmentCli, installedCli } from "../src/owned-cli.js";
 
 const url = "http://127.0.0.1:43817/#token=abcdefghijklmnopqrstuvwxyz0123456789";
 
@@ -436,4 +436,27 @@ test("uses the resolved executable without shell lookup", async () => {
   await started;
   assert.equal(command, "/owned/hz");
   await owned.stop();
+});
+
+test("desktop gate holds the installer lock and refuses a pending journal", { skip: process.platform !== "darwin" }, async (t) => {
+  const home = mkdtempSync(join(tmpdir(), "hz-gate-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const directory = join(home, ".config", "heinzel");
+  mkdirSync(directory, { recursive: true });
+  const lock = join(directory, "desktop-use.lock");
+  writeFileSync(lock, "", { mode: 0o600 });
+  const gate = await acquireDesktopGate(home);
+  const { spawnSync } = await import("node:child_process");
+  const probe = () => spawnSync("/usr/bin/python3", ["-c", "import fcntl,sys; f=open(sys.argv[1]); fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB)", lock]);
+  assert.notEqual(probe().status, 0);
+  await assert.rejects(acquireDesktopGate(home), /could not secure/);
+  const closed = new Promise((resolve) => gate.once("close", resolve));
+  gate.stdin.end();
+  await closed;
+  assert.equal(probe().status, 0);
+  chmodSync(lock, 0o644);
+  await assert.rejects(acquireDesktopGate(home), /could not secure/);
+  chmodSync(lock, 0o600);
+  writeFileSync(join(directory, "desktop-installation-journal.json"), "{}", { mode: 0o600 });
+  await assert.rejects(acquireDesktopGate(home), /could not secure/);
 });

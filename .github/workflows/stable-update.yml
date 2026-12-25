@@ -2,11 +2,10 @@ name: Stable update
 run-name: "Stable update v${{ inputs.version }}${{ !inputs.apply && ' (dry run)' || '' }}"
 
 # Prove for one candidate on Beta that a Stable installation moves to it by hz's own updater, and back again, on a clean
-# macOS VM (scripts/acceptance/stable_update.py; ADR 0114), also from Stable's Electron app while its release has one,
-# and that it is not slower, larger or busier than Stable beside it (scripts/release_performance.py). The promotion reads
-# both results from the run itself, as its artifacts (scripts/release_promote.py); the run counts only when it succeeded,
-# ran main's own code, was started by a release operator and has exactly the title `Stable update vX.Y.Z`. Nothing is
-# written to the release.
+# macOS VM (scripts/acceptance/stable_update.py; ADR 0114), and that it is not slower, larger or busier than Stable beside
+# it (scripts/release_performance.py). The promotion reads both results from the run itself, as its artifacts
+# (scripts/release_promote.py); the run counts only when it succeeded, ran main's own code, was started by a release
+# operator and has exactly the title `Stable update vX.Y.Z`. Nothing is written to the release.
 # Without `apply` it only says what it would prove. No secret: the Mac job gets the job's read-only token, because
 # `hz app install` checks the app's origin with `gh`. No job may write anything.
 

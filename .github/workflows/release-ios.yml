@@ -1,12 +1,11 @@
 name: Release iOS
 run-name: "Release iOS v${{ inputs.version }}"
 
-# The iOS app of a published Core release on TestFlight, internal group only (ADR 0172). Manual only, no job starts it:
-# TestFlight builds come from the Mini (`sm release ios`). Never use both for one release, each gives out build numbers
-# on its own. Anything wider than the internal group is not done here and waits for ACCEPTED.
-# scripts/release_testflight.py confirms a live build of the version from App Store Connect's state and never uploads it
-# twice. Environment `app-store-connect` (owner-provisioned: no reviewer, main only); scripts/release_signing_policy.py
-# admits the run before any secret is read.
+# The iOS app of a published Core release on TestFlight, internal group only (ADR 0172), dispatched by the Release tail
+# when it finds the published release, beside PyPI, compose and acceptance, or again to resume. Anything wider than the
+# internal group is not done here and waits for ACCEPTED. scripts/release_testflight.py confirms a live build of the
+# version from App Store Connect's state and never uploads it twice. Environment `app-store-connect` (owner-provisioned: no reviewer, main
+# only); scripts/release_signing_policy.py admits the run before any secret is read.
 
 on:
   workflow_dispatch:

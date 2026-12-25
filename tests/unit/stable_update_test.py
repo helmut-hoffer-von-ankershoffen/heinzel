@@ -52,8 +52,7 @@ class StandIn:
         self.plugins, self.disabled, self.settings, self.marks = {}, set(), {}, []
         self.channel, self.pid, self.waited = "stable", 0, 0
         self.found = NEW  # what the updater finds on Beta
-        self.service_follows = self.app_follows = self.data_stays = self.app_changes = True
-        self.kind, self.electron = None, False  # the kind of the installed app; whether Stable's release has Electron
+        self.service_follows = self.app_follows = self.data_stays = True
         self.log, self.errors, self.different = [], {}, []
 
     def refusal(self):
@@ -70,10 +69,8 @@ class StandIn:
         self.plugins |= {proof.PLUGIN: "1.0.0", proof.SWITCHED_OFF: "1.0.0"}
 
     def app(self, *arguments):
-        electron = "electron" in arguments
-        self.log.append(f"app {arguments[0]}{' electron' if electron else ''}")
+        self.log.append(f"app {arguments[0]}")
         self.bundle = self.core if arguments[0] == "install" else None
-        self.kind = None if self.bundle is None else proof.ELECTRON if electron else proof.NATIVE
 
     def hz(self, *arguments, seconds=0):
         assert self.core
@@ -116,7 +113,6 @@ class StandIn:
                 self.start()
             if self.app_follows:
                 self.bundle = self.core
-                self.kind = proof.NATIVE if self.app_changes else self.kind
             if not self.data_stays:
                 self.marks.clear()
         return {"updated": before != self.core, "before": before, "after": self.core, "message": "a message"}
@@ -138,15 +134,8 @@ class StandIn:
         ]
         return json.dumps({"core_version": version, "artifacts": artifacts}).encode()
 
-    def published(self, url):
-        assert url == f"{proof.CORE}/v{STABLE}/desktop-artifact-manifest.json"
-        return self.electron
-
     def app_version(self):
         return self.bundle
-
-    def app_id(self):
-        return self.kind
 
     def alive(self, pid):
         return pid == self.pid
@@ -194,41 +183,6 @@ def test_stable_moves_to_the_candidate_by_its_own_updater_and_back(tmp_path, cap
     assert f"| Candidate | {NEW} | {NEW} | {NEW} | heinzel-clock 1.2.0 |" in capsys.readouterr().out
 
 
-def test_an_electron_app_of_stable_becomes_the_native_one_by_the_same_update(tmp_path, capsys):
-    mac = StandIn()
-    mac.electron = True
-    code, result = prove(mac, tmp_path)
-    assert code == 0, result
-    assert mac.log[-2:] == ["app install electron", "hz system update"]
-    assert (mac.kind, mac.bundle) == (proof.NATIVE, NEW)
-    assert result["versions"]["from_electron"]["app"] == NEW
-    assert "| Candidate, from the Electron app |" in capsys.readouterr().out
-
-
-@pytest.mark.parametrize("broken_part", ["app_changes", "app_follows"])
-def test_an_electron_app_that_stays_fails_the_run_that_passed_so_far(tmp_path, broken_part):
-    mac = StandIn()
-    mac.electron = True
-    install = mac.app
-
-    def app(*arguments):
-        install(*arguments)
-        setattr(mac, broken_part, "electron" not in arguments)
-
-    mac.app = app
-    code, result = prove(mac, tmp_path)
-    assert code == 1
-    assert (result["updated"], result["returned"]) == (True, True)
-    assert result["failed"]["step"] == f"update to {NEW} from the Electron app"
-    assert f"the Mac app is {proof.ELECTRON}, not the native one" in result["failed"]["why"]
-
-
-def test_the_two_bundle_ids_are_hzs_own():
-    from heinzel.services.core import _desktop_app
-
-    assert (proof.NATIVE, proof.ELECTRON) == (_desktop_app.NATIVE_ID, _desktop_app.ELECTRON_ID)
-
-
 def test_the_promotion_reads_exactly_this_result(tmp_path, monkeypatch):
     """The two scripts share only this file: what one writes, the other must accept."""
     _, result = prove(StandIn(), tmp_path)
@@ -268,12 +222,6 @@ def broken(**fields):
         (broken(different=["heinzel/__init__.py"]), f"update to {NEW}", "1 installed files differ", False),
         (broken(service_follows=False), f"update to {NEW}", f"service runs {STABLE}, not {NEW}", False),
         (broken(app_follows=False), f"update to {NEW}", f"the Mac app is {STABLE}, not {NEW}", False),
-        (
-            broken(app_id=lambda: proof.ELECTRON),
-            f"update to {NEW}",
-            f"the Mac app is {proof.ELECTRON}, not the native one",
-            False,
-        ),
         (broken(data_stays=False), f"update to {NEW}", "changed the person's data", False),
         (broken(errors={"clock": "no module"}), f"install Stable {STABLE}", "plugins do not load: clock", False),
         (broken(uninstall=lambda: None), f"go back to {STABLE}", "still installed after its uninstall", True),
@@ -344,8 +292,8 @@ def test_the_installed_files_and_the_app_are_read_from_the_disk(monkeypatch, tmp
     assert mac.app_version() is None
     (tmp_path / "Heinzelmaennchen.app/Contents").mkdir(parents=True)
     plist = tmp_path / "Heinzelmaennchen.app/Contents/Info.plist"
-    plist.write_bytes(plistlib.dumps({"CFBundleShortVersionString": NEW, "CFBundleIdentifier": proof.NATIVE}))
-    assert (mac.app_version(), mac.app_id()) == (NEW, proof.NATIVE)
+    plist.write_bytes(plistlib.dumps({"CFBundleShortVersionString": NEW}))
+    assert mac.app_version() == NEW
 
 
 def test_the_workflow_is_a_dry_run_by_default_and_writes_nothing():

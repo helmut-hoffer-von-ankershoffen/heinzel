@@ -1,6 +1,8 @@
-// The deliberate quit: hide the windows, stop the owned service, or stay open on failure.
+// The deliberate quit: hide the windows, stop the owned service, refresh after it, or stay open on failure.
+import { spawn } from "node:child_process";
 import { BrowserWindow, app, dialog } from "electron";
-import { hideWindows, quitLogLine, showWindows, stopWithReport } from "./shutdown.js";
+import { installedCli } from "./owned-cli.js";
+import { hideWindows, quitLogLine, refreshAfterQuit, shouldRefresh, showWindows, stopWithReport } from "./shutdown.js";
 import { ctx } from "./main-state.js";
 
 export function registerQuitHandler() {
@@ -13,6 +15,7 @@ export function registerQuitHandler() {
     ctx.stopping = true;
     ctx.permissions?.revoke();
     ctx.browserBridge.stop();
+    ctx.selfHeal?.stop();
     ctx.mediaPlayer.closeAll();
     ctx.miniBrowser.closeAll();
     ctx.workspaceAudio?.revoke();
@@ -26,6 +29,14 @@ export function registerQuitHandler() {
       if (unclean) console.warn(quitLogLine(result));
       if ((await mcpQuit)?.state === "blocked")
         console.warn("The app's MCP server did not confirm that it stopped; processes it started are not checked.");
+      const eligible = shouldRefresh({
+        packaged: app.isPackaged, platform: process.platform, fixture: Boolean(process.env.HZ_NATIVE_TEST_ROOT),
+        serviceStarted: ctx.serviceStarted, unexpectedExit: ctx.unexpectedExitReported, signal: ctx.signalQuit.received(), outcome: result.outcome,
+      });
+      if (eligible && ctx.desktopGate) {
+        ctx.gateReleasing = true;
+        await refreshAfterQuit({ eligible, gate: ctx.desktopGate, executable: installedCli, spawn });
+      }
       ctx.quitting = true;
       if (!ctx.signalQuit.exitIfUnclean(unclean)) app.quit();
     }).catch(() => {

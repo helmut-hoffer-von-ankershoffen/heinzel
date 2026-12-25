@@ -2,14 +2,14 @@
 import path from "node:path";
 import { BrowserWindow, Notification, app, net, powerMonitor, safeStorage } from "electron";
 import { lifecycle } from "./connection.js";
-import { createOwnedCli, developmentCli, installedCli } from "./owned-cli.js";
+import { acquireDesktopGate, createOwnedCli, developmentCli, installedCli } from "./owned-cli.js";
 import { stopWithReport } from "./shutdown.js";
 import { createWorkspaceController } from "./workspace-controller.js";
 import { createWorkspaceDirectory, workspaceName } from "./workspace-directory.js";
 import { createWorkspaceMonitor } from "./workspace-monitor.js";
 import { probeWorkspaceRenderer } from "./workspace-attachment.js";
 import { readWorkspaceFacts, watchWorkspaceAuthority } from "./workspace-facts.js";
-import { showConnection } from "./main-picker.js";
+import { keepDesktopGate, showConnection } from "./main-picker.js";
 import { applicationInfo } from "./main-services.js";
 import { watchLocalService } from "./main-service-watch.js";
 import { ctx, windows } from "./main-state.js";
@@ -146,6 +146,8 @@ export function createController() {
     ctx.ownedCli = createOwnedCli({ executable: app.isPackaged ? installedCli : () => developmentCli(),
       bridge: ctx.browserBridge, probe: (connection) => ctx.probeLocal(connection), probeContext: () => ctx.foreground === false ? null : ctx.probeEpoch ?? 0, env: { HZ_CALLER: "desktop-app" } });
     watchLocalService();
+    if (ctx.managedMac && !ctx.desktopGate) keepDesktopGate(await acquireDesktopGate());
+    if (ctx.stopping || ctx.quitting) throw new Error("Desktop is stopping.");
     ctx.localConnection = await ctx.ownedCli.start();
     ctx.serviceStarted = true;
     return ctx.localConnection;

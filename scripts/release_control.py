@@ -43,6 +43,7 @@ STAGES = frozenset(
     {
         "tag",
         "sign-swift",
+        "sign-electron",
         "github",
         "tail",
         "pypi",
@@ -227,7 +228,7 @@ VERSION = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:rc[1-
 """An exact version: the final X.Y.Z or its release candidate X.Y.ZrcN (N from 1); both can be held and resumed."""
 FINAL = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
 """A final version: only a final becomes the plugins' Core floor, so stable installs never resolve a candidate."""
-RERUN_STAGES = frozenset({"tag", "sign-swift", "github"})  # one Release tag run, rerun its failed jobs
+RERUN_STAGES = frozenset({"tag", "sign-swift", "sign-electron", "github"})  # one Release tag run, rerun its failed jobs
 TAIL_STAGES = frozenset({"tail", "pypi", "compose", "acceptance", "verdict"})  # the tail, dispatched again
 MAX_ATTEMPTS = 3
 

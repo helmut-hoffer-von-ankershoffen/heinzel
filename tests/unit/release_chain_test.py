@@ -346,6 +346,7 @@ def test_a_macos_lane_without_suites_counts_only_with_the_candidate_proof(monkey
             for s in ("supervised", "web-2", "web-4")
         ],
         (9, "macOS apps and CLI end-to-end", "Run make test-e2e SUITE=cli"),
+        (9, "macOS apps and CLI end-to-end", "macOS Electron native window smoke test"),
         (9, "macOS unit and integration tests", "Unit tests (4 workers, stop at the first failure)"),
         *[
             (9, job, f"Integration tests, sessions {pair} (4 workers, stop at the first failure)")

@@ -80,13 +80,15 @@ Node.js 24.19.0 and pnpm 12.15.0 are pinned by repository CI, which (`CI=true`) 
 builds accept Node.js 24 or newer and print a notice when it differs from the pin. Set `HZ_DESKTOP_STRICT_NODE=1`
 to require exactly 24.19.0 locally too. From this directory, run
 `pnpm install --node-linker=hoisted --frozen-lockfile`, then `pnpm build` and `pnpm verify:package`. Packaging takes
-the app version from the core `pyproject.toml` without editing either project's version files. The app is built for
-Linux only, for the current host's architecture by default; CI builds x64 on Ubuntu. To select a target explicitly, use
-`pnpm build -- linux x64`. The app is written under `desktop/dist/` as an unpacked app directory with files in ASAR,
-and CI checks that it contains the expected ASAR payload. A Mac has the [native app](../apple/README.md) instead.
+the app version from the core `pyproject.toml` without editing either project's version files. The build targets the
+current host by default; CI builds Linux x64 on Ubuntu and macOS arm64 on macOS. To select a target explicitly, use
+`pnpm build -- linux x64` or `pnpm build -- darwin arm64`. The app is written under `desktop/dist/` with files in
+ASAR; Linux emits an unpacked app directory and macOS emits an `.app` bundle. CI checks that both contain the expected
+ASAR payload.
 
-These are unsigned local/CI verification artifacts. They are not published or suitable for a trusted production
-install, and Linux desktop integration/package-manager installation is not included. There is no auto-update, login item, background service, OS permission request, installer/uninstaller,
+These are unsigned (ad-hoc sealed on macOS) local/CI verification artifacts. They are not notarized, published, or suitable for a trusted
+production install. Gatekeeper may block macOS launches, and Linux desktop integration/package-manager installation
+is not included. There is no auto-update, login item, background service, OS permission request, installer/uninstaller,
 or Python runtime provisioning. The shell runs `hz ui attach --bridge-token-stdin` without a shell: it starts or
 installs this computer's one owned web service when needed, prints a single verified loopback URL line and exits. The
 shell passes the fragment only to the owned web UI and its browser-bridge token only on stdin. It never starts a web

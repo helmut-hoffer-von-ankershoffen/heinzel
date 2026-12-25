@@ -25,7 +25,7 @@ if TYPE_CHECKING:
 
 VERSION = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:rc[1-9][0-9]*)?")
 """An exact version: the final X.Y.Z or its release candidate X.Y.ZrcN (N from 1)."""
-ORDER = ("tag", "sign-swift", "github", "tail", "pypi", "compose", "acceptance", "verdict", "ios")
+ORDER = ("tag", "sign-swift", "sign-electron", "github", "tail", "pypi", "compose", "acceptance", "verdict", "ios")
 
 
 @dataclass(frozen=True)

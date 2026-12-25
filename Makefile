@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: desktop-swift-admit-release desktop-swift-sign-release desktop-bind-signed-release-assets ci-macos-arm help pyyaml install setup release-local doctor tools-verify check check-fast check-push linux-user-manager-proof preflight fix lint format typecheck test test-cover coverage-combine test-parallel commits test-all-pythons test-unit test-integration test-perf apple-integration-prepare test-macos-specific test-apple-ci build-apple-ci mac-dev build-apple-ios-ci test-macos-smoke test-notifier test-quarantine quarantine-check quarantine-plan test-e2e test-plugins-browser test-upgrade e2e-prepare web-pnpm test-browser-deps browser-image browser-image-push browser-image-summary browser-image-pin audit licenses secrets template-test template-sync docs attributions fuzz demo terminal-art notifier icons web-build web-dev test-web test-site managed-backend-setup managed-backend-static managed-backend-check desktop-electron-test desktop-electron-sandbox desktop-electron-native desktop-browser-journey desktop-electron-package desktop-swift-package desktop-bind-release-assets build pypi-clean-build-marker changelog ci-logs pr review sync docs-plugins docs-record docs-site docs-stage-apple-association docs-catalog docs-vendor docs-site-check docs-publish-check design-check release clean
+.PHONY: desktop-swift-admit-release desktop-swift-sign-release desktop-electron-sign-release desktop-electron-notarize desktop-bind-signed-release-assets ci-macos-arm help pyyaml install setup release-local doctor tools-verify check check-fast check-push linux-user-manager-proof preflight fix lint format typecheck test test-cover coverage-combine test-parallel commits test-all-pythons test-unit test-integration test-perf apple-integration-prepare test-macos-specific test-apple-ci build-apple-ci mac-dev build-apple-ios-ci test-macos-smoke test-notifier test-quarantine quarantine-check quarantine-plan test-e2e test-plugins-browser test-upgrade e2e-prepare web-pnpm test-browser-deps browser-image browser-image-push browser-image-summary browser-image-pin audit licenses secrets template-test template-sync docs attributions fuzz demo terminal-art notifier icons web-build web-dev test-web test-site managed-backend-setup managed-backend-static managed-backend-check desktop-electron-test desktop-electron-sandbox desktop-electron-native desktop-browser-journey desktop-electron-package desktop-swift-package desktop-bind-release-assets build pypi-clean-build-marker changelog ci-logs pr review sync docs-plugins docs-record docs-site docs-stage-apple-association docs-catalog docs-vendor docs-site-check docs-publish-check design-check release clean
 
 # Quiet by default: one line per passing step, the tail of a failing one. VERBOSE=1 streams everything.
 # A step starting with & runs concurrently with the one before it; the first failure cancels the rest.
@@ -194,7 +194,7 @@ desktop-electron-test: ## Install the locked Electron runtime and run its unit s
 	pnpm --dir desktop exec node -p 'require("electron")'
 	pnpm --dir desktop test
 
-desktop-electron-package: ## Build and verify the unsigned Electron app for this Linux host
+desktop-electron-package: ## Build and verify an unsigned Electron artifact for this CI host
 	pnpm --dir desktop install --node-linker=hoisted --frozen-lockfile
 	pnpm --dir desktop build
 	pnpm --dir desktop verify:package
@@ -205,9 +205,19 @@ desktop-swift-admit-release: ## Admit the reviewed candidate run (at most 3 atte
 desktop-swift-sign-release: ## Sign and notarize the Swift desktop app on the authorized Mac runner
 	@bash apple/scripts/package-macos-release
 
-desktop-bind-signed-release-assets: ## Bind the signed Swift archive to the release's assets
+desktop-electron-sign-release: ## Sign, notarize and staple the verified Electron archive on the authorized Mac runner
+	@bash apple/scripts/package-macos-release desktop-electron-notarize
+
+desktop-electron-notarize: ## Inside the signing keychain: Developer ID, notarization (resumable) and Electron manifest
+	@python3 apple/scripts/sign-electron.py electron-source desktop-release --version "$${TAG#v}" \
+		--commit "$${GITHUB_SHA:?Set GITHUB_SHA}" --team "$${HEINZEL_MAC_SIGNING_TEAM:?Set HEINZEL_MAC_SIGNING_TEAM}" \
+		--keychain-profile "$${HEINZEL_MAC_NOTARY_PROFILE:?Set HEINZEL_MAC_NOTARY_PROFILE}" \
+		--keychain "$${HEINZEL_MAC_NOTARY_KEYCHAIN:-}" --budget "$${HEINZEL_MAC_NOTARY_BUDGET:-1500}" \
+		$${HEINZEL_MAC_NOTARY_PENDING:+--pending "$$HEINZEL_MAC_NOTARY_PENDING"} \
+		$${HEINZEL_MAC_NOTARY_RESUME:+--resume "$$HEINZEL_MAC_NOTARY_RESUME"}
+
+desktop-bind-signed-release-assets: ## Bind the signed Swift archive and verified Electron release assets
 	@set -eu; archive="heinzel-desktop-swift-$${TAG#v}-darwin-arm64.tar.gz"; \
-	mkdir -p desktop-release; \
 	mv -- "signed-desktop/$$archive" signed-desktop/desktop-swift-artifact-manifest.json desktop-release/
 	@$(MAKE) desktop-bind-release-assets
 
@@ -224,16 +234,18 @@ desktop-swift-package: ## Build the Swift app and write its versioned desktop re
 		--arg digest "$${digest%% *}" --argjson size "$$size" \
 		'{schema: 1, version: $$version, commit: $$commit, platform: "darwin", arch: "arm64", archive: {name: $$archive, sha256: $$digest, size: $$size}}' > desktop-release/desktop-swift-artifact-manifest.json
 
-desktop-bind-release-assets: ## Verify the Mac app's manifest and stage its archive for attestation on Linux
+desktop-bind-release-assets: ## Verify the desktop manifests and stage their archives for attestation on Linux
 	@set -eu; \
-	archive="heinzel-desktop-swift-$${TAG#v}-darwin-arm64.tar.gz"; \
-	manifest="desktop-release/desktop-swift-artifact-manifest.json"; \
-	digest="$$(sha256sum "desktop-release/$$archive")"; \
-	size="$$(wc -c < "desktop-release/$$archive")"; \
-	jq -e --arg version "$${TAG#v}" --arg commit "$${SOURCE_COMMIT:?Set SOURCE_COMMIT}" --arg archive "$$archive" \
-		--arg digest "$${digest%% *}" --argjson size "$$size" \
-		'. == {schema: 1, version: $$version, commit: $$commit, platform: "darwin", arch: "arm64", archive: {name: $$archive, sha256: $$digest, size: $$size}}' "$$manifest"; \
-	mv -- "$$manifest" "desktop-release/$$archive" dist/
+	for suffix in "" "-swift"; do \
+		archive="heinzel-desktop$$suffix-$${TAG#v}-darwin-arm64.tar.gz"; \
+		manifest="desktop-release/desktop$$suffix-artifact-manifest.json"; \
+		digest="$$(sha256sum "desktop-release/$$archive")"; \
+		size="$$(wc -c < "desktop-release/$$archive")"; \
+		jq -e --arg version "$${TAG#v}" --arg commit "$${SOURCE_COMMIT:?Set SOURCE_COMMIT}" --arg archive "$$archive" \
+			--arg digest "$${digest%% *}" --argjson size "$$size" \
+			'. == {schema: 1, version: $$version, commit: $$commit, platform: "darwin", arch: "arm64", archive: {name: $$archive, sha256: $$digest, size: $$size}}' "$$manifest"; \
+		mv -- "$$manifest" "desktop-release/$$archive" dist/; \
+	done
 
 desktop-electron-sandbox: ## Set Electron's Linux sandbox helper ownership and mode for CI smoke tests
 	packaged_sandbox="$$PWD/desktop/dist/Heinzelmaennchen-linux-$$(node -p 'process.arch')/chrome-sandbox"; \
@@ -262,16 +274,21 @@ desktop-browser-journey: ## Linux CI: the browser journeys with a shown window u
 
 desktop-electron-native: ## Launch the Electron window against a temporary authenticated local service
 	pnpm --dir web install --frozen-lockfile
-	@if [ "$$(uname -s)" != Linux ]; then echo "The Electron app is built and tested on Linux only."; exit 2; fi; \
-	executable="$$PWD/desktop/dist/Heinzelmaennchen-linux-$$(node -p 'process.arch')/Heinzelmaennchen"; \
+	@case "$$(uname -s)" in \
+		Linux) target="linux-$$(node -p 'process.arch')"; executable="$$PWD/desktop/dist/Heinzelmaennchen-$$target/Heinzelmaennchen"; runner='xvfb-run --auto-servernum' ;; \
+		Darwin) target="darwin-$$(node -p 'process.arch')"; executable="$$PWD/desktop/dist/Heinzelmaennchen-$$target/Heinzelmaennchen.app/Contents/MacOS/Heinzelmaennchen"; runner='' ;; \
+		*) echo "Unsupported Electron native smoke-test host: $$(uname -s)"; exit 2 ;; \
+	esac; \
 	if [ ! -x "$$executable" ]; then echo "Packaged Electron executable is missing or not executable: $$executable"; exit 1; fi; \
-	HEINZEL_ELECTRON_EXECUTABLE="$$executable" xvfb-run --auto-servernum pnpm --dir desktop test:native
+	HEINZEL_ELECTRON_EXECUTABLE="$$executable" $$runner pnpm --dir desktop test:native
 	# Packaging can replace pnpm's development-runtime directory; provision it again before development navigation tests.
 	pnpm --dir desktop exec node node_modules/electron/install.js
-	@if [ "$$CI" != true ] || [ "$$HZ_DISPOSABLE_NATIVE_CI" != 1 ]; then echo "Development sandbox setup requires disposable native CI."; exit 1; fi; \
-	sudo python3 desktop/ci/restore_linux_sandbox.py --configure "$$(realpath desktop/node_modules/electron)"
-	xvfb-run --auto-servernum pnpm --dir desktop test:navigation
-	xvfb-run --auto-servernum pnpm --dir desktop test:permissions
+	@if [ "$$(uname -s)" = Linux ]; then \
+		if [ "$$CI" != true ] || [ "$$HZ_DISPOSABLE_NATIVE_CI" != 1 ]; then echo "Development sandbox setup requires disposable native CI."; exit 1; fi; \
+		sudo python3 desktop/ci/restore_linux_sandbox.py --configure "$$(realpath desktop/node_modules/electron)"; \
+	fi
+	@case "$$(uname -s)" in Linux) xvfb-run --auto-servernum pnpm --dir desktop test:navigation ;; Darwin) pnpm --dir desktop test:navigation ;; esac
+	@case "$$(uname -s)" in Linux) xvfb-run --auto-servernum pnpm --dir desktop test:permissions ;; Darwin) pnpm --dir desktop test:permissions ;; esac
 
 test: ## Run unit and integration tests with coverage on adaptive workers (PARALLEL_WORKERS) (offline; what the CI Coverage job runs)
 	$(STEPS) \

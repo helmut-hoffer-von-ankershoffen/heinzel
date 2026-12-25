@@ -5,7 +5,7 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { registerAlbumScheme } from "../src/album-scheme.js";
 import { createAlbumTransport } from "../src/album-transport.js";
-import { hideWindows, quitLogLine, showWindows, stopWithReport } from "../src/shutdown.js";
+import { hideWindows, quitLogLine, shouldRefresh, showWindows, stopWithReport } from "../src/shutdown.js";
 import { createPublicMediaHandler } from "../src/public-media.js";
 import { installSignalQuit } from "../src/signal-quit.js";
 import { mainScript, mainSource, sourceOf } from "./main-source.js";
@@ -33,7 +33,7 @@ test("Electron readiness starts the CLI and retains the picker after startup err
   assert.doesNotMatch(main, /await\s+app\.whenReady\(\)/);
   assert.match(main, /void app\.whenReady\(\)\.then\(\(\) => \{/);
   const startup = sourceOf("main-startup.js");
-  assert.match(startup, /return ctx\.ownedCli\.start\(\)/);
+  assert.ok(startup.indexOf("acquireDesktopGate()") < startup.indexOf("return ctx.ownedCli.start()"));
   assert.match(startup, /workspaceController\?\.failed\(failedConnection,/);
   assert.match(startup, /showConnection\(\)/);
 });
@@ -109,8 +109,8 @@ function quitHarness(result, rejects = false) {
     createInstanceLifecycle: () => ({ acquire: () => true }),
     createMiniBrowser: () => ({ handle() {}, closeAll() {}, agents: { listen() {} } }),
     createMediaPlayer: () => ({ handle() {}, closeAll() {} }),
-    createLifecycleHandler: () => () => {}, createMcpOwner: () => ({ start: async () => false, quit: async () => ({ state: "owned-server-closed" }) }), installedCli: () => "/fixture/hz", createOwnedCli: () => owned,
-    createPublicMediaHandler, stopWithReport, hideWindows, showWindows, quitLogLine,
+    createLifecycleHandler: () => () => {}, createMcpOwner: () => ({ start: async () => false, quit: async () => ({ state: "owned-server-closed" }) }), createSelfHeal: () => ({ start() {}, stop() {} }), installedCli: () => "/fixture/hz", createOwnedCli: () => owned,
+    createPublicMediaHandler, stopWithReport, shouldRefresh, hideWindows, showWindows, quitLogLine,
     installSignalQuit: (options) => installSignalQuit({ ...options, setTimer: () => ({ unref() {} }) }),
   });
   assert.deepEqual(schemes.map(({ scheme }) => scheme), ["heinzel-album"]);

@@ -20,7 +20,7 @@ on:
         options: [status, hold, resume, retry, waive, abort, replace-tag]
         default: status
       stage:
-        description: "Stage (tag, sign-swift, github, tail, pypi, compose, acceptance, verdict, ios, rerun); empty: all"
+        description: "Stage (tag, sign-swift, sign-electron, github, tail, pypi, compose, acceptance, verdict, ios, rerun); empty: all"
         type: string
         default: ""
       reason:

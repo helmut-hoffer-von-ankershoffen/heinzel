@@ -238,8 +238,8 @@ jobs:
           fi
           echo "homepage_only=$homepage_only" >> "$GITHUB_OUTPUT"
           echo "site_only=$site_only" >> "$GITHUB_OUTPUT"
-          # Pull requests never run the macOS setup and e2e lanes (a release PR keeps them): those run on main, schedule and
-          # dispatch.
+          # Pull requests never run the macOS setup, e2e and Electron lanes (a release PR keeps them): those run on main, schedule
+          # and dispatch.
           # macos_full still scopes the Linux Electron lane on a PR (native and unknown paths keep it).
           # Non-PR runs always retain the complete macOS matrix.
           macos_full=true
@@ -1236,9 +1236,9 @@ jobs:
       contents: read
     name: macOS apps and CLI end-to-end
     needs: changes
-    if: needs.changes.outputs.full_ci == 'true' && (needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.full_matrix == 'true') || (github.event_name != 'pull_request' || needs.changes.outputs.full_matrix == 'true' || needs.changes.outputs.apple_build == 'true' || needs.changes.outputs.surface_only == 'true') && (needs.changes.outputs.core == 'true' || needs.changes.outputs.surface_only == 'true') && needs.changes.outputs.site_only != 'true' || needs.changes.outputs.notifier == 'true') && needs.changes.outputs.lane != 'linux' # Core candidate-only
+    if: needs.changes.outputs.full_ci == 'true' && (needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.full_matrix == 'true') || (github.event_name != 'pull_request' || needs.changes.outputs.full_matrix == 'true' || needs.changes.outputs.apple_build == 'true' || needs.changes.outputs.surface_only == 'true') && (needs.changes.outputs.core == 'true' || needs.changes.outputs.surface_only == 'true') && needs.changes.outputs.site_only != 'true' || needs.changes.outputs.notifier == 'true' || needs.changes.outputs.electron == 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.full_matrix == 'true')) && needs.changes.outputs.lane != 'linux' # Core candidate-only
     runs-on: ${{ vars.SELF_HOSTED_MAC != 'off' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_run' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && fromJSON('["self-hosted","heinzel-mac-ci"]') || 'macos-latest' }} # heinzel-mac: trusted events only, fork PRs stay hosted
-    timeout-minutes: 40 # cli end-to-end first, in the untouched environment, then the Notifier and Apple builds
+    timeout-minutes: 40 # cli end-to-end first, in the untouched environment, then the Notifier, Apple and Electron builds
     outputs:
       notifier: ${{ steps.notifier-upload.outcome }}
     env:
@@ -1246,6 +1246,7 @@ jobs:
       MAC_E2E: ${{ needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.full_matrix == 'true') }}
       MAC_NOTIFIER: ${{ needs.changes.outputs.notifier == 'true' }}
       MAC_APPLE: ${{ (github.event_name != 'pull_request' || needs.changes.outputs.full_matrix == 'true' || needs.changes.outputs.apple_build == 'true' || needs.changes.outputs.surface_only == 'true') && (needs.changes.outputs.core == 'true' || needs.changes.outputs.surface_only == 'true') && needs.changes.outputs.site_only != 'true' }}
+      MAC_ELECTRON: ${{ needs.changes.outputs.electron == 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.full_matrix == 'true') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1308,25 +1309,50 @@ jobs:
         if: ${{ !cancelled() && steps.deps.outcome == 'success' && env.MAC_APPLE == 'true' }}
         run: make test-apple-ci
       - name: Compile the unsigned Swift Mac Release target
-        id: swift
         if: ${{ !cancelled() && steps.deps.outcome == 'success' && env.MAC_APPLE == 'true' }}
         run: make build-apple-ci
       # TestFlight archives iOS only after the tag; this catches macOS-only code outside #if os(macOS) on the PR.
       - name: Compile the unsigned Swift iOS Release target
         if: ${{ !cancelled() && steps.deps.outcome == 'success' && env.MAC_APPLE == 'true' }}
         run: make build-apple-ios-ci
-      # The candidate's own Mac app: Publish accepts this run's evidence only when both this archive's sha256 and its
-      # tree are the tag's (scripts/release_apps.py). The archive it ships is built and signed by its Developer ID job.
-      - name: Archive the release candidate's Mac app and bind its manifest
+      - name: Require Apple silicon for macOS CI
+        id: arm
+        if: ${{ !cancelled() && steps.uv.outcome == 'success' && env.MAC_ELECTRON == 'true' }}
+        run: make ci-macos-arm
+      - name: Set up Node for Electron
+        id: node
+        if: ${{ !cancelled() && steps.arm.outcome == 'success' && env.MAC_ELECTRON == 'true' }}
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.19.0
+      - name: Set up pnpm for Electron
+        id: pnpm
+        if: ${{ !cancelled() && steps.node.outcome == 'success' && env.MAC_ELECTRON == 'true' }}
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 12.15.0
+          run_install: false
+      - name: Install the locked Electron package and native runtime
+        id: electron-test
+        if: ${{ !cancelled() && steps.pnpm.outcome == 'success' && env.MAC_ELECTRON == 'true' }}
+        run: make desktop-electron-test
+      - name: Build and verify unsigned native package
+        id: electron-package
+        if: ${{ !cancelled() && steps.electron-test.outcome == 'success' && env.MAC_ELECTRON == 'true' }}
+        run: make desktop-electron-package
+      # Build once: a release candidate's macOS apps are built here, before any smoke test runs the bundle, and Publish
+      # promotes them by sha256 when the tag's tree is this run's (scripts/release_apps.py); else it builds them again.
+      - name: Archive the release candidate's desktop apps and bind their manifests
         id: archive
-        if: ${{ !cancelled() && steps.swift.outcome == 'success' && needs.changes.outputs.full_matrix == 'true' }}
+        if: ${{ !cancelled() && steps.electron-package.outcome == 'success' && needs.changes.outputs.full_matrix == 'true' }}
         env:
           APPLE_APPLICATION_IDENTIFIER_PREFIX: ${{ vars.APPLE_APPLICATION_IDENTIFIER_PREFIX }}
         run: |
           version="$(sed -n 's/^version = "\([0-9][0-9.]*\(rc[0-9]*\)\{0,1\}\)"$/\1/p' pyproject.toml | head -n 1)"
           export TAG="v$version"
+          node desktop/ci/release-macos.mjs "$TAG" "$GITHUB_SHA" desktop-release
           make desktop-swift-package
-      - name: Upload the release candidate's Mac app
+      - name: Upload the release candidate's desktop apps
         if: ${{ !cancelled() && steps.archive.outcome == 'success' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -1334,6 +1360,11 @@ jobs:
           path: desktop-release/
           if-no-files-found: error
           compression-level: 0
+      - name: macOS Electron native window smoke test
+        if: ${{ !cancelled() && steps.electron-package.outcome == 'success' && env.MAC_ELECTRON == 'true' }}
+        env:
+          HZ_DISPOSABLE_NATIVE_CI: '1'
+        run: make desktop-electron-native
 
   macos-smoke:
     permissions:
@@ -1379,7 +1410,7 @@ jobs:
     name: Electron (${{ matrix.os }})
     needs: changes
     if: needs.changes.outputs.full_ci == 'true' && (needs.changes.outputs.electron == 'true') && needs.changes.outputs.release_only != 'true' && needs.changes.outputs.lane != 'macos' # Core candidate-only
-    runs-on: ubuntu-24.04 # the Electron app is Linux only (ADR 0147)
+    runs-on: ${{ matrix.os == 'macos-latest' && vars.SELF_HOSTED_MAC != 'off' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_run' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && fromJSON('["self-hosted","heinzel-mac-ci"]') || matrix.os }} # heinzel-mac: trusted events only, fork PRs stay hosted
     timeout-minutes: 25
     strategy:
       fail-fast: false
@@ -1390,6 +1421,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Require Apple silicon for macOS CI
+        if: runner.os == 'macOS'
+        run: make ci-macos-arm
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24.19.0
@@ -1402,8 +1436,10 @@ jobs:
       - name: Build and verify unsigned native package
         run: make desktop-electron-package
       - name: Configure Linux Electron sandbox helper
+        if: runner.os == 'Linux'
         run: make desktop-electron-sandbox
       - name: Linux Electron native window smoke test
+        if: runner.os == 'Linux'
         env:
           HZ_DISPOSABLE_NATIVE_CI: '1'
         run: make desktop-electron-native

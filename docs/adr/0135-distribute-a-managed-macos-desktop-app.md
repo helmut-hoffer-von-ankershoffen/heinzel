@@ -35,8 +35,8 @@ using the existing protected build and provenance infrastructure.
 - Automatic update manages an already installed desktop bundle. Stage and verify before replacing it, defer
   replacement while the bundle is in use, and preserve the existing installation on failure.
 - Uninstall removes the owned bundle and its binding while preserving the user's Heinzel profile.
-- Amended on 24 Dec 2026: the archive holds the Swift app only, signed with Developer ID and notarized (ADR 0147,
-  ADR 0172). The receipt of the Electron app stays valid, so that hz replaces, puts back and removes the copy it installed.
+- Amended on 24 Dec 2026: hz installs the Swift app only, signed with Developer ID and notarized (ADR 0147). The receipt
+  of the Electron app stays valid, so that hz replaces, puts back and removes the copy it installed.
 
 ### Consequences
 
