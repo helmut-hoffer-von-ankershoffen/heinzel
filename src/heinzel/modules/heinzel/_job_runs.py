@@ -7,9 +7,11 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._data_journal",
     "heinzel.modules.heinzel._job_journal",
     "heinzel.modules.heinzel._job_left",
     "heinzel.modules.heinzel._job_notice",
+    "heinzel.modules.heinzel._job_reads",
     "heinzel.modules.heinzel._job_records",
     "heinzel.modules.heinzel._job_times",
     "heinzel.modules.heinzel._job_tools",
@@ -37,14 +39,17 @@ from pydantic import JsonValue
 
 from heinzel import CatchUp, CurrentUser, HeinzelError, JobInactive, JobLet, Kernel, Notifications
 from heinzel.kernel import Progress
+from heinzel.modules.heinzel._data_journal import WORDS
 from heinzel.modules.heinzel._job_journal import JobJournal
 from heinzel.modules.heinzel._job_left import RunFile, left_runs
 from heinzel.modules.heinzel._job_models import Access, HeinzelJob, JobRun
 from heinzel.modules.heinzel._job_notice import RunNotice
+from heinzel.modules.heinzel._job_reads import readable
 from heinzel.modules.heinzel._job_records import facts_of
 from heinzel.modules.heinzel._job_times import crons, interval
 from heinzel.modules.heinzel._job_tools import JobTools
 from heinzel.modules.heinzel._job_turn import PACE, REQUESTS, JobTurn, kinds_of, line_of, said_to
+from heinzel.modules.heinzel._job_unread import Unread
 from heinzel.modules.heinzel._self_chat_questions import short_lived_process
 from heinzel.modules.heinzel._session_bodies import immutable_body
 from heinzel.modules.heinzel._session_crud import SessionCrud
@@ -172,8 +177,9 @@ class JobRuns:
 
         try:
             with file.held():
-                message = asyncio.run(self._turn(session, job, run, self._journal.access(session), notice, ends))
-            why = "" if message.ending is None else "The Heinzel did not finish its report."
+                access = self._journal.access(session)
+                message, unread = asyncio.run(self._turn(session, job, run, access, notice, ends))
+            why = "The Heinzel did not finish its report." if message.ending is not None else unread.nothing()
             outcome, report = "failed" if why else "done", message.text
         except HeinzelError as exc:
             outcome, why, report = "failed", str(exc)[:600], ""
@@ -193,8 +199,8 @@ class JobRuns:
         access: Access,
         notice: RunNotice,
         ends: Callable[[], bool],
-    ) -> SessionMessage:
-        """One turn of the Heinzel; it waits while the Heinzel answers its person.
+    ) -> tuple[SessionMessage, Unread]:
+        """One turn of the Heinzel, and what it could not read; it waits while the Heinzel answers its person.
 
         Raises:
             HeinzelError: If the turn can't run.
@@ -203,6 +209,10 @@ class JobRuns:
             raise HeinzelError(problem)
         tools = JobTools(self._crud, session, self._kernel, notice if job.tell == "needs-you" else None, run=True)
         turn = JobTurn(said_to(job, self._journal.standing(session).role, run), tools, kinds_of(access))
+        if gone := turn.reads - readable(self._kernel):
+            what = " and your ".join(WORDS[kind] for kind in sorted(gone))
+            msg = f"Nothing here can read your {what} any more, so it did not look; bring that back, or take it out"
+            raise HeinzelError(msg)
 
         def verify() -> None:
             self._journal.may_run(session, job.job_id)
@@ -233,7 +243,7 @@ class JobRuns:
             return said.message
 
         begun = list[bool]()
-        return await self._when_free(session, answer, begun, ends)
+        return await self._when_free(session, answer, begun, ends), tools.unread
 
     async def _when_free(
         self,

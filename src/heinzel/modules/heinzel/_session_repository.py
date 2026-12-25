@@ -98,6 +98,13 @@ class PersonalSessionRepository:
             )
             return session_id
 
+    def reserved(self, request_id: str) -> str | None:
+        """The session this creation request has reserved, without reserving one."""
+        for event in self._catalog().events:
+            if event.kind == "creation.reserved" and event.key == request_id:
+                return _SESSION.validate_python(event.data.get("session_id"))
+        return None
+
     def reserved_session_ids(self) -> tuple[str, ...]:
         """List every owner-reserved session, including incomplete creations.
 

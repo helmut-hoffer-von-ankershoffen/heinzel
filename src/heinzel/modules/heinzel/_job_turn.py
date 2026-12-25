@@ -23,6 +23,7 @@ from heinzel.modules.heinzel._data_rights import TurnDataRights
 from heinzel.modules.heinzel._job_models import Access, HeinzelJob, JobRun, MayRead
 from heinzel.modules.heinzel._job_reads import reading_tools
 from heinzel.modules.heinzel._job_times import moment_words
+from heinzel.modules.heinzel._job_unread import Unread
 from heinzel.modules.heinzel._turn_pace import TurnPace
 from heinzel.spec._private_data import DataKind
 
@@ -78,7 +79,7 @@ class JobTurn:
 
     def rights(self, *turn: Any) -> "JobRights | None":  # noqa: ANN401 - the turn as `TurnDataRights` takes it
         """What this run may read; None when it reads nothing."""
-        return JobRights(*turn, kinds=self.reads) if self.reads else None
+        return JobRights(*turn, kinds=self.reads, unread=self.tools.unread) if self.reads else None
 
     def toolbox(self, kernel: Kernel | None, session: str, owner: str, rights: TurnDataRights | None) -> Any:  # noqa: ANN401 - a TurnToolbox, whose file only a turn loads
         """The operations it may read with, and no other tool of hz (`_job_reads`)."""
@@ -90,9 +91,15 @@ class JobTurn:
 class JobRights(TurnDataRights):
     """The rights of a run: what the person approved for this Heinzel, and nothing they allow in its chat."""
 
-    def __init__(self, *turn: Any, kinds: frozenset[DataKind]) -> None:  # noqa: ANN401 - the turn as its base takes it
+    def __init__(self, *turn: Any, kinds: frozenset[DataKind], unread: Unread | None = None) -> None:  # noqa: ANN401 - the turn as its base takes it
         super().__init__(*turn, attended=False)
         self._kinds = kinds
+        self._unread = unread
+
+    def note_answer(self, call: str, kinds: tuple[DataKind, ...], missing: list[str], *, got: bool) -> None:
+        """Keep what a read could not read, for the line under the report."""
+        if self._unread is not None:
+            self._unread.note(call, kinds, missing, got=got)
 
     def holds(self, kind: DataKind) -> bool:
         """Whether the yes covers `kind`."""

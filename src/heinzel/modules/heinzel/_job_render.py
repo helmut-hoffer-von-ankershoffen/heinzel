@@ -26,6 +26,8 @@ from heinzel.modules.heinzel._job_models import (
     HeinzelAsk,
     HeinzelJob,
     HeinzelJobs,
+    JobReport,
+    JobReports,
     JobRun,
     JobView,
     MayFolder,
@@ -104,8 +106,18 @@ def _ask_lines(ask: HeinzelAsk) -> list[str]:
             *(line for job in new.jobs for line in [*_said("Its job:", job.title), *_job_lines(job)]),
             *_access_lines(new.access),
         ]
+    elif ask.job is not None:
+        lines = _said(f"{who}: its job would be another one,", ask.job.title, "")
+        lines += _job_lines(ask.job)
+        if ask.was is not None:
+            lines += [
+                "  Today it is:",
+                *(f"  {line}" for line in [*_said("Its job:", ask.was.title), *_job_lines(ask.was)]),
+            ]
     else:
         lines = [f"{who}: what it may use in its jobs", *_access_lines(ask.access or Access(), ask.has)]
+    if ask.after_reading:
+        lines.append("  Written after it read your private data; a mail or an entry there may hold a stranger's words.")
     if ask.why:
         lines += _said("The reason, in its own words:", ask.why)
     if ask.problem:
@@ -156,6 +168,21 @@ def render_runs(runs: list[JobRun]) -> RenderableType:
     if not runs:
         return Text("This job has not run yet.")
     return Text("\n\n".join("\n".join([_run_line(run), *([run.report] if run.report else [])]) for run in runs))
+
+
+def render_reports(result: JobReports) -> RenderableType:
+    """Each report under its job, with the time it was made."""
+    if not result.reports:
+        return Text("No job stands on Today.")
+    return Text("\n\n".join("\n".join(_report_lines(each)) for each in result.reports))
+
+
+def _report_lines(each: JobReport) -> list[str]:
+    made = f"made {_local(each.made_at)}" if each.made_at is not None else "no report yet"
+    lines = _said(f"{each.name}, {made}:", each.title, "")
+    if each.problem and each.failed_at is not None:
+        lines += _said(f"The run of {_local(each.failed_at)} did not get done:", each.problem)
+    return [*lines, *([each.report] if each.report else [])]
 
 
 def render_run(run: JobRun) -> RenderableType:

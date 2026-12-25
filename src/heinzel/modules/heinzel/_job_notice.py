@@ -1,10 +1,11 @@
 """The one notification a run of a job may send its person (ADR 0194, point 7).
 
 One for each run, only as the job says. After a run that may read the person's data it says only that there is something
-to read: a phone shows it to everybody who looks at it. What needs the person, and a trouble, is not sent again in the
-words of the run before. What was held back for that is remembered too, so that the same trouble stays quiet until a run
-has nothing to tell or something else. A job that tells every time does so with every report, at its time also at night:
-its person ordered it, and silence would look as if it had not run. An old one never comes later.
+to read, under the Heinzel's name: a phone shows it to everybody who looks at it, and a title can tell, too. What needs
+the person, and a trouble, is not sent again in the words of the run before. What was held back for that is remembered
+too, so that the same trouble stays quiet until a run has nothing to tell or something else. A job that tells every time
+does so with every report, at its time also at night: its person ordered it, and silence would look as if it had not
+run. An old one never comes later.
 
 A file of its own, which no published hz has loaded (ADR 0180).
 """
@@ -97,7 +98,7 @@ class RunNotice:
         try:
             _emitter(self._notifications(), f"{self._session}:{self._job.job_id}" if ordered else None)(
                 NoticeKind.HEINZEL,
-                self._job.title,
+                self._job.title if not self._private else helper.name if helper is not None else "A Heinzel",
                 UNSAID if self._private else text,
                 route=f"/heinzel?chat={self._session}",
                 command="hz heinzel sessions",
