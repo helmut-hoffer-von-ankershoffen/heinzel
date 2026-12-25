@@ -4,6 +4,7 @@ import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { renderPage, sessionId, snapshot } from "@/test/heinzelPage";
+import { heinzelJobs } from "@/test/jobs";
 import { expectAccessible, mockApi } from "@/test/render";
 import { HeinzelPage } from "./HeinzelPage";
 
@@ -29,25 +30,45 @@ const sessions = {
 
 describe("the Heinzel's page", () => {
   it("shows its sections in order and moves focus to its heading", async () => {
-    mockApi({ "/api/heinzel/session": snapshot, "/api/heinzel/sessions": sessions });
+    mockApi({
+      "/api/heinzel/session": snapshot,
+      "/api/heinzel/sessions": sessions,
+      "/api/heinzel/jobs": heinzelJobs(),
+    });
     const { container } = renderPage(<HeinzelPage />);
     const heading = await screen.findByRole("heading", { name: "Helmi, your Heinzel", level: 1 });
     await waitFor(() => expect(heading).toHaveFocus());
     expect(await screen.findByText("Done and proud", { selector: "h1 + p" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Jobs" })).toBeInTheDocument();
     const order = screen.getAllByRole("heading", { level: 2 }).map((item) => item.textContent);
     expect(order).toEqual([
       "Look and name",
-      "Mission",
-      "Schedule",
+      "What is Helmi there for?",
+      "Jobs",
       "What it may read",
       "How it is doing",
       "Pause or retire",
+      "Older arrangements",
       "Reviews and records",
     ]);
     // The old Details view is gone: no disclosure called Details, and no cron text or hash anywhere.
     expect(screen.queryByText("Details", { exact: true })).not.toBeInTheDocument();
     expect(container).not.toHaveTextContent("c".repeat(16));
     await expectAccessible(container);
+  });
+
+  it("says nothing of terms and schedules to a Heinzel that never had them", async () => {
+    mockApi({
+      "/api/heinzel/session": { ...snapshot, schedule: null },
+      "/api/heinzel/sessions": sessions,
+      "/api/heinzel/jobs": heinzelJobs({ role: "" }),
+      "/api/heinzel/latest-scheduled-agent-proposal": null,
+    });
+    const { container } = renderPage(<HeinzelPage />);
+    expect(await screen.findByText("No job yet. Helmi does something only when you write to it.")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Give it a job" })).toBeVisible());
+    expect(screen.queryByText("Older arrangements")).not.toBeInTheDocument();
+    expect(container).not.toHaveTextContent(/no schedule|use a tool you did not approve|no terms/i);
   });
 
   it("leaves the focus in a menu opened while the page loaded, so the menu stays open", async () => {

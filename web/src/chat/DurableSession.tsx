@@ -55,6 +55,8 @@ import { PaneAction } from "@/components/PaneActions";
 import { Prose } from "@/components/Prose";
 import { StableTextarea } from "@/components/StableInput";
 import { Button } from "@/components/ui/button";
+import { JobAsks } from "@/heinzel/jobs/JobAsks";
+import { RunLine } from "@/heinzel/jobs/RunLine";
 import { appearanceLook } from "@/heinzel/look";
 import { t } from "@/i18n";
 import { useCalendarZone } from "@/layout/agenda";
@@ -1363,6 +1365,23 @@ function DurableSessionView({
           // Tried again: the same words follow, so the attempt that was set aside is not shown as a second message.
           const follows = query.data?.messages?.slice(index + 1).find((next) => next.role === "user");
           if (isLeft && own && !found && follows?.text === message.text) return null;
+          // A run of a job is one quiet line; its report is the answer below it.
+          const run = message.role === "user" ? message.job_run : null;
+          if (run)
+            return (
+              <Fragment key={`${message.seq}-${message.id}`}>
+                {message.at && dayStartAt.has(index) && <DayHeading at={message.at} zone={zone} />}
+                <RunLine
+                  sessionId={sessionId}
+                  run={run}
+                  at={message.at}
+                  seq={message.seq}
+                  target={found ? searchTarget : undefined}
+                >
+                  {isHead ? waitingLine("head", false) : null}
+                </RunLine>
+              </Fragment>
+            );
           const bubble = (
             <div
               className={cn(
@@ -1608,6 +1627,7 @@ function DurableSessionView({
           busy={busy || pending !== null}
           onGoOn={(request) => void send({ ...request, accepted: true })}
         />
+        <JobAsks sessionId={sessionId} name={heinzelName} look={look} refresh={newestKey} />
         <HeinzelActions sessionId={sessionId} name={query.data?.name} refresh={newestKey} />
         {pendingAgentActions.length > 0 && (
           <ol className="space-y-2">

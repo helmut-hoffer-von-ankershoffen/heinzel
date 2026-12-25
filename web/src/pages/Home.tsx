@@ -11,6 +11,7 @@ import { type TodayCard, useToday } from "@/chat/today";
 import { TodayWidgets } from "@/components/Contributions";
 import { TodayHiddenWidgets } from "@/components/HiddenWidgets";
 import { PaneAction, PaneActions, PaneChrome } from "@/components/PaneActions";
+import { useWaitingAsks, WaitingAsks } from "@/heinzel/jobs/WaitingAsks";
 import { t } from "@/i18n";
 import type { ShellContext } from "@/layout/shellContext";
 import { cn } from "@/lib/utils";
@@ -79,6 +80,7 @@ export function Home() {
   const focused = params.get("card");
   const ask = useAskHeinzel();
   const shell = useOutletContext<ShellContext | undefined>();
+  const waiting = useWaitingAsks();
 
   return (
     <div className="mx-auto max-w-6xl">
@@ -90,6 +92,7 @@ export function Home() {
         <div className="mb-1 flex empty:hidden">
           <TodayHiddenWidgets />
         </div>
+        <WaitingAsks shown={waiting.shown} />
         <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(15rem,100%),1fr))] gap-3 empty:hidden">
           {!shell?.calendarOpen && <MeetingTile onOpen={shell?.openCalendar} />}
           <TodayNotifications />
@@ -104,7 +107,7 @@ export function Home() {
           ))}
           <TodayWidgets ask={ask} />
         </ul>
-        {today.cards.length ? null : (
+        {today.cards.length || waiting.open ? null : (
           <p className="mt-2 text-sm text-muted-foreground">{today.loading ? t("state.loading") : t("today.quiet")}</p>
         )}
       </section>

@@ -26,18 +26,17 @@ export function JobAsks({
   name,
   look,
   refresh = "",
-  hidden = false,
   only,
+  onAnswered,
 }: {
   sessionId: string;
   name: string;
   look: HeinzelLook;
   /** Whatever may have brought a new question, such as the newest message of the chat: read again when it changes. */
   refresh?: string;
-  /** Nothing to press now, because the Heinzel answers; it stays mounted, so that a keyboard keeps its place. */
-  hidden?: boolean;
   /** Only the question with this id: the last step of the form. */
   only?: string;
+  onAnswered?: (yes: boolean) => void;
 }) {
   const query = useHeinzelJobs(sessionId);
   const answer = useAnswerAsk(sessionId);
@@ -53,9 +52,8 @@ export function JobAsks({
   if (query.isError && !query.data) return <p role="alert">{t("jobs.ask.unavailable")}</p>;
   const jobs: HeinzelJobs | undefined = query.data;
   const open = (jobs?.asks ?? []).filter((ask) => ask.state === "open" && (!only || ask.ask_id === only));
-  const asks = hidden ? [] : open;
-  const gone = refused && !hidden && !open.some((ask) => place(ask) === refused.place);
-  if (!jobs || (asks.length === 0 && !said && !gone)) return null;
+  const gone = refused && !open.some((ask) => place(ask) === refused.place);
+  if (!jobs || (open.length === 0 && !said && !gone)) return null;
   const press = (ask: HeinzelAsk, yes: boolean, digest: string) => {
     if (answer.isPending) return;
     setRefused(null);
@@ -64,6 +62,7 @@ export function JobAsks({
       {
         onSuccess: () => {
           setSaid({ place: place(ask), title: ask.job?.title ?? "", yes, jobId: ask.job?.job_id ?? null });
+          onAnswered?.(yes);
           box.current?.focus(); // the pressed card goes away: the keyboard stays where it was
         },
         onError: (error) => setRefused({ place: place(ask), digest, reason: reasonOf(error) }),
@@ -85,9 +84,9 @@ export function JobAsks({
         </p>
       )}
       {line && <OnLine sessionId={sessionId} name={name} jobs={jobs} jobId={line} />}
-      {asks.length > 0 && (
+      {open.length > 0 && (
         <ol className="flex flex-col gap-2">
-          {asks.map((ask) => {
+          {open.map((ask) => {
             const last = refused?.place === place(ask) ? refused : null;
             return (
               <li key={place(ask)}>

@@ -30,10 +30,10 @@ function Group({ icon: Icon, title, items }: { icon: typeof CircleCheck; title: 
   const id = useId();
   return (
     <div className="flex flex-col gap-1">
-      <h3 id={id} className="flex items-center gap-1.5 text-sm font-medium">
+      <h4 id={id} className="flex items-center gap-1.5 text-sm font-medium">
         <Icon aria-hidden className="size-4 text-icon" />
         {title}
-      </h3>
+      </h4>
       <ul aria-labelledby={id} className="list-disc pl-6 text-sm">
         {items.map((item) => (
           <li key={item}>{item}</li>
@@ -62,9 +62,9 @@ export function MissionSection({ snapshot }: { snapshot: Snapshot }) {
   const text = approved?.text ?? proposal?.contract ?? latest?.text;
   return (
     <section aria-labelledby={heading} className="flex flex-col gap-3">
-      <h2 id={heading} className="text-base font-semibold">
+      <h3 id={heading} className="text-sm font-semibold">
         {t("page.mission")}
-      </h2>
+      </h3>
       {latest?.title && <p className="text-sm">{latest.title}</p>}
       {version ? (
         <p className="text-sm text-muted-foreground">{version}</p>

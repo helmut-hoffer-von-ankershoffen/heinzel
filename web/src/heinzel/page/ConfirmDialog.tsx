@@ -3,7 +3,7 @@
 // AboutDialog: the page behind it is inert, Tab stays inside, and Escape, the way out and a press on the backdrop close
 // it. Focus starts on the way out (the safe choice) and returns to the button that opened it.
 
-import { Check, X } from "lucide-react";
+import { Check, Trash2, X } from "lucide-react";
 import { type ReactNode, type RefObject, useId, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { PaneAction, PaneActions } from "@/components/PaneActions";
@@ -18,6 +18,8 @@ type Props = {
   busy?: boolean;
   /** The confirming button waits until the item it confirms is ready. */
   ready?: boolean;
+  /** Confirming takes something away that does not come back: the button is red. */
+  destructive?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 };
@@ -30,6 +32,7 @@ export function ConfirmDialog({
   opener,
   busy = false,
   ready = true,
+  destructive = false,
   onConfirm,
   onCancel,
 }: Props) {
@@ -97,7 +100,13 @@ export function ConfirmDialog({
           <PaneAction ref={safe} icon={X} disabled={busy} onClick={onCancel}>
             {cancel}
           </PaneAction>
-          <PaneAction icon={Check} primary disabled={busy || !ready} onClick={onConfirm}>
+          <PaneAction
+            icon={destructive ? Trash2 : Check}
+            primary
+            destructive={destructive}
+            disabled={busy || !ready}
+            onClick={onConfirm}
+          >
             {confirm}
           </PaneAction>
         </PaneActions>

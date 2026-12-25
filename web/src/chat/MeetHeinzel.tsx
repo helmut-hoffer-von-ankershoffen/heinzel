@@ -1,12 +1,13 @@
 // Meet your first Heinzelmännchen (ADR 0157, canvas boards 17, 17b and 18): a name, the figure with its look
-// editor (click a part, or use the list "Everything you can change"), Surprise me with Undo, and the first mission.
+// editor (click a part, or use the list "Everything you can change"), Surprise me with Undo, and what it is there for.
 // Used by the chat's first start and by the onboarding step 7: one first start, not two.
 // The request id is kept until hz confirms, so a lost answer recovers the same Heinzel instead of making a second.
 import { useQueryClient } from "@tanstack/react-query";
 import { Shuffle, Undo2 } from "lucide-react";
 import { type FormEvent, useId, useRef, useState } from "react";
-import { api, problem } from "@/api/client";
+import { api, problem, unwrap } from "@/api/client";
 import { Button } from "@/components/ui/button";
+import { MAX_ROLE } from "@/heinzel/jobs/RoleLine";
 import { LookFigure, LookParts, type PartId } from "@/heinzel/LookEditor";
 import { MISSIONS } from "@/heinzel/missions";
 import { type Meeting, START_LOOK, SUGGESTED_NAMES, surprise } from "@/heinzel/surprise";
@@ -49,7 +50,9 @@ export function MeetHeinzel({ onCreated }: { onCreated: (sessionId: string) => v
   });
   const [earlier, setEarlier] = useState<Meeting[]>([]);
   const [part, setPart] = useState<PartId>("hat");
-  const [mission, setMission] = useState<string>(MISSIONS[0]?.id ?? "day");
+  const [role, setRole] = useState("");
+  // Made, but hz did not save what it is there for: only that is tried again, never a second Heinzel.
+  const [made, setMade] = useState<string | null>(null);
   const [announce, setAnnounce] = useState("");
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -57,9 +60,8 @@ export function MeetHeinzel({ onCreated }: { onCreated: (sessionId: string) => v
   const field = useId();
   const nameInput = useRef<HTMLInputElement>(null);
   useComposerFocus(nameInput, true);
-  const group = useId();
+  const purpose = useId();
   const { name, look } = meeting;
-  const chosen = MISSIONS.find((item) => item.id === mission) ?? MISSIONS[0];
   const shown = name.trim() || meeting.suggested;
   // Every change of the look or the name is one step back; typing a name is one step per burst, not per letter.
   const change = (next: Meeting) => {
@@ -80,6 +82,20 @@ export function MeetHeinzel({ onCreated }: { onCreated: (sessionId: string) => v
     setMeeting(untouched ? previous : { ...meeting, look: previous.look });
     setAnnounce("");
   };
+  /** The list shows it only now: what it is there for is saved, or the person goes on without. */
+  const finish = async (sessionId: string) => {
+    await client.invalidateQueries({ queryKey: ["heinzel", "sessions"] });
+    onCreated(sessionId);
+  };
+  const saveRole = async (sessionId: string): Promise<boolean> => {
+    if (!role.trim()) return true;
+    try {
+      await unwrap(api.POST("/heinzel/set-role", { body: { session_id: sessionId, role: role.trim() } }));
+      return true;
+    } catch {
+      return false;
+    }
+  };
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (creating.current) return;
@@ -87,6 +103,11 @@ export function MeetHeinzel({ onCreated }: { onCreated: (sessionId: string) => v
     setBusy(true);
     setFailed(false);
     try {
+      if (made) {
+        if (await saveRole(made)) await finish(made);
+        else setFailed(true);
+        return;
+      }
       const { data, error, response } = await api.POST("/heinzel/new-chat", {
         body: { request_id: requestId(`${shown}|${JSON.stringify(look)}`), name: shown, appearance: look },
       });
@@ -95,8 +116,8 @@ export function MeetHeinzel({ onCreated }: { onCreated: (sessionId: string) => v
       settleFirstHeinzel();
       rememberHeinzel(data.session_id);
       client.setQueryData(["heinzel", "session", data.session_id], data);
-      await client.invalidateQueries({ queryKey: ["heinzel", "sessions"] });
-      onCreated(data.session_id);
+      if (await saveRole(data.session_id)) await finish(data.session_id);
+      else setMade(data.session_id);
     } catch {
       setFailed(true);
       // A lost answer may still have made the Heinzel: the panel opens it as soon as the list shows it.
@@ -106,6 +127,51 @@ export function MeetHeinzel({ onCreated }: { onCreated: (sessionId: string) => v
       setBusy(false);
     }
   };
+  const why = (
+    <div className="flex flex-col gap-2">
+      <label htmlFor={purpose} className="text-sm font-medium">
+        {t("meet.mission")}
+      </label>
+      <textarea
+        id={purpose}
+        aria-describedby={`${purpose}-help`}
+        value={role}
+        maxLength={MAX_ROLE}
+        rows={3}
+        onChange={(event) => setRole(event.target.value)}
+        className="rounded-lg border border-border bg-card p-3 text-sm"
+      />
+      <ul aria-label={t("meet.missionSuggestions")} className="flex flex-wrap gap-2">
+        {MISSIONS.map((mission) => (
+          <li key={mission}>
+            <Button type="button" data-pane-action onClick={() => setRole(t(mission))}>
+              {t(mission)}
+            </Button>
+          </li>
+        ))}
+      </ul>
+      <p id={`${purpose}-help`} className="text-xs text-muted-foreground">
+        {t("meet.missionHelp")}
+      </p>
+    </div>
+  );
+  if (made)
+    return (
+      <form onSubmit={(event) => void submit(event)} className="flex w-full max-w-2xl flex-col gap-4 text-left">
+        <p role="alert" className="text-sm">
+          {t("meet.missionFailed", { name: shown })}
+        </p>
+        {why}
+        <div className="flex flex-wrap gap-2">
+          <Button type="submit" variant="solid" disabled={busy} className="h-11">
+            {t("meet.missionRetry")}
+          </Button>
+          <Button type="button" disabled={busy} className="h-11" onClick={() => void finish(made)}>
+            {t("meet.missionSkip")}
+          </Button>
+        </div>
+      </form>
+    );
   return (
     <form
       onSubmit={(event) => void submit(event)}
@@ -146,32 +212,7 @@ export function MeetHeinzel({ onCreated }: { onCreated: (sessionId: string) => v
           <LookParts look={look} part={part} onPart={setPart} onLook={(next) => change({ ...meeting, look: next })} />
         </div>
       </div>
-      <fieldset className="flex flex-col gap-2">
-        <legend className="mb-1 text-sm font-medium">{t("meet.mission")}</legend>
-        {MISSIONS.map((item) => (
-          <label
-            key={item.id}
-            className="flex min-h-11 cursor-pointer items-start gap-2 rounded-lg border border-border p-3 text-sm has-checked:border-primary has-checked:bg-primary/10"
-          >
-            <input
-              type="radio"
-              name={`${group}-mission`}
-              checked={mission === item.id}
-              onChange={() => setMission(item.id)}
-              className="mt-1"
-            />
-            <span className="flex flex-col">
-              <span className="font-medium">
-                {t(item.title)}
-                {item.recommended ? ` (${t("meet.missionRecommended")})` : ""}
-              </span>
-              <span className="text-muted-foreground">{t(item.job)}</span>
-            </span>
-          </label>
-        ))}
-        {chosen && <p className="text-sm italic">{t(chosen.motto)}</p>}
-        <p className="text-xs text-muted-foreground">{t("meet.missionHelp")}</p>
-      </fieldset>
+      {why}
       <Button type="submit" variant="solid" disabled={busy} className="h-11 self-start">
         {t("oneChat.start")}
       </Button>
