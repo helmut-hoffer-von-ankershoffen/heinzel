@@ -294,6 +294,27 @@ def test_one_changed_byte_voids_the_reviewed_contract_and_schedule(make_kernel, 
     assert state["reads"] == 0
 
 
+def test_no_to_a_schedule_is_kept_with_the_heinzel_and_a_new_hz_does_not_ask_again(make_kernel, tmp_path, monkeypatch):
+    client, kernel, current, session, state, _calls, proposal = _created(make_kernel, tmp_path, monkeypatch)
+    card, action = _stage_contract(client, session, proposal)
+    assert _confirm(client, card, action).status_code == 200
+    _approve_read(client, kernel, current, session, state, rolling=True)
+    _propose_schedule(client, session, proposal)
+    card, action = _stage_schedule(client, session)
+    assert _schedule_status(client, session) == "proposed"
+
+    declined = client.post(
+        "/api/system/runner/chat/decline", headers=AUTH, params={"session": card["id"], "action": action["id"]}
+    )
+
+    assert declined.status_code == 200, declined.text
+    reopened = _reopened_client(kernel, tmp_path)
+    assert _schedule_status(reopened, session) == "declined"
+    listed = reopened.get("/api/heinzel/agent-schedules", headers=AUTH, params={"session_id": session}).json()
+    assert [item["status"] for item in listed["items"]] == ["declined"]
+    assert _confirm(client, card, action).status_code == 400
+
+
 @pytest.mark.timeout(60)  # the source scope is rechecked at the confirmation boundary, after model subprocesses
 def test_a_changed_source_account_voids_the_reviewed_schedule(make_kernel, tmp_path, monkeypatch):
     client, kernel, current, session, state, _calls, proposal = _created(make_kernel, tmp_path, monkeypatch)

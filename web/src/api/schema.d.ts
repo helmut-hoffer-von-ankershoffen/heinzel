@@ -17977,7 +17977,7 @@ export interface components {
              * @description Recorded decision and current eligibility.
              * @enum {string}
              */
-            status: "proposed" | "approved" | "paused" | "stale";
+            status: "proposed" | "approved" | "paused" | "stale" | "declined";
         };
         /**
          * ScheduleSuggestion
