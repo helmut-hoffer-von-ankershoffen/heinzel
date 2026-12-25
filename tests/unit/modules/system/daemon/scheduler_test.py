@@ -725,6 +725,32 @@ def test_scheduled_children_start_only_while_admitted_and_release_when_idle(make
     assert calls == ["admit", "admit", "free"]
 
 
+def test_no_further_child_starts_beside_running_ones_once_an_installation_waits(make, clocks, spawner):
+    """The Pro, 25 Dec: an installation began between two starts, and the later job found half of the files."""
+    calls = []
+    gate = [True]
+    slow = Task(id="example:slow", trigger="every", every=timedelta(seconds=1))
+    late = Task(id="example:late", trigger="every", every=timedelta(seconds=2))
+    scheduler = make(
+        slow,
+        late,
+        admit=lambda: calls.append("admit") or True,
+        admit_resident=lambda: gate[0],
+        release=lambda: calls.append("free"),
+    )
+    scheduler.step()
+    clocks.advance(1)
+    scheduler.step()
+    assert spawner.ids() == ["example:slow"]
+    gate[0] = False
+    clocks.advance(1)
+    scheduler.step()
+    assert spawner.ids() == ["example:slow"]
+    spawner.finish()
+    scheduler.step()
+    assert calls == ["admit", "free"]  # the installation that waits gets the lock
+
+
 def test_resident_children_never_hold_the_tick_lock(make, clocks, spawner):
     calls = []
     allowed = [False]
