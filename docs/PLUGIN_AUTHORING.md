@@ -429,14 +429,17 @@ the method may be left out. People see a plain "can't do that here" in the CLI, 
 #### A tracker that takes suggestions
 
 With the preview `point_at_it` on, people point at something in Heinzel and say what should be different (ADR 0141).
-Heinzel files that through your `tracker` adapter and tells them when it is done. Beside Send they read where it goes:
-your adapter's name as people write it, and the project. Your adapter needs:
+Heinzel files that through your `tracker` adapter and tells them when it is done, once they chose it for this:
+`hz system config set suggest.tracker acme`, or in Settings under "Suggest a change". The tracker bound in
+`[capabilities]` is for their work and gets no suggestion unless it is chosen there too. Beside Send they read where it
+goes: your adapter's name as people write it, and the project. Your adapter needs:
 
-- both modes, `read` and `write`; without `write` nobody is offered it
+- both modes, `read` and `write`; without either it is not among the choices
 - `create(project, title, body, reporter, labels, fields=...)`: `project` is the person's setting `suggest.project`, the
   labels are `from-hz` and `wish` or `bug`, and `fields` is `{"type": "feature"}` or `{"type": "bug"}`. An adapter that
   raises `NotSupportedError` for `fields` is asked again without them. Return the issue with a stable `key` and a `url`
-  people can open: a web address, or a path of your plugin's page such as `/plugins/acme`
+  people can open: a web address, or a path of your plugin's page such as `/plugins/acme`. `issues_updated` names the
+  same `url`: a suggestion that an older Heinzel sent is found again by it
 - `attach(key, name, data, media_type, actor)`: a PNG or JPEG of at most 3 MB. If it raises, the issue stays, and
   Heinzel adds a `note` that the picture is missing
 - `issues_updated(project, window)`: asked every ten minutes while a suggestion is open, and once a day for 14 days
@@ -544,10 +547,11 @@ It builds each adapter your module provides as Heinzel does, and checks it again
   `live_request=True`, one request through your first model must answer.
 - **Sign-in and health.** A `@module.sign_in` provider's `status(live=False)` answers within 5 seconds without the
   network, with a `SignInStatus` that lists every declared grant, says `live=False`, and names the account, never a
-  token. Offline `@module.health` checks run without the network and return a list of `Check`. Live checks and
-  `sign_in` itself are never called. A grant that what the person uses `needed` and the vendor confirms `missing` is
-  offered in the connector's settings with one button that signs in again asking for it. What no sign-in can change
-  (an app's redirect address, a token only the vendor's page issues) goes in `configure`, with the page in
+  token. Offline `@module.health` checks run without the network and return a list of `Check`. In `hz` each has up
+  to 15 seconds, less after others that did not answer; then Doctor says that it did not answer. Live checks and
+  `sign_in` itself are never called. A grant that what the person uses `needed` and the vendor confirms `missing`
+  is offered in the connector's settings with one button that signs in again asking for it. What no sign-in can
+  change (an app's redirect address, a token only the vendor's page issues) goes in `configure`, with the page in
   `configure_url`.
 
 A failure lists every problem at once, each with the method and what the contract says. A `ConformanceWarning`

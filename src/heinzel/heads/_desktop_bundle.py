@@ -1,16 +1,56 @@
-"""Whether an unpacked desktop bundle is one release's Apple silicon app: its Info.plist and its Mach-O header."""
+"""Whether an unpacked desktop bundle is one release's Apple silicon app, and whether this Mac's macOS runs it."""
 
+import platform
 import plistlib
 import stat
 import struct
 from pathlib import Path
 from typing import cast
 
+from packaging.version import InvalidVersion, Version
+
+from heinzel.heads import _desktop_messages as say
+from heinzel.kernel._desktop_app import EXECUTABLES, NATIVE_ID, DesktopApp
+
 MAX_PLIST_BYTES = 64 * 1024
 MACH_HEADER = struct.Struct("<8I")
 MACH_64 = 0xFEEDFACF
 CPU_ARM64 = 0x0100000C
 MACH_EXECUTE = 2
+
+
+def newer_macos(bundle: Path) -> tuple[str, str] | None:
+    """The oldest macOS the app at `bundle` runs on and the older one here; None when the app runs here.
+
+    The native app needs a newer macOS than the Electron app it replaces, and macOS itself says so only when the app
+    is opened: too late, once the app that did run is gone.
+    """
+    values = plistlib.loads((bundle / "Contents/Info.plist").read_bytes())
+    wanted, here = values.get("LSMinimumSystemVersion"), platform.mac_ver()[0]
+    try:
+        return (wanted, here) if Version(str(wanted)) > Version(here) else None
+    except InvalidVersion:  # it names none, or this is no Mac
+        return None
+
+
+def needs_macos(reason: str) -> say.Problem:
+    """What a person reads then. Here, not in `_desktop_messages`: a server of an older hz holds that in memory."""
+    return say.Problem(
+        f"{reason} Nothing was changed.",
+        "Update macOS, then run hz app install. Until then, run hz ui open to use Heinzel in your browser.",
+    )
+
+
+def identity_problem(found: DesktopApp) -> str | None:
+    """Why `found` does not name itself as the native app or as the Electron app it follows; None when it does."""
+    if found.symlink:
+        return say.REASON_SYMLINK
+    wanted = next((name for variant, name in EXECUTABLES.items() if variant == found.variant), None)
+    if wanted is None:
+        return say.reason_bundle_id(found.bundle_id, NATIVE_ID)
+    if found.executable != wanted:
+        return say.reason_executable(found.executable, wanted)
+    return None
 
 
 def check_bundle(bundle: Path, version: str, bundle_id: str, executable_name: str) -> None:

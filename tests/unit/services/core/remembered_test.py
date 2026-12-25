@@ -52,8 +52,8 @@ def test_the_apps_download_ahead_does_not_wait_for_a_wrong_clock(monkeypatch):
     assert ahead.waits("9.9.9", NOW)
     ahead._result = _Result("9.9.9", "GitHub did not answer.", NOW + 400 * 24 * HOUR)
     assert not ahead.waits("9.9.9", NOW)
-    assert ahead.holds("9.9.9", "native", NOW) == ("GitHub did not answer.", None)
+    assert ahead.holds("9.9.9", NOW) == ("GitHub did not answer.", None)
     other = AppAhead()
     other._asked = NOW + 400 * 24 * HOUR
-    assert other.holds("9.9.9", "native", NOW) is not None  # it starts its ten minutes now
-    assert other.holds("9.9.9", "native", NOW + timedelta(minutes=11)) is None
+    assert other.holds("9.9.9", NOW) is not None  # it starts its ten minutes now
+    assert other.holds("9.9.9", NOW + timedelta(minutes=11)) is None

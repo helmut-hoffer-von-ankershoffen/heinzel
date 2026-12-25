@@ -118,6 +118,7 @@
 "integration/generate_docs_check_test.py" = 4.4
 "integration/graph_test.py" = 1.9
 "integration/guides_test.py" = 0.3
+"integration/hanging_health_check_test.py" = 11.6
 "integration/heads_test.py" = 2.1
 "integration/heinzel_test.py" = 7.1
 "integration/hints_test.py" = 3.6
@@ -205,6 +206,7 @@
 "integration/startup_imports_test.py" = 3.7
 "integration/startup_render_imports_test.py" = 1.8
 "integration/state_test.py" = 38.7
+"integration/suggest_own_tracker_test.py" = 6.8
 "integration/suggest_test.py" = 5.2
 "integration/supervised_update_recovery_test.py" = 9.7
 "integration/system_announced_trial_test.py" = 0.4
@@ -373,6 +375,7 @@
 "integration/generate_docs_check_test.py" = 4.4
 "integration/graph_test.py" = 1.9
 "integration/guides_test.py" = 0.3
+"integration/hanging_health_check_test.py" = 11.6
 "integration/heads_test.py" = 2.1
 "integration/heinzel_test.py" = 7.1
 "integration/hints_test.py" = 3.6
@@ -460,6 +463,7 @@
 "integration/startup_imports_test.py" = 3.7
 "integration/startup_render_imports_test.py" = 1.8
 "integration/state_test.py" = 38.7
+"integration/suggest_own_tracker_test.py" = 6.8
 "integration/suggest_test.py" = 5.2
 "integration/supervised_update_recovery_test.py" = 9.7
 "integration/system_announced_trial_test.py" = 0.4

@@ -39,7 +39,7 @@ from heinzel.heads._desktop_installation import (
 from heinzel.heads._desktop_installation import (
     verify_installed_bundle as _verify_bundle,
 )
-from heinzel.heads._desktop_release import VERSION, DesktopFlavor
+from heinzel.heads._desktop_release import VERSION, DesktopFlavor, platform_flavor
 from heinzel.heads._desktop_release import version_parts as _version_parts
 from heinzel.heads._desktop_report import SILENT, Reporter
 
@@ -83,7 +83,9 @@ def update_desktop(  # noqa: PLR0913 - explicit update options and isolated life
     reporter: Reporter = SILENT,
     reopen: Callable[[Path], None] | None = None,
 ) -> DesktopInstallStatus:
-    """Update an owned desktop; newer versions are kept even when a different flavor is requested.
+    """Update an owned desktop to the native app; a newer version is kept, whatever `flavor` names.
+
+    An Electron app is updated like any other; naming the native app also quits and reopens it (`restart`).
 
     Interrupted installations require explicit install repair. No recovery, migration or adoption is performed.
 
@@ -92,6 +94,7 @@ def update_desktop(  # noqa: PLR0913 - explicit update options and isolated life
         UpdateRestartDeferredError: If the owned app cannot quit before the deadline.
     """
     _check_platform()
+    platform_flavor(flavor, "darwin")
     home = (home or Path.home()).resolve(strict=True)
     config = home / ".config" / "heinzel"
     bundle, record = _owned(home, config)
@@ -102,8 +105,7 @@ def update_desktop(  # noqa: PLR0913 - explicit update options and isolated life
 
     with _locked_config(home, reporter):
         verify()
-        selected = flavor or DesktopFlavor(record.flavor)
-        if _update_is_current(record, executable, version, selected):
+        if _update_is_current(record, executable, version):
             return "current"
         _verify_executable(executable)
         opened = False
@@ -115,7 +117,7 @@ def update_desktop(  # noqa: PLR0913 - explicit update options and isolated life
             expected = candidate
 
         try:
-            if (restart or selected != DesktopFlavor(record.flavor)) and is_open(bundle):
+            if (restart or (flavor is not None and record.flavor == "electron")) and is_open(bundle):
                 verify()
                 _quit_for_update(bundle)
                 opened = True
@@ -128,7 +130,6 @@ def update_desktop(  # noqa: PLR0913 - explicit update options and isolated life
                 record,
                 reporter,
                 keep_quarantine=keep_quarantine,
-                flavor=selected,
                 guard=verify,
                 committed=committed,
             )
@@ -167,11 +168,11 @@ def _reopen_owned(home: Path, config: Path, bundle: Path, expected: _Receipt, re
     reopen(bundle)
 
 
-def _update_is_current(record: _Receipt, executable: Path, version: str, selected: DesktopFlavor) -> bool:
+def _update_is_current(record: _Receipt, executable: Path, version: str) -> bool:
     if record.executable != str(executable):
         _reject("The app belongs to a different Heinzel executable.")
     if not VERSION.fullmatch(version):
         _reject("This Heinzel version is not a published desktop release.")
     return _version_parts(record.release) > _version_parts(version) or (
-        record.release == version and selected == DesktopFlavor(record.flavor)
+        record.release == version and record.flavor == "swift"
     )

@@ -159,7 +159,6 @@ def ask_app(source, world):
     if not hasattr(world, "ahead"):
         world.ahead = _desktop_ahead.AppAhead()
         world.patch.setattr(_desktop_ahead._desktop_kept, "ready", lambda *_: False)
-        world.patch.setattr(_desktop_ahead, "_flavor", lambda: "native")
         world.patch.setattr("heinzel.heads._desktop_closing.verified_archive", lambda *_: source())
     now = datetime(2026, 12, 22, 12, tzinfo=UTC) + timedelta(seconds=world.now)
     if world.ahead.waits("0.9.100", now):

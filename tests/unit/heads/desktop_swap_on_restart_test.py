@@ -1,6 +1,7 @@
 """The app's own update on 22 December, 10:10 (bead bc8p1): quit, not replaced, and the old app opened again.
 
-The installer runs for real on a throwaway home; only the download, the quit, the process list and `open` are fakes.
+The installer runs for real on a throwaway home; only the download, the quit, the process list, `open` and its two calls
+into macOS's library are fakes.
 """
 
 import json
@@ -15,11 +16,12 @@ from typer.testing import CliRunner
 
 from heinzel import Status, __version__
 from heinzel.heads import _desktop_installation as desktop
-from heinzel.heads import _desktop_seal
+from heinzel.heads import _desktop_previous, _desktop_seal
 from heinzel.heads import _desktop_widget as widget
 from heinzel.heads.cli import _app, _app_closing
 from heinzel.kernel._desktop_app import read_bundle
 from heinzel.modules.system.lifecycle._runtime import desktop_app_checks
+from tests._desktop_app import no_mac_library
 from tests.unit.heads.desktop_installation_test import local_installation
 
 pytestmark = pytest.mark.unit
@@ -56,6 +58,7 @@ class Mac:
 def mac(local_installation, monkeypatch, tmp_path):
     executable, bundle, _config = local_installation
     monkeypatch.setenv("HOME", str(tmp_path))
+    no_mac_library(monkeypatch)  # on a Mac too: many of these tests name the platform "Darwin" on Linux
     desktop.install_desktop("0.0.1", executable, home=tmp_path)
     found, fetch = Mac(), desktop.fetch_archive
 
@@ -65,6 +68,7 @@ def mac(local_installation, monkeypatch, tmp_path):
 
     def opened(location):
         found.happened.append(f"open {(location / 'release').read_text()}")
+        found.open = True
 
     monkeypatch.setattr(desktop, "fetch_archive", fetched)
     monkeypatch.setattr(desktop, "_in_use", found.in_use)
@@ -78,6 +82,7 @@ def mac(local_installation, monkeypatch, tmp_path):
     monkeypatch.setattr(_desktop_seal, "require_release", found.signature)
     monkeypatch.setattr(_app, "desktop_executable", lambda _kernel: executable)
     monkeypatch.setattr(_app.time, "sleep", lambda _seconds: None)
+    monkeypatch.setattr(_desktop_previous, "STEADY_SECONDS", 0.0)
     found.bundle = bundle
     return found
 
@@ -107,7 +112,7 @@ def test_an_app_that_is_not_ours_leaves_the_present_one_open_and_unchanged(mac, 
     if place == "without a record":
         (tmp_path / ".config/heinzel" / desktop._RECEIPT).unlink()
         (tmp_path / ".config/heinzel" / desktop._BINDING).unlink()
-        monkeypatch.setattr(desktop, "not_genuine", lambda _bundle, _flavor: None)
+        monkeypatch.setattr(desktop, "not_genuine", lambda _bundle: None)
     mac.foreign = True
     monkeypatch.setattr(desktop, "_prepare_for_gatekeeper", lambda bundle, **_: mac.signature(bundle))
     code, error = update()
@@ -163,7 +168,7 @@ def test_wherever_the_app_is_it_stays_open_until_the_new_one_is_here(mac, monkey
     if place == "without a record":  # from a download, or its own updater replaced it
         (config / desktop._RECEIPT).unlink()
         (config / desktop._BINDING).unlink()
-        monkeypatch.setattr(desktop, "not_genuine", lambda _bundle, _flavor: None)
+        monkeypatch.setattr(desktop, "not_genuine", lambda _bundle: None)
         (tmp_path / ".Trash").mkdir()
     elif place == "interrupted":
         (config / desktop._JOURNAL).write_text("{}")
@@ -189,7 +194,7 @@ def test_wherever_the_app_is_it_stays_open_until_the_new_one_is_here(mac, monkey
 def test_an_app_this_account_may_not_replace_is_never_quit(mac, monkeypatch, tmp_path):
     for name in (desktop._RECEIPT, desktop._BINDING):
         (tmp_path / ".config/heinzel" / name).unlink()
-    monkeypatch.setattr(desktop, "not_genuine", lambda _bundle, _flavor: None)
+    monkeypatch.setattr(desktop, "not_genuine", lambda _bundle: None)
     mac.bundle.chmod(0o555)  # as another account's app is to this one
     code, error = update()
     assert (code, mac.happened, mac.open) == (1, [], True)

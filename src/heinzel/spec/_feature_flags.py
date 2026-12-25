@@ -29,7 +29,8 @@ FEATURES: dict[str, str] = {
     "cookie_handoff": "Hand one site's imported sign-in to a paired iPhone or iPad, signed by the Mac app and sealed "
     "for that device (bead qb6uo); the Mac app's end of it is not built yet.",
     "point_at_it": "Suggest a change: point at anything in the app, say what should be different, and it becomes an "
-    "issue with a picture in your own tracker (ADR 0141); a project's hz.toml can't switch it.",
+    "issue with a picture in the tracker you choose for it in `suggest.tracker` (ADR 0141); a project's hz.toml can't "
+    "switch it.",
     "pack_receipts": "Job receipts older than three days are packed into one file per job and month (ADR 0020), from "
     "the next start of the background service on. An older hz takes packed receipts for lost ones and stops the jobs, "
     "so don't go back to one that doesn't know this flag; if you did, update again and move nothing. A project's "

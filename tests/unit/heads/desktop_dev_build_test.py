@@ -46,7 +46,7 @@ def on(mac, monkeypatch):
         if ".dev" in version:
             release = {"tag_name": f"v{version}", "draft": False, "prerelease": True, "assets": WHEEL_ONLY}
             monkeypatch.setattr(_desktop_release, "_api", lambda *_: release)
-            _desktop_release._release_assets(f"v{version}", {"desktop-artifact-manifest.json"})
+            _desktop_release._release_assets(f"v{version}", {"desktop-swift-artifact-manifest.json"})
         return fetch(version, *args, **kwargs)
 
     monkeypatch.setattr(desktop, "fetch_archive", fetched)
@@ -153,8 +153,9 @@ def test_an_automatic_update_to_a_build_says_the_same(monkeypatch, tmp_path):
 
 
 @pytest.mark.parametrize(("newest", "comes"), [(BUILD, False), (NEXT, True), ("0.9.100.dev31+local", True)])
-def test_the_plan_offers_the_app_only_with_a_version_that_has_one(monkeypatch, newest, comes):
+def test_the_plan_offers_the_app_only_with_a_version_that_has_one(monkeypatch, tmp_path, newest, comes):
     heads = _update_heads.UpdateHeads.__new__(_update_heads.UpdateHeads)
+    heads._home = tmp_path
     monkeypatch.setattr(heads, "_desktop_installed", lambda: True)
     assert heads._app_comes_along(newest) is comes
 
