@@ -156,7 +156,7 @@ try {
       assert.equal(await page.locator('[data-sound-compact="true"][hidden]').count(), 1);
       // The card makes way for the bar that goes up: the navigation stays in reach.
       await openStage();
-      await geometry(page.getByRole("button", { name: "Open navigation", exact: true }), true);
+      await page.getByRole("button", { name: "Open navigation", exact: true }).tap({ trial: true });
       await geometry(album);
       // The dock control is visible and reachable on a phone, and the drawer then holds a usable player.
       if (viewport.width === 390) {
