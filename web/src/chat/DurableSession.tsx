@@ -1440,6 +1440,9 @@ function DurableSessionView({
                     own={own}
                     settings={aiSettings}
                     disabled={sendBlocked}
+                    sent={(query.data?.messages ?? [])
+                      .slice(index + 1)
+                      .some((next) => next.role === "user" && next.text === message.text)}
                     onRetry={() => void send(anew(message.text))}
                   />
                 ) : own &&

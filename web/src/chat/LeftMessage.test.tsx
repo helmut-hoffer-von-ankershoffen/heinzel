@@ -188,6 +188,26 @@ describe("a message that was left", () => {
     expect(screen.getByRole("button", { name: "Try again" })).toBeEnabled();
   });
 
+  it("offers no second try once the same words went out again, also with others in between", async () => {
+    keepLeftReason(sessionId, "req-1", "The first reason.");
+    const turns = hz([
+      { id: "req-1", text: "One", status: "abandoned" },
+      { id: "req-2", text: "Two", status: "abandoned" },
+    ]);
+    const { user } = await open();
+    await waitFor(() => expect(lines()).toHaveLength(2));
+    const one = () => lines()[0] as HTMLElement;
+    await press(user, one());
+    const retry = within(one()).getByRole("button", { name: "Try again" });
+    await waitFor(() => expect(retry).toBeEnabled());
+    await user.click(retry);
+    expect(await screen.findByText("Answer to One")).toBeInTheDocument();
+    expect(turns.map((turn) => turn.text)).toEqual(["One", "Two", "One"]);
+    // It still says why; only the way that was taken is gone.
+    expect(one()).toHaveTextContent("The first reason.");
+    expect(within(one()).queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+  });
+
   it("offers no second try for what cannot be sent anew", async () => {
     hz([
       { id: "req-1", text: "Look at this", status: "abandoned", attachment_ids: ["file-1"] },

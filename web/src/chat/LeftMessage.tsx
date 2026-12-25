@@ -19,6 +19,7 @@ export function LeftMessage({
   own,
   settings,
   disabled,
+  sent,
   onRetry,
 }: Readonly<{
   sessionId: string;
@@ -28,14 +29,16 @@ export function LeftMessage({
   /** Where the AI's sign-in is mended, when that was the cause. */
   settings: string;
   disabled: boolean;
+  /** The same words went out again since. */
+  sent: boolean;
   /** Sends the same words as a new message. */
   onRetry: () => void;
 }>) {
   const [open, setOpen] = useState(false);
   const service = message.origin === "daemon";
   const expired = message.status === "expired";
-  // Only the person's own words can be sent anew, as under a message that still waits.
-  const again = !service && !expired && !message.attachment_ids?.length;
+  // Only the person's own words can be sent anew, as under a message that still waits, and only once.
+  const again = !sent && !service && !expired && !message.attachment_ids?.length;
   const reason = service ? t("oneChat.service") : expired ? t("oneChat.expired") : leftReason(sessionId, message.id);
   // Whether it had begun to act: said before the same words go out once more. Unknown, they don't go out.
   const turn = useTurnState(sessionId, message.id, open && again);
