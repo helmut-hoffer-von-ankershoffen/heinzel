@@ -3,11 +3,11 @@ import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 import answered from "@/test/heinzelJobsAnswer.json";
 import { posted, renderPage } from "@/test/heinzelPage";
-import { ask, heinzelJobs, kuno, pip, reads, suggest } from "@/test/jobs";
-import { mockApi } from "@/test/render";
+import { ask, heinzelJobs, kuno, morning, pip, reads, suggest } from "@/test/jobs";
+import { expectAccessible, mockApi } from "@/test/render";
 import { JobAsks } from "./JobAsks";
 import { JobsSection } from "./JobsSection";
-import type { HeinzelJobs } from "./types";
+import type { HeinzelAsk, HeinzelJobs } from "./types";
 
 const show = (more: Partial<Parameters<typeof JobAsks>[0]> = {}) =>
   renderPage(<JobAsks sessionId={pip} name="Pip" look={{}} {...more} />);
@@ -110,12 +110,80 @@ it("says so when the question was answered elsewhere, and hz's reason when a pre
   expect(await screen.findByText("That question was already answered or taken back.")).toBeVisible();
 });
 
+const CHANGE = "Pip wants to change its job “Prepare my day”";
+/** Pip read the calendar in this chat, so it asks before it changes its own job. */
+const change = (more: Partial<HeinzelAsk> = {}) =>
+  ask({
+    ask_id: "ask-job",
+    digest: "c".repeat(64),
+    access: null,
+    why: "",
+    after_reading: true,
+    was: morning(),
+    job: morning({ task: "Look at my calendar.\nSay when I have to leave.", when: { ...morning().when, days: [] } }),
+    ...more,
+  });
+
+it("shows what would be new about a job beside what stands today, and warns after private data", async () => {
+  const { calls, set } = hz(heinzelJobs({ asks: [change()] }), () => set(heinzelJobs()));
+  show();
+  const card = await screen.findByRole("region", { name: CHANGE });
+  expect(card).toHaveTextContent("A mail or an entry there may hold a stranger’s words.");
+  const part = (name: string) => within(card).getByRole("region", { name });
+  expect(part("What it does")).toHaveTextContent("Look at my calendar. Say when I have to leave.");
+  expect(part("What it does")).toHaveTextContent(`Until now: ${morning().task}`);
+  expect(part("When")).toHaveTextContent("Every day at 07:00Until now: Weekdays at 07:00");
+  expect(within(card).getAllByRole("region")).toHaveLength(2);
+  expect(within(card).getByText("Everything else about it stays as it is.")).toBeVisible();
+  await expectAccessible(card);
+  await userEvent.click(within(card).getByRole("button", { name: "Change it" }));
+  expect(await screen.findByText("Changed. It counts from the next run on.")).toBeVisible();
+  const [press] = posted(calls, "/heinzel/answer-ask");
+  expect(await press?.json()).toEqual({ session_id: pip, ask_id: "ask-job", digest: "c".repeat(64), yes: true });
+});
+
+it("shows the whole job when there is nothing to compare it with, with every character nobody would see", async () => {
+  hz(heinzelJobs({ asks: [change({ was: null, job: morning({ title: "Day\u200b", today: true }) })] }), () => null);
+  show();
+  const card = await screen.findByRole("region", { name: "Pip wants to change its job “Day\\u{200b}”" });
+  expect(
+    within(card)
+      .getAllByRole("heading", { level: 4 })
+      .map((item) => item.textContent),
+  ).toEqual(["What it does", "When", "Name", "Notification", "Report"]);
+  expect(card).not.toHaveTextContent(/Until now|stays as it is/);
+});
+
+it("puts a newer question about the same job in the older one's place, and lets its buttons rest", async () => {
+  const newer = change({ ask_id: "ask-job-2", digest: "d".repeat(64), job: morning({ title: "My day" }) });
+  const { set } = hz(heinzelJobs({ asks: [change()] }), () => {
+    set(heinzelJobs({ asks: [newer] }));
+    return { status: 409, body: { error: "This is not the text you saw" } };
+  });
+  show();
+  await userEvent.click(await screen.findByRole("button", { name: "Change it" }));
+  expect(await screen.findByText(/^This question has changed\./)).toBeVisible();
+  expect(screen.getByRole("region", { name: "Name" })).toHaveTextContent("My dayUntil now: Prepare my day");
+  expect(screen.getByRole("button", { name: "Change it" })).toBeDisabled();
+});
+
+it.each([
+  ["access", ask({ why: "", after_reading: true }), "Pip asks for more access"],
+  ["a new Heinzel", suggest(kuno, { after_reading: true }), "Kuno"],
+])("warns beside a question about %s that was written after private data was read", async (_, asked, name) => {
+  hz(heinzelJobs({ asks: [asked] }), () => null);
+  show();
+  const card = await screen.findByRole("region", { name });
+  expect(card).toHaveTextContent("This was written after your private data was read.");
+  expect(card).not.toHaveTextContent("says why");
+});
+
 it.each([
   ["access", ["Pip asks for more access"]],
-  ["heinzel", ["Kuno"]],
-  [undefined, ["Pip asks for more access", "Kuno"]],
+  ["jobs", ["Kuno", CHANGE]],
+  [undefined, ["Pip asks for more access", "Kuno", CHANGE]],
 ] as const)("shows only the questions about %s where its page asks for these", async (about, names) => {
-  hz(heinzelJobs({ asks: [ask(), suggest(kuno, { ask_id: "ask-kuno" })] }), () => null);
+  hz(heinzelJobs({ asks: [ask(), suggest(kuno, { ask_id: "ask-kuno" }), change()] }), () => null);
   show({ about });
   const found = await screen.findAllByRole("heading", { level: 3 });
   expect(found.map((item) => item.textContent)).toEqual(names);

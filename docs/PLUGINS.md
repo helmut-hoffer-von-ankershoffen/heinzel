@@ -171,7 +171,8 @@ older Heinzel refuses the unknown field, so pass it only when `"shares" in Graph
 A `CardWidget` holds up to 280 characters. For a text that must be read whole, such as a report or a post that waits for
 a yes, return `TextWidget(title=..., text=...)`: up to 4,000 characters of small Markdown (paragraphs, bold, lists,
 links; pictures and HTML are left out, and a code block gets no buttons). Today draws it as high as it is, with nothing
-to scroll or unfold. `made_at=LiveTime(at=...)` says when it was made ("today at 07:00"), and
+to scroll. A text much longer than a page of a phone shows its start, and all of it on a press; one with `actions` always
+stands whole, since a press answers for all of it. `made_at=LiveTime(at=...)` says when it was made ("today at 07:00"), and
 `heinzel=WidgetHeinzel(session_id=..., name=..., look=HeinzelLook(...))` puts the Heinzel that wrote it on the card; a
 press on it opens its chat. It takes up to three `actions`, as a card does; give each an `icon`, since only the first
 shows its words. The server sends it as a card with the title and the first 280 characters that carries the text in

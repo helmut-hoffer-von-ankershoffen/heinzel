@@ -1,5 +1,5 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
@@ -25,7 +25,22 @@ function Address() {
   return <output>{`${pathname}${search}`}</output>;
 }
 
-function show(whole: WholeText) {
+/** As the server sends it: a card with the start, for an app that doesn't know the kind. */
+const sent = (whole: WholeText) => ({
+  kind: "card",
+  title: whole.title,
+  body: "Today",
+  tone: "neutral",
+  actions: whole.actions,
+  whole,
+});
+
+function show(whole: WholeText, others: WholeText[] = []) {
+  const views = [whole, ...others].map((one, index) => ({
+    id: `job-${index}`,
+    label: `${one.heinzel?.name}: ${one.title}`,
+    widget: sent(one),
+  }));
   mockApi({
     "/api/system/ui/widgets": [
       {
@@ -33,7 +48,8 @@ function show(whole: WholeText) {
         module: "acme",
         slots: { today: true },
         refresh: 60,
-        widget: { kind: "card", title: whole.title, body: "Today", tone: "neutral", actions: whole.actions, whole },
+        widget: sent(whole),
+        views: others.length > 0 ? views : null,
       },
     ],
   });
@@ -49,9 +65,16 @@ function show(whole: WholeText) {
   );
 }
 
-afterEach(() => vi.unstubAllGlobals());
+/** The browser's measure of a text, which jsdom hasn't. */
+const high = (rem: number) => vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(rem * 16);
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 it("shows the whole text with who wrote it and when, and nothing to unfold", async () => {
+  high(28);
   const { container } = show(brief());
   expect(await screen.findByText(long)).toBeVisible();
   const card = screen.getByRole("heading", { name: "Morning brief" }).closest("li") as HTMLElement;
@@ -59,8 +82,45 @@ it("shows the whole text with who wrote it and when, and nothing to unfold", asy
   expect(within(card).getAllByRole("heading")).toHaveLength(1);
   expect(within(card).getByRole("link", { name: "the plan" })).toHaveAttribute("href", "https://example.org/plan");
   expect(card.querySelector("[class*='line-clamp'], [class*='overflow-y'], details")).toBeNull();
+  expect(within(card).queryByRole("button", { name: "Read all of it" })).toBeNull();
   expect(card).toHaveAttribute("data-size", "medium");
   await expectAccessible(container);
+});
+
+it("shows the start of a long report, and all of it on a press or once the keyboard goes into it", async () => {
+  high(60);
+  const { container } = show(brief());
+  const more = await screen.findByRole("button", { name: "Read all of it" });
+  const text = () => container.querySelector("[data-folded]");
+  expect(more).toHaveAttribute("aria-expanded", "false");
+  expect(text()).toHaveClass("max-h-96");
+  await expectAccessible(container);
+  await userEvent.click(more);
+  expect(text()).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Show less" }));
+  expect(text()).not.toBeNull();
+  screen.getByRole("link", { name: "the plan" }).focus();
+  await waitFor(() => expect(text()).toBeNull());
+});
+
+it("never folds what a button answers for", async () => {
+  high(60);
+  show(brief({ actions: [{ label: "Publish", icon: null, effect: { kind: "navigate", path: "/plugins" } }] }));
+  await screen.findByRole("button", { name: "Publish" });
+  expect(screen.queryByRole("button", { name: "Read all of it" })).toBeNull();
+});
+
+it("holds several reports in one card, and the picture opens the chat of the one that shows", async () => {
+  const kuno = "hz-01ARZ3NDEKTSV4RRFFQ69G5FBC";
+  show(brief(), [
+    brief({ title: "What we eat", text: "Soup.", heinzel: { session_id: kuno, name: "Kuno", look: {} } } as never),
+  ]);
+  expect(await screen.findByRole("group", { name: "Reports of your Heinzels" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Hide Reports of your Heinzels" })).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("tab", { name: "Kuno: What we eat" }));
+  const [corner] = await screen.findAllByRole("button", { name: "Open the chat with Kuno" });
+  await userEvent.click(corner as HTMLElement);
+  expect(screen.getByText(`/heinzel?chat=${kuno}`)).toBeInTheDocument();
 });
 
 it("opens the chat of the Heinzel that wrote it, from its picture and from the corner", async () => {

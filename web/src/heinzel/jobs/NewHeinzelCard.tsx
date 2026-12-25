@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { appearanceLook } from "@/heinzel/look";
 import { t } from "@/i18n";
 import { Fact, MayFacts, ReadsFact } from "./Facts";
+import { AfterReading } from "./QuestionCard";
 import { useHeinzelJobs } from "./queries";
 import { useNoticePlace, useUsage } from "./thisHz";
 import type { NewHeinzel } from "./types";
@@ -33,6 +34,7 @@ export function NewHeinzelCard({
   busy,
   problem,
   unable,
+  afterReading = false,
   onAnswer,
 }: {
   heinzel: NewHeinzel;
@@ -42,6 +44,8 @@ export function NewHeinzelCard({
   problem?: string | null;
   /** Why it could not work now, such as the chosen AI; it can be made all the same, and waits. */
   unable?: string | null;
+  /** The Heinzel that suggests it had read private data before. */
+  afterReading?: boolean;
   onAnswer: (yes: boolean) => void;
 }) {
   const title = useId();
@@ -61,6 +65,7 @@ export function NewHeinzelCard({
         <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{role}</p>
       </Portrait>
       <hr className="border-border" />
+      {afterReading && <AfterReading />}
       {/* Never folded: the yes covers these words, and a notification carries the title. */}
       {jobs.map((job) => (
         <div key={job.job_id} className="flex flex-col gap-1 border-l-2 border-border pl-3">

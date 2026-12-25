@@ -1,0 +1,96 @@
+// The frame of a question about a Heinzel or its jobs (ADR 0194): who asks, its reason marked as its own, what a yes
+// covers, and the one press. A text that changes under the card is said, and its buttons rest until it can be read.
+import { type ReactNode, useEffect, useId, useState } from "react";
+import { HeinzelAvatar } from "@/components/HeinzelAvatar";
+import type { HeinzelLook } from "@/components/heinzel";
+import { Button } from "@/components/ui/button";
+import { t } from "@/i18n";
+import type { HeinzelAsk } from "./types";
+
+/** How long the buttons rest after the text under them was replaced, so that no press meets words nobody has read. */
+export const REREAD_MS = 1_500;
+
+/** hz's own warning: these words were written after private data was read, so a stranger may have a hand in them. */
+export const AfterReading = () => (
+  <p className="border-l-2 border-warn pl-3 [overflow-wrap:anywhere]">{t("jobs.ask.afterReading")}</p>
+);
+
+export type QuestionProps = {
+  ask: HeinzelAsk;
+  name: string;
+  look: HeinzelLook;
+  busy: boolean;
+  /** Why the last press did not count, in hz's words. */
+  problem?: string | null;
+  onAnswer: (yes: boolean, digest: string) => void;
+};
+
+export function QuestionCard({
+  ask,
+  name,
+  look,
+  busy,
+  problem,
+  onAnswer,
+  asks,
+  yes,
+  no,
+  children,
+}: QuestionProps & { asks: string; yes: string; no: string; children: ReactNode }) {
+  const title = useId();
+  const note = useId();
+  // The text the buttons stand for.
+  const [text, setText] = useState({ digest: ask.digest, changed: false, resting: false });
+  if (text.digest !== ask.digest) setText({ digest: ask.digest, changed: true, resting: true });
+  useEffect(() => {
+    if (!text.resting) return;
+    const timer = setTimeout(() => setText((now) => ({ ...now, resting: false })), REREAD_MS);
+    return () => clearTimeout(timer);
+  }, [text]);
+  return (
+    <section
+      aria-labelledby={title}
+      aria-describedby={text.changed ? note : undefined}
+      className="flex min-w-0 flex-col gap-3 rounded-lg border border-warn bg-card p-4 text-sm"
+    >
+      <div className="flex items-center gap-3">
+        <HeinzelAvatar view="bust" {...look} className="size-10 shrink-0 overflow-hidden" />
+        <h3 id={title} className="min-w-0 flex-1 font-semibold [overflow-wrap:anywhere]">
+          {asks}
+        </h3>
+      </div>
+      {text.changed && (
+        <p id={note} role="status" className="text-warn">
+          {t("jobs.ask.changed")}
+        </p>
+      )}
+      {ask.after_reading && <AfterReading />}
+      {ask.why && (
+        <figure className="flex flex-col gap-1">
+          <figcaption className="text-xs font-medium text-muted-foreground">
+            {t("jobs.ask.itsReason", { name })}
+          </figcaption>
+          <blockquote className="border-l-2 border-border pl-3 whitespace-pre-wrap [overflow-wrap:anywhere]">
+            {ask.why}
+          </blockquote>
+        </figure>
+      )}
+      {children}
+      {problem && <p role="alert">{problem}</p>}
+      <div className="flex flex-wrap gap-2">
+        {([true, false] as const).map((answer) => (
+          <Button
+            key={String(answer)}
+            type="button"
+            variant={answer ? "solid" : "outline"}
+            data-pane-action
+            disabled={busy || text.resting}
+            onClick={() => onAnswer(answer, text.digest)}
+          >
+            {answer ? yes : no}
+          </Button>
+        ))}
+      </div>
+    </section>
+  );
+}
