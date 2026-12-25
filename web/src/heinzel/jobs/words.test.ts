@@ -13,9 +13,18 @@ it.each([
   expect(readWords(line)).toEqual({ words, problem: null, literal: false });
 });
 
-it.each(["ls | wc", "ls > out", "sort < in", "a; b", "a && b", "echo $(id)", "echo `id`", 'echo "$(id)"', 'echo "`id`"'])(
-  "refuses %s: no shell reads it",
-  (line) => expect(readWords(line)).toEqual({ words: [], problem: "shell", literal: false }),
+it.each([
+  "ls | wc",
+  "ls > out",
+  "sort < in",
+  "a; b",
+  "a && b",
+  "echo $(id)",
+  "echo `id`",
+  'echo "$(id)"',
+  'echo "`id`"',
+])("refuses %s: no shell reads it", (line) =>
+  expect(readWords(line)).toEqual({ words: [], problem: "shell", literal: false }),
 );
 
 it("says what else is wrong, and what stays as it is typed", () => {

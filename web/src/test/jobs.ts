@@ -17,7 +17,7 @@ export const blogCommands: JobCommand[] = [
   command("Whether the page answers", ["curl", "--silent", "--head", "https://blog.example/"], {
     reading: "HTTP/2 200 is good. Anything else is not.",
   }),
-  command("What was written since yesterday", ["git", "log", "--oneline", "--since", "{yesterday} 00:00"]),
+  command("What was written since yesterday", ["git", "log", "--oneline", "--since", "{yesterday}"]),
   command("Links that lead nowhere", ["bin/check-links", "--json"], { codes: [0, 1], keep: ["broken", "checked"] }),
 ];
 

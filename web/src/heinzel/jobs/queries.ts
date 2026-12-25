@@ -4,16 +4,17 @@ import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tansta
 import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
 import { HEARTBEAT } from "@/lib/refreshFeedback";
-import type { HeinzelJob, HeinzelJobs, JobRun, TakesOver } from "./types";
+import type { HeinzelAsk, HeinzelJob, HeinzelJobs, JobRun, TakesOver } from "./types";
 
 const WORKING_MS = 2_000;
 const RESTING_MS = 20_000;
 
 const running = (jobs: HeinzelJobs | undefined) => jobs?.jobs.some((view) => view.last_run?.outcome === "running");
 
-function mine<T extends { session_id: string }>(sessionId: string, answer: T): T {
+/** The answer of this Heinzel, every field there. */
+function mine<Full extends { session_id: string }>(sessionId: string, answer: { session_id: string }): Full {
   if (answer.session_id !== sessionId) throw new Error("These jobs belong to another Heinzel.");
-  return answer;
+  return answer as Full;
 }
 
 export const readJobs = (sessionId: string) => ({
@@ -65,8 +66,11 @@ export function useSetRole(sessionId: string) {
 export function useAskJob(sessionId: string) {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: async (asked: { job: HeinzelJob; takes_over?: TakesOver | null }) =>
-      mine(sessionId, await unwrap(api.POST("/heinzel/ask-job", { body: { session_id: sessionId, ...asked } }))),
+    mutationFn: async (asked: { job: HeinzelJob; takes_over?: TakesOver | null }): Promise<HeinzelAsk> =>
+      mine(
+        sessionId,
+        await unwrap(api.POST("/heinzel/ask-job", { body: { session_id: sessionId, why: "", ...asked } })),
+      ),
     onSuccess: () => settle(client, sessionId),
   });
 }
@@ -96,7 +100,7 @@ export function useTryJob(sessionId: string) {
   const client = useQueryClient();
   return useMutation({
     mutationFn: async (job_id: string): Promise<JobRun> =>
-      unwrap(api.POST("/heinzel/run-job-now", { body: { session_id: sessionId, job_id } })),
+      (await unwrap(api.POST("/heinzel/run-job-now", { body: { session_id: sessionId, job_id } }))) as JobRun,
     onSettled: () => {
       void client.invalidateQueries({ queryKey: keys.heinzel.session(sessionId) });
       return settle(client, sessionId);
@@ -109,9 +113,9 @@ export const useJobRuns = (sessionId: string, jobId: string, working: boolean) =
   useQuery({
     queryKey: keys.heinzel.jobRuns.job(sessionId, jobId),
     queryFn: async (): Promise<JobRun[]> =>
-      unwrap(
+      (await unwrap(
         api.GET("/heinzel/job-runs", { params: { query: { session_id: sessionId, job_id: jobId, limit: 10 } } }),
-      ),
+      )) as JobRun[],
     retry: false,
     refetchInterval: working ? WORKING_MS : false,
     meta: HEARTBEAT,
@@ -122,7 +126,9 @@ export const useJobRun = (sessionId: string, runId: string, enabled: boolean, wo
   useQuery({
     queryKey: keys.heinzel.jobRuns.run(sessionId, runId),
     queryFn: async (): Promise<JobRun> =>
-      unwrap(api.GET("/heinzel/job-run", { params: { query: { session_id: sessionId, run_id: runId } } })),
+      (await unwrap(
+        api.GET("/heinzel/job-run", { params: { query: { session_id: sessionId, run_id: runId } } }),
+      )) as JobRun,
     enabled,
     retry: false,
     refetchInterval: working ? WORKING_MS : false,

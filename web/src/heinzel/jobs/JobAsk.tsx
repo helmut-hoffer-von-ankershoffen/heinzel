@@ -44,15 +44,7 @@ const Before = ({ text }: { text: string }) => (
 const written = "whitespace-pre-wrap [overflow-wrap:anywhere]";
 
 /** Everything a yes to this job agrees to; what differs from the approved job says what it was. */
-export function JobText({
-  job,
-  approved,
-  home,
-}: {
-  job: HeinzelJob;
-  approved: HeinzelJob | null;
-  home?: string;
-}) {
+export function JobText({ job, approved, home }: { job: HeinzelJob; approved: HeinzelJob | null; home?: string }) {
   const changed = <T,>(read: (one: HeinzelJob) => T): T | null =>
     approved && read(approved) !== read(job) ? read(approved) : null;
   const when = changed((one) => whenWords(one.when));
@@ -186,7 +178,7 @@ export function JobAsk({
           </p>
         </Part>
       )}
-      {problem && <p role="alert">{t("jobs.ask.failed", { reason: problem })}</p>}
+      {problem && <p role="alert">{problem}</p>}
       <div className="flex flex-wrap gap-2">
         {([true, false] as const).map((yes) => (
           <Button

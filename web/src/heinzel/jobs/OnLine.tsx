@@ -20,7 +20,7 @@ export function OnLine({
 }) {
   const attempt = useTryJob(sessionId);
   const view = jobs.jobs.find((one) => one.job.job_id === jobId);
-  if (!view || view.state !== "on") return null;
+  if (view?.state !== "on") return null;
   const { title, when } = view.job;
   const alone = when.times.length > 0 || when.every_minutes !== null;
   const line = !alone

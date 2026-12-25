@@ -1,0 +1,126 @@
+import { act, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, expect, it, vi } from "vitest";
+import { ask, blogCommands, command, job } from "@/test/jobs";
+import { expectAccessible } from "@/test/render";
+import { JobAsk, REREAD_MS } from "./JobAsk";
+import type { HeinzelAsk } from "./types";
+
+afterEach(() => vi.useRealTimers());
+
+const card = (asked: HeinzelAsk, more: Partial<Parameters<typeof JobAsk>[0]> = {}) => (
+  <JobAsk ask={asked} name="Pip" look={{}} home="/Users/ada" busy={false} onAnswer={() => undefined} {...more} />
+);
+
+it("says who asks, what, when, all it may do and how it tells, with two equal answers", async () => {
+  const onAnswer = vi.fn();
+  const { container } = render(card(ask(), { onAnswer }));
+  const region = screen.getByRole("region", { name: "Pip wants a job: Look after the blog" });
+  const text = region.textContent ?? "";
+  for (const said of [
+    "Pip says why:",
+    "You asked me twice this week",
+    "Every day at 00:25 and 07:25",
+    "Look whether the blog is well",
+    "Run these 3 commands in ~/blog",
+    "The whole path: /Users/ada/blog",
+    "How it reads the answer: HTTP/2 200 is good. Anything else is not.",
+    "{yesterday} is the day before the run.",
+    "Hears only: broken, checked.",
+    "Exit codes 0 and 1 count as an answer.",
+    "Each command stops after 1 minute.",
+    "It has 5 minutes for its report.",
+    "Everything else it asks you first.",
+    "Whoever can change that folder can change what these commands do.",
+    "sends a notice only when something needs you",
+  ])
+    expect(text).toContain(said);
+  // Every command stands there with its exact words, open, not behind a fold; a new job needs no "New" marks.
+  expect([...region.querySelectorAll("code")].map((code) => code.textContent)).toEqual([
+    "curl --silent --head https://blog.example/",
+    "git log --oneline --since {yesterday}",
+    "bin/check-links --json",
+  ]);
+  expect(region.querySelector("details")).toBeNull();
+  expect(within(region).queryByText("New")).toBeNull();
+  const buttons = within(region).getAllByRole("button");
+  expect(buttons.map((button) => button.textContent)).toEqual(["Yes, do this", "No"]);
+  expect(buttons[0]?.className).toBe(buttons[1]?.className);
+  expect(buttons).not.toContain(document.activeElement);
+  await userEvent.click(within(region).getByRole("button", { name: "Yes, do this" }));
+  expect(onAnswer).toHaveBeenCalledExactlyOnceWith(true, "a".repeat(64));
+  await expectAccessible(container);
+});
+
+it("puts what is new first and says what it was before", () => {
+  const sitemap = command("How many pages it has", ["wc", "-l", "sitemap.txt"]);
+  const slower = { ...(blogCommands[0] as (typeof blogCommands)[0]), timeout_seconds: 90 };
+  const wanted = job({
+    when: { times: ["06:00"], days: ["mon"], every_minutes: null },
+    may: [
+      { kind: "commands", folder: "/Users/ada/blog", commands: [blogCommands[1] as never, slower, sitemap] },
+      { kind: "read", data: "calendar" },
+    ],
+  });
+  render(card(ask({ job: wanted, approved: job() })));
+  const region = screen.getByRole("region", { name: "Pip wants more freedom in Look after the blog" });
+  const text = region.textContent ?? "";
+  const order = [
+    "Before: Every day at 00:25 and 07:25",
+    "Whether the page answersChanged",
+    "Stops after 90 seconds.",
+    "How many pages it hasNew",
+    "Read your calendar, in this job onlyNew",
+    "Already allowed",
+    "What was written since yesterday",
+    "No longer allowed after your yes",
+    "Links that lead nowhere",
+  ].map((part) => text.indexOf(part));
+  expect(order).not.toContain(-1);
+  expect(order).toEqual([...order].sort((a, b) => a - b));
+});
+
+it("names a change without more freedom, your own job, another Heinzel and a move", () => {
+  const heading = (more: Partial<HeinzelAsk>) => {
+    const { unmount } = render(card(ask(more)));
+    const text = screen.getByRole("heading", { level: 3 }).textContent;
+    unmount();
+    return text;
+  };
+  const later = job({ when: { times: ["09:00"], days: [], every_minutes: null } });
+  expect(heading({ job: later, approved: job() })).toBe("Pip wants to change its job Look after the blog");
+  expect(heading({ by: "person" })).toBe("A job for Pip: Look after the blog");
+  expect(heading({ by: "person", job: later, approved: job() })).toBe("Your change to Look after the blog");
+  expect(heading({ job: null, heinzel: { name: "Wim", role: "Reads", appearance: null, jobs: [job()] } })).toBe(
+    "Pip suggests another Heinzel: Wim",
+  );
+  expect(heading({ job: null, move: { workspace: "Studio" } })).toBe("Pip wants to move to Studio");
+});
+
+it("writes out characters nobody would see, and says who does the task today", () => {
+  const hidden = job({
+    may: [{ kind: "commands", folder: "/srv/blog", commands: [command("Cleans up", ["rm\u202e", "a b"])] }],
+  });
+  render(
+    card(ask({ job: hidden, takes_over: { what: "The nightly check", where: "your old laptop", beside: false } })),
+  );
+  expect(document.querySelector("code")?.textContent).toBe('"rm\\u{202e}" "a b"');
+  expect(
+    screen.getByText("The nightly check, in your old laptop. Switch that one off yourself when you say yes."),
+  ).toBeVisible();
+});
+
+it("says that its text has changed, and takes no press before it can be read", () => {
+  vi.useFakeTimers();
+  const onAnswer = vi.fn();
+  const { rerender } = render(card(ask(), { onAnswer }));
+  rerender(card(ask({ digest: "b".repeat(64), job: job({ title: "Look after both blogs" }) }), { onAnswer }));
+  expect(screen.getByRole("status")).toHaveTextContent("This question has changed.");
+  expect(screen.getByRole("heading", { level: 3 })).toHaveTextContent("Look after both blogs");
+  const yes = screen.getByRole("button", { name: "Yes, do this" });
+  expect(yes).toBeDisabled();
+  act(() => vi.advanceTimersByTime(REREAD_MS));
+  expect(yes).toBeEnabled();
+  yes.click();
+  expect(onAnswer).toHaveBeenCalledExactlyOnceWith(true, "b".repeat(64));
+});

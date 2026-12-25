@@ -28,11 +28,10 @@ function Mark({ standing }: { standing: Standing }) {
 
 /** What else belongs to a command, in quiet words and only where it says something. */
 function Notes({ command, stops }: { command: JobCommand; stops: boolean }) {
-  const line = command.argv.join(" ");
   const notes: string[] = [];
   if (command.reading) notes.push(t("jobs.ask.reading", { reading: command.reading }));
-  if (line.includes("{today}")) notes.push(t("jobs.ask.today", { word: "{today}" }));
-  if (line.includes("{yesterday}")) notes.push(t("jobs.ask.yesterday", { word: "{yesterday}" }));
+  if (command.argv.includes("{today}")) notes.push(t("jobs.ask.today", { word: "{today}" }));
+  if (command.argv.includes("{yesterday}")) notes.push(t("jobs.ask.yesterday", { word: "{yesterday}" }));
   if (command.keep.length) notes.push(t("jobs.ask.keep", { parts: command.keep.map(seen).join(", ") }));
   if (stops) notes.push(t("jobs.ask.stops", { time: lasting(command.timeout_seconds) }));
   if (command.codes.join() !== "0")
@@ -98,24 +97,10 @@ function Commands({
   );
 }
 
-function Groups({
-  groups,
-  home,
-  marks = false,
-}: {
-  groups: MayGroup[];
-  home: string | undefined;
-  marks?: boolean;
-}) {
+function Groups({ groups, home, marks = false }: { groups: MayGroup[]; home: string | undefined; marks?: boolean }) {
   return groups.map((group) =>
     group.kind === "commands" ? (
-      <Commands
-        key={group.key}
-        folder={group.folder}
-        home={home}
-        entries={group.commands}
-        marks={marks}
-      />
+      <Commands key={group.key} folder={group.folder} home={home} entries={group.commands} marks={marks} />
     ) : (
       <div key={group.key}>
         <p>

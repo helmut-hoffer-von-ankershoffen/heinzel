@@ -12,7 +12,8 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 const words = (command: JobCommand) => JSON.stringify(command.argv);
 
 const inFolder = (job: HeinzelJob | null, folder: string): JobCommand[] =>
-  (job?.may ?? []).filter((may): may is MayCommands => may.kind === "commands" && may.folder === folder)
+  (job?.may ?? [])
+    .filter((may): may is MayCommands => may.kind === "commands" && may.folder === folder)
     .flatMap((may) => may.commands);
 
 function standingOf(command: JobCommand, before: JobCommand[]): Standing {
@@ -53,7 +54,14 @@ export function dropped(job: HeinzelJob, approved: HeinzelJob | null): MayGroup[
     const now = new Set(inFolder(job, may.folder).map(words));
     const gone = may.commands.filter((command) => !now.has(words(command)));
     return gone.length
-      ? [{ kind: "commands", key, folder: may.folder, commands: gone.map((command) => ({ command, standing: "kept" })) }]
+      ? [
+          {
+            kind: "commands",
+            key,
+            folder: may.folder,
+            commands: gone.map((command) => ({ command, standing: "kept" })),
+          },
+        ]
       : [];
   });
 }
