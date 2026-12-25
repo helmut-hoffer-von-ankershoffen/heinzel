@@ -375,9 +375,24 @@ enabling a plugin says that such actions ask once first. When such an action ask
 values it sends as labelled rows, and the exact command behind a closed "Show the exact command"; every other write
 asks as before, with the command shown.
 
+A view that words its button by what the press does asks for it while it draws. `pressDoes(action)`, a prop beside
+`submit` and `run`, answers for a write the view declares: `"saves"` (at once, on the press) or `"asks"` (the confirmation
+comes first, whether or not it offers to save on click from then on). Any other name, a read or a link among them, gets
+`undefined`:
+
+```javascript
+const words = pressDoes?.("greeting") === "asks" ? "Save greeting…" : "Save greeting";
+```
+
+The app draws the view again when the answer changes: at once after the person keeps "Save on click from now on" or
+turns the switch in the same window; after a change in another window or on the command line when they come back to this
+one, else with the app's regular look at its views, within a minute. The answer is no consent and no promise: the app
+decides anew at the press, and still asks without a genuine one. An older Heinzel has no `pressDoes`, and its
+`sdk.features` lacks `press-answer`; `save-on-click` there says only that the app knows such actions, not what this press
+does.
+
 On an older Heinzel, `Module.operation` refuses `reversible` and `consent`. Pass only those two where it takes them, and
-keep `agents="never"` unconditional so an older Heinzel keeps every restriction. Check
-`sdk.features?.includes("save-on-click")` in the view if it words its button differently:
+keep `agents="never"` unconditional so an older Heinzel keeps every restriction:
 
 ```python
 SAVES_ON_CLICK = (
@@ -387,7 +402,7 @@ SAVES_ON_CLICK = (
 @module.operation(read_only=False, private=True, agents="never", **SAVES_ON_CLICK)
 ```
 
-The plugin template's `set-greeting` shows both halves.
+The plugin template's `set-greeting` shows all of it: the declaration, the write and the button's words.
 
 `make preview` uses isolated configuration/state. Restart its backend after rebuilding already-loaded view assets.
 `make check` tests this plugin against an installed compatible core; `make build` packages only this plugin. The

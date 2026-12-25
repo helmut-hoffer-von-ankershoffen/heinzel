@@ -12,9 +12,9 @@ import pytest
 
 from heinzel import Check, CurrentUser, HeinzelError, Kernel, Module, Status
 from heinzel.modules.system import doctor as doctor_module
-from heinzel.modules.system.doctor import _looks
 from heinzel.modules.system.doctor import _saved_state as saved
-from heinzel.modules.system.doctor._looks import Looks
+from heinzel.services.core import _looks
+from heinzel.services.core._looks import Looks
 from heinzel.testing import scaled
 
 pytestmark = pytest.mark.unit
@@ -205,6 +205,19 @@ def test_only_the_asker_of_a_stopped_look_is_stopped():
     first.result(scaled(10))
     assert isinstance(second.exception(scaled(10)), SystemExit)
     assert isinstance(shared.exception(scaled(10)), HeinzelError)
+
+
+def test_a_look_inside_another_ones_look_is_refused_too(monkeypatch):
+    """A check of Doctor asks for the connectors, and one of theirs asks Doctor: nobody waits for himself."""
+    monkeypatch.setattr(_looks, "LIMIT", 0.1)
+    doctor, connectors = Looks[int](), Looks[int]("The list of connectors")
+
+    def ask() -> int:
+        return doctor.share(None, lambda: connectors.share(None, lambda: doctor.share(None, lambda: 7)))
+
+    with pytest.raises(HeinzelError, match="The Doctor was asked by a health check it is waiting for"):
+        asked(ask).result(scaled(10))
+    assert connectors.share(None, lambda: doctor.share(None, lambda: 7)) == 7
 
 
 def test_a_health_check_that_asks_the_doctor_is_a_finding_and_holds_nobody(make_kernel):
