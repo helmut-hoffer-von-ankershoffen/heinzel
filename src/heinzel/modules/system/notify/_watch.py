@@ -119,6 +119,9 @@ def _report(kernel: Kernel) -> Report | None:
         for check in checks
         if check.status is Status.UP and qualname != "system.notify"
     }
+    # A module whose checks failed or did not answer has the one finding `checks`. Once it answers, that is over,
+    # though no check has that name.
+    up |= {f"{qualname}: checks" for qualname in report.checks if qualname != "system.notify"}
     return report.status, problems, up - set(problems)
 
 
