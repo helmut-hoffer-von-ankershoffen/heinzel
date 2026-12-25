@@ -2,20 +2,20 @@
 # requires-python = ">=3.15"
 # dependencies = []
 # ///
-"""Promote the macOS apps the release candidate's CI built, instead of building them again after the tag.
+"""Promote the notifier the release candidate's CI built, instead of building it again after the tag.
 
 Publish runs `python -I scripts/release_apps.py promote TAG DIRECTORY` at the tag's checkout.
 Using the independently approved run and tested checkout, it downloads that run's `notifier` and
 `release-desktop-macos-arm64` artifacts, each the exact upload the admission bound to its job's latest attempt
-(`APPROVED_ARTIFACTS`, scripts/release_candidate.py), and promotes them only when every check holds:
+(`APPROVED_ARTIFACTS`, scripts/release_candidate.py), and promotes the notifier only when every check holds:
 
-- both desktop manifests name the tag's version, darwin and arm64, and one archive whose sha256 and size match;
-- both were built from one commit whose tree is the tag's tree (the tested bytes are the shipped bytes);
+- the Mac app's manifest names the tag's version, darwin and arm64, and one archive whose sha256 and size match;
+- it was built from a commit whose tree is the tag's tree (the tested bytes are the shipped bytes);
 - the notifier archive holds the app's executable and no unsafe path.
 
-The manifests then name the tag's commit, the one the release binds (`make desktop-bind-release-assets`), and the
-script prints `promoted=true` with the run and the built commit for `$GITHUB_OUTPUT`. Anything else prints
-`promoted=false` and the reason, and exits 0: Publish then builds both apps on macOS as before, so a missing or
+The candidate's Mac app is evidence of the run's tree only; the release ships the one its Developer ID job builds and
+signs. The script prints `promoted=true` with the run and the built commit for `$GITHUB_OUTPUT`. Anything else prints
+`promoted=false` and the reason, and exits 0: Publish then builds the notifier on macOS as before, so a missing or
 different candidate can slow a release down but never change what it ships.
 """
 
@@ -39,7 +39,7 @@ TAG = re.compile(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:rc[1-9][
 SHA = re.compile(r"[0-9a-f]{40}")
 DESKTOP = "release-desktop-macos-arm64"
 NOTIFIER = "notifier"
-MANIFESTS = ("desktop-artifact-manifest.json", "desktop-swift-artifact-manifest.json")
+MANIFEST = "desktop-swift-artifact-manifest.json"
 MANIFEST_KEYS = {"schema", "version", "commit", "platform", "arch", "archive"}
 NOTIFIER_EXECUTABLE = "HeinzelNotifier.app/Contents/MacOS/notifier"
 TIMEOUT = 300
@@ -115,8 +115,7 @@ def gh_download(run_id: int, name: str, dest: Path) -> None:
         {"notifier.tar.gz"}
         if name == NOTIFIER
         else {
-            *MANIFESTS,
-            f"heinzel-desktop-{version}-darwin-arm64.tar.gz",
+            MANIFEST,
             f"heinzel-desktop-swift-{version}-darwin-arm64.tar.gz",
         }
     )
@@ -142,39 +141,32 @@ def file_sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def check_desktop(directory: Path, version: str) -> tuple[str, dict[str, dict[str, Any]]]:
-    """Both manifests: the release's version and platform, one built commit, archives equal to their records.
+def check_desktop(directory: Path, version: str) -> str:
+    """The Mac app's manifest: the release's version and platform, and an archive equal to its record.
 
     Returns:
-        The built commit and the manifests by file name.
+        The commit it was built from.
     """
-    commits = set()
-    manifests = {}
-    for name in MANIFESTS:
-        path = directory / name
-        require(path.is_file() and not path.is_symlink(), f"{name} is missing")
-        manifest = json.loads(path.read_text())
-        archive = manifest.get("archive") or {}
-        require(
-            set(manifest) == MANIFEST_KEYS
-            and manifest["schema"] == 1
-            and manifest["version"] == version
-            and manifest["platform"] == "darwin"
-            and manifest["arch"] == "arm64",
-            f"{name} does not describe darwin arm64 {version}",
-        )
-        suffix = "-swift" if name == "desktop-swift-artifact-manifest.json" else ""
-        filename = f"heinzel-desktop{suffix}-{version}-darwin-arm64.tar.gz"
-        require(archive.get("name") == filename, f"{name} names an unexpected archive")
-        file = directory / filename
-        require(file.is_file() and not file.is_symlink(), f"{file.name} is missing")
-        require(file.stat().st_size == archive.get("size"), f"{file.name} differs in size from its manifest")
-        require(file_sha256(file) == archive.get("sha256"), f"{file.name} differs in sha256 from its manifest")
-        require(SHA.fullmatch(str(manifest["commit"])), f"{name} names no commit")
-        commits.add(manifest["commit"])
-        manifests[name] = manifest
-    require(len(commits) == 1, "The two desktop manifests name different commits")
-    return commits.pop(), manifests
+    path = directory / MANIFEST
+    require(path.is_file() and not path.is_symlink(), f"{MANIFEST} is missing")
+    manifest = json.loads(path.read_text())
+    archive = manifest.get("archive") or {}
+    require(
+        set(manifest) == MANIFEST_KEYS
+        and manifest["schema"] == 1
+        and manifest["version"] == version
+        and manifest["platform"] == "darwin"
+        and manifest["arch"] == "arm64",
+        f"{MANIFEST} does not describe darwin arm64 {version}",
+    )
+    filename = f"heinzel-desktop-swift-{version}-darwin-arm64.tar.gz"
+    require(archive.get("name") == filename, f"{MANIFEST} names an unexpected archive")
+    file = directory / filename
+    require(file.is_file() and not file.is_symlink(), f"{file.name} is missing")
+    require(file.stat().st_size == archive.get("size"), f"{file.name} differs in size from its manifest")
+    require(file_sha256(file) == archive.get("sha256"), f"{file.name} differs in sha256 from its manifest")
+    require(SHA.fullmatch(str(manifest["commit"])), f"{MANIFEST} names no commit")
+    return manifest["commit"]
 
 
 def check_notifier(directory: Path) -> None:
@@ -190,15 +182,15 @@ def check_notifier(directory: Path) -> None:
     require(all(not n.startswith("/") and ".." not in n.split("/") for n in names), "Unsafe notifier archive paths")
 
 
-def _verified(tag: str, run_id: int, folder: Path, tag_tree: str, seams: tuple[Get, Download]) -> tuple[str, dict]:
+def _verified(tag: str, run_id: int, folder: Path, tag_tree: str, seams: tuple[Get, Download]) -> str:
     get, download = seams
     download(run_id, DESKTOP, folder / "desktop")
     download(run_id, NOTIFIER, folder / "notifier")
-    built, manifests = check_desktop(folder / "desktop", tag[1:])
+    built = check_desktop(folder / "desktop", tag[1:])
     check_notifier(folder / "notifier")
     tree = get(f"git/commits/{built}").get("tree", {}).get("sha")
     require(tree == tag_tree, f"run {run_id} built {built[:12]}, whose tree is not the tag's")
-    return built, manifests
+    return built
 
 
 def promote(  # noqa: PLR0913 - the seams tests replace go by keyword
@@ -212,7 +204,7 @@ def promote(  # noqa: PLR0913 - the seams tests replace go by keyword
     get: Get = gh_json,
     download: Download = gh_download,
 ) -> dict[str, Any]:
-    """Promote the approved candidate run's apps into `output` (`desktop/`, `notifier/`).
+    """Promote the approved candidate run's notifier into `output` (`notifier/`).
 
     Returns:
         The run, the built commit and the tree.
@@ -226,11 +218,8 @@ def promote(  # noqa: PLR0913 - the seams tests replace go by keyword
         type(approved_run) is int and approved_run > 0 and SHA.fullmatch(approved_checkout), "missing approved producer"
     )
     folder = output / f"run-{approved_run}"
-    built, manifests = _verified(tag, approved_run, folder, tag_tree, (get, download))
+    built = _verified(tag, approved_run, folder, tag_tree, (get, download))
     require(built == approved_checkout, "desktop manifest differs from approved tested checkout")
-    for name, manifest in manifests.items():
-        (folder / "desktop" / name).write_text(json.dumps({**manifest, "commit": tag_commit}, indent=2) + "\n")
-    shutil.move(folder / "desktop", output / "desktop")
     shutil.move(folder / "notifier", output / "notifier")
     shutil.rmtree(folder)
     return {"run": approved_run, "built_commit": built, "tree": tag_tree}

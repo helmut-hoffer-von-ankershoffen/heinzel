@@ -199,7 +199,7 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
         ),
         "python3 -I scripts/release_control.py": "the release hold gate, before the stage writes anything (ADR 0172)",
         'stage="$(python3 -I scripts/release_stage.py github': (
-            "asks the one stage function: what the tail does with a candidate, and iOS TestFlight for a release only"
+            "asks the one stage function: what the tail does with a candidate"
         ),
         "uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_status.py": (
             "writes the audit record release-record.json and attaches it to the release"
@@ -233,12 +233,11 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
         ),
     },
     "publish.yml": {
-        'node desktop/ci/release-macos.mjs "$TAG"': "archives the built app and emits its release identity",
         "python3 -I scripts/release_signing_policy.py": "admits the signing environment by policy before any secret",
         "python3 -I scripts/release_control.py": "the release hold gate and the release/<stage> status ledger",
         "code=0\nmake desktop-": "signs and notarizes; exit 75 keeps a pending submission for the resume job",
         "uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_apps.py": (
-            "promotes the release candidate's macOS apps by sha256 and tree instead of building them again"
+            "promotes the release candidate's notifier by sha256 and tree instead of building it again"
         ),
         'test "v$(uv version --short)" = "$TAG"': "refuses a tag that doesn't match the project version",
         '[[ "$GITHUB_REF" == "refs/tags/$TAG" && "$STAGE" == candidate ]]': (
@@ -933,7 +932,7 @@ def test_electron_sandbox_ci_restores_and_verifies_setuid_helper():
     assert "desktop/dist/Heinzelmaennchen-linux-$$(node -p 'process.arch')/chrome-sandbox" in makefile
     native_target = makefile.split("desktop-electron-native:", maxsplit=1)[1].split("\n\n", maxsplit=1)[0]
     assert 'HEINZEL_ELECTRON_EXECUTABLE="$$executable"' in native_target
-    assert "desktop/dist/Heinzelmaennchen-$$target" in native_target
+    assert "desktop/dist/Heinzelmaennchen-linux-$$(node -p 'process.arch')/Heinzelmaennchen" in native_target
     sandbox_script = (REPO / "desktop/ci/restore_linux_sandbox.py").read_text()
     assert "os.fchown(descriptor, 0, 0)" in sandbox_script
     assert "os.fchmod(descriptor, 0o4755)" in sandbox_script
@@ -2479,7 +2478,7 @@ def test_macos_workload_is_reviewed_focused_or_the_unchanged_candidate_matrix():
 
 @pytest.mark.parametrize("event", ["pull_request", "push", "schedule", "workflow_dispatch"])
 @pytest.mark.parametrize("release", [False, True])
-def test_macos_e2e_and_electron_run_on_main_schedule_dispatch_and_release_prs_only(event, release):
+def test_macos_e2e_runs_on_main_schedule_dispatch_and_release_prs_only(event, release):
     """A push runs them in its dispatched macOS lane, which is a workflow_dispatch."""
     jobs = _ci_jobs()
     native = event != "pull_request" or release
@@ -2487,7 +2486,6 @@ def test_macos_e2e_and_electron_run_on_main_schedule_dispatch_and_release_prs_on
     assert _mac_runs("macos-web", event, outputs) is native
     assert _mac_runs("macos-supervised", event, outputs) is native
     assert _mac_flag("macos-apps", "MAC_E2E", event, outputs) is native
-    assert _mac_flag("macos-apps", "MAC_ELECTRON", event, outputs) is native
     for name in ("setup", "e2e", "electron"):
         assert all(os.startswith("ubuntu") for os in jobs[name]["strategy"]["matrix"]["os"])
 
@@ -4024,13 +4022,13 @@ def test_ci_ok_never_requires_a_mac_job_of_a_site_only_change(selection):
 
 @pytest.mark.parametrize("version", ["0.9.99", "0.9.99rc1", "0.9.99rc12"])
 def test_the_candidate_desktop_archive_step_tags_a_final_and_a_release_candidate(tmp_path, version):
-    """CI's archive step derives the tag from pyproject.toml; release-macos.mjs must take that tag (rc release PRs)."""
+    """CI's archive step derives the tag from pyproject.toml; package-macos must take that version (rc release PRs)."""
     steps = _ci_jobs()
     (script,) = (
         step["run"]
         for job in steps.values()
         for step in job.get("steps", [])
-        if 'node desktop/ci/release-macos.mjs "$TAG"' in step.get("run", "")
+        if "make desktop-swift-package" in step.get("run", "")
     )
     derive = script.split("\n", 1)[0]
     assert derive.startswith('version="$(sed ')
@@ -4044,11 +4042,11 @@ def test_the_candidate_desktop_archive_step_tags_a_final_and_a_release_candidate
         timeout=process_hang(),
     ).stdout
     assert derived == f"v{version}"
-    source = (REPO / "desktop/ci/release-macos.mjs").read_text()
-    (tag_pattern,) = re.findall(r"!/(\^v[^/]+\$)/\.test\(tag\)", source)
-    assert re.fullmatch(tag_pattern.removeprefix("^").removesuffix("$"), derived)
-    for malformed in (f"v{version}rc0", "v0.9.99rc01", "v0.9.99.dev1", "0.9.99"):
-        assert not re.fullmatch(tag_pattern.removeprefix("^").removesuffix("$"), malformed)
+    source = (REPO / "apple/scripts/package-macos").read_text()
+    (pattern,) = re.findall(r"\$version =~ \^(\S+)\$ \]\]", source)
+    assert re.fullmatch(pattern, derived.removeprefix("v"))
+    for malformed in (f"{version}rc0", "0.9.99rc01", "0.9.99.dev1", "v0.9.99"):
+        assert not re.fullmatch(pattern, malformed)
 
 
 FOCUSED_RELEASE_RUNS = {
@@ -4097,8 +4095,8 @@ def test_a_focused_release_candidate_runs_exactly_the_focused_inventory(release_
     assert named | candidate.UNIT_CELLS == success
     exclude = jobs["test"]["strategy"]["matrix"]["exclude"]
     assert 'needs.changes.outputs.release_only == \'true\' && \'[{"levels":"integration-1"},' in exclude
-    # The Mac apps job keeps its CLI end-to-end suite, the app builds and the archive Publish promotes.
-    for flag in ("MAC_E2E", "MAC_NOTIFIER", "MAC_APPLE", "MAC_ELECTRON"):
+    # The Mac apps job keeps its CLI end-to-end suite, the app builds and the archive Publish checks.
+    for flag in ("MAC_E2E", "MAC_NOTIFIER", "MAC_APPLE"):
         assert _mac_flag("macos-apps", flag, "pull_request", outputs["changes"]), flag
 
 

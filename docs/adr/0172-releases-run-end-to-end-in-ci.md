@@ -61,35 +61,29 @@ Chosen option: **CI chain with bounded self-healing and policy-approved signing*
    publisher without `MAX_ATTEMPTS` (no rerun evidence) nothing is rerun. The signing admission derives the
    candidate run from the merged PR's head (its one completed CI run on `release/vX.Y.Z`) instead of the
    operator-set `HEINZEL_MAC_CANDIDATE_RUN`, which stays an override.
-3. **Publish** (`publish.yml`). The Swift app and the Electron app are both signed with the Developer ID identity,
-   hardened runtime and explicit entitlements, notarized with the notary key, stapled and checked with
-   `codesign --verify --deep --strict` and `spctl --assess` after extraction. Electron's helpers get only
-   `com.apple.security.cs.allow-jit` (V8 maps JIT pages under the hardened runtime, `@electron/osx-sign`'s renderer and
-   GPU default); the main app adds `device.audio-input` (the microphone visualizer), `device.usb` and
-   `device.bluetooth` (devices a site may use in the mini browser). It loads no plugin and no unsigned native code, so
-   it needs neither `allow-unsigned-executable-memory` nor `disable-library-validation` (osx-sign's plugin-helper
-   defaults). Notarization is
-   resumable (`apple/scripts/notary.py`): the submission id is recorded before any wait, a wait that outlives its
-   budget (45 minutes) exits 75 and keeps the signed bytes and the record as an artifact, and a resume job waits for
-   that same submission (90 minutes, rerunnable as failed jobs), keyed on the submission id and the zip's SHA-256,
-   instead of re-signing. Publish binds the notarized Electron archive in the release manifest. Then the GitHub
-   release, then PyPI. (A Linux poller of the Notary API and signing after notarization are later steps.)
+3. **Publish** (`publish.yml`). The Swift app is signed with the Developer ID identity, hardened runtime and explicit
+   entitlements, notarized with the notary key, stapled and checked with `codesign --verify --deep --strict` and
+   `spctl --assess` after extraction. It is the only Mac app of a release (owner, 24 Dec 2026, ADR 0147); until then the
+   Electron app was signed and notarized beside it. Notarization is resumable (`apple/scripts/notary.py`): the
+   submission id is recorded before any wait, a wait that outlives its budget (45 minutes) exits 75 and keeps the signed
+   bytes and the record as an artifact, and a resume job waits for that same submission (90 minutes, rerunnable as failed
+   jobs), keyed on the submission id and the zip's SHA-256, instead of re-signing. Then the GitHub release, then PyPI.
+   (A Linux poller of the Notary API and signing after notarization are later steps.)
 4. **Tail** (`release-tail.yml`). PyPI, Standard compose (dispatched with the exact version and Core wheel; a
    missing `RELEASE_TOKEN` or a failed dispatch fails the tail instead of waiting for the plugins' schedule), official
-   acceptance on both OSes, verdict, marker, Latest. As soon as it finds the published release, beside PyPI, compose
-   and acceptance, it dispatches **Release iOS**
-   (`release-ios.yml`, `apple/scripts/testflight-release`, `scripts/release_testflight.py`) on a macOS runner: one
-   build per version, archive with the tag's `ExportOptions-testflight.plist` signing, `widget_configuration.py
-   archive` check, upload, processing wait (30 minutes), internal-group assignment, What to Test from the release
-   notes; an existing build of the version is confirmed, never uploaded twice, so a dispatch again resumes. No `needs`
-   edge leads to it or from it: Apple never delays or withholds an accepted release, and a failed TestFlight run is
-   an alarm, never an un-publish.
-   **TestFlight's internal group at publish, anything wider only after ACCEPTED** (owner, 14 Dec 2026; before, the
-   dispatch waited for acceptance). The internal group is the owner's own testers, and a signed release candidate
-   must be on the Mac and on TestFlight within 30 minutes of its request; on 0.9.90 the wait for acceptance alone
-   cost 38.5 of 68 minutes. A build of a release that is then not accepted stays in the internal group until the
-   next release supersedes it. An external group, beta review or an App Store submission is not built; when it is,
-   it starts only from an accepted release.
+   acceptance on both OSes, verdict, marker, Latest.
+   **iOS TestFlight stays on the Mini** (`sm release ios`, 24 Dec 2026), for candidates and releases. The tail had a job
+   for it, which a switch always skipped; it is gone. **Release iOS** (`release-ios.yml`,
+   `apple/scripts/testflight-release`, `scripts/release_testflight.py`) is manual only, never beside the Mini for the
+   same release: each gives out build numbers on its own. It makes one build per version on a macOS runner, archive with
+   the tag's `ExportOptions-testflight.plist` signing, `widget_configuration.py archive` check, upload, processing wait
+   (30 minutes), internal-group assignment, What to Test from the release notes; an existing build of the version is
+   confirmed, never uploaded twice, so another dispatch resumes. Apple never delays or withholds an accepted release.
+   **TestFlight's internal group at publish, anything wider only after ACCEPTED** (owner, 14 Dec 2026). The internal
+   group is the owner's own testers, and a signed release candidate must be on the Mac and on TestFlight within 30
+   minutes of its request. A build of a release that is then not accepted stays in the internal group until the next
+   release supersedes it. An external group, beta review or an App Store submission is not built; when it is, it starts
+   only from an accepted release.
    A failed tail dispatches a fresh run of itself, up to 3 runs per version; a rerun of failed jobs cannot count. When
    it failed at the same step for the same reason as the run before it, it starts none and says so on the release commit
    (`release/tail`); the reason is what the failed jobs' error annotations say, and a failure that names none, or
@@ -127,20 +121,18 @@ Chosen option: **CI chain with bounded self-healing and policy-approved signing*
 What `sm` keeps: `sm release VERSION` starts the release (opens and merges the release PR through the queue), `sm
 release status` and `sm why VERSION` render `release_status.py`, a hold is the variable `RELEASE_HOLD`, and `sm`
 reports alarms and verifies the Mini. What it no longer does: approve the signing environment, rerun a candidate with a waiver, delete or recreate a
-tag, run recovery-pr or recovery-merge worktrees, or upload iOS builds from the Mini (`sm release ios` stays a manual
-fallback until the CI job has published one release).
+tag, or run recovery-pr or recovery-merge worktrees. It does upload the iOS builds, from the Mini (`sm release ios`).
 
 **Owner setup** (GitHub settings and secrets; CI never changes them):
 
 - Environment `macos-developer-id`: remove required reviewers and the wait timer; deployment branches and tags:
   selected, branch `main` only. Keep its secrets `HEINZEL_MAC_CERTIFICATE_B64`, `HEINZEL_MAC_CERTIFICATE_PASSWORD`,
   `HEINZEL_MAC_NOTARY_KEY_B64` and variables `HEINZEL_MAC_SIGNING_TEAM`, `HEINZEL_MAC_NOTARY_KEY_ID`,
-  `HEINZEL_MAC_NOTARY_ISSUER`. The Electron job uses the same ones.
+  `HEINZEL_MAC_NOTARY_ISSUER`.
 - New environment `app-store-connect`, branch `main` only, no reviewer, secrets `ASC_KEY_P8_B64` (the `heinzel-mini`
   API key, App Manager role; a separate Developer-role key for notarization), `HEINZEL_IOS_CERTIFICATE_B64` and `HEINZEL_IOS_CERTIFICATE_PASSWORD` (Apple
   Distribution `.p12`), `HEINZEL_IOS_PROFILE_B64` ("Heinzel iOS App Store Mini") and `HEINZEL_IOS_WIDGETS_PROFILE_B64`
-  ("Heinzel iOS Widgets App Store Mini"); variables `ASC_KEY_ID`, `ASC_ISSUER_ID`. Repository variable
-  `HEINZEL_IOS_TESTFLIGHT=true` turns the job on. Repository variables `RELEASE_HOLD` (empty) and `RELEASE_OPERATORS` (your login). Delete
+  ("Heinzel iOS Widgets App Store Mini"); variables `ASC_KEY_ID`, `ASC_ISSUER_ID`. Repository variables `RELEASE_HOLD` (empty) and `RELEASE_OPERATORS` (your login). Delete
   `HEINZEL_MAC_CANDIDATE_RUN` after the first release that derived its candidate.
 - `RELEASE_TOKEN` (fine-grained): Actions write on `heinzel-plugins` for the compose dispatch, Variables write on
   `heinzel` for hold and resume.
@@ -151,7 +143,7 @@ fallback until the CI job has published one release).
 ### Consequences
 
 - Good: a release needs no click after the merge; the 0.9.58 failures each have a bounded automatic path.
-- Good: Electron users get a notarized app; Gatekeeper accepts both Mac apps.
+- Good: Gatekeeper accepts the Mac app.
 - Bad: signing secrets are available to any job on protected `main` that names the environment; review of workflow
   changes on main and the policy step replace the click.
 - Bad: the known-flake registry must be kept current in Core; an expired entry turns a flake back into a stop.
@@ -159,9 +151,9 @@ fallback until the CI job has published one release).
 ### Confirmation
 
 Unit tests drive every decision of `release_retag.py`, `release_rerun.py`, `release_signing_policy.py`,
-`release_control.py`, `release_status.py`, `release_testflight.py`, `notary.py` and `sign-electron.py` with fake
-`gh`, App Store Connect, `notarytool`, `codesign` and `spctl`; a workflow test holds the environment allowlist, the
-hold gate before every write and the missing iOS-to-verdict edge; actionlint and zizmor check the workflows. The first hosted release proves the Apple steps.
+`release_control.py`, `release_status.py`, `release_testflight.py` and `notary.py` with fake `gh`, App Store Connect
+and `notarytool`; a workflow test holds the environment allowlist, the hold gate before every write and that no job
+starts the iOS build; actionlint and zizmor check the workflows. The first hosted release proves the Apple steps.
 
 ## More Information
 
