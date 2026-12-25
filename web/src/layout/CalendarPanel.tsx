@@ -29,7 +29,7 @@ import { CalendarLink, DayWeek, type Event, eventKey, useView, useWeek } from "@
 import { EventDetail, useEventDetail } from "@/calendar/EventDetail";
 import { GlanceGroup } from "@/calendar/GlanceSections";
 import { MeetingCards, MeetingProvider, PhoneActionBar, useMeetingContext } from "@/calendar/MeetingCards";
-import { httpsOnly } from "@/calendar/meetings";
+import { httpsOnly, notConnected } from "@/calendar/meetings";
 import { OperationDialog } from "@/components/OperationDialog";
 import { PaneAction, PaneActions, PaneTitle } from "@/components/PaneActions";
 import { Button } from "@/components/ui/button";
@@ -99,6 +99,12 @@ function Panel({ onClose }: { onClose: () => void }) {
   });
   // An expired sign-in explains the missing calendar choices and reminders: one message below says it, not three.
   const signedOut = isExpiredSignIn(week.data?.problem);
+  // Without a calendar there is nothing to choose and nothing to be reminded of: one sentence and one button say it.
+  const unconnected = notConnected(week.data?.problem);
+  const connect = () => {
+    onClose();
+    void navigate(`?settings=${CONNECTORS}`);
+  };
   const data = week.data && !week.data.problem ? week.data : undefined;
   const days = data
     ? groupWeek({ events: data.events, since: data.since, until: data.until, now, tz: data.timezone })
@@ -177,7 +183,7 @@ function Panel({ onClose }: { onClose: () => void }) {
         data-calendar-scroll={short ? "" : undefined}
         className={cn("min-h-0 flex-1", short ? "overflow-y-auto" : "flex flex-col")}
       >
-        {!signedOut && (
+        {!signedOut && !unconnected && (
           <div className="flex flex-wrap items-center justify-between gap-x-2 border-b border-border px-3 py-1">
             {week.data?.calendars?.length && week.data.adapter ? (
               <Button
@@ -205,16 +211,7 @@ function Panel({ onClose }: { onClose: () => void }) {
                           : "calendar.sourcesUnavailable",
                       )}
                   </p>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="pointer-coarse:min-h-11"
-                    onClick={() => {
-                      onClose();
-                      void navigate(`?settings=${CONNECTORS}`);
-                    }}
-                  >
+                  <Button type="button" variant="ghost" size="sm" className="pointer-coarse:min-h-11" onClick={connect}>
                     <Plug aria-hidden />
                     {t(week.data?.fix ? "calendar.connect" : "calendar.connectorSettings")}
                   </Button>
@@ -246,7 +243,7 @@ function Panel({ onClose }: { onClose: () => void }) {
             ))}
           </fieldset>
         )}
-        {!signedOut && <ReminderBand reminders={reminders} />}
+        {!signedOut && !unconnected && <ReminderBand reminders={reminders} />}
         <AsOf since={since} zone={week.data?.timezone ?? null} className="border-b border-border px-3 py-2" />
         {!week.isPlaceholderData && !!week.data?.warnings?.length && (
           <div role="status" className="border-b border-border px-3 py-2 text-sm">
@@ -278,6 +275,14 @@ function Panel({ onClose }: { onClose: () => void }) {
               <p>{t("calendar.loading")}</p>
             ) : !standing(week).shown ? (
               <p>{t("calendar.unavailable")}</p>
+            ) : unconnected ? (
+              <>
+                <p>{week.data?.problem}</p>
+                <Button type="button" variant="outline" size="sm" className="pointer-coarse:min-h-11" onClick={connect}>
+                  <Plug aria-hidden />
+                  {t("calendar.connect")}
+                </Button>
+              </>
             ) : week.data?.problem ? (
               <SignInProblem problem={week.data.problem} />
             ) : (
@@ -310,12 +315,12 @@ function Panel({ onClose }: { onClose: () => void }) {
         {state && <PhoneActionBar state={state} />}
         <PaneActions className="mx-3 mb-2">
           {/* Reminders off: the setting is the first step, so it leads in words. */}
-          {reminders.data && !reminders.data.enabled && (
+          {reminders.data && !reminders.data.enabled && !unconnected && (
             <PaneAction key="notifications" icon={Bell} to="?settings=notifications">
               {t("calendar.notificationSettings")}
             </PaneAction>
           )}
-          {setUp && (
+          {setUp && !unconnected && (
             <PaneAction key="background" icon={service === "paused" ? Play : BellRing} onClick={backgroundAction}>
               {t(service === "paused" ? "calendar.resumeBackground" : "calendar.setUpWorker")}
             </PaneAction>

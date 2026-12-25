@@ -157,23 +157,36 @@ it.each([
   expect(screen.getByTestId("calendar-settings-location")).toHaveTextContent("?settings=connectors");
 });
 
-it("shows how to connect when there is no calendar", async () => {
-  mockApi({
-    "/api/org/calendar": { ...weekOf([]), problem: "No calendar connected.", fix: "fixture-link" },
-    "/api/org/calendar-reminders-status": { enabled: false, service: "not installed" },
-  });
-  render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <MemoryRouter>
-        <CalendarPanel onClose={vi.fn()} />
-        <CalendarSettingsLocation />
-      </MemoryRouter>
-    </QueryClientProvider>,
-  );
-  expect(await screen.findByText("No calendar connected.")).toBeInTheDocument();
-  await userEvent.setup().click(screen.getByRole("button", { name: /Connect a calendar/ }));
-  expect(screen.getByTestId("calendar-settings-location")).toHaveTextContent("?settings=connectors");
-});
+it.each([true, false])(
+  "says once that there is no calendar, with one button to connect it (local: %s)",
+  async (local) => {
+    vi.spyOn(browser, "isLocalServer").mockReturnValue(local);
+    mockApi({
+      "/api/org/calendar": { ...weekOf([]), problem: "No calendar connected.", fix: "fixture-link" },
+      "/api/org/calendar-reminders-status": { enabled: false, service: "not installed" },
+    });
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter>
+          <CalendarPanel onClose={vi.fn()} />
+          <CalendarSettingsLocation />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    const said = await screen.findByText("No calendar connected.");
+    const panel = screen.getByRole("region", { name: "Calendar" });
+    await waitFor(() => expect(panel).toHaveTextContent(/^Calendar\s*No calendar connected\.\s*Connect a calendar…$/));
+    const buttons = within(panel).getAllByRole("button");
+    expect(buttons.map((button) => button.textContent || button.getAttribute("aria-label"))).toEqual([
+      "Close calendar",
+      "Connect a calendar…",
+    ]);
+    expect(within(panel).queryByRole("link")).not.toBeInTheDocument();
+    expect(said.nextElementSibling).toBe(buttons[1]);
+    await userEvent.setup().click(screen.getByRole("button", { name: /Connect a calendar/ }));
+    expect(screen.getByTestId("calendar-settings-location")).toHaveTextContent("?settings=connectors");
+  },
+);
 
 function renderIn(node: React.ReactNode) {
   return render(
@@ -774,6 +787,15 @@ it("hides the band while the background service delivers reminders, with nothing
   await screen.findByText("Standup");
   expect(screen.queryByText(/Meeting reminders|Calendar reminders|state is unavailable/)).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Turn off reminders on this computer" })).not.toBeInTheDocument();
+});
+
+it("still offers removing the separate worker when no calendar is connected any more", async () => {
+  mockApi({
+    "/api/org/calendar": { ...weekOf([]), problem: "No calendar connected.", fix: "fixture-link" },
+    "/api/org/calendar-reminders-status": { enabled: true, service: "running", owner: "worker" },
+  });
+  renderIn(<CalendarPanel onClose={vi.fn()} />);
+  expect(await screen.findByRole("button", { name: "Turn off reminders on this computer" })).toBeInTheDocument();
 });
 
 it("hides the band while the separate worker runs, and offers removing it", async () => {

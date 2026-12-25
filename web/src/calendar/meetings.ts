@@ -29,6 +29,10 @@ import { conferenceLink, conferenceProvider } from "@/lib/conferenceLink";
 import { openLink } from "@/lib/openLink";
 
 /** One act of the row, as the server decided it: which, in which order, and which one is the filled button. */
+/** What the server says while no calendar is connected, which is no fault: there is one to connect. */
+export const notConnected = (problem: string | null | undefined): boolean =>
+  !!problem && /^No calendar connected/.test(problem);
+
 export type Choice = Required<SchemaChoice>;
 export type Act = Choice["act"];
 export type Answer = "accepted" | "declined" | "tentative" | "pending";
