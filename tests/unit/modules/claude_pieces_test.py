@@ -152,7 +152,8 @@ def test_a_program_offers_it_when_its_help_defines_the_options(helps, offers):
         ('{"kind": "text", "text": "\\ud83c\\udf3b and \\ud83c', "\N{SUNFLOWER} and "),
         ('{"kind": "text", "text": "{\\"report\\": \\"Hell', ""),  # the output written out, which hz reads as such
         ('{"kind": "tool", "name": "final_result", "arguments": {"report": "Done, an', "Done, an"),
-        ('{"kind": "tool", "name": null, "arguments": {"report": "Done', "Done"),
+        ('{"kind": "tool", "name": null, "arguments": {"report": "Done, an', "Done, an"),
+        ('{"kind": "tool", "name": null, "arguments": {"report": "Done', ""),  # one word waits for what may follow
         ('{"kind": "tool", "name": "final_result", "arguments": {"report": "Done", "summary": "All', "All"),
         ('{"kind": "tool", "name": "use_tool", "arguments": {"report": "not for people', ""),
         ('{"kind": "tool", "arguments": {"question": "Which flat did the bank refuse', ""),  # whose it is comes later

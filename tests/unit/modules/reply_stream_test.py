@@ -265,11 +265,12 @@ def test_only_a_model_that_streams_gets_the_relay():
     ("arguments", "expected"),
     [
         ('{"report": "Answered", "summary": "Good morning, ev', "Good morning, ev"),
-        ('{"report": "Answ', "Answ"),
+        ('{"report": "Answ', None),
+        ('{"report": "Good morning, ev', "Good morning, ev"),
         ('{"report": "Answered", "summary": "', None),  # the field people read has begun: its first word comes
         ('{"summary": "Done", "report": "Answered"}', "Done"),
         ('{"report": "That needs a day.", "question": "Which d', "That needs a day.\n\nWhich d"),
-        ('{"report": "Answered", "question": null, "summary": null}', "Answered"),
+        ('{"report": "Good morning", "question": null, "summary": null}', "Good morning"),
         ('{"reason": "Nothing new", "lessons": [], "nothing_to_do": true', None),  # none of these is for people
         ('{"question": "Which day?"}', "Which day?"),
         ('{"summary": "Done", "question": "Next?"}', "Done\n\nNext?"),

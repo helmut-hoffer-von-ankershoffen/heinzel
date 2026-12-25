@@ -1,12 +1,14 @@
-"""What a person reads of an answer: all that is written for them, once, and in the same order while it is written."""
+"""What a person reads of an answer: what is written for them, once, and in the same order while it is written.
+
+The answers are of the kinds Claude's API gave to made-up requests, shortened.
+"""
 
 import json
-from itertools import pairwise, permutations
+from itertools import pairwise
 
 import pytest
-from pydantic_core import from_json
 
-from heinzel.modules.heinzel._answer_said import answer_of, growing
+from heinzel.modules.heinzel._answer_said import answer_of
 from heinzel.modules.heinzel._claude_pieces import words
 from heinzel.modules.heinzel._engine import Outcome
 from heinzel.modules.heinzel._reply_stream import reply_text
@@ -20,8 +22,10 @@ GARDEN = (
 GARDEN_ASKS = "Would you like that Monday reminder, and at what time?"
 PIZZA = "Ganz von allein jeden Freitag bestellen kann ich nicht: Eine Bestellung braucht immer dein Ja."
 PIZZA_ASKS = "Um wie viel Uhr soll die Erinnerung freitags kommen, zum Beispiel um 18 Uhr?"
-CARD = "Helga's card is just below. Press its button and she starts."
-LONG = "Today is quiet. At **10:00** there is a call, and at 15:00 somebody comes about the heating."
+CARD = "Helga's card is right below: its button starts the morning brief, which runs every day at 07:00."
+NOTE = "Proposed Helga, a morning brief every day at 07:00; waiting for the person's press."
+FIRST = "Nothing more today, but three mails wait for your answer."
+LONG = f"{FIRST}\n\n**Tomorrow**\n- **09:30** Team weekly\n\n**To answer**\n- Tom, by noon\n- Jonas, today"
 
 
 @pytest.mark.parametrize(
@@ -29,16 +33,19 @@ LONG = "Today is quiet. At **10:00** there is a call, and at 15:00 somebody come
     [
         ({"report": GARDEN, "question": GARDEN_ASKS}, f"{GARDEN}\n\n{GARDEN_ASKS}"),
         ({"report": PIZZA, "question": PIZZA_ASKS}, f"{PIZZA}\n\n{PIZZA_ASKS}"),
-        ({"report": CARD, "summary": "Helga is ready."}, f"Helga is ready.\n\n{CARD}"),
-        ({"report": CARD, "summary": LONG, "question": "Shall I?"}, f"{LONG}\n\n{CARD}\n\nShall I?"),
+        # A note about the answer is none, whatever language it is in.
+        ({"report": CARD, "summary": NOTE}, CARD),
+        ({"report": PIZZA, "summary": "Help shown.", "question": PIZZA_ASKS}, f"{PIZZA}\n\n{PIZZA_ASKS}"),
+        # The whole text, as hz asks it of a job, also when its first sentence is not word for word the same.
+        ({"report": FIRST, "summary": LONG}, LONG),
+        ({"report": "Today is over; three mails need you.", "summary": LONG}, LONG),
+        ({"report": f"{LONG[:90]}…", "summary": LONG}, LONG),  # one shortened by hz
+        ({"report": "Done.", "summary": "Your reminder now comes in German."}, "Your reminder now comes in German."),
+        ({"report": "Answered", "summary": "Hello"}, "Hello"),
         # Nothing twice.
         ({"report": f"{PIZZA} {PIZZA_ASKS}", "question": PIZZA_ASKS}, f"{PIZZA} {PIZZA_ASKS}"),
         ({"report": "When?", "question": "When shall I remind you?"}, "When shall I remind you?"),
         ({"report": PIZZA_ASKS, "question": PIZZA_ASKS}, PIZZA_ASKS),
-        ({"report": "Today is quiet.", "summary": LONG}, LONG),  # as hz asks it of a job
-        ({"report": "Today is quiet. At 10:00 there is a c…", "summary": LONG}, LONG),  # one shortened by hz
-        ({"report": LONG, "summary": "Today is quiet."}, LONG),
-        ({"report": "Answered", "summary": "Good morning!"}, "Good morning!"),
         ({"report": "No.", "question": "Shall I try it tomorrow?"}, "No.\n\nShall I try it tomorrow?"),
         # One field, as Claude Code fills it, and every field, as the models of ChatGPT do.
         ({"report": CARD}, CARD),
@@ -49,7 +56,7 @@ LONG = "Today is quiet. At **10:00** there is a call, and at 15:00 somebody come
         ({"report": CARD, "nothing_to_do": True, "reason": "Nothing came in"}, CARD),
     ],
 )
-def test_all_that_is_written_for_the_person_is_read_once(fields, read):
+def test_what_is_written_for_the_person_is_read_once(fields, read):
     assert answer_of(fields) == read
     assert answer_of(dict(Outcome.model_validate(fields))) == read
 
@@ -71,7 +78,10 @@ def jumps(screens):
 ANSWERS = [
     {"report": GARDEN, "question": GARDEN_ASKS},
     {"report": f"{PIZZA} {PIZZA_ASKS}", "question": PIZZA_ASKS},
-    {"report": "Today is quiet.", "summary": LONG},
+    {"report": FIRST, "summary": LONG},
+    {"report": CARD, "summary": NOTE},
+    {"report": "Done.", "summary": LONG},
+    {"report": "No.", "question": PIZZA_ASKS},
     {"report": CARD},
     {"report": CARD, "summary": None, "question": None},
 ]
@@ -87,22 +97,25 @@ def test_the_words_only_grow_and_end_as_the_answer(fields):
     assert shown(call, lambda form: words(form, frozenset({"final_result"}))) == screens  # Claude Code's way
 
 
-@pytest.mark.parametrize("order", list(permutations(("summary", "report", "question"))))
-def test_what_belongs_in_front_comes_once_and_whole_whatever_order_they_are_written_in(order):
-    fields = {"summary": LONG, "report": CARD, "question": "Shall I?"}
+@pytest.mark.parametrize(
+    ("order", "times"),
+    [
+        (("report", "summary", "question"), 0),
+        (("report", "question", "summary"), 0),
+        (("question", "report", "summary"), 1),  # the answer comes in front of the question
+        (("summary", "report", "question"), 1),  # the answer takes the place of the note
+        (("summary", "question", "report"), 1),
+        (("question", "summary", "report"), 2),
+    ],
+)
+def test_what_takes_the_place_of_other_words_comes_once_and_whole(order, times):
+    fields = {"summary": NOTE, "report": CARD, "question": "Shall I?"}
     screens = shown(json.dumps({name: fields[name] for name in order}), reply_text)
-    assert screens[-1] == f"{LONG}\n\n{CARD}\n\nShall I?"
-    late = [name for at, name in enumerate(order) if any(order.index(name) > order.index(x) for x in after(name))]
-    assert len(jumps(screens)) == len(late)
+    assert screens[-1] == f"{CARD}\n\nShall I?"
+    assert len(jumps(screens)) == times
 
 
-def after(name):
-    order = ("summary", "report", "question")
-    return order[order.index(name) + 1 :]
-
-
-def test_a_field_still_being_written_never_takes_away_what_stands_there():
-    form = json.dumps({"question": "When?", "report": CARD})
-    for at in range(form.index("report"), len(form) - 2):
-        written = from_json(form[:at], allow_partial="trailing-strings")
-        assert growing(written, from_json(form[:at], allow_partial=True)) == "When?"
+def test_a_lone_word_waits_for_what_may_follow():
+    form = json.dumps({"report": "Done.", "summary": LONG})
+    assert shown(form, reply_text)[1] == LONG[0]
+    assert shown(json.dumps({"report": "Done."}), reply_text) == [""]  # it comes with the end

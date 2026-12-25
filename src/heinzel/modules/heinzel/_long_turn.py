@@ -56,7 +56,7 @@ _UNANSWERED: frozenset[TurnEnding | None] = HALTS.union(("tokens", "provider"))
 _LET_GO = 1.0
 """How long a stopped model request may take to end before the turn closes without it, in seconds."""
 _CLOSING = (
-    "This turn ends now because {reason}. No tool can be called any more. Answer the person in `summary`, in plain "
+    "This turn ends now because {reason}. No tool can be called any more. Answer the person in `report`, in plain "
     "words and in the language of the conversation: what is done, what is still open and what you would do next. "
     "Claim nothing that the results above do not show. The person can tell you to go on."
 )
