@@ -38,12 +38,11 @@ class Looks[T]:
         if _at_work.get() is self:
             msg = "A health check asked the Doctor for its report. The Doctor is waiting for that check."
             raise HeinzelError(msg)
+        mine = Future[T]()
         with self._guard:
-            coming = self._next.get(reader)
-            if coming is None:
-                answer = self._next[reader] = Future[T]()
-        if coming is not None:
-            return self._shared(reader, coming)
+            answer = self._next.setdefault(reader, mine)
+        if answer is not mine:
+            return self._shared(reader, answer)
         try:
             turn = self._turn()
             mark = _at_work.set(self)
