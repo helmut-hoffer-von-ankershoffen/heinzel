@@ -2,6 +2,7 @@
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._activity",
+    "heinzel.modules.heinzel._job_records",
     "heinzel.modules.heinzel._left_turns",
     "heinzel.modules.heinzel._session_bodies",
     "heinzel.modules.heinzel._session_protocol",
@@ -36,6 +37,7 @@ from heinzel.modules.heinzel._activity import (
     recently,
     run_counts,
 )
+from heinzel.modules.heinzel._job_records import message_runs, open_asks
 from heinzel.modules.heinzel._left_turns import left_messages, queue_head
 from heinzel.modules.heinzel._levels import HeinzelIntelligence, LevelChange
 from heinzel.modules.heinzel._personal_profile import PersonalProfile
@@ -1747,7 +1749,7 @@ class SessionCrud(ApprovalIssuer):
         if more:
             encoded = _Cursor(v=1, session_id=session_id, after=page[-1].seq).model_dump_json().encode()
             next_cursor = base64.urlsafe_b64encode(encoded).decode().rstrip("=")
-        projected = [self.read_message(session_id, event) for event in page]
+        projected = self._messages(session_id, events, page)
         head = queue_head(events, self.repository.principal_id)
         if search_jump and (not projected or projected[0].status == "expired"):
             msg = "This search result is no longer retained; run the search again"
@@ -1792,7 +1794,17 @@ class SessionCrud(ApprovalIssuer):
             raise HeinzelError(msg)
         events = self.repository.control_read(session_id).events
         messages = [event for event in events if event.kind in _VISIBLE_KINDS]
-        return [self.read_message(session_id, event) for event in messages[-limit:]]
+        return self._messages(session_id, events, messages[-limit:])
+
+    def _messages(self, session_id: str, events: list[SessionEvent], page: list[SessionEvent]) -> list[SessionMessage]:
+        """The messages of `page`, each with the job's run it belongs to."""
+        runs = message_runs(events, self.clock())
+        return [
+            self.read_message(session_id, event).model_copy(
+                update={"job_run": runs.get(str(event.data.get("message_id"))) or runs.get(event.key or "")}
+            )
+            for event in page
+        ]
 
     def listing(self) -> SessionList:
         """Include new uncontracted chats; catalog/control journals never become phantom agents.
@@ -1815,7 +1827,7 @@ class SessionCrud(ApprovalIssuer):
             runs = run_counts(events, now)
             # Reuses the schedule view already read: no extra bodies. Drafts of the deleted captured-write preview
             # stay in the journal, unread.
-            waiting = int(schedule is not None and schedule.status == "proposed")
+            waiting = int(schedule is not None and schedule.status == "proposed") + open_asks(events)
             facts = ActivityFacts(
                 paused=state == "paused",
                 stuck=runs.last_run_failed,

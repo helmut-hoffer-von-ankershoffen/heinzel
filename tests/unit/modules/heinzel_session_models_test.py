@@ -135,6 +135,6 @@ def test_a_summary_without_counts_is_idle_with_nothing_open():
 
 def test_the_waiting_count_names_what_it_counts():
     description = SessionSummary.model_fields["waiting_count"].description or ""
-    assert "write drafts" in description
+    assert "open questions about jobs" in description
     assert "check-in proposal" in description
     assert "contract" not in description
