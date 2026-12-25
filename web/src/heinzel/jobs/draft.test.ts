@@ -42,6 +42,11 @@ it.each([
   [{ line: "" }, "line", "Write the command."],
   [{ line: "ls | wc" }, "line", "One program and its words, no shell. A word that holds such a sign goes in quotes."],
   [
+    { line: "bin/check-links --json" },
+    "line",
+    "Start with the program's name alone, like sh or python3, not with bin/check-links",
+  ],
+  [
     { line: "git log --since={yesterday}" },
     "line",
     "The date must stand alone, with spaces around it: --since={yesterday}",

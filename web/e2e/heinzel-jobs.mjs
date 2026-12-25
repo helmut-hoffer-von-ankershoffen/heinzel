@@ -40,7 +40,7 @@ const blog = {
           reading: "HTTP/2 200 is good. Anything else is not.",
         }),
         command("What was written since yesterday", ["git", "log", "--oneline", "--since", "{yesterday}"]),
-        command("Links that lead nowhere", ["bin/check-links", "--json"], {
+        command("Links that lead nowhere", ["sh", "bin/check-links", "--json"], {
           codes: [0, 1],
           keep: ["broken", "checked"],
           timeout_seconds: 600,
@@ -60,7 +60,7 @@ const more = {
       commands: [
         ...blog.may[0].commands,
         command("How full the disk is", ["df", "-h", "/"]),
-        command("Comments that wait for an answer", ["bin/comments", "--open", "--since", "{yesterday}"]),
+        command("Comments that wait for an answer", ["sh", "bin/comments", "--open", "--since", "{yesterday}"]),
       ],
     },
     { kind: "read", data: "calendar" },
@@ -108,7 +108,7 @@ const seen = [
   },
   {
     says: "Links that lead nowhere",
-    command: "bin/check-links --json",
+    command: "links --json",
     outcome: "missing",
     exit_code: null,
     seconds: 0,
@@ -126,7 +126,7 @@ const run = (id, rest = {}) => ({
   outcome: "done",
   reason: "",
   report:
-    "## One thing needs you\n\nThe page answers. I could **not find out** whether links are dead: the program is not there.\n\n- Look at `bin/check-links`.",
+    "## One thing needs you\n\nThe page answers. I could **not find out** whether links are dead: the program is not there.\n\n- Look at `links`.",
   answers: [],
   ...rest,
 });

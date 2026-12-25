@@ -192,6 +192,8 @@ export function JobAsk({
         </Part>
       )}
       {problem && <p role="alert">{problem}</p>}
+      {/* Whoever has just pressed looks here, at the end of a long card, and does not see the note at its top. */}
+      {text.changed && <p className="text-warn">{t("jobs.ask.changedAbove")}</p>}
       <div className="flex flex-wrap gap-2">
         {([true, false] as const).map((yes) => (
           <Button

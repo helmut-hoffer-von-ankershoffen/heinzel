@@ -21,11 +21,11 @@ function State({ view }: { view: JobView }) {
   return <Badge tone="ok">{t("jobs.state.on")}</Badge>;
 }
 
+/** When it runs next; without the background service nothing starts it, which one box below says for all jobs. */
 function nextWords(view: JobView, service: boolean, zone: string): string | null {
   if (view.problem) return null;
   if (view.state === "paused") return t("jobs.row.paused");
-  if (!view.next_run) return null;
-  return service ? t("jobs.row.next", { when: momentWords(view.next_run, zone) }) : t("jobs.row.noService");
+  return view.next_run && service ? t("jobs.row.next", { when: momentWords(view.next_run, zone) }) : null;
 }
 
 export function JobRow({

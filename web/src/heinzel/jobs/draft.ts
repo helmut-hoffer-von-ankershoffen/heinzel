@@ -135,6 +135,8 @@ export function lineProblem(line: string): string | null {
   if (!line.trim()) return t("jobs.form.needLine");
   const { words, problem } = readWords(line);
   if (problem) return t(`jobs.form.line.${problem}`);
+  // hz looks a program up by its name, so it never runs one that somebody put into the folder.
+  if (words[0]?.includes("/")) return t("jobs.form.line.folder", { word: words[0] });
   if (words.length > 40) return t("jobs.form.line.long");
   const inside = words.find((word) => DATES.some((date) => word.includes(date) && word !== date));
   return inside ? t("jobs.form.line.date", { word: inside }) : null;

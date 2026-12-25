@@ -23,7 +23,7 @@ const answers = [
   },
   {
     says: "Dead links",
-    command: "bin/check-links",
+    command: "sh bin/check-links",
     outcome: "failed",
     exit_code: 2,
     seconds: 1,
@@ -154,7 +154,6 @@ it("says once that nothing starts by itself without the background service", asy
   expect(
     await screen.findByText("No job starts by itself, because the background service is off."),
   ).toBeInTheDocument();
-  expect(screen.getByText("Nothing starts it by itself yet.")).toBeInTheDocument();
   expect(screen.queryByText(/^Runs next/)).not.toBeInTheDocument();
   await waitFor(() => expect(screen.getByRole("button", { name: "Turn it on" })).toBeEnabled());
 });
@@ -196,6 +195,27 @@ it("changes a job in the same form and ends with the same card", async () => {
   expect(await form.findByText(/^Look after the blog is on\./)).toBeInTheDocument();
   await userEvent.click(form.getByRole("button", { name: "Done" }));
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
+
+it("brings the keyboard to what was added, and back to the button after a removal", async () => {
+  show(heinzelJobs());
+  await userEvent.click(await screen.findByRole("button", { name: "Give it a job" }));
+  const form = within(await screen.findByRole("dialog"));
+  await userEvent.click(form.getByRole("button", { name: "Watch the backup" }));
+  await userEvent.click(form.getByRole("button", { name: "Next" }));
+  await userEvent.click(form.getByRole("button", { name: "Another time" }));
+  await waitFor(() => expect(form.getByLabelText("Time 2")).toHaveFocus());
+  await userEvent.click(form.getByRole("button", { name: "Remove Time 2" }));
+  await waitFor(() => expect(form.getByRole("button", { name: "Another time" })).toHaveFocus());
+  await userEvent.click(form.getByRole("button", { name: "Next" }));
+  await userEvent.click(form.getByRole("button", { name: "Let it run a command" }));
+  await waitFor(() => expect(form.getByLabelText("The folder it runs in")).toHaveFocus());
+  await userEvent.click(form.getByRole("button", { name: "Another command" }));
+  await waitFor(() => expect(form.getAllByLabelText("What does it tell you?")[1]).toHaveFocus());
+  await userEvent.click(form.getByRole("button", { name: "Remove this command: 2" }));
+  await waitFor(() => expect(form.getByRole("button", { name: "Another command" })).toHaveFocus());
+  await userEvent.click(form.getByRole("button", { name: "Remove this command: 1" }));
+  await waitFor(() => expect(form.getByRole("button", { name: "Let it run a command" })).toHaveFocus());
 });
 
 it("asks once before it throws written words away, and says why hz takes a job not", async () => {

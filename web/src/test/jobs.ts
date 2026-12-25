@@ -18,7 +18,10 @@ export const blogCommands: JobCommand[] = [
     reading: "HTTP/2 200 is good. Anything else is not.",
   }),
   command("What was written since yesterday", ["git", "log", "--oneline", "--since", "{yesterday}"]),
-  command("Links that lead nowhere", ["bin/check-links", "--json"], { codes: [0, 1], keep: ["broken", "checked"] }),
+  command("Links that lead nowhere", ["sh", "bin/check-links", "--json"], {
+    codes: [0, 1],
+    keep: ["broken", "checked"],
+  }),
 ];
 
 export const job = (more: Partial<HeinzelJob> = {}): HeinzelJob => ({

@@ -107,7 +107,9 @@ export function JobForm({
     else onClose();
   };
   const now = STEPS[step] ?? "what";
-  const props = { draft, problems, onChange: change };
+  const focus = (place: string) =>
+    requestAnimationFrame(() => body.current?.querySelector<HTMLElement>(`[data-place="${place}"]`)?.focus());
+  const props = { draft, problems, onChange: change, onFocus: focus };
   return (
     <>
       {createPortal(
@@ -133,7 +135,12 @@ export function JobForm({
                 <p className="text-xs text-muted-foreground">
                   {t("jobs.form.step", { step: step + 1, count: STEPS.length })}
                 </p>
-                <h2 id={title} ref={head} tabIndex={-1} className="font-semibold outline-none [overflow-wrap:anywhere]">
+                <h2
+                  id={title}
+                  ref={head}
+                  tabIndex={-1}
+                  className="mt-1 font-semibold outline-none [overflow-wrap:anywhere]"
+                >
                   {t(`jobs.form.head.${now}`, { name })}
                 </h2>
               </div>
@@ -143,7 +150,7 @@ export function JobForm({
                 </PaneAction>
               </div>
             </header>
-            <div ref={body} className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-4">
+            <div ref={body} className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-4 [&>*]:shrink-0">
               {now === "what" && <WhatStep {...props} />}
               {now === "when" && <WhenStep {...props} />}
               {now === "may" && <MayStep {...props} />}

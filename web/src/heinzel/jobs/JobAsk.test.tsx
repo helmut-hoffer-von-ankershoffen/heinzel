@@ -39,7 +39,7 @@ it("says who asks, what, when, all it may do and how it tells, with two equal an
   expect([...region.querySelectorAll("code")].map((code) => code.textContent)).toEqual([
     "curl --silent --head https://blog.example/",
     "git log --oneline --since {yesterday}",
-    "bin/check-links --json",
+    "sh bin/check-links --json",
   ]);
   expect(region.querySelector("details")).toBeNull();
   expect(within(region).queryByText("New")).toBeNull();
@@ -116,6 +116,10 @@ it("says that its text has changed, and takes no press before it can be read", (
   const { rerender } = render(card(ask(), { onAnswer }));
   rerender(card(ask({ digest: "b".repeat(64), job: job({ title: "Look after both blogs" }) }), { onAnswer }));
   expect(screen.getByRole("status")).toHaveTextContent("This question has changed.");
+  // Said again right above the buttons: a long card's top is not on the screen of whoever has just pressed.
+  expect(screen.getByRole("button", { name: "No" }).parentElement?.previousElementSibling).toHaveTextContent(
+    "The text above has changed. Read it again before you answer.",
+  );
   expect(screen.getByRole("heading", { level: 3 })).toHaveTextContent("Look after both blogs");
   const yes = screen.getByRole("button", { name: "Yes, do this" });
   expect(yes).toBeDisabled();

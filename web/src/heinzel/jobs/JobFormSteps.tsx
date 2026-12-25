@@ -26,6 +26,8 @@ type StepProps = {
   /** What is missing, by field; empty until the person asked for the next step. */
   problems: Record<string, string>;
   onChange: (next: Draft) => void;
+  /** Bring the keyboard to a field that was just added, or to the button that adds one after a removal. */
+  onFocus: (place: string) => void;
 };
 
 const inputClass =
@@ -137,7 +139,7 @@ const inSentence = (words: string) => words.replace(/^(Every|Weekdays|Weekends)/
 
 const TELLS: readonly Tell[] = ["needs-you", "every-time", "never"];
 
-export function WhenStep({ draft, problems, onChange }: StepProps) {
+export function WhenStep({ draft, problems, onChange, onFocus }: StepProps) {
   const group = useId();
   const setTime = (at: number, value: string) =>
     onChange({ ...draft, times: draft.times.map((time, index) => (index === at ? value : time)) });
@@ -191,6 +193,7 @@ export function WhenStep({ draft, problems, onChange }: StepProps) {
                 <li key={index} className="flex items-center gap-1">
                   <input
                     type="time"
+                    data-place={`time-${index}`}
                     aria-label={t("jobs.form.time", { number: index + 1 })}
                     value={time}
                     onChange={(event) => setTime(index, event.target.value)}
@@ -202,9 +205,14 @@ export function WhenStep({ draft, problems, onChange }: StepProps) {
                       variant="ghost"
                       size="icon"
                       data-pane-action
-                      aria-label={t("jobs.form.timeRemove", { time: time || String(index + 1) })}
-                      title={t("jobs.form.timeRemove", { time: time || String(index + 1) })}
-                      onClick={() => onChange({ ...draft, times: draft.times.filter((_, at) => at !== index) })}
+                      aria-label={t("jobs.form.timeRemove", {
+                        time: time || t("jobs.form.time", { number: index + 1 }),
+                      })}
+                      title={t("jobs.form.timeRemove", { time: time || t("jobs.form.time", { number: index + 1 }) })}
+                      onClick={() => {
+                        onChange({ ...draft, times: draft.times.filter((_, at) => at !== index) });
+                        onFocus("time-add");
+                      }}
                     >
                       <X aria-hidden />
                     </Button>
@@ -216,8 +224,12 @@ export function WhenStep({ draft, problems, onChange }: StepProps) {
               <Button
                 type="button"
                 data-pane-action
+                data-place="time-add"
                 className="self-start"
-                onClick={() => onChange({ ...draft, times: [...draft.times, ""] })}
+                onClick={() => {
+                  onChange({ ...draft, times: [...draft.times, ""] });
+                  onFocus(`time-${draft.times.length}`);
+                }}
               >
                 <Plus aria-hidden />
                 {t("jobs.form.timeAdd")}
@@ -332,6 +344,7 @@ function CommandFields({
         {(field) => (
           <input
             {...field}
+            data-place={key}
             value={command.says}
             maxLength={120}
             autoComplete="off"
@@ -434,7 +447,7 @@ function CommandFields({
   );
 }
 
-export function MayStep({ draft, problems, onChange }: StepProps) {
+export function MayStep({ draft, problems, onChange, onFocus }: StepProps) {
   const setFolder = (key: string, change: (folder: DraftFolder) => DraftFolder) =>
     onChange({
       ...draft,
@@ -457,6 +470,7 @@ export function MayStep({ draft, problems, onChange }: StepProps) {
             {(field) => (
               <input
                 {...field}
+                data-place={folder.key}
                 value={folder.folder}
                 maxLength={1000}
                 autoComplete="off"
@@ -481,12 +495,13 @@ export function MayStep({ draft, problems, onChange }: StepProps) {
                     commands: one.commands.map((old) => (old.key === next.key ? next : old)),
                   }))
                 }
-                onRemove={() =>
+                onRemove={() => {
                   setFolder(folder.key, (one) => ({
                     ...one,
                     commands: one.commands.filter((old) => old.key !== command.key),
-                  }))
-                }
+                  }));
+                  onFocus(folder.commands.length > 1 ? `${folder.key}-add` : "folder-add");
+                }}
               />
             ))}
           </ol>
@@ -494,8 +509,13 @@ export function MayStep({ draft, problems, onChange }: StepProps) {
             <Button
               type="button"
               data-pane-action
+              data-place={`${folder.key}-add`}
               className="self-start"
-              onClick={() => setFolder(folder.key, (one) => ({ ...one, commands: [...one.commands, emptyCommand()] }))}
+              onClick={() => {
+                const added = emptyCommand();
+                setFolder(folder.key, (one) => ({ ...one, commands: [...one.commands, added] }));
+                onFocus(added.key);
+              }}
             >
               <Plus aria-hidden />
               {t("jobs.form.commandAdd")}
@@ -507,8 +527,13 @@ export function MayStep({ draft, problems, onChange }: StepProps) {
         <Button
           type="button"
           data-pane-action
+          data-place="folder-add"
           className="self-start"
-          onClick={() => onChange({ ...draft, folders: [...draft.folders, emptyFolder()] })}
+          onClick={() => {
+            const added = emptyFolder();
+            onChange({ ...draft, folders: [...draft.folders, added] });
+            onFocus(added.key);
+          }}
         >
           <Plus aria-hidden />
           {t(draft.folders.length ? "jobs.form.folderAdd" : "jobs.form.commandFirst")}
