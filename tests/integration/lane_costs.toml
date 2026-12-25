@@ -159,6 +159,7 @@
 "integration/org_countdown_extend_followup_test.py" = 0.8
 "integration/org_sync_test.py" = 1.2
 "integration/org_test.py" = 2.3
+"integration/own_folders_test.py" = 3.8
 "integration/playbook_chat_test.py" = 1.2
 "integration/playbook_test.py" = 2.9
 "integration/plugin_docs_test.py" = 1.5
@@ -420,6 +421,7 @@
 "integration/org_countdown_extend_followup_test.py" = 0.8
 "integration/org_sync_test.py" = 1.2
 "integration/org_test.py" = 2.3
+"integration/own_folders_test.py" = 3.8
 "integration/playbook_chat_test.py" = 1.2
 "integration/playbook_test.py" = 2.9
 "integration/plugin_docs_test.py" = 1.5
