@@ -73,6 +73,7 @@ it("gives no control the look of a link", () => {
 const NAV_ROWS: Record<string, string> = {
   "../notifications/TodayNotifications.tsx": "KEEP: notice row with a chevron",
   "../pages/Contracts.tsx": "KEEP: contract row with a chevron",
+  "../components/StatusLines.tsx": "KEEP: a line of a pane that does something itself, with a chevron",
   "../pages/Heinzelmaennchen.tsx": "KEEP: Heinzel name cell with a chevron",
 };
 // Files that still mark a row or fact `data-prose-link`; each leaves with its conversion. Only shrinks.
