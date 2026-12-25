@@ -17,6 +17,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._key_total",
     "heinzel.modules.heinzel._models",
     "heinzel.modules.heinzel._notice_identity",
+    "heinzel.modules.heinzel._turn_stop",
 ]
 
 import logging
@@ -34,6 +35,7 @@ from heinzel.modules.heinzel._chat_access import key_pays
 from heinzel.modules.heinzel._key_total import KeyTotal
 from heinzel.modules.heinzel._models import HeinzelSettings
 from heinzel.modules.heinzel._notice_identity import notice_helper
+from heinzel.modules.heinzel._turn_stop import stop_wanted
 from heinzel.spec._ai_model_types import PluginModelError
 
 if TYPE_CHECKING:
@@ -228,6 +230,16 @@ class KeyLimit:
             KeyTotal(self.crud.repository).paid(asked.month, asked.request, usd)
         except Exception as exc:  # noqa: BLE001 - the answer is there; the sum is too high, never too low
             log_event(logger, "heinzel.key_limit.price_not_kept", level=logging.WARNING, error=type(exc).__name__)
+
+    def stopped(self) -> bool:
+        """Whether the person pressed Stop on this turn, by the conversation's own record; False when hz can't tell."""
+        try:
+            return (
+                not self.job and stop_wanted(self.crud.repository.control_read(self.session).events, self.turn) is True
+            )
+        except Exception as exc:  # noqa: BLE001 - then the most goes on counting
+            log_event(logger, "heinzel.key_limit.stop_not_read", level=logging.WARNING, error=type(exc).__name__)
+            return False
 
     def _check(self, costs: "SessionCosts") -> None:
         if KeyTotal(self.crud.repository).spent(first_of_month()) >= costs.all_month_max_usd:

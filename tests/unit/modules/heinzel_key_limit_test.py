@@ -1,6 +1,10 @@
 """What a Heinzel may cost when a key pays for each answer: one message, a month, its jobs, and how it goes on."""
 
 import asyncio
+import contextlib
+import os
+import threading
+import time
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -15,13 +19,23 @@ from pydantic_ai.exceptions import (
     UnexpectedModelBehavior,
     UsageLimitExceeded,
 )
-from pydantic_ai.messages import ModelResponse, ToolCallPart
+from pydantic_ai.messages import (
+    BinaryContent,
+    DocumentUrl,
+    ImageUrl,
+    ModelRequest,
+    ModelResponse,
+    ThinkingPart,
+    ToolCallPart,
+    ToolReturnPart,
+    UserPromptPart,
+)
 from pydantic_ai.models.function import FunctionModel
 from pydantic_ai.usage import RequestUsage
 
 from heinzel import CurrentUser, HeinzelError, JobInactive, SessionEvent, UsageEntry
 from heinzel.kernel import ModelOffer
-from heinzel.modules.heinzel import _job_runs, _job_turn, _key_limit
+from heinzel.modules.heinzel import _job_runs, _job_turn, _key_limit, _plugin_turn
 from heinzel.modules.heinzel._key_limit import ASKED, BILLED, LimitReachedError, billed, first_of_month, month_used_up
 from heinzel.modules.heinzel._key_total import KeyTotal
 from heinzel.modules.heinzel._level_operations import level_view
@@ -30,6 +44,7 @@ from heinzel.modules.heinzel._plugin_turn import guard
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import MessageRequest, SessionCosts
 from heinzel.modules.heinzel._session_repository import PersonalSessionRepository
+from heinzel.modules.heinzel._turn_stop import STOP
 from heinzel.spec._ai_model_types import PluginModelError
 from tests.unit.modules.heinzel_job_runs_test import House
 from tests.unit.modules.user_chat_plugin_test import Paid, Settings, answer, service
@@ -287,7 +302,7 @@ class SlowHouse(DearHouse):
 
 def test_requests_that_time_out_reach_a_limit_too(tmp_path, monkeypatch):
     """Each was sent and may be billed: it counts as all it was given to read and all it may write."""
-    pace = replace(_job_turn.PACE, request_seconds=0.05, closing_seconds=0.1, seconds=2.0)
+    pace = replace(_job_turn.PACE, request_seconds=0.5, closing_seconds=0.5, seconds=20.0)  # room to be sent at all
     for module in (_job_turn, _job_runs):
         monkeypatch.setattr(module, "PACE", pace)
     house = SlowHouse(tmp_path)
@@ -359,6 +374,7 @@ def in_other_words(exc):
         ModelTimeoutError("m", "read timeout", phase="read"),
         ModelConnectionError("m", "reset", phase="write"),
         ModelConnectionError("m", "closed"),
+        ModelHTTPError(408, "m"),
         ModelHTTPError(504, "m"),
         ModelHTTPError(529, "m", in_stream=True),
         pytest.param(after(ModelTimeoutError("m", "again", phase="read"), ModelHTTPError(529, "m")), id="again"),
@@ -370,9 +386,81 @@ def in_other_words(exc):
 )
 def test_a_request_without_an_answer_counts_as_the_most_it_can_have_cost(chat, exc, job):
     asyncio.run(ends_with(hook_of(chat, job=job), exc))
-    # A person who is there ends the work with it; what works for a job may write all it was allowed to.
-    assert spent(chat) == everyone(chat) == pytest.approx(READ + (16384 * 5e-6 if job else 0), rel=0.01)
+    assert spent(chat) == everyone(chat) == pytest.approx(READ + 16384 * 5e-6, rel=0.01)
     assert [entry.cost_usd for entry in chat.usage] == [None]
+
+
+@pytest.mark.parametrize(("job", "over", "written"), [(False, False, 0), (False, True, 16384), (True, False, 16384)])
+def test_only_a_stop_by_the_person_ends_the_work_of_the_provider_too(chat, job, over, written):
+    """Not one that is over, and not at a job: whatever else cuts a line, the provider may work on to the end."""
+    with chat.crud.repository.control_writer(chat.session) as writer:
+        writer.append(STOP, turn="another", key="another", data={})
+        writer.append(STOP, turn="t", key="t", data={"over": True} if over else {})
+    asyncio.run(ends_with(hook_of(chat, job=job), asyncio.CancelledError()))
+    assert spent(chat) == everyone(chat) == pytest.approx(READ + written * 5e-6, rel=0.01)
+
+
+def reads(*parts, window=None):
+    """The tokens counted for a request with these parts and a hundred thousand of text."""
+    messages = [ModelRequest(parts=[UserPromptPart("x" * 200_000)]), SimpleNamespace(parts=parts)]
+    return _plugin_turn.reads(SimpleNamespace(messages=messages, model_request_parameters=""), window)
+
+
+def test_a_picture_counts_as_what_a_model_reads_of_it_and_not_by_its_bytes():
+    """A megabyte of a browser tab is a cent or less, not dollars, wherever it stands and each time it is sent."""
+    tab, other = (BinaryContent(data=os.urandom(1_000_000), media_type="image/png") for _ in range(2))
+    alone = reads()
+    assert alone == pytest.approx(100_000, rel=0.01)
+    several = [UserPromptPart(["Two tabs", tab, other]), ToolReturnPart("look", {"tabs": [tab]}, tool_call_id="c")]
+    several.append(ToolReturnPart("look", tab, tool_call_id="d"))
+    assert reads(*several) - alone == pytest.approx(20_000, abs=1000)
+    assert reads(UserPromptPart([ImageUrl("https://example.com/a.png")])) - alone == pytest.approx(5000, abs=500)
+
+
+def test_what_is_no_text_is_never_counted_too_low():
+    alone, data = reads(), os.urandom(100_000)
+    assert reads(UserPromptPart([BinaryContent(data=data, media_type="application/pdf")])) - alone > 100_000
+    assert reads(ThinkingPart("why" * 1000, signature="s" * 9000)) - alone >= 6000
+    behind = UserPromptPart([DocumentUrl("https://example.com/a.pdf")])
+    assert reads(behind, window=1_000_000) == 1_000_000, "nobody knows how long it is"
+
+
+def test_no_request_counts_for_more_than_the_model_can_read(chat):
+    """What doesn't fit into its window is refused, and then nobody is billed."""
+    assert reads(window=30_000) == 30_000
+    large = SimpleNamespace(messages=["x" * 9_000_000], model_request_parameters="")
+    hook = hook_of(chat)
+    without = hook._most(large)
+    hook.offer = hook.offer.model_copy(update={"context_window": 200_000})
+    assert hook._most(large) == pytest.approx(0.25 + 16384 * 5e-6, rel=0.01)
+    assert without > 5
+    large.model = SimpleNamespace(context_window=400_000)
+    assert hook._most(large) == pytest.approx(0.5 + 16384 * 5e-6, rel=0.01), "the larger one, if two are named"
+
+
+def test_a_turn_that_ends_before_its_request_is_sent_costs_nothing(chat, monkeypatch):
+    real, began, sent = _key_limit.KeyLimit._keep, threading.Event(), []
+
+    def slow(self, kind, asked, usd):
+        real(self, kind, asked, usd)
+        began.set()
+        time.sleep(0.2)
+
+    async def handler(_request):
+        sent.append(1)
+
+    async def ends():
+        hook = hook_of(chat)
+        task = asyncio.create_task(hook.wrap_model_request(None, request_context=REQUEST, handler=handler))
+        await asyncio.to_thread(began.wait, 20)
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
+
+    monkeypatch.setattr(_key_limit.KeyLimit, "_keep", slow)
+    asyncio.run(ends())
+    assert not sent
+    assert spent(chat) == everyone(chat) == 0
 
 
 @pytest.mark.parametrize(
@@ -394,7 +482,7 @@ def test_a_request_nobody_is_billed_for_costs_nothing(chat, exc):
 
 
 def test_a_stop_counts_what_a_model_writes_in_that_time(chat):
-    """The person was there; twenty seconds of work are no full answer."""
+    """Twenty seconds of work are no full answer."""
     hook = hook_of(chat)
     assert hook._most(REQUEST, 20) == pytest.approx(READ + 6000 * 5e-6, rel=0.01)
     assert hook._most(REQUEST, 600) == hook._most(REQUEST) == pytest.approx(READ + 16384 * 5e-6, rel=0.01)

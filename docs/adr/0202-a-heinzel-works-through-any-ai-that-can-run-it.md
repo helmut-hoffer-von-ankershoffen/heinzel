@@ -77,6 +77,10 @@ choice is the person's, and a failure stays a failure.
 11. **A model hz knows no price for is not asked on a key.** The page says so before the first message. A plugin that
     says neither who pays nor whose prices hold works as before: only the most tokens of a turn hold it, and Settings
     offers no limits in dollars for it.
+12. **Two things are counted closer**, or one press on Stop could use up a month. A picture counts as 5,000 tokens, the
+    most a model reads of one, and not by its bytes; nothing counts for more than fits into the model's context
+    window. After a Stop by the person hz has closed the line itself, so what
+    was written counts as what a model writes in that time.
 
 | Limit in dollars | Usually | Setting |
 | --- | --- | --- |

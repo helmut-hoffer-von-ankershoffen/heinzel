@@ -12,8 +12,9 @@ header.
 
 import asyncio
 import logging
+import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Final, cast
@@ -29,7 +30,7 @@ from pydantic_ai.exceptions import (
     ModelHTTPError,
     UsageLimitExceeded,
 )
-from pydantic_ai.messages import ModelResponse
+from pydantic_ai.messages import BinaryContent, FileUrl, ImageUrl, ModelResponse, UploadedFile
 from pydantic_ai.settings import ModelSettings
 
 from heinzel import HeinzelError, UsageEntry
@@ -49,6 +50,8 @@ FASTEST: Final = 300
 """The most tokens a model writes in a second."""
 BYTES: Final = 2
 """A token is so many bytes of a text at least."""
+PICTURE: Final = 5_000
+"""The most tokens a picture is read as, whatever it weighs: for Claude 4,784, and hz gives smaller ones."""
 MAYBE_BILLED: Final = {408, 504}
 """The answers of a provider that gave up while its model worked."""
 
@@ -79,6 +82,41 @@ def unbilled(exc: BaseException | None) -> bool:
             return False
         exc = exc.__cause__ or exc.__context__
     return False
+
+
+def _media(value: object) -> Iterator[BinaryContent | FileUrl | UploadedFile]:
+    """Find what is no text in a part's content.
+
+    Yields:
+        Each picture, file or link, as often as it is sent.
+    """
+    if isinstance(value, BinaryContent | FileUrl | UploadedFile):
+        yield value
+    elif isinstance(value, Mapping | list | tuple):
+        for item in value.values() if isinstance(value, Mapping) else value:
+            yield from _media(item)
+
+
+def reads(request: ModelRequestContext, window: int | None) -> int:
+    """The most tokens a model can read of `request`, and never more than fit into its context window.
+
+    Text, thinking and its signature, the arguments and answers of tools, and files count by their bytes; a picture by
+    what a model reads of one, not by its bytes. Of a file that only a link names nobody knows the size: it may fill
+    the window.
+    """
+    given, tokens, linked = f"{request.messages!r}{request.model_request_parameters!r}", 0, False
+    parts = [part for message in request.messages for part in getattr(message, "parts", ())]
+    for item in (item for part in parts for item in _media(getattr(part, "content", None))):
+        if isinstance(item, ImageUrl) or (isinstance(item, BinaryContent) and item.is_image):
+            tokens += PICTURE
+        elif not isinstance(item, BinaryContent):
+            linked = True
+        if isinstance(item, BinaryContent) and item.is_image:
+            given = given.replace(repr(item.data), "")  # what isn't found goes on counting by its bytes
+    tokens += len(given.encode(errors="replace")) // BYTES
+    if window is None:
+        return tokens
+    return window if linked else min(tokens, window)
 
 
 @dataclass
@@ -126,7 +164,12 @@ class PluginTurnGuard(AbstractCapability[TurnDeps]):
             await asyncio.to_thread(self.verify)
         except HeinzelError as exc:  # before the first response nothing ran: the turn can be set aside
             raise TurnNoLongerHoldsError(str(exc), before_response=self.responses == 0) from None
-        asked = await asyncio.to_thread(self._ask, request_context)
+        ended = threading.Event()
+        try:
+            asked = await asyncio.to_thread(self._ask, request_context, ended)
+        except asyncio.CancelledError:  # the request is still being written down, and won't be sent
+            ended.set()
+            raise
         began = time.monotonic()
         try:
             response = await handler(request_context)
@@ -143,8 +186,10 @@ class PluginTurnGuard(AbstractCapability[TurnDeps]):
         await asyncio.to_thread(self._note, asked, response)
         return response
 
-    def _ask(self, request: ModelRequestContext) -> "Asked | None":
+    def _ask(self, request: ModelRequestContext, ended: threading.Event | None = None) -> "Asked | None":
         """Hold the request to the person's limits, where a key pays, and write down what it can cost at most.
+
+        A turn that has `ended` by then sends nothing, so nothing goes on counting.
 
         Raises:
             PluginModelError: If hz has no price for the model.
@@ -154,18 +199,21 @@ class PluginTurnGuard(AbstractCapability[TurnDeps]):
         if (most := self._most(request)) is None:
             msg = f"hz doesn't know what {self.offer.id} costs, so your limits in US dollars can't hold"
             raise PluginModelError(msg, before_response=self.responses == 0)
-        return self.limit.ask(most)
+        asked = self.limit.ask(most)
+        if ended is not None and ended.is_set():
+            self.limit.paid(asked, 0)
+        return asked
 
     def _most(self, request: ModelRequestContext, seconds: float | None = None) -> float | None:
         """The most a request can cost in dollars: all it is given to read, kept in the cache, and all it may write.
 
         One that ended after `seconds` wrote no more than a model writes in that time.
         """
-        given = len(f"{request.messages!r}{request.model_request_parameters!r}".encode(errors="replace"))
+        known = (self.offer.context_window, getattr(getattr(request, "model", None), "context_window", None))
+        tokens = reads(request, max((window for window in known if window), default=None))
         written = int(self.settings.get("max_tokens", OUTPUT_TOKENS))
         if seconds is not None:
             written = min(written, int(seconds * FASTEST))
-        tokens = given // BYTES
         costs = [price_of(self.offer.id, self.prices, tokens, written, cached=cached) for cached in (False, True)]
         return max((usd for usd in costs if usd is not None), default=None)
 
@@ -181,10 +229,10 @@ class PluginTurnGuard(AbstractCapability[TurnDeps]):
     def _broke_off(self, asked: "Asked | None", request: ModelRequestContext, seconds: float) -> None:
         """Keep the most that a request without an answer can have cost.
 
-        With a person there the provider hears at once that nobody listens any more; a job's request may be worked on
-        to its end, so all it may write goes on counting.
+        When the person pressed Stop, hz closed the line and the provider ends its work: it wrote no more than it can
+        in that time. After anything else, such as a network that went away, it may work on to the end.
         """
-        if self.limit is not None and asked is not None and not self.limit.job:
+        if self.limit is not None and asked is not None and self.limit.stopped():
             most = self._most(request, seconds)
             if most is not None:
                 self.limit.paid(asked, most)
