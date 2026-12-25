@@ -19,8 +19,6 @@ DesktopApp = _desktop_app.DesktopApp
 label = _desktop_app.label
 read_bundle = _desktop_app.read_bundle
 installed_desktop_app = _desktop_app.installed_desktop_app
-SWITCH_TO_NATIVE = _desktop_app.SWITCH_TO_NATIVE
-app_hint = _desktop_app.app_hint
 desktop_app_here = _desktop_app.desktop_app_here
 
 # Explicit re-exports advertise the historical API to static consumers. Runtime imports share the moved module's

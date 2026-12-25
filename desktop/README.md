@@ -74,37 +74,6 @@ icon; Quit still stops it. **Show in Menu Bar** and **Menu Bar Shortcut ⌥Space
 shortcut off. The panel runs in its own sandboxed window and session; its preload can only post checked panel
 messages.
 
-## Installing on a Mac: `hz app install`
-
-`hz app install` downloads the macOS arm64 app from the official release, checks its sha256 against the release
-manifest and its build provenance, and installs `Heinzelmaennchen.app` into `/Applications`, where Finder,
-Launchpad and Spotlight expect apps. It uses `/Applications` when this user can write there without a password
-(administrator accounts can); it never runs `sudo` or asks for one. Otherwise it installs into `~/Applications`
-and says why; once the account is an administrator, `hz app install` moves it.
-`hz app install` moves an earlier `~/Applications` install into `/Applications` in one rename while the app is
-closed, so there is only ever one copy. Automatic updates keep the app where it is, `hz app uninstall` removes it
-from whichever folder holds it, and both commands print the real path. Heinzel Notifier stays in `~/Applications`:
-it is a per-user helper that Heinzel launches itself, not an app people open. The published app is signed with this
-project's Apple Developer ID and notarized by Apple. `hz app install` and automatic updates install nothing else, and
-keep the present app when a download fails that check; it needs no network. A local build carries only an ad-hoc code
-seal (`codesign --sign -`, no identity), because Apple silicon refuses to run arm64 code without a valid signature.
-
-What macOS does with it (macOS 15 to 27 on Apple silicon):
-
-- Valid seal, not quarantined: a double-click opens it. This is the default after `hz app install`, since Heinzel
-  downloaded and verified the bytes itself and macOS never quarantined them.
-- Published app, quarantined (`hz app install --keep-quarantine`, or a copy downloaded with a browser): macOS asks once.
-- Local build, quarantined: macOS says it cannot verify the app. Choose Done, open System Settings, Privacy & Security, and click Open Anyway next to
-  Heinzelmaennchen. Right-click, Open no longer skips this step on current macOS.
-- Broken seal and quarantined: macOS says the app "is damaged and can't be opened" and offers only Move to Trash.
-  Releases up to 0.9.26 shipped without a bundle seal and the installer quarantined them, which produced this.
-
-`hz app doctor` reports the signature, quarantine and Gatekeeper's `spctl --assess` verdict in plain words without
-launching anything (a local build is always "rejected" there; that is expected). `hz app doctor --fix`, with the
-app closed, never seals a changed app: it says what is wrong and installs the published app of the same version again,
-with the same check as every install. Without a network it changes nothing and says so. It also removes the quarantine
-mark, but only one that Heinzel itself added.
-
 ## Local unsigned packaging
 
 Node.js 24.19.0 and pnpm 12.15.0 are pinned by repository CI, which (`CI=true`) requires exactly that Node.js. Local

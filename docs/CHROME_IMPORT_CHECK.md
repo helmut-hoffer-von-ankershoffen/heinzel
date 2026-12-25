@@ -29,7 +29,7 @@ Not where your own Chrome is. Take one of these, on a Mac with Apple silicon and
 
     ```sh
     uv tool install heinzel==VERSION
-    hz app install --flavor native
+    hz app install
     hz app open
     ```
 
