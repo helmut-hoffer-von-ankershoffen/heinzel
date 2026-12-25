@@ -63,7 +63,7 @@ export function NewHeinzelCard({
   // Who shows its report on Today needs no line about the notifications it does not send.
   const tells = [...new Set(jobs.map(({ tell }) => tell))].filter((tell) => !(today && tell === "never"));
   // Said only when the person spoke of it; else hz chooses by what the job needs.
-  const thinking = [...new Set(jobs.map((job) => job.thinking))].filter((one) => one !== null);
+  const thinking = [...new Set(jobs.map((job) => job.thinking))].filter((one) => !!one);
   return (
     <section aria-labelledby={title} className={`${FRAME} border-warn`}>
       <Portrait heinzel={heinzel}>

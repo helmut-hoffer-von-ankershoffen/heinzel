@@ -30,7 +30,7 @@ describe("what a Heinzel costs", () => {
     });
     const { container } = renderPage(<CostSection sessionId={sessionId} />);
     await screen.findByRole("heading", { name: "What it costs" });
-    expect(container).toHaveTextContent("This month: Worth about $1.25 · your plan covers it");
+    expect(screen.getByText("This month").nextSibling).toHaveTextContent("Worth about $1.25 · your plan covers it");
     expect(screen.getByText("The time").nextSibling).toHaveTextContent("about $0.80 for 240 runs");
     expect(screen.getByText("Talking with you").nextSibling).toHaveTextContent("about $0.45 for 3 answers");
     expect(screen.queryByText("Not mine")).not.toBeInTheDocument();

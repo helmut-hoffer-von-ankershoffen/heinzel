@@ -25,11 +25,14 @@ export function CostSection({ sessionId }: { sessionId: string }) {
   if (!all) return null;
   const jobs = (usage.data?.breakdowns.job ?? []).filter((row) => row.key.startsWith(`${sessionId}/`));
   const talks = all.runs - sum(jobs, (row) => row.runs);
-  const rows = jobs.map((row) => ({
-    key: row.key,
-    name: row.name,
-    words: t(row.runs === 1 ? "page.cost.run" : "page.cost.runs", { money: money(row.cost_usd), count: row.runs }),
-  }));
+  const rows = [
+    { key: "all", name: t("page.cost.month"), words: costWords(all.cost_usd, all.covered_usd) },
+    ...jobs.map((row) => ({
+      key: row.key,
+      name: row.name,
+      words: t(row.runs === 1 ? "page.cost.run" : "page.cost.runs", { money: money(row.cost_usd), count: row.runs }),
+    })),
+  ];
   if (jobs.length > 0 && talks > 0) {
     const rest = money(Math.max(0, all.cost_usd - sum(jobs, (row) => row.cost_usd)));
     const words = t(talks === 1 ? "page.cost.answer" : "page.cost.answers", { money: rest, count: talks });
@@ -40,17 +43,14 @@ export function CostSection({ sessionId }: { sessionId: string }) {
       <h2 id={heading} className="text-base font-semibold">
         {t("page.cost")}
       </h2>
-      <p className="text-sm">{t("page.cost.month", { cost: costWords(all.cost_usd, all.covered_usd) })}</p>
-      {rows.length > 0 && (
-        <dl className="grid grid-cols-[minmax(0,auto)_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
-          {rows.map(({ key, name, words }) => (
-            <div key={key} className="contents">
-              <dt className="text-muted-foreground [overflow-wrap:anywhere]">{name}</dt>
-              <dd>{words}</dd>
-            </div>
-          ))}
-        </dl>
-      )}
+      <dl className="grid grid-cols-[minmax(0,auto)_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
+        {rows.map(({ key, name, words }) => (
+          <div key={key} className="contents">
+            <dt className="text-muted-foreground [overflow-wrap:anywhere]">{name}</dt>
+            <dd>{words}</dd>
+          </div>
+        ))}
+      </dl>
     </section>
   );
 }

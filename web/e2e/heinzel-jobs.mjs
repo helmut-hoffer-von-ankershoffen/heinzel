@@ -27,6 +27,7 @@ const blog = {
   when: { times: ["00:25", "07:25"], days: [], every_minutes: null },
   tell: "needs-you",
   today: false,
+  thinking: null,
 };
 const talks = {
   job_id: "job-talks",
@@ -35,6 +36,7 @@ const talks = {
   when: { times: ["08:00"], days: ["mon"], every_minutes: null },
   tell: "every-time",
   today: false,
+  thinking: null,
 };
 const meals = {
   job_id: "job-meals",
@@ -43,6 +45,7 @@ const meals = {
   when: { times: ["18:00"], days: ["sun"], every_minutes: null },
   tell: "every-time",
   today: false,
+  thinking: null,
 };
 const asked = (letter, rest = {}) => ({
   ask_id: `ask-${letter}`,
@@ -81,6 +84,9 @@ const run = (id, rest = {}) => ({
   report: WATCHED,
   ...rest,
 });
+
+/** What a Heinzel or one of its jobs used this month, all of it covered by the plan. */
+const spent = (key, name, cost_usd, runs) => ({ key, name, cost_usd, covered_usd: cost_usd, runs });
 
 const NOT_YET = "hz can't do this yet; you can say no, or leave the question open";
 
@@ -174,6 +180,12 @@ function workspace({
       ],
     }),
     "/api/ai/models": () => ({ access: "claude-code", title: "Claude Code", billing: "plan", models: [], efforts: [] }),
+    "/api/ai/usage": () => ({
+      breakdowns: {
+        heinzel: jobs.length ? [spent(pip, "Pip", 0.9, 21)] : [],
+        job: jobs.map(({ job }, place) => spent(`${pip}/${job.job_id}`, job.title, place ? 0.004 : 0.86, 20 - place)),
+      },
+    }),
     "/api/heinzel/data-rights": () => ({
       session_id: pip,
       ai: "Claude Code",
@@ -558,6 +570,7 @@ const kuno = {
       when: { times: [], days: [], every_minutes: 60 },
       tell: "every-time",
       today: false,
+      thinking: null,
     },
   ],
 };
@@ -574,6 +587,7 @@ const helga = {
       when: { times: ["07:00"], days: [], every_minutes: null },
       tell: "never",
       today: true,
+      thinking: null,
     },
   ],
 };

@@ -67,7 +67,7 @@ export const heinzel = {
   "page.doing.approved": "You last approved its work",
   "page.doing.never": "Not yet",
   "page.cost": "What it costs",
-  "page.cost.month": "This month: {cost}",
+  "page.cost.month": "This month",
   "page.cost.chat": "Talking with you",
   "page.cost.run": "{money} for 1 run",
   "page.cost.runs": "{money} for {count} runs",

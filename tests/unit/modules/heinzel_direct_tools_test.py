@@ -629,7 +629,7 @@ def test_a_found_tool_s_change_is_proposed_as_the_heinzel_audited_and_recorded(k
 def _service(tools_kernel, seen: dict) -> UserChatService:
     repository = SimpleNamespace(control_read=lambda _session: SimpleNamespace(events=[]), principal_id="u-owner")
     service = UserChatService(SimpleNamespace(repository=repository), None, None, tools_kernel=tools_kernel)  # type: ignore[arg-type]
-    service.plugin_selected = lambda _session=None: object()  # type: ignore[method-assign]
+    service.plugin_selected = lambda _session=None, _job=None: object()  # type: ignore[method-assign]
 
     async def plugin_model(*_args):
         return object(), lambda: True, None, object()
