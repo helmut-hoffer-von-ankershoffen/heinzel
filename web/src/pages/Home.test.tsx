@@ -369,6 +369,7 @@ describe("Today's notices", () => {
     route: "/contracts",
     command: "hz heinzel list",
     key: "weekly",
+    asked: false,
     urgent: false,
     at: new Date().toISOString(),
     due: new Date().toISOString(),
