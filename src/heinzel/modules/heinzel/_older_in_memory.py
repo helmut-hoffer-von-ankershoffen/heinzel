@@ -1,7 +1,8 @@
 """What an hz that has replaced its files while it runs still can do for a Heinzel, and what waits for its restart.
 
 It goes on with the classes it loaded before the update, and new files meet them: a `JobJournal` that can't change one
-thing of a job, times of a job that know no first and last one, a `SessionCrud` that doesn't tell a name (ADR 0180).
+thing of a job or tell the jobs alone, times of a job that know no first and last one, a `SessionCrud` that doesn't tell
+a name (ADR 0180).
 
 A file of its own, which no published hz has loaded.
 """
@@ -14,7 +15,7 @@ __lazy_modules__ = [
 from typing import TYPE_CHECKING
 
 from heinzel import HeinzelError
-from heinzel.modules.heinzel._job_journal import JobJournal
+from heinzel.modules.heinzel._job_journal import JobJournal, StandingJob
 from heinzel.modules.heinzel._job_models import JobWhen
 from heinzel.modules.heinzel._personal_profile import PersonalProfile
 from heinzel.services.core._restart_first import RESTART_FIRST
@@ -31,6 +32,11 @@ def refuse_until_restarted() -> None:
     """
     if not hasattr(JobJournal, "update") or "first" not in JobWhen.model_fields:
         raise HeinzelError(RESTART_FIRST)
+
+
+def jobs_of(journal: JobJournal, session: str) -> list[StandingJob]:
+    """The jobs of this Heinzel; an older journal tells them only with all else that stands."""
+    return journal.jobs(session) if hasattr(journal, "jobs") else list(journal.standing(session).jobs)
 
 
 def profile_of(crud: "SessionCrud", session: str) -> PersonalProfile:

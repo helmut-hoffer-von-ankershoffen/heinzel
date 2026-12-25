@@ -35,7 +35,7 @@ from heinzel.modules.heinzel._job_journal import JobJournal, StandingJob, digest
 from heinzel.modules.heinzel._job_models import HeinzelAsk, HeinzelJob, JobWhen
 from heinzel.modules.heinzel._job_records import RESTORED
 from heinzel.modules.heinzel._job_times import when_in_words
-from heinzel.modules.heinzel._older_in_memory import profile_of
+from heinzel.modules.heinzel._older_in_memory import jobs_of, profile_of
 from heinzel.modules.heinzel._other_models import ChangedHeinzel, NewState, OtherHeinzel
 from heinzel.modules.heinzel._personal_profile import PersonalProfile
 from heinzel.modules.heinzel._session_crud import is_retired
@@ -78,7 +78,7 @@ class Others:
         """A Heinzel as it stands; None when it is retired, not finished, or its records can't be read."""
         with contextlib.suppress(HeinzelError, OSError, ValidationError):
             if not is_retired(self._crud.repository.control_read(session).events):
-                return Living(session, profile_of(self._crud, session), self._journal.jobs(session))
+                return Living(session, profile_of(self._crud, session), jobs_of(self._journal, session))
         return None
 
     def living(self) -> list[Living]:

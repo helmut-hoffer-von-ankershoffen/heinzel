@@ -128,6 +128,13 @@ def test_a_heinzel_changes_nothing_by_halves_and_says_what_to_do_first(monkeypat
         assert str(refused.value) == RESTART_FIRST
 
 
+def test_the_other_heinzels_are_known_in_each_chat_turn_as_before() -> None:
+    """Every turn hears of them, so whoever had two Heinzels could write to none until hz was restarted."""
+    jobs = ["the paper"]
+    older = SimpleNamespace(standing=lambda _session: SimpleNamespace(jobs=jobs))
+    assert _older_in_memory.jobs_of(cast("Any", older), "anton") == jobs
+
+
 def test_the_newest_hz_refuses_no_change() -> None:
     assert hasattr(JobJournal, "update")
     _older_in_memory.refuse_until_restarted()
