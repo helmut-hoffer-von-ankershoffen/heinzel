@@ -19,6 +19,7 @@ from rich.console import Console
 from heinzel.heads import _desktop_installation as desktop
 from heinzel.heads.cli import _app
 from heinzel.testing import scaled
+from tests._desktop_app import no_mac_library, no_native_processes
 
 # Never on a local Mac: these cases build, quarantine and run from `.app` bundles, and macOS can answer
 # with a "damaged" dialog on the screen. Hosted CI sets GITHUB_ACTIONS and runs every case; Linux runs them anywhere.
@@ -31,7 +32,7 @@ pytestmark = [
 ]
 
 
-def fetch(version, directory, reporter=None):
+def fetch(version, directory, reporter=None, *, flavor=None):
     archive = directory / "archive"
     archive.write_text(version)
     return archive
@@ -48,13 +49,13 @@ def extract(archive, staging):
     (contents / "Info.plist").write_bytes(
         plistlib.dumps(
             {
-                "CFBundleIdentifier": "org.heinzelmaennchen.desktop",
-                "CFBundleExecutable": "Heinzelmaennchen",
+                "CFBundleIdentifier": "team.heinzel.apple",
+                "CFBundleExecutable": "Heinzel",
                 "CFBundleShortVersionString": version,
             }
         )
     )
-    app = macos / "Heinzelmaennchen"
+    app = macos / "Heinzel"
     app.write_bytes(struct.pack("<8I", 0xFEEDFACF, 0x0100000C, 0, 2, 0, 0, 0, 0))
     app.chmod(0o700)
     return bundle
@@ -69,28 +70,17 @@ def local_installation(monkeypatch, tmp_path):
     def prepare(bundle, *, keep_quarantine):
         (bundle / ("quarantined" if keep_quarantine else "sealed")).touch()
 
-    def rename(source, target, *, swap=False):
-        if not swap:
-            if os.path.lexists(target):
-                raise FileExistsError(target)
-            source.rename(target)
-            return
-        holding = source.with_name("swap")
-        source.rename(holding)
-        target.rename(source)
-        holding.rename(target)
-
     monkeypatch.setattr(desktop, "_check_platform", lambda: None)
-    monkeypatch.setattr(desktop, "NEW_INSTALL_FLAVOR", desktop.DesktopFlavor.ELECTRON)  # these bundles are Electron
     # Never the real /Applications: these cases cover the per-user fallback; desktop_location_test the system one.
     monkeypatch.setattr(desktop, "SYSTEM_APPLICATIONS", tmp_path / "no-system-Applications")
     if sys.platform != "darwin":
-        monkeypatch.setattr(desktop, "_rename", rename)
+        no_mac_library(monkeypatch)
     monkeypatch.setattr(desktop, "fetch_archive", fetch)
     monkeypatch.setattr(desktop, "extract_bundle", extract)
     monkeypatch.setattr(desktop, "_prepare_for_gatekeeper", prepare)
     monkeypatch.setattr(desktop, "require_download", lambda _bundle: None)
     monkeypatch.setattr(desktop, "_in_use", lambda _: False)
+    no_native_processes(monkeypatch)
 
     return executable, tmp_path / "Applications" / desktop.BUNDLE_NAME, tmp_path / ".config" / "heinzel"
 
@@ -147,8 +137,9 @@ def test_update_rechecks_running_app_after_staging(local_installation, monkeypat
     receipt = (config / desktop._RECEIPT).read_bytes()
     replacement_cli = executable.with_name("hz-new")
     replacement_cli.touch(mode=0o700)
-    answers = iter([False, True, True])
-    monkeypatch.setattr(desktop, "_in_use", lambda _: next(answers))
+    answers = iter([False, True])
+    monkeypatch.setattr(desktop.widget, "in_use", lambda _: next(answers))
+    monkeypatch.setattr(desktop, "_in_use", lambda _: True)
     assert desktop.install_desktop("1.0.1", replacement_cli, update_only=True, home=tmp_path) == "deferred"
     with pytest.raises(desktop.DesktopInstallationError, match="Quit Heinzelmännchen"):
         desktop.uninstall_desktop(home=tmp_path)
@@ -167,7 +158,7 @@ def test_mismatched_bundle_identity_is_rejected(entry, local_installation, monke
     def extract_wrong_bundle(archive, staging):
         candidate = extract(archive, staging)
         contents = candidate / "Contents"
-        app = contents / "MacOS" / "Heinzelmaennchen"
+        app = contents / "MacOS" / "Heinzel"
         if entry == "mode":
             app.chmod(0o600)
         elif entry == "architecture":
@@ -231,18 +222,20 @@ import signal
 import struct
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 from heinzel.heads import _desktop_installation as desktop
 
 {inspect.getsource(fetch)}
 {inspect.getsource(extract)}
 operation, boundary, executable, home = sys.argv[1:]
 desktop.fetch_archive = fetch
-desktop.NEW_INSTALL_FLAVOR = desktop.DesktopFlavor.ELECTRON
 desktop.extract_bundle = extract
 desktop._prepare_for_gatekeeper = lambda _bundle, **_options: None
 desktop.require_download = lambda _bundle: None
 desktop.SYSTEM_APPLICATIONS = Path(home) / "no-system-Applications"
 desktop._in_use = lambda _: False
+desktop.widget.inventory = lambda: ()
+desktop.widget.Native = lambda: SimpleNamespace(register=lambda _bundle: True)
 rename = desktop._rename
 write_journal = desktop._write_journal
 count = 0
@@ -411,7 +404,7 @@ def test_install_and_uninstall_name_the_real_path_and_it_exists(monkeypatch, tmp
 def test_interrupt_leaves_no_half_installed_bundle(monkeypatch, tmp_path, local_installation):
     bundle, config, output, error, _out, err = _cli(monkeypatch, local_installation, tmp_path)
 
-    def interrupted(_version, _directory, _reporter=None):
+    def interrupted(*_args, **_flavor):
         raise KeyboardInterrupt
 
     monkeypatch.setattr(desktop, "fetch_archive", interrupted)
@@ -427,7 +420,7 @@ def test_interrupt_leaves_no_half_installed_bundle(monkeypatch, tmp_path, local_
 def test_failed_verification_leaves_no_bundle_or_staging(monkeypatch, tmp_path, local_installation):
     bundle, config, output, error, _out, err = _cli(monkeypatch, local_installation, tmp_path)
 
-    def refused(_version, _directory, _reporter=None):
+    def refused(*_args, **_flavor):
         msg = "The official desktop release provenance could not be verified."
         raise desktop.HeinzelError(msg)
 

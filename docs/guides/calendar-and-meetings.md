@@ -23,7 +23,7 @@ The countdown is a preview: off at first, and it may still change.
    countdown**.
 3. Choose **Restart now**. Keep the Mac app running.
 
-The window needs the native Mac app: `hz app install --flavor native` installs it.
+The window needs the native Mac app: `hz app install` installs it.
 
 **Only want a short notice?** Leave the preview off. Turn on **Settings → Notifications → Calendar reminders**, and
 **Turn on background service** in **Calendar**. A notice comes 5 minutes before a meeting starts or ends.
