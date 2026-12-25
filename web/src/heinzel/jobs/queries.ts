@@ -109,7 +109,7 @@ export function useSaveJob(sessionId: string) {
     }: { words: Partial<HeinzelJob>; seen: Seen } | { words: HeinzelJob; seen?: undefined }): Promise<HeinzelJobs> => {
       const { job_id, title, task, when, tell, today } = { ...seen?.current.job, ...words } as HeinzelJob;
       const { times, days, every_minutes, first, last } = when;
-      const often = every_minutes === null ? { at: times } : { every_minutes, first: first ?? "", last: last ?? "" };
+      const often = every_minutes === null ? { at: times } : { every_minutes };
       const body = {
         session_id: sessionId,
         job_id,
@@ -118,6 +118,8 @@ export function useSaveJob(sessionId: string) {
         tell,
         today,
         days,
+        first: first ?? "",
+        last: last ?? "",
         ...often,
         saw: seen?.current.saved ?? 0,
       };

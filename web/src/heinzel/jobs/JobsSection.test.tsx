@@ -77,9 +77,8 @@ it("saves what is typed, at once and without a question, and keeps times that ar
   fireEvent.blur(box);
   expect(await screen.findByText("Saved")).toBeVisible();
   const { when, ...rest } = job();
-  expect(saved).toEqual([
-    { session_id: pip, ...rest, task: `${job().task} Only look.`, at: when.times, days: when.days, saw: view().saved },
-  ]);
+  const times = { at: when.times, days: when.days, first: "", last: "" };
+  expect(saved).toEqual([{ session_id: pip, ...rest, task: `${job().task} Only look.`, ...times, saw: view().saved }]);
   await userEvent.selectOptions(screen.getByRole("combobox", { name: "When" }), "Every hour");
   await waitFor(() => expect(saved.at(-1)).toMatchObject({ every_minutes: 60, task: `${job().task} Only look.` }));
   expect(saved.at(-1)).not.toHaveProperty("at");
@@ -122,6 +121,8 @@ it("gives it a job with one press, from a text and a time (leading a team)", asy
       task: talks().task,
       at: ["07:00"],
       days: ["mon", "tue", "wed", "thu", "fri"],
+      first: "",
+      last: "",
       tell: "every-time",
       today: false,
       saw: 0,

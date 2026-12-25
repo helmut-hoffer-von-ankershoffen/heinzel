@@ -76,7 +76,9 @@ it("says how often Anton would come and how often he comes, and one press change
   expect(await screen.findByText("Saved")).toBeVisible();
   expect(await posted(calls, "/heinzel/answer-ask")[0]?.json()).toMatchObject({ session_id: pip, yes: true });
   expect(await screen.findByText("Anton, “The time”: runs every 2 hours from 08:00 to 22:00.")).toBeVisible();
-  expect(screen.getByRole("link", { name: "Open Anton" })).toHaveAttribute("href", `/heinzel/${anton}`);
+  const open = screen.getByRole("link", { name: "Open Anton" });
+  expect(open).toHaveAttribute("href", `/heinzel/${anton}`);
+  expect(open).toHaveTextContent("Open Anton"); // words, not an arrow that leaves the person guessing
   await userEvent.click(screen.getByRole("button", { name: /^Undo/ }));
   expect(await screen.findByText("Undone")).toBeVisible();
   expect(await posted(calls, "/undo-change")[0]?.json()).toMatchObject({ session_id: anton, change_id: "change-9" });

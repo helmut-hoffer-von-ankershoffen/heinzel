@@ -1,7 +1,7 @@
 // A change of another Heinzel, said to this one (ADR 0198): how that one would be, how it is, and one press. After it, what
 // is different stands there with its Undo, as it does on the other one's own page.
 import { ArrowRight, Undo2 } from "lucide-react";
-import { PaneAction } from "@/components/PaneActions";
+import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { Button } from "@/components/ui/button";
 import { appearanceLook } from "@/heinzel/look";
 import { t } from "@/i18n";
@@ -80,9 +80,11 @@ export function ChangedOther({ changed }: { changed: NonNullable<Answered["chang
           </div>
         ))
       )}
-      <PaneAction icon={ArrowRight} to={`/heinzel/${id}`}>
-        {t("jobs.new.page", { name })}
-      </PaneAction>
+      <PaneActions className="mt-0">
+        <PaneAction icon={ArrowRight} to={`/heinzel/${id}`}>
+          {t("jobs.new.page", { name })}
+        </PaneAction>
+      </PaneActions>
     </div>
   );
 }
