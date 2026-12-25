@@ -125,6 +125,12 @@
             "title": "Fix",
             "type": "string"
           },
+          "goes_to": {
+            "default": "",
+            "description": "Who gets what you write and what your Heinzels read, e.g. `Anthropic`; empty when it doesn't say.",
+            "title": "Goes To",
+            "type": "string"
+          },
           "heinzels": {
             "default": false,
             "description": "Whether Heinzels can chat, use hz's tools and do their jobs through it.",

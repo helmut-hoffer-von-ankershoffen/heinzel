@@ -160,6 +160,7 @@ function Option({ option, busy, testing, result, onSelect, onTest, onSetUp }: Op
         <span id={detailId} className="block text-sm text-muted-foreground">
           {option.summary}
           {option.heinzels === false && ` ${t("aiAccess.notForHeinzels")}`}
+          <span className="block">{goesTo(option)}</span>
         </span>
         {result && <TestResult result={result} />}
       </button>
@@ -303,9 +304,15 @@ function SetUpDialog({ option, onClose }: { option: SchemaAccessOption; onClose:
     );
   return (
     <Modal title={title} onClose={onClose}>
+      <p className="text-sm">{goesTo(option)}</p>
       {body}
     </Modal>
   );
+}
+
+/** Which company reads along, said before anybody chooses the option or gives it a key. */
+function goesTo(option: SchemaAccessOption): string {
+  return option.goes_to ? t("aiAccess.goesTo", { who: option.goes_to }) : t("aiAccess.goesToUnknown");
 }
 
 /** Whether a plugin's option is signed in from here, so its button says "Set up" and not only "Pick a model". */

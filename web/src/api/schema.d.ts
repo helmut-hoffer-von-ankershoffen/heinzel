@@ -5984,6 +5984,12 @@ export interface components {
              */
             fix: string;
             /**
+             * Goes To
+             * @description Who gets what you write and what your Heinzels read, e.g. `Anthropic`; empty when it doesn't say.
+             * @default
+             */
+            goes_to: string;
+            /**
              * Heinzels
              * @description Whether Heinzels can chat, use hz's tools and do their jobs through it.
              * @default false

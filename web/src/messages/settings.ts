@@ -150,6 +150,8 @@ export const settings = {
   "aiAccess.intro": "Choose AI access. Settings below name the providers they affect.",
   "aiAccess.inUse": "In use",
   "aiAccess.notForHeinzels": "Heinzels can't work through it yet.",
+  "aiAccess.goesTo": "What you write and what your Heinzels read goes to {who}.",
+  "aiAccess.goesToUnknown": "It doesn't say who gets what you write and what your Heinzels read.",
   "aiAccess.test": "Test",
   "aiAccess.testing": "Testing…",
   "aiAccess.testOne": "Test {title}; this may cost a little",

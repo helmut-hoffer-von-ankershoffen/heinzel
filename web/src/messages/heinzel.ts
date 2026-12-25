@@ -279,6 +279,7 @@ export const heinzel = {
   "intelligence.provider": "AI provider",
   "intelligence.providerConfigured": "As set in Settings ({title})",
   "intelligence.providerConfiguredNone": "As set in Settings",
+  "intelligence.goesTo": "What you write and what it reads goes to {who}.",
   "intelligence.level": "How hard it thinks",
   "intelligence.level.auto": "Auto",
   "intelligence.level.low": "Low",

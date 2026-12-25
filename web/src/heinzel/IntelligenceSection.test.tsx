@@ -57,6 +57,7 @@ const access = {
     option("claude-code", "Claude Code", { in_use: true }),
     option("acme", "Acme models", {
       plugin: "acme",
+      goes_to: "Acme Inc",
       models: ["acme-fast", "acme-deep", "acme-quiet"],
       unavailable_models: ["acme-quiet"],
     }),
@@ -213,6 +214,14 @@ describe("IntelligenceSection", () => {
     show();
     fireEvent.click(await screen.findByRole("button", { name: "Advanced: exact model" }));
     expect(screen.getByText("This provider lists no models, so the level decides.")).toBeInTheDocument();
+  });
+
+  it("says who reads along beside each AI, before the press", async () => {
+    serve(view("medium"));
+    show();
+    expect(await screen.findByRole("radio", { name: "Acme models" })).toHaveAccessibleDescription(
+      "What you write and what it reads goes to Acme Inc.",
+    );
   });
 
   it("chooses the AI provider, clears the exact model with it, and Undo restores both", async () => {

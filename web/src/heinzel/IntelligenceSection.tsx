@@ -170,6 +170,7 @@ export function IntelligenceSection({ sessionId }: { readonly sessionId: string 
               ? t("intelligence.providerConfigured", { title: configured.title })
               : t("intelligence.providerConfiguredNone")
           }
+          goesTo={configured?.goes_to}
           checked={!view.provider}
           disabled={pending}
           onPick={pickProvider}
@@ -179,6 +180,7 @@ export function IntelligenceSection({ sessionId }: { readonly sessionId: string 
             key={option.name}
             name={option.name}
             label={option.title}
+            goesTo={option.goes_to}
             checked={view.provider === option.name}
             disabled={pending}
             onPick={pickProvider}
@@ -248,22 +250,33 @@ export function IntelligenceSection({ sessionId }: { readonly sessionId: string 
 function ProviderRow(props: {
   readonly name: string;
   readonly label: string;
+  /** The company that reads along, said before the press. */
+  readonly goesTo?: string | undefined;
   readonly checked: boolean;
   readonly disabled: boolean;
   readonly onPick: (name: string) => void;
 }) {
+  const goesTo = useId();
   return (
-    <label className={ROW}>
-      <input
-        type="radio"
-        name="intelligence-provider"
-        className="size-4"
-        checked={props.checked}
-        aria-disabled={props.disabled || undefined}
-        onChange={() => props.onPick(props.name)}
-      />
-      {props.label}
-    </label>
+    <div>
+      <label className={ROW}>
+        <input
+          type="radio"
+          name="intelligence-provider"
+          className="size-4"
+          aria-describedby={props.goesTo ? goesTo : undefined}
+          checked={props.checked}
+          aria-disabled={props.disabled || undefined}
+          onChange={() => props.onPick(props.name)}
+        />
+        {props.label}
+      </label>
+      {props.goesTo && (
+        <p id={goesTo} className="-mt-2 pb-2 pl-8 text-xs text-muted-foreground [overflow-wrap:anywhere]">
+          {t("intelligence.goesTo", { who: props.goesTo })}
+        </p>
+      )}
+    </div>
   );
 }
 

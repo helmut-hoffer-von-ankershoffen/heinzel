@@ -41,6 +41,7 @@ function option(name: string, fields: Partial<SchemaAccessOption> = {}): SchemaA
     hosts: [],
     last_test: null,
     needs: "",
+    goes_to: "",
     setup: null,
     client: null,
     core_engine: false,
@@ -170,6 +171,7 @@ describe("AI access", () => {
     const model = container.querySelector('[data-option="pydantic-ai"] details');
     expect(model?.textContent).toContain("hz system config set ai.access.model");
     expect(container.textContent).not.toMatch(/restart `?hz ui serve/);
+    expect(model?.closest("[data-option]")?.textContent).toContain("It doesn't say who gets what you write");
   });
 
   it("keeps the key a plugin's option takes, says so, and removes it again", async () => {
@@ -179,6 +181,7 @@ describe("AI access", () => {
         title: "Example bridge",
         status: kept ? "signed in" : "not signed in",
         needs: kept ? "" : "Add an API key",
+        goes_to: "Example Inc",
         key: kept ? "kept" : "missing",
         setup: "plugin-model",
         models: ["bridge-fast"],
@@ -199,8 +202,12 @@ describe("AI access", () => {
     const user = userEvent.setup();
     renderAt("/doctor?settings=ai");
     expect(await screen.findByText("Not signed in: Add an API key")).toBeInTheDocument();
+    // Who reads along stands there before the choice, and again before the key.
+    const reads = "What you write and what your Heinzels read goes to Example Inc.";
+    expect(screen.getByText(reads)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Set up Example bridge" }));
     const dialog = await screen.findByRole("dialog", { name: "Set up Example bridge" });
+    expect(within(dialog).getByText(reads)).toBeInTheDocument();
     const field = within(dialog).getByLabelText("API key");
     expect(field).toHaveAttribute("type", "password");
     expect(within(dialog).getByRole("button", { name: "Keep this key" })).toBeDisabled();

@@ -113,7 +113,7 @@ STYLES = {"signed in": "green", "tested": "green", "not signed in": "yellow", "t
 def render(result: AccessList) -> RenderableType:
     """The options with the one in use marked, their status and hosts, what each use runs, and what to run next."""
     table = Table(box=None, pad_edge=False)
-    for column in ("", "Access", "Title", "Status", "Hosts", "From"):
+    for column in ("", "Access", "Title", "Status", "Your texts go to", "Hosts", "From"):
         table.add_column(column, overflow="fold")
     for option in result.options:
         table.add_row(
@@ -121,6 +121,7 @@ def render(result: AccessList) -> RenderableType:
             Text(option.name, style="bold" if option.in_use else ""),
             Text(option.title),
             Text(option.status, style=STYLES.get(option.status, "")),
+            Text(option.goes_to or "it doesn't say"),
             Text(", ".join(option.hosts) or "-"),
             Text(option.plugin or "built in"),
         )
