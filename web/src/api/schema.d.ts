@@ -11966,6 +11966,11 @@ export interface components {
              */
             session_id: string;
             /**
+             * Together Minutes
+             * @description How long all commands of one run may take together, in minutes; the same for every job.
+             */
+            together_minutes: number;
+            /**
              * Zone
              * @description The time zone of the workspace, whose clock the times mean, e.g. Europe/Berlin.
              */

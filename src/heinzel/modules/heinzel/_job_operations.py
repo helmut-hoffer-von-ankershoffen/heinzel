@@ -27,7 +27,7 @@ from rich.console import RenderableType
 from heinzel import CurrentUser, HeinzelError, Kernel, Module, NothingDue
 from heinzel.kernel import PRIVATE_WRITE, DaemonAttestation, Prompter
 from heinzel.kernel.ai._agent_writes import caller_or_none
-from heinzel.modules.heinzel._job_commands import folder_problem, program_problem
+from heinzel.modules.heinzel._job_commands import TOGETHER, folder_problem, program_problem
 from heinzel.modules.heinzel._job_journal import MAX_ROLE, JobJournal, StandingJob
 from heinzel.modules.heinzel._job_left import FOLDER
 from heinzel.modules.heinzel._job_models import (
@@ -142,6 +142,7 @@ def jobs_view(crud: SessionCrud, kernel: Kernel, session: str) -> HeinzelJobs:
         zone=zone_name(),
         home=str(Path.home()),
         service=_service_runs(kernel),
+        together_minutes=int(TOGETHER.total_seconds() // 60),
     )
 
 

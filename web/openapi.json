@@ -11132,6 +11132,11 @@
             "title": "Session Id",
             "type": "string"
           },
+          "together_minutes": {
+            "description": "How long all commands of one run may take together, in minutes; the same for every job.",
+            "title": "Together Minutes",
+            "type": "integer"
+          },
           "zone": {
             "description": "The time zone of the workspace, whose clock the times mean, e.g. Europe/Berlin.",
             "title": "Zone",
@@ -11142,7 +11147,8 @@
           "session_id",
           "zone",
           "home",
-          "service"
+          "service",
+          "together_minutes"
         ],
         "title": "HeinzelJobs",
         "type": "object"
