@@ -7,7 +7,10 @@ stands still until the person chooses again.
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
-from typing import Final
+from typing import TYPE_CHECKING, Final
+
+if TYPE_CHECKING:
+    from heinzel.kernel import AiModelsSource
 
 CLAUDE_CODE: Final = "claude-code"
 """The one built-in way a Heinzel's turns can take; every other one comes with a plugin."""
@@ -27,4 +30,20 @@ def no_chat_access(access: str | None, runner: str | None, *, own: bool = False)
     if not chosen:
         return "No AI is chosen yet. Choose one in Settings, AI."
     where = "on this Heinzel's page" if own else "in Settings, AI"
-    return f"Heinzels can't work through {_NAMES.get(chosen, chosen)} yet. Choose another AI {where}."
+    if chosen not in _NAMES:  # every built-in one has its name here, so a plugin brought it
+        return (
+            f"The plugin that brings the AI {chosen} is not installed or is off. Add it again in Settings, Plugins, "
+            f"or choose another AI {where}."
+        )
+    return f"Heinzels can't work through {_NAMES[chosen]} yet. Choose another AI {where}."
+
+
+def no_price(source: "AiModelsSource", mode: str) -> str | None:
+    """Why no answer of `source` can stay under a dollar limit, when the person wants one for every answer (`mode`)."""
+    if mode == "plan-unknown" or (source.billing == "api" and source.prices is not None):
+        return None
+    why = "this AI is paid by a plan" if source.billing == "plan" else "this AI doesn't say what an answer costs"
+    return (
+        f"You want every answer under a dollar limit, and {why}. Change Subscription chat budget in Settings, "
+        "Heinzel, or choose another AI in Settings, AI."
+    )

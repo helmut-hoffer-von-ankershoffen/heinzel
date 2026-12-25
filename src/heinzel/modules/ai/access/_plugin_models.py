@@ -104,6 +104,7 @@ class PluginModelsAccess:
             models=[o.id for o in offers],
             unavailable_models=[o.id for o in offers if o.available is False],
             billing=source.billing,
+            goes_to=source.goes_to,
             core_engine=True,
             heinzels=True,
             runner=ENGINE_RUNNER,

@@ -25,6 +25,7 @@ from heinzel import Budget, Config, Credentials, CurrentUser, HeinzelError, McpS
 from heinzel.kernel import AiModelsSource, EnvironmentBackend, ModelOffer, _claude_code
 from heinzel.kernel.ai import _ai_models
 from heinzel.kernel.ai._ai_models import EFFORT_BUDGETS, OUTPUT_TOKENS, PROMPT_CACHE
+from heinzel.modules.ai.access import _engine_runner
 from heinzel.modules.ai.access._engine_history import SessionHistory
 from heinzel.modules.ai.access._engine_runner import ENGINE, EngineModel, EngineRunner, SelectedModels
 from heinzel.modules.ai.access._models import AccessSettings
@@ -195,6 +196,31 @@ def test_limits_it_can_t_enforce_are_warnings_and_effort_reaches_the_model(work:
 
     assert result.warnings == ["a note", "the model reports no dollar cost, so the cap of 2 USD is not enforced"]
     assert settings[0]["anthropic_effort"] == "high"
+
+
+PLAN_PAYS = "your plan pays for this model, so the cap of 0.25 USD stops nothing"
+
+
+@pytest.mark.parametrize(
+    ("billing", "expected"),
+    [
+        ("api", ("failed", "stopped at its limit of $0.25; it cost $0.30", 0.3, [])),
+        ("plan", ("completed", "", 0.5, [PLAN_PAYS])),
+    ],
+)
+def test_a_model_with_prices_says_what_the_run_cost_and_a_key_stops_at_its_limit(
+    work: Path, monkeypatch: pytest.MonkeyPatch, billing: str, expected: tuple[str, str, float, list[str]]
+) -> None:
+    """The next answer is asked for only while the run is below its limit, so it passes that by one answer at most."""
+    monkeypatch.setattr(_engine_runner, "list_price", lambda _response, provider: 0.1 if provider == "house" else None)
+    model = scripted(*[[("glob", {"pattern": "*.py"})]] * 4, "done")
+
+    result = runner(model, prices="house", billing=billing).run(
+        "x", contract="", tools=ToolProfile(working_dir=work), timeout=MINUTE, budget=Budget(max_usd=0.25)
+    )
+
+    assert result.billing == billing
+    assert (result.status, result.detail, round(result.usage.cost_usd or 0, 6), result.warnings) == expected
 
 
 def test_a_slow_or_failing_model_is_a_result(work: Path) -> None:

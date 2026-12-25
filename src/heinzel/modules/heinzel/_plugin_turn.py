@@ -77,6 +77,7 @@ class PluginTurnGuard(AbstractCapability[TurnDeps]):
             PluginModelError: If the provider failed the request.
             TurnNoLongerHoldsError: If the turn no longer holds.
             AgentRunError: Pydantic AI's own outcomes, such as a limit or invalid output, for the engine to judge.
+            asyncio.CancelledError: If the turn was stopped.
         """
         del ctx  # The keyword names are fixed by Pydantic's public protocol.
         try:
@@ -85,7 +86,14 @@ class PluginTurnGuard(AbstractCapability[TurnDeps]):
             raise TurnNoLongerHoldsError(str(exc), before_response=self.responses == 0) from None
         try:
             response = await handler(request_context)
+        except asyncio.CancelledError:  # stopped while the model worked: it was asked, and nobody knows for how much
+            self._note(None)
+            raise
         except (HeinzelError, AgentRunError) as exc:
+            if isinstance(
+                unused := getattr(exc, "response", None), ModelResponse
+            ):  # it came, was paid for, is no answer
+                self._note(unused)
             if not isinstance(exc, ModelAPIError):  # the engine's own outcomes: limits, invalid output, cancellation
                 raise
             mapped = failure(exc, self.offer.id, before_response=self.responses == 0)
@@ -94,24 +102,30 @@ class PluginTurnGuard(AbstractCapability[TurnDeps]):
             mapped = failure(exc, self.offer.id, before_response=self.responses == 0)
             raise mapped from None
         self.responses += 1
-        usage = response.usage
+        self._note(response)
+        return response
+
+    def _note(self, response: ModelResponse | None) -> None:
+        """Record what one request used; None for one that was stopped, whose tokens and cost are unknown."""
         entry = UsageEntry(
-            at=datetime.now(UTC),
-            cause=self.cause,
-            access=self.access,
-            model=response.model_name or self.offer.id,
-            input_tokens=fresh_input(usage),
-            output_tokens=usage.output_tokens,
-            cache_read_tokens=usage.cache_read_tokens,
-            cache_write_tokens=usage.cache_write_tokens,
-            cost_usd=list_price(response, self.prices),
-            billing=self.billing,
+            at=datetime.now(UTC), cause=self.cause, access=self.access, model=self.offer.id, billing=self.billing
         )
+        if response is not None:
+            usage = response.usage
+            entry = entry.model_copy(
+                update={
+                    "model": response.model_name or self.offer.id,
+                    "input_tokens": fresh_input(usage),
+                    "output_tokens": usage.output_tokens,
+                    "cache_read_tokens": usage.cache_read_tokens,
+                    "cache_write_tokens": usage.cache_write_tokens,
+                    "cost_usd": list_price(response, self.prices),
+                }
+            )
         try:
             self.record(entry)
         except Exception as exc:  # noqa: BLE001 - a failing usage log never fails a good answer
             log_event(logger, "ai.usage.record_failed", level=logging.WARNING, error=type(exc).__name__)
-        return response
 
 
 def guard(  # noqa: PLR0913 - every part of the turn's policy, by keyword

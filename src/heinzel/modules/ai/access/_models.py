@@ -261,6 +261,10 @@ class AccessOption(BaseModel):
     key: Literal["kept", "missing"] | None = Field(
         default=None, description="Whether the API key a plugin's option takes is kept; none when it takes none."
     )
+    goes_to: str = Field(
+        default="",
+        description="Who gets what you write and what your Heinzels read, e.g. `Anthropic`; empty when it doesn't say.",
+    )
     heinzels: bool = Field(
         default=False, description="Whether Heinzels can chat, use hz's tools and do their jobs through it."
     )

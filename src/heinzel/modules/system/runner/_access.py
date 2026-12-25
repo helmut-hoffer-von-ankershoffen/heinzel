@@ -70,6 +70,7 @@ class ClaudeCodeAccess:
                 efforts=list(EFFORTS),
                 runner=NAME,
                 heinzels=True,
+                goes_to="Anthropic",
             )
         login, billing = auth_status(found, self._execute)
         signed_in: bool | None = None
@@ -88,6 +89,7 @@ class ClaudeCodeAccess:
             efforts=list(EFFORTS),
             runner=NAME,
             heinzels=True,
+            goes_to="Anthropic",
             billing=billing,
         )
 

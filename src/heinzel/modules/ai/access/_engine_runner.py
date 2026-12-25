@@ -46,7 +46,7 @@ from heinzel import (
     ToolProfile,
     redact_emails,
 )
-from heinzel.kernel import Effort, clean_text
+from heinzel.kernel import Billing, Effort, clean_text
 from heinzel.kernel.ai._ai_models import build_model, choose, effort_settings, list_offers, model_failure
 from heinzel.modules.ai.access._engine_history import SessionHistory, capped, session_of, stopped
 from heinzel.modules.ai.access._file_tools import TOOL_NAMES, TOOL_SECONDS, ConfinedFiles, FileToolError, too_wide
@@ -55,7 +55,7 @@ from heinzel.modules.ai.access._mcp_stdio import McpError, StdioMcp, tool_name
 from heinzel.modules.ai.access._models import AccessSettings, Bindings
 from heinzel.modules.ai.access._pydantic import NAME as MODEL_API
 from heinzel.modules.ai.access._pydantic import PydanticAiAccess
-from heinzel.services.ai._spent import fresh_input
+from heinzel.services.ai._spent import fresh_input, list_price
 
 if TYPE_CHECKING:
     from pydantic_ai.messages import ModelMessage
@@ -81,6 +81,17 @@ class EngineModel:
     """What the selected option couldn't honour, e.g. a model override."""
     context_window: int | None = None
     """How many tokens it reads at most, when known: the session's history is kept within it."""
+    billing: Billing = "api"
+    """Who pays: `plan` when a subscription does."""
+    prices: str | None = None
+    """The provider whose list prices hold for its answers; None when nobody knows what they cost."""
+
+    def cost_of(self, messages: "list[ModelMessage]") -> float | None:
+        """What the answers in `messages` cost at list prices; None when one of them has no price."""
+        from pydantic_ai.messages import ModelResponse  # noqa: PLC0415 - only during a run
+
+        costs = [list_price(each, self.prices) for each in messages if isinstance(each, ModelResponse)]
+        return None if not costs or None in costs else sum(cost for cost in costs if cost is not None)
 
 
 ModelSource = Callable[[str | None, Effort | None], EngineModel]
@@ -111,7 +122,14 @@ class SelectedModels:
             chosen = effort or settings.plugin_effort
             offer = choose(offers, model or settings.plugin_model, chosen)
             extra = effort_settings(offer, chosen)
-            return EngineModel(build_model(source, offer), offer.id, extra, context_window=offer.context_window)
+            return EngineModel(
+                build_model(source, offer),
+                offer.id,
+                extra,
+                context_window=offer.context_window,
+                billing=source.billing,
+                prices=source.prices,
+            )
         if access == MODEL_API:
             option = self._kernel.resolve_builtin_service(PydanticAiAccess, "ai.access")
             configured = option.configured_model()
@@ -339,7 +357,9 @@ class EngineRunner:
             raise HeinzelError(msg)
         chosen = self._models(model, effort)
         warnings = list(chosen.warnings)
-        if budget.max_usd is not None:
+        if budget.max_usd is not None and chosen.billing == "plan":
+            warnings.append(f"your plan pays for this model, so the cap of {budget.max_usd:g} USD stops nothing")
+        elif budget.max_usd is not None and chosen.prices is None:
             warnings.append(f"the model reports no dollar cost, so the cap of {budget.max_usd:g} USD is not enforced")
         started = time.monotonic()
         with tempfile.TemporaryDirectory(prefix="hz-run-") as directory:
@@ -348,7 +368,9 @@ class EngineRunner:
             try:
                 chat = _chat_session(tools)
                 # The emitter is taken here, on the operation's thread, where a head routes events by request.
-                work = self._turn(session, chosen, Turn(prompt, contract, timeout, chat), self._progress.emitter())
+                work = self._turn(
+                    session, chosen, Turn(prompt, contract, timeout, chat, budget.max_usd), self._progress.emitter()
+                )
                 # Its own thread and event loop: a head may call this from a thread whose loop is already running.
                 with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
                     result = pool.submit(asyncio.run, work).result()
@@ -401,7 +423,9 @@ class EngineRunner:
         import pydantic_ai  # noqa: PLC0415 - a heavy import, only during a run
 
         pydantic_ai.BANNER_ENABLED = False  # hz owns its output: stdout may be the MCP head's protocol
-        failed = AgentResult(runner=ENGINE, model=chosen.label, status="failed", duration_seconds=0, billing="api")
+        failed = AgentResult(
+            runner=ENGINE, model=chosen.label, status="failed", duration_seconds=0, billing=chosen.billing
+        )
         history, prompt = self._continued(turn)
         stream = _Stream(emit)
         runs: list[Any] = []
@@ -411,7 +435,9 @@ class EngineRunner:
         try:
             tools = session.file_tools() + await asyncio.wait_for(session.mcp_tools(), deadline - loop.time())
             agent = pydantic_ai.Agent(chosen.model, instructions=turn.contract or None, tools=tools)
-            work = self._stream(agent, prompt, history=history, chosen=chosen, stream=stream, runs=runs)
+            work = self._stream(
+                agent, prompt, history=history, chosen=chosen, stream=stream, runs=runs, max_usd=turn.max_usd
+            )
             done = await asyncio.wait_for(work, max(0.0, deadline - loop.time()))
         except (TimeoutError, asyncio.CancelledError) as exc:
             why = f"the run's timeout of {turn.timeout}" if isinstance(exc, TimeoutError) else "cancelled"
@@ -419,30 +445,26 @@ class EngineRunner:
                 self._keep(turn, stopped(runs[0].all_messages(), stream.partial, why), "", chosen.context_window)
             if isinstance(exc, asyncio.CancelledError):
                 raise
-            return failed.model_copy(update={"status": "timeout", "detail": f"stopped after {turn.timeout}"})
+            timed_out = {"status": "timeout", "detail": f"stopped after {turn.timeout}"}
+            return failed.model_copy(update={**timed_out, "usage": _used(chosen, runs, history)})
         except (HeinzelError, McpError) as exc:  # hz's own words: safe to show
-            return failed.model_copy(update={"detail": clean_text(str(exc))[:DETAIL_LIMIT]})
+            said = clean_text(str(exc))[:DETAIL_LIMIT]
+            return failed.model_copy(update={"detail": said, "usage": _used(chosen, runs, history)})
         except Exception as exc:  # noqa: BLE001 - the model's or the plugin's error is a failed run
             # Its kind and HTTP status only, never its text: a proxy's error body may echo a token.
-            said = model_failure(exc, chosen.label, before_response=not stream.partial)
-            return failed.model_copy(update={"detail": str(said)[:DETAIL_LIMIT]})
+            said = str(model_failure(exc, chosen.label, before_response=not stream.partial))[:DETAIL_LIMIT]
+            return failed.model_copy(update={"detail": said, "usage": _used(chosen, runs, history)})
         finally:
             await session.stop()
         draft = str(done.output)
         kept = self._keep(turn, done.all_messages(), draft, chosen.context_window)
-        used = done.usage
         return failed.model_copy(
             update={
                 "status": "completed",
                 "draft": draft,
                 "warnings": kept,
-                "turns": used.requests,
-                "usage": TokenUsage(
-                    input_tokens=fresh_input(used),
-                    output_tokens=used.output_tokens,
-                    cache_read_tokens=used.cache_read_tokens,
-                    cache_write_tokens=used.cache_write_tokens,
-                ),
+                "turns": done.usage.requests,
+                "usage": _used(chosen, runs, history),
             }
         )
 
@@ -455,10 +477,14 @@ class EngineRunner:
         chosen: EngineModel,
         stream: _Stream,
         runs: list[Any],
+        max_usd: float | None,
     ) -> Any:  # noqa: ANN401 - a pydantic_ai AgentRunResult
         """Drive the agent node by node, streaming each model response and each tool call and result as it happens.
 
         `runs` receives the run as soon as it starts, so a stopped turn can still read the messages it had.
+
+        Raises:
+            HeinzelError: If the answers so far cost `max_usd` or more, before another one is asked for.
         """
         from pydantic_ai import Agent  # noqa: PLC0415 - only during a run
         from pydantic_ai.usage import UsageLimits  # noqa: PLC0415
@@ -473,12 +499,30 @@ class EngineRunner:
             async for node in run:
                 if Agent.is_model_request_node(node):
                     stream.partial = ""  # a new answer starts
+                    cost = chosen.cost_of(run.all_messages()[len(history) :]) if chosen.billing == "api" else None
+                    if max_usd is not None and cost is not None and cost >= max_usd:
+                        msg = f"stopped at its limit of ${max_usd:.2f}; it cost ${cost:.2f}"
+                        raise HeinzelError(msg)
                 if Agent.is_model_request_node(node) or Agent.is_call_tools_node(node):
                     events: Any  # the node's events: a model response, or the tool calls and their results
                     async with node.stream(run.ctx) as events:
                         async for event in events:
                             stream.relay(event)
             return run.result
+
+
+def _used(chosen: EngineModel, runs: list[Any], history: "list[ModelMessage]") -> TokenUsage:
+    """What the run used, also when it failed: its answers were paid for."""
+    if not runs:
+        return TokenUsage()
+    used = runs[0].usage
+    return TokenUsage(
+        input_tokens=fresh_input(used),
+        output_tokens=used.output_tokens,
+        cache_read_tokens=used.cache_read_tokens,
+        cache_write_tokens=used.cache_write_tokens,
+        cost_usd=chosen.cost_of(runs[0].all_messages()[len(history) :]),
+    )
 
 
 def _too_wide(directory: Path) -> bool:
@@ -504,6 +548,8 @@ class Turn:
     contract: str
     timeout: timedelta
     chat: str | None
+    max_usd: float | None = None
+    """The most it may cost, for a model whose prices are known and that is billed for each answer."""
 
 
 ANSWER = "\n\nAssistant: "

@@ -237,6 +237,7 @@ class AccessService:
                 "unavailable_models": status.unavailable_models,
                 "suggested": status.suggested,
                 "key": status.key,
+                "goes_to": status.goes_to,
             }
         )
 

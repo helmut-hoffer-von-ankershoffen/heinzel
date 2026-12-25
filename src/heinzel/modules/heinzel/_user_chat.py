@@ -50,7 +50,7 @@ from heinzel.kernel import ProcessOutcome as Outcome
 from heinzel.kernel import run_bounded_process as run_bounded
 from heinzel.kernel.ai._agent_writes import caller_or_none
 from heinzel.kernel.ai._ai_models import PluginModelChoice, build_model, choose, list_offers
-from heinzel.modules.heinzel._chat_access import CLAUDE_CODE, no_chat_access
+from heinzel.modules.heinzel._chat_access import CLAUDE_CODE, no_chat_access, no_price
 from heinzel.modules.heinzel._claude_verifier import ClaudeVerifier
 from heinzel.modules.heinzel._connected_grants import ConnectedReadGrants
 from heinzel.modules.heinzel._connected_read_set_approvals import ConnectedReadSetApprovals
@@ -176,11 +176,10 @@ class UserChatService:
         if access is None or not self._models.offers(access):
             return None
         limits = config.settings(HeinzelSettings, "heinzel")
-        if limits.subscription_budget_mode != "plan-unknown":
-            msg = "A plugin's models report no dollar cost and cannot enforce the configured USD caps"
-            raise HeinzelError(msg)
         choice = config.settings(PluginModelChoice, "ai.access")
         source = self._models.source(access)
+        if capped := no_price(source, limits.subscription_budget_mode):
+            raise HeinzelError(capped)
         offers, _note = list_offers(source)
         level = None
         if intelligence is not None:
@@ -222,7 +221,9 @@ class UserChatService:
             if held is None or self._models is None:
                 self.selected(session)
                 return None
-            return signed_out(self._models.source(str(held[0])))
+            source = self._models.source(str(held[0]))
+            mode = self._load().settings(HeinzelSettings, "heinzel").subscription_budget_mode
+            return no_price(source, mode) or signed_out(source)
         except HeinzelError as exc:
             return str(exc)
 

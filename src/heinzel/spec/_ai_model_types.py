@@ -35,6 +35,7 @@ from heinzel.spec._agent_models import Billing, Effort
 from heinzel.spec._config import ModuleSettings
 from heinzel.spec._errors import HeinzelError
 from heinzel.spec._model import BaseModel
+from heinzel.spec._text import clean_text
 
 if TYPE_CHECKING:
     from heinzel.spec._ai_access import AiAccess
@@ -192,6 +193,8 @@ class PluginModelError(HeinzelError):
         self.before_response = before_response
 
 
+GOES_TO_LIMIT = 80
+
 OUTPUT_TOKENS = 16384
 """The most a plugin's model may write in one response besides its thinking, hz's cap on that path (ADR 0159)."""
 
@@ -234,6 +237,15 @@ class AiModelsSource:
         """The provider whose list prices hold for these models; None when the plugin names none."""
         named = getattr(self.adapter, "prices", None)
         return named if isinstance(named, str) and named else None
+
+    @property
+    def goes_to(self) -> str:
+        """Who gets what is sent: a company, or an address; empty when the plugin doesn't say."""
+        try:
+            named = getattr(self.adapter, "goes_to", None)
+        except Exception:  # noqa: BLE001 - the plugin's own code; hz then says that it doesn't know
+            return ""
+        return " ".join(clean_text(named).split())[:GOES_TO_LIMIT] if isinstance(named, str) else ""
 
 
 class AiModelOptions:

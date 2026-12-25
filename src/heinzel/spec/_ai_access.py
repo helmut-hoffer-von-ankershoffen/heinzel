@@ -58,6 +58,11 @@ class AccessStatus(BaseModel):
     model: str | None = Field(
         default=None, description="The model it runs now, one of `models`, when it says; none when it doesn't."
     )
+    goes_to: str = Field(
+        default="",
+        description="Who gets what a person writes and what a Heinzel reads: a company, e.g. `Anthropic`, or an "
+        "address; empty when the option doesn't say.",
+    )
     needs: str = Field(default="", description="The one thing missing, in a few words; empty when nothing is.")
     key: Literal["kept", "missing"] | None = Field(
         default=None, description="Whether the API key it can take is kept; none when it takes none here."
