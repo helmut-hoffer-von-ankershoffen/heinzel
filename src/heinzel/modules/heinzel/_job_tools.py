@@ -132,10 +132,13 @@ _NEW_TIMES: Final[dict[str, JsonValue]] = _TIMES | {
     },
 }
 """The same for a change, where what is left out stays: so taking hours or days away has words of its own."""
-_TITLE: Final[JsonValue] = {
+_TITLE: Final[dict[str, JsonValue]] = {
     "type": "string",
     "maxLength": 80,
-    "description": "A short name for the job.",
+    "description": "A short name for the job, in the language of its reports: they stand under it.",
+}
+_NEW_TITLE: Final = _TITLE | {
+    "description": "A short name for the job. Its reports stand under it: another language for them is one for it too.",
 }
 _TASK: Final[JsonValue] = {
     "type": "string",
@@ -402,7 +405,7 @@ class JobTools:
         access = _access(readable(self._kernel) if self._kernel is not None else None)
         change: dict[str, JsonValue] = {
             "job_id": {"type": "string", "description": "Which one; leave it out if you have only one."},
-            "title": _TITLE,
+            "title": _NEW_TITLE,
             "task": _NEW_TASK,
             **_NEW_TIMES,
             "thinking": NEW_THINKING,
@@ -413,7 +416,7 @@ class JobTools:
         other: dict[str, JsonValue] = {
             "name": {"type": "string", "description": "What the person calls it."},
             "job": {"type": "string", "description": "Which job, by its name; only when it has several."},
-            "title": _TITLE,
+            "title": _NEW_TITLE,
             "task": {
                 "type": "string",
                 "description": "The whole task as it would be, word for word, with only the change they asked for. "
@@ -466,7 +469,7 @@ class JobTools:
                 "your own jobs is job_change. Don't ask back: choose what was not said, and they see it on the card. "
                 "Its reports stand in its own chat, and on Today if they want that. "
                 "Write every text in the language of your person's last message: English for an English one, wherever "
-                "they are.",
+                "they are. If they want its reports in another one, the task says so.",
                 {"name": name, "role": role, **job, "look": _LOOK, **access, "why": _WHY},
                 ["name", "role", "title", "task"],
             ),
