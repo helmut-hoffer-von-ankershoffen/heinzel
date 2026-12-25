@@ -284,7 +284,7 @@ describe("Shell", () => {
     await user.click(screen.getByRole("button", { name: "Collapse navigation" }));
     const account = await screen.findByRole("button", { name: "Ada Example" });
     expect(account).toHaveTextContent("A");
-    expect(account).toHaveAttribute("title", "Ada Example · engineering manager");
+    expect(account).toHaveAttribute("title", "Ada Example · Engineering Manager");
     expect(account.nextElementSibling).toBeNull();
     expect(
       within(account.parentElement as HTMLElement).getByRole("button", { name: "Choose a soundscape" }),

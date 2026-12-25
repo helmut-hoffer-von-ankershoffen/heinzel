@@ -10,7 +10,7 @@ async function openProfile(inDrawer = false) {
   mockApi(shell);
   renderAt("/");
   if (inDrawer) await user.click(await screen.findByRole("button", { name: "Open navigation" }));
-  const profile = await screen.findByTitle("Mira Example · engineering manager");
+  const profile = await screen.findByTitle("Mira Example · Engineering Manager");
   await user.click(profile);
   return { user, profile };
 }
@@ -46,7 +46,7 @@ it.each(["Mac", "iPhone"])(
     expect(screen.getByRole("menuitem", { name: "Workspaces…" })).toBeVisible();
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("menu")).toBeNull();
-    const returnedProfile = await screen.findByTitle("Mira Example · engineering manager");
+    const returnedProfile = await screen.findByTitle("Mira Example · Engineering Manager");
     await user.click(returnedProfile);
     await waitFor(() => expect(currentName).toHaveBeenCalledTimes(2));
     expect(await screen.findByText("River Studio")).toBeVisible();
