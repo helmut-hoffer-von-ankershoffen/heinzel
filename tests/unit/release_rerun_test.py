@@ -367,3 +367,97 @@ def test_a_failed_named_mac_upload_is_infrastructure(rerun):
         assert f"- name: {name}\n" in workflow
         job = {"id": 1, "steps": [{"name": name, "conclusion": "failure"}]}
         assert rerun.infrastructure(job, lambda _id: []) == "a fetch step failed"
+
+
+# The end of a step of a real run whose session ran out of its time, without its time stamps.
+OVER_TIME = """\
+{stamp} SKIPPED [1] tests/unit/a_test.py:17: needs an installed tool
+{stamp} !!!!!!! xdist.dsession.Interrupted: session-timeout: 660.0 sec exceeded !!!!!!!!
+{stamp} 15967 passed, 1 skipped in 682.16s (0:11:22)
+{stamp} ✗ tests 692.6s
+{stamp} ##[warning]tests took 693s, over 85% of its 660s cap
+{stamp} make: *** [test-parallel] Error 2
+{stamp} ##[error]Process completed with exit code 2.
+""".replace("{stamp}", "2026-12-25T10:31:53.0083830Z")
+SERIAL = OVER_TIME.replace("xdist.dsession.Interrupted: ", "").replace("660", "570")  # one test after another
+PASSED = "2026-12-25T10:33:00.0000000Z ✓ macos 63.1s\n"
+RED_TEST = "2026-12-25T10:33:00.0000000Z ##[error]Process completed with exit code 2.\n"
+UNITS = ("Unit tests, first half", "failure")
+INTEGRATION = ("Integration tests, sessions 2 and 4", "failure")
+
+
+def _slow(rerun, log, *steps, job=(), **changes):
+    """The decision for one job with these steps and this log."""
+    red = _stepped(1, "macOS unit and integration tests", *steps) | {"conclusion": "failure"} | dict(job)
+    run = _run(**{"head_branch": "fix/anything"} | changes)
+    return rerun.decide(
+        run, [red | {"run_attempt": run["run_attempt"]}, _job(5, "CI OK", "failure")], [], lambda _: log
+    )
+
+
+@pytest.mark.parametrize("branch", ["fix/anything", "batch/d4cefa07-1526-1527", "main"])
+def test_a_session_out_of_time_without_a_failing_test_is_rerun_once(rerun, branch):
+    decision = _slow(rerun, OVER_TIME + PASSED, UNITS, head_branch=branch)
+    assert decision.rerun, decision.reason
+    twice = _slow(rerun, OVER_TIME + PASSED + OVER_TIME, UNITS, INTEGRATION, head_branch=branch)
+    assert twice.rerun, twice.reason
+    serial = _slow(rerun, OVER_TIME + SERIAL, INTEGRATION, ("macOS-specific tests", "failure"), head_branch=branch)
+    assert serial.rerun, serial.reason
+    second = _slow(rerun, OVER_TIME, UNITS, head_branch=branch, run_attempt=2)
+    assert not second.rerun
+
+
+def test_the_reason_of_the_rerun_names_the_slow_job(rerun):
+    decision = _slow(rerun, OVER_TIME, UNITS)
+    assert "out of time without a failing test" in decision.reason
+    assert "macOS unit and integration tests" in decision.reason
+
+
+@pytest.mark.parametrize(
+    ("log", "steps"),
+    [
+        (OVER_TIME.replace("15967 passed", "1 failed, 15967 passed"), [UNITS]),
+        (
+            "2026-12-25T10:20:00Z TEST failure tests/unit/a_test.py::test_a phase=call seconds=15.0\n" + OVER_TIME,
+            [UNITS],
+        ),
+        ("2026-12-25T10:20:00Z E2E failure tests/e2e/a_test.py::test_a phase=call seconds=15.0\n" + OVER_TIME, [UNITS]),
+        ("2026-12-25T10:20:00Z FAILED tests/unit/a_test.py::test_a - AssertionError\n" + OVER_TIME, [UNITS]),
+        ("2026-12-25T10:20:00Z ERROR tests/unit/a_test.py - ImportError\n" + OVER_TIME, [UNITS]),
+        (OVER_TIME.replace("1 skipped", "1 skipped, 2 errors"), [UNITS]),
+        (OVER_TIME + RED_TEST, [UNITS, INTEGRATION]),  # another step failed for its own reason
+        ("2026-12-25T10:20:00Z ✗ web-tests 12.0s\n" + OVER_TIME, [UNITS]),  # so did another command of the same step
+        (OVER_TIME, [UNITS, ("Upload the reports", "failure")]),
+        (OVER_TIME, [UNITS, INTEGRATION]),
+        (RED_TEST, [UNITS]),
+        ("", [UNITS]),
+    ],
+)
+def test_a_session_out_of_time_beside_any_other_failure_stays_red(rerun, log, steps):
+    assert not _slow(rerun, log, *steps).rerun
+
+
+def test_a_slow_job_beside_a_job_no_runner_took_is_rerun_and_beside_a_red_job_is_not(rerun):
+    slow = _stepped(1, "macOS tests", UNITS) | {"conclusion": "failure"}
+    logs = {1: OVER_TIME, 2: RED_TEST}
+    run = _run(head_branch="fix/anything")
+    lost = _job(2, "macOS-specific tests", "failure") | {"steps": []}
+    assert rerun.decide(run, [slow, lost], [], logs.__getitem__, lambda _job: [NO_RUNNER]).rerun
+    red = _stepped(2, "End-to-end web-2", ("Run make test-e2e SUITE=web-2", "failure"))
+    assert not rerun.decide(run, [slow, red], [], logs.__getitem__).rerun
+
+
+def test_a_job_past_its_own_limit_is_no_slow_session(rerun):
+    """A job that GitHub ended may hang: only a session that ended itself and named its limit counts."""
+    assert not _slow(rerun, OVER_TIME, UNITS, job={"conclusion": "timed_out"}).rerun
+    assert not _slow(rerun, OVER_TIME, UNITS, job={"conclusion": "cancelled"}).rerun
+
+
+def test_a_release_candidate_out_of_time_stays_with_a_person(rerun):
+    """A candidate is rerun for a registered flake or infrastructure only (ADR 0172)."""
+    assert not _slow(rerun, OVER_TIME, UNITS, head_branch="release/v0.9.59").rerun
+
+
+def test_the_session_limit_of_the_tests_is_the_one_the_rerun_reads():
+    source = (ROOT / "tests/conftest.py").read_text(encoding="utf-8")
+    assert 'shouldfail = f"session-timeout: {self._timeout} sec exceeded"' in source

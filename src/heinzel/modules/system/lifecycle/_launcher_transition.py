@@ -264,7 +264,7 @@ class LauncherTransition:
 
     @staticmethod
     def _superseded_run(value: TransitionRecord, historical: Historical) -> bool:
-        """A two-file run left by 0.9.73 kept the old unit; finish it, and a second migration rewrites the unit."""
+        """A two-file run an older release left kept its unit; finish it, and a second migration rewrites the unit."""
         return (
             value.new is not None
             and len(value.staged) == REPLACEMENTS

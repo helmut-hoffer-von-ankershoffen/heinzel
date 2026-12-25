@@ -6,6 +6,7 @@ import { Check, Copy } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { api } from "@/api/client";
+import { systemName } from "@/api/device";
 import { usePlayful } from "@/api/queries";
 import { token } from "@/api/token";
 import { HeinzelAvatar } from "@/components/HeinzelAvatar";
@@ -50,6 +51,9 @@ export type ProbeResult = { kind: "ok"; info: unknown } | { kind: "refused" } | 
 export const PROBE_TIMEOUT_MS = 5_000;
 /** The longest one question may take once earlier ones ran out of time. */
 export const PROBE_TIMEOUT_MAX_MS = 20_000;
+
+/** How long hz on this computer may be too busy to answer before the page says what a person can do about it. */
+export const BUSY_HELP_MS = 60_000;
 
 /** A busy machine (a status read of 10 s and more) answers after the first 5 s: each question that ran out of time
  * is followed by one that waits twice as long, up to PROBE_TIMEOUT_MAX_MS, so the answer is not thrown away. */
@@ -246,10 +250,24 @@ export function isLocalLoopback(hostname: string): boolean {
   return ["localhost", "127.0.0.1", "[::1]", "::1"].includes(hostname.toLowerCase());
 }
 
+/** The server on this computer took the question and has no time to answer: it runs, so there is nothing to start. */
+function Busy({ long }: { long: boolean }) {
+  const computer = t(systemName() === "macOS" ? "splash.thisMac" : "splash.thisComputer");
+  const title = t("splash.busyTitle", { computer });
+  return (
+    <>
+      <h1 className="text-lg font-semibold text-foreground">{title.charAt(0).toUpperCase() + title.slice(1)}</h1>
+      <p className="text-muted-foreground">{t("splash.busy")}</p>
+      {long && <p className="text-muted-foreground">{t("splash.busyHelp", { computer })}</p>}
+    </>
+  );
+}
+
 function Fix({
   problem,
   offline,
   slow,
+  long,
   checking,
   seconds,
   retry,
@@ -258,6 +276,7 @@ function Fix({
   problem: Problem;
   offline: boolean;
   slow: boolean;
+  long: boolean;
   checking: boolean;
   seconds: number | null;
   retry: () => void;
@@ -268,22 +287,28 @@ function Fix({
     return (
       <div role="alert" className="flex max-w-md flex-col items-center gap-3 text-sm">
         <SleepingUnderTree />
-        <h1 className="text-lg font-semibold text-foreground">
-          {slow && !offline ? "Waiting for an answer" : "Connection unavailable"}
-        </h1>
-        <p className="text-muted-foreground">
-          {offline
-            ? "Your browser reports that this device is offline."
-            : slow
-              ? "The server has not answered in time. It may be busy; this page keeps trying."
-              : "This page could not reach its server."}
-        </p>
-        <p className="text-muted-foreground">
-          {local
-            ? "Check the connection on this computer. If needed, start the web server in a terminal:"
-            : "Check this device's connection and your remote network or Tailscale connection."}
-        </p>
-        {local && <Command command={START} />}
+        {slow && local ? (
+          <Busy long={long} />
+        ) : (
+          <>
+            <h1 className="text-lg font-semibold text-foreground">
+              {slow && !offline ? "Waiting for an answer" : "Connection unavailable"}
+            </h1>
+            <p className="text-muted-foreground">
+              {offline
+                ? "Your browser reports that this device is offline."
+                : slow
+                  ? "The server has not answered in time. It may be busy; this page keeps trying."
+                  : "This page could not reach its server."}
+            </p>
+            <p className="text-muted-foreground">
+              {local
+                ? "Check the connection on this computer. If needed, start the web server in a terminal:"
+                : "Check this device's connection and your remote network or Tailscale connection."}
+            </p>
+            {local && <Command command={START} />}
+          </>
+        )}
         <p role="status" className="text-xs text-muted-foreground">
           {checking ? "Checking connection…" : seconds !== null ? `Next try in ${seconds}s` : "Waiting to retry…"}
         </p>
@@ -465,17 +490,26 @@ export function Splash({
   const waits = waiting(state);
   const [offline, setOffline] = useState(() => navigator.onLine === false);
   const [slow, setSlow] = useState(false);
+  /** It has been slow for BUSY_HELP_MS without an answer in between. */
+  const [long, setLong] = useState(false);
   const [checking, setChecking] = useState(false);
   const [seconds, setSeconds] = useState<number | null>(null);
   const retryNow = useRef<() => void>(() => undefined);
 
   useEffect(() => store.send({ type: "mounted" }), [store]);
+  useEffect(() => {
+    setLong(false);
+    if (!slow) return;
+    const timer = setTimeout(() => setLong(true), BUSY_HELP_MS);
+    return () => clearTimeout(timer);
+  }, [slow]);
 
   /** The hz that answered this page last: a quick restart replaces it without a single question failing. */
   const answering = useRef<unknown>(undefined);
   /** Tell the machine what hz answered; whether to ask again. */
   const apply = useCallback(
     (answer: ProbeResult): boolean => {
+      setSlow(answer.kind === "unreachable" && answer.slow === true);
       if (answer.kind === "ok") {
         // hz answers after it didn't (before the app booted, too): every screen reads again, where the person was.
         const back = store.get().lost;
@@ -510,7 +544,6 @@ export function Splash({
         store.send({ type: "refused" });
         return false;
       }
-      setSlow(answer.slow === true);
       if (!store.get().booted) forgetShownVersion();
       store.send({ type: "unreachable", at: now() });
       return polling(store.get());
@@ -647,6 +680,7 @@ export function Splash({
             problem={state.problem}
             offline={offline}
             slow={slow}
+            long={long}
             checking={checking}
             seconds={seconds}
             retry={() => retryNow.current()}

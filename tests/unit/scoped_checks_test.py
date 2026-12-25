@@ -107,6 +107,7 @@ def test_a_full_core_check_passes_the_actual_make_command_to_the_heavy_gate(monk
 
     [(command, kwargs)] = calls
     target = ["preflight", "BASE=" + "a" * 40] if mode == "preflight" else ["check-fast"]
+    timeout = timeout if mode == "preflight" else scoped.limit(timeout)
     assert command == gated(gate, timeout, "make", *target)
     assert kwargs["timeout"] > scoped.GATE_MAX_WAIT + timeout  # the outer watchdog leaves room for admission and run
 
@@ -1055,7 +1056,20 @@ def test_every_push_check_is_capped_at_related_tests_even_when_web_or_build_file
     assert "UNIT_STOP=" in command
     assert "STEPS_KEEP_GOING=1" in command
     assert any(item.startswith("UNIT_TARGETS=tests/unit/") for item in command)
-    assert kwargs["timeout"] == scoped.PUSH_TIMEOUT
+    assert kwargs["timeout"] == scoped.limit(scoped.PUSH_TIMEOUT)
+
+
+@pytest.mark.parametrize(
+    ("load", "runner", "seconds"), [(0.9, None, 300), (1.1, None, 900), (1.1, "true", 300)], ids=["calm", "busy", "CI"]
+)
+def test_a_busy_machine_gives_the_push_check_room_and_a_runner_never(monkeypatch, load, runner, seconds):
+    """A green check was ended at its cap while other work held the CPUs, and the push was refused."""
+    cpus = scoped.os.cpu_count() or 1
+    monkeypatch.setattr(scoped.os, "getloadavg", lambda: (load * cpus, 0.0, 0.0))
+    monkeypatch.delenv("CI", raising=False)
+    if runner:
+        monkeypatch.setenv("CI", runner)
+    assert scoped.limit(scoped.PUSH_TIMEOUT) == seconds
 
 
 def run_push(monkeypatch, changed):
@@ -1307,7 +1321,10 @@ def test_main_exits_with_the_handed_over_runs_code_and_marks_it_delegated(push_c
     def run(command, **kwargs):
         if command[0] == sm:
             calls.append((command, kwargs["env"]))
-            assert kwargs["timeout"] == scoped.GATE_MAX_WAIT + scoped.PUSH_TIMEOUT + scoped.HANDOVER_SETUP
+            assert (
+                kwargs["timeout"]
+                == scoped.GATE_MAX_WAIT + scoped.BUSY_ROOM * scoped.PUSH_TIMEOUT + scoped.HANDOVER_SETUP
+            )
             return subprocess.CompletedProcess(command, 7)
         return configured(command, **kwargs)
 
