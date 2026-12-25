@@ -60,8 +60,9 @@ miss.
    prompt, then one block for each message, written the same way every time: no clock, no id and no count. So the next
    request reads all but its newest messages from the cache. Other programs on the computer can read a command line:
    nothing the person said, and nothing about them, stands in it.
-4. **A tool is one line**: its name, its arguments with their kinds, what it does. The rest is told when the model asks
-   for it or a call did not fit.
+4. **A tool is one line**: its name, its arguments with their kinds, what it does, and whether every call of it waits for
+   the person's press. The rest is told when the model asks for it or a call did not fit. The instructions say that a
+   Heinzel names what it can't do and never offers it, and counts nothing as its own doing that waits for a press.
 5. **A report is plain text beside its other fields, never JSON inside JSON**, and no field of the answer may be null.
    An answer that lost its report on the way is refused by Claude Code itself and written again. Every answer it took
    counts: several actions named at once are all carried out, and an output beside them waits for their results. A
@@ -97,8 +98,9 @@ miss.
 
 ### Consequences
 
-- Good: ten turns that used $1.94 use $0.056. At list prices an hourly job that says the time comes to 14 to 33 cents a
-  month, and a daily brief over two calendars to about 77, with nothing in the cache when a run begins.
+- Good: ten turns, each in a new chat, that used $2.12 use $0.17, the first of them with nothing in the cache. At list
+  prices an hourly job that says the time comes to 14 to 33 cents a month, and a daily brief over two calendars to
+  about 77, with nothing in the cache when a run begins.
 - Neutral: the cache keeps a text for an hour and asks double for that. It pays in a chat and within a run of several
   requests; for a job that makes one request an hour it saves nothing unless the run before is less than an hour ago.
 - Good: a job somebody set to every five minutes costs a dollar a day at most, and its person hears of it.
