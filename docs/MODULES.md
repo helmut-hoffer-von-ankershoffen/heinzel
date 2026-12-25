@@ -225,6 +225,7 @@ Your profile, and the team, org and company you work with.
 
 | Operation | CLI | MCP tool | REST | Web | Changes state | Expert |
 | --- | --- | --- | --- | --- | --- | --- |
+| Show what is coming up in all your calendars, today and the next days, and what could not be read. | `hz org coming` | `org_coming` | — | `GET /api/org/coming` |  | expert |
 | Show your profile: who you are, your role, time zone and working hours, and what is still missing. | `hz org show` | `org_show` | — | `GET /api/org/show` |  |  |
 | Show the meeting you are in now and your next one, from your selected calendars (all by default). | `hz org agenda` | `org_agenda` | — | `GET /api/org/agenda` |  | expert |
 | Install a supervised worker; separately enable calendar reminders to consent to background reads. | `hz org calendar-reminders-install` | — | — | — | yes | expert |

@@ -15,6 +15,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_reads",
     "heinzel.modules.heinzel._job_records",
     "heinzel.modules.heinzel._job_times",
+    "heinzel.modules.heinzel._job_unread",
     "heinzel.modules.heinzel._session_crud",
 ]
 
@@ -44,6 +45,7 @@ from heinzel.modules.heinzel._job_notice import MAX_NOTICE, RunNotice
 from heinzel.modules.heinzel._job_reads import readable, refuse_unable
 from heinzel.modules.heinzel._job_records import PAUSED, RESUMED
 from heinzel.modules.heinzel._job_times import next_time, when_in_words, zone_name
+from heinzel.modules.heinzel._job_unread import Unread
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import HeinzelAppearance, RequestId
 from heinzel.services.core import _jobs_changed
@@ -258,6 +260,7 @@ class JobTools:
         self._journal, self._session, self._kernel = JobJournal(crud), session, kernel
         self._notice, self._run, self._rights = notice, run, rights
         self._changes: dict[str, tuple[StandingJob, StandingJob]] = {}
+        self.unread = Unread()
 
     @property
     def names(self) -> frozenset[str]:
@@ -425,7 +428,11 @@ class JobTools:
         return self._rights is not None and bool(getattr(self._rights, "has_read", lambda: True)())
 
     def with_changes(self, text: str) -> str:
-        """The turn's answer, and under it what hz changed in the Heinzel's jobs, whatever the answer says of it."""
+        """The turn's answer, and under it what hz has to say itself, whatever the answer says of it.
+
+        In a chat: what is different about the Heinzel's jobs. In a run: what could not be read.
+        """
+        text = self.unread.under(text)
         return "\n\n".join([text, *filter(None, (_difference(*change) for change in self._changes.values()))])
 
     def _changed(self) -> None:

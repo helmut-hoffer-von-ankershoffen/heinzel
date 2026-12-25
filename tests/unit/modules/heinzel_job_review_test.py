@@ -128,7 +128,12 @@ def test_a_heinzel_that_reads_the_calendar_reads_it_and_does_nothing_else(pip, d
     day = ("mcp__hz__life_day", {})
     pip.steps = [day, *CALLS] if read_first else [*CALLS, day]
     pip.run(THINK, "calendar")
-    assert pip.offered - JOB_TOOLS == {"mcp__hz__life_day", "mcp__hz__org_agenda", "mcp__hz__org_calendar"}
+    assert pip.offered - JOB_TOOLS == {
+        "mcp__hz__life_day",
+        "mcp__hz__org_agenda",
+        "mcp__hz__org_calendar",
+        "mcp__hz__org_coming",
+    }
     assert did == []
     kinds = {event.kind for event in pip.crud.repository.control_read(pip.session).events}
     assert not {kind for kind in kinds if "action" in kind or "proposal" in kind}

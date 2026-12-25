@@ -138,6 +138,9 @@ class Agenda(BaseModel):
         default=None,
         description="The command that connects a calendar when none is; none otherwise (`problem` says what to do).",
     )
+    warnings: list[str] = Field(
+        default_factory=list[str], description="Selected calendars that could not be read, while others were."
+    )
     writable: bool | None = Field(
         default=None,
         description="Whether the bound calendar adapter declares write: true when it does, false when it is "
@@ -577,6 +580,7 @@ def read_agenda(
         timezone=zone,
         calendar=adapter,
         writable=writable,
+        warnings=warnings,
     ).beside(around)
 
 

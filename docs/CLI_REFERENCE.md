@@ -2231,6 +2231,7 @@ $ hz org [OPTIONS] COMMAND [ARGS]...
 * `calendar-reminders-install`: (expert) Install a supervised worker;...
 * `calendar-reminders-status`: (expert) Show calendar reminder consent...
 * `calendar-reminders-uninstall`: (expert) Stop and remove the supervised...
+* `coming`: (expert) Show what is coming up in all...
 * `show`: Show your profile: who you are, your role,...
 * `sync`: Show what your team recommends beside what...
 
@@ -2346,6 +2347,23 @@ $ hz org calendar-reminders-uninstall [OPTIONS]
 **Options**:
 
 * `--confirm / --no-confirm`: Confirm removing this profile&#x27;s reminder login worker.  [default: no-confirm]
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz org coming`
+
+(expert) Show what is coming up in all your calendars, today and the next days, and what could not be read.
+
+**Usage**:
+
+```console
+$ hz org coming [OPTIONS]
+```
+
+**Options**:
+
+* `--days <int>`: How many days, today included.  [default: 2]
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.

@@ -49,6 +49,7 @@ from heinzel.modules.heinzel._job_records import facts_of
 from heinzel.modules.heinzel._job_times import crons, interval
 from heinzel.modules.heinzel._job_tools import JobTools
 from heinzel.modules.heinzel._job_turn import PACE, REQUESTS, JobTurn, kinds_of, line_of, said_to
+from heinzel.modules.heinzel._job_unread import Unread
 from heinzel.modules.heinzel._self_chat_questions import short_lived_process
 from heinzel.modules.heinzel._session_bodies import immutable_body
 from heinzel.modules.heinzel._session_crud import SessionCrud
@@ -176,8 +177,9 @@ class JobRuns:
 
         try:
             with file.held():
-                message = asyncio.run(self._turn(session, job, run, self._journal.access(session), notice, ends))
-            why = "" if message.ending is None else "The Heinzel did not finish its report."
+                access = self._journal.access(session)
+                message, unread = asyncio.run(self._turn(session, job, run, access, notice, ends))
+            why = "The Heinzel did not finish its report." if message.ending is not None else unread.nothing()
             outcome, report = "failed" if why else "done", message.text
         except HeinzelError as exc:
             outcome, why, report = "failed", str(exc)[:600], ""
@@ -197,8 +199,8 @@ class JobRuns:
         access: Access,
         notice: RunNotice,
         ends: Callable[[], bool],
-    ) -> SessionMessage:
-        """One turn of the Heinzel; it waits while the Heinzel answers its person.
+    ) -> tuple[SessionMessage, Unread]:
+        """One turn of the Heinzel, and what it could not read; it waits while the Heinzel answers its person.
 
         Raises:
             HeinzelError: If the turn can't run.
@@ -241,7 +243,7 @@ class JobRuns:
             return said.message
 
         begun = list[bool]()
-        return await self._when_free(session, answer, begun, ends)
+        return await self._when_free(session, answer, begun, ends), tools.unread
 
     async def _when_free(
         self,

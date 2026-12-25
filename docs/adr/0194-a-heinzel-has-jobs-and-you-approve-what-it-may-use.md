@@ -67,7 +67,9 @@ list is short, and the list is short enough to be read.
 7. **A run nobody watches changes nothing**: no job, no role, no Heinzel, no access, not even its own. Its tools are
    the operations that read what the access names, and its one notice. It hears its role, its job and the time, and
    nothing of the chat or of the run before. That also keeps it cheap: an hourly run is one short request. When nothing
-   here can read a kind it may use any more, the run fails and says so; "nothing needs you" would be a guess.
+   here can read a kind it may use any more, the run fails and says so; "nothing needs you" would be a guess. hz itself
+   writes under the report what could not be read, such as one calendar of several, whatever the Heinzel says of it. A
+   run that read nothing of what it asked for has failed, too.
 8. **Three things always wait for the person**: any spending, from the first cent; deleting for good, while the Trash
    and an archive are fine; and every email, also one to a single person. No access gives them. An exception would be a
    line of its own on the card of one Heinzel, never a general setting.

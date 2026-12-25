@@ -2486,6 +2486,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/org/coming": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show what is coming up in all your calendars, today and the next days, and what could not be read.
+         * @description Show what is coming up in all your calendars, today and the next days, and what could not be read.
+         */
+        get: operations["org_coming"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/org/meetings": {
         parameters: {
             query?: never;
@@ -6561,6 +6581,11 @@ export interface components {
              */
             unanswered: number;
             /**
+             * Warnings
+             * @description Selected calendars that could not be read, while others were.
+             */
+            warnings?: string[];
+            /**
              * Web Label
              * @description The calendar's name for "Open in ...", e.g. Google Calendar; none without one.
              */
@@ -8905,6 +8930,125 @@ export interface components {
              * @description The token, e.g. `primary` (`--color-primary`).
              */
             token: string;
+        };
+        /**
+         * Coming
+         * @description The entries of all calendars you have switched on, soonest first.
+         */
+        Coming: {
+            /**
+             * Calendars
+             * @description The calendars that were asked.
+             */
+            calendars?: string[];
+            /**
+             * Entries
+             * @description The entries, soonest first.
+             */
+            entries?: components["schemas"]["ComingEntry"][];
+            /**
+             * Left Out
+             * @description How many of the latest entries had no room in this answer.
+             * @default 0
+             */
+            left_out: number;
+            /**
+             * Now
+             * Format: date-time
+             * @description When they were read, in your time zone.
+             */
+            now: string;
+            /**
+             * Problem
+             * @description Why nothing was read; none when it was.
+             */
+            problem?: string | null;
+            /**
+             * Sources Note
+             * @description Why only the main calendar was read; none when all of them were.
+             */
+            sources_note?: string | null;
+            /**
+             * Switched Off
+             * @description How many calendars you have switched off; they were not asked.
+             * @default 0
+             */
+            switched_off: number;
+            /**
+             * Until
+             * Format: date-time
+             * @description The end of the last day.
+             */
+            until: string;
+            /**
+             * Warnings
+             * @description Calendars that could not be read, while others were.
+             */
+            warnings?: string[];
+        };
+        /**
+         * ComingEntry
+         * @description One entry of a calendar.
+         */
+        ComingEntry: {
+            /**
+             * All Day
+             * @description Whether it lasts all day.
+             * @default false
+             */
+            all_day: boolean;
+            /**
+             * Answer
+             * @description Your answer to the invitation, or `pending`; empty for none.
+             * @default
+             */
+            answer: string;
+            /**
+             * Calendar
+             * @description The calendar it stands in; empty when there is only one.
+             * @default
+             */
+            calendar: string;
+            /**
+             * End
+             * Format: date-time
+             * @description When it ends; the next midnight for one that lasts all day.
+             */
+            end: string;
+            /**
+             * Kind
+             * @description What it is, such as a focus time, a birthday or a task.
+             * @default default
+             */
+            kind: string;
+            /**
+             * Notes
+             * @description The beginning of its notes.
+             * @default
+             */
+            notes: string;
+            /**
+             * People
+             * @description Who is invited, by name; a few at most.
+             */
+            people?: string[];
+            /**
+             * Start
+             * Format: date-time
+             * @description When it starts, in your time zone.
+             */
+            start: string;
+            /**
+             * Title
+             * @description Its title.
+             */
+            title: string;
+            /**
+             * Where
+             * @description Its place.
+             * @default
+             */
+            where: string;
         };
         /**
          * CompiledContract
@@ -24155,6 +24299,8 @@ export type SchemaClaudeSummary = components['schemas']['ClaudeSummary'];
 export type SchemaClickAction = components['schemas']['ClickAction'];
 export type SchemaClickSaving = components['schemas']['ClickSaving'];
 export type SchemaColourDoc = components['schemas']['ColourDoc'];
+export type SchemaComing = components['schemas']['Coming'];
+export type SchemaComingEntry = components['schemas']['ComingEntry'];
 export type SchemaCompiledContract = components['schemas']['CompiledContract'];
 export type SchemaComputeBreakdown = components['schemas']['ComputeBreakdown'];
 export type SchemaComputeFamily = components['schemas']['ComputeFamily'];
@@ -28500,6 +28646,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Event"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    org_coming: {
+        parameters: {
+            query?: {
+                /** @description How many days, today included. */
+                days?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Coming"];
                 };
             };
             /** @description Validation Error */

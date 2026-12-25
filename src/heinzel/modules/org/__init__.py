@@ -78,6 +78,7 @@ from heinzel.modules.org._attention_service import (
     serve_read,
 )
 from heinzel.modules.org._calendar_answered import CalendarAnswered
+from heinzel.modules.org._coming import register as register_coming
 from heinzel.modules.org._contract_check import (
     CalendarContractReport,
     check_events,
@@ -157,6 +158,7 @@ module.service(SyncService)
 module.service(MeetingsCache)
 module.service(LastGood)
 module.service(InvitationReads)
+register_coming(module)
 
 # An ASCII-escaped supplementary Unicode code point can take 12 bytes; 100 full-length IDs plus the adapter
 # and JSON framing fit in 2 MiB even when the ASCII adapter name is also escaped.

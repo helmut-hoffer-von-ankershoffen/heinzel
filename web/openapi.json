@@ -1422,6 +1422,14 @@
             "title": "Unanswered",
             "type": "integer"
           },
+          "warnings": {
+            "description": "Selected calendars that could not be read, while others were.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          },
           "web_label": {
             "anyOf": [
               {
@@ -5550,6 +5558,162 @@
           "dark"
         ],
         "title": "ColourDoc",
+        "type": "object"
+      },
+      "Coming": {
+        "description": "The entries of all calendars you have switched on, soonest first.",
+        "properties": {
+          "calendars": {
+            "description": "The calendars that were asked.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Calendars",
+            "type": "array"
+          },
+          "entries": {
+            "description": "The entries, soonest first.",
+            "items": {
+              "$ref": "#/components/schemas/ComingEntry"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "left_out": {
+            "default": 0,
+            "description": "How many of the latest entries had no room in this answer.",
+            "title": "Left Out",
+            "type": "integer"
+          },
+          "now": {
+            "description": "When they were read, in your time zone.",
+            "format": "date-time",
+            "title": "Now",
+            "type": "string"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why nothing was read; none when it was.",
+            "title": "Problem"
+          },
+          "sources_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why only the main calendar was read; none when all of them were.",
+            "title": "Sources Note"
+          },
+          "switched_off": {
+            "default": 0,
+            "description": "How many calendars you have switched off; they were not asked.",
+            "title": "Switched Off",
+            "type": "integer"
+          },
+          "until": {
+            "description": "The end of the last day.",
+            "format": "date-time",
+            "title": "Until",
+            "type": "string"
+          },
+          "warnings": {
+            "description": "Calendars that could not be read, while others were.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "now",
+          "until"
+        ],
+        "title": "Coming",
+        "type": "object"
+      },
+      "ComingEntry": {
+        "description": "One entry of a calendar.",
+        "properties": {
+          "all_day": {
+            "default": false,
+            "description": "Whether it lasts all day.",
+            "title": "All Day",
+            "type": "boolean"
+          },
+          "answer": {
+            "default": "",
+            "description": "Your answer to the invitation, or `pending`; empty for none.",
+            "title": "Answer",
+            "type": "string"
+          },
+          "calendar": {
+            "default": "",
+            "description": "The calendar it stands in; empty when there is only one.",
+            "title": "Calendar",
+            "type": "string"
+          },
+          "end": {
+            "description": "When it ends; the next midnight for one that lasts all day.",
+            "format": "date-time",
+            "title": "End",
+            "type": "string"
+          },
+          "kind": {
+            "default": "default",
+            "description": "What it is, such as a focus time, a birthday or a task.",
+            "title": "Kind",
+            "type": "string"
+          },
+          "notes": {
+            "default": "",
+            "description": "The beginning of its notes.",
+            "title": "Notes",
+            "type": "string"
+          },
+          "people": {
+            "description": "Who is invited, by name; a few at most.",
+            "items": {
+              "type": "string"
+            },
+            "title": "People",
+            "type": "array"
+          },
+          "start": {
+            "description": "When it starts, in your time zone.",
+            "format": "date-time",
+            "title": "Start",
+            "type": "string"
+          },
+          "title": {
+            "description": "Its title.",
+            "title": "Title",
+            "type": "string"
+          },
+          "where": {
+            "default": "",
+            "description": "Its place.",
+            "title": "Where",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start",
+          "end",
+          "title"
+        ],
+        "title": "ComingEntry",
         "type": "object"
       },
       "CompiledContract": {
@@ -38093,6 +38257,52 @@
           }
         },
         "summary": "Set where you work on one day: at home, in an office or at a place you name.",
+        "tags": [
+          "org"
+        ]
+      }
+    },
+    "/org/coming": {
+      "get": {
+        "description": "Show what is coming up in all your calendars, today and the next days, and what could not be read.",
+        "operationId": "org_coming",
+        "parameters": [
+          {
+            "description": "How many days, today included.",
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 2,
+              "description": "How many days, today included.",
+              "title": "Days",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Coming"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Show what is coming up in all your calendars, today and the next days, and what could not be read.",
         "tags": [
           "org"
         ]
