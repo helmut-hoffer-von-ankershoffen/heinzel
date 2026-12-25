@@ -42,6 +42,14 @@ class JobWhen(_Fixed):
         strict=True,
         description="Instead of clock times: every so many minutes.",
     )
+    first: ClockTime | None = Field(
+        default=None,
+        description="With every so many minutes: the first time of the day, e.g. 08:00; null means day and night.",
+    )
+    last: ClockTime | None = Field(
+        default=None,
+        description="With `first`: no run after this time, one exactly then counts; before `first` it is the next day.",
+    )
 
     @model_validator(mode="after")
     def one_way(self) -> "JobWhen":
@@ -50,10 +58,11 @@ class JobWhen(_Fixed):
         Raises:
             ValueError: If both are set, days stand without times, something is there twice, or times are too close.
         """
-        if self.every_minutes is not None and (self.times or self.days):
+        self._between()
+        if self.every_minutes is not None and (self.times or (self.days and self.first is None)):
             msg = "Choose clock times or every so many minutes, not both"
             raise ValueError(msg)
-        if self.days and not self.times:
+        if self.days and not self.times and self.first is None:
             msg = "Choose at least one time for these days"
             raise ValueError(msg)
         if len(set(self.times)) != len(self.times) or len(set(self.days)) != len(self.days):
@@ -65,6 +74,24 @@ class JobWhen(_Fixed):
             msg = f"Leave at least {MINUTES_APART} minutes between two times"
             raise ValueError(msg)
         return self
+
+    def _between(self) -> None:
+        """The first and the last time of the day belong together, and to an interval that meets the clock.
+
+        Raises:
+            ValueError: If one is missing, they are the same, or the interval is none of 5, 10, 15 and so on.
+        """
+        if self.first is None and self.last is None:
+            return
+        if self.first is None or self.last is None or self.every_minutes is None:
+            msg = "From when to when goes with every so many minutes, and needs both times"
+            raise ValueError(msg)
+        if self.first == self.last:
+            msg = "Choose two different times; without them it runs day and night"
+            raise ValueError(msg)
+        if self.every_minutes % MINUTES_APART:
+            msg = f"Between two times of the day choose every 5, 10, 15 minutes and so on, not {self.every_minutes}"
+            raise ValueError(msg)
 
 
 class HeinzelJob(_Fixed):

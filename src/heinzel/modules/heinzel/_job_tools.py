@@ -53,7 +53,7 @@ from heinzel.modules.heinzel._job_models import (
 from heinzel.modules.heinzel._job_notice import MAX_NOTICE, RunNotice
 from heinzel.modules.heinzel._job_reads import readable, refuse_unable
 from heinzel.modules.heinzel._job_sources import what_is_missing
-from heinzel.modules.heinzel._job_times import next_time, when_in_words, zone_name
+from heinzel.modules.heinzel._job_times import changed, next_time, when_in_words, zone_name
 from heinzel.modules.heinzel._job_unread import Unread, said_first, unmarked
 from heinzel.modules.heinzel._other_heinzels import Others
 from heinzel.modules.heinzel._session_crud import SessionCrud
@@ -94,15 +94,17 @@ _TIMES: Final[dict[str, JsonValue]] = {
         "maximum": 1440,
         "description": "60: every full hour, day and night; “every two hours” is 120. Leave out no hours yourself.",
     },
-    "at": {
-        "type": "array",
-        "items": {"type": "string"},
-        "description": "Instead: clock times. From 8 to 22 is 08:00, 09:00 and so on to 22:00.",
+    "from": {
+        "type": "string",
+        "description": "With every_minutes, only if they said so: the first time of the day. “From 8 to 22” is 08:00 "
+        "and 22:00, “never at night” 07:00 and 22:00. Leave both out for day and night.",
     },
+    "to": {"type": "string", "description": "With from: the last time of the day."},
+    "at": {"type": "array", "items": {"type": "string"}, "description": "Instead: clock times, like 07:00."},
     "days": {
         "type": "array",
         "items": {"type": "string", "enum": list(get_args(Weekday))},
-        "description": "With clock times; leave it out for every day.",
+        "description": "With at, or with from and to; leave it out for every day.",
     },
 }
 _TITLE: Final[JsonValue] = {
@@ -154,11 +156,15 @@ class _Words(BaseModel):
 
 class _Times(_Words):
     every_minutes: int | None = None
+    first: ClockTime | None = Field(default=None, alias="from")
+    last: ClockTime | None = Field(default=None, alias="to")
     at: list[ClockTime] = Field(default_factory=list[ClockTime])
     days: list[Weekday] = Field(default_factory=list[Weekday])
 
-    def when(self) -> JobWhen:
-        return JobWhen(every_minutes=self.every_minutes, times=self.at, days=self.days)
+    def when(self, before: JobWhen | None = None) -> JobWhen:
+        """The times it names; what it leaves out stays as it was `before`."""
+        named = self.model_dump(by_alias=True, include={*_Times.model_fields} & self.model_fields_set)
+        return changed(before or JobWhen(), named)
 
 
 class _Change(_Times):
@@ -533,8 +539,8 @@ class JobTools:
             raise HeinzelError(msg)
         before = jobs[wanted]
         fields: dict[str, Any] = {name: said[name] for name in ("title", "task", "today") if name in said}
-        if {"every_minutes", "at", "days"} & set(said):
-            fields["when"] = change.when().model_dump()
+        if {"every_minutes", "from", "to", "at", "days"} & set(said):
+            fields["when"] = change.when(before.job.when).model_dump()
         job = HeinzelJob.model_validate(before.job.model_dump() | fields)
         heard = self._heard_a_stranger()
         theirs = heard and change.paused is None and self._may_ask() and asks_for(self._message, before.job, job)

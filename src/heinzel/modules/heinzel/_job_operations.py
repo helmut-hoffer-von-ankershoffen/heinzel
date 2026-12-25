@@ -221,6 +221,8 @@ def _register_jobs(module: Module) -> None:
         every_minutes: Annotated[
             int | None, Field(ge=5, le=1440, description="Every so many minutes; 60 is every full hour.")
         ] = None,
+        first: Annotated[str, Field(description="With every so many minutes: not before this time, like 08:00.")] = "",
+        last: Annotated[str, Field(description="And not after this one, like 22:00.")] = "",
         at: Annotated[list[str] | None, Field(description="Or clock times, like 07:00.")] = None,
         days: Annotated[list[str] | None, Field(description="With clock times, like mon; empty: every day.")] = None,
         tell: Annotated[Tell, Field(description="When it sends a notification.")] = "needs-you",
@@ -238,7 +240,15 @@ def _register_jobs(module: Module) -> None:
         _owner(current)
         named = title.strip() or " ".join(task.split())[:60].strip()
         try:
-            when = JobWhen.model_validate({"every_minutes": every_minutes, "times": at or [], "days": days or []})
+            when = JobWhen.model_validate(
+                {
+                    "every_minutes": every_minutes,
+                    "first": first or None,
+                    "last": last or None,
+                    "times": at or [],
+                    "days": days or [],
+                }
+            )
             job = HeinzelJob(
                 job_id=job_id or job_id_for(named), title=named, task=task, when=when, tell=tell, today=today
             )
