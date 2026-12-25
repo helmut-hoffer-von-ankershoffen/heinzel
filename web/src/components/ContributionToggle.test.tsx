@@ -617,6 +617,29 @@ describe("authenticated URL copy", () => {
     expect(clipboard).toHaveBeenLastCalledWith(`${ORIGIN}/#token=a-link-of-its-own`);
   });
 
+  it.each([
+    ["Share", true],
+    ["Copy link", false],
+  ])("hands on nothing by %s until the link has a key of its own", async (name, shares) => {
+    sessionStorage.setItem("hz.token", `waits-for-${name}`); // the link of the one before is remembered for a while
+    let answer = (_: Response) => {};
+    vi.mocked(fetch).mockImplementation(() => new Promise<Response>((resolve) => (answer = resolve)));
+    const share = vi.fn(async (_: { url: string }) => {});
+    vi.stubGlobal("navigator", Object.assign(Object.create(navigator), { share: shares ? share : undefined }));
+    const copy = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+    const user = userEvent.setup({ writeToClipboard: false });
+    show(control({ checked: true, url: ORIGIN, sign_in_url: ORIGIN }));
+    const button = screen.getByRole("button", { name });
+    expect(button).toBeDisabled();
+    await user.click(button).catch(() => {}); // a pointer can't reach it
+    expect([...share.mock.calls, ...copy.mock.calls]).toEqual([]);
+    answer(Response.json({ token: "a-link-of-its-own" }));
+    await waitFor(() => expect(button).toBeEnabled());
+    await user.click(button);
+    const link = `${ORIGIN}/#token=a-link-of-its-own`;
+    expect(shares ? share.mock.calls : copy.mock.calls).toEqual([[shares ? { url: link } : link]]);
+  });
+
   it("says why there can't be another link, and offers the address without a sign-in", async () => {
     sessionStorage.setItem("hz.token", "another-session"); // the link of the one before is remembered for a while
     vi.mocked(fetch).mockImplementation(async () =>
