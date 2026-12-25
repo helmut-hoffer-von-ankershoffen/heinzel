@@ -2,6 +2,8 @@
 // is `rm -rf ~/` for a moment, and for as long as the AI pauses there.
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it } from "vitest";
+import { keys } from "@/api/keys";
+import { queryClient } from "@/app/providers";
 import { frame } from "@/test/chat";
 import { shell } from "@/test/fixtures";
 import { ownComputer } from "@/test/ownComputer";
@@ -14,18 +16,21 @@ afterEach(() => sessionStorage.clear());
 
 async function watch(text: string) {
   let release = () => {};
+  let messages: object[] = [];
+  let asked = "";
   mockApi({
     ...shell,
-    "/api/heinzel/session": { session_id: sessionId, name: "Bruno", profile_revision: 1, messages: [] },
+    "/api/heinzel/session": () => ({ session_id: sessionId, name: "Bruno", profile_revision: 1, messages }),
     "/api/heinzel/chat": async (request: Request) => {
       const body = await request.json();
+      asked = body.request_id;
       return { session_id: sessionId, request_id: body.request_id, disposition: "queued", inbox_position: 1 };
     },
     "/api/stream/heinzel/answer-chat": () =>
       new Response(
         new ReadableStream({
           async start(controller) {
-            controller.enqueue(new TextEncoder().encode(frame("text", { text })));
+            controller.enqueue(new TextEncoder().encode(frame("turn", { turn: "own" }) + frame("text", { text })));
             await new Promise<void>((done) => {
               release = done;
             });
@@ -44,8 +49,28 @@ async function watch(text: string) {
     expect(found).not.toBeNull();
     return found as HTMLElement;
   });
-  return { partial, end: () => act(async () => release()) };
+  /** The list as it is read again while the answer is written: the question, and what stands behind it by now. */
+  const readAgain = async (...behind: object[]) => {
+    messages = [{ id: asked, seq: 1, role: "user", text: "Hi", status: "completed" }, ...behind];
+    await act(() => queryClient().invalidateQueries({ queryKey: keys.heinzel.session(sessionId) }));
+  };
+  return { partial, readAgain, end: () => act(async () => release()) };
 }
+
+it("goes on showing the words when something else comes behind the question", async () => {
+  const { readAgain, end } = await watch("It will rain at");
+  const other = { role: "assistant", status: "completed" };
+  const earlier = { ...other, id: "r0", seq: 2, turn_id: "earlier", text: "That was yesterday." };
+  const report = { ...other, id: "r1", seq: 3, turn_id: "run", text: "The blog is well." };
+  await readAgain(earlier, report);
+  expect(await screen.findByText("The blog is well.")).toBeInTheDocument();
+  expect(document.querySelector("[data-streaming]")).toHaveTextContent("It will rain at");
+  // Its own answer takes their place, though the stream has not ended yet.
+  await readAgain(earlier, report, { ...other, id: "r2", seq: 4, turn_id: "own", text: "It will rain at noon." });
+  expect(await screen.findByText("It will rain at noon.")).toBeInTheDocument();
+  expect(document.querySelector("[data-streaming]")).toBeNull();
+  await end();
+});
 
 it("gives a command that is still being written no button that acts", async () => {
   const { partial, end } = await watch("Remove the old folder:\n\n```sh\nrm -rf ~/");
