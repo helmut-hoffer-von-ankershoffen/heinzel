@@ -76,6 +76,18 @@ def seal_problem(bundle: Path) -> str | None:
     return None if result.returncode == 0 else _last_line(result)
 
 
+def _asked(*command: str) -> subprocess.CompletedProcess[str]:
+    """`_run` for a verdict.
+
+    Raises:
+        CalledProcessError: If the check was killed: it gave none.
+    """
+    result = _run(*command)
+    if result.returncode < 0:
+        raise subprocess.CalledProcessError(result.returncode, command)
+    return result
+
+
 def require_release(bundle: Path) -> None:
     """Refuse an app that this project didn't sign, that changed since, or that Apple didn't notarize.
 
@@ -83,14 +95,15 @@ def require_release(bundle: Path) -> None:
     either, because the signature is asked and not `spctl`, which accepts everything once someone turned it off.
 
     Raises:
-        ForeignAppError: If any of the three is missing, or macOS can't tell.
+        ForeignAppError: If any of the three is missing; with a cause if macOS could not check it, which says nothing
+            about the app.
     """
     try:
-        signed = _run(_CODESIGN, "--verify", "--deep", "--strict", f"-R={_SIGNED_BY_US}", str(bundle))
+        signed = _asked(_CODESIGN, "--verify", "--deep", "--strict", f"-R={_SIGNED_BY_US}", str(bundle))
         if signed.returncode:
             reason = f"it is not signed by this project, or was changed since ({_first_line(signed, bundle)})."
             raise ForeignAppError(reason)
-        notarized = _run(_CODESIGN, "--verify", f"-R={_SIGNED_BY_US} and notarized", str(bundle))
+        notarized = _asked(_CODESIGN, "--verify", f"-R={_SIGNED_BY_US} and notarized", str(bundle))
     except (OSError, subprocess.SubprocessError) as exc:
         reason = f"macOS could not check its signature ({type(exc).__name__})."
         raise ForeignAppError(reason) from exc

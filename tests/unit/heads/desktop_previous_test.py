@@ -7,6 +7,7 @@ first start are fakes; the bundles are inert files and nothing is launched.
 import errno
 import json
 import shutil
+import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -32,6 +33,7 @@ from tests.unit.heads.desktop_installation_test import local_installation
 pytestmark = pytest.mark.unit
 __all__ = ["local_installation"]
 OLD = "0.0.1"
+REAL_CHECK = _desktop_seal.require_release
 
 
 class Mac:
@@ -253,6 +255,31 @@ def test_an_old_app_that_may_not_go_back_goes_to_the_trash_and_hz_says_so(mac, m
     [app] = (mac.home / ".Trash").iterdir()
     assert f"the app you had could not be put back. It is in the Trash, as {app.name}." in said
     assert desktop_update_settled(mac.home, __version__) is not None
+
+
+@pytest.mark.parametrize("end", ["it takes too long", "it can't be started", "it is killed"])
+def test_an_old_app_macos_could_not_check_stays_kept_for_the_next_try(mac, monkeypatch, end):
+    ends = {"it takes too long": subprocess.TimeoutExpired("codesign", 120), "it can't be started": OSError("codesign")}
+
+    def codesign(*command):
+        if read_bundle(Path(command[-1])).variant == "native":
+            return subprocess.CompletedProcess(command, 0, "", "")
+        if end in ends:
+            raise ends[end]
+        return subprocess.CompletedProcess(command, -9, "", "")
+
+    monkeypatch.setattr(_desktop_seal, "require_release", REAL_CHECK)
+    monkeypatch.setattr(desktop, "require_download", _desktop_seal.require_download)
+    monkeypatch.setattr(_desktop_seal, "_run", codesign)
+    monkeypatch.setattr(_desktop_seal, "inspect_bundle", lambda b: _desktop_seal.SealReport(b, None, "none", ""))
+    mac.crashes = 0.0
+    code, said = hz_app("install", "--restart")
+    [folder] = mac.kept()
+    assert (code, mac.native, mac.trashed()) == (1, True, [])
+    assert f"It is still in {folder}/app." in said
+    monkeypatch.setattr(_desktop_seal, "_run", lambda *command: subprocess.CompletedProcess(command, 0, "", ""))
+    assert hz_app("open")[0] == 1
+    assert (mac.release, mac.open) == (OLD, True)
 
 
 def test_an_app_macos_has_not_registered_yet_gives_way_too(mac, monkeypatch):

@@ -197,7 +197,8 @@ def put_back(version: str | None, home: Path | None = None) -> Path | None:
     """Put the kept app in the place of the native one of `version` that did not start.
 
     That this version did not start is noted first, so nothing tries it again by itself, however this ends. An app that
-    was changed, or that is older than hz's signed apps, does not go back: it goes to the Trash.
+    was changed, or that is older than hz's signed apps, does not go back: it goes to the Trash. One that macOS could
+    not check stays kept for the next try.
 
     Returns:
         Where the old app is again; None when the native app runs after all.
@@ -218,7 +219,8 @@ def put_back(version: str | None, home: Path | None = None) -> Path | None:
             try:
                 back = _swap_back(version, home, config)
             except ForeignAppError as exc:
-                trashed, msg = drop(config), f"hz may not install the app it replaced: {exc.reason}"
+                trashed = None if exc.__cause__ else drop(config)  # a check that could not run says nothing about it
+                msg = f"hz may not install the app it replaced: {exc.reason}"
                 raise installer.DesktopInstallationError(msg) from exc
             if back is not None:
                 result["outcome"] = "back"
