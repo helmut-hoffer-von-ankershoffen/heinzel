@@ -156,7 +156,7 @@ def test_readers_who_wait_for_a_stuck_look_take_over_one_at_a_time(monkeypatch, 
             most[0] = max(most[0], running[0])
         if comes_back:
             never.set()
-        threading.Event().wait(0.1)
+        threading.Event().wait(scaled(0.1))
         with count:
             running[0] -= 1
         return 1

@@ -11,6 +11,7 @@ from heinzel import HeinzelError, Progress
 from heinzel.kernel import Installation, ToolConstraintPolicy, requirement_from_receipt
 from heinzel.kernel.install import _installation
 from heinzel.services.install import _tool_links
+from heinzel.testing import scaled
 
 pytestmark = pytest.mark.unit
 
@@ -448,7 +449,7 @@ def test_a_command_this_install_wrote_that_leads_nowhere_is_named_with_the_line_
         installation._tool_target()
     assert str(refused.value).startswith(f"{bin_dir / 'heinzel'} points to {tmp_path / 'gone'}, ")
     command = shlex.split(str(refused.value).split("`")[1])
-    subprocess.run(command, check=True, timeout=30)
+    subprocess.run(command, check=True, timeout=scaled(30))
     assert installation._tool_target() == whole
 
 
