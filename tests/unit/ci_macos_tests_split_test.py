@@ -132,6 +132,9 @@ def test_the_new_job_is_set_up_like_the_old_one_and_waits_for_no_mac_job():
         "Prepare the Debug Mac app outside the timed integration sessions"
     )
     for mine, its in zip(new["steps"][: prepared + 1], old["steps"][: prepared + 1], strict=True):
+        if mine is new["steps"][prepared]:  # each names its own sessions (apple_debug_build_test.py)
+            assert {**mine, "env": {**mine["env"], "INTEGRATION_SESSIONS": its["env"]["INTEGRATION_SESSIONS"]}} == its
+            continue
         assert {key: value for key, value in its.items() if key != "id" or value == "deps"} == mine
     units, meanwhile, integration = new["steps"][prepared + 1 :]
     # A red session hides none; only a Linux test that failed in the same pull request run does (linux_refused_test.py).

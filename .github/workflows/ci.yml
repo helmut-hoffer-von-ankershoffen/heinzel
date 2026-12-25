@@ -1018,6 +1018,8 @@ jobs:
         env:
           UV_NO_SYNC: "1"
           APPLE_DEBUG_BUILD: ${{ runner.temp }}/heinzel-apple-debug
+          # Built only when one of these sessions uses it. Without the whole suite, every macOS-only test runs here.
+          INTEGRATION_SESSIONS: ${{ env.MAC_PYTHON == 'true' && needs.changes.outputs.mac_affected != 'true' && '1 3' || '1 2 3 4' }}
         run: make apple-integration-prepare APPLE_DEBUG_BUILD="$APPLE_DEBUG_BUILD"
       - name: Integration tests, sessions 1 and 3 (4 workers, stop at the first failure)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' && env.MAC_PYTHON == 'true' && needs.changes.outputs.mac_affected != 'true' }}
@@ -1099,6 +1101,7 @@ jobs:
         env:
           UV_NO_SYNC: "1"
           APPLE_DEBUG_BUILD: ${{ runner.temp }}/heinzel-apple-debug
+          INTEGRATION_SESSIONS: "2 4" # built only when one of them uses it
         run: make apple-integration-prepare APPLE_DEBUG_BUILD="$APPLE_DEBUG_BUILD"
       - name: Unit tests (4 workers, stop at the first failure)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
