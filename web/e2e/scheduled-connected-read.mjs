@@ -137,7 +137,7 @@ try {
   await page.getByText("Read complete.").waitFor({ timeout: scaled(30000) });
   const terms = page.getByRole("region", { name: "Proposed Heinzel terms" });
   await terms.getByRole("button", { name: "Review these terms" }).click();
-  await terms.getByRole("button", { name: "Confirm" }).click();
+  await terms.getByRole("button", { name: "Do it" }).click();
   await terms.getByText("These exact terms were accepted.").waitFor();
   await page.getByLabel(/^Message /).fill("Suggest an interval for this agent.");
   await page.getByRole("button", { name: "Send" }).click();
@@ -243,7 +243,7 @@ try {
   await page.evaluate(axe);
   const violations = await panel.evaluate(async (node) => (await window.axe.run(node)).violations.map(({ id }) => id));
   assert.deepEqual(violations, []);
-  await panel.getByRole("button", { name: "Confirm" }).click();
+  await panel.getByRole("button", { name: "Do it" }).click();
   await panel.getByText(/Recorded state: approved/).waitFor();
   const schedule = recurringTurns(page);
   await watchDisclosure(schedule.getByText("Recurring Heinzel turns", { exact: true }), "recurring-turns");
@@ -270,7 +270,7 @@ try {
     (await window.axe.run(node)).violations.map(({ id }) => id),
   );
   assert.deepEqual(scheduleViolations, []);
-  await schedule.getByRole("button", { name: "Confirm" }).click();
+  await schedule.getByRole("button", { name: "Do it" }).click();
   await schedule.getByText(/approved; the daemon must be running/i).waitFor();
   const session = new URLSearchParams(page.url().split("?")[1]).get("chat");
   assert.ok(session);

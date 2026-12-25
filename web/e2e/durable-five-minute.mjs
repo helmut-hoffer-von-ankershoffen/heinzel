@@ -100,7 +100,7 @@ try {
     }, selected);
   const beforeProposal = await readSchedule();
   if (beforeProposal.schedule !== null) throw new Error("An unverified runner changed the schedule");
-  if (await page.getByRole("button", { name: "Confirm", exact: true }).count())
+  if (await page.getByRole("button", { name: "Do it", exact: true }).count())
     throw new Error("An unverified runner produced an approval action");
 
   // A new check-in begins in the chat's More menu; once there is one, its card stands in the chat.
@@ -111,10 +111,10 @@ try {
   if (inactive.schedule?.status !== "proposed")
     throw new Error("Explicit proposal did not leave the schedule inactive");
   await page.getByRole("button", { name: "Review activation in chat" }).click();
-  await page.getByRole("button", { name: "Confirm" }).first().waitFor();
+  await page.getByRole("button", { name: "Do it" }).first().waitFor();
   const beforeActivationApproval = await readSchedule();
   if (beforeActivationApproval.schedule?.status !== "proposed") throw new Error("Schedule activated before review");
-  await page.getByRole("button", { name: "Confirm" }).first().click();
+  await page.getByRole("button", { name: "Do it" }).first().click();
   await page.getByText("active", { exact: true }).waitFor();
   const active = await readSchedule();
   if (active.schedule?.status !== "active") throw new Error("Human confirmation did not activate schedule");

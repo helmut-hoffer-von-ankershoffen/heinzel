@@ -72,6 +72,8 @@ logger = logging.getLogger(__name__)
 _MAX_INPUT = 256 * 1024
 """What one request may send. Claude Code documents 10 MB for its input; a refusal for size is shortened and sent once
 more (`_turn_bounds.py`)."""
+_TOO_LONG = "too-long"
+"""`Denial.TOO_LONG` by its text: an hz up to 0.9.98 that has replaced its files holds a `Denial` without it."""
 _MAX_RESPONSE = 128 * 1024
 _MAX_REQUESTS = 100
 _MAX_SECONDS = 7200
@@ -304,7 +306,7 @@ class ClaudeSubscriptionModel(Model):
             raise SubscriptionDeniedError(Denial.REFUSED) from None
         if len(payload.encode()) > _MAX_INPUT:
             self._calls -= 1  # nothing was sent and no slot taken: a shorter request is this same one
-            raise SubscriptionDeniedError(Denial.TOO_LONG)
+            raise SubscriptionDeniedError(getattr(Denial, "TOO_LONG", Denial.REFUSED))
         self._inflight = True
         reserved = False
         try:
@@ -379,7 +381,7 @@ class ClaudeSubscriptionModel(Model):
             raise
         except Exception as error:  # noqa: BLE001 - verifier, process and response errors can contain private data
             # Only a request refused for its size may be sent again, shorter; its slot stays used.
-            self._blocked = getattr(error, "reason", None) != Denial.TOO_LONG
+            self._blocked = getattr(error, "reason", None) != _TOO_LONG
             if isinstance(error, SubscriptionUsageLimitError):
                 log_event(logger, "chat.subscription.refused", level=logging.WARNING, reason="usage-limit")
                 raise SubscriptionUsageLimitError from None

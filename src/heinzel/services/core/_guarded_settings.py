@@ -14,7 +14,7 @@ from typing import Any
 from pydantic_core import to_jsonable_python
 
 from heinzel.services.core._chat_limits import confirmed_in_chat
-from heinzel.services.core._config_problem import HasSettings, tables_of
+from heinzel.services.core._config_problem import HasSettings, tables_of, user_only
 
 GUARDED_SETTINGS = (
     "hz.",
@@ -53,9 +53,7 @@ class SettingNames:
         harmless: set[str] = set()
         for model, section in tables_of(kernel):  # the models only: one wrong value stops no chat
             known |= {canonical(f"{section}.{name}") for name in model.model_fields}
-            harmless |= {
-                canonical(f"{section}.{name}") for name in frozenset(model.model_fields) - model.user_only_fields()
-            }
+            harmless |= {canonical(f"{section}.{name}") for name in frozenset(model.model_fields) - user_only(model)}
         return cls(frozenset(known), frozenset(harmless))
 
 

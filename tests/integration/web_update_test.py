@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 
 from heinzel import HeinzelError, Settings, __version__
 from heinzel.heads import web
-from heinzel.heads._desktop_lifecycle import REOPEN_BEHIND
+from heinzel.heads._desktop_reopen import REOPEN_BEHIND
 from heinzel.heads.web import _attention, _meeting_hold, _updates
 from heinzel.kernel import CorePin, Installation, Kernel, ReleaseCache
 from heinzel.kernel._desktop_app import DesktopApp

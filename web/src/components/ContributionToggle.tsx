@@ -212,6 +212,8 @@ export function ContributionToggle({ control, refresh, applySettings, actions, p
   const url = control.checked && !pending ? publicUrl(control.url) : null;
   const origin = url ? approvedOrigin(control) : null;
   const linkOwn = useLinkToken(origin, setError);
+  // Until the link has a key of its own nothing hands it on: it would carry this page's key.
+  const making = origin !== null && linkOwn === null && !!linkSession();
   const displayUrl = authenticatedUrl(origin, linkOwn) ?? url;
   const appLink = workspaceAppLink(origin);
   const copied = displayUrl !== null && copiedLink?.url === control.url && copiedLink?.kind === "workspace";
@@ -438,7 +440,7 @@ export function ContributionToggle({ control, refresh, applySettings, actions, p
   const row = (
     <>
       {url && typeof navigator.share === "function" && (
-        <PaneAction icon={Share2} onClick={() => void share()}>
+        <PaneAction icon={Share2} disabled={making} onClick={() => void share()}>
           {t("contrib.toggle.shareUrl")}
         </PaneAction>
       )}
@@ -446,6 +448,7 @@ export function ContributionToggle({ control, refresh, applySettings, actions, p
         <PaneAction
           icon={copied ? Check : Copy}
           title={linkOwn ? t("contrib.toggle.linkHour") : undefined}
+          disabled={making}
           onClick={() =>
             void copy(authenticatedUrl(approvedOrigin(control), linkOwn) ?? publicUrl(control.url), "workspace")
           }

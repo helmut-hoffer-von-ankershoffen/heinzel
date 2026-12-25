@@ -9,7 +9,6 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
-    "heinzel.modules.heinzel._claude_subscription_model",
     "heinzel.modules.heinzel._plugin_turn",
     "heinzel.modules.heinzel._reply_stream",
 ]
@@ -29,11 +28,10 @@ from heinzel import HeinzelError
 from heinzel.kernel import ModelUnavailableError, SubscriptionUsageLimitError
 from heinzel.kernel._claude_code import Denial, SubscriptionDeniedError
 from heinzel.kernel.ai._ai_models import PluginModelError
-from heinzel.modules.heinzel._claude_subscription_model import ClaudeSubscriptionModel
 from heinzel.modules.heinzel._engine import EngineCheckpoint, EngineResult, Outcome, TurnDeps, TurnLimits, run_turn
 from heinzel.modules.heinzel._plugin_turn import TurnNoLongerHoldsError
 from heinzel.modules.heinzel._reply_stream import ReplyStream
-from heinzel.modules.heinzel._turn_bounds import Did, RequestTimedOutError, TurnBounds
+from heinzel.modules.heinzel._turn_bounds import Did, RequestTimedOutError, TurnBounds, reopen
 from heinzel.modules.heinzel._turn_pace import TurnPace
 from heinzel.modules.heinzel._turn_stop import HALTS, TurnWork
 from heinzel.modules.heinzel._turn_words import Step, TurnEnding, closing_text, reason_of, unknown_text
@@ -44,10 +42,12 @@ _PROVIDER = frozenset(
         Denial.PROCESS_FAILED,
         Denial.OUTPUT_INVALID,
         Denial.CLI_ERROR,
-        Denial.TOO_LONG,
+        getattr(Denial, "TOO_LONG", None),
     }
 )
-"""What a Claude Code that failed to answer says; every other refusal is about whether the turn may run at all."""
+"""What a Claude Code that failed to answer says; every other refusal is about whether the turn may run at all.
+
+An hz up to 0.9.98 that has replaced its files holds the reasons it had, without the one for a long conversation."""
 _UNANSWERED: frozenset[TurnEnding | None] = HALTS.union(("tokens", "provider"))
 """The endings after which the model gets no request for a closing answer."""
 _LET_GO = 1.0
@@ -190,8 +190,7 @@ async def run_long_turn(  # noqa: PLR0913 - the engine's own inputs, the pace an
         work.end(ending)
         if saved.last is None or ending in _UNANSWERED:
             return LongTurn(None, ending, written=_written(capabilities))
-        if isinstance(model, ClaudeSubscriptionModel):
-            model.reopen()
+        reopen(model)
         bounds.start_closing()
         saved.offset = saved.last.step
         task = asyncio.create_task(

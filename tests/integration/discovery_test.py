@@ -51,6 +51,7 @@ def test_discovers_builtin_modules_and_submodules():
         "system.write",
         "team",
         "report",  # the package telemetry, named for what a Heinzelmännchen does with it
+        "tracker",
         "ui",
         "ui.browser",
         "ui.browser.cookie",

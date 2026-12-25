@@ -28,7 +28,8 @@ def alarming_jobs(jobs: list[JobInfo], ledger: Ledger, now: datetime, zone: tzin
     """
     failing: list[str] = []
     for job in jobs:
-        if job.quarantine is not None:
+        # The jobs of an hz up to 0.9.98 that has replaced its files don't say it until that hz restarts.
+        if getattr(job, "quarantine", None) is not None:
             failing.append(job.job)
             continue
         if job.problem is None and job.last_disposition is not Disposition.FAILED:
