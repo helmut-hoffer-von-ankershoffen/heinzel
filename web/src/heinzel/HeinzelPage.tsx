@@ -19,6 +19,7 @@ import { t } from "@/i18n";
 import { isDurableSession } from "@/lib/chatIntent";
 import { focusInPane } from "@/lib/paneFocus";
 import { LifecycleSection } from "../features/runtime/LifecycleSection";
+import { CostSection } from "./page/CostSection";
 import { DoingSection } from "./page/DoingSection";
 import { LookSection } from "./page/LookSection";
 import { OlderSection } from "./page/OlderSection";
@@ -92,6 +93,7 @@ export function HeinzelPage() {
       />
       <IntelligenceSection sessionId={id} />
       <DoingSection summary={summary} />
+      <CostSection sessionId={id} />
       <LookSection key={`look:${id}`} snapshot={data} />
       <LifecycleSection key={`lifecycle:${id}`} snapshot={data} />
       <OlderSection snapshot={data} />

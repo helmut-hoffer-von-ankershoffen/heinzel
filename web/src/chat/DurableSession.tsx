@@ -81,6 +81,7 @@ import { stayAtEnd } from "@/lib/stayAtEnd";
 import { cn } from "@/lib/utils";
 import { AnsweredInChat } from "@/notifications/ChatChannelSettings";
 import { typed } from "@/sound/store";
+import { CostLine } from "./CostLine";
 import { SharedMessage, sharedItem } from "./SharedMessage";
 
 async function result<T>(call: Promise<{ data?: T; error?: unknown; response: Response }>): Promise<T> {
@@ -1437,12 +1438,7 @@ function DurableSessionView({
                 !(own && (message.status === "pending" || message.id === pending?.request_id)) && (
                   <p className="text-xs text-muted-foreground">{t(`durable.status.${message.status}`)}</p>
                 )}
-              {message.billing === "plan" && (
-                <p className="text-xs text-muted-foreground">Subscription usage · cost unknown</p>
-              )}
-              {message.billing === "api" && message.cost_usd != null && (
-                <p className="text-xs text-muted-foreground">API cost: ${message.cost_usd.toFixed(4)}</p>
-              )}
+              <CostLine message={message} />
             </div>
           );
           const row = (

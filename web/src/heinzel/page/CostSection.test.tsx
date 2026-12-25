@@ -1,0 +1,46 @@
+// "What it costs" on the Heinzel's page: only its own rows, in words, and nothing where nothing is known.
+import { screen, waitFor } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+import { renderPage, sessionId } from "@/test/heinzelPage";
+import { expectAccessible, mockApi } from "@/test/render";
+import { CostSection } from "./CostSection";
+
+const row = (key: string, name: string, runs: number, cost_usd: number) => ({
+  key,
+  name,
+  of: null,
+  runs,
+  tokens: 1,
+  input_tokens: 1,
+  output_tokens: 0,
+  cost_usd,
+  covered_usd: cost_usd,
+  unpriced: 0,
+});
+
+describe("what a Heinzel costs", () => {
+  it("says the month, each job and the talk", async () => {
+    mockApi({
+      "/api/ai/usage": {
+        breakdowns: {
+          heinzel: [row("hz-other", "Tom", 9, 9), row(sessionId, "Helmi", 243, 1.25)],
+          job: [row("hz-other/job-time", "Not mine", 9, 9), row(`${sessionId}/job-time`, "The time", 240, 0.8)],
+        },
+      },
+    });
+    const { container } = renderPage(<CostSection sessionId={sessionId} />);
+    await screen.findByRole("heading", { name: "What it costs" });
+    expect(container).toHaveTextContent("This month: Worth about $1.25 · your plan covers it");
+    expect(screen.getByText("The time").nextSibling).toHaveTextContent("about $0.80 for 240 runs");
+    expect(screen.getByText("Talking with you").nextSibling).toHaveTextContent("about $0.45 for 3 answers");
+    expect(screen.queryByText("Not mine")).not.toBeInTheDocument();
+    await expectAccessible(container);
+  });
+
+  it("is not there for a Heinzel that used nothing yet", async () => {
+    mockApi({ "/api/ai/usage": { breakdowns: { heinzel: [row("hz-other", "Tom", 9, 9)], job: [] } } });
+    const { client } = renderPage(<CostSection sessionId={sessionId} />);
+    await waitFor(() => expect(client.getQueryData(["ai", "usage", "month"])).toBeDefined());
+    expect(screen.queryByRole("heading")).not.toBeInTheDocument();
+  });
+});

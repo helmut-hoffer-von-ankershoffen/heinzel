@@ -16,6 +16,7 @@ export const keys = {
       list: ["ai", "access", "list"],
     },
     models: ["ai", "models"],
+    usage: (period: string) => ["ai", "usage", period] as const,
   },
   heinzel: {
     agentContractReview: (session: string, request: Part) =>
