@@ -1,6 +1,6 @@
 // The open questions of one Heinzel, wherever they stand: the chat, its page, Today. A press sends the digest of the
 // text on the screen and nothing else; after a yes the card becomes one line with "Try it now", after a no it is gone.
-import { useEffect, useRef, useState } from "react";
+import { type ComponentProps, useEffect, useRef, useState } from "react";
 import { ApiError } from "@/api/client";
 import type { HeinzelLook } from "@/components/heinzel";
 import { t } from "@/i18n";
@@ -8,6 +8,7 @@ import { JobAsk } from "./JobAsk";
 import { OnLine } from "./OnLine";
 import { useAnswerAsk, useHeinzelJobs } from "./queries";
 import type { HeinzelAsk, HeinzelJobs } from "./types";
+import { useWhoPays } from "./WhoPays";
 
 /** One place on the screen for one matter: a job that is asked for anew keeps its card, and the card says so. */
 const place = (ask: HeinzelAsk) => ask.job?.job_id ?? ask.ask_id;
@@ -20,6 +21,11 @@ export const reasonOf = (error: unknown): string =>
 
 type Said = { place: string; title: string; yes: boolean; jobId: string | null };
 type Refused = { place: string; digest: string; reason: string };
+
+/** The card with the line that says who pays; read only while a question stands there. */
+function PaidAsk(props: Omit<ComponentProps<typeof JobAsk>, "pays">) {
+  return <JobAsk {...props} pays={useWhoPays(props.ask.session_id, props.ask.heinzel !== null)} />;
+}
 
 export function JobAsks({
   sessionId,
@@ -90,7 +96,7 @@ export function JobAsks({
             const last = refused?.place === place(ask) ? refused : null;
             return (
               <li key={place(ask)}>
-                <JobAsk
+                <PaidAsk
                   ask={ask}
                   name={name}
                   look={look}

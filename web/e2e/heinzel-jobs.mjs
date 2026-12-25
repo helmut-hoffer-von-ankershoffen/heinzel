@@ -1,5 +1,5 @@
-// A Heinzel gets a job on its page (ADR 0194): the four steps of the form, the card with every command in full, one
-// press, a try, the report and what the run saw. The real page with local API fakes, in Chromium and WebKit on a phone
+// A Heinzel gets a job on its page (ADR 0194), in the three cases it is made for: a private life without any command, a
+// team at work, and a watch with commands. The form's four steps, the card in full, one press, a try, the report. The real page with local API fakes, in Chromium and WebKit on a phone
 // (with taps) and a desk, light and dark, with axe on every state. HZ_JOBS_PICTURES: a folder for pictures; HZ_JOBS_ONLY:
 // one engine and width, such as `chromium-390`.
 import assert from "node:assert/strict";
@@ -49,6 +49,25 @@ const blog = {
     },
   ],
   tell: "needs-you",
+  minutes: 5,
+};
+const read = (...kinds) => kinds.map((data) => ({ kind: "read", data }));
+const talks = {
+  job_id: "job-talks",
+  title: "Get my one-to-ones ready",
+  task: "Look at what changed in the work items since last week and at my notes about each person's goals. For each one-to-one of this week, write me what went well, what is stuck and one question to ask.",
+  when: { times: ["08:00"], days: ["mon"], every_minutes: null },
+  may: read("work-items", "calendar", "documents"),
+  tell: "every-time",
+  minutes: 5,
+};
+const recipes = {
+  job_id: "job-recipes",
+  title: "Collect the recipes",
+  task: "Look through the letters of the week for recipes and write each one down in the same way.",
+  when: { times: ["18:00"], days: ["sun"], every_minutes: null },
+  may: read("mail"),
+  tell: "every-time",
   minutes: 5,
 };
 const more = {
@@ -117,6 +136,10 @@ const seen = [
     note: "There is no such program in the folder or on the search path. Not known.",
   },
 ];
+const WATCHED =
+  "## One thing needs you\n\nThe page answers. I could **not find out** whether links are dead: the program is not there.\n\n- Look at `links`.";
+const DAY =
+  '## Two meetings, and an hour for yourself\n\nThe dentist is at 11:00, and the call with your sister at 17:30. Nothing meets.\n\n- **Prepare**: the insurance card.\n- **Answer**: the school asks who bakes for Friday. Draft: "I bring the plum cake."\n- **Do not forget**: the parcel at the neighbour\'s.';
 const run = (id, rest = {}) => ({
   run_id: id,
   job_id: blog.job_id,
@@ -125,8 +148,7 @@ const run = (id, rest = {}) => ({
   seconds: 38,
   outcome: "done",
   reason: "",
-  report:
-    "## One thing needs you\n\nThe page answers. I could **not find out** whether links are dead: the program is not there.\n\n- Look at `links`.",
+  report: WATCHED,
   answers: [],
   ...rest,
 });
@@ -134,8 +156,16 @@ const run = (id, rest = {}) => ({
 const NOT_YET = "hz can't do this yet; you can say no, or leave the question open";
 
 /** hz as the page sees it: one Heinzel, its jobs, and what a press does. */
-function workspace({ jobs = [], asks = [], role = "", service = true, refuse = null, messages = [] } = {}) {
-  const now = { jobs, asks, role, service, runs: jobs.length ? [run("run-1")] : [] };
+function workspace({
+  jobs = [],
+  asks = [],
+  role = "",
+  service = true,
+  refuse = null,
+  messages = [],
+  watch = false,
+} = {}) {
+  const now = { watch, jobs, asks, role, service, runs: jobs.length ? [run("run-1")] : [] };
   const presses = [];
   const state = () => ({
     session_id: pip,
@@ -187,6 +217,17 @@ function workspace({ jobs = [], asks = [], role = "", service = true, refuse = n
         },
       ],
     }),
+    "/api/heinzel/level": () => ({
+      session_id: pip,
+      profile_revision: 1,
+      level: "auto",
+      provider: null,
+      model: null,
+      problem: null,
+      runs_as: null,
+    }),
+    "/api/ai/access/list": () => ({ selected: "claude-code", options: [] }),
+    "/api/ai/models": () => ({ access: "claude-code", title: "Claude Code", billing: "plan", models: [], efforts: [] }),
     "/api/heinzel/data-rights": () => ({
       session_id: pip,
       ai: "Claude Code",
@@ -258,12 +299,13 @@ function workspace({ jobs = [], asks = [], role = "", service = true, refuse = n
     "/api/heinzel/job-runs": () => now.runs,
     "/api/heinzel/job-run": (_, query) => ({
       ...now.runs.find((one) => one.run_id === query.get("run_id")),
-      answers: seen,
+      answers: now.watch ? seen : [],
     }),
   };
   /** The run that was tried is over: the next read finds its report. */
   const finish = () => {
-    now.runs = now.runs.map((one) => (one.outcome === "running" ? { ...run("run-now"), meant_for: null } : one));
+    const over = { ...run("run-now"), meant_for: null, report: now.watch ? WATCHED : DAY };
+    now.runs = now.runs.map((one) => (one.outcome === "running" ? { ...over, job_id: one.job_id } : one));
     now.jobs = now.jobs.map((view) => ({ ...view, last_run: now.runs[0] }));
   };
   return { answers, presses, finish, now };
@@ -330,52 +372,132 @@ async function opened(browser, { width, mode, engine, view, hz }) {
   return { page, context, press, sound, errors, phone };
 }
 
-/** From nothing to a job that ran: the form, the card, the yes, the try, the report. */
-async function give(options) {
+const rowOf = (page, title) =>
+  page.getByRole("listitem").filter({ has: page.getByRole("heading", { name: new RegExp(`^${title}`), level: 3 }) });
+
+/** The card before the yes: two equal answers, none chosen, none with the focus. */
+async function unswayed(card) {
+  const answers = card.getByRole("button");
+  assert.deepEqual(await answers.allTextContents(), ["Yes, do this", "No"]);
+  const looks = await answers.evaluateAll((all) => all.map((node) => node.className));
+  assert.equal(new Set(looks).size, 1, "no answer looks like the right one");
+  assert.ok(!(await answers.evaluateAll((all) => all.includes(document.activeElement))), "none has the focus");
+  return answers;
+}
+
+async function says(card, parts) {
+  const text = await card.textContent();
+  for (const part of parts) assert.ok(text.includes(part), `the card says: ${part}`);
+  return text;
+}
+
+/** A private life: from nothing to a prepared day, without a command, a folder or a program anywhere. */
+async function day(options) {
   const hz = workspace();
-  const { page, context, press, sound, errors, phone } = await opened(options.browser, {
-    ...options,
-    view: "page",
-    hz,
-  });
+  const { page, context, press, sound, errors } = await opened(options.browser, { ...options, view: "day", hz });
   const form = page.getByRole("dialog");
   const next = form.getByRole("button", { name: "Next" });
   await page.getByText("No job yet. Pip does something only when you write to it.").waitFor();
   await sound("empty");
   await press(page.getByRole("button", { name: "Say what Pip is there for" }));
-  await page.getByRole("textbox", { name: "What is Pip there for?" }).fill("Look after my blog, so that I can write.");
+  await page
+    .getByRole("textbox", { name: "What is Pip there for?" })
+    .fill("Keep my day in order, so that I can write.");
   await sound("role");
   await press(page.getByRole("button", { name: "Save", exact: true }).last());
-  await page.getByText("Look after my blog, so that I can write.").waitFor();
+  await page.getByText("Keep my day in order, so that I can write.").waitFor();
 
   await press(page.getByRole("button", { name: "Give it a job" }));
   await form.getByRole("heading", { name: "What should Pip do?" }).waitFor();
   await press(next);
   await form.getByText("Give it a short name.").waitFor();
   await sound("what-missing", form);
-  await press(form.getByRole("button", { name: "Look after the blog" }));
+  await press(form.getByRole("button", { name: "Prepare my day" }));
   await sound("what", form);
   // A reload keeps what is written.
   await page.reload();
   await press(page.getByRole("button", { name: "Give it a job" }));
-  assert.equal(await form.getByRole("textbox", { name: "A short name for the job" }).inputValue(), blog.title);
+  assert.equal(await form.getByRole("textbox", { name: "A short name for the job" }).inputValue(), "Prepare my day");
+  await press(next);
+  await form.getByRole("heading", { name: "When should Pip do it?" }).waitFor();
+  await form.getByText("So it runs: weekdays at 07:00.").waitFor();
+  await press(form.getByRole("button", { name: "Another time" }));
+  await form.getByLabel("Time 2", { exact: true }).fill("17:00");
+  await form.getByText("So it runs: weekdays at 07:00 and 17:00.").waitFor();
+  await sound("when", form);
+  await press(form.getByRole("button", { name: "Remove 17:00" }));
+  await press(next);
+  await form.getByRole("heading", { name: "What may Pip do without asking?" }).waitFor();
+  assert.ok(await form.getByRole("checkbox", { name: "Calendar" }).isChecked());
+  assert.equal(await form.getByLabel("The command").count(), 0, "no command stands in the way");
+  await sound("may", form);
   await press(next);
 
-  await form.getByRole("heading", { name: "When should Pip do it?" }).waitFor();
+  const card = form.getByRole("region", { name: "A job for Pip: Prepare my day" });
+  await card.waitFor();
+  const text = await says(card, [
+    "Weekdays at 07:00",
+    "Read your mail, in this job only",
+    "Read your calendar, in this job only",
+    "Everything else it asks you first. That always includes spending more than you agreed to, deleting for good",
+    "Who paysYour subscription, through Claude Code.",
+  ]);
+  assert.doesNotMatch(text, /folder|command/i);
+  const answers = await unswayed(card);
+  await sound("card", form);
+  await press(answers.first());
+  await form.getByText(/^Prepare my day is on\. It runs next (today|tomorrow) at \d\d:\d\d\.$/).waitFor();
+  assert.deepEqual(hz.presses, [{ session_id: pip, ask_id: "ask-c", digest: digest("c"), yes: true }]);
+  await sound("yes", form);
+  await press(form.getByRole("button", { name: "Try it now" }));
+  await form.getByText("Pip is working on it. The report comes in the chat.").waitFor();
+  await press(form.getByRole("button", { name: "Done" }));
+  await form.waitFor({ state: "detached" });
+
+  const row = rowOf(page, "Prepare my day");
+  await row.getByText("Working now").first().waitFor();
+  hz.finish();
+  await row.getByText(/Two meetings, and an hour for yourself/).waitFor({ timeout: scaled(15_000) });
+  await sound("list");
+  await press(row.getByRole("heading", { name: /^Prepare my day/ }));
+  await press(row.getByText(/when you asked/).last());
+  await row.getByText("the insurance card", { exact: false }).waitFor();
+  assert.equal(await row.getByText(/^What it saw/).count(), 0, "a run without commands has nothing more to open");
+  await sound("run");
+  await press(row.getByRole("button", { name: "Pause" }));
+  await row.getByText("It runs again when you say so.").waitFor();
+  await sound("paused");
+  await press(row.getByRole("button", { name: "Remove" }));
+  const sure = page.getByRole("alertdialog", { name: "Remove Prepare my day?" });
+  await sure.waitFor();
+  await sound("remove", sure);
+  await press(sure.getByRole("button", { name: "Remove" }));
+  await page.getByText("No job yet.", { exact: false }).waitFor();
+  assert.deepEqual(errors, []);
+  await context.close();
+}
+
+/** A watch over a project: exact commands in one folder, no shell, and what each of them said. */
+async function watch(options) {
+  const hz = workspace({ watch: true });
+  const { page, context, press, sound, errors } = await opened(options.browser, { ...options, view: "watch", hz });
+  const form = page.getByRole("dialog");
+  const next = form.getByRole("button", { name: "Next" });
+  await press(page.getByRole("button", { name: "Give it a job" }));
+  await form.getByRole("textbox", { name: "A short name for the job" }).fill(blog.title);
+  await form.getByRole("textbox", { name: "What to do, in your own words" }).fill(blog.task);
+  await press(next);
   await form.getByLabel("Time 1", { exact: true }).fill("00:25");
   await press(form.getByRole("button", { name: "Another time" }));
   await form.getByLabel("Time 2", { exact: true }).fill("07:25");
-  await sound("when", form);
   await press(next);
-
-  await form.getByRole("heading", { name: "What may Pip do without asking?" }).waitFor();
   await press(form.getByRole("button", { name: "Let it run a command" }));
   await form.getByLabel("The folder it runs in").fill("~/blog");
   await form.getByLabel("What does it tell you?").fill("What was written since yesterday");
   await form.getByLabel("The command").fill("git log | head");
   await press(next);
   await form.getByText("One program and its words, no shell.", { exact: false }).waitFor();
-  await sound("may-refused", form);
+  await sound("refused", form);
   await form.getByLabel("The command").fill('git log --format "%h %s" --since {yesterday}');
   assert.deepEqual(await form.locator("ol ol li").allTextContents(), [
     "git",
@@ -386,7 +508,7 @@ async function give(options) {
     "{yesterday}",
   ]);
   await press(form.getByText("More", { exact: true }));
-  await sound("may", form);
+  await sound("command", form);
   // Leaving asks once, and staying loses nothing.
   await press(form.getByRole("button", { name: "Close" }));
   const leaving = page.getByRole("alertdialog", { name: "Leave without this job?" });
@@ -394,57 +516,30 @@ async function give(options) {
   await sound("leaving", leaving);
   await press(leaving.getByRole("button", { name: "Keep writing" }));
   await press(next);
-
   const card = form.getByRole("region", { name: `A job for Pip: ${blog.title}` });
   await card.waitFor();
-  const text = await card.textContent();
-  for (const part of [
+  await says(card, [
     "Every day at 00:25 and 07:25",
     "Run this command in ~/blog",
     "The whole path: /Users/ada/blog",
     'git log --format "%h %s" --since {yesterday}',
-    "Everything else it asks you first.",
-  ])
-    assert.ok(text.includes(part), `the card says: ${part}`);
-  const answers = card.getByRole("button");
-  assert.deepEqual(await answers.allTextContents(), ["Yes, do this", "No"]);
-  const looks = await answers.evaluateAll((all) => all.map((node) => node.className));
-  assert.equal(new Set(looks).size, 1, "no answer looks like the right one");
-  assert.ok(!(await answers.evaluateAll((all) => all.includes(document.activeElement))), "none has the focus");
+    "Whoever can change that folder can change what these commands do.",
+  ]);
   await sound("card", form);
-  await press(answers.first());
-  await form.getByText(/^Look after the blog is on\. It runs next (today|tomorrow) at \d\d:\d\d\.$/).waitFor();
-  assert.deepEqual(hz.presses, [{ session_id: pip, ask_id: "ask-c", digest: digest("c"), yes: true }]);
-  await sound("yes", form);
+  await press((await unswayed(card)).first());
   await press(form.getByRole("button", { name: "Try it now" }));
-  await form.getByText("Pip is working on it. The report comes in the chat.").waitFor();
   await press(form.getByRole("button", { name: "Done" }));
-  await form.waitFor({ state: "detached" });
-
-  const row = page.getByRole("listitem").filter({ has: page.getByRole("heading", { name: /^Look after the blog/ }) });
-  await row.getByText("Working now").first().waitFor();
   hz.finish();
+  const row = rowOf(page, blog.title);
   await row.getByText(/One thing needs you/).waitFor({ timeout: scaled(15_000) });
-  await sound("row");
   await press(row.getByRole("heading", { name: /^Look after the blog/ }));
   await press(row.getByText(/when you asked/).last());
-  await row.getByText("The page answers. I could", { exact: false }).waitFor();
   await press(row.getByText("What it saw (3)"));
   for (const word of ["answered", "no answer in time", "not found"])
     await row.getByText(word, { exact: true }).waitFor();
   assert.equal(await row.locator("pre img").count(), 0, "what a command prints is text");
   await row.getByText("<img src=x onerror=alert(1)>", { exact: false }).waitFor();
-  await sound("run");
-  await press(row.getByRole("button", { name: "Pause" }));
-  await row.getByText("It runs again when you say so.").waitFor();
-  await sound("paused");
-  await press(row.getByRole("button", { name: "Remove" }));
-  const sure = page.getByRole("alertdialog", { name: "Remove Look after the blog?" });
-  await sure.waitFor();
-  await sound("remove", sure);
-  await press(sure.getByRole("button", { name: "Remove" }));
-  await page.getByText("No job yet.", { exact: false }).waitFor();
-  assert.equal(phone, options.width < 700);
+  await sound("saw");
   assert.deepEqual(errors, []);
   await context.close();
 }
@@ -500,17 +595,19 @@ async function answer(options) {
   await context.close();
 }
 
-/** Today shows the same card, and what stands after the yes. */
+/** A team at work: Today shows the same card, and what stands after the yes. */
 async function today(options) {
   const hz = workspace({
-    asks: [asked(blog, "d", { by: "heinzel", why: "You asked me twice this week whether the blog is up." })],
+    asks: [
+      asked(talks, "d", { by: "heinzel", why: "You looked for the same notes before every one-to-one last week." }),
+    ],
   });
   const { page, context, press, sound, errors } = await opened(options.browser, { ...options, view: "today", hz });
-  const card = page.getByRole("region", { name: "Pip wants a job: Look after the blog" });
+  const card = page.getByRole("region", { name: "Pip wants a job: Get my one-to-ones ready" });
   await card.waitFor();
   await sound("card");
   await press(card.getByRole("button", { name: "Yes, do this" }));
-  await page.getByText(/^Look after the blog is on\./).waitFor();
+  await page.getByText(/^Get my one-to-ones ready is on\./).waitFor();
   await sound("yes");
   assert.deepEqual(errors, []);
   await context.close();
@@ -518,32 +615,33 @@ async function today(options) {
 
 /** In the chat a run is one line; what hz can't do yet is a sentence, and a no still goes through. */
 async function chat(options) {
-  const began = { run_id: "run-1", job_id: blog.job_id, title: blog.title, meant_for: "2026-03-03T23:25:00Z" };
+  const TASK = "Look at my calendar and prepare my day.";
+  const began = { run_id: "run-1", job_id: "job-day", title: "Prepare my day", meant_for: "2026-03-03T06:00:00Z" };
   const said = (seq, role, text, more = {}) => ({ id: `m${seq}`, seq, role, text, status: "completed", ...more });
   const hz = workspace({
     asks: [
       asked(null, "e", {
         by: "heinzel",
-        why: "The recipes are a work of their own, and I would forget them beside the blog.",
-        heinzel: { name: "Mo", role: "Collect the recipes from our letters.", appearance: {}, jobs: [blog] },
+        why: "The recipes are a work of their own, and I would forget them beside your days.",
+        heinzel: { name: "Mo", role: "Collect the recipes from our letters.", appearance: {}, jobs: [recipes] },
       }),
     ],
     messages: [
-      said(1, "user", blog.task, { at: "2026-03-03T23:25:03Z", job_run: { ...began, outcome: "done" } }),
-      said(2, "assistant", run("run-1").report, { turn_id: "t1", at: "2026-03-03T23:25:41Z" }),
-      said(3, "user", blog.task, {
-        at: "2026-03-04T06:25:03Z",
-        job_run: { ...began, run_id: "run-2", meant_for: "2026-03-04T06:25:00Z", outcome: "failed" },
+      said(1, "user", TASK, { at: "2026-03-03T06:00:03Z", job_run: { ...began, outcome: "done" } }),
+      said(2, "assistant", DAY, { turn_id: "t1", at: "2026-03-03T06:00:41Z" }),
+      said(3, "user", TASK, {
+        at: "2026-03-04T06:00:03Z",
+        job_run: { ...began, run_id: "run-2", meant_for: "2026-03-04T06:00:00Z", outcome: "failed" },
       }),
     ],
   });
-  hz.now.runs = [run("run-2", { outcome: "failed", reason: "The folder is not there any more.", report: "" })];
+  hz.now.runs = [run("run-2", { outcome: "failed", reason: "Your calendar did not answer.", report: "" })];
   const { page, context, press, sound, errors } = await opened(options.browser, { ...options, view: "chat", hz });
-  await page.getByText("Look after the blog, 00:25", { exact: true }).waitFor();
-  const failed = page.getByText("The folder is not there any more.");
+  await page.getByText("Prepare my day, 07:00", { exact: true }).first().waitFor();
+  const failed = page.getByText("Your calendar did not answer.");
   await failed.waitFor();
   await sound("lines", failed);
-  assert.equal(await page.getByText(blog.task).count(), 1, "the task stands on the card only, not as a message");
+  assert.equal(await page.getByText(TASK).count(), 0, "the task is not a message");
   const card = page.getByRole("region", { name: /Mo/ }).last();
   await card.getByText("Collect the recipes from our letters.").waitFor();
   await sound("another", card);
@@ -598,7 +696,7 @@ try {
         for (const mode of modes(engine, width)) {
           const options = { browser, engine, width, mode };
           try {
-            for (const walk of [give, answer, today, chat, meet]) await walk(options);
+            for (const walk of [day, watch, answer, today, chat, meet]) await walk(options);
           } catch (error) {
             // What stood on the screen says more than the line that waited.
             const page = browser.contexts().at(-1)?.pages().at(-1);

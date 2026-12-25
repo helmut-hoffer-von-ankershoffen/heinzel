@@ -1,6 +1,17 @@
 import { beforeEach, expect, it } from "vitest";
-import { job } from "@/test/jobs";
-import { type Draft, draftOf, emptyDraft, emptyFolder, jobOf, keepDraft, keptDraft, problemsOf } from "./draft";
+import { job, morning, talks } from "@/test/jobs";
+import {
+  type Draft,
+  draftOf,
+  EXAMPLES,
+  emptyDraft,
+  emptyFolder,
+  exampleOf,
+  jobOf,
+  keepDraft,
+  keptDraft,
+  problemsOf,
+} from "./draft";
 
 beforeEach(() => sessionStorage.clear());
 
@@ -13,6 +24,30 @@ it("fills the form with a job and makes the very same job again", () => {
   expect(jobOf(draftOf(often))).toEqual(often);
   const asked = job({ when: { times: [], days: [], every_minutes: null }, may: [] });
   expect(jobOf(draftOf(asked))).toEqual(asked);
+});
+
+it.each([
+  ["a private life", morning()],
+  ["a team at work", talks()],
+  ["a watch over a project", job()],
+])("fills the form with %s and back", (_, one) => {
+  expect(jobOf(draftOf(one))).toEqual(one);
+});
+
+it("starts from everyday life, then work, then a watch, each ready to be asked for", () => {
+  const [day, atWork, watch] = EXAMPLES.map((example) => exampleOf(example, emptyDraft()));
+  for (const one of [day, atWork, watch])
+    for (const step of [0, 1, 2]) expect(problemsOf(one as Draft, step)).toEqual({});
+  expect(jobOf(day as Draft)).toMatchObject({
+    title: "Prepare my day",
+    when: { times: ["07:00"], days: ["mon", "tue", "wed", "thu", "fri"] },
+    may: [
+      { kind: "read", data: "mail" },
+      { kind: "read", data: "calendar" },
+    ],
+  });
+  expect(jobOf(atWork as Draft).when).toEqual({ times: ["08:00"], days: ["mon"], every_minutes: null });
+  expect(jobOf(watch as Draft).may).toMatchObject([{ kind: "commands", folder: "~/blog" }]);
 });
 
 it("says what each step still needs", () => {

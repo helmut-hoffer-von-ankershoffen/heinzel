@@ -101,7 +101,10 @@ export function JobsSection({
         {/* The form shows its own question as its last step: not a second time below it. */}
         {!form && !retired && <JobAsks sessionId={sessionId} name={name} look={look} />}
         {rows.length === 0 && jobs.asks.length === 0 && (
-          <p className="text-sm text-muted-foreground">{t("jobs.none", { name })}</p>
+          <div className="flex flex-col gap-1 text-sm text-muted-foreground">
+            <p>{t("jobs.none", { name })}</p>
+            {!retired && <p>{t("jobs.noneExample")}</p>}
+          </div>
         )}
         {rows.length > 0 && (
           <ul className="flex flex-col gap-2">

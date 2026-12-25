@@ -105,6 +105,7 @@ export function JobAsk({
   busy,
   problem,
   changed = false,
+  pays = null,
   onAnswer,
 }: {
   ask: HeinzelAsk;
@@ -116,6 +117,8 @@ export function JobAsk({
   problem?: string | null;
   /** The text is another one than the person has pressed on. */
   changed?: boolean;
+  /** Who pays for it, in words; null when hz can't tell. */
+  pays?: string | null;
   onAnswer: (yes: boolean, digest: string) => void;
 }) {
   const title = useId();
@@ -189,6 +192,11 @@ export function JobAsk({
           <p className="[overflow-wrap:anywhere]">
             {t(old.beside ? "jobs.ask.untilBeside" : "jobs.ask.untilSwitch", { what: old.what, where: old.where })}
           </p>
+        </Part>
+      )}
+      {(job || heinzel) && pays && (
+        <Part label={t("jobs.pays")}>
+          <p className="[overflow-wrap:anywhere]">{pays}</p>
         </Part>
       )}
       {problem && <p role="alert">{problem}</p>}

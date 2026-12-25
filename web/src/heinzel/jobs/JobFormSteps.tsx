@@ -10,8 +10,10 @@ import {
   type Draft,
   type DraftCommand,
   type DraftFolder,
+  EXAMPLES,
   emptyCommand,
   emptyFolder,
+  exampleOf,
   jobOf,
   keepOf,
   problemsOf,
@@ -72,8 +74,6 @@ function Field({
   );
 }
 
-const EXAMPLES = ["blog", "week", "backup"] as const;
-
 export function WhatStep({ draft, problems, onChange }: StepProps) {
   const examples = useId();
   return (
@@ -111,17 +111,7 @@ export function WhatStep({ draft, problems, onChange }: StepProps) {
           <ul aria-labelledby={examples} className="flex flex-wrap gap-2">
             {EXAMPLES.map((example) => (
               <li key={example}>
-                <Button
-                  type="button"
-                  data-pane-action
-                  onClick={() =>
-                    onChange({
-                      ...draft,
-                      title: t(`jobs.example.${example}`),
-                      task: t(`jobs.example.${example}.task`),
-                    })
-                  }
-                >
+                <Button type="button" data-pane-action onClick={() => onChange(exampleOf(example, draft))}>
                   {t(`jobs.example.${example}`)}
                 </Button>
               </li>
@@ -457,6 +447,30 @@ export function MayStep({ draft, problems, onChange }: StepProps) {
   return (
     <>
       <p className="text-sm text-muted-foreground">{t("jobs.form.mayHelp")}</p>
+      <fieldset className="flex flex-col gap-2">
+        <legend className="mb-1 text-sm font-medium">{t("jobs.form.reads")}</legend>
+        <div className="grid grid-cols-2 gap-2">
+          {DATA_KINDS.map((kind) => (
+            <label key={kind} className={chipClass}>
+              <input
+                type="checkbox"
+                className="sr-only"
+                checked={draft.reads.includes(kind)}
+                onChange={(event) =>
+                  onChange({
+                    ...draft,
+                    reads: DATA_KINDS.filter((one) =>
+                      one === kind ? event.target.checked : draft.reads.includes(one),
+                    ),
+                  })
+                }
+              />
+              {t(`jobs.form.read.${kind}`)}
+            </label>
+          ))}
+        </div>
+        <p className="text-xs text-muted-foreground">{t("jobs.form.readsHelp")}</p>
+      </fieldset>
       {draft.folders.map((folder) => (
         <fieldset key={folder.key} className="flex min-w-0 flex-col gap-3 rounded-lg border border-border p-3">
           <legend className="px-1 text-sm font-medium">{t("jobs.form.commands")}</legend>
@@ -520,6 +534,7 @@ export function MayStep({ draft, problems, onChange }: StepProps) {
           )}
         </fieldset>
       ))}
+      {draft.folders.length === 0 && <p className="text-xs text-muted-foreground">{t("jobs.form.commandsHelp")}</p>}
       {draft.folders.length < 10 && (
         <Button
           type="button"
@@ -535,30 +550,6 @@ export function MayStep({ draft, problems, onChange }: StepProps) {
           {t(draft.folders.length ? "jobs.form.folderAdd" : "jobs.form.commandFirst")}
         </Button>
       )}
-      <fieldset className="flex flex-col gap-2">
-        <legend className="mb-1 text-sm font-medium">{t("jobs.form.reads")}</legend>
-        <div className="grid grid-cols-2 gap-2">
-          {DATA_KINDS.map((kind) => (
-            <label key={kind} className={chipClass}>
-              <input
-                type="checkbox"
-                className="sr-only"
-                checked={draft.reads.includes(kind)}
-                onChange={(event) =>
-                  onChange({
-                    ...draft,
-                    reads: DATA_KINDS.filter((one) =>
-                      one === kind ? event.target.checked : draft.reads.includes(one),
-                    ),
-                  })
-                }
-              />
-              {t(`jobs.form.read.${kind}`)}
-            </label>
-          ))}
-        </div>
-        <p className="text-xs text-muted-foreground">{t("jobs.form.readsHelp")}</p>
-      </fieldset>
     </>
   );
 }

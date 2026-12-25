@@ -201,7 +201,7 @@ it("brings the keyboard to what was added, and back to the button after a remova
   show(heinzelJobs());
   await userEvent.click(await screen.findByRole("button", { name: "Give it a job" }));
   const form = within(await screen.findByRole("dialog"));
-  await userEvent.click(form.getByRole("button", { name: "Watch the backup" }));
+  await userEvent.click(form.getByRole("button", { name: "Prepare my day" }));
   await userEvent.click(form.getByRole("button", { name: "Next" }));
   await userEvent.click(form.getByRole("button", { name: "Another time" }));
   expect(form.getByLabelText("Time 2")).toHaveFocus();
@@ -222,7 +222,7 @@ it("asks once before it throws written words away, and says why hz takes a job n
   show(heinzelJobs(), { "/api/heinzel/ask-job": { status: 400, body: { error: "A Heinzel can have 20 jobs" } } });
   await userEvent.click(await screen.findByRole("button", { name: "Give it a job" }));
   const form = within(await screen.findByRole("dialog"));
-  await userEvent.click(form.getByRole("button", { name: "Watch the backup" }));
+  await userEvent.click(form.getByRole("button", { name: "Get my one-to-ones ready" }));
   await userEvent.click(form.getByRole("button", { name: "Close" }));
   const leaving = within(await screen.findByRole("alertdialog", { name: "Leave without this job?" }));
   await userEvent.click(leaving.getByRole("button", { name: "Keep writing" }));

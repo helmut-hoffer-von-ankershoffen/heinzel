@@ -101,3 +101,32 @@ it("shows nothing without a question, and only one when asked for one", async ()
       .map((item) => item.textContent),
   ).toEqual(["Pip wants to move to Studio"]);
 });
+
+const option = (name: string, title: string) => ({ name, title, status: "ready", in_use: false });
+
+it.each([
+  ["a subscription", null, "plan", "Your subscription, through Claude Code."],
+  ["a key", null, "api", "Your key, through Claude Code. It is billed by use."],
+  ["an access hz knows no more of", null, null, "Claude Code."],
+  ["an access of its own", "chatgpt", "plan", "ChatGPT plan."],
+])("says who pays: %s", async (_, provider, billing, line) => {
+  mockApi({
+    "/api/heinzel/jobs": heinzelJobs({ asks: [ask()] }),
+    "/api/heinzel/level": { session_id: pip, provider, level: "auto", model: null, runs_as: null, problem: null },
+    "/api/ai/access/list": { selected: "claude-code", options: [option("chatgpt", "ChatGPT plan")] },
+    "/api/ai/models": { access: "claude-code", title: "Claude Code", billing, models: [], efforts: [] },
+  });
+  show();
+  expect(await screen.findByText(line)).toBeVisible();
+});
+
+it("has no such line when hz can't tell", async () => {
+  mockApi({
+    "/api/heinzel/jobs": heinzelJobs({ asks: [ask()] }),
+    "/api/ai/access/list": { selected: null, options: [] },
+    "/api/ai/models": { access: null, title: "", billing: null, models: [], efforts: [] },
+  });
+  show();
+  await screen.findByRole("button", { name: "Yes, do this" });
+  expect(screen.queryByText("Who pays")).toBeNull();
+});

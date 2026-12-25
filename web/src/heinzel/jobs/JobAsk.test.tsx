@@ -1,7 +1,7 @@
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
-import { ask, blogCommands, command, job } from "@/test/jobs";
+import { ask, blogCommands, command, job, morning, talks } from "@/test/jobs";
 import { expectAccessible } from "@/test/render";
 import { JobAsk, REREAD_MS } from "./JobAsk";
 import type { HeinzelAsk } from "./types";
@@ -30,7 +30,7 @@ it("says who asks, what, when, all it may do and how it tells, with two equal an
     "Exit codes 0 and 1 count as an answer.",
     "Each command takes up to 1 minute, then hz ends it.",
     "It has 5 minutes for its report.",
-    "Everything else it asks you first.",
+    "Everything else it asks you first. That always includes spending more than you agreed to, deleting for good",
     "Whoever can change that folder can change what these commands do.",
     "sends a notice only when something needs you",
   ])
@@ -49,6 +49,20 @@ it("says who asks, what, when, all it may do and how it tells, with two equal an
   expect(buttons).not.toContain(document.activeElement);
   await userEvent.click(within(region).getByRole("button", { name: "Yes, do this" }));
   expect(onAnswer).toHaveBeenCalledExactlyOnceWith(true, "a".repeat(64));
+  await expectAccessible(container);
+});
+
+it.each([
+  ["a private life", morning(), "Weekdays at 07:00", ["Read your mail, in this job only", "Read your calendar"]],
+  ["a team at work", talks(), "Mondays at 08:00", ["Read your work items, in this job only", "Read your documents"]],
+  ["nothing but its report", morning({ may: [] }), "Weekdays at 07:00", ["Write its report."]],
+])("is whole without a command, a folder or a program: %s", async (_, one, when, may) => {
+  const { container } = render(card(ask({ job: one }), { pays: "Your subscription, through Claude Code." }));
+  const text = screen.getByRole("region").textContent ?? "";
+  for (const said of [one.title, when, one.task, ...may, "Everything else it asks you first.", "How it tells you"])
+    expect(text).toContain(said);
+  expect(text).toContain("Who paysYour subscription, through Claude Code.");
+  expect(text).not.toMatch(/folder|command in|exit code|\/Users/i);
   await expectAccessible(container);
 });
 

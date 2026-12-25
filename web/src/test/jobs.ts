@@ -35,6 +35,34 @@ export const job = (more: Partial<HeinzelJob> = {}): HeinzelJob => ({
   ...more,
 });
 
+/** A private life: no command, no folder, no program. */
+export const morning = (more: Partial<HeinzelJob> = {}): HeinzelJob =>
+  job({
+    job_id: "job-morning-0001",
+    title: "Prepare my day",
+    task: "Look at my calendar and my mail. Tell me what today brings, and write a draft for one answer.",
+    when: { times: ["07:00"], days: ["mon", "tue", "wed", "thu", "fri"], every_minutes: null },
+    may: [
+      { kind: "read", data: "mail" },
+      { kind: "read", data: "calendar" },
+    ],
+    ...more,
+  });
+
+/** Leading a team at work. */
+export const talks = (more: Partial<HeinzelJob> = {}): HeinzelJob =>
+  job({
+    job_id: "job-talks-0001",
+    title: "Get my one-to-ones ready",
+    task: "Look at what changed in the work items and at my notes. Write me one question for each one-to-one.",
+    when: { times: ["08:00"], days: ["mon"], every_minutes: null },
+    may: [
+      { kind: "read", data: "work-items" },
+      { kind: "read", data: "documents" },
+    ],
+    ...more,
+  });
+
 export const ask = (more: Partial<HeinzelAsk> = {}): HeinzelAsk => ({
   ask_id: "ask-blog-0001",
   session_id: pip,

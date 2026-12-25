@@ -54,6 +54,24 @@ export const emptyDraft = (): Draft => ({
   reads: [],
 });
 
+/** Three jobs to start from, everyday life first: they fill the form in, and every step still shows what they chose. */
+export const EXAMPLES = ["day", "talks", "blog"] as const;
+const WORKDAYS: Weekday[] = ["mon", "tue", "wed", "thu", "fri"];
+
+export function exampleOf(example: (typeof EXAMPLES)[number], draft: Draft): Draft {
+  const start: Draft = {
+    ...draft,
+    title: t(`jobs.example.${example}`),
+    task: t(`jobs.example.${example}.task`),
+    how: "times",
+  };
+  if (example === "day") return { ...start, times: ["07:00"], days: WORKDAYS, reads: ["mail", "calendar"] };
+  if (example === "talks")
+    return { ...start, times: ["08:00"], days: ["mon"], reads: ["work-items", "calendar", "documents"] };
+  const page = { ...emptyCommand(), says: t("jobs.example.blog.says"), line: "curl --head https://blog.example/" };
+  return { ...start, times: ["07:25"], days: [], folders: [{ ...emptyFolder(), folder: "~/blog", commands: [page] }] };
+}
+
 /** The form filled in with a job there is. */
 export function draftOf(job: HeinzelJob): Draft {
   const { times, days, every_minutes: every } = job.when;
