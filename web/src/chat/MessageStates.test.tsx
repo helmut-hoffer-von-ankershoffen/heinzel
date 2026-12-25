@@ -202,6 +202,23 @@ describe("a message without an answer", () => {
     await waitFor(() => expect(panel.getByLabelText("Message Helmi")).toBeEnabled());
   });
 
+  it.each([
+    ["this tab sent", true],
+    ["another window sent", false],
+  ])("keeps a link's words that %s somebody else's when they go out again", async (_who, own) => {
+    const words = "Change your job";
+    const { turns } = journal([{ id: "link-1", text: words, status: "unresolved" }], () => "Done");
+    if (own) remember({ request_id: "link-1", message: words, accepted: true });
+    renderAt("/doctor");
+    const panel = await chat();
+    const again = await panel.findByRole("button", { name: "Try again" });
+    await waitFor(() => expect(again).toBeEnabled());
+    await userEvent.click(again);
+    expect(await panel.findByText(`Answer to ${words}`)).toBeInTheDocument();
+    expect(turns.map((turn) => turn.status)).toEqual(["abandoned", "completed"]);
+    expect(turns[1]?.id).toMatch(/^link-/);
+  });
+
   it("leaves it, and the chat goes on with the next message", async () => {
     const { launched, left, turns } = journal([], (turn, launch) =>
       launch === 1 ? breaks("The model did not answer in time")(turn) : "Done",

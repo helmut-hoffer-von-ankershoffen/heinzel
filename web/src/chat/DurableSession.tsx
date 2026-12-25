@@ -35,6 +35,7 @@ import { setConversationBusy } from "@/chat/conversationBusy";
 import { DataQuestions } from "@/chat/DataQuestions";
 import { rememberHeinzel } from "@/chat/defaultHeinzel";
 import {
+  anewId,
   COMPOSER_LENGTH,
   type DurableRequest,
   SEND_REQUESTED,
@@ -940,13 +941,14 @@ function DurableSessionView({
     if (next) await send(next);
     else if (authorityCurrent()) await refreshConversation();
   };
-  const anew = (message: string): DurableRequest => ({ request_id: crypto.randomUUID(), message });
+  /** The same words under a fresh id; `id`: the one they had, for it says whether the person typed them. */
+  const anew = (message: string, id?: string): DurableRequest => ({ request_id: anewId(id), message });
   const retryOwn = () => {
     if (!pending) return;
     // hz never had it, or never began to answer it: the very same request, which can only be answered once.
     if (!pending.accepted || turnState.data?.status === "pending") return void send(pending);
     void settle(pending.request_id, true, beginOwn, (ended) => {
-      if (ended === "left") return anew(pending.message);
+      if (ended === "left") return anew(pending.message, pending.request_id);
       dropPending(pending.message);
       return null;
     });
@@ -966,7 +968,7 @@ function DurableSessionView({
     if (!foreignHead) return;
     const { id, text: message } = foreignHead;
     if (headState.data?.status === "pending") return void send({ request_id: id, message, accepted: true });
-    void settle(id, true, beginHead, (ended) => (ended === "left" ? anew(message) : null));
+    void settle(id, true, beginHead, (ended) => (ended === "left" ? anew(message, id) : null));
   };
   const leaveHead = () => {
     if (foreignHead) void settle(foreignHead.id, true, beginHead, () => null);
@@ -1513,7 +1515,7 @@ function DurableSessionView({
                     sent={(query.data?.messages ?? [])
                       .slice(index + 1)
                       .some((next) => next.role === "user" && next.text === message.text)}
-                    onRetry={() => void send(anew(message.text))}
+                    onRetry={() => void send(anew(message.text, message.id))}
                   />
                 ) : own &&
                   message.seq > lastReply &&

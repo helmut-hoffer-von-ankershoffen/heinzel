@@ -155,6 +155,9 @@ export function prefillDurableDraft(sessionId: string, text: string): boolean {
 const SEND_WINDOW_MS = 60_000;
 /** Whose words a queued text is: the person typed it into a box of the app, or a Shortcut or a chat link brought it. */
 export type SendFrom = "typed" | "link";
+/** A fresh id for words that go out again: what a link or a device brought stays brought (`passed_on` in hz). */
+export const anewId = (id: string | undefined) =>
+  `${/^(?:link|share)-/.test(id ?? "") ? "link-" : ""}${crypto.randomUUID()}`;
 /** Text to send at once (ADR 0170), per Heinzel, until its chat takes it. */
 const sends = new Map<string, { text: string; from: SendFrom; until: number }>();
 export const SEND_REQUESTED = "hz:durable-send-requested";
