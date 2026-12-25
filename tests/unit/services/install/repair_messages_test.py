@@ -11,6 +11,7 @@ from heinzel.heads import _tool_install, bootstrap, install
 from heinzel.modules.system import _repair
 from heinzel.modules.system.daemon import _lifecycle_repair, _quiescence
 from heinzel.modules.system.lifecycle import _installation_check
+from heinzel.services.install import _tool_links
 
 pytestmark = pytest.mark.unit
 
@@ -147,3 +148,24 @@ def test_a_refused_web_change_names_the_fitting_launcher(candidate):
     installation = SimpleNamespace(prefix=candidate("dev"), is_tool=False)
     text = _installation_check.unverified_part(installation, Path("/fixture/hz"), Path("/fixture/uv"))
     assert f"`uvx heinzel@{CANDIDATE}`" in text
+
+
+def test_the_doctor_names_a_dead_command_and_the_line_that_mends_it(tmp_path):
+    """A reinstall refuses a dead command, so the doctor must not send anyone there (review of bead qxo22)."""
+    record = tmp_path / _repair.STARTUP_STATE
+    record.write_text("a" * 64, encoding="utf-8")
+    record.chmod(0o600)
+    link, command = tmp_path / "heinzel", tmp_path / "bin" / "heinzel"
+    link.symlink_to(tmp_path / "gone")
+
+    def refuse():
+        raise _tool_links.DeadCommandError(link, command)
+
+    installation = SimpleNamespace(
+        is_tool=True, prefix=tmp_path, startup_state_matches=lambda: False, startup_fingerprint=refuse
+    )
+    finding = _repair.Continuity(installation).finding()
+    assert finding.problem.startswith(f"{link} points to {tmp_path / 'gone'}, which hz can't find")
+    assert finding.person.instructions == f"In another terminal, run `ln -sfn {command} {link}`."
+    assert "Homebrew" not in finding.problem
+    assert "hz-install" not in finding.action
