@@ -60,3 +60,19 @@ def _lines(lines: list[DetailLine], resolve: Callable[[Effect], Effect]) -> list
 
 
 __all__ = ["map_effects"]
+
+
+def with_icons(item: StatusItem, source: Callable[[str | None], str | None]) -> StatusItem:
+    """The item and its lines with where their own icons load from, as `source` says: the host alone knows."""
+
+    def own(line: DetailLine) -> DetailLine:
+        # An hz that updated itself may still hold a line without an icon of the plugin's own.
+        return line.model_copy(update={"icon_src": source(getattr(line, "plugin_icon", None))})
+
+    return item.model_copy(
+        update={
+            "icon_src": source(item.plugin_icon),
+            "detail": [own(line) for line in item.detail],
+            "segments": [own(line) for line in item.segments],
+        }
+    )
