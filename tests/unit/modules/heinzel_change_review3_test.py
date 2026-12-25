@@ -324,6 +324,9 @@ def test_two_alike_in_name_and_job_make_it_ask_back_and_never_guess(two):  # noq
         ("Update to 6.30 please", "06:30"),
         ("What is on at 3?", "03:00"),
         ("Never make it 06:30", "06:30"),
+        ("06:30 passt nicht", "06:30"),
+        ("Never, ever at 06:30", "06:30"),
+        ("Don't make it 06:30. Make it 8.", "06:30"),
         ("Leave it as it is, the train at 06:30 is late", "06:30"),
         ("We were at 6, now 8 people", "06:00"),
     ],
@@ -333,7 +336,11 @@ def test_a_number_that_is_no_wish_moves_no_job(message, time):
 
 
 @pytest.mark.parametrize(
-    "message", ["Make it 06:30", "make it 6.30 please", "um 6:30 Uhr bitte", "6:30 am from now on"]
+    "message",
+    [
+        *("Make it 06:30", "make it 6.30 please", "um 6:30 Uhr bitte", "6:30 am from now on"),
+        *("Don't make it 7. Make it 6:30.", "Nicht um 7, sondern um 6.30 Uhr"),
+    ],
 )
 def test_a_time_that_is_a_wish_moves_it(message):
     assert asks_for(message, BRIEF, BRIEF.model_copy(update={"when": JobWhen(times=["06:30"])})) is True

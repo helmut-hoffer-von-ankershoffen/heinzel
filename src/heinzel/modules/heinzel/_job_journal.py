@@ -86,13 +86,31 @@ _ABOUT: Final[dict[type[BaseModel], str]] = {
 """The field of a question that holds what is asked."""
 
 
+_LATER: Final = frozenset({"first", "last"})
+"""Fields of a job's times that came after a release: they are stored when they say something, and only then."""
+
+
+def as_stored(model: BaseModel) -> "JsonValue":
+    """`model` as the journal keeps it, so that an hz from before a field was there can still read all that is older.
+
+    It refuses a job with a field it doesn't know, and after an update that was taken back the jobs would be gone.
+    """
+
+    def known(value: "JsonValue") -> "JsonValue":
+        if isinstance(value, dict):
+            return {name: known(each) for name, each in value.items() if name not in _LATER or each is not None}
+        return [known(each) for each in value] if isinstance(value, list) else value
+
+    return known(model.model_dump(mode="json"))
+
+
 def digest_of(asked: "Asked | JsonValue") -> str:
     """What a press on this question must name, over every field of what is asked, or over the text as it is stored.
 
     A question that was stored is checked by its own text: a field that a later hz adds isn't in it, so what somebody
     approved stays approved. That field's default must therefore mean what held before there was one.
     """
-    fields = asked.model_dump(mode="json") if isinstance(asked, BaseModel) else asked
+    fields = as_stored(asked) if isinstance(asked, BaseModel) else asked
     text = json.dumps(fields, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(text.encode()).hexdigest()
 
@@ -391,7 +409,7 @@ class JobJournal:
             if before is None and len(facts.jobs) >= MAX_JOBS:
                 msg = f"A Heinzel can have {MAX_JOBS} jobs; remove one first"
                 raise HeinzelError(msg)
-            body = immutable_body(writer, "job", job.model_dump(mode="json"), control=True)
+            body = immutable_body(writer, "job", as_stored(job), control=True)
             new_times = before is None or before.when != job.when
             data = {**body.model_dump(mode="json"), "job_id": job.job_id, "new_times": new_times}
             writer.append(SAVED, turn=author.turn, data={**data, **self.marks(writer, author)})
@@ -430,7 +448,7 @@ class JobJournal:
             now = StandingJob(job, before.paused if paused is None else paused)
             marks: dict[str, JsonValue] = {"job_id": job_id, **self.marks(writer, author)} if now != before else {}
             if job != before.job:
-                body = immutable_body(writer, "job", job.model_dump(mode="json"), control=True)
+                body = immutable_body(writer, "job", as_stored(job), control=True)
                 data = {**body.model_dump(mode="json"), "new_times": before.job.when != job.when, **marks}
                 if now.paused != before.paused:
                     data["paused"] = now.paused
@@ -524,7 +542,7 @@ class JobJournal:
             return ask.model_copy(update=self._today(session, facts_of(events), ask, now.access, now.role))
 
     def _keep(self, writer: SessionWriter, ask: HeinzelAsk, about: str) -> None:
-        body = immutable_body(writer, "job-ask", ask.model_dump(mode="json"), control=True)
+        body = immutable_body(writer, "job-ask", as_stored(ask), control=True)
         data = {**body.model_dump(mode="json"), "about": about, "digest": ask.digest, **self._who()}
         if ask.job is not None:
             data["job_id"] = ask.job.job_id

@@ -16,7 +16,7 @@ from heinzel.modules.heinzel._changes import TOGETHER
 from heinzel.modules.heinzel._data_rights import TurnDataRights
 from heinzel.modules.heinzel._job_journal import MAX_JOBS, JobJournal
 from heinzel.modules.heinzel._job_models import Access, HeinzelJob, HeinzelRole, JobWhen, MayRead, NewHeinzel
-from heinzel.modules.heinzel._job_records import facts_of
+from heinzel.modules.heinzel._job_records import ASKED, JOB_ASKED, SAVED, facts_of
 from heinzel.modules.heinzel._job_render import render_changes, render_jobs
 from heinzel.modules.heinzel._job_tools import JobTools, look_for
 from heinzel.modules.heinzel._session_crud import SessionCrud
@@ -443,6 +443,32 @@ def test_a_change_whose_words_are_gone_is_named_and_the_rest_stays(helga, monkey
     role, times = helga.changes()
     assert (role.line, role.undo, role.no_undo) == (GONE, None, GONE)
     assert times.undo is not None
+
+
+def test_an_hz_from_before_can_read_every_job_that_uses_nothing_new(helga):
+    """0.9.99rc74 refuses a field it doesn't know, and passes over a kind of record it doesn't know."""
+    known = {"times", "days", "every_minutes"}
+    new = NewHeinzel(name="Anton", role="Tells the time.", appearance=look_for("Anton", {}), jobs=[BRIEF])
+    with helga.user.local("cli"):
+        journal = JobJournal(helga.crud)
+        journal.ask(helga.session, new, by="heinzel")
+        journal.ask(helga.session, HeinzelRole(words="Writes a short brief."), by="heinzel")
+        events = helga.crud.repository.control_read(helga.session).events
+        said = [(e, helga.crud.read_body(helga.session, e)) for e in events if e.kind in {SAVED, ASKED, JOB_ASKED}]
+    assert [set(body["when"]) for event, body in said if event.kind == SAVED] == [known]
+    [asked] = [body for event, body in said if event.kind == ASKED]
+    assert set(asked["heinzel"]["jobs"][0]["when"]) == known
+    assert [body["role"]["words"] for event, body in said if event.kind == JOB_ASKED] == ["Writes a short brief."]
+    helga(
+        "save-job",
+        job_id=BRIEF.job_id,
+        title=BRIEF.title,
+        task=BRIEF.task,
+        every_minutes=60,
+        first="08:00",
+        last="22:00",
+    )
+    assert (helga.job().when.first, helga.job().when.last) == ("08:00", "22:00")
 
 
 def test_every_field_of_a_job_is_kept_as_a_change():

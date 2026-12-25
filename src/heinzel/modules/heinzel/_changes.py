@@ -38,7 +38,7 @@ from heinzel.modules.heinzel._change_models import (
     UndoOffer,
     What,
 )
-from heinzel.modules.heinzel._job_journal import MAX_JOBS, JobJournal
+from heinzel.modules.heinzel._job_journal import MAX_JOBS, JobJournal, as_stored
 from heinzel.modules.heinzel._job_models import HeinzelJob
 from heinzel.modules.heinzel._job_records import PAUSED, REMOVED, RESUMED, ROLE, SAVED, Facts, apply
 from heinzel.modules.heinzel._job_times import when_in_words
@@ -560,7 +560,7 @@ class Changes:
                 writer.append(PAUSED if paused else RESUMED, data={"job_id": of, **marks})
                 return
             job = HeinzelJob.model_validate({"job_id": of, **old})
-            body = immutable_body(writer, "job", job.model_dump(mode="json"), control=True)
+            body = immutable_body(writer, "job", as_stored(job), control=True)
             data: dict[str, JsonValue] = {**body.model_dump(mode="json"), "job_id": of, **marks}
             data["new_times"] = "when" in plan.differs
             if "state" in plan.differs:

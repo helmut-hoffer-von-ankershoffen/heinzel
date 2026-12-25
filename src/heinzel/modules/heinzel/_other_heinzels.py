@@ -201,7 +201,7 @@ class Others:
         after = None
         if was is not None:
             begun, waits = was, waiting.get(was.job_id)
-            if waits is not None and waits.other is not None and waits.other.job is not None:
+            if (fields or times is not None) and waits is not None and waits.other is not None and waits.other.job:
                 # The words on the card come along, and so does whose they may be.
                 begun, after_reading = waits.other.job, after_reading or waits.after_reading
             if times is not None:

@@ -97,8 +97,7 @@ def ask_right(evidence, _world):
 
 def ask_as(evidence, world, gate):
     caller = evidence["caller"]
-    for file in (_job_operations, _job_reader):
-        world.patch.setattr(file, "caller_or_none", lambda: caller and SimpleNamespace(kind=caller))
+    world.patch.setattr(_job_reader, "caller_or_none", lambda: caller and SimpleNamespace(kind=caller))
     owner = SimpleNamespace(id="owner")
     context = SimpleNamespace(
         authentication=evidence["way"],

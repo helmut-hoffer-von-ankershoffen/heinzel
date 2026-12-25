@@ -139,7 +139,8 @@ def test_day_and_night_and_only_by_day_are_the_two_choices():
 def test_a_job_written_before_there_were_two_times_reads_the_same():
     old = {"times": [], "days": [], "every_minutes": 60}
     assert JobWhen.model_validate(old) == HOURLY
-    assert digest_of(old) != digest_of(HOURLY)  # so a stored question is checked by its own text, not by the model's
+    assert digest_of(old) == digest_of(HOURLY)  # and is stored as it always was, for an hz that knows only this
+    assert digest_of(old) != digest_of(TO_TEN)
 
 
 def test_what_comes_after_midnight_belongs_to_the_evening_before():

@@ -40,6 +40,8 @@ all is well, and one press when it is not.
 1. **The records are the list.** A role, a name, a look, a job, a pause and a skill each stand in a record of the
    Heinzel's journal. The list is read from these records and nothing else. Each names when, who (the person or the
    Heinzel), why in the Heinzel's own sentence, before and after. What came with a new Heinzel is no change.
+   An hz from before this passes over a kind of record it doesn't know, and refuses a job with a field it doesn't know:
+   so a new kind of question has a kind of its own, and a later field of a job is stored only when it says something.
 2. **One hand at a time is one change.** All a Heinzel changes about one thing in one answer is one, and so is all a
    person types into it within five minutes.
 3. **The changes that are not undone, one after the other, make what counts.** Undo takes a change out of them, and
@@ -72,7 +74,7 @@ all is well, and one press when it is not.
     nothing else is different, every new time stands in the message this turn answers, a time that goes is named there or
     replaced by a named one, and the turn has read nothing itself. All words wait on the card, for hz compares letters
     and not the sense: "never forward my mail" holds every word of its opposite. How often a job runs, on which days,
-    whether it notifies and whether it stands on Today wait there too. So does the time in a message that says no to
+    whether it notifies and whether it stands on Today wait there too. So does the time in a sentence that says no to
     something ("never at 06:30", "leave it as it is"); an hour in a question ("what is on at 3?") and a price are no
     time. A time that stands in a message and is not the wish can still move a job; it is in the list, with its Undo.
 11. **A wish about another Heinzel is a card, and it changes that one.** "Anton should only come every two hours", said to
