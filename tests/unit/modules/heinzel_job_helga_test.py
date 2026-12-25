@@ -29,6 +29,7 @@ from heinzel.modules.heinzel._job_reader import KEPT
 from heinzel.modules.heinzel._job_report import is_stray
 from heinzel.modules.heinzel._job_sources import sources
 from heinzel.modules.heinzel._job_times import moment_words
+from heinzel.modules.heinzel._job_turn import JobTurn
 from heinzel.modules.org._selection import CalendarChoice
 from tests.unit.modules.heinzel_job_cases_test import Life
 from tests.unit.modules.heinzel_job_today_test import card
@@ -325,6 +326,24 @@ def test_a_second_mailbox_that_nobody_asked_is_named(make_kernel, world, signed_
         run = brief(made)
     assert run.outcome == "done"
     assert run.unread == (["Your mail: only Post was read, not Home."] if signed_in else [])
+
+
+def test_a_run_hears_from_when_to_when_and_how_today_stands(helga):
+    """At 19:45 a plan said "No appointments today": the four of the day were over, and nobody told it."""
+    assert brief(helga).outcome == "done"
+    heard = "\n".join(helga.said)
+    assert "00:00 to" in heard
+    assert "in Own, Family, Chess club. It is now" in heard
+    assert '"today":' in heard
+    assert '"state":' in heard
+    assert "Your inbox from" in heard
+
+
+def test_a_run_that_reads_may_call_no_time_empty_that_it_did_not_read():
+    said = JobTurn("Morning brief, 19:45", None, frozenset({"calendar", "mail"})).instructions
+    for words in ("nothing more today, not that there was nothing", "go on with tomorrow", "say since when"):
+        assert words in said
+    assert "since when" not in JobTurn("Time, 19:45", None, frozenset()).instructions
 
 
 def test_no_program_gets_mail_over_mcp_and_a_run_gets_the_short_list(helga):

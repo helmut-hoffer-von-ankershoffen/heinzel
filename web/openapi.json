@@ -5697,7 +5697,7 @@
         "type": "object"
       },
       "Coming": {
-        "description": "The entries of all calendars you have switched on, soonest first.",
+        "description": "The entries of all calendars you have switched on, in the order they begin.",
         "properties": {
           "calendars": {
             "description": "The calendars that were asked.",
@@ -5709,12 +5709,12 @@
           },
           "covers": {
             "default": "",
-            "description": "The days that were read; nothing here says what is on another day.",
+            "description": "In words, from when to when and in which calendars it was read.",
             "title": "Covers",
             "type": "string"
           },
           "entries": {
-            "description": "The entries, soonest first.",
+            "description": "The entries, in the order they begin.",
             "items": {
               "$ref": "#/components/schemas/ComingEntry"
             },
@@ -5723,7 +5723,7 @@
           },
           "left_out": {
             "default": 0,
-            "description": "How many of the latest entries had no room in this answer.",
+            "description": "How many entries that are not over had no room in this answer.",
             "title": "Left Out",
             "type": "integer"
           },
@@ -5732,6 +5732,12 @@
             "format": "date-time",
             "title": "Now",
             "type": "string"
+          },
+          "over_left_out": {
+            "default": 0,
+            "description": "How many that are over had no room; they give way first.",
+            "title": "Over Left Out",
+            "type": "integer"
           },
           "problem": {
             "anyOf": [
@@ -5744,6 +5750,12 @@
             ],
             "description": "Why nothing was read; none when it was.",
             "title": "Problem"
+          },
+          "since": {
+            "description": "The midnight today began with; what ended before is not in the list.",
+            "format": "date-time",
+            "title": "Since",
+            "type": "string"
           },
           "sources_note": {
             "anyOf": [
@@ -5763,6 +5775,12 @@
             "title": "Switched Off",
             "type": "integer"
           },
+          "today": {
+            "default": "",
+            "description": "In words, how today stands: what is over, on now and still to come.",
+            "title": "Today",
+            "type": "string"
+          },
           "until": {
             "description": "The end of the last day.",
             "format": "date-time",
@@ -5780,6 +5798,7 @@
         },
         "required": [
           "now",
+          "since",
           "until"
         ],
         "title": "Coming",
@@ -5836,6 +5855,17 @@
             "description": "When it starts, in your time zone.",
             "format": "date-time",
             "title": "Start",
+            "type": "string"
+          },
+          "state": {
+            "default": "coming",
+            "description": "Whether it is over, on now, or still to come.",
+            "enum": [
+              "over",
+              "now",
+              "coming"
+            ],
+            "title": "State",
             "type": "string"
           },
           "title": {
@@ -15621,6 +15651,12 @@
       "NewMail": {
         "description": "What came into your inbox.",
         "properties": {
+          "covers": {
+            "default": "",
+            "description": "In words, from when to when your inbox was read.",
+            "title": "Covers",
+            "type": "string"
+          },
           "left_out": {
             "default": 0,
             "description": "How many more came than the list shows.",
@@ -38455,7 +38491,7 @@
     },
     "/mail/new": {
       "get": {
-        "description": "Show what came into your inbox lately: who wrote, about what, if you read it, and how it begins.",
+        "description": "Show what came into your inbox lately, and since when: who wrote, about what, if you read it, how it begins.",
         "operationId": "mail_new",
         "parameters": [
           {
@@ -38493,7 +38529,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Show what came into your inbox lately: who wrote, about what, if you read it, and how it begins.",
+        "summary": "Show what came into your inbox lately, and since when: who wrote, about what, if you read it, how it begins.",
         "tags": [
           "mail"
         ]
@@ -38882,7 +38918,7 @@
     },
     "/org/coming": {
       "get": {
-        "description": "Show what is coming up in all your calendars, today and the next days, and what could not be read.",
+        "description": "Show all of today and the next days in your calendars; never call a time empty that this did not read.",
         "operationId": "org_coming",
         "parameters": [
           {
@@ -38920,7 +38956,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Show what is coming up in all your calendars, today and the next days, and what could not be read.",
+        "summary": "Show all of today and the next days in your calendars; never call a time empty that this did not read.",
         "tags": [
           "org"
         ]
