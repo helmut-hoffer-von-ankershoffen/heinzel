@@ -1,6 +1,7 @@
 """A person stops a running answer: it ends at once, keeps what it did, and never cuts a change off in the middle."""
 
 import asyncio
+import json
 import sqlite3
 import threading
 import time
@@ -8,7 +9,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
-from pydantic_ai.messages import ModelMessage, ModelResponse
+from pydantic_ai.messages import ModelMessage, ModelResponse, UserPromptPart
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 
 from heinzel import HeinzelError
@@ -28,10 +29,15 @@ from tests.unit.modules.long_turn_test import (  # noqa: F401 - fixtures
     size,
     time_is_up,
 )
-from tests.unit.modules.turn_progress_test import told
 from tests.unit.modules.user_chat_plugin_test import Models, Plugin
 
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
+
+
+def told(desk) -> list[dict]:  # noqa: F811
+    """The conversation as the newest request gave it to the model."""
+    parts = [part for message in desk.sent[-1] for part in message.parts if isinstance(part, UserPromptPart)]
+    return json.loads(str(parts[0].content))
 
 
 @pytest.fixture
