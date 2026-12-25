@@ -152,7 +152,7 @@ export function ViewSwitcher<Widget>({
     if (tabs.current.includes(event.target as HTMLButtonElement)) tabs.current[next]?.focus();
     go(next);
   };
-  useKeepsPage(strip, index);
+  const keepsWidth = useKeepsPage(strip, index);
 
   return (
     // biome-ignore lint/a11y/useSemanticElements: a carousel is a labelled group, not a set of form fields
@@ -169,7 +169,7 @@ export function ViewSwitcher<Widget>({
         // The card takes focus here, so Left and Right work on it and the scrolling area is reachable.
         // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling area has to be reachable by keyboard
         tabIndex={0}
-        onScroll={onScroll}
+        onScroll={() => keepsWidth() && onScroll()}
         onPointerDown={byHand}
         onTouchStart={byHand}
         onWheel={byHand}
