@@ -335,6 +335,17 @@ def test_one_look_that_finds_nobody_does_not_say_that_all_have_ended(monkeypatch
     assert next(answers, None) is None
 
 
+def test_a_stop_after_hz_was_held_up_has_time_for_its_last_round(monkeypatch):
+    """The time is over after the first look, and who was just made to end may still be seen once."""
+    over = subprocess.Popen(["/usr/bin/true"])
+    over.wait(process_hang())
+    answers = itertools.chain([[7], [7]], itertools.repeat([]))
+    monkeypatch.setattr(macos, "members", lambda _: iter(()))
+    monkeypatch.setattr(macos, "marked", lambda _: next(answers))
+    times = itertools.chain([0.0], itertools.repeat(60.0))
+    assert macos._end("any", over, lambda: next(times)).left == ()
+
+
 def silent(monkeypatch: pytest.MonkeyPatch, answer: Callable[..., int]) -> None:
     """From now on the system answers like this when it is asked which processes run."""
     looked_up = System.__init__
