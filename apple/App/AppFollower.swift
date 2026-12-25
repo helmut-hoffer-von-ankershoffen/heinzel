@@ -63,13 +63,13 @@ struct AppFacts {
     /// What the app knows at once (`AppFacts`).
     var own: () -> AppUse?
     /// Whether someone types in the app, or something is left in a text or in its built-in browser.
-    var surfaces: () async -> Bool
+    var surfaces: @MainActor () async -> Bool
     /// What the page in the window says; nil when there is none.
-    var page: () async -> AppUse?
+    var page: @MainActor () async -> AppUse?
     /// Whether the app still knows that workspace after a restart.
     var known: () -> Bool
     /// Whether its page signs in again then, with nobody there to do it.
-    var signsIn: () async -> Bool
+    var signsIn: @MainActor () async -> Bool
 
     func answer() async -> AppUse {
         if let use = own() { return use }
@@ -110,16 +110,16 @@ struct AppUpdate: Equatable {
     /// Whether the app has to ask: hz installed it, and no page of this Mac's own workspace does.
     var asks: () -> Bool = { false }
     /// What hz says, told what held the app at the last look; nil when it can't be reached or is too old to say.
-    var update: (AppUse?) async -> AppUpdate? = { _ in nil }
-    var use: () async -> AppUse = { .unknown }
+    var update: @MainActor (AppUse?) async -> AppUpdate? = { _ in nil }
+    var use: @MainActor () async -> AppUse = { .unknown }
     var seen: () -> Bool = { AppFollower.windowSeen() }
     /// What the app knows of its use at once, without asking a page.
     var own: () -> AppUse? = { .unknown }
     /// Asks hz to replace the app and open it again; false when it refused.
-    var restart: () async -> Bool = { false }
+    var restart: @MainActor () async -> Bool = { false }
     /// Notes where the window is while the app closes for a restart it asked for.
     var leave: () -> Void = {}
-    var wait: (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+    var wait: @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     var clock: () -> Date = { .now }
     /// Seconds this Mac was awake: the wait for hz's quit goes on after a sleep.
     var awake: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
@@ -294,7 +294,7 @@ struct WorkspaceReturn: Codable, Equatable {
 /// How the window goes back to the computer it showed, unless the person was faster.
 @MainActor struct WayBack {
     /// Opens the workspace at this address. The link the person clicked meanwhile, by its id, still opens afterwards.
-    var open: (_ address: String, _ keeping: UUID?) async -> Void
+    var open: @MainActor (_ address: String, _ keeping: UUID?) async -> Void
     /// The link that waits to be opened.
     var link: () -> UUID?
     var arrived: () -> Bool
@@ -302,7 +302,7 @@ struct WorkspaceReturn: Codable, Equatable {
     var place: () -> [Int]
     /// Somebody looks at the app by now, or it is on its way already.
     var taken: () -> Bool
-    var wait: (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+    var wait: @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
 
     func go(to address: String) async {
         for delay in [20, 60, 0] {  // that computer may not answer in the first moment
