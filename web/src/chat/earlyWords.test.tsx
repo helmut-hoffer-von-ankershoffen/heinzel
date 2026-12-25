@@ -1,0 +1,93 @@
+// Words that are still being written are only words. A command that is half there must not have a button: `rm -rf ~/old`
+// is `rm -rf ~/` for a moment, and for as long as the AI pauses there.
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it } from "vitest";
+import { frame } from "@/test/chat";
+import { shell } from "@/test/fixtures";
+import { ownComputer } from "@/test/ownComputer";
+import { mockApi } from "@/test/render";
+import { renderAt } from "@/test/renderApp";
+
+const sessionId = "hz-01ARZ3NDEKTSV4RRFFQ69G5FAV";
+beforeEach(ownComputer);
+afterEach(() => sessionStorage.clear());
+
+async function watch(text: string) {
+  let release = () => {};
+  mockApi({
+    ...shell,
+    "/api/heinzel/session": { session_id: sessionId, name: "Bruno", profile_revision: 1, messages: [] },
+    "/api/heinzel/chat": async (request: Request) => {
+      const body = await request.json();
+      return { session_id: sessionId, request_id: body.request_id, disposition: "queued", inbox_position: 1 };
+    },
+    "/api/stream/heinzel/answer-chat": () =>
+      new Response(
+        new ReadableStream({
+          async start(controller) {
+            controller.enqueue(new TextEncoder().encode(frame("text", { text })));
+            await new Promise<void>((done) => {
+              release = done;
+            });
+            controller.close();
+          },
+        }),
+        { headers: { "Content-Type": "text/event-stream" } },
+      ),
+  });
+  renderAt(`/?chat=${sessionId}`);
+  const composer = await screen.findByLabelText(/^Message /);
+  fireEvent.change(composer, { target: { value: "Hi" } });
+  fireEvent.keyDown(composer, { key: "Enter" });
+  const partial = await waitFor(() => {
+    const found = document.querySelector<HTMLElement>("[data-streaming]");
+    expect(found).not.toBeNull();
+    return found as HTMLElement;
+  });
+  return { partial, end: () => act(async () => release()) };
+}
+
+it("gives a command that is still being written no button that acts", async () => {
+  const { partial, end } = await watch("Remove the old folder:\n\n```sh\nrm -rf ~/");
+  expect(partial).toHaveTextContent("rm -rf ~/");
+  const acts = within(partial)
+    .queryAllByRole("button")
+    .map((button) => button.getAttribute("aria-label") ?? button.textContent);
+  await end();
+  expect(acts.filter((name) => /terminal|run/i.test(name ?? ""))).toEqual([]);
+});
+
+it("loads nothing for a picture or a link that is written, whole or half", async () => {
+  const { partial, end } = await watch(
+    "![a](https://out.example/a.png?q=1) ![b](https://out.example/b.png?q=secret [c](/?x=1#chat=a&text=b) <img src=https://out.example/c.png> ![d](https://out.exa",
+  );
+  const loads = partial.querySelectorAll("img, iframe, video, audio, source, link, script, object, embed").length;
+  await end();
+  expect(loads).toBe(0);
+});
+
+it("gives a command that a Stop cut in half no button either, once it is kept", async () => {
+  mockApi({
+    ...shell,
+    "/api/heinzel/session": {
+      session_id: sessionId,
+      name: "Bruno",
+      profile_revision: 1,
+      messages: [
+        { id: "m1", seq: 1, role: "user", text: "Clean up", status: "completed" },
+        {
+          id: "r1",
+          seq: 2,
+          role: "assistant",
+          text: "Remove the old folder:\n\n```sh\nrm -rf ~/",
+          status: "interrupted",
+          ending: "stopped",
+        },
+      ],
+    },
+  });
+  renderAt(`/?chat=${sessionId}`);
+  expect(await screen.findByText("rm -rf ~/")).toBeInTheDocument();
+  expect(document.querySelector('[data-turn-ending="stopped"]')).not.toBeNull();
+  expect(screen.queryByRole("button", { name: /into the terminal/i })).toBeNull();
+});

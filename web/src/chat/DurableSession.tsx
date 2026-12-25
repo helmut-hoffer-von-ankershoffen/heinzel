@@ -180,6 +180,7 @@ function MessageText({
   id,
   origin,
   report = false,
+  cut = false,
 }: {
   role: string;
   text: string;
@@ -187,11 +188,18 @@ function MessageText({
   origin?: string | null;
   /** A run of a job wrote it, with nobody there: it is read like the card on Today. */
   report?: boolean;
+  /** Something ended it early, so its last words may be half of what was meant. */
+  cut?: boolean;
 }) {
   const shared = role === "user" ? sharedItem({ id, origin, text }) : null;
   if (shared) return <SharedMessage item={shared} />;
   if (role === "tool") return <p>{t("durable.toolEvent")}</p>;
-  if (role === "assistant") return <Prose small={report}>{text}</Prose>;
+  if (role === "assistant")
+    return (
+      <Prose small={report} state={cut ? "cut" : "whole"}>
+        {text}
+      </Prose>
+    );
   return <p className="whitespace-pre-wrap">{text}</p>;
 }
 
@@ -206,6 +214,12 @@ function speakerOf(message: { role: string; origin?: string | null }): Speaker {
   if (message.origin === "daemon") return "daemon";
   if (message.role === "assistant") return "heinzel";
   return message.role === "user" ? "you" : "system";
+}
+
+/** Whether the list already has the answer to this message, so that it never stands there twice. */
+function replied(messages: { id: string; role: string }[] | undefined, request: string): boolean {
+  const asked = messages?.findIndex((message) => message.id === request) ?? -1;
+  return asked >= 0 && Boolean(messages?.slice(asked).some((message) => message.role === "assistant"));
 }
 
 /** The words above a row: the Heinzel by its name, the others by what they are. */
@@ -449,8 +463,19 @@ function DurableSessionView({
   // Opening a conversation or getting a new message shows the newest one, unless the person is paging or jumping.
   // A turn of this conversation is on its way: the message was handed over and the reply is awaited.
   const sending = busy && pending !== null;
+  /** Whether the newest answer was read while it was written. */
+  const readAlong = useRef(false);
+  useLayoutEffect(() => {
+    if (partial) readAlong.current = true;
+    if (partial || live) listEnd.current?.grown();
+  }, [partial, live]);
+  useEffect(() => {
+    if (sending) readAlong.current = false;
+  }, [sending]);
   useEffect(() => {
     if ((newestKey || sending) && !searchJump && historyCursors.length === 1 && !query.isPlaceholderData) {
+      // Who went up while the answer grew stays there when its final message takes its place.
+      if (readAlong.current && listEnd.current?.follows() === false) return;
       revealNewest(list.current, newest.current);
       listEnd.current?.shown();
     }
@@ -870,7 +895,8 @@ function DurableSessionView({
           setLive((work) => (work && workAfter(work, event)) ?? work);
           setPartial((previous) => {
             const text = grownReply(previous?.requestId === request.request_id ? previous.text : "", event);
-            return text ? { requestId: request.request_id, text } : previous;
+            if (text) return { requestId: request.request_id, text };
+            return event.event === "text" ? null : previous; // an answer hz refused leaves the screen
           });
         },
         undefined,
@@ -1450,6 +1476,7 @@ function DurableSessionView({
                 id={message.id}
                 origin={message.origin}
                 report={Boolean(message.job_run)}
+                cut={Boolean(message.ending)}
               />
               {message.ending ? (
                 <TurnEnding
@@ -1577,7 +1604,7 @@ function DurableSessionView({
           <div className="flex min-w-0 gap-2 text-sm">
             <HeinzelAvatar view="bust" {...look} state="thinking" className="mt-1 size-6 shrink-0 overflow-hidden" />
             <div className="min-w-0 flex-1">
-              {partial !== null && (
+              {partial !== null && !replied(query.data?.messages, partial.requestId) && (
                 <div
                   data-message-speaker="heinzel"
                   data-streaming=""
@@ -1585,7 +1612,7 @@ function DurableSessionView({
                   className="break-words rounded-lg border border-border px-3 py-2"
                 >
                   <p className="text-xs font-medium">{heinzelName}</p>
-                  <Prose>{partial.text}</Prose>
+                  <Prose state="writing">{partial.text}</Prose>
                 </div>
               )}
               {working && <WorkingLine sessionId={sessionId} name={heinzelName} work={working} stopping={stopping} />}

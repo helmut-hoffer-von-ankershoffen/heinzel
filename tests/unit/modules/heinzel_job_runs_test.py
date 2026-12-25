@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from pydantic_ai.messages import ModelResponse, ToolCallPart
-from pydantic_ai.models.function import FunctionModel
+from pydantic_ai.models.function import DeltaToolCall, FunctionModel
 
 from heinzel import CallIdentity, CurrentUser, HeinzelError, JobInactive, Notifications
 from heinzel.kernel import CapabilityView, Progress
@@ -32,7 +32,7 @@ from heinzel.modules.heinzel._session_models import MessageRequest
 from heinzel.modules.heinzel._turn_activity import TurnActivityProjection
 from heinzel.modules.system.runner._snapshot import RunnerSnapshotService
 from heinzel.testing import scaled
-from tests.unit.modules.user_chat_plugin_test import Plugin, Settings, service
+from tests.unit.modules.user_chat_plugin_test import Models, Plugin, Settings, service
 from tests.unit.modules.user_chat_test import FixtureConfig, fake_claude, setup_chat
 
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
@@ -781,6 +781,31 @@ def test_hz_says_before_the_answer_what_it_changed_whatever_the_answer_says(hous
     assert task.endswith(" …”. Before: “Say whether the blog is well.”")
     chat_again(house, ("job_change", {"every_minutes": 60}))
     assert house.messages()[-1][1] == "All pages answer."  # nothing is different
+
+
+def test_what_shows_while_it_is_written_is_the_heinzels_alone(house):
+    """hz never speaks in the words that come early: what it has to say itself is in the stored answer."""
+    house.job()
+    claims = "The job “Look after my blog” is as it was."
+    shown = []
+
+    async def writes(messages, info):
+        if len(messages) == 1:
+            yield {0: DeltaToolCall(name="job_change", json_args=json.dumps({"every_minutes": 30}))}
+            return
+        raw = json.dumps({"report": "Done", "summary": claims}, ensure_ascii=False)
+        for at in range(0, len(raw), 9):
+            yield {0: DeltaToolCall(name=info.output_tools[0].name if at == 0 else None, json_args=raw[at : at + 9])}
+
+    plugin = Plugin(model_factory=lambda name: FunctionModel(stream_function=writes, model_name=name))
+    house.chat._models = Models(plugin)
+    house.chat._emitter = lambda: lambda kind, data: shown.append(data["text"]) if kind == "text" else None
+    chat(house)
+    said = house.messages()[-1][1]
+    assert len(shown) > 3
+    assert "".join(shown) == claims
+    assert said.startswith("The job “Look after my blog” is different now:")
+    assert said.endswith(claims)
 
 
 @pytest.mark.parametrize("long", ["Say hello. " * 60, "x" * 700], ids=["words", "one long word"])

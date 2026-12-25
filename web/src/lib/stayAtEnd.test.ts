@@ -31,6 +31,7 @@ function conversation(height: number, scrollTop: number, content = 1000) {
     },
   });
   list.getBoundingClientRect = () => new DOMRect(0, 0, 300, view.height);
+  Object.defineProperty(list, "scrollHeight", { get: () => view.content });
   end.getBoundingClientRect = () => new DOMRect(0, view.content - 12 - list.scrollTop, 300, 0);
   return { list, end, view };
 }
@@ -91,4 +92,48 @@ it("shows the newest message again when a turned phone wraps the lines anew", ()
   list.dispatchEvent(new Event("scroll")); // the browser's own, before the observer sees the new width
   resized();
   expect(list.scrollTop).toBe(1200);
+});
+
+/** What the person does with a finger or a wheel, and the browser's word of it. */
+function scroll(list: HTMLElement, to: number) {
+  list.scrollTop = to;
+  list.dispatchEvent(new Event("scroll"));
+}
+
+it("follows an answer while it is written, for whoever is at the end", () => {
+  const { list, end, view } = conversation(500, 500);
+  const at = stayAtEnd(list, end);
+  for (const content of [1040, 1080, 1300]) {
+    view.content = content;
+    at.grown();
+    list.dispatchEvent(new Event("scroll")); // what the browser says about the scroll just made
+    expect(list.scrollTop).toBe(content - 500);
+  }
+  expect(at.follows()).toBe(true);
+});
+
+it("lets go at the first line somebody scrolls up, and follows again from the end", () => {
+  const { list, end, view } = conversation(500, 500);
+  const at = stayAtEnd(list, end);
+  scroll(list, 494);
+  expect(at.follows()).toBe(false);
+  view.content = 1200;
+  at.grown();
+  expect(list.scrollTop).toBe(494);
+  scroll(list, 700);
+  view.content = 1300;
+  at.grown();
+  expect(list.scrollTop).toBe(800);
+});
+
+it("goes on following when an answer that was refused leaves the list", () => {
+  const { list, end, view } = conversation(500, 500);
+  const at = stayAtEnd(list, end);
+  view.content = 1400;
+  at.grown();
+  view.content = 1000; // the browser moves the list back to what is left
+  list.dispatchEvent(new Event("scroll"));
+  view.content = 1100;
+  at.grown();
+  expect(list.scrollTop).toBe(600);
 });

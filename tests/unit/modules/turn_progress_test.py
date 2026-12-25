@@ -1,11 +1,10 @@
 """What a turn does is said in plain words: the operation's own title, the step's number and how long it has been."""
 
-import json
 import threading
 from datetime import timedelta
 
 import pytest
-from pydantic_ai.messages import ModelResponse, ToolCallPart, UserPromptPart
+from pydantic_ai.messages import ModelResponse, ToolCallPart
 
 from heinzel import HeinzelError
 from heinzel.kernel import exposed
@@ -17,7 +16,7 @@ from heinzel.modules.heinzel._turn_progress import Titles, seconds_since
 from heinzel.modules.heinzel._turn_words import closing_text
 from heinzel.testing._timing import scaled
 from tests.unit.modules.long_turn_test import desk, look, say, size  # noqa: F401 - fixtures
-from tests.unit.modules.turn_stop_test import hammer, hangs, run  # noqa: F401 - fixtures
+from tests.unit.modules.turn_stop_test import hammer, hangs, run, told  # noqa: F401 - fixtures
 
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
 
@@ -151,12 +150,6 @@ def test_the_closing_words_name_each_kind_of_step():
     assert "Waiting for your approval:\n\n- c" in text
     assert "Asked for, but not done:\n\n- d" in text
     assert "- e" not in text  # a read that was dropped
-
-
-def told(desk) -> list[dict]:  # noqa: F811
-    """The conversation as the newest request gave it to the model."""
-    parts = [part for message in desk.sent[-1] for part in message.parts if isinstance(part, UserPromptPart)]
-    return json.loads(str(parts[0].content))
 
 
 def test_a_suggestion_that_stands_on_its_card_is_no_work_to_go_on_with():

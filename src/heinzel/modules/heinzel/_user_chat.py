@@ -91,6 +91,7 @@ if TYPE_CHECKING:
     from pydantic_ai.capabilities import AbstractCapability
     from pydantic_ai.models import Model
 
+    from heinzel.modules.heinzel._claude_subscription_model import ClaudeSubscriptionModel
     from heinzel.modules.heinzel._engine import TurnDeps
     from heinzel.modules.heinzel._plugin_turn import PluginTurnGuard
     from heinzel.modules.heinzel._self_chat_questions import QuestionRelay
@@ -109,6 +110,13 @@ def _person_watches() -> bool:
     """Whether a person head made the call that runs this turn (ADR 0162); any other caller, or none, is not."""
     caller = caller_or_none()
     return caller is not None and caller.kind == "person" and caller.attended
+
+
+def _shown(model: "ClaudeSubscriptionModel", emit: Emit | None) -> "list[AbstractCapability[TurnDeps]]":
+    """Shows the words of Claude Code's answers to the person who waits, while they are written."""
+    from heinzel.modules.heinzel._claude_pieces import ReplyPieces  # noqa: PLC0415 - model execution only during a turn
+
+    return [ReplyPieces(emit, model.show_to)] if emit is not None else []
 
 
 class UserChatService:
@@ -425,7 +433,9 @@ class UserChatService:
         limits = TurnLimits(requests=max_requests, total_tokens=None, output_tokens=None, timeout_seconds=duration)
         if plugin is None:
             admitted = max_requests if pace is None else max_requests + SPARE_REQUESTS
-            model, unchanged, binding = await self._claude_model(meter, verify, admitted, duration, job)
+            claude, unchanged, binding = await self._claude_model(meter, verify, admitted, duration, job)
+            model: Model = claude
+            hooks.extend(_shown(claude, emit if attended else None))  # nobody reads along in any other turn
         else:
             model, unchanged, binding, hook = await self._plugin_model(plugin, verify, meter, job)
             hooks.append(hook)
@@ -551,7 +561,7 @@ class UserChatService:
 
     async def _claude_model(
         self, meter: TurnMeter, verify: Callable[[], None], max_requests: int, duration: float, job: "JobTurn | None"
-    ) -> "tuple[Model, Callable[[], bool], BackendBinding]":
+    ) -> "tuple[ClaudeSubscriptionModel, Callable[[], bool], BackendBinding]":
         """The selected Claude Code subscription as the turn's model, with its continuity check.
 
         Raises:
