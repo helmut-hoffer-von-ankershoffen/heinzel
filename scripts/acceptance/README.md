@@ -192,6 +192,17 @@ the core age gate to 0 hours as a user can, and runs two passes: the plugin gate
 and at 24 hours (core only). Each job uploads its receipt plus logs, the updater plan and receipts as diagnostics.
 The daemon and apps are later slices.
 
+## Change of channel
+
+`channels.py` (workflow `channel-proof.yml`) proves what a person relies on who chooses Dev in Settings: a published hz
+on Stable is not offered the Dev version; after the choice the real automatic updater installs it with two `hz ui serve`
+on one state folder, no button and no update command; the installed files are the release's, settings and plugins are
+kept, no unfinished installation is left; and back on Stable nothing is downgraded. It uses the private homes and byte
+checks of `scenario.py`. It runs after every release tail against the candidate just accepted, once from the candidate
+before it and once from today's Stable, and its red run is a real one. A Stable from before 0.9.99rc9 has a fault that
+no later version can repair; then the result is `START_TOO_OLD` and nothing is run. Named by its number, such a version
+runs and shows the fault.
+
 ## Sharded release acceptance
 
 `acceptance.yml` runs the 13 cases in the four fixed shards above, each shard on its own hosted VM per OS, against
