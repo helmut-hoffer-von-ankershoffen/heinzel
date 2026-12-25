@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { chromium, webkit } from "playwright-core";
+import { openAppWithSetupClosed } from "./chat-ready.mjs";
 
 const [, , link, engine] = process.argv;
 const url = new URL(link);
@@ -57,8 +58,7 @@ async function open(size, path) {
   });
   const at = new URL(url);
   at.pathname = path;
-  await page.goto(at.href);
-  await page.locator("#splash").waitFor({ state: "hidden", timeout: 30000 });
+  await openAppWithSetupClosed(page, at);
   const finger = await fingerOf(page);
   const pull = async (from, dy, { dx = 0, hold } = {}) => {
     await finger.down(...from);
