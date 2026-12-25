@@ -271,8 +271,20 @@ def test_an_answer_that_begins_with_a_json_example_is_an_answer_in_words(tmp_pat
     assert _turn(tmp_path, [{"kind": "text", "name": None, "arguments": None, "text": text}]) == (text, [])
 
 
-def test_an_answer_too_long_for_a_report_goes_back_to_the_model(tmp_path):
-    long = {"kind": "text", "name": None, "arguments": None, "text": "x" * 2001}
+@pytest.mark.parametrize("letters", [2000, 2001, 8000])
+def test_a_long_answer_in_words_takes_one_request_and_is_read_whole(tmp_path, letters):
+    """The person reads the summary before the report, and has read these very words while they were written."""
+    text = "The gate is green. " * 500
+    policy = admission(max_requests=6)
+    wire = {"kind": "text", "name": None, "arguments": None, "text": text[:letters]}
+    model = fixture_model(fake_cli(tmp_path), policy, FixtureVerifier(), lambda: policy, execute=_answering(wire))
+    said = asyncio.run(build_agent(model, "Be brief.").run("private", deps=None)).output
+    assert (said.summary or said.report) == text[:letters]
+    assert len(said.report) <= 2000
+
+
+def test_an_answer_too_long_for_a_summary_goes_back_to_the_model(tmp_path):
+    long = {"kind": "text", "name": None, "arguments": None, "text": "x" * 8001}
     said, heard = _turn(tmp_path, [long, _report("Shorter")])
     assert (said, len(heard)) == ("Shorter", 1)
 

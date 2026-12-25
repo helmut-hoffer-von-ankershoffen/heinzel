@@ -17,6 +17,7 @@ import json
 import logging
 import math
 import re
+import sys
 import tempfile
 import threading
 from collections.abc import Callable
@@ -220,6 +221,7 @@ def _said(text: str, asks: ModelRequestParameters) -> TextPart | ToolCallPart:
     """An answer in words where the turn wants its output tool: the same as naming that tool with these words.
 
     So it is when there is one such tool and a text is all it needs. Else the engine tells the model what it wants.
+    One too long for that field is the tool's `summary`, which the person reads before every other field of it.
     Sometimes the text is that tool's arguments, written out as JSON: then it is the call with these.
     Left to itself ("auto") the engine allows a text, takes only such JSON, and asks again for every other one.
     """
@@ -229,10 +231,25 @@ def _said(text: str, asks: ModelRequestParameters) -> TextPart | ToolCallPart:
         needed, fields = schema.get("required", []), schema.get("properties", {})
         if (whole := _written_out(text)) and set(needed) <= whole.keys() <= set(fields):
             return ToolCallPart(outputs[0].name, whole)
-        field: dict[str, Any] = fields.get(needed[0], {}) if len(needed) == 1 else {}
-        if field.get("type") == "string" and len(text) <= field.get("maxLength", len(text)):
+        most = _letters(fields.get(needed[0])) if len(needed) == 1 else 0
+        if len(text) <= most:
             return ToolCallPart(outputs[0].name, {needed[0]: text})
+        if most and len(text) <= _letters(fields.get("summary")):
+            return ToolCallPart(outputs[0].name, {needed[0]: f"{text[: most - 1].rstrip()}…", "summary": text})
     return TextPart(text)
+
+
+def _letters(field: object) -> int:
+    """How long a text this field of a tool takes, by its schema; 0 when it takes none."""
+    kinds = cast("dict[str, Any]", field) if isinstance(field, dict) else {}
+    return max(
+        (
+            int(kind.get("maxLength", sys.maxsize))
+            for kind in kinds.get("anyOf", [kinds])
+            if kind.get("type") == "string"
+        ),
+        default=0,
+    )
 
 
 def _call(name: str, arguments: dict[str, JsonValue], names: list[str]) -> ToolCallPart:

@@ -287,7 +287,7 @@ def test_the_result_counts_and_not_the_words_before_it(tmp_path):
 
 
 def test_an_answer_hz_refuses_is_gone_before_the_next_request(tmp_path):
-    long = in_words("x" * 2001)  # more than a report holds
+    long = in_words("x" * 8001)  # more than the person can be given
     said, events, asked, pieces = run(
         tmp_path, [[*written(long, size=99), result(long)], [*written(in_words(SKY)), result(in_words(SKY))]]
     )
