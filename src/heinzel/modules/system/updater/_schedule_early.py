@@ -6,8 +6,9 @@ Automatic updates install it at the first check after it is published (18 Dec: n
 the running hz, accepted (its acceptance marker says so, for exactly the wheel's digest GitHub names), and its wheel is
 the one first seen for that version: a wheel replaced under the same tag holds that version for good. Only a minimum age
 set by hand (`auto_update_min_age_hours` in a settings file or variable; there its default is 0) makes it wait; nothing
-soaks after an install. Anything unknown holds it; `hz system update` installs it by hand without asking. While the
-newest one waits, the newest older one that may install now goes first, so quick releases never keep hz where it is.
+soaks after an install. Anything unknown holds it. By hand hz offers only what passed its tests too, and says what it
+left out (`services.install._passed`, ADR 0209); this path keeps its own reasons. While the newest one waits, the newest
+older one that may install now goes first, so quick releases never keep hz where it is.
 
 Residual: whoever can write the releases can replace a wheel and its marker together before any Mac saw either; only
 verifying the wheel's attestation closes that, on stable too.
@@ -34,8 +35,11 @@ from heinzel.modules.system.updater._schedule_plan import done as _done
 from heinzel.modules.system.updater._schedule_policy import CORE_FALLBACKS
 from heinzel.services.core._error_kind import broke
 from heinzel.services.install._channels import CANDIDATE_CHANNELS, channel_release, shown_version
+from heinzel.services.install._passed import newest_passed
 
 _SHA256_LENGTH = 64
+HINTS_EVERY = timedelta(minutes=5)
+"""How often a look that announces nothing asks which release the hints may name: Dev looks every minute."""
 
 
 class _Release(Protocol):
@@ -239,7 +243,6 @@ def check_early_core(  # noqa: PLR0913, PLR0917 - the kernel, the plan and the f
     """
     source = kernel.resolve(ReleaseSource)
     release = channel_release(source, settings.update_channel, TIMEOUT)
-    ReleaseCache(kernel.settings.cache_dir).remember(release.version, now, settings.update_channel)
 
     def accepted(version: str) -> str | None:
         with log_step(events, ACCEPTANCE_EVENT, operation="auto_update", step="acceptance", version=version) as s:
@@ -251,13 +254,26 @@ def check_early_core(  # noqa: PLR0913, PLR0917 - the kernel, the plan and the f
     hours = core_min_age_hours(settings)
     seen = plan.seen_version, plan.seen_digest
     judged = partial(early_core, running=running, hours=hours, now=now, seen=seen, accepted=accepted)
-    newest = judged(release)
-    if newest.held is None:
-        return newest
-    try:  # the newest one waits: an older one that may install now goes first
-        below, until = newest.held, now - timedelta(hours=hours)
+    check = judged(release)
+    if check.held is not None:
+        channel, until = settings.update_channel, now - timedelta(hours=hours)
+        check = _or_older(check, lambda v: source.older_release(channel, v, until, TIMEOUT), judged, running, events)
+    _keep_for_hints(ReleaseCache(kernel.settings.cache_dir), source, settings.update_channel, now, check.core)
+    return check
+
+
+def _or_older(
+    newest: CoreCheck,
+    older_release: Callable[[str], _Release | None],
+    judged: Callable[[_Release], CoreCheck],
+    running: str,
+    events: logging.Logger,
+) -> CoreCheck:
+    """While the `newest` one waits: the newest older one that may install now, else `newest` as it is."""
+    try:
+        below = str(newest.held)
         for _ in range(CORE_FALLBACKS):
-            older = source.older_release(settings.update_channel, below, until, TIMEOUT)
+            older = older_release(below)
             if older is None or Version(older.version) <= Version(running):
                 break
             if (first := judged(older)).core is not None:
@@ -267,3 +283,21 @@ def check_early_core(  # noqa: PLR0913, PLR0917 - the kernel, the plan and the f
         said = str(exc) if isinstance(exc, HeinzelError) else broke(exc)
         log_event(events, "update.auto.older", level=logging.DEBUG, outcome="error", error=said)
     return newest
+
+
+def _keep_for_hints(cache: ReleaseCache, source: ReleaseSource, channel: str, now: datetime, core: str | None) -> None:
+    """Keep the newest release that passed for the notice, Settings and Doctor, never one this look only saw.
+
+    `core`, which this look announces, passed. Otherwise the same question as by hand is asked, every `HINTS_EVERY` at
+    most; that it can't be answered never fails the look.
+    """
+    if core is not None:
+        cache.remember(core, now, channel)
+        return
+    if cache.is_fresh(HINTS_EVERY, now):
+        return
+    try:
+        cache.remember(newest_passed(source, channel, TIMEOUT, now=now).release.version, now, channel)
+    # Isolation boundary: whatever the release source raises only costs the hint; Doctor names it.
+    except Exception as exc:  # noqa: BLE001
+        cache.stamp(error=f"{type(exc).__name__}: {exc}", checked_at=now)

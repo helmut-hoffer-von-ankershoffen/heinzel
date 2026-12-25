@@ -5896,13 +5896,17 @@ Update Heinzelmännchen, every plugin and the desktop app in one pass, without a
 **Usage**:
 
 ```console
-$ hz system update [OPTIONS]
+$ hz system update [OPTIONS] [version]
 ```
+
+**Arguments**:
+
+* `version <str>`: Only on Dev: exactly this version, e.g. 0.9.99rc76, also one that did not pass its tests; hz then says so and asks first in a terminal, else it needs `--yes`. Never an older one than installed.
 
 **Options**:
 
 * `--source <str>`: Install from here instead, e.g. git+https://github.com/org/heinzel@v1.2.0 or a wheel.
-* `--channel <stable|beta|dev|main|release>`: Follow `stable` (the default, setting `update_channel`; `release` is its earlier name): the newest published stable release, also from the other channels once it is as new; `beta`: the newest accepted candidate, or stable once it is newer; `dev`: the newest build, candidate or stable release; or `main`: its newest commit.
+* `--channel <stable|beta|dev|main|release>`: Follow `stable` (the default, setting `update_channel`; `release` is its earlier name): the newest published stable release, also from the other channels once it is as new; `beta`: the newest accepted candidate, or stable once it is newer; `dev`: the newest build or candidate that passed its tests, or stable once it is newer; or `main`: its newest commit.
 * `--plan <str>`: The `token` of the plan that was shown (`--preview`). The update then installs exactly that plan; if a release appeared since, it changes nothing and answers with the new plan.
 * `--preview / --no-preview`: Only show what the update would change (`plan`); nothing is installed.  [default: no-preview]
 * `--keep-pins / --no-keep-pins`: Leave plugins pinned to an exact version or a commit where they are.  [default: no-keep-pins]

@@ -48,6 +48,7 @@ def test_remembers_the_latest_release_and_when_it_was_seen(cache):
         "latest": "0.2.0",
         "checked_at": seen.isoformat(),
         "ok_at": seen.isoformat(),
+        "passed": True,
     }
 
 

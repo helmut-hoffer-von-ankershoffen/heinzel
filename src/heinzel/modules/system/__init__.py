@@ -36,6 +36,7 @@ from heinzel.kernel import (
     NotifierHeadRefresh,
     OfflineUninstall,
     PluginReleases,
+    Prompter,
     ReleaseSource,
     Settings,
     UninstallResult,
@@ -81,6 +82,7 @@ from heinzel.services.install._bytecode import web_cache
 from heinzel.services.install._channels import CANDIDATE_CHANNELS
 from heinzel.services.install._compile_ahead import LISTS as COMPILE_LISTS
 from heinzel.services.install._own_wheel import OwnWheel
+from heinzel.services.install._passed import Named
 from heinzel.services.install._updates_itself import updates_itself
 
 
@@ -252,6 +254,14 @@ APP_CALLER = "desktop-app"
 def update(  # noqa: PLR0913 - the service, where to install from, and each answer a person can give in advance
     service: UpdateService,
     kernel: Kernel,
+    version: Annotated[
+        str | None,
+        Field(
+            description="Only on Dev: exactly this version, e.g. 0.9.99rc76, also one that did not pass its tests; hz "
+            "then says so and asks first in a terminal, else it needs `--yes`. Never an older one than installed.",
+            json_schema_extra={"positional": True},
+        ),
+    ] = None,
     source: Annotated[
         str | None,
         Field(description="Install from here instead, e.g. git+https://github.com/org/heinzel@v1.2.0 or a wheel."),
@@ -262,14 +272,15 @@ def update(  # noqa: PLR0913 - the service, where to install from, and each answ
             description="Follow `stable` (the default, setting `update_channel`; `release` is its earlier name): the "
             "newest published stable release, also from the other channels once it is as new; `beta`: the newest "
             "accepted candidate, or stable once it is newer; `dev`: the newest "
-            "build, candidate or stable release; or `main`: its newest commit."
+            "build or candidate that passed its tests, or stable once it is newer; or `main`: its newest commit."
         ),
     ] = None,
     *,
     yes: Annotated[
         bool,
         Field(
-            description="Accepted and ignored: the update never asks, so there is nothing to agree to.",
+            description="Agrees to install the named version though it did not pass its tests, or not yet. Without "
+            "one accepted and ignored: that update never asks, so there is nothing to agree to.",
             json_schema_extra={"hidden": True},
         ),
     ] = False,
@@ -335,6 +346,11 @@ def update(  # noqa: PLR0913 - the service, where to install from, and each answ
     The terminal, `--json`, the REST API and MCP all run these defaults and never ask; `--yes` is accepted and does
     nothing.
 
+    On Beta and Dev it installs the newest release that passed its tests and says in one line what is newer and left
+    out: one that did not pass, or one still being tested. If hz can't ask, it says so and installs nothing newer. On
+    Dev, `hz system update 0.9.99rc76` installs exactly that version all the same: the only update that asks, and only
+    when that version did not pass (without a terminal it needs `--yes`).
+
     Installed from a release tag (`@vX.Y.Z`), it moves to the tag of the highest release in SemVer order (pre-releases
     only if a pre-release is installed): one unauthenticated GET to the GitHub releases API, as `hz system release`
     makes. With `--channel main` (or the setting
@@ -374,7 +390,6 @@ def update(  # noqa: PLR0913 - the service, where to install from, and each answ
     Raises:
         HeinzelError: If Heinzelmännchen wasn't installed with `uv tool install`, or the update fails.
     """
-    del yes  # accepted for scripts that still pass it; nothing is asked
     settings = kernel.settings
     dev = settings.update_channel == "dev"  # Beta gets a release about once a day: every 30 minutes is enough
     automatic = AutomaticUpdates(
@@ -385,11 +400,15 @@ def update(  # noqa: PLR0913 - the service, where to install from, and each answ
         plugin_min_age_hours=settings.auto_update_plugin_min_age_hours,
     )
     chosen = channel or settings.update_channel
-    shown = service.plan(channel=chosen, skip=skip) if source is None else None
+    named = None if version is None else _by_number(service, version, source, {chosen, settings.update_channel})
+    shown = service.plan(channel=chosen, skip=skip, named=named) if source is None else None
+    command = "hz system update" + (f" --source {source}" if source else "") + (f" {version}" if version else "")
     if preview:
-        return _previewed(shown, "This was a preview; nothing was changed.", source)
+        return _previewed(shown, "This was a preview; nothing was changed.", command)
     if shown is not None and plan is not None and plan != shown.token:
-        return _previewed(shown, PLAN_CHANGED, source)
+        return _previewed(shown, PLAN_CHANGED, command)
+    if named is not None and not yes and not _agreed_to(named, kernel):
+        return _unchanged("Nothing was changed.", shown)
     result = service.update(
         source,
         channel=chosen,
@@ -400,6 +419,7 @@ def update(  # noqa: PLR0913 - the service, where to install from, and each answ
         from_app=os.environ.get("HZ_CALLER") == APP_CALLER,
         daemon=daemon,
         skip=skip,
+        named=named,
     )
     retire_earlier_names(kernel, __version__, logging.getLogger(__name__))  # a computer without a web server
     return result.model_copy(update={"automatic": _with_schedule(kernel, automatic), "plan": shown})
@@ -430,19 +450,56 @@ def _with_schedule(kernel: Kernel, automatic: AutomaticUpdates) -> AutomaticUpda
 PLAN_CHANGED = "The plan changed since it was shown, so nothing was changed. This is the plan now."
 
 
-def _previewed(plan: UpdatePlan | None, message: str, source: str | None) -> UpdateResult:
-    """The answer of an update that only showed its plan."""
-    command = "hz system update" + (f" --source {source}" if source else "")
+def _by_number(service: UpdateService, version: str, source: str | None, channels: set[str]) -> Named:
+    """The release a person asked for by its number, and why hz does not offer it by itself.
+
+    Raises:
+        HeinzelError: If a `source` is named as well, if `channels`, the one followed and the one asked for, are not
+            both Dev, or if it can't be installed (`UpdateChannels.named`).
+    """
+    if source is not None:
+        msg = "Name a version or a `--source`, not both; nothing was changed."
+        raise HeinzelError(msg)
+    if channels != {"dev"}:
+        msg = (
+            "Only Dev takes a version by its number, and this hz does not follow Dev; nothing was changed. "
+            "What passed its tests on your channel comes with: hz system update"
+        )
+        raise HeinzelError(msg)
+    return service.named(version)
+
+
+def _agreed_to(named: Named, kernel: Kernel) -> bool:
+    """Whether the person at the terminal wants this release although it did not pass its tests; asked only then.
+
+    Raises:
+        HeinzelError: If nobody is there to answer.
+    """
+    if named.doubt is None:
+        return True
+    prompter = kernel.resolve(Prompter)
+    if not prompter.interactive:
+        msg = f"{named.doubt} To install it all the same: hz system update {named.release.version} --yes"
+        raise HeinzelError(msg)
+    return prompter.confirm(f"{named.doubt} Install it all the same?", default=False)
+
+
+def _previewed(plan: UpdatePlan | None, message: str, command: str) -> UpdateResult:
+    """The answer of an update that only showed its plan; `command` runs it."""
+    said = message if plan is not None else f"{message} `--source` installs exactly what it names."
+    return _unchanged(said, plan).model_copy(update={"next": [command], "plan": plan, "previewed": True})
+
+
+def _unchanged(message: str, plan: UpdatePlan | None) -> UpdateResult:
+    """The answer of an update that installed nothing."""
     return UpdateResult(
         before=__version__,
         after=__version__,
         latest=plan.latest if plan else None,
         pinned_to=None,
         updated=False,
-        message=message if plan is not None else f"{message} `--source` installs exactly what it names.",
-        next=[command],
-        plan=plan,
-        previewed=True,
+        message=message,
+        next=[],
     )
 
 
@@ -626,13 +683,16 @@ def channel(
 ) -> ChannelReport:
     """Show the update channel, or say what switching changes and, with `--yes`, switch.
 
-    The channels are stable (the default), beta (the next release, a day earlier) and dev (every new build).
+    The channels are stable (the default), beta (the next release, a day earlier) and dev (every new build that passed a
+    few tests).
     Switching installs nothing until `hz system update`, and survives updates. Going back never downgrades: what is
-    installed stays until the chosen channel is as new. The report also names what Beta and Dev take today.
+    installed stays until the chosen channel is as new. The report also names what Beta and Dev take today, the newest
+    release there that passed its tests, and what is newer but left out, and why.
     """
     selected = kernel.settings.update_channel
     dev, candidate = service.dev_today()
     beta, _ = service.channel_today("beta")
+    known = {"dev": dev, "beta": beta}
 
     def report(channel: str, changed: bool, statement: str) -> ChannelReport:
         return ChannelReport(
@@ -643,6 +703,7 @@ def channel(
             beta=beta,
             beta_is_stable=service.nothing_on_beta(),
             installed_ahead=service.waits(channel),
+            left_out=service.left_out(channel) if known.get(channel) else None,
             dev_candidate=candidate,
             installed=__version__,
             installed_candidate=service.is_candidate(__version__),

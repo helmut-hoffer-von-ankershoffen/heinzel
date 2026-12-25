@@ -2,6 +2,7 @@
 
 __lazy_modules__ = [
     "heinzel.modules.system._github",
+    "heinzel.modules.system._listed_releases",
     "heinzel.modules.system._models",
     "heinzel.modules.system._service",
     "heinzel.modules.system.updater._update_rules",
@@ -13,7 +14,7 @@ from contextlib import suppress
 from pathlib import Path
 
 from packaging.requirements import Requirement
-from packaging.version import Version
+from packaging.version import InvalidVersion, Version
 
 from heinzel import HeinzelError, __version__
 from heinzel.kernel import (
@@ -22,14 +23,16 @@ from heinzel.kernel import (
 from heinzel.kernel._logging import get_logger, log_event
 from heinzel.modules.system import _channel_file
 from heinzel.modules.system._github import RateLimitedError
+from heinzel.modules.system._listed_releases import DEFAULT_REPOSITORY
 from heinzel.modules.system._models import UpdateResult
-from heinzel.modules.system._service import DEFAULT_REPOSITORY, RELEASE_TIMEOUT
+from heinzel.modules.system._service import RELEASE_TIMEOUT
 from heinzel.modules.system.updater._update_install import UpdateInstall
 from heinzel.modules.system.updater._update_rules import (
     AGREED,
     DEFAULT_BRANCH,
     PLACEHOLDER_TAG,
     UpdateChannel,
+    core_line,
     is_newer,
     parse_version,
     rate_limited_lookup,
@@ -41,10 +44,11 @@ from heinzel.services.install import _chosen_wheel
 from heinzel.services.install._channels import (
     CANDIDATE_CHANNELS,
     ChannelFileError,
-    channel_release,
+    NothingOfferedError,
     label,
     shown_version,
 )
+from heinzel.services.install._passed import Choice, Named, NoVerdictError, newest_passed, verdict
 
 log = get_logger("update")
 CHOICE, LOST, SIGNED = "Your choice", "Earlier choice", "Signed list"
@@ -52,14 +56,14 @@ CHOICE, LOST, SIGNED = "Your choice", "Earlier choice", "Signed list"
 TODAY_SECONDS = 300
 """How long the answer of `channel_today` is kept for one repository: a Settings page and an open Updates pane ask it
 again and again, and each ask is an unauthenticated GitHub request shared with the updater's own budget."""
-_today: dict[str, tuple[float, str, bool]] = {}
+_today: dict[str, tuple[float, Choice]] = {}
 
 
 class UpdateChannels(UpdateInstall):
     """Moves the installation within or between the update channels."""
 
     _today_failure: str | None = None
-    """Why `channel_today` last knew nothing, when the signed channel file said so."""
+    """Why `channel_today` last knew nothing, when the signed channel file or a release's missing verdict said so."""
 
     def _asked_latest(self, current: str, channel: UpdateChannel = "stable") -> str | None:
         """Hz's newest release: the one an agreed plan asked, else asked now; None if it can't be asked.
@@ -74,7 +78,7 @@ class UpdateChannels(UpdateInstall):
         except RateLimitedError as exc:
             self._lookup_failure = rate_limited_lookup(exc.reset)
             return None
-        except ChannelFileError as exc:
+        except (ChannelFileError, NoVerdictError, NothingOfferedError) as exc:
             self._lookup_failure = f"{exc}."
             return None
         # Isolation boundary: whatever the package source raises, the plan says it couldn't be asked.
@@ -106,6 +110,12 @@ class UpdateChannels(UpdateInstall):
                 "hz can't read which signed release list it used last. This update starts again from today's."
             )
         return found
+
+    def _core_said(self, current: str, latest: str | None, channel: str, named: Named | None) -> tuple[str, str | None]:
+        """The plan's line about hz itself, and what was left out for `latest` or what `named`'s tests said."""
+        left_out = None if latest is None else self.left_out(channel, current) if named is None else named.doubt
+        line = core_line(current, latest, channel, self._lookup_failure, chosen=named is None and left_out is not None)
+        return self._said_before(line, current, channel), left_out
 
     def _said_before(self, line: str, current: str, channel: str) -> str:
         """The plan's `line` about hz, and what the update would say before it, also that it would be refused now."""
@@ -148,18 +158,61 @@ class UpdateChannels(UpdateInstall):
         return result
 
     def _newest(self, channel: str, current: str) -> str:
-        """The newest release on Beta or Dev, else on stable, asked now; the plan and `hz system channel` ask here.
+        """The newest release on Beta or Dev that passed its tests, else on stable, asked now.
 
-        Beta's and Dev's answer is kept for `channel_today`, so the channel says next what the plan just learned.
-        Whatever the release source raises passes through.
+        The plan and `hz system channel` ask here. Whatever the release source raises passes through.
         """
         if channel not in CANDIDATE_CHANNELS:
             return self._latest(current)
-        version = channel_release(self._releases, channel, RELEASE_TIMEOUT).version
-        candidate = Version(version).is_prerelease
+        return self._offered(channel, current).release.version
+
+    def _offered(self, channel: str, current: str) -> Choice:
+        """What Beta or Dev offers hz `current`, asked now, with what it left out (`newest_passed`, ADR 0209).
+
+        The answer is kept for `channel_today`, so the channel says next what the plan or the update just learned.
+        Whatever the release source raises passes through.
+        """
+        choice = newest_passed(self._releases, channel, RELEASE_TIMEOUT, current=current)
         if (key := self._today_key(channel)) is not None:
-            _today[key] = (self._clock(), version, candidate)
-        return version
+            _today[key] = (self._clock(), choice)
+        return choice
+
+    def left_out(self, channel: str, current: str = __version__) -> str | None:
+        """What `channel` left out for the release it named last, and why, as someone with hz `current` reads it.
+
+        Asks nothing: call it once `channel_today` or a plan named that release. None when nothing was left out.
+        """
+        kept = _today.get(self._today_key(channel) or "") if channel in CANDIDATE_CHANNELS else None
+        return None if kept is None else kept[1].said(current)
+
+    def named(self, version: str, current: str = __version__) -> Named:
+        """The published release `version`, for a person on Dev who asks for exactly that one (ADR 0209).
+
+        Raises:
+            HeinzelError: If `version` is none, is older than hz `current`, or no such release can be installed.
+        """
+        try:
+            wanted = str(Version(version))
+        except InvalidVersion:
+            msg = f"`{version}` is no version; a version reads like 0.9.100 or 0.9.99rc76."
+            raise HeinzelError(msg) from None
+        shown = shown_version(wanted)
+        if Version(wanted) < parse_version(current):
+            msg = f"hz {shown} is older than {shown_version(current)}, which you have; hz never goes back."
+            raise HeinzelError(msg)
+        try:
+            found = self._releases.named(wanted, RELEASE_TIMEOUT)
+        # Isolation boundary: whatever the package source raises, the user gets one error, and nothing was changed.
+        except Exception as exc:
+            msg = f"hz {shown} can't be installed ({exc}); nothing was changed."
+            raise HeinzelError(msg) from exc
+        if found.passed or not is_newer(wanted, current):
+            return Named(found.release)
+        try:
+            out = verdict(found, self._releases.marker(wanted, RELEASE_TIMEOUT))
+        except (OSError, ValueError, TypeError):
+            return Named(found.release, f"{NoVerdictError(wanted)}.")
+        return Named(found.release, None if out is None else out.doubt)
 
     def _own_wheel(self, pin: CorePin, channel: str) -> bool:
         """Whether hz is installed from a release wheel that hz itself chose (`_chosen_wheel`)."""
@@ -257,17 +310,19 @@ class UpdateChannels(UpdateInstall):
         generation: str | None,
         channel: UpdateChannel,
     ) -> UpdateResult:
-        """Install the newest release of Dev or Beta (a build, a candidate, or stable once newer) from its own wheel.
+        """Install the newest release of Dev or Beta that passed its tests, or stable once newer, from its own wheel.
 
-        Nothing happens when that would move back or the installation is pinned on purpose.
+        On Dev the release a person asked for by its number instead (`Agreed.named`). Nothing happens when that would
+        move back or the installation is pinned on purpose. The result names what was left out, and why.
 
         Raises:
             HeinzelError: If the releases can't be asked for.
         """
         if pin.kind in ("commit", "local", "url") and not pin.is_release_wheel:
             return self._with_plugins(self._pinned(pin, current), pin, plugins, generation)
+        named = AGREED.get().named
         try:
-            newest = channel_release(self._releases, channel, RELEASE_TIMEOUT)
+            choice = self._offered(channel, current) if named is None else Choice(named.release)
         # Isolation boundary: whatever the package source raises, the user gets one error with what to do.
         except Exception as exc:
             msg = (
@@ -275,8 +330,13 @@ class UpdateChannels(UpdateInstall):
                 f"hz {shown_version(current)} stays as it is."
             )
             raise HeinzelError(msg) from exc
+        newest = choice.release
         if Version(newest.version) <= parse_version(current):
-            message = stays_line(current, newest.version, channel)
+            said = choice.said(current)
+            message = stays_line(current, newest.version, channel, chosen=said is not None)
+            if named is not None:
+                message = f"hz {shown_version(current)} is installed already."
+            message = message if said is None else f"{message}\n{said}"
             same = UpdateResult(
                 before=current,
                 after=current,
@@ -288,7 +348,7 @@ class UpdateChannels(UpdateInstall):
             )
             return self._with_plugins(same, pin, plugins, generation)
         self._note_own(newest.wheel)
-        return self._install(
+        result = self._install(
             f"{pin.name} @ {newest.wheel}#sha256={newest.sha256}",
             pin,
             plugins,
@@ -298,6 +358,10 @@ class UpdateChannels(UpdateInstall):
             channel=channel,
             generation=generation,
         )
+        said = choice.said(newest.version)
+        if named is not None and named.doubt is not None:
+            said = f"{named.doubt} You asked for it by its number; the next one that passes its tests replaces it."
+        return result if said is None else result.model_copy(update={"message": f"{result.message}\n{said}"})
 
     def _from_wheel(self, pin: CorePin, plugins: list[CorePin], current: str, generation: str | None) -> UpdateResult:
         """Move from Beta or Dev to stable once it is as new; until then hz stays, because nothing ever downgrades.
@@ -350,7 +414,7 @@ class UpdateChannels(UpdateInstall):
         return self.channel_today("dev")
 
     def channel_today(self, channel: str) -> tuple[str | None, bool]:
-        """The release Beta or Dev takes today and whether its number names a build or a release candidate.
+        """The release Beta or Dev offers today and whether its number names a build or a release candidate.
 
         (None, False) when it can't be asked. The same question the channel's update asks; it changes nothing. A known
         answer is kept `TODAY_SECONDS` per repository; not knowing is never kept, so the next read asks again.
@@ -358,12 +422,12 @@ class UpdateChannels(UpdateInstall):
         now = self._clock()  # the service's monotonic clock
         key = self._today_key(channel)
         if key is not None and (kept := _today.get(key)) and now - kept[0] < TODAY_SECONDS:
-            return kept[1], kept[2]
+            return kept[1].release.version, self.is_candidate(kept[1].release.version)
         try:
             version = self._newest(channel, __version__)
         # Isolation boundary: not knowing the channel's release must not stop showing it; the caller says so.
         except Exception as exc:  # noqa: BLE001
-            self._today_failure = str(exc) if isinstance(exc, ChannelFileError) else None
+            self._today_failure = str(exc) if isinstance(exc, (ChannelFileError, NoVerdictError)) else None
             return None, False
         return version, self.is_candidate(version)
 
@@ -399,15 +463,18 @@ class UpdateChannels(UpdateInstall):
                 if newest is None:
                     msg = self._today_failure or "the releases could not be read"
                     raise LookupError(msg)  # noqa: TRY301 - said below like any other failure to ask
+                said = self.left_out(chosen, current)
+                beside = "" if said is None else f"\n{said}"
                 if not is_newer(newest, current):
-                    return stays_line(current, newest, chosen)
+                    return f"{stays_line(current, newest, chosen, chosen=said is not None)}{beside}"
                 what = "the newest build, sooner and less tested"
                 if chosen == "beta":
                     what = "the next release, still being tried out"
                     if self.nothing_on_beta():
                         what = "Stable's release, because nothing is on Beta right now"
                 return (
-                    f"That update moves hz {shown_version(current)} to {label(chosen)} {shown_version(newest)}: {what}."
+                    f"That update moves hz {shown_version(current)} to {label(chosen)} {shown_version(newest)}: "
+                    f"{what}.{beside}"
                 )
             if chosen == "main":
                 return f"That update moves hz {shown_version(current)} to the newest commit of main."

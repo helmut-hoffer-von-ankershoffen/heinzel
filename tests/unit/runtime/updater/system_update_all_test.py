@@ -493,8 +493,8 @@ class Service:
         self.agreed: UpdatePlan | None = None
         self._targets = list(targets)
 
-    def plan(self, *, channel: str, skip: object = ()) -> UpdatePlan:
-        del skip
+    def plan(self, *, channel: str, skip: object = (), named: object = None) -> UpdatePlan:
+        del skip, named
         self.calls.append(("plan", {"channel": channel}))
         target = self._targets.pop(0) if len(self._targets) > 1 else self._targets[0]
         plugin = PluginPlan(
@@ -526,8 +526,10 @@ class Service:
         from_app: bool,
         daemon: bool,
         skip: object,
+        named: object = None,
     ) -> UpdateResult:
         del skip
+        assert named is None  # no version was asked for by its number
         self.calls.append(
             (
                 "update",
@@ -1151,6 +1153,9 @@ class Channels:
     def waits(self, channel: str) -> bool:
         return channel == "beta"
 
+    def left_out(self, channel: str) -> str | None:
+        return f"0.9.98rc2 is left out on {channel}."
+
     def is_candidate(self, version: str) -> bool:
         return version.endswith("rc1")
 
@@ -1171,6 +1176,7 @@ def test_the_channel_is_shown_described_and_switched_only_with_yes():
     assert system.render_channel(switched).plain == "From stable to dev.\nSwitched to Dev."
     assert system.render_channel(described).plain == "From stable to dev."
     assert (shown.beta, shown.installed_ahead) == ("0.9.97", False)
+    assert (shown.left_out, switched.left_out) == (None, "0.9.98rc2 is left out on dev.")  # of the channel followed
     dev = system.channel(channels, channels, KERNEL, "dev", yes=True)  # type: ignore[arg-type]
     assert (dev.channel, channels.saved[-1]) == ("dev", ("hz.update_channel", "dev"))  # the word old versions know
     beta = system.channel(channels, channels, KERNEL, "beta", yes=True)  # type: ignore[arg-type]

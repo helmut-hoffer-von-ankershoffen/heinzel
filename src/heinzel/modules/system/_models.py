@@ -174,6 +174,11 @@ class UpdatePlan(BaseModel):
         description="The release Heinzelmännchen moves to; none when it stays, or follows main, which names none.",
     )
     core: str = Field(description="What happens to Heinzelmännchen itself, in one line.")
+    left_out: str | None = Field(
+        default=None,
+        description="On Beta and Dev: what is newer but not offered, and why, such as a release that did not pass its "
+        "tests; also when the installed version did not. None when nothing was left out.",
+    )
     plugins: list[PluginPlan] = Field(default_factory=list[PluginPlan], description="Each installed plugin.")
     desktop: bool = Field(
         default=False, description="Whether a desktop app is installed that the update can bring along afterwards."
@@ -224,6 +229,11 @@ class ChannelReport(BaseModel):
     )
     dev_candidate: bool = Field(
         default=False, description="Whether Dev's release is a build or a release candidate by its number."
+    )
+    left_out: str | None = Field(
+        default=None,
+        description="On Beta and Dev: what is newer than the followed channel's release but not offered, and why, such "
+        "as a release that did not pass its tests; also when the installed version did not.",
     )
     installed: str = Field(default="", description="The hz version running here.")
     installed_ahead: bool = Field(

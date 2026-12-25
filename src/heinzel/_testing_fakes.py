@@ -16,6 +16,7 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
 from heinzel.kernel import ReleaseFacts, WheelRelease
+from heinzel.services.install._passed import Candidate, Marker
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterator, Mapping, Sequence
@@ -292,6 +293,24 @@ class FakeReleaseSource:
     def beta_release(self, timeout: float) -> WheelRelease:
         """The same release: a test that sets one means the channel under test."""
         return self.dev_release(timeout)
+
+    def published(self, channel: str, timeout: float) -> Iterator[Candidate]:
+        """The Dev release alone, whatever its tests said.
+
+        Yields:
+            That release.
+        """
+        del channel
+        yield Candidate(release := self.dev_release(timeout), since=release.published_at)
+
+    def named(self, version: str, timeout: float) -> Candidate:
+        """The Dev release, asked for by its number."""
+        return Candidate(release := self.release_wheel(version, timeout), since=release.published_at)
+
+    def marker(self, version: str, timeout: float) -> Marker | None:
+        """An acceptance of the Dev release's own wheel when `version` is accepted; else None, as while it is tested."""
+        wheel = self.accepted_wheel(version, timeout)
+        return None if wheel is None else Marker(accepted=True, sha256=wheel)
 
     def set_dev(self, version: str, *, sha256: str = "0" * 64, published: datetime | None = None) -> None:
         """Publish a Dev release."""

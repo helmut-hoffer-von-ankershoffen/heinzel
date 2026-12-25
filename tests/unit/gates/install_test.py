@@ -29,7 +29,7 @@ from heinzel.heads import (
 )
 from heinzel.heads.cli import _app, _app_closing
 from heinzel.kernel import HeinzelError, Installation, ReleaseFacts, WheelRelease, _source_loading
-from heinzel.modules.system import _channel_file, _channel_list, _github, _release_index, _service
+from heinzel.modules.system import _channel_file, _channel_list, _github, _listed_releases, _release_index, _service
 from heinzel.modules.system.client import _state_directory
 from heinzel.modules.system.daemon import _abandoned_mutation, _manager_commands, _mutation_scope, _resident
 from heinzel.modules.system.daemon import _service as _daemon_service
@@ -59,6 +59,7 @@ from heinzel.services.install import (
     _installation_continuity,
     _installed_metadata,
     _offline_remover,
+    _passed,
     _replaced_files,
     _start_check,
     _startup_adoption,
@@ -564,6 +565,24 @@ def ask_plugin_release(method):
     return ask
 
 
+def ask_tests(evidence, _world):
+    """Why release 0.9.100rc2 is not offered, by its marker and its publication; None when it is."""
+    wheel = WheelRelease("0.9.100rc2", "https://x/w.whl", evidence["digest"])
+    candidate = _passed.Candidate(wheel, evidence["passed"], since=evidence["since"])
+    tests = evidence["marker"]
+    return _passed.verdict(candidate, tests and _passed.Marker(**tests), NOW)
+
+
+def ask_newest(evidence, _world):
+    """The release Dev offers when 0.9.100rc2 is its newest and rc1 passed; rc1 is never the answer to a lost one."""
+    rc1 = _passed.Marker(accepted=True, sha256=A)
+    source = SimpleNamespace(
+        published=lambda *_: iter(give(evidence["published"])),
+        marker=lambda version, _: give(evidence["marker"]) if version == "0.9.100rc2" else rc1,
+    )
+    return _passed.newest_passed(source, "dev", 1.0, now=NOW).release.version
+
+
 FLAGS = [("release", "prerelease"), ("release", "draft")]
 MARKER_ODD = {
     "the marker is not there": (("marker",), not_found()),
@@ -664,19 +683,53 @@ CHANNELS = [
         parts=[(), ("draft",), ("prerelease",), ("tag_name",)],
     ),
     Gate(
-        function=_service._published_version,
-        ask=lambda release, _: _service._published_version(release, prereleases=False),
+        function=_listed_releases.published_version,
+        ask=lambda release, _: _listed_releases.published_version(release, prereleases=False),
         good=listed_release,
         parts=[(), ("draft",), ("prerelease",), ("tag_name",)],
         also={"held for acceptance": (("prerelease",), True)},
     ),
     Gate(
-        function=_service._offered_release,
-        ask=lambda release, _: _service._offered_release([release], "dev"),
+        function=_listed_releases.offered_release,
+        ask=lambda release, _: _listed_releases.offered_release([release], "dev"),
         good=listed_release,
         parts=[(), ("draft",), ("prerelease",), ("tag_name",), ("assets",), ("assets", 0, "digest")],
         also={"held for acceptance": (("prerelease",), True)},
         refusal=ValueError,
+    ),
+    Gate(
+        function=_passed.verdict,
+        ask=ask_tests,
+        good=lambda: Case(
+            marker={"accepted": True, "sha256": A}, digest=A, passed=False, since=NOW - timedelta(minutes=5)
+        ),
+        also={
+            "it failed": (("marker", "accepted"), False),
+            "its marker names no wheel": (("marker", "sha256"), ""),
+            "another wheel passed": (("marker", "sha256"), B),
+            "it has no digest": (("digest",), ""),
+            "no marker yet": (("marker",), None),
+        },
+        refused=lambda left_out: left_out is not None,
+    ),
+    Gate(
+        function=_passed.newest_passed,
+        ask=ask_newest,
+        good=lambda: Case(
+            published=[
+                _passed.Candidate(WheelRelease(f"0.9.100rc{n}", "https://x/w.whl", A), since=NOW) for n in (2, 1)
+            ],
+            marker=_passed.Marker(accepted=True, sha256=A),
+        ),
+        sources=[("published",), ("marker",)],
+        also={
+            "it failed": (("marker",), _passed.Marker(accepted=False)),
+            "no marker yet": (("marker",), None),
+            "another wheel passed": (("marker",), _passed.Marker(accepted=True, sha256=B)),
+        },
+        refusal=(OSError, ValueError),
+        refused=lambda version: version != "0.9.100rc2",
+        crash="typed: `published` yields candidates and `marker` answers with a `Marker` or None",
     ),
     Gate(
         function=_install_channel.accepted_candidates,

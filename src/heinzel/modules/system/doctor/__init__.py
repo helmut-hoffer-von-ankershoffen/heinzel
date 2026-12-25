@@ -14,6 +14,7 @@ from socket import gethostname
 from typing import Annotated
 from weakref import WeakKeyDictionary
 
+from packaging.version import Version
 from pydantic import Field
 from rich.console import Group, RenderableType
 from rich.table import Table
@@ -47,7 +48,7 @@ from heinzel.services.core._looks import Looks, reader
 from heinzel.services.core._project_settings import environment_name, ignored_project_settings, invalid_project_settings
 from heinzel.services.core._settings import unknown_update_channel
 from heinzel.services.install import _chosen_wheel
-from heinzel.services.install._channels import shown_version
+from heinzel.services.install._channels import label, shown_version
 from heinzel.spec._activity import WINDOWS, ActivityReport
 from heinzel.spec._model import BaseModel
 
@@ -514,15 +515,19 @@ def release_check(settings: Settings) -> Check:
             detail=shown_version(f"hz {latest} is available (installed {__version__}){failed}"),
             fix="hz system update",
         )
-    if cache.latest is not None:
-        detail = shown_version(f"hz {__version__} is up to date (latest release {cache.latest}){failed}")
+    latest, on = cache.latest, settings.update_channel
+    if latest is not None and cache.channel == on != "stable" and Version(__version__) > Version(latest):
+        tested = f"hz {__version__} is newer than the newest release on {label(on)} that passed its tests, {latest}"
+        detail = shown_version(f"{tested}{failed}")
+    elif latest is not None:
+        detail = shown_version(f"hz {__version__} is up to date (latest release {latest}){failed}")
     elif cache.error:
         detail = f"no release known yet; the last check failed: {cache.error}"
     else:
         detail = "no release known yet"
     if not settings.update_check:
         detail += "; the hourly check is off (update_check = false)"
-    return Check(name="release", status=Status.UP, detail=detail, fix="" if cache.latest else "hz system release")
+    return Check(name="release", status=Status.UP, detail=detail, fix="" if latest else "hz system release")
 
 
 __all__ = ["HealthReport", "module"]

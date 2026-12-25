@@ -2232,6 +2232,20 @@ Module `system`. Changes state. Result: `UpdateResult {before: string, after: st
 ```json
 {
   "properties": {
+    "version": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Only on Dev: exactly this version, e.g. 0.9.99rc76, also one that did not pass its tests; hz then says so and asks first in a terminal, else it needs `--yes`. Never an older one than installed.",
+      "positional": true,
+      "title": "Version"
+    },
     "source": {
       "anyOf": [
         {
@@ -2262,12 +2276,12 @@ Module `system`. Changes state. Result: `UpdateResult {before: string, after: st
         }
       ],
       "default": null,
-      "description": "Follow `stable` (the default, setting `update_channel`; `release` is its earlier name): the newest published stable release, also from the other channels once it is as new; `beta`: the newest accepted candidate, or stable once it is newer; `dev`: the newest build, candidate or stable release; or `main`: its newest commit.",
+      "description": "Follow `stable` (the default, setting `update_channel`; `release` is its earlier name): the newest published stable release, also from the other channels once it is as new; `beta`: the newest accepted candidate, or stable once it is newer; `dev`: the newest build or candidate that passed its tests, or stable once it is newer; or `main`: its newest commit.",
       "title": "Channel"
     },
     "yes": {
       "default": false,
-      "description": "Accepted and ignored: the update never asks, so there is nothing to agree to.",
+      "description": "Agrees to install the named version though it did not pass its tests, or not yet. Without one accepted and ignored: that update never asks, so there is nothing to agree to.",
       "hidden": true,
       "title": "Yes",
       "type": "boolean"
@@ -2383,7 +2397,7 @@ Module `system`. Changes state. Result: `KeptReport {kept: list[KeptPlugin], mes
 
 Show the update channel, or say what switching changes and, with `--yes`, switch.
 
-Module `system`. Changes state. Result: `ChannelReport {channel: string, changed: boolean, statement: string, dev: string \| null, beta: string \| null, beta_is_stable: boolean, dev_candidate: boolean, installed: string, installed_ahead: boolean, installed_candidate: boolean}`.
+Module `system`. Changes state. Result: `ChannelReport {channel: string, changed: boolean, statement: string, dev: string \| null, beta: string \| null, beta_is_stable: boolean, dev_candidate: boolean, left_out: string \| null, installed: string, installed_ahead: boolean, installed_candidate: boolean}`.
 
 ```json
 {

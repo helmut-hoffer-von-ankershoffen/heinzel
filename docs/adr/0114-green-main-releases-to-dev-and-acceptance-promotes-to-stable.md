@@ -7,6 +7,7 @@ amends: 0013, 0079, 0110, 0172
 amends-0013: release pull requests can merge without a person
 amends-0079: workflow code dispatches the upload; candidates upload a wheel only; a candidate's upload takes the attested wheel of the tag's build and no longer waits for the public GitHub release
 amends-0110: discovery stays stable, and Dev is opt-in
+amended-by: 0209
 amends-0172: signing and TestFlight are admitted from a protected v* tag as well as main, and TestFlight uploads in the publish fan-out, before acceptance
 related: 0008, 0031, 0085, 0094, 0096
 ---
@@ -649,3 +650,6 @@ hz takes the newer of the file and Stable, so Dev and Beta never fall behind Sta
 Missing, invalid, older or expired, nothing is taken from it: hz stays on its version and says why, and never falls back
 to a way that checks less. Stable does not read it. Until a public key is shipped, hz does not ask for it, and Beta and
 Dev are found as described above.
+
+Amended 2026-12-25: a manual `hz system update` on Dev installs only what passed its tests, as automatic updates do.
+A release that failed, or is still being tested, is left out and named ([0209](0209-dev-offers-only-what-passed-its-tests.md)).

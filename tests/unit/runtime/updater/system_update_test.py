@@ -17,13 +17,15 @@ from heinzel import HeinzelError, Progress
 from heinzel.kernel import CorePin, Installation, ReleaseCache, ReleaseSource, Settings, WheelRelease
 from heinzel.modules.system import _channel_file, _github, _release_index
 from heinzel.modules.system._github import RateLimitedError, asset_host
+from heinzel.modules.system._listed_releases import offered_release, published_version
 from heinzel.modules.system._models import UpdateResult
-from heinzel.modules.system._service import DEFAULT_REPOSITORY, GitHubReleases, _offered_release, _published_version
+from heinzel.modules.system._service import DEFAULT_REPOSITORY, GitHubReleases
 from heinzel.modules.system.updater import _update_install
 from heinzel.modules.system.updater._adapter_state import FileInstallationState
 from heinzel.modules.system.updater._update import UpdateService
 from heinzel.modules.system.updater._update_rules import blocking_plugins, core_line
 from heinzel.services.install import _chosen_wheel
+from heinzel.services.install._passed import Marker
 
 pytestmark = pytest.mark.unit
 
@@ -1772,6 +1774,9 @@ class FakeChannels(FakeReleases):
 
     beta_release = dev_release
 
+    def accepted_wheel(self, version, timeout):
+        return "a" * 64  # it passed its tests: `dev_offers_what_passed_test.py` has what did not
+
 
 def _dev_pin():
     return CorePin("url", f"heinzel @ {DEV_WHEEL}", DEV_WHEEL)
@@ -1972,7 +1977,7 @@ def test_the_old_release_setting_still_means_stable():
 )
 @pytest.mark.parametrize("prereleases", [False, True])
 def test_dev_and_held_releases_are_never_a_stable_version(release, prereleases):
-    assert _published_version({"draft": False, **release}, prereleases=prereleases) is None
+    assert published_version({"draft": False, **release}, prereleases=prereleases) is None
 
 
 def _release(tag, *, prerelease=False, draft=False, wheel=True, digest=None):
@@ -1984,7 +1989,7 @@ def _release(tag, *, prerelease=False, draft=False, wheel=True, digest=None):
 
 
 def test_dev_follows_the_newest_release_candidate():
-    dev = _offered_release(
+    dev = offered_release(
         [_release("v0.5.0"), _release("v0.5.1rc2", prerelease=True), _release("v0.5.1rc1", prerelease=True)]
     )
     assert dev == WheelRelease(
@@ -1995,7 +2000,7 @@ def test_dev_follows_the_newest_release_candidate():
 
 
 def test_dev_never_falls_behind_a_newer_stable():
-    assert _offered_release([_release("v0.5.1rc3", prerelease=True), _release("v0.5.1")]).version == "0.5.1"
+    assert offered_release([_release("v0.5.1rc3", prerelease=True), _release("v0.5.1")]).version == "0.5.1"
 
 
 @pytest.mark.parametrize(
@@ -2008,7 +2013,7 @@ def test_dev_never_falls_behind_a_newer_stable():
     ],
 )
 def test_dev_skips_drafts_held_and_old_dev_releases(skipped):
-    assert _offered_release([skipped, _release("v0.5.0")]).version == "0.5.0"
+    assert offered_release([skipped, _release("v0.5.0")]).version == "0.5.0"
 
 
 @pytest.mark.parametrize(
@@ -2031,7 +2036,7 @@ def test_dev_skips_drafts_held_and_old_dev_releases(skipped):
 )
 def test_dev_refuses_a_release_without_its_own_wheel_and_digest(broken):
     with pytest.raises(ValueError, match="no wheel with a digest"):
-        _offered_release([broken, _release("v0.5.0")])
+        offered_release([broken, _release("v0.5.0")])
 
 
 @pytest.mark.parametrize(
@@ -2046,20 +2051,22 @@ def test_the_release_check_on_dev_reports_the_newest_candidate(monkeypatch):
     asked = []
     monkeypatch.setattr(_github, "latest_release_url", lambda *_a: asked.append("stable") or "")
     monkeypatch.setattr(_github, "get_json", lambda *_a: [_release("v0.5.0"), _release("v0.5.1rc1", prerelease=True)])
-    assert GitHubReleases("helmut-hoffer-von-ankershoffen/heinzel", "dev").latest(1) == ("0.5.1rc1", None)
+    releases = GitHubReleases("helmut-hoffer-von-ankershoffen/heinzel", "dev")
+    monkeypatch.setattr(releases, "marker", lambda *_a: Marker(accepted=True, sha256="b" * 64))
+    assert releases.latest(1) == ("0.5.1rc1", None)
     assert asked == []
 
 
 def test_dev_with_nothing_published_says_so():
     with pytest.raises(ValueError, match="no published release"):
-        _offered_release([_release("nightly-v0.6.0.dev7", prerelease=True)])
+        offered_release([_release("nightly-v0.6.0.dev7", prerelease=True)])
 
 
 def test_dev_knows_when_its_release_was_published_and_unknown_stays_unknown():
     published = {**_release("v0.5.1rc1", prerelease=True), "published_at": "2026-12-15T10:00:00Z"}
-    assert _offered_release([published]).published_at == datetime(2026, 12, 15, 10, tzinfo=UTC)
+    assert offered_release([published]).published_at == datetime(2026, 12, 15, 10, tzinfo=UTC)
     for at in (None, "yesterday"):
-        assert _offered_release([{**published, "published_at": at}]).published_at is None
+        assert offered_release([{**published, "published_at": at}]).published_at is None
 
 
 def test_dev_asks_one_release_again_by_its_tag_with_the_same_checks(monkeypatch):

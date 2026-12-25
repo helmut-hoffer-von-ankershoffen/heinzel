@@ -244,7 +244,8 @@ def _summary(result: UpdateResult, *, warned: bool) -> str:
 
 def plan_text(plan: "UpdatePlan") -> str:
     """The plan in plain lines: hz, each plugin with where it goes or why it stays, the desktop app."""
-    lines = [plan.core]
+    # An hz that loads this file once its files were replaced draws its own plan, which names nothing left out.
+    lines = [plan.core, *filter(None, [getattr(plan, "left_out", None)])]
     if plan.plugins:
         lines.append("Plugins:")
     for plugin in plan.plugins:
