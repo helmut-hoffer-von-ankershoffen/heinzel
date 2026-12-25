@@ -1,6 +1,6 @@
 [project]
 name = "heinzel"
-version = "0.9.99rc29"
+version = "0.9.99rc69"
 description = "An open-source crew of Heinzels that drafts your team's busywork and asks before anything leaves your machine."
 readme = "PYPI.md"
 authors = [{ name = "Helmut Hoffer von Ankershoffen", email = "helmut@heinzel.team" }]
@@ -242,7 +242,7 @@ example = "fix(cli): exit with code 1 when an operation fails"
 info = "Conventional commits with the types and scopes in docs/CODING_STANDARDS.md."
 
 [tool.bumpversion]
-current_version = "0.9.99rc29"
+current_version = "0.9.99rc69"
 # A release candidate is X.Y.ZrcN (N from 1, no leading zero); the final X.Y.Z has no rc part.
 parse = "^(?P<major>0|[1-9][0-9]*)\\.(?P<minor>0|[1-9][0-9]*)\\.(?P<patch>0|[1-9][0-9]*)(?:rc(?P<rc>[1-9][0-9]*))?\\Z"
 serialize = ["{major}.{minor}.{patch}rc{rc}", "{major}.{minor}.{patch}"]
