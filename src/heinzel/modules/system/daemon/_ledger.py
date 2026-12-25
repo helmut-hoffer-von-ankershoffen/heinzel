@@ -18,6 +18,7 @@ __lazy_modules__ = [
 
 import hashlib
 import json
+import os
 from collections import defaultdict
 from collections.abc import Mapping
 from datetime import datetime
@@ -126,9 +127,9 @@ class Ledger:
     def _load(self) -> dict[str, list[Receipt]]:
         if self._chains is None:
             by_job: dict[str, list[Receipt]] = defaultdict(list)
-            for path in sorted(self.directory.glob("*.json")):
-                self.count, self.newest = self.count + 1, path.name
-                self._read(path, by_job)
+            for entry in _entries(self.directory):
+                self.count, self.newest = self.count + 1, entry.name
+                self._read(entry, by_job)
             self._chains = {}
             for job, receipts in by_job.items():
                 if job in self._broken:
@@ -139,19 +140,28 @@ class Ledger:
                     self._broken[job] = str(exc)
         return self._chains
 
-    def _read(self, path: Path, by_job: dict[str, list[Receipt]]) -> None:
+    def _read(self, entry: os.DirEntry[str], by_job: dict[str, list[Receipt]]) -> None:
         try:
-            job, receipt, problem = read_receipt(path)
+            job, receipt, problem = _parsed(entry.path, _signature(entry.stat()))
         except (OSError, ValueError):
-            self.unreadable.append(path.name)
+            self.unreadable.append(entry.name)
             return
         if job is None:
-            self.unreadable.append(path.name)
+            self.unreadable.append(entry.name)
         elif receipt is None:
             self._broken[job] = problem
         else:
             by_job[job].append(receipt)
-            self.files[receipt.id] = path.name
+            self.files[receipt.id] = entry.name
+
+
+def _entries(directory: Path) -> list[os.DirEntry[str]]:
+    """The receipt files, oldest first. Plain names, not `Path`s: sorting tens of thousands of those took a second."""
+    try:
+        with os.scandir(directory) as found:
+            return sorted((entry for entry in found if entry.name.endswith(".json")), key=lambda entry: entry.name)
+    except OSError:
+        return []
 
 
 def write_receipt(  # noqa: PLR0913 - the fields of a receipt
@@ -194,21 +204,25 @@ def read_receipt(path: Path) -> tuple[str | None, Receipt | None, str]:
         OSError: If the file can't be read.
         ValueError: If it isn't JSON.
     """
-    info = path.stat()
-    return _parsed(path, (info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns))
+    return _parsed(str(path), _signature(path.stat()))
+
+
+def _signature(info: os.stat_result) -> tuple[int, int, int, int]:
+    return (info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
 
 
 @lru_cache(maxsize=100_000)
-def _parsed(path: Path, _signature: tuple[int, int, int, int]) -> tuple[str | None, Receipt | None, str]:
+def _parsed(file: str, _state: tuple[int, int, int, int]) -> tuple[str | None, Receipt | None, str]:
     """The job, the receipt and what is wrong with the file, kept until it changes.
 
     A long-running server asks for the status again and again; reading and hashing months of receipts each time
-    took many seconds. `_signature` (inode, size, modification and change time) is only part of the cache key.
+    took many seconds. `_state` (inode, size, modification and change time) is only part of the cache key.
 
     Raises:
         OSError: If the file can't be read.
         ValueError: If it isn't JSON.
     """
+    path = Path(file)
     stored = json.loads(path.read_text(encoding="utf-8"))
     data = cast("dict[str, Any]", stored) if isinstance(stored, dict) else {}
     if not isinstance(data.get("job"), str):

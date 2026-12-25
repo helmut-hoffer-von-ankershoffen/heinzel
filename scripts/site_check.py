@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
+from playwright.sync_api import TimeoutError as PageTimeout
 from playwright.sync_api import expect, sync_playwright
 from site_privacy import LEGAL_PAGES, legal_pages_name_hosts, static_privacy, unlisted
 
@@ -225,6 +226,33 @@ def catalog_flow(page: "Page", total: int) -> None:
     copy_command(page, "plugin-install")
 
 
+GALLERY_STATE = """() => {
+    const track = document.querySelector('[data-gallery-track]');
+    const focus = document.activeElement;
+    return {
+        plugin: document.querySelector('h1')?.textContent.replace('¶', '').trim(),
+        path: location.pathname,
+        counter: document.querySelector('[data-gallery-count]')?.textContent,
+        scrollLeft: track.scrollLeft,
+        slideOffsets: [...track.children].map(slide => slide.offsetLeft - track.firstElementChild.offsetLeft),
+        focused: [focus.tagName.toLowerCase(), focus.getAttribute('aria-label') ?? focus.className].join(' ').trim(),
+    };
+}"""
+
+
+def shows_picture(page: "Page", picture: int, count: int) -> None:
+    """The gallery's counter names this picture; if not, say where its track stands.
+
+    Raises:
+        SiteError: If the counter keeps naming another picture.
+    """
+    try:
+        expect(page.locator("[data-gallery-count]")).to_have_text(f"{picture} of {count}")
+    except AssertionError as error:
+        msg = f"The gallery did not show picture {picture} of {count}: {json.dumps(page.evaluate(GALLERY_STATE))}"
+        raise SiteError(msg) from error
+
+
 def gallery_flow(page: "Page", count: int) -> None:
     """Navigate a real gallery with buttons, keyboard and native horizontal scrolling.
 
@@ -234,19 +262,18 @@ def gallery_flow(page: "Page", count: int) -> None:
     if count <= 1:
         return
     track = page.locator("[data-gallery-track]")
-    counter = page.locator("[data-gallery-count]")
     previous = page.get_by_role("button", name="Previous screenshot", exact=True)
     following = page.get_by_role("button", name="Next screenshot", exact=True)
-    expect(counter).to_have_text(f"1 of {count}")
+    shows_picture(page, 1, count)
     expect(previous).to_be_disabled()
     following.click()
-    expect(counter).to_have_text(f"2 of {count}")
+    shows_picture(page, 2, count)
     track.focus()
     track.press("End")
-    expect(counter).to_have_text(f"{count} of {count}")
+    shows_picture(page, count, count)
     expect(following).to_be_disabled()
     track.press("Home")
-    expect(counter).to_have_text(f"1 of {count}")
+    shows_picture(page, 1, count)
     track.scroll_into_view_if_needed()
     box = track.bounding_box()
     if box is None:
@@ -660,13 +687,51 @@ def helper_specials(browser: "Browser", base: str, snapshot: dict[str, Any], _ax
 
 
 SCROLL_SETTLED = """() => new Promise(resolve => {
-    let last = NaN, since = performance.now();
+    const seen = window.__hzRest = {
+        first: scrollY, last: scrollY, smallest: scrollY, largest: scrollY, frames: 0, at: performance.now(),
+    };
+    let last = NaN, since = seen.at;
     const tick = now => {
+        seen.frames += 1;
+        seen.at = now;
+        seen.last = scrollY;
+        seen.smallest = Math.min(seen.smallest, scrollY);
+        seen.largest = Math.max(seen.largest, scrollY);
         if (scrollY !== last) [last, since] = [scrollY, now];
         now - since >= 500 ? resolve(true) : requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
 })"""
+"""Resolves once scrollY held still for half a second of animation frames, so a page without frames never does."""
+SCROLL_SEEN = """() => {
+    const {at, ...seen} = window.__hzRest;
+    return {
+        ...seen,
+        msSinceFrame: Math.round(performance.now() - at),
+        visibility: document.visibilityState,
+        drawerOpen: document.querySelector('#__drawer').checked,
+    };
+}"""
+
+
+def wait_for_rest(page: "Page", identity: str) -> None:
+    """Wait until the page stops scrolling; if it does not, say whether it kept moving or got no frames.
+
+    Raises:
+        SiteError: If the page did not come to rest in time.
+    """
+    try:
+        page.wait_for_function(SCROLL_SETTLED, timeout=5_000)
+    except PageTimeout as error:
+        seen = page.evaluate(SCROLL_SEEN)
+        if not seen["frames"]:
+            why = "the page got no animation frames"
+        elif seen["msSinceFrame"] > 500:  # noqa: PLR2004 - the rest the wait asks for
+            why = "the animation frames stopped"
+        else:
+            why = "the page kept scrolling"
+        msg = f"The page did not come to rest: {identity}: {why}: {json.dumps(seen)}"
+        raise SiteError(msg) from error
 
 
 def drawer_flow(page: "Page", identity: str) -> None:
@@ -696,7 +761,7 @@ def drawer_flow(page: "Page", identity: str) -> None:
     # Opening the drawer lets the page scroll under the finger for a moment, and WebKit drops a tap that lands in
     # that scroll. Tap again once the page holds still, as a person would; give up only after several taps.
     for _ in range(3):
-        page.wait_for_function(SCROLL_SETTLED, timeout=5_000)
+        wait_for_rest(page, identity)
         page.locator("label.md-overlay").click(position={"x": PHONE_WIDTH - 10, "y": 400})  # tap the dimmed page
         if not toggle.is_checked():
             return
