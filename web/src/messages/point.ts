@@ -33,7 +33,7 @@ export const point = {
   "point.along.goes": "Goes to",
   "point.along.goes.project": "{tracker}, project {project}",
   "point.along.page": "Page",
-  "point.along.element": "Element",
+  "point.along.element": "Part",
   "point.along.version": "Version",
   "point.along.window": "Window",
   "point.along.theme": "Look",
