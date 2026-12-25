@@ -69,6 +69,8 @@ def reinstall_commands(platform: str, web_port: int | None) -> list[str]:
 
 
 def _guided(commands: list[str]) -> PersonAction:
+    if len(commands) == 1:
+        return PersonAction(f"In another terminal, run `{commands[0]}`.")
     steps = "; ".join(f"{index}. `{command}`" for index, command in enumerate(commands, 1))
     return PersonAction(f"In another terminal, run in this order: {steps}.")
 
@@ -123,6 +125,25 @@ class OrphanProof:
             return f"kept the marker: {exc}"
 
 
+def _not_inspectable(prefix: Path, exc: HeinzelError | OSError) -> RepairFinding:
+    """The installed tool can't be looked at: a dead command has its own way out, anything else is installed again."""
+    # by its attributes: an hz that updated itself still holds the error types of the version it started as
+    happened, mend = getattr(exc, "happened", None), getattr(exc, "mend", None)
+    if happened and mend:
+        return RepairFinding(
+            check=CONTINUITY,
+            problem=f"{happened}, so hz refuses to change its installation and its services.",
+            action="Point it at hz again; your plugins, settings and data are kept",
+            person=_guided([mend]),
+        )
+    return RepairFinding(
+        check=CONTINUITY,
+        problem=f"hz can't inspect the installed tool in {prefix} ({exc}); a Python from another installer, "
+        "such as Homebrew, can cause this.",
+        action=_install_again(),
+    )
+
+
 class Continuity:
     """The installation continuity check: which of five causes keeps the tool from matching its verified record."""
 
@@ -168,12 +189,7 @@ class Continuity:
         try:
             installation.startup_fingerprint()
         except (HeinzelError, OSError) as exc:
-            return RepairFinding(
-                check=CONTINUITY,
-                problem=f"hz can't inspect the installed tool in {prefix} ({exc}); a Python from another installer, "
-                "such as Homebrew, can cause this.",
-                action=_install_again(),
-            )
+            return _not_inspectable(prefix, exc)
         problem = (
             f"The installed tool in {prefix} differs from the state hz last verified (it was changed outside "
             "hz, for example by `uv tool` by hand), so hz refuses to change its services."
