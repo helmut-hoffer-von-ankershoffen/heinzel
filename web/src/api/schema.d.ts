@@ -2877,6 +2877,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/system/changelog/news": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show what is new for you: for your version and the ones before it, at most eight plain sentences each.
+         * @description Show what is new for you: for your version and the ones before it, at most eight plain sentences each.
+         *
+         *     They are the sentences the pull requests were merged with, not a summary: nothing is asked and nothing is made up.
+         *     What only a programmer needs, such as tests and builds, is left out; `hz system changelog` has every change.
+         */
+        get: operations["system_changelog_news"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/system/changelog/released": {
         parameters: {
             query?: never;
@@ -15101,6 +15124,27 @@ export interface components {
             session_id: string;
         };
         /**
+         * PlainNotes
+         * @description What one version brings, in sentences a person understands.
+         */
+        PlainNotes: {
+            /**
+             * Day
+             * @description The day it was released; none if it isn't recorded.
+             */
+            day?: string | null;
+            /**
+             * Sentences
+             * @description What a person can do now and what works again, at most eight plain sentences; empty when its notes say nothing a person would notice.
+             */
+            sentences?: string[];
+            /**
+             * Version
+             * @description The version.
+             */
+            version: string;
+        };
+        /**
          * PlaybookDoc
          * @description A playbook a module brings (ADR 0037).
          */
@@ -24389,6 +24433,7 @@ export type SchemaParameterDoc = components['schemas']['ParameterDoc'];
 export type SchemaParticipant = components['schemas']['Participant'];
 export type SchemaPersonalArtifact = components['schemas']['PersonalArtifact'];
 export type SchemaPersonalArtifacts = components['schemas']['PersonalArtifacts'];
+export type SchemaPlainNotes = components['schemas']['PlainNotes'];
 export type SchemaPlaybookDoc = components['schemas']['PlaybookDoc'];
 export type SchemaPlaybookList = components['schemas']['PlaybookList'];
 export type SchemaPlaybookView = components['schemas']['PlaybookView'];
@@ -29081,6 +29126,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": string | components["schemas"]["ReleaseNotes"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    system_changelog_news: {
+        parameters: {
+            query?: {
+                /** @description Show what the newer releases of your update channel bring instead; asks PyPI and GitHub. */
+                newer?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlainNotes"][];
                 };
             };
             /** @description Validation Error */

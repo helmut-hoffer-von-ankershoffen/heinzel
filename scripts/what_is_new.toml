@@ -1,0 +1,9 @@
+# What is new, written by hand for a merged pull request: its number, then a sentence for each thing a person notices.
+# The release cut takes these instead of the line in its text (docs/dev/WHAT_IS_NEW.md). [] says nothing about it.
+
+1575 = [
+  "Pop-ups come when they are due, no longer up to five minutes late.",
+  "hz now stays awake on a busy Mac, and tells you when an answer takes longer.",
+  "A press on Update always counts.",
+  "Updating by hand finds the newest version of a plugin at once.",
+]
