@@ -28,7 +28,7 @@ from pydantic import Field, ValidationError
 from heinzel import HeinzelError
 from heinzel.kernel import private_directory, private_read, private_write
 from heinzel.kernel._lifecycle_repair import LifecycleRepair
-from heinzel.modules.system.doctor._repair_walk import FixStep
+from heinzel.modules.system.doctor._repair_walk import DONE, FixStep
 from heinzel.services.core._logging import log_event
 from heinzel.spec._model import BaseModel
 
@@ -70,9 +70,9 @@ class HealReport(BaseModel):
 
     outcome: Outcome = Field(
         description="healthy: nothing wrong; repaired: fixed, and the look after found it healthy; waiting: wrong, "
-        "but the backoff after earlier failures holds the repair; failed: the repair did not work; blocked: macOS "
-        "or the organization blocks the background item; busy: another run holds the lock; recent: one ran "
-        "moments ago."
+        "but the backoff after earlier failures holds the repair, or Heinzel is still at work on it (detail says until "
+        "when); failed: the repair did not work; blocked: macOS or the organization blocks the background item; "
+        "busy: another run holds the lock; recent: one ran moments ago."
     )
     problems: list[str] = Field(default_factory=list[str], description="What was wrong, in plain words.")
     escalated: bool = Field(default=False, description="This run showed the block to the person: once per block.")
@@ -142,13 +142,16 @@ class Healer:
             repaired: dict[str, object] = {"checked_at": now, "problems": list[str](), "repaired_at": now}
             self._save(state.model_copy(update=repaired | {"repaired": done} | _CLEAR))
             return HealReport(outcome="repaired", problems=found, detail=done)
-        page = next((step.settings_page for step in steps if step.outcome == "needs-you" and step.settings_page), None)
+        return self._not_repaired(state.model_copy(update={"checked_at": now, "problems": after}), now, steps)
+
+    def _not_repaired(self, state: HealState, now: datetime, steps: list[FixStep]) -> HealReport:
+        """What is still wrong after the walk: the person has to allow it, Heinzel is at work on it, or it failed."""
+        after = state.problems
         why = "; ".join(f"{step.check}: {step.detail or step.found}" for step in steps if step.outcome != "healthy")
+        page = next((step.settings_page for step in steps if step.outcome == "needs-you" and step.settings_page), None)
         if page is not None:
             escalated = state.escalated_at is None
             blocked: dict[str, object] = {
-                "checked_at": now,
-                "problems": after,
                 "blocked": True,
                 "settings_page": page,
                 "escalated_at": now if escalated else state.escalated_at,
@@ -157,9 +160,12 @@ class Healer:
             }
             self._save(state.model_copy(update=blocked))
             return HealReport(outcome="blocked", problems=after, escalated=escalated, detail=why)
+        if {step.outcome for step in steps} - DONE == {"waiting"}:  # nothing failed, so the next look is not put off
+            self._save(state.model_copy(update={"retry_at": None}))
+            return HealReport(outcome="waiting", problems=after, detail=why)
         failures = state.failures + 1
         retry = now + min(BACKOFF * 2 ** (failures - 1), BACKOFF_LIMIT)
-        failed: dict[str, object] = {"checked_at": now, "problems": after, "failures": failures, "retry_at": retry}
+        failed: dict[str, object] = {"failures": failures, "retry_at": retry}
         self._save(state.model_copy(update=failed | {"blocked": False, "settings_page": None, "escalated_at": None}))
         return HealReport(outcome="failed", problems=after, detail=why, retry_at=retry)
 

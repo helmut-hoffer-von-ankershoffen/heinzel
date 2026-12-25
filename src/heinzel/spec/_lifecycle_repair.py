@@ -43,7 +43,8 @@ class RepairFinding:
     """Where only the person can act; the doctor then waits for them and looks again."""
     goes_on: str = ""
     """When hz itself is at work on it, so nothing is broken: that it ends by itself, and when, in plain words. A fix
-    is then at most a wait, and one that ends too early is no repair that failed."""
+    is then at most a wait. After one that worked, the same finding is the next step of that work and no repair that
+    failed; a wait in vain is one, for nobody knows then whether hz still works or hangs."""
 
 
 class NeedsPersonError(HeinzelError):

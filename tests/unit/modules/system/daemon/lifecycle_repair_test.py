@@ -198,6 +198,21 @@ def test_an_update_that_takes_the_lock_again_is_no_repair_that_failed(tmp_path, 
     assert step.detail == "Nothing is broken: Heinzel is at work and goes on by itself. Look again in a few minutes."
 
 
+def test_a_process_that_never_lets_go_of_the_lock_is_a_failure(tmp_path, monkeypatch):
+    """It may hang, and then nothing goes on by itself: the person gets the text for support."""
+    from heinzel.modules.system.daemon import _lifecycle_repair
+
+    daemon, now = Daemon(tmp_path), [0.0]
+    monkeypatch.setattr(daemon, "lifecycle_busy", lambda: True)
+    monkeypatch.setattr(_lifecycle_repair.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(_lifecycle_repair.time, "sleep", lambda seconds: now.append(now.pop() + seconds))
+    [step] = Walk(Prompter(), dry_run=False, guided=False, automatic=True).run(
+        LifecycleRepairs(checks=(("daemon gates", daemon.gate_finding),))
+    )
+    assert step.outcome == "failed"
+    assert "still held after 3 minutes" in step.detail
+
+
 def test_a_disabled_label_is_enabled(tmp_path):
     daemon = Daemon(tmp_path, disabled=True, loaded=False)
     finding = daemon.load_finding()

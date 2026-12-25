@@ -178,12 +178,7 @@ def _at_work(let_go=lambda: "it let go"):
 
 def test_what_heinzel_ends_by_itself_is_no_fix_that_failed():
     """The lock was let go and the next step of the same update took it again: nothing is wrong with that."""
-
-    def held():
-        msg = "still held after 3 minutes"
-        raise HeinzelError(msg)
-
-    for finding in (_at_work(), _at_work(held), replace(_at_work(), apply=None)):
+    for finding in (_at_work(), replace(_at_work(), apply=None)):
         looks = []
         repair = LifecycleRepair(
             checks=(("gates", lambda finding=finding: finding), ("web", lambda looks=looks: looks.append("web"))),
@@ -195,6 +190,21 @@ def test_what_heinzel_ends_by_itself_is_no_fix_that_failed():
         assert steps[1].detail == "looked at once this is over: gates"
         assert looks == []
         assert support_summary(steps) is None  # nothing for support, and no "blocked"
+
+
+def test_a_wait_that_ends_in_vain_is_a_failure_with_its_words_for_support():
+    """Nobody knows then whether Heinzel still works on it or hangs."""
+
+    def held():
+        msg = "still held after 3 minutes"
+        raise HeinzelError(msg)
+
+    repair = LifecycleRepair(checks=(("gates", lambda: _at_work(held)),))
+    [step] = Walk(Prompter(), dry_run=False, guided=False, automatic=True).run(repair)
+    assert (step.outcome, step.detail) == ("failed", "still held after 3 minutes")
+    summary = support_summary([step])
+    assert summary is not None
+    assert "still held after 3 minutes" in summary
 
 
 def test_a_person_is_not_asked_to_fix_what_goes_on_by_itself():

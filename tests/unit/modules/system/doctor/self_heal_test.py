@@ -16,6 +16,7 @@ from heinzel import HeinzelError, __version__
 from heinzel.kernel._lifecycle_repair import LifecycleRepair as Repair
 from heinzel.kernel._lifecycle_repair import RepairFinding
 from heinzel.modules.system._repair import journals
+from heinzel.modules.system.daemon import _lifecycle_repair
 from heinzel.modules.system.daemon._heal_note import with_note
 from heinzel.modules.system.daemon._lifecycle_repair import LifecycleRepair
 from heinzel.modules.system.daemon._manager_commands import (
@@ -30,7 +31,7 @@ from heinzel.modules.system.daemon._ownership import ManagerState
 from heinzel.modules.system.daemon._status_item import status_item
 from heinzel.modules.system.daemon._units import LABEL
 from heinzel.modules.system.doctor import _self_heal
-from heinzel.modules.system.doctor._repair_walk import Walk
+from heinzel.modules.system.doctor._repair_walk import FixStep, Walk
 from heinzel.modules.system.doctor._self_heal import BACKOFF, RECENT, Healer
 
 pytestmark = pytest.mark.unit
@@ -280,6 +281,31 @@ def test_a_repair_that_fails_backs_off_exponentially(tmp_path):
     assert (second.outcome, second.retry_at) == ("failed", world.now + 2 * BACKOFF)
     assert world.run().outcome == "waiting"
     assert world.status().blocked_page is None  # a failure is never shown as an instruction
+
+
+def test_a_change_that_heinzel_still_ends_by_itself_is_looked_at_again_at_the_usual_time(tmp_path, monkeypatch):
+    """It said "It clears this up from 09:30 on", and a wait that counted as a failure put that off by up to 6 hours."""
+    world = World(tmp_path, Launchd())
+    world.daemon.write("mutation-pending.json", {})
+    until = START + timedelta(minutes=30)
+    monkeypatch.setattr(
+        _lifecycle_repair, "held_until", lambda _state, _evidence, _now: until if world.now < until else None
+    )
+    while world.now + _self_heal.INTERVAL < until:
+        report = world.run()
+        assert (report.outcome, report.retry_at) == ("waiting", None)
+        assert f"It clears this up from {until.astimezone():%H:%M} on." in report.detail
+    assert_quietly_repaired(world, world.run())
+    assert world.now == until
+
+
+def test_a_failure_beside_something_that_goes_on_still_backs_off(tmp_path):
+    world = World(tmp_path, Launchd("absent"))
+    steps = [FixStep(check="daemon gates", outcome="waiting"), FixStep(check="web", outcome="failed", detail="no")]
+    healer = world.healer()
+    healer.walk = lambda _repair: steps
+    report = healer.run()
+    assert (report.outcome, report.retry_at) == ("failed", world.now + BACKOFF)
 
 
 def test_a_healthy_look_needs_no_pause_and_a_second_watcher_is_skipped(tmp_path):

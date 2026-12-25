@@ -153,7 +153,7 @@ class Walk:
                 return self._step(finding, "needs-you", f"{exc} {exc.person.instructions}", exc.person.open_url)
             return None
         except (HeinzelError, OSError) as exc:
-            return self._waiting(finding) if finding.goes_on else self._step(finding, "failed", str(exc))
+            return self._step(finding, "failed", str(exc))
         self.say(f"Done: {done[-1]}. Looking again.")
         return None
 
