@@ -13,7 +13,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_times",
 ]
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final
 
@@ -29,6 +29,7 @@ from heinzel.spec._private_data import DataKind
 
 if TYPE_CHECKING:
     from heinzel.modules.heinzel._job_tools import JobTools
+    from heinzel.modules.heinzel._turn_use import TurnMeter
 
 REQUESTS: Final = 12
 """Model requests a run may make in all."""
@@ -73,6 +74,8 @@ class JobTurn:
     title: str = ""
     thinking: Thinking | None = None
     """How hard it thinks, when the person said so."""
+    meters: "list[TurnMeter]" = field(default_factory=list)
+    """What the turn uses, from the moment it begins: also a turn that fails has used it."""
 
     def level(self, own: Level) -> Level:
         """The level this run thinks at: what the person said for the job, then for the Heinzel (`own`).

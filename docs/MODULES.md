@@ -150,6 +150,8 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Pause a job; it runs at none of its times until you let it go on. | `hz heinzel pause-job` | — | — | `POST /api/heinzel/pause-job` | yes |  |
 | Let a paused job run again at its times. | `hz heinzel resume-job` | — | — | `POST /api/heinzel/resume-job` | yes |  |
 | Remove a job; its reports stay in the chat. | `hz heinzel remove-job` | — | — | `POST /api/heinzel/remove-job` | yes |  |
+| Say how much a Heinzel's jobs may use in a day; then they pause until tomorrow. | `hz heinzel limit-jobs` | — | — | `POST /api/heinzel/limit-jobs` | yes |  |
+| Let jobs that have used up their day go on today, for as much once more. | `hz heinzel go-on` | — | — | `POST /api/heinzel/go-on` | yes |  |
 | Ask for what a Heinzel may use in its jobs; it counts after your press in the app. | `hz heinzel ask-access` | — | — | `POST /api/heinzel/ask-access` | yes |  |
 | Take back all a Heinzel may use; its jobs go on without it. | `hz heinzel take-access` | — | — | `POST /api/heinzel/take-access` | yes |  |
 | Answer a Heinzel's question with a press in the app; a new Heinzel starts at once. | `hz heinzel answer-ask` | — | — | `POST /api/heinzel/answer-ask` | yes |  |

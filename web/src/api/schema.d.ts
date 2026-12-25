@@ -848,6 +848,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/heinzel/go-on": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Let jobs that have used up their day go on today, for as much once more.
+         * @description Let jobs that have used up their day go on today, for as much once more.
+         */
+        post: operations["heinzel_go_on"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/heinzel/graph": {
         parameters: {
             query?: never;
@@ -1082,6 +1102,26 @@ export interface paths {
         get: operations["heinzel_level"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/heinzel/limit-jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Say how much a Heinzel's jobs may use in a day; then they pause until tomorrow.
+         * @description Say how much a Heinzel's jobs may use in a day; then they pause until tomorrow.
+         */
+        post: operations["heinzel_limit_jobs"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6725,6 +6765,8 @@ export interface components {
              * @description Its jobs, oldest first.
              */
             jobs?: components["schemas"]["JobView"][];
+            /** @description What its jobs may use in a day, and what they used today. */
+            limit: components["schemas"]["DayLimit"];
             /**
              * Problem
              * @description Why this Heinzel can't work now, such as the chosen AI; its jobs wait until then.
@@ -10244,6 +10286,33 @@ export interface components {
             session_id: string;
         };
         /**
+         * DayLimit
+         * @description How much the jobs of a Heinzel may use in one day, and how today stands.
+         */
+        DayLimit: {
+            /**
+             * Until
+             * @description When the jobs go on by themselves, if they have used up their day; null otherwise.
+             */
+            until?: string | null;
+            /**
+             * Usd
+             * @description In US dollars, on a plan at list prices; null: no limit.
+             */
+            usd: number | null;
+            /**
+             * Used Usd
+             * @description What today's runs have used so far.
+             */
+            used_usd: number;
+            /**
+             * Went On
+             * @description How often the person let them go on today all the same.
+             * @default 0
+             */
+            went_on: number;
+        };
+        /**
          * DayLine
          * @description One fact about your day at that time; the client words it.
          */
@@ -11985,6 +12054,8 @@ export interface components {
              * @description Its jobs, oldest first.
              */
             jobs?: components["schemas"]["JobView"][];
+            /** @description What its jobs may use in a day, and what they used today. */
+            limit: components["schemas"]["DayLimit"];
             /**
              * Problem
              * @description Why this Heinzel can't work now, such as the chosen AI; its jobs wait until then.
@@ -12695,6 +12766,11 @@ export interface components {
          * @description One run of a job.
          */
         JobRun: {
+            /**
+             * Cost Usd
+             * @description What it cost in US dollars, on a plan what it is worth at list prices; null when not known.
+             */
+            cost_usd?: number | null;
             /**
              * Job Id
              * @description The job.
@@ -22941,9 +23017,30 @@ export interface components {
              */
             when_busy: "follow_up" | "steer";
         };
+        /** heinzel_go_on_Input */
+        heinzel_go_on_Input: {
+            /**
+             * Session Id
+             * @description The stable personal session id returned by new-chat or sessions.
+             */
+            session_id: string;
+        };
         /** heinzel_indexed_conversation_search_Input */
         heinzel_indexed_conversation_search_Input: {
             request: components["schemas"]["HistorySearchRequest"];
+        };
+        /** heinzel_limit_jobs_Input */
+        heinzel_limit_jobs_Input: {
+            /**
+             * Session Id
+             * @description The stable personal session id returned by new-chat or sessions.
+             */
+            session_id: string;
+            /**
+             * Usd
+             * @description US dollars a day, at list prices; empty: no limit.
+             */
+            usd?: number | null;
         };
         /** heinzel_new_chat_Input */
         heinzel_new_chat_Input: {
@@ -24166,6 +24263,7 @@ export type SchemaDataMissed = components['schemas']['DataMissed'];
 export type SchemaDataQuestion = components['schemas']['DataQuestion'];
 export type SchemaDataRight = components['schemas']['DataRight'];
 export type SchemaDataRights = components['schemas']['DataRights'];
+export type SchemaDayLimit = components['schemas']['DayLimit'];
 export type SchemaDayLine = components['schemas']['DayLine'];
 export type SchemaDefaultView = components['schemas']['DefaultView'];
 export type SchemaDelivered = components['schemas']['Delivered'];
@@ -24528,7 +24626,9 @@ export type SchemaHeinzelAskAccessInput = components['schemas']['heinzel_ask_acc
 export type SchemaHeinzelAssociateArtifactInput = components['schemas']['heinzel_associate_artifact_Input'];
 export type SchemaHeinzelCalendarHeinzelChooseInput = components['schemas']['heinzel_calendar_heinzel_choose_Input'];
 export type SchemaHeinzelChatInput = components['schemas']['heinzel_chat_Input'];
+export type SchemaHeinzelGoOnInput = components['schemas']['heinzel_go_on_Input'];
 export type SchemaHeinzelIndexedConversationSearchInput = components['schemas']['heinzel_indexed_conversation_search_Input'];
+export type SchemaHeinzelLimitJobsInput = components['schemas']['heinzel_limit_jobs_Input'];
 export type SchemaHeinzelNewChatInput = components['schemas']['heinzel_new_chat_Input'];
 export type SchemaHeinzelPauseAgentScheduleInput = components['schemas']['heinzel_pause_agent_schedule_Input'];
 export type SchemaHeinzelPauseJobInput = components['schemas']['heinzel_pause_job_Input'];
@@ -25890,6 +25990,39 @@ export interface operations {
             };
         };
     };
+    heinzel_go_on: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["heinzel_go_on_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HeinzelJobs"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     heinzel_graph: {
         parameters: {
             query?: {
@@ -26258,6 +26391,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LevelView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_limit_jobs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["heinzel_limit_jobs_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HeinzelJobs"];
                 };
             };
             /** @description Validation Error */

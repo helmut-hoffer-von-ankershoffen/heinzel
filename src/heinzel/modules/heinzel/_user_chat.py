@@ -440,6 +440,8 @@ class UserChatService:
             job=job.job_id if job is not None else None,
             job_title=job.title if job is not None else None,
         )
+        if job is not None:
+            job.meters.append(meter)
         hooks: list[AbstractCapability[TurnDeps]] = []
         limits = TurnLimits(requests=max_requests, total_tokens=None, output_tokens=None, timeout_seconds=duration)
         if plugin is None:

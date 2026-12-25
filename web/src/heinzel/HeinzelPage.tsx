@@ -93,7 +93,7 @@ export function HeinzelPage() {
       />
       <IntelligenceSection sessionId={id} />
       <DoingSection summary={summary} />
-      <CostSection sessionId={id} />
+      <CostSection sessionId={id} retired={data.state === "retired"} />
       <LookSection key={`look:${id}`} snapshot={data} />
       <LifecycleSection key={`lifecycle:${id}`} snapshot={data} />
       <OlderSection snapshot={data} />

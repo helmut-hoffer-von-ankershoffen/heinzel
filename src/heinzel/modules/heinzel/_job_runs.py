@@ -9,6 +9,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel._job_journal",
     "heinzel.modules.heinzel._job_left",
+    "heinzel.modules.heinzel._job_limit",
     "heinzel.modules.heinzel._job_notice",
     "heinzel.modules.heinzel._job_records",
     "heinzel.modules.heinzel._job_times",
@@ -39,6 +40,7 @@ from heinzel import CatchUp, CurrentUser, HeinzelError, JobInactive, JobLet, Ker
 from heinzel.kernel import Progress
 from heinzel.modules.heinzel._job_journal import JobJournal
 from heinzel.modules.heinzel._job_left import RunFile, left_runs
+from heinzel.modules.heinzel._job_limit import tell_if_held
 from heinzel.modules.heinzel._job_models import Access, HeinzelJob, JobRun
 from heinzel.modules.heinzel._job_notice import RunNotice
 from heinzel.modules.heinzel._job_records import facts_of
@@ -55,6 +57,7 @@ from heinzel.services.core._error_kind import broke
 from heinzel.services.core._logging import log_event
 
 if TYPE_CHECKING:
+    from heinzel.modules.heinzel._turn_use import TurnMeter
     from heinzel.modules.heinzel._user_chat import UserChatService
 
 logger = logging.getLogger(__name__)
@@ -94,6 +97,8 @@ class JobRuns:
             return JobInactive(reason="the job was not there, or paused, at this time")
         if (problem := self._chat.access_problem(session)) and self._said_already(session, job_id, problem):
             return JobInactive(reason=problem)
+        if self._held(session):
+            return JobInactive(reason="the jobs of this Heinzel have used what they may use in a day")
         moment = slot.astimezone(UTC).isoformat()
         run_id = f"run-{hashlib.sha256(f'{session}\0{job_id}\0{moment}'.encode()).hexdigest()[:40]}"
         run = JobRun(run_id=run_id, job_id=job_id, meant_for=slot.astimezone(UTC), started_at=now, outcome="running")
@@ -105,6 +110,10 @@ class JobRuns:
             return JobInactive(reason="this time of the job ran already, or the run before it still goes on")
         with short_lived_process():  # a question the turn asks goes to chat through a detached helper
             return {"run": run_id, "outcome": self._carry_out(session, job, run, self._ends()).outcome}
+
+    def _held(self, session: str) -> bool:
+        """Whether the jobs have used up their day; the person hears that once."""
+        return tell_if_held(self._crud, session, lambda: self._kernel.resolve(Notifications)).until is not None
 
     def _said_already(self, session: str, job_id: str, problem: str) -> bool:
         """Whether the person knows from the run before why this Heinzel can't work; then its job waits quietly."""
@@ -156,6 +165,7 @@ class JobRuns:
         """Do the work of a run that has begun, and write down how it ended, whatever happens."""
         began, notice = time.monotonic(), self._notice(session, run.run_id, job)
         file = RunFile(self._kernel.settings.state_dir, session, run.run_id)
+        meters: list[TurnMeter] = []
         outcome, why, report = "failed", "It was stopped", ""  # what stays when Ctrl-C ends it at a terminal
 
         def finish() -> JobRun:
@@ -165,6 +175,7 @@ class JobRuns:
                     "reason": why,
                     "report": report,
                     "seconds": round(time.monotonic() - began, 1),
+                    "cost_usd": meters[0].known_usd if meters else None,
                 }
             )
             self._finish(session, job, ended, notice)
@@ -172,7 +183,8 @@ class JobRuns:
 
         try:
             with file.held():
-                message = asyncio.run(self._turn(session, job, run, self._journal.access(session), notice, ends))
+                access = self._journal.access(session)
+                message = asyncio.run(self._turn(session, job, run, access, notice, ends, meters))
             why = "" if message.ending is None else "The Heinzel did not finish its report."
             outcome, report = "failed" if why else "done", message.text
         except HeinzelError as exc:
@@ -193,6 +205,7 @@ class JobRuns:
         access: Access,
         notice: RunNotice,
         ends: Callable[[], bool],
+        meters: "list[TurnMeter]",
     ) -> SessionMessage:
         """One turn of the Heinzel; it waits while the Heinzel answers its person.
 
@@ -209,6 +222,7 @@ class JobRuns:
             job.job_id,
             job.title,
             job.thinking,
+            meters,
         )
 
         def verify() -> None:
@@ -279,6 +293,13 @@ class JobRuns:
 
     def _finish(self, session: str, job: HeinzelJob, ended: JobRun, notice: RunNotice) -> None:
         self._journal.end_run(session, ended)
+        try:
+            self._report(session, job, ended, notice)
+        finally:
+            self._held(session)
+
+    def _report(self, session: str, job: HeinzelJob, ended: JobRun, notice: RunNotice) -> None:
+        """Say how the run ended, in the chat and as the job wants it."""
         if ended.outcome == "failed" and not ended.report:
             self._say_failure(session, job, ended)
         if job.tell == "never" or notice.used:

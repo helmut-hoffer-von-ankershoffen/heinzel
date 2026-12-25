@@ -9,6 +9,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel._job_journal",
     "heinzel.modules.heinzel._job_left",
+    "heinzel.modules.heinzel._job_limit",
     "heinzel.modules.heinzel._job_reads",
     "heinzel.modules.heinzel._job_records",
     "heinzel.modules.heinzel._job_runs",
@@ -19,7 +20,7 @@ __lazy_modules__ = [
 ]
 
 import contextlib
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Annotated, Any, Final
 
@@ -31,6 +32,8 @@ from heinzel.kernel import PRIVATE_WRITE, DaemonAttestation
 from heinzel.kernel.ai._agent_writes import caller_or_none
 from heinzel.modules.heinzel._job_journal import JobJournal, StandingJob
 from heinzel.modules.heinzel._job_left import FOLDER
+from heinzel.modules.heinzel._job_limit import go_on as let_go_on
+from heinzel.modules.heinzel._job_limit import limit_of, set_limit
 from heinzel.modules.heinzel._job_models import (
     MAX_ROLE,
     MAX_TASK,
@@ -112,12 +115,15 @@ def _changed(service: SessionCrud, kernel: Kernel, session: str) -> HeinzelJobs:
     return jobs_view(service, kernel, session)
 
 
-def _view(journal: JobJournal, session: str, job: StandingJob, *, retired: bool) -> JobView:
+def _view(
+    journal: JobJournal, session: str, job: StandingJob, *, retired: bool, held_until: datetime | None = None
+) -> JobView:
     runs = not (job.paused or retired)
+    before = held_until - timedelta(microseconds=1) if held_until is not None else datetime.now(UTC)
     return JobView(
         job=job.job,
         state="paused" if job.paused else "on",
-        next_run=next_time(job.job.when, datetime.now(UTC)) if runs else None,
+        next_run=next_time(job.job.when, before) if runs else None,
         last_run=next(iter(journal.runs(session, job.job.job_id)), None),
     )
 
@@ -125,16 +131,17 @@ def _view(journal: JobJournal, session: str, job: StandingJob, *, retired: bool)
 def jobs_view(crud: SessionCrud, kernel: Kernel, session: str) -> HeinzelJobs:
     """What the Heinzel is there for, its jobs, what it may use and what it asks, as it stands now."""
     journal, chat = JobJournal(crud), kernel.resolve(UserChatService)
-    now, new = journal.standing(session), chat.access_problem()
+    now, new, limit = journal.standing(session), chat.access_problem(), limit_of(crud, session)
     return HeinzelJobs(
         session_id=session,
         role=now.role,
-        jobs=[_view(journal, session, job, retired=now.retired) for job in now.jobs],
+        jobs=[_view(journal, session, job, retired=now.retired, held_until=limit.until) for job in now.jobs],
         access=now.access,
         asks=[ask if ask.heinzel is None else ask.model_copy(update={"problem": new}) for ask in now.asks],
         problem=chat.access_problem(session),
         zone=zone_name(),
         home=str(Path.home()),
+        limit=limit,
         service=_service_runs(kernel),
         readable=sorted(readable(kernel)),
     )
@@ -158,6 +165,7 @@ def register_job_operations(module: Module) -> None:
     """Declare what a person sees and decides about a Heinzel's jobs, and who tidies up after a run that was cut off."""
     module.service(JobRuns, _job_runs)
     _register_jobs(module)
+    _register_limit(module)
     _register_access(module)
     _register_runs(module)
 
@@ -259,6 +267,35 @@ def _register_jobs(module: Module) -> None:
         """Remove a job; its reports stay in the chat."""
         _owner(current)
         JobJournal(service).change(session_id, job_id, REMOVED)
+        return _changed(service, kernel, session_id)
+
+
+def _register_limit(module: Module) -> None:
+    @module.operation(
+        private=True, read_only=False, heads=HEADS, audience="everyday", agents="never", render=_render("render_jobs")
+    )
+    def limit_jobs(
+        service: SessionCrud,
+        kernel: Kernel,
+        current: CurrentUser,
+        session_id: Identity,
+        usd: Annotated[
+            float | None,
+            Field(gt=0, le=1000, allow_inf_nan=False, description="US dollars a day, at list prices; empty: no limit."),
+        ] = None,
+    ) -> HeinzelJobs:
+        """Say how much a Heinzel's jobs may use in a day; then they pause until tomorrow."""
+        _owner(current)
+        set_limit(service, session_id, usd)
+        return _changed(service, kernel, session_id)
+
+    @module.operation(
+        private=True, read_only=False, heads=HEADS, audience="everyday", agents="never", render=_render("render_jobs")
+    )
+    def go_on(service: SessionCrud, kernel: Kernel, current: CurrentUser, session_id: Identity) -> HeinzelJobs:
+        """Let jobs that have used up their day go on today, for as much once more."""
+        _owner(current)
+        let_go_on(service, session_id)
         return _changed(service, kernel, session_id)
 
 

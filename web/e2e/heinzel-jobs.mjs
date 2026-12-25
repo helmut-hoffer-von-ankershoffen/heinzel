@@ -104,7 +104,8 @@ function workspace({
   widgets = [],
 } = {}) {
   const none = () => ({ session_id: pip, items: [], next_cursor: null });
-  const now = { jobs, asks, access, role, service, runs: jobs.length ? [run("run-1")] : [], saved: [] };
+  const limit = { usd: 1, used_usd: 0.12, until: null, went_on: 0 };
+  const now = { limit, jobs, asks, access, role, service, runs: jobs.length ? [run("run-1")] : [], saved: [] };
   const problem =
     ai === "claude-code"
       ? null
@@ -117,6 +118,7 @@ function workspace({
     access: now.access,
     asks: now.asks,
     problem,
+    limit: now.limit,
     service: now.service,
     zone: "Europe/Berlin",
     home: "/Users/ada",
@@ -278,6 +280,14 @@ function workspace({
       const view = now.jobs.find((one) => one.job.job_id === job_id);
       view.last_run = begun;
       return begun;
+    },
+    "/api/heinzel/limit-jobs": ({ usd = null }) => {
+      now.limit = { ...now.limit, usd, until: usd !== null && now.limit.used_usd >= usd ? at(9) : null };
+      return state();
+    },
+    "/api/heinzel/go-on": () => {
+      now.limit = { ...now.limit, until: null, went_on: now.limit.went_on + 1 };
+      return state();
     },
     "/api/heinzel/pause-job": () => {
       now.jobs = now.jobs.map((view) => ({ ...view, state: "paused", next_run: null }));

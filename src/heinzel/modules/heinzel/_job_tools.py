@@ -11,6 +11,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._job_journal",
+    "heinzel.modules.heinzel._job_limit",
     "heinzel.modules.heinzel._job_reads",
     "heinzel.modules.heinzel._job_records",
     "heinzel.modules.heinzel._job_times",
@@ -27,10 +28,12 @@ from pydantic import ConfigDict, Field, JsonValue, ValidationError
 
 from heinzel import HeinzelError, Kernel
 from heinzel.modules.heinzel._job_journal import JobJournal, StandingJob
+from heinzel.modules.heinzel._job_limit import dollars, go_on, limit_of, set_limit
 from heinzel.modules.heinzel._job_models import (
     Access,
     ClockTime,
     DataWord,
+    DayLimit,
     HeinzelJob,
     JobWhen,
     MayFolder,
@@ -154,6 +157,11 @@ class _Uses(_Words):
         ]
 
 
+class _DayLimit(_Words):
+    usd: Annotated[float, Field(ge=0, le=1000, allow_inf_nan=False)] | None = None
+    go_on: bool = False
+
+
 class _AskAccess(_Uses):
     why: str = Field(default="", max_length=600)
 
@@ -262,12 +270,13 @@ class JobTools:
         self._journal, self._session, self._kernel = JobJournal(crud), session, kernel
         self._notice, self._run, self._rights = notice, run, rights
         self._changes: dict[str, tuple[StandingJob, StandingJob]] = {}
+        self._day_before: DayLimit | None = None
 
     @property
     def names(self) -> frozenset[str]:
         """The tools this turn has."""
         if not self._run:
-            return frozenset({"job_list", "job_change", "heinzel_propose", "access_ask"})
+            return frozenset({"job_list", "job_change", "day_limit", "heinzel_propose", "access_ask"})
         return frozenset({"job_tell"}) if self._notice is not None else frozenset()
 
     def schemas(self) -> "list[dict[str, JsonValue]]":
@@ -312,6 +321,18 @@ class JobTools:
                 "Change the words or the times of one of your own jobs. Use it for every wish about your own work, "
                 "like “only from 8 to 22” or “write it shorter”. It counts at once. Name only what changes.",
                 change,
+            ),
+            _short(
+                "day_limit",
+                "What all your own jobs together may use in a day; then they pause until tomorrow. Only when your "
+                "person speaks of money or a limit, or lets paused jobs go on.",
+                {
+                    "usd": {"type": "number", "description": "US dollars a day; 0: no limit."},
+                    "go_on": {
+                        "type": "boolean",
+                        "description": "true: they go on today although the limit is reached.",
+                    },
+                },
             ),
             _short(
                 "heinzel_propose",
@@ -369,6 +390,8 @@ class JobTools:
                     return self._tell(_Notice.model_validate(arguments).text)
                 case "job_change":
                     return self._change(_Change.model_validate(arguments), arguments)
+                case "day_limit":
+                    return self._day_limit(_DayLimit.model_validate(arguments))
                 case "heinzel_propose":
                     return self._propose(_Propose.model_validate(arguments))
                 case "access_ask":
@@ -418,13 +441,54 @@ class JobTools:
             f"Done, and it counts at once. Tell your person in one line what is different now: “{job.title}” {stands}."
         )
 
+    def _day_limit(self, day: _DayLimit) -> str:
+        """Change what the jobs may use in a day, or let them go on; their person asked for it just now.
+
+        Raises:
+            HeinzelError: If the turn has read what a stranger may have written.
+        """
+        if self._heard_a_stranger():
+            msg = (
+                "you read or heard your person's private data in this chat, and it may hold a stranger's words; so you "
+                "can't change the limit here. They can do that themselves on your page in the app"
+            )
+            raise HeinzelError(msg)
+        crud, before = self._journal.crud, limit_of(self._journal.crud, self._session)
+        if day.usd is not None:
+            set_limit(crud, self._session, day.usd or None)
+        if day.go_on:
+            go_on(crud, self._session)
+        self._changed()
+        self._day_before = self._day_before or before
+        now = limit_of(crud, self._session)
+        limit = f"at most {dollars(now.usd)} a day" if now.usd is not None else "no limit"
+        stands = "your jobs are paused until tomorrow" if now.until is not None else "your jobs run at their times"
+        return f"It counts at once: {limit}, about {dollars(now.used_usd)} used today, and {stands}."
+
+    def _limit_words(self) -> str:
+        """What this turn changed about the day's limit, in hz's words; empty when nothing."""
+        if (before := self._day_before) is None:
+            return ""
+        now = limit_of(self._journal.crud, self._session)
+        said = [dollars(each.usd) if each.usd is not None else "no limit" for each in (before, now)]
+        lines = [f"Its jobs may use in a day: {said[1]}. Before: {said[0]}."] if said[0] != said[1] else []
+        if before.until is not None and now.until is None:
+            lines.append("Its jobs go on today.")
+        return " ".join(lines)
+
     def _heard_a_stranger(self) -> bool:
         """Whether words somebody else may have written are in this turn; an older hz in memory can't tell."""
         return self._rights is not None and bool(getattr(self._rights, "has_read", lambda: True)())
 
     def with_changes(self, text: str) -> str:
         """The turn's answer, and under it what hz changed in the Heinzel's jobs, whatever the answer says of it."""
-        return "\n\n".join([text, *filter(None, (_difference(*change) for change in self._changes.values()))])
+        return "\n\n".join(
+            [
+                text,
+                *filter(None, (_difference(*change) for change in self._changes.values())),
+                *filter(None, [self._limit_words()]),
+            ]
+        )
 
     def _changed(self) -> None:
         """Tell the background service that a job is another one now."""
@@ -473,6 +537,7 @@ class JobTools:
         said: dict[str, Any] = {
             "you_are_there_for": now.role,
             "jobs": [self._job(job) for job in now.jobs],
+            "a_day": limit_of(self._journal.crud, self._session).model_dump(mode="json", exclude={"went_on"}),
             "you_may_use": now.access.model_dump(mode="json")["may"],
             "now": datetime.now().astimezone().isoformat(timespec="minutes"),
             "time_zone": zone_name(),

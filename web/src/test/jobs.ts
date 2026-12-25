@@ -110,6 +110,7 @@ export const run = (more: Partial<JobRun> = {}): JobRun => ({
   outcome: "done",
   reason: "",
   report: "The blog is well. The page answers, and all 212 links work.\n\nThe last text went out yesterday evening.",
+  cost_usd: 0.03,
   ...more,
 });
 
@@ -128,6 +129,7 @@ export const heinzelJobs = (more: Partial<HeinzelJobs> = {}): HeinzelJobs => ({
   access: reads(),
   asks: [],
   problem: null,
+  limit: { usd: 1, used_usd: 0.12, until: null, went_on: 0 },
   service: true,
   zone: "Europe/Berlin",
   home: "/Users/ada",

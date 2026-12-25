@@ -8,6 +8,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._data_journal",
+    "heinzel.modules.heinzel._job_limit",
     "heinzel.modules.heinzel._job_times",
 ]
 
@@ -21,8 +22,10 @@ from rich.console import Group, RenderableType
 from rich.text import Text
 
 from heinzel.modules.heinzel._data_journal import WORDS
+from heinzel.modules.heinzel._job_limit import dollars
 from heinzel.modules.heinzel._job_models import (
     Access,
+    DayLimit,
     HeinzelAsk,
     HeinzelJob,
     HeinzelJobs,
@@ -137,6 +140,14 @@ def _view_lines(view: JobView) -> list[str]:
     return lines
 
 
+def _limit_line(limit: DayLimit) -> str:
+    """What the jobs may use in a day, and whether they wait for the next one."""
+    used = f"about {dollars(limit.used_usd)} used today"
+    if limit.until is not None:
+        return f"Paused until tomorrow: {used}, the limit of a day. `hz heinzel go-on` lets them go on."
+    return f"A day: {f'{dollars(limit.usd)} at most' if limit.usd is not None else 'no limit'}, {used}"
+
+
 def render_jobs(result: HeinzelJobs) -> RenderableType:
     """What it is there for, every job, what it may use, and every open question."""
     parts = [Text("\n".join(_said("There for:", result.role or "nothing said yet", "")))]
@@ -145,6 +156,8 @@ def render_jobs(result: HeinzelJobs) -> RenderableType:
     parts += [Text("\n".join(["", *_view_lines(view)])) for view in result.jobs]
     if not result.jobs:
         parts.append(Text("\nNo jobs yet."))
+    else:
+        parts.append(Text(f"\n{_limit_line(result.limit)}"))
     parts.append(Text("\n".join(["", "In its jobs:", *_access_lines(result.access)])))
     parts += [Text("\n".join(["", *_ask_lines(ask)])) for ask in result.asks]
     if result.jobs and not result.service:

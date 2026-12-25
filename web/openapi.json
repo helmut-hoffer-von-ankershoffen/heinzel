@@ -1729,6 +1729,10 @@
             "title": "Jobs",
             "type": "array"
           },
+          "limit": {
+            "$ref": "#/components/schemas/DayLimit",
+            "description": "What its jobs may use in a day, and what they used today."
+          },
           "problem": {
             "anyOf": [
               {
@@ -1783,6 +1787,7 @@
           "access",
           "zone",
           "home",
+          "limit",
           "service",
           "readable"
         ],
@@ -7857,6 +7862,53 @@
         "title": "DataRights",
         "type": "object"
       },
+      "DayLimit": {
+        "description": "How much the jobs of a Heinzel may use in one day, and how today stands.",
+        "properties": {
+          "until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the jobs go on by themselves, if they have used up their day; null otherwise.",
+            "title": "Until"
+          },
+          "usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "In US dollars, on a plan at list prices; null: no limit.",
+            "title": "Usd"
+          },
+          "used_usd": {
+            "description": "What today's runs have used so far.",
+            "title": "Used Usd",
+            "type": "number"
+          },
+          "went_on": {
+            "default": 0,
+            "description": "How often the person let them go on today all the same.",
+            "title": "Went On",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "usd",
+          "used_usd"
+        ],
+        "title": "DayLimit",
+        "type": "object"
+      },
       "DayLine": {
         "description": "One fact about your day at that time; the client words it.",
         "properties": {
@@ -11110,6 +11162,10 @@
             "title": "Jobs",
             "type": "array"
           },
+          "limit": {
+            "$ref": "#/components/schemas/DayLimit",
+            "description": "What its jobs may use in a day, and what they used today."
+          },
           "problem": {
             "anyOf": [
               {
@@ -11164,6 +11220,7 @@
           "access",
           "zone",
           "home",
+          "limit",
           "service",
           "readable"
         ],
@@ -12344,6 +12401,18 @@
       "JobRun": {
         "description": "One run of a job.",
         "properties": {
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What it cost in US dollars, on a plan what it is worth at list prices; null when not known.",
+            "title": "Cost Usd"
+          },
           "job_id": {
             "description": "The job.",
             "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
@@ -30290,6 +30359,22 @@
         "title": "heinzel_chat_Input",
         "type": "object"
       },
+      "heinzel_go_on_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "session_id": {
+            "description": "The stable personal session id returned by new-chat or sessions.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id"
+        ],
+        "title": "heinzel_go_on_Input",
+        "type": "object"
+      },
       "heinzel_indexed_conversation_search_Input": {
         "additionalProperties": false,
         "properties": {
@@ -30301,6 +30386,36 @@
           "request"
         ],
         "title": "heinzel_indexed_conversation_search_Input",
+        "type": "object"
+      },
+      "heinzel_limit_jobs_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "session_id": {
+            "description": "The stable personal session id returned by new-chat or sessions.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "usd": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 1000.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "US dollars a day, at list prices; empty: no limit.",
+            "title": "Usd"
+          }
+        },
+        "required": [
+          "session_id"
+        ],
+        "title": "heinzel_limit_jobs_Input",
         "type": "object"
       },
       "heinzel_new_chat_Input": {
@@ -34382,6 +34497,48 @@
         ]
       }
     },
+    "/heinzel/go-on": {
+      "post": {
+        "description": "Let jobs that have used up their day go on today, for as much once more.",
+        "operationId": "heinzel_go_on",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_go_on_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HeinzelJobs"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Let jobs that have used up their day go on today, for as much once more.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
     "/heinzel/graph": {
       "get": {
         "description": "Show the workflow your contracts make: what each maintains and reads, cycles, unmaintained inputs.",
@@ -34981,6 +35138,48 @@
           }
         },
         "summary": "Read this Heinzel's intelligence level, provider and exact model, and what a turn runs on now.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/limit-jobs": {
+      "post": {
+        "description": "Say how much a Heinzel's jobs may use in a day; then they pause until tomorrow.",
+        "operationId": "heinzel_limit_jobs",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_limit_jobs_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HeinzelJobs"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Say how much a Heinzel's jobs may use in a day; then they pause until tomorrow.",
         "tags": [
           "heinzel"
         ]

@@ -95,6 +95,12 @@
   "problem": null,
   "zone": "Europe/Berlin",
   "home": "/Users/ada",
+  "limit": {
+    "usd": 1.0,
+    "used_usd": 0.0,
+    "until": null,
+    "went_on": 0
+  },
   "service": false,
   "readable": ["calendar", "work-items"]
 }

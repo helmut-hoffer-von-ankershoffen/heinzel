@@ -857,6 +857,7 @@ $ hz heinzel [OPTIONS] COMMAND [ARGS]...
 * `data-rights`: Show what this Heinzel may read of your...
 * `discover`: (expert) Find candidates for each...
 * `drafts`: List the drafts runs saved locally, newest...
+* `go-on`: Let jobs that have used up their day go on...
 * `graph`: (expert) Show the workflow your contracts...
 * `input-snapshot-history`: Show recent private exact-result...
 * `job-run`: Show one run with its report.
@@ -865,6 +866,7 @@ $ hz heinzel [OPTIONS] COMMAND [ARGS]...
 * `latest-profile-proposal`: Inspect the latest suggested name and...
 * `latest-scheduled-agent-proposal`: Read the current inert proposal for the...
 * `level`: Read this Heinzel&#x27;s intelligence level,...
+* `limit-jobs`: Say how much a Heinzel&#x27;s jobs may use in a...
 * `list`: List your Heinzelmännchen, one per...
 * `new`: Write a starter contract into your...
 * `new-chat`: Create a durable personal Heinzel with an...
@@ -1214,6 +1216,26 @@ $ hz heinzel drafts [OPTIONS]
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
 
+### `hz heinzel go-on`
+
+Let jobs that have used up their day go on today, for as much once more.
+
+**Usage**:
+
+```console
+$ hz heinzel go-on [OPTIONS] {session_id}
+```
+
+**Arguments**:
+
+* `session_id <str>`: [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
 ### `hz heinzel graph`
 
 (expert) Show the workflow your contracts make: what each maintains and reads, cycles, unmaintained inputs.
@@ -1371,6 +1393,27 @@ $ hz heinzel level [OPTIONS] {session_id}
 
 **Options**:
 
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel limit-jobs`
+
+Say how much a Heinzel&#x27;s jobs may use in a day; then they pause until tomorrow.
+
+**Usage**:
+
+```console
+$ hz heinzel limit-jobs [OPTIONS] {session_id}
+```
+
+**Arguments**:
+
+* `session_id <str>`: [required]
+
+**Options**:
+
+* `--usd <float>`: US dollars a day, at list prices; empty: no limit.
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.

@@ -106,6 +106,12 @@ class TurnMeter:
         return round(sum(cost for cost in costs if cost is not None), 6) if costs and None not in costs else None
 
     @property
+    def known_usd(self) -> float | None:
+        """What the requests that name a price come to; None when none of them does."""
+        costs = [entry.cost_usd for entry in self.entries if entry.cost_usd is not None]
+        return round(sum(costs), 6) if costs else None
+
+    @property
     def billing(self) -> Billing | None:
         """How the way that answered is paid, when it says so."""
         return next((entry.billing for entry in reversed(self.entries) if entry.billing is not None), None)

@@ -513,5 +513,5 @@ def _goes_on(events: Iterable[SessionEvent], job_id: str) -> bool:
 
 def _end(writer: SessionWriter, run: JobRun) -> None:
     body = immutable_body(writer, "job-run", run.model_dump(mode="json"), control=True)
-    data = {**body.model_dump(mode="json"), "job_id": run.job_id, "outcome": run.outcome}
+    data = {**body.model_dump(mode="json"), "job_id": run.job_id, "outcome": run.outcome, "cost_usd": run.cost_usd}
     writer.append(ENDED, key=run.run_id, data=data)

@@ -603,7 +603,7 @@ def test_what_does_not_fit_is_said_and_leaves_no_card(house, wrong, says):
 
 def test_nothing_offers_a_place_on_today_before_a_report_can_stand_there(house):
     schemas = {each["name"]: each for each in JobTools(house.crud, house.session, None).schemas()}
-    assert set(schemas) == {"heinzel_propose", "job_change", "job_list", "access_ask"}
+    assert set(schemas) == {"heinzel_propose", "job_change", "day_limit", "job_list", "access_ask"}
     assert not [name for name, each in schemas.items() if "today" in each["schema"]["properties"]]
     assert "can't stand on Today" in schemas["heinzel_propose"]["description"]
     with pytest.raises(HeinzelError, match="today"):

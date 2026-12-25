@@ -182,6 +182,21 @@ class JobRun(BaseModel):
     outcome: Literal["running", "done", "failed", "skipped"] = Field(description="How it ended.")
     reason: str = Field(default="", max_length=600, description="Why it failed or was skipped, in plain words.")
     report: str = Field(default="", description="The Heinzel's report.")
+    cost_usd: float | None = Field(
+        default=None,
+        description="What it cost in US dollars, on a plan what it is worth at list prices; null when not known.",
+    )
+
+
+class DayLimit(BaseModel):
+    """How much the jobs of a Heinzel may use in one day, and how today stands."""
+
+    usd: float | None = Field(description="In US dollars, on a plan at list prices; null: no limit.")
+    used_usd: float = Field(description="What today's runs have used so far.")
+    until: AwareDatetime | None = Field(
+        default=None, description="When the jobs go on by themselves, if they have used up their day; null otherwise."
+    )
+    went_on: int = Field(default=0, description="How often the person let them go on today all the same.")
 
 
 class JobView(BaseModel):
@@ -206,6 +221,7 @@ class HeinzelJobs(BaseModel):
     )
     zone: str = Field(description="The time zone of the workspace, whose clock the times mean, e.g. Europe/Berlin.")
     home: str = Field(description="Your home folder in this workspace; a folder may start with `~/` for it.")
+    limit: DayLimit = Field(description="What its jobs may use in a day, and what they used today.")
     service: bool = Field(description="Whether the background service runs; without it no job starts by itself.")
     readable: list[DataWord] = Field(
         description="The kinds of data a Heinzel can read here now; asking for another one is refused."

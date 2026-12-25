@@ -2,6 +2,7 @@
 import { screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { renderPage, sessionId } from "@/test/heinzelPage";
+import { heinzelJobs, view } from "@/test/jobs";
 import { expectAccessible, mockApi } from "@/test/render";
 import { CostSection } from "./CostSection";
 
@@ -40,6 +41,17 @@ describe("what a Heinzel costs", () => {
   it("is not there for a Heinzel that used nothing yet", async () => {
     mockApi({ "/api/ai/usage": { breakdowns: { heinzel: [row("hz-other", "Tom", 9, 9)], job: [] } } });
     const { client } = renderPage(<CostSection sessionId={sessionId} />);
+    await waitFor(() => expect(client.getQueryData(["ai", "usage", "month"])).toBeDefined());
+    expect(screen.queryByRole("heading")).not.toBeInTheDocument();
+  });
+
+  it("offers the limit of a day to a Heinzel with a job, also before its first run, and to no retired one", async () => {
+    const answers = { "/api/ai/usage": { breakdowns: {} }, "/api/heinzel/jobs": heinzelJobs({ jobs: [view()] }) };
+    mockApi(answers);
+    const { unmount } = renderPage(<CostSection sessionId={sessionId} />);
+    expect(await screen.findByRole("combobox", { name: "What its jobs may use in a day" })).toBeVisible();
+    unmount();
+    const { client } = renderPage(<CostSection sessionId={sessionId} retired />);
     await waitFor(() => expect(client.getQueryData(["ai", "usage", "month"])).toBeDefined());
     expect(screen.queryByRole("heading")).not.toBeInTheDocument();
   });
