@@ -150,7 +150,7 @@ try {
   await page.getByRole("region", { name: "Records" }).waitFor();
   await lifecycle.getByRole("button", { name: "Restore…" }).click();
   const restore = page.getByRole("alertdialog", { name: "Restore Helmi?" });
-  await restore.getByText("Its schedules stay paused until you resume them.").waitFor();
+  await restore.getByText("Its jobs and schedules stay paused until you resume them.").waitFor();
   await accessible('[role="alertdialog"]');
   await restore.getByRole("button", { name: "Restore Helmi" }).click();
   await lifecycle.getByText("Paused · nothing runs").waitFor();

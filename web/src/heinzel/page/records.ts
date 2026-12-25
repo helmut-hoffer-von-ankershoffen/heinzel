@@ -74,11 +74,10 @@ function reads(sessionId: string, authority: number): Record<RecordEntry, () => 
 export function useRecords(sessionId: string, wanted: readonly RecordEntry[]): readonly RecordEntry[] {
   const client = useQueryClient();
   const authority = useSyncExternalStore(subscribeAuthority, authorityEpoch);
-  const key = keys.heinzel.records.at(sessionId, authority);
   const { data } = useQuery({
-    queryKey: key,
+    queryKey: keys.heinzel.records.at(sessionId, authority),
     queryFn: async () => {
-      const shown = client.getQueryData<RecordEntry[]>(key) ?? [];
+      const shown = client.getQueryData<RecordEntry[]>(keys.heinzel.records.at(sessionId, authority)) ?? [];
       const all = reads(sessionId, authority);
       const held = await Promise.all(
         wanted.map(async (entry) => shown.includes(entry) || (await Promise.all(all[entry]())).includes(true)),
