@@ -20,8 +20,9 @@ import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol, cast
 
+from pydantic import JsonValue
 from pydantic_ai._instrumentation import get_instructions
 from pydantic_ai.messages import (
     ModelMessage,
@@ -37,6 +38,7 @@ from pydantic_ai.messages import (
 )
 from pydantic_ai.models import Model, ModelRequestParameters
 from pydantic_ai.settings import ModelSettings
+from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.usage import RequestUsage
 
 from heinzel import HeinzelError
@@ -76,6 +78,8 @@ _TOO_LONG = "too-long"
 """`Denial.TOO_LONG` by its text: an hz up to 0.9.98 that has replaced its files holds a `Denial` without it."""
 _MAX_RESPONSE = 128 * 1024
 _MAX_REQUESTS = 100
+_TOOL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}")
+"""What the name of a tool looks like, here or behind `use_tool`; anything else is no answer in the agreed form."""
 _MAX_SECONDS = 7200
 __all__ = [
     "COMMAND_FLAGS",
@@ -163,6 +167,49 @@ async def _admit(
             raise SubscriptionDeniedError(Denial.EXECUTABLE_CHANGED)
         remember_contract(executable, digest)
     return version
+
+
+def _what_was_wrong(part: SystemPromptPart | UserPromptPart | ToolReturnPart | RetryFeedbackPart) -> bool:
+    """Whether the engine tells the model here, as a list, what did not fit in its last call; it holds no picture."""
+    if not isinstance(part, (ToolReturnPart, RetryFeedbackPart)) or getattr(part, "retry", None) is None:
+        return False
+    wrong: object = part.content
+    if not isinstance(wrong, list):
+        return False
+    return all(isinstance(each, dict) and {"type", "loc", "msg"} <= each.keys() for each in cast("list[object]", wrong))
+
+
+def _said(text: str, outputs: list[ToolDefinition]) -> TextPart | ToolCallPart:
+    """An answer in words where the turn wants its output tool: the same as naming that tool with these words.
+
+    So it is when there is one such tool and a text is all it needs. Else the engine tells the model what it wants.
+    """
+    if len(outputs) == 1:
+        schema = outputs[0].parameters_json_schema
+        needed, fields = schema.get("required", []), schema.get("properties", {})
+        field: dict[str, Any] = fields.get(needed[0], {}) if len(needed) == 1 else {}
+        if field.get("type") == "string" and len(text) <= field.get("maxLength", len(text)):
+            return ToolCallPart(outputs[0].name, {needed[0]: text})
+    return TextPart(text)
+
+
+def _call(name: str, arguments: dict[str, JsonValue], names: list[str]) -> ToolCallPart:
+    """The tool the model asks for, by the name it gave.
+
+    A name that is not listed is often one that `use_tool` takes: the instructions name those. It becomes that same
+    call, so the host checks it like every other one. Where there is no `use_tool`, the engine answers a name it does
+    not know with the names there are, and after a few times it ends the turn.
+
+    Raises:
+        SubscriptionDeniedError: If it is no name of a tool at all.
+    """
+    if name in names:
+        return ToolCallPart(name, arguments)
+    if _TOOL_NAME.fullmatch(name) is None:
+        raise SubscriptionDeniedError(Denial.OUTPUT_INVALID)
+    if "use_tool" in names:
+        return ToolCallPart("use_tool", {"name": name, "arguments": arguments})
+    return ToolCallPart(name, arguments)
 
 
 class ClaudeSubscriptionModel(Model):
@@ -275,7 +322,7 @@ class ClaudeSubscriptionModel(Model):
             if isinstance(message, ModelRequest):
                 if any(
                     not isinstance(part, (SystemPromptPart, UserPromptPart, ToolReturnPart, RetryFeedbackPart))
-                    or not isinstance(part.content, str)
+                    or not (isinstance(part.content, str) or _what_was_wrong(part))
                     for part in message.parts
                 ):
                     raise SubscriptionDeniedError(Denial.REFUSED)
@@ -361,16 +408,12 @@ class ClaudeSubscriptionModel(Model):
             outputs = model_request_parameters.output_tools
             # The real CLI can omit the name of the only output: that delivers a validated result, never a host tool.
             name = wire.name if wire.name is not None or len(outputs) != 1 else outputs[0].name
-            if wire.kind == "tool" and name in names and wire.arguments is not None and wire.text is None:
-                parts = [ToolCallPart(name, wire.arguments)]
-            elif (
-                wire.kind == "text"
-                and model_request_parameters.allow_text_output
-                and wire.text
-                and wire.name is None
-                and wire.arguments is None
-            ):
-                parts = [TextPart(wire.text)]
+            if wire.kind == "tool" and name is not None and wire.arguments is not None and wire.text is None:
+                parts = [_call(name, wire.arguments, names)]
+            elif wire.kind == "text" and wire.text and wire.name is None and wire.arguments is None:
+                parts = [
+                    TextPart(wire.text) if model_request_parameters.allow_text_output else _said(wire.text, outputs)
+                ]
             else:
                 raise SubscriptionDeniedError(Denial.OUTPUT_INVALID)  # noqa: TRY301
             return ModelResponse(parts, model_name=self.model_name, usage=RequestUsage(unmeasured_requests=1))

@@ -1,0 +1,966 @@
+// A Heinzel is made in the chat with one press, and a job is a text box and a time on its page (ADR 0194), in the three
+// cases it is made for: a private life, a team at work, and a watch over a project. The real page with local API fakes,
+// in Chromium and WebKit on a phone (with taps) and a desk, light and dark, with axe on every state. HZ_JOBS_PICTURES: a
+// folder for pictures; HZ_JOBS_ONLY: one engine and width, such as `chromium-390`; HZ_JOBS_WALK: one walk, such as
+// `created`.
+import assert from "node:assert/strict";
+import { mkdirSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { chromium, webkit } from "playwright-core";
+import { scaled } from "./timing.mjs";
+import { journeyServer } from "./vite-server.mjs";
+
+const require = createRequire(import.meta.url);
+const axe = readFileSync(require.resolve("axe-core/axe.min.js"), "utf8");
+const pictures = process.env.HZ_JOBS_PICTURES;
+const only = process.env.HZ_JOBS_ONLY;
+const walked = process.env.HZ_JOBS_WALK;
+if (pictures) mkdirSync(pictures, { recursive: true });
+const pip = "hz-01ARZ3NDEKTSV4RRFFQ69G5FAV";
+const digest = (letter) => letter.repeat(64);
+
+const read = (...kinds) => ({ may: kinds.map((data) => ({ kind: "read", data })) });
+const blog = {
+  job_id: "job-blog",
+  title: "Look after the blog",
+  task: "Look whether the blog is well: the page answers, no link is dead, and the last text went out. Only look, and tell me what is wrong.",
+  when: { times: ["00:25", "07:25"], days: [], every_minutes: null },
+  tell: "needs-you",
+  today: false,
+};
+const talks = {
+  job_id: "job-talks",
+  title: "Get my one-to-ones ready",
+  task: "Look at what changed in the issues since last week and at my calendar. For each one-to-one of this week, write me what went well, what is stuck and one question to ask.",
+  when: { times: ["08:00"], days: ["mon"], every_minutes: null },
+  tell: "every-time",
+  today: false,
+};
+const meals = {
+  job_id: "job-meals",
+  title: "Plan the meals",
+  task: "Look at my calendar for the evenings of the week. Write a meal for each one, quick where I come home late, and a list of what to buy.",
+  when: { times: ["18:00"], days: ["sun"], every_minutes: null },
+  tell: "every-time",
+  today: false,
+};
+const asked = (letter, rest = {}) => ({
+  ask_id: `ask-${letter}`,
+  session_id: pip,
+  by: "heinzel",
+  why: "",
+  access: null,
+  heinzel: null,
+  digest: digest(letter),
+  asked_at: "2026-03-04T19:00:00Z",
+  state: "open",
+  has: read(),
+  problem: null,
+  ...rest,
+});
+/** What a press for a finger is looked at in, when a state is looked at as a whole. */
+const PARTS = /^(Jobs|What it may use|Waiting for|Pip asks)/;
+const at = (hours) => new Date(Date.now() + hours * 3_600_000).toISOString();
+/** The next full hour of `every` hours, counted from 06:00 UTC, which is 07:00 in Berlin in winter. */
+const nextFull = (every, more = 0, from = 6) => {
+  const [step, shift] = [every * 3_600_000, from * 3_600_000];
+  return new Date((Math.floor((Date.now() - shift) / step) + 1) * step + shift + more * 3_600_000).toISOString();
+};
+const WATCHED =
+  "## One thing needs you\n\nThe page answers. I could **not find out** whether links are dead: the program that looks is not there.\n\n- Look at `links`.";
+const DAY =
+  "## Two meetings, and an hour for yourself\n\nThe dentist is at 11:00, and the call with your sister at 17:30. Nothing meets.\n\n- **Prepare**: the insurance card.\n- **Buy**: plums, for the cake you want to bring on Friday.\n- **Do not forget**: the parcel at the neighbour's.";
+const run = (id, rest = {}) => ({
+  run_id: id,
+  job_id: blog.job_id,
+  meant_for: at(-3),
+  started_at: at(-3),
+  seconds: 38,
+  outcome: "done",
+  reason: "",
+  report: WATCHED,
+  ...rest,
+});
+
+const NOT_YET = "hz can't do this yet; you can say no, or leave the question open";
+
+/** hz as the page sees it: one Heinzel, its jobs, and what a press does. */
+function workspace({
+  jobs = [],
+  asks = [],
+  access = read(),
+  role = "",
+  service = true,
+  refuse = null,
+  messages = [],
+  files = [],
+  ai = "claude-code",
+  widgets = [],
+} = {}) {
+  const none = () => ({ session_id: pip, items: [], next_cursor: null });
+  const now = { jobs, asks, access, role, service, runs: jobs.length ? [run("run-1")] : [], saved: [] };
+  const problem =
+    ai === "claude-code"
+      ? null
+      : "Heinzels work through Claude Code for now. This hz uses Codex. Choose Claude Code in Settings, AI.";
+  const presses = [];
+  const state = () => ({
+    session_id: pip,
+    role: now.role,
+    jobs: now.jobs,
+    access: now.access,
+    asks: now.asks,
+    problem,
+    service: now.service,
+    zone: "Europe/Berlin",
+    home: "/Users/ada",
+    readable: ["work-items", "calendar"],
+  });
+  const session = () => ({
+    session_id: pip,
+    heinzel_id: pip,
+    kind: "heinzel",
+    name: "Pip",
+    appearance: { age: "grown", build: "regular", accessories: ["scarf"], hat: "teal" },
+    profile_revision: 1,
+    contract_version: null,
+    state: "awake",
+    last_seq: 1,
+    messages,
+    pending_actions: [],
+    questions: [],
+    contracts: [],
+    attachments: [],
+    costs: { spent_usd: 0, session_max_usd: 2, message_max_usd: 0.2, unknown_turns: 0 },
+    schedule: null,
+    has_more: false,
+  });
+  const answers = {
+    "/api/heinzel/session": session,
+    "/api/heinzel/new-chat": session,
+    "/api/system/runner/chat/heinzel-actions": () => [],
+    "/api/heinzel/sessions": () => ({
+      sessions: [
+        {
+          session_id: pip,
+          name: "Pip",
+          appearance: { age: "grown", build: "regular", accessories: ["scarf"], hat: "teal" },
+          state: "awake",
+          last_seq: 1,
+          updated_at: at(-1),
+          waiting_count: now.asks.length,
+          runs_last_hour: 0,
+          queued_runs: 0,
+          last_run_failed: false,
+          last_approved_at: null,
+          activity: now.asks.length ? "waiting_for_you" : "idle",
+        },
+      ],
+    }),
+    "/api/heinzel/level": () => ({
+      session_id: pip,
+      profile_revision: 1,
+      level: "auto",
+      provider: null,
+      model: null,
+      problem,
+      runs_as: null,
+    }),
+    "/api/ai/access/list": () => ({
+      selected: ai,
+      options: [
+        { name: "claude-code", title: "Claude Code", core_engine: false, plugin: null, models: [] },
+        { name: "codex", title: "Codex", core_engine: false, plugin: null, models: [] },
+      ],
+    }),
+    "/api/ai/models": () => ({ access: "claude-code", title: "Claude Code", billing: "plan", models: [], efforts: [] }),
+    "/api/heinzel/data-rights": () => ({
+      session_id: pip,
+      ai: "Claude Code",
+      allowed: [],
+      questions: [],
+      missed: [],
+      kept_in: null,
+    }),
+    "/api/heinzel/latest-scheduled-agent-proposal": () => null,
+    "/api/heinzel/latest-profile-proposal": () => null,
+    // The older records: nothing in them, but for one file where a walk looks into the fold.
+    "/api/heinzel/personal-artifacts": () => ({ session_id: pip, artifacts: files }),
+    "/api/heinzel/notification-proposals": none,
+    "/api/heinzel/skill-drafts": none,
+    "/api/heinzel/agent-schedules": none,
+    "/api/heinzel/connected-read-options": () => [],
+    "/api/heinzel/connected-read-state": () => ({ session_id: pip, status: "none", proposal: null }),
+    "/api/heinzel/connected-read-set-proposal": () => null,
+    "/api/heinzel/latest-source-suggestion-view": () => null,
+    "/api/heinzel/latest-source-set-suggestion-view": () => null,
+    "/api/heinzel/latest-schedule-suggestion-view": () => null,
+    "/api/heinzel/release-draft-activity": () => [],
+    "/api/system/daemon/status": () => ({ installed: service, platform: "darwin", paused: false }),
+    "/api/system/config/show": () => ({ settings: [] }),
+    "/api/system/notify/push": () => ({ feature: true, on: false, kinds: {}, devices: [], detail: "", share: false }),
+    "/api/system/ui/widgets": (_, query) => widgets.filter(({ id }) => id === (query.get("item") ?? id)),
+    "/api/heinzel/jobs": (_, query) => (query.get("session_id") === born ? now.born : state()),
+    "/api/heinzel/set-role": ({ role: said }) => {
+      now.role = said;
+      return state();
+    },
+    "/api/heinzel/save-job": ({ session_id, at = [], days = [], every_minutes = null, ...job }) => {
+      const kept = {
+        ...job,
+        job_id: job.job_id || `job-${now.jobs.length + 1}`,
+        title: job.title.trim() || job.task.slice(0, 60),
+        when: { times: at, days, every_minutes },
+      };
+      now.saved.push(kept);
+      const view = { job: kept, state: "on", next_run: nextFull(24), last_run: null };
+      now.jobs = now.jobs.some((one) => one.job.job_id === kept.job_id)
+        ? now.jobs.map((one) => (one.job.job_id === kept.job_id ? { ...one, job: kept } : one))
+        : [...now.jobs, view];
+      return state();
+    },
+    "/api/heinzel/ask-access": ({ access: wanted }) => {
+      const ask = asked("c", { by: "person", access: wanted, has: now.access });
+      now.asks = [...now.asks.filter((open) => !open.access), ask];
+      return ask;
+    },
+    "/api/heinzel/take-access": () => {
+      now.access = read();
+      return state();
+    },
+    "/api/heinzel/answer-ask": (press) => {
+      presses.push(press);
+      const ask = now.asks.find((open) => open.ask_id === press.ask_id);
+      if (press.yes && ask.heinzel?.name === "Mo") return { status: 400, error: NOT_YET };
+      if (refuse && press.digest === refuse.old) {
+        now.asks = [refuse.next];
+        return { status: 409, error: "This is not the text you saw; look at the question again before you answer" };
+      }
+      assert.equal(press.digest, ask.digest, "the press names the text that was shown");
+      now.asks = now.asks.filter((open) => open !== ask);
+      if (press.yes && ask.heinzel) {
+        const [job] = ask.heinzel.jobs;
+        const first = { ...run("run-first"), job_id: job.job_id, outcome: "running", seconds: null, report: "" };
+        const next_run = nextFull(job.when.every_minutes ? 1 : 24);
+        now.born = {
+          ...state(),
+          session_id: born,
+          access: ask.heinzel.access,
+          jobs: [{ job, state: "on", next_run, last_run: first }],
+        };
+        return { ...state(), created: born };
+      }
+      if (press.yes) now.access = ask.access;
+      return state();
+    },
+    "/api/heinzel/run-job-now": ({ job_id }) => {
+      const begun = run("run-now", {
+        job_id,
+        meant_for: null,
+        started_at: at(0),
+        outcome: "running",
+        seconds: null,
+        report: "",
+      });
+      now.runs = [begun, ...now.runs];
+      const view = now.jobs.find((one) => one.job.job_id === job_id);
+      view.last_run = begun;
+      return begun;
+    },
+    "/api/heinzel/pause-job": () => {
+      now.jobs = now.jobs.map((view) => ({ ...view, state: "paused", next_run: null }));
+      return state();
+    },
+    "/api/heinzel/resume-job": () => {
+      now.jobs = now.jobs.map((view) => ({ ...view, state: "on", next_run: at(5) }));
+      return state();
+    },
+    "/api/heinzel/remove-job": () => {
+      now.jobs = [];
+      return state();
+    },
+    "/api/heinzel/job-runs": () => now.runs,
+    "/api/heinzel/job-run": (_, query) => now.runs.find((one) => one.run_id === query.get("run_id")),
+  };
+  /** The run that was tried is over: the next read finds its report. */
+  const finish = () => {
+    const over = { ...run("run-now"), meant_for: null, report: DAY };
+    now.runs = now.runs.map((one) => (one.outcome === "running" ? { ...over, job_id: one.job_id } : one));
+    now.jobs = now.jobs.map((view) => ({ ...view, last_run: now.runs[0] }));
+  };
+  return { answers, presses, finish, now };
+}
+
+async function opened(browser, { width, mode, engine, view, name = view, hz }) {
+  const phone = width < 700;
+  const context = await browser.newContext({
+    viewport: { width, height: phone ? 844 : 900 },
+    timezoneId: "America/New_York", // the person reads elsewhere: the job's times stay the workspace's
+    ...(phone ? { hasTouch: true, isMobile: true } : {}),
+  });
+  const page = await context.newPage();
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(String(error)));
+  page.on("dialog", (dialog) => errors.push(`a dialog opened: ${dialog.message()}`));
+  await page.route(
+    (url) => url.pathname.startsWith("/api/"),
+    async (route) => {
+      const request = route.request();
+      const url = new URL(request.url());
+      const answer = hz.answers[url.pathname];
+      const body = answer?.(request.postDataJSON(), url.searchParams);
+      if (body?.events) await route.fulfill({ contentType: "text/event-stream", body: body.events });
+      else if (body === undefined)
+        await route.fulfill({ status: 404, json: { error: `no answer for ${url.pathname}` } });
+      else await route.fulfill({ status: Number.isInteger(body?.status) ? body.status : 200, json: body });
+    },
+  );
+  await page.goto(`${base}/e2e/heinzel-jobs.html?mode=${mode}&view=${view}&heinzel=${pip}`);
+  const press = (target) => (phone ? target.tap() : target.click());
+  let shot = 0;
+  /** Every state is checked as it stands: names, contrast, nothing wider than the screen, targets for a finger. */
+  const sound = async (state, part) => {
+    const target = part ?? page.locator("body");
+    await target.scrollIntoViewIfNeeded();
+    await page.evaluate(() => Promise.all(document.getAnimations().map((one) => one.finished.catch(() => null))));
+    shot += 1;
+    if (pictures) {
+      const file = `${String(shot).padStart(2, "0")}-${name}-${state}-${engine}-${width}-${mode}.png`;
+      await page.screenshot({ path: `${pictures}/${file}`, fullPage: !(await page.locator("dialog[open]").count()) });
+    }
+    await page.evaluate(axe);
+    const violations = await target.evaluate(async (node) => {
+      const found = await window.axe.run(node, {
+        runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] },
+      });
+      return found.violations.map((item) => `${item.id}: ${item.nodes.map((n) => n.target.join(" ")).join("; ")}`);
+    });
+    assert.deepEqual(violations, [], `axe on ${state} in ${mode} at ${width}`);
+    const wide = await page.evaluate(
+      () =>
+        [...document.querySelectorAll("body *")]
+          .filter((one) => one.getBoundingClientRect().right > innerWidth + 0.5)
+          .filter((one) => !one.closest(".sr-only")).length,
+    );
+    assert.equal(wide, 0, `${state} fits the screen at ${width}`);
+    if (phone)
+      // Of the whole page only the parts this journey is about: the older sections have checks of their own.
+      for (const button of await (part ?? page.getByRole("region", { name: PARTS })).getByRole("button").all())
+        if (await button.isVisible()) {
+          const box = await button.boundingBox();
+          assert.ok(box.height >= 43.5, `${await button.textContent()} is large enough for a finger in ${state}`);
+        }
+  };
+  return { page, context, press, sound, errors, phone };
+}
+
+const rowOf = (page, title) =>
+  page.getByRole("listitem").filter({ has: page.getByRole("heading", { name: new RegExp(`^${title}`), level: 3 }) });
+
+async function says(card, parts) {
+  const text = await card.textContent();
+  for (const part of parts) assert.ok(text.includes(part), `the card says: ${part}`);
+  return text;
+}
+
+/** hz has it: the last job it was given holds this. */
+async function saved(page, hz, wanted) {
+  await page.getByText("Saved", { exact: true }).waitFor();
+  const [key, value] = Object.entries(wanted)[0];
+  const until = Date.now() + scaled(10_000);
+  while (JSON.stringify(hz.now.saved.at(-1)?.[key]) !== JSON.stringify(value)) {
+    assert.ok(Date.now() < until, `hz has ${key}: ${JSON.stringify(hz.now.saved.at(-1))}`);
+    await page.waitForTimeout(50);
+  }
+}
+
+/** A private life: from nothing to a prepared day, with a text box, a time and one press for the calendar. */
+async function day(options) {
+  const hz = workspace();
+  const { page, context, press, sound, errors } = await opened(options.browser, { ...options, view: "day", hz });
+  await page.getByText("No job yet. Pip does something only when you write to it.").waitFor();
+  assert.equal(await page.getByRole("region", { name: "Older records" }).count(), 0, "nothing old, no fold");
+  await sound("empty");
+  await press(page.getByRole("button", { name: "Say what Pip is there for" }));
+  await page
+    .getByRole("textbox", { name: "What is Pip there for?" })
+    .fill("Keep my day in order, so that I can write.");
+  await press(page.getByRole("button", { name: "Save", exact: true }).first());
+  await page.getByText("Keep my day in order, so that I can write.").waitFor();
+
+  await press(page.getByRole("button", { name: "Give it a job" }));
+  const form = page.getByRole("form", { name: "Give it a job" });
+  await press(form.getByRole("button", { name: "Give it this job" }));
+  await form.getByText("Say what it should do.").waitFor();
+  const task = form.getByRole("textbox", { name: "What should Pip do?" });
+  await task.fill("Look at my calendar. Tell me what today brings, and remind me of one thing I would forget.");
+  await form.getByRole("combobox", { name: "When" }).selectOption("weekdays");
+  await form.getByRole("textbox", { name: /^A short name/ }).fill("Prepare my day");
+  await sound("new", form);
+  await press(form.getByRole("button", { name: "Give it this job" }));
+  await form.waitFor({ state: "detached" });
+  const card = rowOf(page, "Prepare my day");
+  await card.getByText("Weekdays at 07:00").waitFor();
+
+  // From here on it saves itself, each change on its own and nothing beside it.
+  await card.getByLabel("At", { exact: true }).fill("06:30");
+  await saved(page, hz, { when: { times: ["06:30"], days: ["mon", "tue", "wed", "thu", "fri"], every_minutes: null } });
+  await card.getByText("Weekdays at 06:30").waitFor();
+  await card
+    .getByRole("textbox", { name: "What should Pip do?" })
+    .fill("Look at my calendar. Tell me what today brings, and where I have an hour for myself.");
+  await saved(page, hz, {
+    task: "Look at my calendar. Tell me what today brings, and where I have an hour for myself.",
+  });
+  await press(card.getByRole("switch", { name: "Show its report on your Today page" }));
+  await saved(page, hz, { today: true });
+  assert.deepEqual(hz.now.saved.at(-1).when.times, ["06:30"]);
+  await sound("job");
+
+  const may = page.getByRole("region", { name: "What it may use" });
+  await may.getByText("Not possible here yet: your mail and your documents.").waitFor();
+  await sound("may-nothing", may);
+  await press(may.getByRole("button", { name: "Let it read: your calendars" }));
+  const ask = may.getByRole("region", { name: "Let Pip use this in its jobs?" });
+  await says(ask, [
+    "Reads your calendars",
+    "Only reads: nothing is sent, changed or deleted",
+    "For all of its jobs, until you take it back",
+  ]);
+  await sound("may-ask", may);
+  assert.equal(hz.now.access.may.length, 0, "nothing counts before the press on the card");
+  await press(ask.getByRole("button", { name: "Allow" }));
+  await may.getByText("Pip may use this in its jobs now.").waitFor();
+  await may.getByRole("button", { name: "Take back: Reads your calendars" }).waitFor();
+  assert.deepEqual(hz.presses, [{ session_id: pip, ask_id: "ask-c", digest: digest("c"), yes: true }]);
+  await sound("may-yes", may);
+
+  await press(card.getByRole("button", { name: "Try it now" }));
+  await card.getByText("Working now").first().waitFor();
+  hz.finish();
+  await press(card.getByText(/when you asked/).last());
+  await card.getByText("the insurance card", { exact: false }).waitFor({ timeout: scaled(15_000) });
+  await sound("run");
+  await press(card.getByRole("button", { name: "Pause" }));
+  await card.getByText("It runs again when you say so.").waitFor();
+  await press(may.getByRole("button", { name: "Take back: Reads your calendars" }));
+  await may.getByText("Taken back. Pip works on without it.").waitFor();
+  await sound("paused");
+  await press(card.getByRole("button", { name: "Remove" }));
+  const sure = page.getByRole("alertdialog", { name: "Remove Prepare my day?" });
+  await sure.waitFor();
+  await sound("remove", sure);
+  await press(sure.getByRole("button", { name: "Remove" }));
+  await page.getByText("No job yet.", { exact: false }).waitFor();
+  assert.deepEqual(errors, []);
+  await context.close();
+}
+
+/** A watch over a project: twice a night, in one folder. Its times are none of the few choices, and none is lost. */
+async function watch(options) {
+  const hz = workspace({
+    jobs: [{ job: blog, state: "on", next_run: at(5), last_run: run("run-1") }],
+    access: { may: [{ kind: "folder", folder: "/Users/ada/blog" }] },
+    role: "Look after my blog, so that I can write.",
+    service: false,
+    files: [
+      {
+        session_id: pip,
+        request_id: "file-1",
+        provider: "google",
+        provenance: "principal-submitted",
+        kind: "document",
+        ref: "https://docs.google.com/document/d/abcdefghijk/edit",
+      },
+    ],
+  });
+  const { page, context, press, sound, errors } = await opened(options.browser, { ...options, view: "watch", hz });
+  const card = rowOf(page, blog.title);
+  await card.getByText("Every day at 00:25 and 07:25").first().waitFor();
+  await page.getByText("No job starts by itself, because the background service is off.").waitFor();
+  const task = card.getByRole("textbox", { name: "What should Pip do?" });
+  await task.fill(`${blog.task} Leave out what I know already.`);
+  await saved(page, hz, { task: `${blog.task} Leave out what I know already.` });
+  assert.deepEqual(hz.now.saved.at(-1), { ...blog, task: `${blog.task} Leave out what I know already.` });
+  await press(card.getByText(/^(Today|Yesterday) at/).last());
+  await card.getByText("the program that looks is not there", { exact: false }).waitFor();
+  const may = page.getByRole("region", { name: "What it may use" });
+  await may.getByText("Works in ~/blog and may run any command there, with your rights").waitFor();
+  assert.equal(await may.getByRole("button", { name: /^Let it read/ }).count(), 0, "a folder or data, never both");
+  assert.equal(await page.locator("pre").count(), 0, "no command stands anywhere");
+  await sound("page");
+  // What an older Heinzel still holds stands folded at the foot, and only that.
+  const older = page.getByRole("region", { name: "Older records" });
+  await older.getByText("Associated files").waitFor({ state: "detached" });
+  await press(older.getByRole("heading", { name: "Older records" }));
+  await older.getByText("Google Doc", { exact: false }).first().waitFor();
+  assert.doesNotMatch(await older.textContent(), /could not|Notification drafts|Connected read|Skill draft/);
+  await sound("older");
+  assert.deepEqual(errors, []);
+  await context.close();
+}
+
+/** Leading a team: Pip asks on Today for one thing more, the text changes under the press, and the new one gets a yes. */
+async function today(options) {
+  const wish = asked("a", {
+    why: "You looked into the issues before every one-to-one last week. I could do it on Monday morning.",
+    access: read("calendar", "work-items"),
+    has: read("calendar"),
+  });
+  const newer = { ...wish, ask_id: "ask-b", digest: digest("b"), why: "I need the issues for your one-to-ones." };
+  const hz = workspace({
+    jobs: [{ job: talks, state: "on", next_run: at(5), last_run: null }],
+    access: read("calendar"),
+    asks: [wish],
+    refuse: { old: wish.digest, next: newer },
+  });
+  const { page, context, press, sound, errors } = await opened(options.browser, { ...options, view: "today", hz });
+  const card = page.getByRole("region", { name: "Pip asks for more access" });
+  await card.waitFor();
+  const text = await says(card, [wish.why]);
+  const order = ["New", "Reads your issues", "It may use already", "Reads your calendars"].map((part) =>
+    text.indexOf(part),
+  );
+  assert.deepEqual(
+    order,
+    order.toSorted((one, other) => one - other),
+    "what is new stands first",
+  );
+  await sound("asks");
+  await press(card.getByRole("button", { name: "Allow" }));
+  await card.getByText("This question has changed.", { exact: false }).waitFor();
+  await card.getByText(newer.why).waitFor();
+  await sound("changed", card);
+  await press(card.getByRole("button", { name: "Allow" }));
+  await page.getByText("Pip may use this in its jobs now.").waitFor();
+  assert.deepEqual(
+    hz.presses.map(({ digest: named, yes }) => [named, yes]),
+    [
+      [digest("a"), true],
+      [digest("b"), true],
+    ],
+  );
+  assert.deepEqual(errors, []);
+  await context.close();
+}
+
+const born = "hz-01ARZ3NDEKTSV4RRFFQ69G5FBB";
+const kuno = {
+  name: "Kuno",
+  role: "Tells you the time, once an hour.",
+  appearance: { age: "old", beard: "long", hat: "ochre", shirt: "blue", build: "round", accessories: [] },
+  access: read(),
+  jobs: [
+    {
+      job_id: "job-time",
+      title: "Tell the time",
+      task: "Send me a notification with the current time.",
+      when: { times: [], days: [], every_minutes: 60 },
+      tell: "every-time",
+      today: false,
+    },
+  ],
+};
+const helga = {
+  name: "Helga",
+  role: "Reads your mail and your calendars and writes you a short brief for the day.",
+  appearance: { age: "grown", beard: "none", hat: "green", shirt: "rose", build: "regular", accessories: ["scarf"] },
+  access: read("mail", "calendar"),
+  jobs: [
+    {
+      job_id: "job-brief",
+      title: "Morning brief",
+      task: "Look at my mail and my calendars. Say what is on today, which mails need an answer and what to watch out for.",
+      when: { times: ["07:00"], days: [], every_minutes: null },
+      tell: "never",
+      today: true,
+    },
+  ],
+};
+
+/** The first thing anybody asks for: a Heinzel made in the chat, with one card and one press. */
+async function created(options) {
+  for (const [heinzel, wish, reply, facts, after] of [
+    [
+      kuno,
+      "Create a Heinzel that pushes a notification with the current time, once an hour.",
+      "This is who I would suggest. One press and it begins.",
+      [
+        "Every hour, on the hour, day and night",
+        "A notification each time, on th", // this Mac; on a phone, the Mac hz runs on
+        "Needs no access to anything of yours",
+        "Uses a little of your Claude plan",
+        "Pause or retire Kuno at any time",
+      ],
+      /^Created\. The first notification is on its way, the next one comes (tomorrow )?at \d\d:\d\d\.$/,
+    ],
+    [
+      helga,
+      "Create a calendar assistant, let's call her Helga. She writes me a brief every morning from my mail and my calendars.",
+      "You named no time, so I suggest 07:00.",
+      [
+        "Morning brief, every day at 07:00",
+        "Shows its report on your Today page",
+        "Reads your mail",
+        "Reads your calendars",
+        "Only reads: nothing is sent, changed or deleted",
+        "Uses a little of your Claude plan",
+        "Pause or retire Helga at any time",
+      ],
+      /^Created\. It is writing its first report, the next one comes (tomorrow )?at \d\d:\d\d\.$/,
+    ],
+  ]) {
+    const said = (seq, role, text) => ({ id: `m${seq}`, seq, role, text, status: "completed", at: at(0) });
+    const hz = workspace({
+      asks: [asked("e", { heinzel })],
+      messages: [said(1, "user", wish), said(2, "assistant", reply)],
+    });
+    const name = heinzel.name.toLowerCase();
+    const { page, context, press, sound, errors } = await opened(options.browser, {
+      ...options,
+      view: "chat",
+      name,
+      hz,
+    });
+    const card = page.getByRole("region", { name: heinzel.name, exact: true });
+    await card.waitFor();
+    await card.getByText("Uses a little of your Claude plan").waitFor();
+    await says(card, [heinzel.role, ...facts]);
+    assert.deepEqual(await card.getByRole("button").allTextContents(), [`Create ${heinzel.name}`, "Not now"]);
+    assert.equal(await card.getByRole("textbox").count(), 0, "nothing on the card is typed into");
+    await sound("card", card);
+    for (const words of [heinzel.jobs[0].title, heinzel.jobs[0].task]) {
+      assert.ok(
+        await card.getByText(words, { exact: true }).isVisible(),
+        `the yes covers it, so it is shown: ${words}`,
+      );
+    }
+    await press(card.getByRole("button", { name: `Create ${heinzel.name}` }));
+    await page.getByText(after).waitFor();
+    assert.deepEqual(hz.presses, [{ session_id: pip, ask_id: "ask-e", digest: digest("e"), yes: true }]);
+    const link = page.getByRole("link", { name: `Open ${heinzel.name}` });
+    assert.equal(await link.getAttribute("href"), `/heinzel/${born}`);
+    await page.getByText("Change its time, pause it or retire it there.").waitFor();
+    await sound("created", link);
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+}
+
+const BRIEF = `Good morning. **Two meetings, and an hour for yourself** before noon.
+
+## On today
+
+- 09:30 The team, 30 minutes. The agenda is empty; last week you wanted to talk about the holidays.
+- 14:00 The dentist, Lindenweg 4. Leave at 13:35, and take the insurance card.
+- 18:30 Mia plays the flute at school. It stands in the family calendar only.
+
+## Mails that need an answer
+
+- Jonas asks whether Saturday at ten is still fine.
+- The landlord wants to read the meters on [one of three days](https://example.org/meters), and an answer by Friday.
+
+## What to watch out for
+
+The dentist and the call with the bank overlap by a quarter of an hour. I could not read the mailbox *post@example.org*, so something may be missing from it.`;
+const POST = `We baked bread for the street again, forty loaves in one afternoon.
+
+What we learned: start the dough the evening before, and ask three neighbours for their ovens. **Nobody needs a big kitchen for this.**
+
+The next one is on 7 March, from noon.`;
+const widget = (name, order, shown) => ({
+  id: `heinzel:${name}`,
+  module: "heinzel",
+  plugin: null,
+  order,
+  refresh: 60,
+  slots: { today: true },
+  problem: null,
+  views: null,
+  selected: null,
+  menu_bar: null,
+  title: shown.title ?? shown.label,
+  detail: null,
+  widget: shown,
+});
+/** As the server sends a whole text: a card with its start for an older app, and the text it stands for. */
+const whole = (text) => ({
+  kind: "card",
+  title: text.title,
+  body: text.text.slice(0, 280),
+  tone: "neutral",
+  icon: null,
+  actions: text.actions ?? [],
+  size: null,
+  whole: { kind: "text", actions: [], size: null, ...text },
+});
+
+/** On Today a report stands whole, with who wrote it and when; a press opens that chat. */
+async function report(options) {
+  const by = ({ name, appearance }) => ({ session_id: pip, name, look: appearance });
+  const early = { kind: "time", at: nextFull(24, -24, 12) };
+  const button = (label, icon) => ({ label, icon, effect: { kind: "navigate", path: "/plugins" } });
+  const hz = workspace({
+    widgets: [
+      widget("brief", 1, whole({ title: "Morning brief", text: BRIEF, made_at: early, heinzel: by(helga) })),
+      widget(
+        "post",
+        2,
+        whole({
+          title: "A post that waits for you",
+          text: POST,
+          made_at: early,
+          heinzel: by(kuno),
+          actions: [
+            button("Publish", "rocket"),
+            button("Say what to change", "message-square"),
+            button("Not now", "clock"),
+          ],
+        }),
+      ),
+      widget("rain", 3, { kind: "metric", label: "Rain today", value: "20%", delta: "Dry until six", tone: "neutral" }),
+    ],
+  });
+  const { page, context, press, sound, errors } = await opened(options.browser, {
+    ...options,
+    view: "today",
+    name: "report",
+    hz,
+  });
+  const card = page.locator('[data-widget="heinzel:brief"]');
+  await card.getByText("The dentist and the call with the bank overlap", { exact: false }).waitFor();
+  await card.getByText(/^Helga, (today|yesterday) at \d\d:\d\d$/).waitFor();
+  const cut = await card.evaluate(
+    (node) =>
+      [node, ...node.querySelectorAll("*")]
+        .filter((one) => getComputedStyle(one).overflowY !== "visible" && one.scrollHeight > one.clientHeight + 1)
+        .filter((one) => !one.closest("svg, [data-heinzel]")).length,
+  );
+  assert.equal(cut, 0, "the text stands whole, with nothing to scroll in the card");
+  const post = page.locator('[data-widget="heinzel:post"]');
+  for (const label of ["Publish", "Say what to change", "Not now"])
+    await post.getByRole("button", { name: label }).waitFor();
+  await sound("whole");
+  await press(card.getByRole("button", { name: "Open the chat with Helga" }).last());
+  await page.getByRole("region", { name: "Chat" }).getByText("Say hello to Pip.").waitFor();
+  assert.deepEqual(errors, []);
+  await context.close();
+}
+
+/** Heinzels can't work through every AI yet: the chat says so before anybody types, and shows where to change it. */
+async function otherAi(options) {
+  const hz = workspace({ ai: "codex" });
+  const { page, context, sound, errors } = await opened(options.browser, { ...options, view: "chat", name: "ai", hz });
+  await page.getByText("Heinzels work through Claude Code for now. This hz uses Codex.").waitFor();
+  const choose = page.getByRole("link", { name: "Choose Claude Code" });
+  assert.match(await choose.getAttribute("href"), /[?&]settings=ai$/);
+  assert.ok(await page.getByRole("textbox", { name: "Message Pip" }).isEnabled());
+  await sound("other", choose);
+  assert.deepEqual(errors, []);
+  await context.close();
+  // On its page the jobs wait for the same reason, said once, with the same way out.
+  const waiting = workspace({ ai: "codex", jobs: [{ job: talks, state: "on", next_run: at(5), last_run: null }] });
+  const its = await opened(options.browser, { ...options, view: "page", name: "ai-page", hz: waiting });
+  await its.page.getByText("Heinzels work through Claude Code for now. This hz uses Codex.").first().waitFor();
+  await its.page.getByRole("link", { name: "Choose Claude Code" }).waitFor();
+  assert.equal(await its.page.getByText(/^Runs next/).count(), 0, "no next run is promised");
+  await its.sound("waits");
+  assert.deepEqual(its.errors, []);
+  await its.context.close();
+}
+
+/** In the chat a run is one line; what hz can't do yet is a sentence, and a no still goes through. */
+async function chat(options) {
+  const TASK = "Look at my calendar and prepare my day.";
+  const began = { run_id: "run-1", job_id: "job-day", title: "Prepare my day", meant_for: "2026-03-03T06:00:00Z" };
+  const said = (seq, role, text, more = {}) => ({ id: `m${seq}`, seq, role, text, status: "completed", ...more });
+  const hz = workspace({
+    asks: [
+      asked("e", {
+        why: "The meals are a work of their own, and I would forget them beside your days.",
+        heinzel: {
+          name: "Mo",
+          role: "Plan what we eat, so that nobody has to think of it at six.",
+          appearance: {},
+          access: read("calendar"),
+          jobs: [meals],
+        },
+      }),
+    ],
+    messages: [
+      said(1, "user", TASK, { at: "2026-03-03T06:00:03Z", job_run: { ...began, outcome: "done" } }),
+      said(2, "assistant", DAY, { turn_id: "t1", at: "2026-03-03T06:00:41Z" }),
+      said(3, "user", TASK, {
+        at: "2026-03-04T06:00:03Z",
+        job_run: { ...began, run_id: "run-2", meant_for: "2026-03-04T06:00:00Z", outcome: "failed" },
+      }),
+    ],
+  });
+  hz.now.runs = [run("run-2", { outcome: "failed", reason: "Your calendar did not answer.", report: "" })];
+  const { page, context, press, sound, errors } = await opened(options.browser, { ...options, view: "chat", hz });
+  await page.getByText("Prepare my day, 07:00", { exact: true }).first().waitFor();
+  const failed = page.getByText("Your calendar did not answer.");
+  await failed.waitFor();
+  await sound("lines", failed);
+  assert.equal(await page.getByText(TASK).count(), 0, "the task is not a message");
+  const card = page.getByRole("region", { name: /Mo/ }).last();
+  await card.getByText("Plan what we eat, so that nobody has to think of it at six.").waitFor();
+  await sound("another", card);
+  await press(card.getByRole("button", { name: "Create Mo" }));
+  await card.getByText(`${NOT_YET}.`).waitFor();
+  await sound("not-yet", card);
+  await press(card.getByRole("button", { name: "Not now" }));
+  await page.getByText("All right. Nothing was created.").waitFor();
+  assert.deepEqual(errors, []);
+  await context.close();
+}
+
+/** Nobody to talk to yet: a message box, and the first message makes one, whose card comes into view by itself. */
+async function first(options) {
+  const WISH = "Create a Heinzel that pushes a notification with the current time, once an hour.";
+  const messages = [];
+  const hz = workspace({ messages });
+  const { "/api/heinzel/sessions": listed, "/api/heinzel/new-chat": made } = hz.answers;
+  const wanted = [];
+  const others = [
+    { session_id: "hz-01ARZ3NDEKTSV4RRFFQ69G5FB1", name: "Berta", state: "awake", activity: "idle" },
+    { session_id: "hz-01ARZ3NDEKTSV4RRFFQ69G5FB2", name: "Ole", state: "retired", activity: "idle" },
+  ];
+  Object.assign(hz.answers, {
+    "/api/heinzel/list": () => ({ directories: [], filtered: false, heinzelmaennchen: [], next: [] }),
+    "/api/heinzel/sessions": () => (wanted.length ? listed() : { sessions: [] }),
+    "/api/heinzel/new-chat": (body) => {
+      wanted.push(body);
+      return made();
+    },
+    "/api/heinzel/chat": ({ request_id, message }) => {
+      messages.push({ id: request_id, seq: 1, role: "user", text: message, status: "pending", at: at(0) });
+      return { session_id: pip, request_id, disposition: "queued", inbox_position: 1 };
+    },
+    // Streamed: the answer is the last event.
+    "/api/stream/heinzel/answer-chat": ({ request_id }) => {
+      messages[0].status = "completed";
+      const text = "This is who I would suggest. One press and it begins. You can change its words and its time later.";
+      messages.push({ id: "m2", seq: 2, role: "assistant", text, status: "completed", turn_id: "t1", at: at(0) });
+      hz.now.asks = [asked("e", { heinzel: kuno })];
+      const answer = { session_id: pip, request_id, message: { role: "assistant", text } };
+      return { events: `event: result\ndata: ${JSON.stringify({ data: answer })}\n\n` };
+    },
+  });
+  const { page, context, press, sound, errors } = await opened(options.browser, { ...options, view: "list", hz });
+  const box = page.getByRole("textbox", { name: "Say what you want done." });
+  await box.waitFor();
+  assert.equal(await page.getByRole("button").count(), 1, "nothing to choose, only to say");
+  await sound("fresh");
+  await box.fill(WISH);
+  await press(page.getByRole("button", { name: "Send", exact: true }));
+  const card = page.getByRole("region", { name: "Kuno", exact: true });
+  await card.waitFor();
+  await card.getByText("Uses a little of your Claude plan").waitFor();
+  const create = card.getByRole("button", { name: "Create Kuno" });
+  // Its buttons stand in the conversation's own scroll area, above the composer, without a hand on the page.
+  await page.waitForFunction(() => {
+    const [button] = [...document.querySelectorAll("button")].filter((one) => one.textContent === "Create Kuno");
+    const list = button?.closest(".overflow-y-auto")?.getBoundingClientRect();
+    const own = button?.getBoundingClientRect();
+    return own && own.top >= list.top && own.bottom <= list.bottom;
+  });
+  assert.equal(await page.getByText("Not answered").count(), 0);
+  assert.equal(wanted.length, 1);
+  assert.equal(messages[0].text, WISH);
+  await sound("first-card", create);
+  assert.deepEqual(errors, []);
+  await context.close();
+  // The same page later: each with its picture, its name and what it does next.
+  hz.now.asks = [];
+  hz.now.jobs = [{ job: kuno.jobs[0], state: "on", next_run: nextFull(1), last_run: null }];
+  const mine = hz.answers["/api/heinzel/jobs"];
+  Object.assign(hz.answers, {
+    "/api/heinzel/sessions": () => ({
+      sessions: [...listed().sessions, ...others.map((one) => ({ ...listed().sessions[0], appearance: {}, ...one }))],
+    }),
+    "/api/heinzel/jobs": (body, query) => ({
+      ...mine(body, query),
+      session_id: query.get("session_id"),
+      ...(query.get("session_id") === pip ? {} : { jobs: [], asks: [] }),
+    }),
+  });
+  const later = await opened(options.browser, { ...options, view: "list", hz });
+  await later.page.getByRole("link", { name: /^Pip Next (tomorrow )?at \d\d:\d\d$/ }).waitFor();
+  await later.page.getByRole("link", { name: "Berta Has no job yet" }).waitFor();
+  await later.page.getByRole("link", { name: "Ole Retired" }).waitFor();
+  await later.page.getByRole("button", { name: /^Send to / }).waitFor();
+  await later.sound("all");
+  assert.deepEqual(later.errors, []);
+  await later.context.close();
+}
+/** A fresh chat is one box to say what one wants; behind its quiet button the first meeting asks what the Heinzel is
+ * there for, in the person's words, and hz keeps them. */
+async function meet(options) {
+  const hz = workspace();
+  const { page, context, press, sound, errors } = await opened(options.browser, { ...options, view: "meet", hz });
+  const box = page.getByRole("textbox", { name: "Say what you want done." });
+  await box.waitFor();
+  await sound("box");
+  await press(page.getByRole("button", { name: "Choose a name and a look first" }));
+  const role = page.getByRole("textbox", { name: "What is it there for?" });
+  await role.waitFor();
+  assert.equal(await box.count(), 0, "one question at a time");
+  const list = page.getByRole("list", { name: "Suggestions" });
+  assert.equal(await list.getByRole("button").count(), 3);
+  await press(list.getByRole("button").first());
+  assert.equal(await role.inputValue(), await list.getByRole("button").first().textContent());
+  await role.fill("Look after my blog, so that I can write.");
+  await sound("role", list);
+  await press(page.getByRole("button", { name: "Start", exact: true }));
+  await page.waitForFunction((id) => document.documentElement.dataset.made === id, pip);
+  assert.equal(hz.now.role, "Look after my blog, so that I can write.");
+  assert.deepEqual(errors, []);
+  await context.close();
+}
+
+/** Each width and each engine sees light and dark once; for pictures, or for one alone, all of them. */
+const modes = (engine, width) =>
+  pictures || only ? ["light", "dark"] : [(engine === "chromium") === (width === 390) ? "light" : "dark"];
+
+const server = await journeyServer("heinzel-jobs");
+await server.listen();
+const address = server.httpServer.address();
+assert(address && typeof address !== "string");
+const base = `http://127.0.0.1:${address.port}`;
+const outcomes = [];
+try {
+  for (const [engine, launcher] of [
+    ["chromium", chromium],
+    ["webkit", webkit],
+  ]) {
+    const widths = [390, 1280].filter((width) => !only || only === `${engine}-${width}`);
+    if (widths.length === 0) continue;
+    const browser = await launcher.launch();
+    try {
+      for (const width of widths)
+        for (const mode of modes(engine, width)) {
+          const options = { browser, engine, width, mode };
+          try {
+            for (const walk of [first, created, otherAi, report, day, watch, today, chat, meet])
+              if (!walked || walk.name === walked) await walk(options);
+          } catch (error) {
+            // What stood on the screen says more than the line that waited.
+            const page = browser.contexts().at(-1)?.pages().at(-1);
+            const stood = await page?.evaluate(
+              () => (document.querySelector("dialog[open]") ?? document.body).textContent,
+            );
+            console.error(`${engine} ${width} ${mode} stood at: ${stood}`);
+            if (pictures) await page?.screenshot({ path: `${pictures}/failed-${engine}-${width}-${mode}.png` });
+            throw error;
+          }
+          outcomes.push({ browser: engine, width, mode });
+        }
+    } finally {
+      await browser.close();
+    }
+  }
+  console.log(JSON.stringify(outcomes));
+} finally {
+  await server.close();
+}

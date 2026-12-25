@@ -22,6 +22,8 @@ from heinzel.modules.system.daemon import _nothing_due, _run_receipts
 from heinzel.modules.system.daemon._process_use import Waited, process_use
 from heinzel.services.core._error_kind import broke
 from heinzel.services.core._job_start import VARIABLE, JobStart
+from heinzel.services.core._service_mark import VARIABLE as MARK
+from heinzel.services.core._service_mark import ServiceMark
 
 if TYPE_CHECKING:
     from psutil import Process
@@ -187,6 +189,8 @@ class ProcessSpawner:
     """The jobs whose plugin may be loaded alone; every other run loads all plugins."""
     service_start: str = ""
     """Names this start of the background service: its first run checks all receipts (`_run_receipts`)."""
+    mark: ServiceMark | None = None
+    """What tells a child that this service started it (`_service_mark`); None for one that needs no such word."""
 
     def __call__(self, task_id: str, slot: datetime | None) -> "Child":
         """Start the child for one run.
@@ -196,12 +200,12 @@ class ProcessSpawner:
         """
         argv = [*self.command, "system", "daemon", "run-job", task_id, *(["--slot", slot.isoformat()] if slot else [])]
         if self.stderr is None:
-            return self._start(argv, subprocess.DEVNULL, self._environment(task_id))
+            return self._start(argv, subprocess.DEVNULL, self._environment(task_id), self.mark)
         errors = self._errors(self.stderr)
         if errors is None:
-            return self._start(argv, subprocess.DEVNULL, self._environment(task_id))
+            return self._start(argv, subprocess.DEVNULL, self._environment(task_id), self.mark)
         with errors:
-            return self._start(argv, errors, self._environment(task_id))
+            return self._start(argv, errors, self._environment(task_id), self.mark)
 
     @staticmethod
     def _errors(path: Path) -> IO[bytes] | None:
@@ -229,7 +233,11 @@ class ProcessSpawner:
         return {**(os.environ if own is None else own), VARIABLE: start.variable()}
 
     @staticmethod
-    def _start(argv: list[str], errors: int | IO[bytes], environment: dict[str, str] | None) -> "Child":
+    def _start(
+        argv: list[str], errors: int | IO[bytes], environment: dict[str, str] | None, mark: ServiceMark | None
+    ) -> "Child":
+        given = mark.descriptor() if mark is not None else None
+        words = {MARK: str(given)} if given is not None else {}
         listening, telling = os.pipe()
         try:
             process = subprocess.Popen(  # noqa: S603 - the fixed hz command and a registered job id, no shell
@@ -237,10 +245,14 @@ class ProcessSpawner:
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=errors,
-                env={**(os.environ if environment is None else environment), _nothing_due.VARIABLE: str(telling)},
+                env={
+                    **(os.environ if environment is None else environment),
+                    _nothing_due.VARIABLE: str(telling),
+                    **words,
+                },
                 start_new_session=True,
                 close_fds=True,
-                pass_fds=(telling,),
+                pass_fds=(telling,) if given is None else (telling, given),
             )
         except BaseException:
             os.close(listening)

@@ -60,6 +60,9 @@ Chosen option: **every chat in the web app is with a Heinzel.** Checkable statem
 3. **First start.** With no Heinzel yet the panel is "Meet your first Heinzelmännchen": a name, the look, and the first
    mission; Start creates it with `hz heinzel new-chat` and opens its chat. Step 7 of the setup is the same form, so
    there is one first start, not two. New Heinzels after the first come from the header's switcher (New Heinzel).
+   **Amended:** what stands there first is now one message box, and the first message creates the Heinzel, because a
+   person knows what they want done before they know what a Heinzel is; the form waits behind "Choose a name and a look
+   first".
 4. **The header.** The face and the name open the switcher (your Heinzels with their state word, then New Heinzel);
    More holds Search and Details; Close collapses the panel. The reviews, terms and schedules sit behind Details and
    show when More asks or a review link lands on them.

@@ -41,6 +41,7 @@ from heinzel import HeinzelError, JobInactive, JobLet, NothingDue, __version__
 from heinzel.kernel._logging import log_event
 from heinzel.modules.system.daemon import _nothing_due, _run_receipts
 from heinzel.modules.system.daemon._children import ProcessSpawner
+from heinzel.modules.system.daemon._job_list import JobList
 from heinzel.modules.system.daemon._jobs import Due, Job
 from heinzel.modules.system.daemon._ledger import Ledger
 from heinzel.modules.system.daemon._models import (
@@ -72,6 +73,7 @@ from heinzel.services.core._config import config_file_stamp
 from heinzel.services.core._durable_state import StateUnreadableError, load, refused_once
 from heinzel.services.core._error_kind import broke
 from heinzel.services.core._job_start import JobStart, job_starts, loaded_lets
+from heinzel.services.core._service_mark import ServiceMark
 from heinzel.services.install import _replaced_files, _start_check
 
 if TYPE_CHECKING:
@@ -113,6 +115,9 @@ class ResidentService:
     _owed: OwedProof | None = None
     _finishing: bool = False
     """Whether the jobs wait for a change that ended half way (`_owed`)."""
+    _mark: ServiceMark | None = None
+    """What this service hands its children, so that they know who started them."""
+    _list: JobList | None = None
     _outdated = False
     """Whether such a change ended with another hz than this process started from."""
 
@@ -124,6 +129,7 @@ class ResidentService:
         state_dir: Path
         receipts_dir: Path
         log_path: Path
+        compile_error: str | None
 
         @property
         def paused(self) -> bool: ...
@@ -266,6 +272,12 @@ class ResidentService:
         view = resident_view(self._read_state("heartbeat.json"), self._clock())
         return view.supervisor is not None and any(item.id == task and item.running for item in view.tasks)
 
+    def serving(self) -> bool:
+        """Whether a live supervisor starts jobs now, from its heartbeat: installed at login, or run in a terminal."""
+        return (
+            not self.paused and resident_view(self._read_state("heartbeat.json"), self._clock()).supervisor is not None
+        )
+
     def quarantined(self, heartbeat: Mapping[str, object] | None = None) -> dict[str, Quarantine]:
         """The jobs the resident service no longer runs after repeated failures, from its heartbeat.
 
@@ -360,10 +372,13 @@ class ResidentService:
                     "To run the background service in this terminal, add --foreground."
                 )
                 raise HeinzelError(msg)
+            self._mark = ServiceMark(self.state_dir)
             # The supervisor is long-lived: it shows where its CPU time goes, unless that is switched off (ADR 0184).
             with sampling("daemon", self.state_dir.parent, enabled=self._kernel.settings.activity_sampling):
                 return self._supervise(started, manager_bound, spawner, monotonic, sleep, loops, drain_seconds)
         finally:
+            if self._mark is not None:
+                self._mark.close()
             release(mine)
 
     def _supervise(  # noqa: PLR0913, PLR0917 - serve's resolved arguments
@@ -383,6 +398,7 @@ class ResidentService:
             while held:
                 release(held.pop())
 
+        self._list = JobList(self.state_dir, self._clock())
         scheduler = self._new_scheduler(spawner or self._spawner(), monotonic, held, free)
 
         def drain() -> None:
@@ -513,6 +529,7 @@ class ResidentService:
         """
         scheduler.paused = self.paused
         parts = (
+            partial(self._take_up_jobs, scheduler),
             partial(self._consume_resume_requests, scheduler),
             partial(self._step, scheduler),
             partial(self._write_heartbeat, scheduler, started, manager_bound=manager_bound),
@@ -534,6 +551,16 @@ class ResidentService:
             raise lacking
         again = _start_check.SOON if start is None else _start_check.LATER
         return min([*waits, again.total_seconds()])
+
+    def _take_up_jobs(self, scheduler: Scheduler) -> None:
+        """Take up the jobs that were approved, changed or taken away meanwhile."""
+
+        def read() -> list[Task] | None:
+            tasks = self.tasks()
+            return tasks if self.compile_error is None else None
+
+        if self._list is not None:
+            self._list.look(scheduler, read, self._clock())
 
     def _beside(self, scheduler: Scheduler) -> float | None:
         """Look at what an update left and at the proof of this version's start; the seconds until the next look.
@@ -582,6 +609,7 @@ class ResidentService:
             stderr=self.log_path.parent / "children.err.log",
             starts=starts,
             service_start=secrets.token_hex(8),
+            mark=self._mark,
         )
 
     def observe_start(self) -> tuple[str, str, dict[str, int]] | None:

@@ -1,0 +1,163 @@
+"""How the terminal shows a Heinzel's jobs, its questions and its runs (ADR 0194).
+
+The yes is a press in the app; here a question shows the same words. All of it is text, never markup: a Heinzel wrote
+parts of it.
+
+A file of its own, which no published hz has loaded (ADR 0180).
+"""
+
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._data_journal",
+    "heinzel.modules.heinzel._job_times",
+]
+
+import shutil
+import textwrap
+from datetime import datetime
+from typing import Final
+
+from rich.cells import cell_len, chop_cells
+from rich.console import Group, RenderableType
+from rich.text import Text
+
+from heinzel.modules.heinzel._data_journal import WORDS
+from heinzel.modules.heinzel._job_models import (
+    Access,
+    HeinzelAsk,
+    HeinzelJob,
+    HeinzelJobs,
+    JobRun,
+    JobView,
+    MayFolder,
+    MayRead,
+)
+from heinzel.modules.heinzel._job_times import when_in_words
+
+_TELLS: Final = {
+    "needs-you": "when something needs you",
+    "every-time": "every time",
+    "never": "never",
+}
+
+
+def _local(moment: datetime) -> str:
+    return f"{moment.astimezone():%a %d %b, %H:%M}"
+
+
+def _said(label: str, text: str, indent: str = "  ") -> list[str]:
+    """One text of the job behind its label, or, when it is longer than a line, below it with a bar before every line.
+
+    Somebody else may have written it, so no part of it may begin a line the way hz's own lines do, also not because
+    the terminal breaks a long one.
+    """
+    columns = max(40, min(100, shutil.get_terminal_size().columns))
+    lines = [line.expandtabs(4) for line in text.splitlines()] or [""]
+    if len(lines) == 1 and cell_len(f"{indent}{label} {lines[0]}") < columns:
+        return [f"{indent}{label} {lines[0]}".rstrip()]
+    room = columns - len(indent) - 5
+    pieces = [piece for line in lines for piece in _wrapped(line, room)]
+    return [f"{indent}{label}", *(f"{indent}  │ {piece}".rstrip() for piece in pieces)]
+
+
+def _wrapped(line: str, room: int) -> list[str]:
+    words = textwrap.wrap(line, room, replace_whitespace=False, drop_whitespace=False, break_on_hyphens=False)
+    return [piece for each in words for piece in chop_cells(each, room)] or [""]
+
+
+def _job_lines(job: HeinzelJob) -> list[str]:
+    return [
+        *_said("What to do:", job.task),
+        f"  Runs: {when_in_words(job.when)}",
+        f"  Tells you: {_TELLS[job.tell]}",
+    ]
+
+
+def _access_lines(access: Access, has: Access | None = None) -> list[str]:
+    """What it may use; what it may not yet is marked, and what a yes takes away is named."""
+    if not access.may:
+        lines = ["  May use: nothing of yours"]
+    else:
+        lines = [line for may in access.may for line in _entry_lines(may, new=has is not None and may not in has.may)]
+    gone = [may for may in has.may if may not in access.may] if has is not None else []
+    for may in gone:
+        lines += ["  No longer:", *(f"  {line}" for line in _entry_lines(may, new=False))]
+    return [*lines, "  Always waits for you: any spending, deleting for good, every email."]
+
+
+def _entry_lines(may: MayFolder | MayRead, *, new: bool) -> list[str]:
+    mark = " (new)" if new else ""
+    if isinstance(may, MayRead):
+        return [f"  May{mark}: read your {WORDS[may.data]} by itself"]
+    return [
+        *_said(f"May{mark}: work by itself, with your rights, in the folder", may.folder),
+        "  With files, any command and the network. hz can't see what a program does.",
+    ]
+
+
+def _ask_lines(ask: HeinzelAsk) -> list[str]:
+    who = "The Heinzel asks" if ask.by == "heinzel" else "Asked in your name"
+    if ask.heinzel is not None:
+        new = ask.heinzel
+        lines = [
+            *_said(f"{who}: another Heinzel,", new.name, ""),
+            *_said("There for:", new.role),
+            *(line for job in new.jobs for line in [*_said("Its job:", job.title), *_job_lines(job)]),
+            *_access_lines(new.access),
+        ]
+    else:
+        lines = [f"{who}: what it may use in its jobs", *_access_lines(ask.access or Access(), ask.has)]
+    if ask.why:
+        lines += _said("The reason, in its own words:", ask.why)
+    if ask.problem:
+        lines += _said("It could not work now:", ask.problem)
+    return [*lines, "  You answer it with a press on the card in the app."] if ask.state == "open" else lines
+
+
+def render_ask(ask: HeinzelAsk) -> RenderableType:
+    """A question with every word of what is asked."""
+    return Text("\n".join(_ask_lines(ask)))
+
+
+def _run_line(run: JobRun) -> str:
+    meant = f", meant for {_local(run.meant_for)}" if run.meant_for is not None else ""
+    reason = f": {run.reason}" if run.reason else ""
+    return f"{_local(run.started_at)}{meant}  {run.outcome}{reason}  ({run.run_id})"
+
+
+def _view_lines(view: JobView) -> list[str]:
+    lines = [*_said("Job:", view.job.title, ""), f"  Now: {view.state}  ({view.job.job_id})"]
+    lines += _job_lines(view.job)
+    if view.next_run is not None:
+        lines.append(f"  Next: {_local(view.next_run)}")
+    if view.last_run is not None:
+        lines.append(f"  Last: {_run_line(view.last_run)}")
+    return lines
+
+
+def render_jobs(result: HeinzelJobs) -> RenderableType:
+    """What it is there for, every job, what it may use, and every open question."""
+    parts = [Text("\n".join(_said("There for:", result.role or "nothing said yet", "")))]
+    if result.problem:
+        parts.append(Text("\n".join(["", *_said("It can't work now, its jobs wait:", result.problem, "")])))
+    parts += [Text("\n".join(["", *_view_lines(view)])) for view in result.jobs]
+    if not result.jobs:
+        parts.append(Text("\nNo jobs yet."))
+    parts.append(Text("\n".join(["", "In its jobs:", *_access_lines(result.access)])))
+    parts += [Text("\n".join(["", *_ask_lines(ask)])) for ask in result.asks]
+    if result.jobs and not result.service:
+        parts.append(
+            Text("\nThe background service is off, so no job starts by itself. Switch it on: hz system daemon install")
+        )
+    return Group(*parts)
+
+
+def render_runs(runs: list[JobRun]) -> RenderableType:
+    """One line for each run, with its report."""
+    if not runs:
+        return Text("This job has not run yet.")
+    return Text("\n\n".join("\n".join([_run_line(run), *([run.report] if run.report else [])]) for run in runs))
+
+
+def render_run(run: JobRun) -> RenderableType:
+    """How it went, and the report."""
+    return Text("\n".join([_run_line(run), *([run.report] if run.report else [])]))

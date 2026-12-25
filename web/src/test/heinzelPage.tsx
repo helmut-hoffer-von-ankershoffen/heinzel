@@ -1,5 +1,5 @@
 // Made-up data and one render for the tests of the Heinzel's page and its sections.
-import { render } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import type { components } from "@/api/schema";
@@ -50,6 +50,12 @@ export function renderPage(element: ReactNode, path = `/heinzel/${sessionId}`) {
     </Providers>,
   );
   return { router, client, ...view };
+}
+
+/** Unfold "Older records" at the foot of the page, as a person does. */
+export async function openRecords() {
+  const heading = await screen.findByRole("heading", { name: "Older records" });
+  if (!heading.closest("details")?.open) fireEvent.click(heading);
 }
 
 export const posted = (calls: Request[], suffix: string) =>

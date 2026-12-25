@@ -6,7 +6,7 @@ never from a tool's result. A file of its own, which no published hz has loaded 
 
 import re
 from collections import Counter
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from typing import TYPE_CHECKING, Literal
 
 from heinzel import SessionEvent
@@ -30,6 +30,18 @@ STATUS: dict[TurnEnding, Literal["budget", "timeout", "failed", "interrupted"]] 
 Step = tuple[str, str]
 """One recorded tool call: its activity name and how it ended, or `requested` while it has no end."""
 _SHOWN = 12
+_SAID: Mapping[str, tuple[str, str]] = {
+    "heinzel:propose": ("Suggested a new Heinzel", "Suggest a new Heinzel"),
+    "access:ask": ("Asked to use more of your data", "Ask to use more of your data"),
+    "job:change": ("Changed one of its jobs", "Change one of its jobs"),
+    "job:list": ("Looked at its jobs", "Look at its jobs"),
+    "job:tell": ("Sent you a notice", "Send you a notice"),
+}
+"""A turn's own steps about jobs, as what it did and as what it did not. A record has the name with a colon, which every
+version reads; the model calls the tool `heinzel_propose`."""
+_ON_A_CARD = frozenset({"heinzel:propose", "access:ask"})
+"""What the person now answers with a press on a card in the chat."""
+_CARD = "Look at the card in this chat."
 
 
 def steps_of(events: Iterable[SessionEvent], turn: str) -> list[Step]:
@@ -57,8 +69,10 @@ def activity_name(name: str) -> str:
     return f"{source}:{label if label[0].isalpha() else 't-' + label}"
 
 
-def plain(name: str) -> str:
-    """A tool's activity name as words: `hz:calendar-agenda` is `calendar agenda`."""
+def plain(name: str, *, done: bool = False) -> str:
+    """A tool's activity name as words: `hz:calendar-agenda` is `calendar agenda`; some differ once they are `done`."""
+    if name in _SAID:
+        return _SAID[name][0 if done else 1]
     return name.partition(":")[2].replace("-", " ") if ":" in name else name.replace("_", " ").replace(".", " ")
 
 
@@ -76,9 +90,11 @@ def reason_of(ending: TurnEnding, pace: "TurnPace", problem: str = "") -> str:
     return reasons.get(ending) or problem.rstrip(". ") or "the AI's answer could not be read"
 
 
-def _listed(names: Sequence[str]) -> list[str]:
+def _listed(names: Sequence[str], *, done: bool = False) -> list[str]:
     counted = Counter(names)
-    lines = [f"- {plain(name)}" + (f" ({count} times)" if count > 1 else "") for name, count in counted.items()]
+    lines = [
+        f"- {plain(name, done=done)}" + (f" ({count} times)" if count > 1 else "") for name, count in counted.items()
+    ]
     more = len(lines) - _SHOWN
     return [*lines[:_SHOWN], *([f"- and {more} more"] if more > 0 else [])]
 
@@ -93,18 +109,22 @@ def closing_text(
 ) -> str:
     """The closing answer hz writes itself: the reason, the recorded steps, and how to go on.
 
-    A step without an end is a read that was dropped, or a change that `unknown` names.
+    A step without an end is a read that was dropped, or a change that `unknown` names. Once a suggestion stands on its
+    card there is nothing to go on with: a second one would follow.
     """
     done = [name for name, status in steps if status == "completed"]
     waiting = [name for name, status in steps if status == "proposed"]
     missed = [name for name, status in steps if status in {"failed", "denied"}]
+    asked = [name for name in done if name in _ON_A_CARD]
+    if asked and ending != "stopped" and not waiting and not unknown:
+        return f"{plain(asked[-1], done=True)}. {_CARD}"
     blocks = [
         "You stopped this answer."
         if ending == "stopped"
         else f"This turn ended before the work was finished: {reason_of(ending, pace, problem)}."
     ]
     if done:
-        blocks.append("\n".join(["Done:", "", *_listed(done)]))
+        blocks.append("\n".join(["Done:", "", *_listed(done, done=True)]))
     if waiting:
         blocks.append("\n".join(["Waiting for your approval:", "", *_listed(waiting)]))
     if missed:
@@ -113,5 +133,5 @@ def closing_text(
         blocks.append(unknown)
     if not done and not waiting and not missed and not unknown:
         blocks.append("Nothing was done yet.")
-    blocks.append('The rest is still open. Say "Go on" to carry on from here.')
+    blocks.append(_CARD if asked else 'The rest is still open. Say "Go on" to carry on from here.')
     return "\n\n".join(blocks)

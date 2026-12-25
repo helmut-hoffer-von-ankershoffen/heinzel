@@ -138,7 +138,9 @@ def _widget_line(widget: object) -> str:
     if isinstance(widget, ChartWidget):
         return f"chart: {widget.title}"
     if isinstance(widget, CardWidget | ListWidget):
-        return f"{widget.kind}: {widget.title}"
+        whole = widget.whole if isinstance(widget, CardWidget) else None
+        by = f" ({whole.heinzel.name})" if whole and whole.heinzel else ""
+        return f"{whole.kind if whole else widget.kind}: {widget.title}{by}"
     return "(nothing now)"
 
 

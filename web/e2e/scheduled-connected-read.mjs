@@ -7,6 +7,7 @@ import {
   openChatJourney,
   openDetails,
   openFromMore,
+  openRecords,
   openStepsTaken,
   recurringTurns,
   revealChat,
@@ -133,6 +134,7 @@ try {
   await openAppWithSetupClosed(page, url);
   await createHeinzelWith(page, "Read my selected source.");
   await openDetails(page);
+  await openRecords(page);
   await page.getByRole("button", { name: "Send" }).click();
   await page.getByText("Read complete.").waitFor({ timeout: scaled(30000) });
   const terms = page.getByRole("region", { name: "Proposed Heinzel terms" });
@@ -438,6 +440,7 @@ try {
   await page.reload();
   await revealChat(page);
   await openDetails(page);
+  await openRecords(page);
   await watchDisclosure(schedule.getByText("Recurring Heinzel turns", { exact: true }), "recurring-turns-after-reload");
   await schedule.getByText("Recurring Heinzel turns", { exact: true }).click();
   await schedule.getByText(/stale · contract revision/).waitFor();

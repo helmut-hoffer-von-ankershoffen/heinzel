@@ -26,11 +26,14 @@ import { cn } from "@/lib/utils";
 export const PaneLeave = createContext<(() => void) | null>(null);
 
 type Words = "lead" | "all" | "none";
-/** How the lead fits its row: with its words beside the icons, or, when the row has no room for them, as an icon. */
-type Fit = "line" | "icon";
-const MODE: Record<Fit, Words> = { line: "lead", icon: "none" };
+/** How the words fit their row: every action's (a text card's answers), the lead's beside the icons, or none. */
+type Fit = "all" | "line" | "icon";
+const MODE: Record<Fit, Words> = { all: "all", line: "lead", icon: "none" };
+/** The next fit with fewer words, and with more. */
+const LESS = { all: "line", line: "icon" } as const;
+const MORE = { line: "all", icon: "line" } as const;
 /** What the row tells each action: whether it shows its words. Outside a row (chrome) every action is an icon. */
-const Slot = createContext<{ index: number; words: Words }>({ index: 1, words: "lead" });
+const Slot = createContext<{ index: number; words: Words; dialog?: boolean }>({ index: 1, words: "lead" });
 
 /**
  * The only action row: a divider, then the actions.
@@ -38,6 +41,8 @@ const Slot = createContext<{ index: number; words: Words }>({ index: 1, words: "
  * narrow for all of them, the lead shrinks to its icon with its words as tooltip and name (`data-words="none"`): the
  * row never takes a second line (owner rule, 43q). Measured before paint and again on every resize: a row that grows
  * gets the lead's words back.
+ * `words="fit"`: a card with a whole text, whose answers must be told apart without a tooltip: every action shows its
+ * words while they fit on the line, and only then the row steps back to the lead's.
  * `words="all"` with `align="end"`: a dialog's answers, Cancel first and the committing action last.
  */
 export function PaneActions({
@@ -51,7 +56,7 @@ export function PaneActions({
   children?: ReactNode;
   className?: string;
   align?: "start" | "end";
-  words?: "lead" | "all";
+  words?: "lead" | "all" | "fit";
   /** The row a footer pane's frame draws (FooterItem); a row drawn inside a pane's content is not. */
   frame?: boolean;
   /** One sentence about what the actions do, between the divider and the row. */
@@ -67,29 +72,34 @@ export function PaneActions({
   if (import.meta.env.DEV && items.length !== all.length)
     throw new Error("PaneActions holds only PaneAction children (design/README.md)");
   const row = useRef<HTMLFieldSetElement>(null);
-  const [fit, setFit] = useState<Fit>("line");
-  // The row width the lead's words need beside the icons, learnt when the row overflowed.
-  const needs = useRef({ line: 0 });
+  const widest = words === "fit" ? "all" : "line";
+  const [fit, setFit] = useState<Fit>(widest);
+  // The row width each fit's words need, learnt when the row overflowed with them.
+  const needs = useRef({ all: 0, line: 0 });
   // The row's shape: every action's key and the lead's words. Any change makes the learnt widths stale.
   const shape = items
     .map((item, index) => (isValidElement<{ children?: unknown }>(item) ? `${item.key}` : `${index}`))
-    .concat(isValidElement<{ children?: unknown }>(items[0]) ? String(items[0].props.children) : "")
+    .concat(
+      items
+        .slice(0, words === "fit" ? undefined : 1)
+        .map((item) => (isValidElement<{ children?: unknown }>(item) ? String(item.props.children) : "")),
+    )
     .join("\n");
   const measured = useRef(shape);
   useLayoutEffect(() => {
     const element = row.current;
-    if (words !== "lead" || !element) return;
+    if (words === "all" || !element) return;
     if (measured.current !== shape) {
       // A new shape forgets what it learnt and measures from one line; drawn in another fit, it first returns to
-      // one line, and the next layout effect measures that.
+      // all its words, and the next layout effect measures that.
       measured.current = shape;
-      needs.current = { line: 0 };
-      if (fit !== "line") {
-        setFit("line");
+      needs.current = { all: 0, line: 0 };
+      if (fit !== widest) {
+        setFit(widest);
         return;
       }
     }
-    const measure = () => setFit(nextFit(element, fit, needs.current));
+    const measure = () => setFit(nextFit(element, fit, widest, needs.current));
     measure();
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
     observer?.observe(element);
@@ -117,7 +127,10 @@ export function PaneActions({
       )}
     >
       {items.map((item, index) => (
-        <Slot.Provider key={isValidElement(item) ? item.key : index} value={{ index, words: mode }}>
+        <Slot.Provider
+          key={isValidElement(item) ? item.key : index}
+          value={{ index, words: mode, dialog: words === "all" }}
+        >
           {item}
         </Slot.Provider>
       ))}
@@ -133,15 +146,18 @@ export function PaneActions({
 }
 
 /**
- * The fit a row's current layout calls for. A row that overflows with the lead's words draws the lead as an icon and
- * records the width the words needed; a row at least that wide gets them back.
+ * The fit a row's current layout calls for. A row that overflows with its words draws fewer of them and records the
+ * width they needed; a row at least that wide gets them back.
  */
-function nextFit(element: HTMLElement, fit: Fit, needs: { line: number }): Fit {
+function nextFit(element: HTMLElement, fit: Fit, widest: "all" | "line", needs: Record<"all" | "line", number>): Fit {
   const width = element.clientWidth;
-  if (fit === "icon") return needs.line && width >= needs.line ? "line" : "icon";
-  if (element.scrollWidth <= width + 1) return "line";
-  needs.line = element.scrollWidth;
-  return "icon";
+  if (fit !== widest && fit !== "all") {
+    const more = MORE[fit];
+    if (needs[more] && width >= needs[more]) return more;
+  }
+  if (fit === "icon" || element.scrollWidth <= width + 1) return fit;
+  needs[fit] = element.scrollWidth;
+  return LESS[fit];
 }
 
 /** The row's actions with fragments unwrapped and empty conditionals dropped; keys carry their fragment's key. */
@@ -199,13 +215,13 @@ export function PaneAction({
     };
   }
   // Solid ink only for a dialog row's committing action; elsewhere a lead stands out by its words, outlined (ceoe).
-  const commits = primary && slot.words === "all";
+  const commits = primary && slot.dialog === true;
   if (primary && !commits && import.meta.env.DEV)
     console.warn(
       'PaneAction primary is the committing action of a dialog row (PaneActions words="all"); drawn outlined',
     );
-  // `whitespace-nowrap` keeps the lead's words on one line, so a row too narrow overflows measurably and the lead
-  // steps to its icon instead of breaking its words onto a second line.
+  // `whitespace-nowrap` keeps the words on one line, so a row too narrow overflows measurably and steps to fewer
+  // words instead of breaking them onto a second line.
   const words = slot.words === "all" || (slot.words === "lead" && slot.index === 0);
   const look = {
     size: "sm" as const,
@@ -213,9 +229,9 @@ export function PaneAction({
     className: cn(
       "shrink-0 pointer-coarse:h-11",
       !words && "w-8 px-0 pointer-coarse:w-11",
-      slot.words === "lead" && slot.index === 0 && "whitespace-nowrap",
+      words && !slot.dialog && "whitespace-nowrap",
       // Red: the outlined icon in place, or the filled committing button of a dialog that destroys something.
-      destructive && (commits ? "bg-bad text-white" : "text-bad"),
+      destructive && (commits ? "bg-bad text-background" : "text-bad"),
       className,
     ),
     "data-pane-action": words ? "text" : "icon",

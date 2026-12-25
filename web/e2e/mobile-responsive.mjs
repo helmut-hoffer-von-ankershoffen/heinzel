@@ -1245,10 +1245,11 @@ try {
       });
     });
     // Every chat is with a Heinzel (ADR 0157): a fresh profile meets its first one in the chat, then talks to it.
-    const meetName = page.getByLabel("What do you call it?");
+    const meetFirst = page.getByRole("button", { name: "Choose a name and a look first", exact: true });
     const heinzelComposer = page.getByRole("textbox", { name: /^Message / });
-    await meetName.or(heinzelComposer).first().waitFor({ timeout: 30_000 });
-    if (await meetName.isVisible()) {
+    await meetFirst.or(heinzelComposer).first().waitFor({ timeout: 30_000 });
+    if (await meetFirst.isVisible()) {
+      await meetFirst.click();
       const start = page.getByRole("button", { name: "Start", exact: true });
       await assertContained(page, start, `${spec.name}: first start`);
       await page.screenshot({ path: join(shots, `mobile-${spec.name}-first-start.png`) });

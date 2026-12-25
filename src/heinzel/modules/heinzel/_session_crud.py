@@ -2,6 +2,7 @@
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._activity",
+    "heinzel.modules.heinzel._job_records",
     "heinzel.modules.heinzel._left_turns",
     "heinzel.modules.heinzel._session_bodies",
     "heinzel.modules.heinzel._session_protocol",
@@ -36,6 +37,7 @@ from heinzel.modules.heinzel._activity import (
     recently,
     run_counts,
 )
+from heinzel.modules.heinzel._job_records import open_asks, with_runs
 from heinzel.modules.heinzel._left_turns import left_messages, queue_head
 from heinzel.modules.heinzel._levels import HeinzelIntelligence, LevelChange
 from heinzel.modules.heinzel._personal_profile import PersonalProfile
@@ -1741,13 +1743,12 @@ class SessionCrud(ApprovalIssuer):
         schedule = self._schedule_view(session_id, events)
         approved = next((item.version for item in reversed(contracts) if item.status == "approved"), None)
         messages = [event for event in events if event.seq > after and event.kind in _VISIBLE_KINDS]
-        page = messages[:limit]
-        more = len(messages) > limit
+        page, more = messages[:limit], len(messages) > limit
         next_cursor = None
         if more:
             encoded = _Cursor(v=1, session_id=session_id, after=page[-1].seq).model_dump_json().encode()
             next_cursor = base64.urlsafe_b64encode(encoded).decode().rstrip("=")
-        projected = [self.read_message(session_id, event) for event in page]
+        projected = with_runs([self.read_message(session_id, event) for event in page], events, self.clock())
         head = queue_head(events, self.repository.principal_id)
         if search_jump and (not projected or projected[0].status == "expired"):
             msg = "This search result is no longer retained; run the search again"
@@ -1791,8 +1792,8 @@ class SessionCrud(ApprovalIssuer):
             msg = f"Choose between 1 and {MAX_RECENT_HISTORY} recent messages"
             raise HeinzelError(msg)
         events = self.repository.control_read(session_id).events
-        messages = [event for event in events if event.kind in _VISIBLE_KINDS]
-        return [self.read_message(session_id, event) for event in messages[-limit:]]
+        page = [event for event in events if event.kind in _VISIBLE_KINDS][-limit:]
+        return with_runs([self.read_message(session_id, event) for event in page], events, self.clock())
 
     def listing(self) -> SessionList:
         """Include new uncontracted chats; catalog/control journals never become phantom agents.
@@ -1813,9 +1814,8 @@ class SessionCrud(ApprovalIssuer):
             approved = next((item.version for item in reversed(contracts) if item.status == "approved"), None)
             state = _session_state(schedule, retired=is_retired(events))
             runs = run_counts(events, now)
-            # Reuses the schedule view already read: no extra bodies. Drafts of the deleted captured-write preview
-            # stay in the journal, unread.
-            waiting = int(schedule is not None and schedule.status == "proposed")
+            # Reuses the schedule view already read. Drafts of the deleted captured-write preview stay unread.
+            waiting = int(schedule is not None and schedule.status == "proposed") + open_asks(events)
             facts = ActivityFacts(
                 paused=state == "paused",
                 stuck=runs.last_run_failed,

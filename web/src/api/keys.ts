@@ -67,7 +67,14 @@ export const keys = {
     discover: ["heinzel", "discover"],
     graph: ["heinzel", "graph"],
     inputSnapshotHistory: (session: string) => ["heinzel", "input-snapshot-history", session] as const,
+    jobs: (session: string) => ["heinzel", "jobs", session] as const,
+    jobRuns: {
+      all: (session: string) => ["heinzel", "job-runs", session] as const,
+      job: (session: string, job: string) => ["heinzel", "job-runs", session, job] as const,
+      run: (session: string, run: string) => ["heinzel", "job-runs", session, "run", run] as const,
+    },
     level: (sessionId: string) => ["heinzel", "level", sessionId] as const,
+    levels: ["heinzel", "level"],
     latestScheduleSuggestion: (session: string) => ["heinzel", "latest-schedule-suggestion", session] as const,
     latestSourceSuggestion: (session: string) => ["heinzel", "latest-source-suggestion", session] as const,
     list: ["heinzel", "list"],
@@ -79,6 +86,10 @@ export const keys = {
     },
     playbooks: ["heinzel", "playbooks"],
     profileProposal: (session: string) => ["heinzel", "profile-proposal", session] as const,
+    records: {
+      all: (session: string) => ["heinzel", "records", session] as const,
+      at: (session: string, authority: Part) => ["heinzel", "records", session, authority] as const,
+    },
     releaseDraftActivity: {
       all: ["heinzel", "release-draft-activity"],
       show: (authority: Part, session: string) => ["heinzel", "release-draft-activity", authority, session] as const,

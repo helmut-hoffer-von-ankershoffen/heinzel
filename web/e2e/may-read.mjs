@@ -174,14 +174,14 @@ async function journey(page) {
     await route.fulfill({ response, json: { ...(await response.json()), kept_in: "2026-03-04T06:00:00Z" } });
   });
   await openDetails(page, { show: "page" });
-  const rights = page.getByRole("region", { name: "What it may read" });
+  const rights = page.getByRole("region", { name: "What it may use" });
   await rights.getByText(/^Always, since /).waitFor({ timeout: scaled(20_000) });
   await rights.getByText(/: it left out a web page or another tool, /).waitFor({ timeout: scaled(20_000) });
   await sound(page, rights, "page");
   await page.unroute(dataRights);
   await press(rights.getByRole("button", { name: "Take back: work items" }));
   await rights.getByText(/^Taken back\./).waitFor({ timeout: scaled(20_000) });
-  await rights.getByText(/^Nothing of yours yet\./).waitFor();
+  await rights.getByText("It asks you when it needs something of yours.").waitFor();
   if (pictures) await page.screenshot({ path: `${pictures}/taken-back-${engine}-${width}.png` });
 
   // And it is asked again.

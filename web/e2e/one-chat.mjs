@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { chromium } from "playwright-core";
-import { openAppWithSetupClosed } from "./chat-ready.mjs";
+import { chooseFirst, openAppWithSetupClosed } from "./chat-ready.mjs";
 
 const require = createRequire(import.meta.url);
 const url = new URL(process.argv[2] ?? "");
@@ -33,6 +33,10 @@ try {
   // Setup closes only after the profile answered and the splash left (chat-ready.mjs); a known person starts it.
   await openAppWithSetupClosed(page, url);
   const chat = page.getByRole("complementary", { name: "Chat" });
+  // Nothing to choose first: a message box. Who wants to choose presses the quiet button under it.
+  await chat.getByRole("textbox", { name: "Say what you want done." }).waitFor({ timeout: 60_000 });
+  await accessible('[aria-label="Chat"] form');
+  await chooseFirst(page).click();
   await chat.getByRole("heading", { name: "Meet your first Heinzelmännchen" }).waitFor({ timeout: 60_000 });
   await accessible('[aria-label="Chat"] form');
   // The look editor in a real browser: the hat overlay lies inside the figure, arrow keys pick a hat, Surprise me
@@ -117,6 +121,58 @@ try {
   await page.keyboard.press("Escape");
   await search.waitFor({ state: "detached" });
   assert.ok(await more.evaluate((node) => node === document.activeElement), "focus returns to More after search");
+
+  // On a phone and in a narrow window the chat takes the whole height: its tabs stand right under the page's title.
+  // Its box grows with the text up to a third of the window, and what stands at the end of the text stays in view.
+  const field = chat.getByLabel("Message Helmi");
+  for (const [width, height] of [
+    [375, 812],
+    [900, 800],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await page.getByRole("tab", { name: "Chat", exact: true }).click();
+    await page.waitForFunction(() => {
+      const bar = document.querySelector(".workspace-topbar")?.getBoundingClientRect();
+      const tabs = document.querySelector(".workspace-tabs")?.getBoundingClientRect();
+      return bar && tabs && Math.abs(tabs.top - bar.bottom) <= 2;
+    });
+    const tall = () => field.evaluate((node) => Math.round(node.getBoundingClientRect().height));
+    const small = await tall();
+    await field.fill("One line of a longer letter to Helmi.\n".repeat(6));
+    const grown = await tall();
+    assert.ok(grown > small * 2, `${width}: the box grows with six lines: ${small} to ${grown}`);
+    assert.ok(await field.evaluate((node) => node.scrollHeight <= node.clientHeight), `${width}: nothing is cut`);
+    await field.fill("One line of a longer letter to Helmi.\n".repeat(60));
+    const most = await tall();
+    assert.ok(most <= height / 3 + 1 && most > height / 4, `${width}: at most a third of ${height}: ${most}`);
+    await field.fill("");
+    assert.equal(await tall(), small, `${width}: an empty box is small again`);
+  }
+
+  // "Ask Helmi" on Today: a sentence on a line of its own, and one writes on below it, also when it is pressed again
+  // while the chat is linked already. The hidden chat takes the cursor within the press, in its whole height.
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const said of ["What should I do first?", "And after that?"]) {
+    await page.getByRole("link", { name: "Today", exact: true }).first().click();
+    await page.getByRole("button", { name: "Ask Helmi", exact: true }).first().click();
+    await page.waitForFunction(() => document.activeElement?.matches(".chat-panel-composer textarea"));
+    await page.keyboard.type(said);
+    const asked = await field.evaluate((node) => ({
+      last: node.value.split("\n").slice(-2),
+      inView: node.scrollTop + node.clientHeight >= node.scrollHeight - 2,
+    }));
+    assert.match(asked.last[0], /^On my Today page /, `${said}: the text says where it is from`);
+    assert.equal(asked.last[1], said, "typed on the line below it");
+    assert.ok(asked.inView, "the line one writes on is in view");
+    await page.waitForFunction(() => {
+      const bar = document.querySelector(".workspace-topbar").getBoundingClientRect();
+      const box = document.querySelector(".chat-panel-composer").getBoundingClientRect();
+      const tabs = document.querySelector(".workspace-tabs").getBoundingClientRect();
+      return Math.abs(tabs.top - bar.bottom) <= 2 && box.bottom <= innerHeight;
+    });
+  }
+  await field.fill("");
+  await page.setViewportSize({ width: 1440, height: 900 });
 
   // Without AI access the message goes in but is not answered: the line under the bubble says so and offers Try again.
   await chat.getByLabel("Message Helmi").fill("Good morning");

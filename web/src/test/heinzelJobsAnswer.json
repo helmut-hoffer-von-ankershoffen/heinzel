@@ -1,0 +1,98 @@
+{
+  "session_id": "hz-01ARZ3NDEKTSV4RRFFQ69G5FAV",
+  "role": "",
+  "jobs": [
+    {
+      "job": {
+        "job_id": "job-fbb246f15288d7b5",
+        "title": "Look after the blog",
+        "task": "Say whether the blog is well.",
+        "when": {
+          "times": ["07:25"],
+          "days": [],
+          "every_minutes": null
+        },
+        "tell": "needs-you",
+        "today": false
+      },
+      "state": "on",
+      "next_run": "2026-03-04T12:00:00Z",
+      "last_run": null
+    }
+  ],
+  "access": {
+    "may": []
+  },
+  "asks": [
+    {
+      "ask_id": "ask-1",
+      "session_id": "hz-01ARZ3NDEKTSV4RRFFQ69G5FAV",
+      "by": "heinzel",
+      "why": "",
+      "access": null,
+      "heinzel": {
+        "name": "Tick",
+        "role": "Tells you the time every hour.",
+        "appearance": {
+          "age": "grown",
+          "beard": null,
+          "hat": "green",
+          "shirt": "red-brown",
+          "build": "regular",
+          "accessories": []
+        },
+        "jobs": [
+          {
+            "job_id": "job-ee4337f11fdc147c",
+            "title": "The time",
+            "task": "Say what time it is now.",
+            "when": {
+              "times": [],
+              "days": [],
+              "every_minutes": 60
+            },
+            "tell": "every-time",
+            "today": false
+          }
+        ],
+        "access": {
+          "may": []
+        }
+      },
+      "digest": "270aff0ece1b622b0cad74c3bf7c021d803f347605836f3ac53bbcbaf8d1c0fc",
+      "asked_at": "2026-03-04T12:00:00Z",
+      "state": "open",
+      "has": {
+        "may": []
+      },
+      "problem": null
+    },
+    {
+      "ask_id": "ask-2",
+      "session_id": "hz-01ARZ3NDEKTSV4RRFFQ69G5FAV",
+      "by": "person",
+      "why": "",
+      "access": {
+        "may": [
+          {
+            "kind": "read",
+            "data": "calendar"
+          }
+        ]
+      },
+      "heinzel": null,
+      "digest": "1f55aa52f6da1d534742edbcba3b8ac3963c2aa0c0965887da74ade95dfe017c",
+      "asked_at": "2026-03-04T12:00:00Z",
+      "state": "open",
+      "has": {
+        "may": []
+      },
+      "problem": null
+    }
+  ],
+  "problem": null,
+  "zone": "Europe/Berlin",
+  "home": "/Users/ada",
+  "service": false,
+  "readable": ["calendar", "work-items"]
+}

@@ -408,6 +408,89 @@ def test_a_graphic_widget_is_data_with_a_size_and_a_dressed_avatar():
         Avatar(accessories=["cape"])
 
 
+HELGA = "hz-01ARZ3NDEKTSV4RRFFQ69G5FBB"
+
+
+def brief(**more):
+    """A Heinzel's report for Today: longer than a card's body, in small Markdown."""
+    from heinzel import HeinzelLook, LiveTime, TextWidget, WidgetHeinzel
+
+    text = "## Today\n\n**Two meetings.** See [the plan](https://example.org/plan).\n\n- One\n  - Two\n\n"
+    return TextWidget(
+        title="Morning brief",
+        text=text + "And so on. " * 40,
+        made_at=LiveTime(at="2026-03-04T06:00:41Z"),
+        heinzel=WidgetHeinzel(session_id=HELGA, name="Helga", look=HeinzelLook(hat="green")),
+        **more,
+    )
+
+
+def test_a_whole_text_reaches_an_older_app_as_a_card_with_its_start(make_kernel):
+    from heinzel import WidgetView, WidgetViews
+    from heinzel.modules.system.ui import render_widgets
+
+    module = Module("acme", "Reports.")
+
+    @module.operation
+    def report() -> str:
+        """Say something long."""
+        return "x"
+
+    @module.operation(read_only=False)
+    def publish() -> str:
+        """Publish it."""
+        return "done"
+
+    yes = WidgetAction(label="Publish", effect=RunOperation(operation="publish"))
+
+    @module.widget(source="report", order=1)
+    def alone(result: str):
+        return brief(actions=[yes])
+
+    @module.widget(source="report", order=2)
+    def several(result: str):
+        return WidgetViews(views=[WidgetView(id="one", label="One", widget=brief())])
+
+    @module.widget(source="report", order=3)
+    def forged(result: str) -> CardWidget:
+        return CardWidget(title="Short", whole=brief())
+
+    service = make_kernel(builtins=True, acme=module).resolve(UiService)
+    one, two, three = (entry for entry in service.widgets() if entry.module == "acme")
+    assert one.problem is None
+    card = one.widget
+    assert (card.kind, card.title, one.title) == ("card", "Morning brief", "Morning brief")
+    assert card.body.startswith("Today\n\nTwo meetings. See the plan.\n\n- One\n- Two\n\nAnd so on.")
+    assert len(card.body) <= 280
+    assert card.body.endswith("…")
+    assert card.whole.text.count("And so on.") == 40
+    assert "  - Two" in card.whole.text  # what Markdown reads as a list in a list
+    assert card.actions[0].effect.call == card.whole.actions[0].effect.call != None  # noqa: E711 - both resolved
+    assert two.views[0].widget.whole.heinzel.name == "Helga"
+    assert three.widget.whole is None  # only the host says what a card stands for
+    assert str(render_widgets([one, two, three]).columns[1]._cells[0]) == "text: Morning brief (Helga)"
+
+
+def test_a_heinzel_on_a_card_takes_exactly_the_choices_of_its_own_look():
+    from heinzel import HeinzelLook
+    from heinzel.modules.heinzel._session_models import HeinzelAppearance
+
+    choices = {name: field.annotation for name, field in HeinzelAppearance.model_fields.items()}
+    assert {name: field.annotation for name, field in HeinzelLook.model_fields.items()} == choices
+    chosen = HeinzelAppearance(age="old", beard="long", hat="ochre", build="round", accessories=["scarf"])
+    assert HeinzelLook.model_validate(chosen.model_dump()).model_dump() == chosen.model_dump()
+
+
+@pytest.mark.parametrize("wrong", [{"text": ""}, {"text": "x" * 4001}, {"image": "https://example.org/a.png"}])
+def test_a_whole_text_refuses_nothing_too_much_and_pictures(wrong):
+    from pydantic import ValidationError
+
+    from heinzel import TextWidget
+
+    with pytest.raises(ValidationError):
+        TextWidget.model_validate({"title": "Brief", "text": "Good morning.", **wrong})
+
+
 def test_a_graphic_widget_renders_as_text():
     from heinzel import GraphicWidget
     from heinzel.modules.system.ui import render_widgets

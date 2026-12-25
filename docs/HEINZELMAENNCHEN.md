@@ -18,7 +18,7 @@ reasoning is in the [workflow contracts decision](adr/0021-workflow-contracts.md
 ## What is built
 
 Released: contracts, daemon schedules, named Heinzels with their own chat, a reviewed check-in that posts a local
-notice, a reviewed schedule that the daemon runs, waking on a moved tracker issue, and a
+notice, jobs you approve once, a reviewed schedule that the daemon runs, waking on a moved tracker issue, and a
 [release-draft workflow](RELEASE_DRAFTS.md) that adds to a shared document once you approve it. Not yet run with real
 providers: the scheduled model turn and the release drafts. The rest is under [Not built yet](#not-built-yet).
 
@@ -174,7 +174,7 @@ hz heinzel profile <session-id> change-look 1 --appearance '{"hat":"teal","acces
 
 A profile change names the revision you saw; if another change arrived first, reload before saving. Repeating a
 request id with the same payload returns the first result; a different payload is refused. An empty appearance object
-restores the defaults. The web app's Heinzelmännchen page does the same, with a preview.
+restores the defaults. In the web app, a Heinzel's own page changes its name and look, with a preview.
 
 Retire a Heinzel you no longer need. It leaves your list and never wakes (no check-in, schedule or draft workflow
 runs), and it takes no new message, not even one sent before you retired it; its whole history stays. Retiring
@@ -244,7 +244,49 @@ hz system daemon restart           # if it is unloaded or its version does not m
 Without a daemon, an approved schedule stays dormant. Approval needs the daemon's version to match your install; only a
 tick run by launchd or systemd proves that. After `restart`, wait until `version` equals `installed_version`.
 
-### 14. Schedule a Heinzel that thinks
+### 14. Give a Heinzel a job
+
+A job is work a Heinzel does for you at certain times, also when you are not there. Say it in any chat, or in the box
+on the Heinzelmännchen page. With no Heinzel yet, your first message makes one, with a name and a look you can change
+later:
+
+> Create a Heinzel that pushes a notification with the current time, once an hour.
+
+A card shows the new Heinzel: its name and look, what it is there for, when it works, how it tells you, and what it may
+use. Whatever you did not say, the Heinzel chose, and says so. One press creates it, and its first run starts at once.
+
+A job is words and a time, so you change it by saying so in its chat, "make it every two hours", or on its page. That
+counts at once. While you are not there, a Heinzel changes nothing, not even its own job.
+
+**What it may use** is a list of its own, and empty at first. A Heinzel asks when it needs more, and only your press in
+the app is a yes. Today it can be given your calendar and your work items to read. Mail, documents and a folder to work
+in follow. You can take all of it back at any time.
+
+Any spending, deleting for good and every email always wait for you, whatever it may use.
+
+Each run stands in the Heinzel's chat as one line with its time and the report below it. A failure stands there too. If
+your computer slept, the newest missed time runs once, late. A notification you ordered from every run comes at its
+time, also at night and at weekends; quiet mode holds it. If a Heinzel may use your data, its notification says only
+that there is something to read.
+
+From the CLI:
+
+```bash
+hz heinzel save-job <session-id> "Say what time it is now." --every-minutes 60 --tell every-time
+hz heinzel save-job <session-id> "Look at my day and remind me of one thing." --title "My morning" --at 07:00
+hz heinzel jobs <session-id>                    # its jobs with their ids and next times, and what it may use
+hz heinzel run-job-now <session-id> <job-id>    # and wait for the report
+hz heinzel job-runs <session-id> <job-id>       # the latest runs
+hz heinzel pause-job <session-id> <job-id>      # resume-job lets it go on, remove-job ends it
+hz heinzel take-access <session-id>             # take back all it may use
+```
+
+Jobs need the background service (`hz system daemon install`). A new one counts within half a minute. Heinzels work
+through Claude Code or a plugin's models: while another AI is chosen in Settings, their jobs wait and say so.
+
+### 15. Schedule a Heinzel that thinks
+
+Older than jobs, and still there for the schedules you have. For something new, give it a job.
 
 A reviewed schedule can run your instructions on a timer. You record the terms, review them and approve them
 separately; the daemon then runs the schedule.
@@ -379,3 +421,4 @@ not expose them. A failed check-in notice is retried twice within its tick, then
 - The team sink and team scope with leases.
 - Waking a contract on any change but a tracker issue's.
 - An always-on runner.
+- Mail and documents in a job, an amount of money for its runs, and a Heinzel that makes another one or moves.

@@ -475,7 +475,8 @@ def test_a_runaway_model_is_stopped_and_still_answered(make_kernel, tmp_path, mo
     assert answered.status_code == 200, answered.text
     assert answered.json()["message"]["ending"] == "loop"
     asked = len(calls.read_text())
-    assert asked == SAME_CALL + 1  # the last one may only say what is done, and asks for a tool again
+    # The closing answer has no tools. The model asks for one again, hears twice that there is none, and hz answers.
+    assert asked == SAME_CALL + 1 + 2
     assert client.get("/api/heinzel/chat-turn-state", headers=AUTH, params=body).json()["status"] == "completed"
     assert client.post("/api/heinzel/answer-chat", headers=AUTH, json=body).json() == answered.json()
     assert len(calls.read_text()) == asked

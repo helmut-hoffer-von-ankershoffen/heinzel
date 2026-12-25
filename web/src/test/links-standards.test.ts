@@ -36,9 +36,9 @@ const LINKS: Record<string, { count: number; reason: string }> = {
     count: 1,
     reason: "KEEP: a contract row marked data-nav-row; the whole row is the target, with a chevron",
   },
-  "../pages/Heinzelmaennchen.tsx": {
+  "../heinzel/HeinzelList.tsx": {
     count: 1,
-    reason: "KEEP: the name cell marked data-nav-row; the whole cell is the target, with a chevron",
+    reason: "KEEP: a row marked data-nav-row; the whole row is the target, with a chevron",
   },
 };
 
@@ -73,7 +73,7 @@ it("gives no control the look of a link", () => {
 const NAV_ROWS: Record<string, string> = {
   "../notifications/TodayNotifications.tsx": "KEEP: notice row with a chevron",
   "../pages/Contracts.tsx": "KEEP: contract row with a chevron",
-  "../pages/Heinzelmaennchen.tsx": "KEEP: Heinzel name cell with a chevron",
+  "../heinzel/HeinzelList.tsx": "KEEP: Heinzel row with a chevron",
 };
 // Files that still mark a row or fact `data-prose-link`; each leaves with its conversion. Only shrinks.
 const PROSE_MARKERS: Record<string, string> = {};

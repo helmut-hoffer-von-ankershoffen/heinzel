@@ -6,6 +6,7 @@ import {
   openAppWithSetupClosed,
   openDetails,
   openOrCreateHeinzelWithMessage,
+  openRecords,
   openStepsTaken,
   recurringTurns,
 } from "./chat-ready.mjs";
@@ -41,6 +42,7 @@ try {
   // The reply is exactly the model's word, rendered as prose beside the Heinzel's face.
   await assistantReply.getByText("Done", { exact: true }).waitFor();
   assert.equal(await assistantReply.locator('svg[data-view="bust"]').count(), 1);
+  await openRecords(page);
   const terms = page.getByRole("region", { name: "Proposed Heinzel terms" });
   await terms.getByText("Review proposed terms").click();
   await terms.getByText(/Inspect the approved source/).waitFor();

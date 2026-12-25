@@ -82,10 +82,18 @@ def _paragraph(value: object) -> object:
     return value
 
 
+def _long_text(value: object) -> object:
+    """A longer text cleaned for display: its lines and their indentation stay, as Markdown needs them."""
+    if isinstance(value, str):
+        return "\n".join(line.rstrip() for line in clean_text(value).splitlines()).strip()
+    return value
+
+
 # Preserve historical pickle and introspection paths.
 _argument.__module__ = "heinzel.kernel.look._contributions"
 _one_line.__module__ = "heinzel.kernel.look._contributions"
 _paragraph.__module__ = "heinzel.kernel.look._contributions"
+_long_text.__module__ = "heinzel.kernel.look._contributions"
 
 
 # Explicit internal exports support the historical kernel facades.
@@ -103,6 +111,7 @@ __all__ = [
     "MAX_GRAPHIC_ROWS",
     "MAX_ITEMS",
     "MAX_ITEM_ACTIONS",
+    "MAX_LONG_TEXT",
     "MAX_PANE_LINE",
     "MAX_PER_MODULE",
     "MAX_TEXT",
@@ -129,6 +138,7 @@ __all__ = [
     "Slot",
     "Tone",
     "_argument",
+    "_long_text",
     "_one_line",
     "_paragraph",
     "_plain_words",
@@ -214,6 +224,8 @@ MAX_GRAPHIC_ROWS = 5
 MAX_SHARE_SEGMENTS = 6  # parts of one share bar; the last may be the rest ("3 others")
 MAX_GRAPHIC_DETAIL = 160
 """The longest second line of a graphic widget; its caption stays one line of 80."""
+MAX_LONG_TEXT = 4000
+"""The longest text a text widget shows whole."""
 MAX_URL = 2048
 MAX_PER_MODULE = {"status": 3, "action": 2, "widget": 4, "nav": 4}
 """How many contributions of each kind one module may offer."""

@@ -1,12 +1,15 @@
 """Resolving the effects a contribution's value holds: the server alone builds what a click runs (ADR 0056)."""
 
 from collections.abc import Callable
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 from pydantic import BaseModel
 
 from heinzel import CardWidget, ListWidget, RunOperation, StatusItem, WidgetViews
 from heinzel.kernel import Effect
+
+if TYPE_CHECKING:
+    from heinzel import TextWidget
 
 
 def map_effects[T: BaseModel](
@@ -15,7 +18,7 @@ def map_effects[T: BaseModel](
     *,
     sign_in_origins: frozenset[str] = frozenset(),
 ) -> T:
-    """`value` with `resolve` applied to each effect it holds: a status item's, a card's actions', a list's lines'."""
+    """`value` with `resolve` applied to each effect it holds: a status item's, a card's, a text's, a list's."""
     if isinstance(value, WidgetViews):
         views = [
             v.model_copy(update={"widget": map_effects(v.widget, resolve, sign_in_origins=sign_in_origins)})
@@ -36,9 +39,11 @@ def map_effects[T: BaseModel](
                 }
             )
         return value.model_copy(update={"effect": effect, "actions": actions, "toggle": toggle})
-    if isinstance(value, CardWidget):
-        actions = [a.model_copy(update={"effect": resolve(a.effect)}) for a in value.actions]
-        return value.model_copy(update={"actions": actions})
+    # A text card by its kind: an hz that updates itself loads this file while its own `heinzel` has no `TextWidget`.
+    if isinstance(value, CardWidget) or getattr(value, "kind", None) == "text":
+        card = cast("CardWidget | TextWidget", value)
+        actions = [a.model_copy(update={"effect": resolve(a.effect)}) for a in card.actions]
+        return cast("T", card.model_copy(update={"actions": actions}))
     if isinstance(value, ListWidget):
         items = [i.model_copy(update={"effect": resolve(i.effect)}) if i.effect else i for i in value.items]
         return value.model_copy(update={"items": items})

@@ -96,6 +96,8 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("heads/web/_resume.py", "_drain"): RUNTIME,
     ("heads/web/_terminal.py", "_Terminal._readable"): RUNTIME,
     ("modules/ai/_usage.py", "UsageLedger.entries"): PURE_READ,
+    ("modules/heinzel/_job_left.py", "born"): RUNTIME,
+    ("modules/heinzel/_job_left.py", "left_runs"): "a note of a run that goes on; unreadable, it names nothing to end",
     ("modules/ai/_usage.py", "UsageLedger.record"): "recording never fails the run; the entry is then not written",
     ("modules/ai/access/_chatgpt.py", "host_id"): WHOLE,
     ("modules/ai/access/_discovery.py", "ModelCache.keep"): CACHE,
