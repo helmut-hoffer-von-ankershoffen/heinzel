@@ -28,6 +28,7 @@ from heinzel.modules.heinzel._session_repository import PersonalSessionRepositor
 pytestmark = pytest.mark.unit
 
 
+@pytest.mark.filterwarnings("ignore:Model 'openai.gpt-4.1-mini-2025-04-14' is deprecated")  # its price list is the test
 def test_approved_owner_binding_drives_fake_transport_and_survives_restart(tmp_path, monkeypatch, make_kernel):  # noqa: PLR0915
     monkeypatch.setenv("OPENAI_API_KEY", "test-only-secret")
     monkeypatch.setattr(pydantic_ai.models, "ALLOW_MODEL_REQUESTS", True)
