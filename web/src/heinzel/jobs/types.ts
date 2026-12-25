@@ -2,7 +2,8 @@
 import type { components } from "@/api/schema";
 
 type Schemas = components["schemas"];
-type Full<T> = T extends (infer Item)[]
+/** A record as hz writes it, with every field. */
+export type Full<T> = T extends (infer Item)[]
   ? Full<Item>[]
   : T extends object
     ? { [Key in keyof T]-?: Full<Exclude<T[Key], undefined>> }

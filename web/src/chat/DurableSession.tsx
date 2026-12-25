@@ -69,6 +69,7 @@ import { Button } from "@/components/ui/button";
 import { JobAsks } from "@/heinzel/jobs/JobAsks";
 import { useChatFollowsRuns } from "@/heinzel/jobs/queries";
 import { RunLine } from "@/heinzel/jobs/RunLine";
+import { TurnChanges } from "@/heinzel/jobs/UndoChange";
 import { appearanceLook } from "@/heinzel/look";
 import { useWrongAi } from "@/heinzel/wrongAi";
 import { t } from "@/i18n";
@@ -1501,6 +1502,7 @@ function DurableSessionView({
                 ) : (
                   record
                 )}
+                {message.changed && message.turn_id && <TurnChanges sessionId={sessionId} turnId={message.turn_id} />}
                 {message.role === "user" && message.origin === "self-chat" && <AnsweredInChat />}
                 {message.role === "user" && message.origin === "daemon" && !(isHead && headWaits) && !isLeft && (
                   <DaemonTurnInspection

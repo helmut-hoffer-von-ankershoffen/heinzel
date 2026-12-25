@@ -264,6 +264,11 @@ counts at once. After it has read your mail or calendar in that chat, or told yo
 card with the job as it is and as it would be: a mail may hold a stranger's words. While you are not there, a Heinzel
 changes nothing, not even its own job.
 
+**Every change can be undone.** "Changes" on its page lists what you or the Heinzel changed about its jobs, what it is
+there for, its name and its look: when, who, why, before and after. Undo stands beside each one, and below the answer in
+its chat. It brings back only what that change made different. If later changes of the same thing would go too, hz names
+them first. Undo never gives back what a Heinzel may use.
+
 **What it may use** is a list of its own, and empty at first. A Heinzel asks when it needs more, and only your press in
 the app is a yes. It can be given your calendars, your new mail and your work items to read. Documents and a folder to
 work in follow. You can take all of it back at any time. For a brief in the morning, say:
@@ -292,6 +297,8 @@ hz heinzel run-job-now <session-id> <job-id>    # and wait for the report
 hz heinzel job-runs <session-id> <job-id>       # the latest runs
 hz heinzel pause-job <session-id> <job-id>      # resume-job lets it go on, remove-job ends it
 hz heinzel take-access <session-id>             # take back all it may use
+hz heinzel changes <session-id>                 # what changed, and the command that takes each change back
+hz heinzel undo-change <session-id> <change-id>
 ```
 
 Jobs need the background service (`hz system daemon install`). A new one counts within half a minute. Heinzels work

@@ -13,6 +13,7 @@ import { HeinzelAvatar } from "@/components/HeinzelAvatar";
 import { sessionWord } from "@/heinzel/activity";
 import { IntelligenceSection } from "@/heinzel/IntelligenceSection";
 import { AccessSection } from "@/heinzel/jobs/AccessSection";
+import { ChangesSection } from "@/heinzel/jobs/ChangesSection";
 import { JobsSection } from "@/heinzel/jobs/JobsSection";
 import { appearanceLook, stateLabel } from "@/heinzel/look";
 import { t } from "@/i18n";
@@ -90,6 +91,7 @@ export function HeinzelPage() {
         look={appearanceLook(data.appearance)}
         retired={data.state === "retired"}
       />
+      <ChangesSection key={`changes:${id}`} sessionId={id} name={data.name} revision={data.profile_revision} />
       <IntelligenceSection sessionId={id} />
       <DoingSection summary={summary} />
       <LookSection key={`look:${id}`} snapshot={data} />

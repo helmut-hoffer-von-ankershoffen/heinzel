@@ -57,6 +57,7 @@ async function settle(client: QueryClient, sessionId: string, jobs?: HeinzelJobs
   }
   void client.invalidateQueries({ queryKey: keys.heinzel.sessions });
   void client.invalidateQueries({ queryKey: keys.heinzel.jobRuns.all(sessionId) });
+  void client.invalidateQueries({ queryKey: keys.heinzel.changes(sessionId) });
   if (!jobs) await client.invalidateQueries({ queryKey: keys.heinzel.jobs(sessionId) });
 }
 

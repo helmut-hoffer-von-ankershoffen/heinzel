@@ -5,9 +5,7 @@ import { t } from "@/i18n";
 import { QuestionCard, type QuestionProps } from "./QuestionCard";
 import type { HeinzelJob } from "./types";
 import { whenWords } from "./when";
-import { seen } from "./words";
-
-const lines = (text: string) => text.split("\n").map(seen).join("\n");
+import { lines, seen } from "./words";
 
 /** Each part of a job in words, in the order a person asks for them. */
 const PARTS: readonly { part: "task" | "when" | "title" | "tell" | "today"; words: (job: HeinzelJob) => string }[] = [
@@ -18,7 +16,8 @@ const PARTS: readonly { part: "task" | "when" | "title" | "tell" | "today"; word
   { part: "today", words: ({ today }) => t(today ? "jobs.other.today.yes" : "jobs.other.today.no") },
 ];
 
-function Part({ label, now, before }: { label: string; now: string; before: string | null }) {
+/** One thing as it is or would be, and below it as it was. */
+export function Part({ label, now, before }: { label: string; now: string; before: string | null }) {
   const id = useId();
   return (
     <section aria-labelledby={id} className="flex min-w-0 flex-col gap-1">
