@@ -340,7 +340,10 @@ describe("compact TopBar menus", () => {
     expect(idle).not.toHaveAttribute("aria-describedby");
     expect(idle).not.toHaveTextContent("Idle time zones");
     expect(shortcuts[4]).toBeDisabled();
-    expect(shortcuts[4]).toHaveAttribute("title", "Clock service offline");
+    // Why it does nothing is in words: a disabled button's tooltip reaches no finger and no keyboard.
+    expect(within(shortcuts[4] as HTMLElement).getByText("Clock service offline")).toBeVisible();
+    expect(shortcuts[4]).toHaveAccessibleDescription("Clock service offline");
+    expect(shortcuts[4]).not.toHaveAttribute("title");
     expect(tool.queryByRole("button", { name: "Hidden clock" })).not.toBeInTheDocument();
     expect(tool.queryByText(/Copy/)).not.toBeInTheDocument();
 

@@ -5302,6 +5302,18 @@
             "title": "Desktop",
             "type": "boolean"
           },
+          "grant": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For the page that asked, never at a terminal: what it brings along to be shown more for five minutes.",
+            "title": "Grant"
+          },
           "profiles": {
             "default": [],
             "description": "Chrome's profiles on this computer.",
@@ -5320,11 +5332,11 @@
                 "type": "null"
               }
             ],
-            "description": "Why not, when `supported` is false.",
+            "description": "Why there are no profiles, such as macOS not allowing it, and what to do about it.",
             "title": "Reason"
           },
           "supported": {
-            "description": "False where hz has no supported way to read Chrome's cookies.",
+            "description": "False only where nothing can be imported: a computer with no supported way, or without Chrome.",
             "title": "Supported",
             "type": "boolean"
           }
@@ -5333,6 +5345,39 @@
           "supported"
         ],
         "title": "ChromeProfiles",
+        "type": "object"
+      },
+      "ChromeStatus": {
+        "description": "Whether sign-ins from Chrome can be imported here, as far as it shows without a look at Chrome.",
+        "properties": {
+          "desktop": {
+            "default": false,
+            "description": "Whether the Heinzel Mac app is connected, which alone imports.",
+            "title": "Desktop",
+            "type": "boolean"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why not, when `supported` is false.",
+            "title": "Reason"
+          },
+          "supported": {
+            "description": "False on a computer with no supported way to import.",
+            "title": "Supported",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "supported"
+        ],
+        "title": "ChromeStatus",
         "type": "object"
       },
       "ClaudeScan": {
@@ -7078,6 +7123,18 @@
       "CookieSites": {
         "description": "A dry run: the sites an import from this profile could bring in. Nothing was read from the Keychain.",
         "properties": {
+          "grant": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For the page that asked, never at a terminal: what it brings along to be shown more for five minutes.",
+            "title": "Grant"
+          },
           "profile": {
             "description": "The Chrome profile.",
             "title": "Profile",
@@ -32243,6 +32300,20 @@
       "ui_browser_cookie_import_Input": {
         "additionalProperties": false,
         "properties": {
+          "grant": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9_-]{43}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What an earlier answer to the same page said to bring along; a terminal has none.",
+            "hidden": true,
+            "title": "Grant"
+          },
           "profile": {
             "default": "Default",
             "description": "Chrome's profile folder, such as Default or Profile 1.",
@@ -32265,6 +32336,55 @@
           "site"
         ],
         "title": "ui_browser_cookie_import_Input",
+        "type": "object"
+      },
+      "ui_browser_cookie_preview_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "grant": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9_-]{43}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What an earlier answer to the same page said to bring along; a terminal has none.",
+            "hidden": true,
+            "title": "Grant"
+          },
+          "profile": {
+            "default": "Default",
+            "description": "Chrome's profile folder, such as Default or Profile 1.",
+            "pattern": "^(Default|Profile [1-9][0-9]{0,2})$",
+            "title": "Profile",
+            "type": "string"
+          }
+        },
+        "title": "ui_browser_cookie_preview_Input",
+        "type": "object"
+      },
+      "ui_browser_cookie_profiles_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "grant": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9_-]{43}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What an earlier answer to the same page said to bring along; a terminal has none.",
+            "hidden": true,
+            "title": "Grant"
+          }
+        },
+        "title": "ui_browser_cookie_profiles_Input",
         "type": "object"
       },
       "ui_browser_cookie_remove_Input": {
@@ -45121,23 +45241,19 @@
       }
     },
     "/ui/browser/cookie/preview": {
-      "get": {
-        "description": "Show which sites a Chrome profile has cookies for, without reading any of them; nothing is imported.",
+      "post": {
+        "description": "Show which sites a Chrome profile has cookies for, never a cookie; nothing is imported.\n\nThe Heinzel Mac app asks you first, in its own window. macOS may ask you too.",
         "operationId": "ui_browser_cookie_preview",
-        "parameters": [
-          {
-            "description": "Chrome's profile folder, such as Default or Profile 1.",
-            "in": "query",
-            "name": "profile",
-            "required": false,
-            "schema": {
-              "default": "Default",
-              "description": "Chrome's profile folder, such as Default or Profile 1.",
-              "title": "Profile",
-              "type": "string"
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ui_browser_cookie_preview_Input"
+              }
             }
-          }
-        ],
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -45160,16 +45276,26 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Show which sites a Chrome profile has cookies for, without reading any of them; nothing is imported.",
+        "summary": "Show which sites a Chrome profile has cookies for, never a cookie; nothing is imported.",
         "tags": [
           "ui"
         ]
       }
     },
     "/ui/browser/cookie/profiles": {
-      "get": {
-        "description": "List the Chrome profiles on this Mac you can import sign-ins from.",
+      "post": {
+        "description": "List the Chrome profiles on this Mac you can import sign-ins from.\n\nThe Heinzel Mac app asks you first, in its own window. macOS may ask you too.",
         "operationId": "ui_browser_cookie_profiles",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ui_browser_cookie_profiles_Input"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -45180,6 +45306,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "List the Chrome profiles on this Mac you can import sign-ins from.",
@@ -45225,6 +45361,28 @@
           }
         },
         "summary": "Take a site's imported cookies out of the built-in browser again; its app asks you first.",
+        "tags": [
+          "ui"
+        ]
+      }
+    },
+    "/ui/browser/cookie/status": {
+      "get": {
+        "description": "Say whether sign-ins from Chrome can be imported here, without looking at Chrome.",
+        "operationId": "ui_browser_cookie_status",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChromeStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Say whether sign-ins from Chrome can be imported here, without looking at Chrome.",
         "tags": [
           "ui"
         ]

@@ -785,7 +785,7 @@ function ActionButton({
   const hint = badge ? t("action.badgeHint", { label: current.badge_label ?? current.label, badge }) : current.label;
   const hintId = `badge-hint-${entry.id}`;
   if (onSelect) {
-    const badgeLabel = badge ? current.badge_label : null;
+    const badgeLabel = current.problem ?? (badge ? current.badge_label : null);
     const compactHintId = `${hintId}-compact`;
     return (
       <HeaderShortcut
@@ -793,7 +793,7 @@ function ActionButton({
         disabled={!effect}
         aria-label={badge ? `${current.label} (${badge})` : current.label}
         aria-describedby={badgeLabel ? compactHintId : undefined}
-        title={current.problem ?? (badgeLabel ? undefined : hint)}
+        title={badgeLabel ? undefined : hint}
         onClick={() => {
           if (!effect) return;
           onSelect();

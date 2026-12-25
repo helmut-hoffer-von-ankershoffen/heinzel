@@ -483,7 +483,8 @@ describe("Declared installed choices", () => {
     );
     const warning = screen.getByText("Links refused: two connectors claim the same host");
     expect(warning.textContent?.length).toBeLessThanOrEqual(60);
-    expect(warning).toHaveAttribute("title", "drive.example.test: drive, plain");
+    expect(screen.getByText("drive.example.test: drive, plain")).toBeVisible();
+    expect(warning).not.toHaveAttribute("title");
   });
 
   it("reads a saved none as every documents connector off", () => {

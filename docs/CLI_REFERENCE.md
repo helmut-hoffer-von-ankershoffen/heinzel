@@ -6309,6 +6309,7 @@ $ hz ui browser cookie [OPTIONS] COMMAND [ARGS]...
 * `preview`: (expert) Show which sites a Chrome profile...
 * `profiles`: (expert) List the Chrome profiles on this...
 * `remove`: (expert) Take a site&#x27;s imported cookies...
+* `status`: (expert) Say whether sign-ins from Chrome...
 
 ##### `hz ui browser cookie import`
 
@@ -6349,7 +6350,7 @@ $ hz ui browser cookie imported [OPTIONS]
 
 ##### `hz ui browser cookie preview`
 
-(expert) Show which sites a Chrome profile has cookies for, without reading any of them; nothing is imported.
+(expert) Show which sites a Chrome profile has cookies for, never a cookie; nothing is imported.
 
 **Usage**:
 
@@ -6394,6 +6395,22 @@ $ hz ui browser cookie remove [OPTIONS]
 
 * `--site <list[str]>`: An imported site to take out again; repeat for each.
 * `--every / --no-every`: Remove the imported cookies of every site.  [default: no-every]
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+##### `hz ui browser cookie status`
+
+(expert) Say whether sign-ins from Chrome can be imported here, without looking at Chrome.
+
+**Usage**:
+
+```console
+$ hz ui browser cookie status [OPTIONS]
+```
+
+**Options**:
+
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
