@@ -234,12 +234,12 @@ def test_another_process_gets_the_apps_lists_and_no_more(make_kernel, lister):
     with person(terminal._kernel, "cli"):
         assert terminal.status().desktop is True
         assert [item.id for item in terminal.profiles(tell=lambda: told.append(1)).profiles] == ["Default", "Profile 1"]
-        listed = terminal.preview("Default", tell=lambda: told.append(1)).model_dump_json()
+        shown = terminal.preview("Default", tell=lambda: told.append(1))
         lister.listing = site(name="sid", value=SECRETS[0])
         with pytest.raises(HeinzelError, match="is not used"):
             terminal.preview("Default", tell=lambda: told.append(1))
-    assert "example.org" in listed
-    assert not [secret for secret in SECRETS if secret in listed]
+    assert "example.org" in {item.site for item in shown.sites}
+    assert not [secret for secret in SECRETS if secret in shown.model_dump_json()]
     assert len(told) == lister.pressed == 3
 
 
