@@ -651,6 +651,10 @@ html[data-sidebar-resizing] :is(iframe, canvas, .xterm) {
   overflow: clip;
   overscroll-behavior: contain;
 }
+/* A finger scrolls the drawer up and down; sideways it pulls the drawer itself (lib/pullAway.ts). */
+:where(.mobile-navigation, .mobile-navigation *) {
+  touch-action: pan-y pinch-zoom;
+}
 /* One scroller on a phone: the bookmark tree grows inside the drawer's list instead of trapping a swipe in its own box. */
 .mobile-navigation nav [role="tree"] {
   max-height: none;

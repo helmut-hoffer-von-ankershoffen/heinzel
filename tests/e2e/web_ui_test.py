@@ -1036,12 +1036,13 @@ def test_soundscape_player_visible_on_iphone_webkit(environment, tmp_path):
 def test_phone_drawer_scrolls_its_list_pins_the_account_row_and_keeps_the_page_still(environment, tmp_path, engine):
     """The phone drawer is the viewport high; its list scrolls to the last item, the page behind never moves.
 
-    The account menu opens above the account row, inside the viewport, and scrolls when taller than the room.
+    The account menu opens above the account row, inside the viewport, and scrolls when taller than the room. Pulled to
+    the left, the drawer follows the finger and closes; an upward pull still scrolls its list.
     """
     env, _recorded = environment
     result = drive_ui_script(env | {"HZ_EXPERT": "true"}, tmp_path, "drawer-layout.mjs", engine=engine, args=(engine,))
 
-    case = {"listScrolls": True, "pinned": True, "menuInside": True, "pageStill": True}
+    case = {"listScrolls": True, "pinned": True, "menuInside": True, "pulled": True, "pageStill": True}
     assert [{key: entry[key] for key in case} for entry in result["cases"]] == [case] * 3
     assert [entry["viewport"] for entry in result["cases"]] == [
         {"width": 375, "height": 812},
