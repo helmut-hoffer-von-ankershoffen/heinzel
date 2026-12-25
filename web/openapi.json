@@ -189,6 +189,14 @@
             "description": "The model it runs now, when it says.",
             "title": "Model"
           },
+          "model_titles": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "What a person reads for a model it lists, e.g. `Claude Sonnet 5.6`; its id where it has none.",
+            "title": "Model Titles",
+            "type": "object"
+          },
           "models": {
             "description": "Models it offers or is configured with.",
             "items": {

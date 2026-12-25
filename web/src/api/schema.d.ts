@@ -6018,6 +6018,13 @@ export interface components {
              */
             model?: string | null;
             /**
+             * Model Titles
+             * @description What a person reads for a model it lists, e.g. `Claude Sonnet 5.6`; its id where it has none.
+             */
+            model_titles?: {
+                [key: string]: string;
+            };
+            /**
              * Models
              * @description Models it offers or is configured with.
              */

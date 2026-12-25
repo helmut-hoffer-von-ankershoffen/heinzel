@@ -271,6 +271,10 @@ class AccessOption(BaseModel):
     core_engine: bool = Field(
         default=False, description="Whether hz's own engine runs chat, drafts and schedules on its models (a plugin's)."
     )
+    model_titles: dict[str, str] = Field(
+        default_factory=dict[str, str],
+        description="What a person reads for a model it lists, e.g. `Claude Sonnet 5.6`; its id where it has none.",
+    )
     unavailable_models: list[str] = Field(
         default_factory=list[str], description="Models it lists that didn't answer when last probed; still pickable."
     )

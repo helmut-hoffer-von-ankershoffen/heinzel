@@ -75,6 +75,10 @@ class AccessStatus(BaseModel):
     heinzels: bool = Field(
         default=False, description="Whether Heinzels can chat, use hz's tools and do their jobs through it."
     )
+    model_titles: dict[str, str] = Field(
+        default_factory=dict[str, str],
+        description="What a person reads for a model in `models`, e.g. `Claude Sonnet 5.6`; its id where it has none.",
+    )
     unavailable_models: list[str] = Field(
         default_factory=list[str],
         description="Models in `models` that didn't answer when last probed: shown marked unavailable, still pickable.",

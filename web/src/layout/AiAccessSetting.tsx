@@ -417,14 +417,15 @@ function PluginModelSetup({ option }: { option: SchemaAccessOption }) {
               aria-checked={chosen === model}
               data-model={model}
               disabled={save.isPending}
-              title={down ? t("aiAccess.models.unavailableNote", { title: option.title }) : undefined}
+              title={down ? t("aiAccess.models.unavailableNote", { title: option.title }) : model}
               onClick={() => void pick(model).catch(() => undefined)}
               className={cn(
-                "w-full justify-start font-mono text-ui-sm font-normal",
+                "w-full justify-start text-ui-sm font-normal",
+                !option.model_titles?.[model] && "font-mono",
                 chosen === model && "border-primary bg-accent/40",
               )}
             >
-              <span className="flex-1 text-left [overflow-wrap:anywhere]">{model}</span>
+              <span className="flex-1 text-left [overflow-wrap:anywhere]">{option.model_titles?.[model] ?? model}</span>
               {down && <span className="font-sans text-warn">{t("aiAccess.models.unavailable")}</span>}
             </Button>
           );

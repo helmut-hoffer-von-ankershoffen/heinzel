@@ -290,6 +290,7 @@ function Offers(props: {
   const models = props.offer?.models ?? [];
   if (models.length === 0) return <p className="text-ui text-muted-foreground">{t("intelligence.modelsEmpty")}</p>;
   const silent = new Set(props.offer?.unavailable_models ?? []);
+  const titles = props.offer?.model_titles ?? {};
   return (
     <fieldset className="space-y-1">
       <legend className="text-xs text-muted-foreground">{t("intelligence.models")}</legend>
@@ -326,7 +327,7 @@ function Offers(props: {
                 if (!gone) props.onPick(name);
               }}
             />
-            {gone ? t("intelligence.modelUnavailable", { name }) : name}
+            {gone ? t("intelligence.modelUnavailable", { name: titles[name] ?? name }) : (titles[name] ?? name)}
           </label>
         );
       })}

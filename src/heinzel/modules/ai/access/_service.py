@@ -234,6 +234,7 @@ class AccessService:
                 "model": status.model,
                 "core_engine": status.core_engine,
                 "heinzels": status.heinzels,
+                "model_titles": status.model_titles,
                 "unavailable_models": status.unavailable_models,
                 "suggested": status.suggested,
                 "key": status.key,

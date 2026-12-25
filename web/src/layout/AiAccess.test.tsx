@@ -256,6 +256,7 @@ describe("AI access", () => {
       setup: "plugin-model",
       core_engine: true,
       models: ["bridge-fast", "bridge-slow", "bridge-retired"],
+      model_titles: { "bridge-fast": "Bridge Fast 2" },
       unavailable_models: ["bridge-retired"],
       model: "bridge-fast",
     });
@@ -268,7 +269,7 @@ describe("AI access", () => {
     renderAt("/doctor?settings=ai");
     await user.click(await screen.findByRole("button", { name: "Pick a model of Example bridge" }));
     const dialog = await screen.findByRole("dialog", { name: "Pick a model of Example bridge" });
-    expect(within(dialog).getByRole("radio", { name: "bridge-fast" })).toHaveAttribute("aria-checked", "true");
+    expect(within(dialog).getByRole("radio", { name: "Bridge Fast 2" })).toHaveAttribute("aria-checked", "true");
     const retired = within(dialog).getByRole("radio", { name: /^bridge-retired/ });
     expect(retired).toHaveTextContent("unavailable");
     expect(retired).toBeEnabled();

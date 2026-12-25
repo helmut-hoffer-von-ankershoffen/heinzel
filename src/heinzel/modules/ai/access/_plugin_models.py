@@ -102,6 +102,7 @@ class PluginModelsAccess:
             key=sign_in.key,
             installed=bool(offers),
             models=[o.id for o in offers],
+            model_titles={o.id: o.title for o in offers if o.title},
             unavailable_models=[o.id for o in offers if o.available is False],
             billing=source.billing,
             goes_to=source.goes_to,

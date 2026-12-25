@@ -7,6 +7,7 @@ import asyncio
 import json
 from collections.abc import Coroutine
 from contextlib import contextmanager
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -15,6 +16,7 @@ from pydantic_ai.providers.openai_chatgpt import OpenAIChatGPTCredentials
 
 from heinzel import Config, Credentials, HeinzelError, Progress, Settings
 from heinzel.kernel import EnvironmentBackend
+from heinzel.modules.ai._models import models
 from heinzel.modules.ai.access._chatgpt import (
     CHATGPT_LOGIN,
     ChatGptAccess,
@@ -62,6 +64,15 @@ def signed_in(scope: str = PLAN) -> Credentials:
     stored = {"client_id": "client-1", "access_token": "at", "refresh_token": "rt", "id_token": None, "scope": scope}
     credentials.set(CHATGPT_LOGIN, json.dumps(stored))
     return credentials
+
+
+def test_people_read_the_names_of_the_models_and_not_their_ids():
+    status = option(signed_in()).status()
+    names = {"gpt-6.2-sol": "GPT-6.2 Sol", "gpt-6.3-astra": "GPT-6.3 Astra", "gpt-6-luna": "GPT-6 Luna"}
+    assert {name: title for name, title in status.model_titles.items() if name in names} == names
+    view = SimpleNamespace(bound=lambda _: "chatgpt")
+    picker = {choice.name: choice.title for choice in models({"chatgpt": option(signed_in())}, view).models}
+    assert picker | names == picker
 
 
 def test_status_says_what_is_missing_without_calling_anyone():
