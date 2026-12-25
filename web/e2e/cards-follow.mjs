@@ -225,6 +225,17 @@ async function walk(browser, engine, width, touch, still = false) {
       );
     await stands(garden, home, 0, "a scroll stays a scroll to its end");
     await rests();
+    // At the top of the page it pulls the page down, also from a card (lib/pullToRefresh.ts); let go early, nothing is read.
+    await scroller.evaluate((element) => element.scrollTo({ top: 0, behavior: "instant" }));
+    const line = await page.getByRole("main").getByText("Reads your calendars").boundingBox();
+    const spot = [line.x + 40, line.y + line.height / 2];
+    await pull(spot, [0, 80]);
+    await page.locator("[data-pull-sign] [data-follows]").waitFor({ state: "attached" });
+    await shot("page-pulled");
+    await to(...spot);
+    await rests();
+    await page.locator("[data-pull-sign] [data-follows]").waitFor({ state: "detached" });
+    assert.equal(await page.locator("[data-pull-sign]").getAttribute("data-pull-sign"), "rest");
   } else if (!touch) {
     await pull(from, [3, 60], [-120, 60]);
     await stands(garden, home, 0, "pulled down it stays");
@@ -421,5 +432,6 @@ async function walks([engine, type]) {
 const engines = Object.entries({ chromium, webkit }).filter(([engine]) => !only || only.startsWith(engine));
 const ends = await Promise.allSettled(engines.map(walks));
 await server.close();
-for (const end of ends) if (end.status === "rejected") throw end.reason;
+const failed = ends.flatMap((end) => (end.status === "rejected" ? [end.reason] : []));
+if (failed.length) throw new AggregateError(failed);
 console.log(JSON.stringify(result));
