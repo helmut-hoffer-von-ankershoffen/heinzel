@@ -20,6 +20,7 @@ def test_discovers_builtin_modules_and_submodules():
         "document",
         "graph",
         "heinzel",
+        "mail",
         "org",
         "org.countdown",
         "suggest",

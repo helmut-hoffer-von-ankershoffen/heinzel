@@ -63,15 +63,23 @@ it.each([
   ],
   [
     { job: helga.jobs[0], next_run: "2026-03-05T06:00:00Z" },
-    "Created. It is writing its first report, the next one comes tomorrow at 07:00.",
+    "Created. Helga is writing the first report for your Today page, the next one comes tomorrow at 07:00.",
+  ],
+  [
+    { job: helga.jobs[0], next_run: "2026-03-05T06:00:00Z", last_run: ran("done") },
+    "Created. The first report is on your Today page, the next one comes tomorrow at 07:00.",
+  ],
+  [
+    { job: job({ ...helga.jobs[0], today: false }), next_run: "2026-03-05T06:00:00Z" },
+    "Created. Helga is writing the first report, the next one comes tomorrow at 07:00.",
   ],
 ])("says after the press only what hz knows: %#", (more, words) => {
   const jobs = [view({ job: kuno.jobs[0], next_run: "2026-03-04T12:00:00Z", last_run: null, ...more })];
   const now = new Date("2026-03-04T11:20:00Z");
-  expect(createdWords({ ...base, jobs }, now)).toBe(words);
-  expect(createdWords({ ...base, jobs, service: false }, now)).toMatch(
+  expect(createdWords("Helga", { ...base, jobs }, now)).toBe(words);
+  expect(createdWords("Helga", { ...base, jobs, service: false }, now)).toMatch(
     /\. Nothing starts by itself yet, because the background service is off\.$/,
   );
   const problem = "Heinzels work through Claude Code for now. This hz uses Codex.";
-  expect(createdWords({ ...base, jobs, problem }, now)).toBe(`Created, but it can't work yet. ${problem}`);
+  expect(createdWords("Helga", { ...base, jobs, problem }, now)).toBe(`Created, but it can't work yet. ${problem}`);
 });

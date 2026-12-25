@@ -1,8 +1,7 @@
 """The org module: who you are to hz and, later, whom you work with: your team, org and company (ADR 0024).
 
 Your profile (handle, role, time zone, working hours, GitHub login, coding agent) is asked once by `hz setup` and kept
-in your user configuration, `[org]`; nothing about you is written to a repository by this module. Other modules ask
-for `ProfileService` by type to learn who is acting.
+in your user configuration, `[org]`, never in a repository. Other modules ask for `ProfileService` by type.
 """
 
 __lazy_modules__ = [
@@ -78,6 +77,7 @@ from heinzel.modules.org._attention_service import (
     serve_read,
 )
 from heinzel.modules.org._calendar_answered import CalendarAnswered
+from heinzel.modules.org._coming import register as register_coming
 from heinzel.modules.org._contract_check import (
     CalendarContractReport,
     check_events,
@@ -157,9 +157,9 @@ module.service(SyncService)
 module.service(MeetingsCache)
 module.service(LastGood)
 module.service(InvitationReads)
+register_coming(module)
 
-# An ASCII-escaped supplementary Unicode code point can take 12 bytes; 100 full-length IDs plus the adapter
-# and JSON framing fit in 2 MiB even when the ASCII adapter name is also escaped.
+# 100 full-length IDs of 12 bytes a character (ASCII-escaped), the adapter's name and JSON framing fit in 2 MiB.
 CALENDAR_BODY_LIMIT = 2 * 1024 * 1024
 APP = {"cli", "mcp", "web"}
 

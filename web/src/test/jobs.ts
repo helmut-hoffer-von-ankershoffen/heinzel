@@ -58,6 +58,9 @@ export const ask = (more: Partial<HeinzelAsk> = {}): HeinzelAsk => ({
   asked_at: "2026-03-04T19:00:00Z",
   state: "open",
   has: reads(),
+  job: null,
+  was: null,
+  after_reading: false,
   problem: null,
   ...more,
 });
@@ -107,6 +110,8 @@ export const run = (more: Partial<JobRun> = {}): JobRun => ({
   started_at: "2026-03-04T06:25:04Z",
   seconds: 38,
   outcome: "done",
+  read: [],
+  unread: [],
   reason: "",
   report: "The blog is well. The page answers, and all 212 links work.\n\nThe last text went out yesterday evening.",
   ...more,
@@ -131,5 +136,6 @@ export const heinzelJobs = (more: Partial<HeinzelJobs> = {}): HeinzelJobs => ({
   zone: "Europe/Berlin",
   home: "/Users/ada",
   readable: ["work-items", "calendar"],
+  sources: [],
   ...more,
 });

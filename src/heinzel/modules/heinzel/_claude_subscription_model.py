@@ -178,18 +178,30 @@ def _what_was_wrong(part: SystemPromptPart | UserPromptPart | ToolReturnPart | R
     return all(isinstance(each, dict) and {"type", "loc", "msg"} <= each.keys() for each in cast("list[object]", wrong))
 
 
+def _written_out(text: str) -> dict[str, Any]:
+    """The JSON object `text` is; empty when it is anything else."""
+    if not text.lstrip().startswith("{"):
+        return {}
+    try:
+        found: object = json.loads(text)
+    except ValueError:
+        return {}
+    return cast("dict[str, Any]", found) if isinstance(found, dict) else {}
+
+
 def _said(text: str, asks: ModelRequestParameters) -> TextPart | ToolCallPart:
     """An answer in words where the turn wants its output tool: the same as naming that tool with these words.
 
-    So it is when there is one such tool and a text is all it needs. Else the engine tells the model what it wants. Left
-    to itself ("auto") the engine allows a text, takes it only as the JSON of that output, and asks again for all else.
+    So it is when there is one such tool and a text is all it needs. Else the engine tells the model what it wants.
+    Sometimes the text is that tool's arguments, written out as JSON: then it is the call with these.
+    Left to itself ("auto") the engine allows a text, takes only such JSON, and asks again for every other one.
     """
-    outputs, taken = asks.output_tools, asks.allow_text_output
-    if taken and asks.output_mode == "auto":
-        taken = text.lstrip().startswith("{")
-    if len(outputs) == 1 and not taken:
+    outputs = asks.output_tools
+    if len(outputs) == 1 and (asks.output_mode == "auto" or not asks.allow_text_output):
         schema = outputs[0].parameters_json_schema
         needed, fields = schema.get("required", []), schema.get("properties", {})
+        if (whole := _written_out(text)) and set(needed) <= whole.keys() <= set(fields):
+            return ToolCallPart(outputs[0].name, whole)
         field: dict[str, Any] = fields.get(needed[0], {}) if len(needed) == 1 else {}
         if field.get("type") == "string" and len(text) <= field.get("maxLength", len(text)):
             return ToolCallPart(outputs[0].name, {needed[0]: text})
@@ -411,11 +423,16 @@ class ClaudeSubscriptionModel(Model):
             outputs = model_request_parameters.output_tools
             # The real CLI can omit the name of the only output: that delivers a validated result, never a host tool.
             name = wire.name if wire.name is not None or len(outputs) != 1 else outputs[0].name
-            if wire.kind == "tool" and name is not None and wire.arguments is not None and wire.text is None:
-                parts = [_call(name, wire.arguments, names)]
-            elif wire.kind == "text" and wire.name is None and wire.arguments is None:
-                # An answer without words is none: the engine asks for one then, and ends the turn at last.
-                parts = [_said(text, model_request_parameters)] if (text := wire.text or "").strip() else []
+            if wire.kind == "tool" and name is not None and (wire.text is None or wire.arguments):
+                # Without arguments it is the call with none: the tool says what it needs, and the model asks again.
+                # A sentence beside a call that has them, such as "The report is in the field.", is for nobody.
+                parts = [_call(name, wire.arguments or {}, names)]
+            elif wire.kind == "text" and wire.arguments is None and not (wire.text or "").strip():
+                # The form came back without words, which Claude Code does now and then: the engine says what is
+                # missing and asks once more.
+                parts = [_call(name, {}, names)] if name is not None else []
+            elif wire.kind == "text" and wire.text and wire.name is None and wire.arguments is None:
+                parts = [_said(wire.text, model_request_parameters)]
             else:
                 raise SubscriptionDeniedError(Denial.OUTPUT_INVALID)  # noqa: TRY301
             return ModelResponse(parts, model_name=self.model_name, usage=RequestUsage(unmeasured_requests=1))
