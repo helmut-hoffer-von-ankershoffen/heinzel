@@ -8,6 +8,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._job_journal",
+    "heinzel.modules.heinzel._job_reads",
     "heinzel.modules.heinzel._job_times",
     "heinzel.modules.heinzel._session_crud",
 ]
@@ -19,10 +20,11 @@ from typing import Any, Final
 
 from pydantic import ConfigDict, Field, JsonValue, ValidationError
 
-from heinzel import HeinzelError
+from heinzel import HeinzelError, Kernel
 from heinzel.modules.heinzel._job_journal import JobJournal, StandingJob
 from heinzel.modules.heinzel._job_models import HeinzelJob, TakesOver
 from heinzel.modules.heinzel._job_notice import MAX_NOTICE, RunNotice
+from heinzel.modules.heinzel._job_reads import readable, refuse_unreadable
 from heinzel.modules.heinzel._job_times import next_time, when_in_words, zone_name
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.spec._model import BaseModel
@@ -41,6 +43,10 @@ RULES: Final = (
     (
         "hz runs the commands before the turn; you get their answers and choose none of them. A job that runs commands "
         "reads none of the person's data, and the other way round."
+    ),
+    (
+        "Spending money, deleting for good and an email to many people always wait for the person. Never propose a "
+        "command for one of them; prepare it, and say in the report that it waits."
     ),
     "`every_minutes` or `times`, or neither for a job that runs only when the person asks.",
     (
@@ -77,9 +83,18 @@ def _short(schema: str, description: str, properties: "dict[str, JsonValue]") ->
 class JobTools:
     """The tools of one turn: a chat the person watches, or a run of a job (`notice`)."""
 
-    def __init__(self, crud: SessionCrud, session: str, notice: RunNotice | None = None, *, run: bool = False) -> None:
+    def __init__(
+        self,
+        crud: SessionCrud,
+        session: str,
+        kernel: Kernel | None,
+        notice: RunNotice | None = None,
+        *,
+        run: bool = False,
+    ) -> None:
         """`run`: this turn is a run of a job, which may send `notice` if there is one."""
-        self._journal, self._session, self._notice, self._run = JobJournal(crud), session, notice, run
+        self._journal, self._session, self._kernel = JobJournal(crud), session, kernel
+        self._notice, self._run = notice, run
 
     @property
     def names(self) -> frozenset[str]:
@@ -146,6 +161,8 @@ class JobTools:
         return self._notice.send(text)
 
     def _ask(self, proposal: _Proposal) -> str:
+        if self._kernel is not None:
+            refuse_unreadable(self._kernel, proposal.job)
         self._journal.ask(self._session, proposal.job, by="heinzel", why=proposal.why, takes_over=proposal.takes_over)
         return _ASKED
 
@@ -157,6 +174,7 @@ class JobTools:
             "now": datetime.now().astimezone().isoformat(timespec="minutes"),
             "time_zone": zone_name(),
             "home_folder": str(Path.home()),
+            "can_read": sorted(readable(self._kernel)) if self._kernel is not None else None,
             "rules": RULES,
             "job_schema": HeinzelJob.model_json_schema(),
         }

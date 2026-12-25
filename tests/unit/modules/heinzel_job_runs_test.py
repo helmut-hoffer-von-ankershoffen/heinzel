@@ -65,6 +65,7 @@ class House:
             settings=SimpleNamespace(state_dir=tmp_path / "state"),
             resolve={Progress: SimpleNamespace(), Notifications: self.notices, CurrentUser: self.user}.__getitem__,
             provides=lambda _cls: True,
+            lets=lambda _kind: [],
         )
         self.runs = JobRuns(self.kernel, self.crud, self.chat)
         self.journal = JobJournal(self.crud)
@@ -462,7 +463,7 @@ def test_a_heinzel_proposes_a_job_in_the_chat_and_only_a_press_makes_it_run(hous
 
 def test_the_list_tells_the_heinzel_how_a_job_is_written(house):
     house.job("print('fine')")
-    tools = JobTools(house.crud, house.session)
+    tools = JobTools(house.crud, house.session, None)
     said = json.loads(tools.dispatch("job:list", {}))
     assert said["jobs"][0]["state"] == "on"
     assert "properties" in said["job_schema"]

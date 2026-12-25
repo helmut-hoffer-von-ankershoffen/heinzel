@@ -11,6 +11,9 @@ import pytest
 from heinzel import HeinzelError
 from heinzel.heads.web import _share
 from heinzel.kernel import ChatToolError, untrusted
+from heinzel.modules.heinzel._job_commands import Ran
+from heinzel.modules.heinzel._job_models import CommandAnswer, HeinzelJob, JobCommand, JobRun, JobWhen, MayCommands
+from heinzel.modules.heinzel._job_turn import said_to
 from heinzel.modules.heinzel._lazy_mcp import ExternalTools
 from heinzel.modules.heinzel._service import _prompt
 from heinzel.services.session._data_guard import read_data
@@ -21,6 +24,7 @@ pytestmark = pytest.mark.unit
 SRC = Path(__file__).resolve().parents[3] / "src" / "heinzel"
 PLACES = {
     "heads/web/_share.py": 1,  # Send to Heinzel: a link or text a device shared
+    "modules/heinzel/_job_turn.py": 2,  # what a job's commands printed, and the notice before
     "modules/heinzel/_lazy_mcp.py": 1,  # the schema of a found MCP server's tool
     "modules/heinzel/_service.py": 1,  # the inputs of a contract's run
     "services/session/_chat_policy.py": 1,  # what a found MCP server answers, in every chat and turn
@@ -55,6 +59,25 @@ def private(text: str) -> str:
     return read_data(kernel, rights, ["mail"], [], lambda: text)  # type: ignore[arg-type]
 
 
+def run_of_a_job(text: str) -> tuple[str, str]:
+    """What the turn of a job hears: the notice before it, and what its one command printed."""
+    command = JobCommand(says="Look", argv=["look"])
+    may = [MayCommands(folder="/blog", commands=[command])]
+    job = HeinzelJob(job_id="blog", title="Blog", task="Look.", when=JobWhen(), may=may)
+    run = JobRun(run_id="r", job_id="blog", started_at=datetime(2026, 12, 22, tzinfo=UTC), outcome="running")
+    ran = Ran(CommandAnswer(says="Look", command="look", outcome="answered", exit_code=0), text)
+    before, _, after = said_to(job, "", run, [ran], text).partition("\n\nhz ran the ")
+    return before, after.rpartition("\n\n")[0]
+
+
+def told(text: str) -> str:
+    return run_of_a_job(text)[0]
+
+
+def printed(text: str) -> str:
+    return run_of_a_job(text)[1]
+
+
 def failed(text: str) -> str:
     def fail() -> str:
         raise HeinzelError(text)
@@ -68,6 +91,7 @@ def failed(text: str) -> str:
 
 FRAMES = {"shared": (shared, "untrusted-data"), "answered": (answered, "untrusted-data")}
 FRAMES |= {"schema": (schema, "untrusted-data"), "fetched": (fetched, "input")}
+FRAMES |= {"told": (told, "notice"), "printed": (printed, "command-output")}
 FRAMES |= {"private": (private, "untrusted-data"), "failed": (failed, "untrusted-data")}
 
 

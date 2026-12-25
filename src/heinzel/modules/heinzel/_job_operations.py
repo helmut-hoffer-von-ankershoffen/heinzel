@@ -10,6 +10,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_commands",
     "heinzel.modules.heinzel._job_journal",
     "heinzel.modules.heinzel._job_left",
+    "heinzel.modules.heinzel._job_reads",
     "heinzel.modules.heinzel._job_records",
     "heinzel.modules.heinzel._job_runs",
     "heinzel.modules.heinzel._job_times",
@@ -39,6 +40,7 @@ from heinzel.modules.heinzel._job_models import (
     MayCommands,
     TakesOver,
 )
+from heinzel.modules.heinzel._job_reads import refuse_unreadable
 from heinzel.modules.heinzel._job_records import PAUSED, REMOVED, RESUMED
 from heinzel.modules.heinzel._job_runs import JobRuns
 from heinzel.modules.heinzel._job_times import next_time, zone_name
@@ -204,6 +206,7 @@ def _register_asking(module: Module) -> None:
     )
     def ask_job(  # noqa: PLR0913, PLR0917 - the job, its reason and what it takes over
         service: SessionCrud,
+        kernel: Kernel,
         current: CurrentUser,
         session_id: Identity,
         job: Annotated[HeinzelJob, Field(description="The whole job, new or changed; the same job_id changes it.")],
@@ -214,6 +217,7 @@ def _register_asking(module: Module) -> None:
     ) -> HeinzelAsk:
         """Ask for a new or a changed job; nothing of it runs before a person says yes to it."""
         _owner(current)
+        refuse_unreadable(kernel, job)
         return JobJournal(service).ask(session_id, job, by="person", why=why, takes_over=takes_over)
 
 

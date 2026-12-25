@@ -195,7 +195,7 @@ class JobRuns:
             HeinzelError: If the turn can't run.
         """
         role = self._journal.standing(session).role
-        tools = JobTools(self._crud, session, notice if job.tell != "never" else None, run=True)
+        tools = JobTools(self._crud, session, self._kernel, notice if job.tell != "never" else None, run=True)
         turn = JobTurn(said_to(job, role, run, rans, notice.before()), tools, kinds_of(job))
         pace = pace_of(job)
 
