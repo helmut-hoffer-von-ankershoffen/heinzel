@@ -36,6 +36,7 @@ tests/unit/printed_commands_test.py
 # Every test that reads the checkout and imports no product code: no import leads to it, so no selection finds it.
 # tests/unit/scoped_checks_test.py keeps this part complete.
 tests/integration/apple_widget_navigation_test.py
+tests/unit/acceptance_channels_test.py
 tests/unit/acceptance_scenario_test.py
 tests/unit/adr_index_test.py
 tests/unit/album_beats_test.py
