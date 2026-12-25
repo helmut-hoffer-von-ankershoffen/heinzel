@@ -3,17 +3,19 @@
 // <Name>": typed into its composer, never sent), or goes away; `?card=<id>` focuses one (a notification's link).
 
 import { ArrowUpRight, MessageSquarePlus, X } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useOutletContext, useSearchParams } from "react-router";
 import { MeetingTile } from "@/calendar/MeetingTile";
 import { type AskHeinzel, useAskHeinzel } from "@/chat/askHeinzel";
 import { type TodayCard, useToday } from "@/chat/today";
 import { TodayWidgets } from "@/components/Contributions";
-import { TodayHiddenWidgets } from "@/components/HiddenWidgets";
+import { HideToast, TodayHiddenWidgets } from "@/components/HiddenWidgets";
 import { PaneAction, PaneActions, PaneChrome } from "@/components/PaneActions";
 import { useWaitingAsks, WaitingAsks } from "@/heinzel/jobs/WaitingAsks";
 import { t } from "@/i18n";
 import type { ShellContext } from "@/layout/shellContext";
+import { useFollows } from "@/lib/useFollows";
 import { cn } from "@/lib/utils";
 import { TodayNotifications } from "@/notifications/TodayNotifications";
 import { useOnboardingOpen } from "@/onboarding/progress";
@@ -39,9 +41,17 @@ function Card({
   useEffect(() => {
     if (focused) ref.current?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   }, [focused]);
+  const follows = useFollows(onDismiss);
+  const place = useCallback(
+    (item: HTMLLIElement | null) => {
+      ref.current = item;
+      return item ? follows(item) : undefined;
+    },
+    [follows],
+  );
   return (
     <li
-      ref={ref}
+      ref={place}
       aria-current={focused || undefined}
       className={cn(
         "relative flex min-w-0 flex-col gap-2 self-start rounded-lg border-l-4 bg-card p-3 text-sm shadow-sm",
@@ -87,6 +97,8 @@ export function Home() {
   const ask = useAskHeinzel();
   const shell = useOutletContext<ShellContext | undefined>();
   const waiting = useWaitingAsks();
+  const [undo, setUndo] = useState<string | null>(null);
+  const undone = useCallback(() => setUndo(null), []);
 
   return (
     <div className="mx-auto max-w-6xl">
@@ -108,7 +120,10 @@ export function Home() {
               card={card}
               focused={focused === card.id}
               ask={ask}
-              onDismiss={() => today.dismiss(card.id)}
+              onDismiss={() => {
+                today.dismiss(card.id);
+                setUndo(card.id);
+              }}
             />
           ))}
           <TodayWidgets ask={ask} />
@@ -116,6 +131,18 @@ export function Home() {
         {today.cards.length || waiting.open ? null : (
           <p className="mt-2 text-sm text-muted-foreground">{today.loading ? t("state.loading") : t("today.quiet")}</p>
         )}
+        {undo &&
+          createPortal(
+            <HideToast
+              key={undo}
+              onUndo={() => {
+                today.restore(undo);
+                undone();
+              }}
+              onDone={undone}
+            />,
+            document.body,
+          )}
       </section>
     </div>
   );

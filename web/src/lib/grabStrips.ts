@@ -4,7 +4,7 @@
 // pull still marks text, and so does a double click.
 
 /** Pixels a press may wander before it is a pull. */
-export const SLACK = 5;
+const SLACK = 5;
 /** Let go after this share of a page, and the next page comes; less, and it springs back. */
 const ENOUGH = 0.15;
 /** Pixels per millisecond that count as a flick: a short, quick pull turns the page too. */
@@ -20,6 +20,10 @@ export const FIELDS =
   'input, textarea, select, canvas, [contenteditable]:not([contenteditable="false"]), [role="slider"], [role="scrollbar"], [role="separator"]';
 /** What takes a pull of the mouse for itself; a finger drags only what it was held on for a while. */
 export const OWN_PULL = `${FIELDS}, [draggable="true"]`;
+
+/** What is there to be pressed: a card is not pulled by it. */
+export const CONTROLS =
+  'a[href], button, summary, label, [role="button"], [role="link"], [role="tab"], [role="checkbox"], [role="switch"], [role="option"], [role="menuitem"]';
 
 /** What a pull sets on the strip, and gives back as it was: a plugin's strip may set its snapping itself. */
 const HELD = {
@@ -40,6 +44,8 @@ type Pull = {
   /** Where the pointer has put the strip, within its ends. */
   to: number;
   taken: boolean;
+  /** It lies in a card that can be pulled itself (lib/pull.ts): at its end the strip passes the pull on. */
+  passes: boolean;
   /** The strip's own values of `HELD`. */
   own: [name: string, value: string][];
   /** Where the pointer was lately, oldest first, for the speed at the end. */
@@ -58,12 +64,18 @@ export function speedOf(trail: Pull["trail"], now: number): number {
 export const scrolls = (element: HTMLElement) =>
   element.scrollWidth > element.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(element).overflowX);
 
+/** Whether it settles on pages, so that the mouse can pull it. */
+export const snaps = (element: HTMLElement) => getComputedStyle(element).scrollSnapType.startsWith("x");
+
+/** Whether a strip that stands at `from` can still go along with a pull, to the left when `by` is negative. */
+export const hasRoom = (from: number, end: number, by: number) => (by < 0 ? from < end - 1 : from > 1);
+
 /** The strip a press would pull, unless something in between takes the pull for itself. */
 function stripAt(event: PointerEvent): HTMLElement | null {
   for (const node of event.composedPath()) {
     if (!(node instanceof HTMLElement)) continue;
     if (node.matches(OWN_PULL)) return null;
-    if (scrolls(node)) return getComputedStyle(node).scrollSnapType.startsWith("x") ? node : null;
+    if (scrolls(node)) return snaps(node) ? node : null;
   }
   return null;
 }
@@ -120,6 +132,7 @@ export function grabStrips(): () => void {
       from: strip.scrollLeft,
       to: strip.scrollLeft,
       taken: false,
+      passes: Boolean(strip.closest("[data-pulls]")) && !(event.target as Element).closest(CONTROLS),
       own: [],
       trail: [{ x: event.clientX, at: event.timeStamp }],
     };
@@ -145,7 +158,9 @@ export function grabStrips(): () => void {
     const across = event.clientX - pull.x;
     if (!pull.taken) {
       if (Math.max(Math.abs(across), Math.abs(event.clientY - pull.y)) < SLACK) return;
-      if (Math.abs(across) <= Math.abs(event.clientY - pull.y)) {
+      const up = Math.abs(across) <= Math.abs(event.clientY - pull.y);
+      const { strip, from, passes } = pull;
+      if (up || (passes && !hasRoom(from, strip.scrollWidth - strip.clientWidth, across))) {
         pull = null;
         return;
       }
