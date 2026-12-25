@@ -138,9 +138,10 @@ folder the person gave.
   hz's own git doesn't (`safe.bareRepository`). Nothing limits its memory, processes or disk. When hz dies the program
   runs on until hz ends it by the stored mark, without its gate. But the sandbox knows only the gate's port on this
   Mac: a program that listens there later can be reached. The sandbox also goes by paths: another folder put where the
-  worktree was is open to a session that still runs, so each session gets a new path. While a session runs, any
-  program on this Mac can use its gate, to the listed hosts only. The gate sees the name a connection is made for, not
-  what is asked for in it: a listed host that itself passes requests on by what they say inside leads on to others.
+  worktree was is open to a session that still runs, so hz takes a session's folder away only after a stop that found
+  nobody left. While a session runs, any program on this Mac can use its gate, to the listed hosts only. The gate sees
+  the name a connection is made for, not what is asked for in it: a listed host that itself passes requests on by what
+  they say inside leads on to others.
   And a session that opens 128 connections to a listed host that answers slowly keeps itself from opening more.
 - Bad: the program's flags and stream are the provider's; an adapter test pins the version it was proven with.
 
