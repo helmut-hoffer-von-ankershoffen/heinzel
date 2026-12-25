@@ -246,7 +246,8 @@ personal part.
     and counts a receipt it finds in both once. One hz packs at a time.
   - The job `system.daemon:pack-receipts` does it (decision 10), every three hours, once 500 files are old enough, at
     most 2,000 of them, and not within 15 minutes of the start of the service. It holds the index that a run needs for
-    its receipt only while it removes 50 files. A job's newest receipt always keeps its own file. What a round costs
+    its receipt only while it removes 50 files. A job's newest receipt always keeps its own file. One that a clock ahead
+    of its time named after a later day is packed with those that follow it. What a round costs
     doesn't grow with the years: it checks as a whole only the packs of the months it packs and the job's last one, and
     of the others reads the first line, which is enough to see that none is missing.
   - A damaged or missing pack stops its own job, as a damaged receipt does, and the job list says which file it is and
@@ -255,8 +256,9 @@ personal part.
     whole again with an hz that reads packs. An update can start from such an hz
     ([ADR 0180](0180-updates-start-from-0-9-66-or-later.md)), so the first pack on a machine waits until none is left
     there: a week after an hz that reads packs first looked for something to pack, not while the background service still
-    has another version in memory, and not while an update can still go back to the version before it. Whoever puts an
-    older hz back by hand later finds the jobs stopped; updating again helps, and no file has to be moved.
+    has another version in memory, and not while an update can still go back to the version before it. If the service of
+    an hz that knows no packs was there again meanwhile, the week begins anew. Whoever puts an older hz back by hand
+    later finds the jobs stopped; updating again helps, and no file has to be moved.
 - Slots and catch-up follow decision 4. `latest` runs the newest missed slot, `all` every missed slot (at most 100
   per tick, oldest first), and `skip` only a slot that fell within the last interval, recording a missed one as
   `skipped`. A failed slot is consumed; its retries happen within the tick. A slot whose idempotency key (default

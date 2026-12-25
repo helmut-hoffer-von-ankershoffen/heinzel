@@ -25,6 +25,7 @@ from heinzel.modules.system.daemon import module as daemon_module
 from heinzel.modules.system.daemon._ledger import Ledger, receipt_id
 from heinzel.modules.system.daemon._models import Disposition, Wake
 from heinzel.modules.system.daemon._run_receipts import RunReceipts
+from heinzel.modules.system.daemon._runtime import lock
 from heinzel.testing import scaled
 
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
@@ -289,6 +290,56 @@ def test_receipts_written_while_the_clock_was_wrong_are_packed_too(folder, tmp_p
     assert Ledger(folder).broken() == {}
 
 
+def test_a_receipt_from_a_clock_that_was_ahead_is_packed_with_those_that_follow_it(folder, tmp_path):
+    first = write(folder, JOB, [NOW - timedelta(days=30) + EVERY * n for n in range(30)])
+    ahead = write(folder, JOB, [NOW + timedelta(days=345 + n) for n in range(2)], last_id(first), first=30)
+    later = write(folder, JOB, [NOW - timedelta(days=20) + EVERY * n for n in range(60)], last_id(ahead), first=32)
+    before = singles(folder)
+    receipts = RunReceipts(folder, tmp_path / run_receipts.FILE)
+    assert run(receipts, 0) == "rendered before"
+    pack_all(receipts)
+    young = {path.name for path in later if path.name >= f"{NOW - packing.KEEP:%Y%m%dT}"}
+    assert len(singles(folder)) == len(young) + 1
+    assert young <= singles(folder).keys()
+    assert packed(folder) | singles(folder) == before
+    assert [run(receipts, 31), run(receipts, 1000)] == ["rendered before", "ran"]
+    assert Ledger(folder).broken() == {}
+
+
+@pytest.mark.parametrize("more", [0, 2])
+def test_how_old_a_receipt_is_that_only_others_from_the_same_clock_follow_nobody_knows(more, folder, tmp_path):
+    first = write(folder, JOB, [NOW - timedelta(days=30) + EVERY * n for n in range(30)])
+    ahead = write(folder, JOB, [NOW + timedelta(days=345 + n) for n in range(3)], last_id(first), first=30)
+    young = [NOW - timedelta(days=2) + EVERY * n for n in range(more)]
+    write(folder, JOB, young, last_id(ahead), first=33)
+    pack_all(RunReceipts(folder, tmp_path / run_receipts.FILE))
+    assert len(packed(folder)) == 30
+    assert len(singles(folder)) == 3 + more
+    assert Ledger(folder).broken() == {}
+
+
+@pytest.mark.parametrize("look", [3, 10])
+def test_many_receipts_from_a_clock_that_was_ahead_are_packed_a_few_at_a_time(look, folder, tmp_path, monkeypatch):
+    monkeypatch.setattr(packing, "AT_ONCE", look)
+    times = [NOW + timedelta(days=300) + EVERY * n for n in range(25)] + [START + EVERY * n for n in range(40)]
+    write(folder, JOB, times)
+    before = singles(folder)
+    rounds = pack_all(RunReceipts(folder, tmp_path / run_receipts.FILE))
+    assert max(rounds) == look
+    assert len(singles(folder)) == 1
+    assert packed(folder) | singles(folder) == before
+    assert Ledger(folder).broken() == {}
+
+
+def test_a_clock_that_jumps_between_two_rounds_loses_nothing(folder, receipts):
+    before = singles(folder)
+    for days in (-20, 40, -30, 0, 400, -5, 0, 1):
+        packing.pack_some(receipts, NOW + timedelta(days=days))
+        assert packed(folder) | singles(folder) == before
+        assert Ledger(folder).broken() == {}
+        assert run(receipts, 1) == "rendered before"
+
+
 def test_a_file_that_is_named_otherwise_stays_where_it_is(folder, receipts):
     (folder / "20261129T-note.json").write_text("{}")
     pack_all(receipts)
@@ -387,6 +438,24 @@ def test_who_reads_while_receipts_are_packed_sees_no_hole(folder, receipts, monk
     assert packs(folder)
     assert fresh.unreadable == []
     assert len(fresh.chain(JOB)) == len(fresh.chain(OTHER)) == COUNT
+
+
+def test_who_reads_while_a_whole_round_goes_reads_each_pack_once_for_all_files_that_went(folder, receipts, monkeypatch):
+    real, began, reads = Ledger._read, list[bool](), list[Path]()
+    listed, opened = Ledger(folder), receipt_packs._opened
+
+    def packed_meanwhile(self: Ledger, entry: os.DirEntry[str], by_job: dict[str, list[object]]) -> None:
+        if not began:
+            began.append(True)
+            pack_all(receipts)
+            monkeypatch.setattr(receipt_packs, "_opened", lambda path, job: (reads.append(path), opened(path, job))[1])
+        real(self, entry, by_job)
+
+    monkeypatch.setattr(Ledger, "_read", packed_meanwhile)
+    assert listed.broken() == {}
+    assert listed.unreadable == []
+    assert len(packed(folder)) > 100
+    assert len(reads) <= 3 * len(packs(folder))
 
 
 def test_a_file_that_is_gone_or_leads_nowhere_and_is_in_no_pack_is_named(folder, receipts, monkeypatch):
@@ -705,7 +774,7 @@ def test_a_start_that_finds_an_index_of_other_receipts_makes_it_anew(folder, rec
     assert run(receipts, 0, OTHER) == "rendered before"
 
 
-@pytest.mark.parametrize("said", [None, "", "{}", "[1, null]", '"x"', "\x00"])
+@pytest.mark.parametrize("said", [None, "", "{}", "[1, null]", '"x"', "\x00", "[" * 200_000], ids=range(7))
 def test_a_note_of_what_was_checked_that_is_lost_or_senseless_costs_only_time(said, folder, receipts, monkeypatch):
     pack_all(receipts, NOW - timedelta(days=5))
     note, path = folder / "packed" / receipt_packs.CHECKED, packs(folder, JOB)[0]
@@ -730,6 +799,21 @@ def test_only_a_pack_whose_receipts_are_whole_is_noted(folder, receipts):
     assert len(json.loads((folder / "packed" / receipt_packs.CHECKED).read_text())) == len(packs(folder)) - 1
     assert Ledger(folder).broken().keys() == {JOB}
     assert last.exists()
+
+
+def test_a_file_that_cannot_go_keeps_no_pack_from_being_noted(folder, receipts, monkeypatch):
+    stuck, real = next(iter(singles(folder, OTHER))), Path.unlink
+
+    def unlink(path: Path, missing_ok: bool = False) -> None:
+        if path.name == stuck:
+            raise PermissionError(errno.EPERM, "Operation not permitted", str(path))
+        real(path, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", unlink)
+    for _ in range(2):
+        with pytest.raises(HeinzelError, match="Operation not permitted"):
+            packing.pack_some(receipts, NOW)
+    assert {receipt_packs.sum_of(path) for path in packs(folder)} == receipt_packs.checked(folder)
 
 
 def test_a_note_that_cannot_be_written_stops_no_packing(folder, receipts, monkeypatch):
@@ -782,6 +866,13 @@ def test_a_pack_of_a_newer_hz_is_not_called_damaged(folder, receipts):
     path = packs(folder, JOB)[0]
     path.write_bytes(path.read_bytes().replace(b'"format":1', b'"format":2'))
     assert "of a newer hz. Update hz" in Ledger(folder).broken()[JOB]
+
+
+def test_a_pack_that_begins_with_brackets_without_end_is_only_damaged(folder, receipts):
+    pack_all(receipts)
+    packs(folder, JOB)[0].write_text("[" * 200_000)
+    assert Ledger(folder).broken().keys() == {JOB}
+    pack_all(receipts)
 
 
 def test_a_pack_that_cannot_be_read_for_a_moment_is_not_remembered_as_damaged(folder, receipts, monkeypatch):
@@ -849,10 +940,16 @@ def reads_packs_since(service: DaemonService, since: datetime) -> None:
     (service.state_dir / packing.SINCE).write_text(json.dumps({"since": since.isoformat()}))
 
 
-def runs(service: DaemonService, version: str = __version__, since: datetime = NOW - timedelta(hours=2)) -> None:
-    """The background service of that version is in memory."""
+def runs(
+    service: DaemonService,
+    version: str = __version__,
+    since: datetime = NOW - timedelta(hours=2),
+    last: datetime = NOW,
+    **more: str,
+) -> None:
+    """The last sign of life of a background service of that version."""
     supervisor = {"pid": 1, "since": since.isoformat(), "version": version}
-    beat = {"mode": "resident", "last_tick": NOW.isoformat(), "supervisor": supervisor, "tasks": []}
+    beat = {"mode": "resident", "last_tick": last.isoformat(), "supervisor": supervisor, "tasks": [], **more}
     service.state_dir.mkdir(parents=True, exist_ok=True)
     (service.state_dir / "heartbeat.json").write_text(json.dumps(beat))
 
@@ -928,6 +1025,67 @@ def test_nothing_is_packed_while_another_hz_is_in_memory(service, folder, receip
     assert packs(folder) == []
     runs(service)
     assert service.pack_receipts() == {"packed": len(packed(folder))}
+
+
+@pytest.mark.parametrize("last", [NOW, NOW - timedelta(minutes=3), NOW + timedelta(minutes=5)])
+@pytest.mark.parametrize("version", ["0.9.98", __version__])
+def test_the_lock_of_the_service_counts_when_its_sign_of_life_is_late_or_the_clock_went_back(
+    version, last, service, folder, receipts
+):
+    runs(service, version=version, last=last)
+    with lock(service.state_dir / "supervisor.lock") as held:
+        assert held
+        assert isinstance(service.pack_receipts(), JobInactive) is (version != __version__)
+    assert bool(packs(folder)) is (version == __version__)
+    assert (service.state_dir / packing.SINCE).exists()
+
+
+@pytest.mark.parametrize("said", [None, {}, {"stopped_at": NOW.isoformat()}])
+def test_a_service_that_has_not_said_yet_which_hz_it_runs_is_waited_for(said, service, folder, receipts):
+    runs(service)
+    beat = service.state_dir / "heartbeat.json"
+    beat.unlink() if said is None else beat.write_text(json.dumps(said and {**json.loads(beat.read_text()), **said}))
+    with lock(service.state_dir / "supervisor.lock") as held:
+        assert held
+        assert isinstance(service.pack_receipts(), JobInactive)
+    assert packs(folder) == []
+    assert service.pack_receipts() == {"packed": len(packed(folder))}
+
+
+@pytest.mark.parametrize(
+    ("version", "packs_now"),
+    [("0.9.98", False), ("0.9.99rc74", False), ("no version", False), ("0.9.99rc75", True), ("0.9.100", True)],
+)
+@pytest.mark.parametrize("starts", [True, False])
+@pytest.mark.usefixtures("receipts")
+def test_the_week_begins_anew_after_an_hz_that_reads_no_packs_was_there_again(
+    starts, version, packs_now, service, folder
+):
+    """Whoever went back once may do so again. Between versions that read packs, as on Dev, the week goes on."""
+    ended = NOW - timedelta(minutes=30)
+    runs(service, version=version, last=ended, stopped_at=ended.isoformat())
+    if starts:  # its own sign of life takes the place of the last one
+        service.serve(foreground=True, spawner=_no_child, sleep=lambda _seconds: None, loops=1, drain_seconds=0)
+        beat = json.loads((service.state_dir / "heartbeat.json").read_text())
+        assert beat["supervisor"]["version"] == __version__
+    assert isinstance(service.pack_receipts(), JobInactive) is not packs_now
+    assert bool(packs(folder)) is packs_now
+
+
+def _no_child(task: str, slot: datetime | None) -> None:
+    msg = f"no room for {task} at {slot}"
+    raise OSError(errno.EAGAIN, msg)
+
+
+def test_a_full_disk_at_the_first_look_is_said_in_plain_words(service, folder, receipts, monkeypatch):
+    (service.state_dir / packing.SINCE).unlink()
+
+    def full(path: Path, _text: str) -> None:
+        raise OSError(errno.ENOSPC, "No space left on device", str(path))
+
+    monkeypatch.setattr(packing, "write_private", full)
+    with pytest.raises(HeinzelError, match=r"can't be packed now: No space left on device .* tries again"):
+        service.pack_receipts()
 
 
 def test_nothing_is_packed_while_an_update_can_still_go_back(service, folder, receipts, settings):

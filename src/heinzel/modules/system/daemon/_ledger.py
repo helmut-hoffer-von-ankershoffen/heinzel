@@ -177,7 +177,7 @@ class Ledger:
                 except FileNotFoundError:  # packed since the folder was listed, lost, or a link that leads nowhere
                     missing.append(entry.name)
             self._packs, damaged = all_packs(self.directory)  # after the single files: see `_receipt_packs`
-            self.unreadable = sorted([*self.unreadable, *(name for name in missing if not self._is_packed(name))])
+            self.unreadable = sorted([*self.unreadable, *(set(missing) - self._packed(missing))])
             self._broken = damaged | self._broken
             self._chains = {}
             for job in dict.fromkeys([*by_job, *self._packs]):
@@ -189,12 +189,13 @@ class Ledger:
                     self._broken[job] = str(exc)
         return self._chains
 
-    def _is_packed(self, file: str) -> bool:
-        for packs in self._packs.values():
+    def _packed(self, files: Sequence[str]) -> set[str]:
+        """The names of the files that were packed in the months of `files`; each pack of those is read once."""
+        months, found = {f"{file[:4]}-{file[4:6]}" for file in files}, set[str]()
+        for pack in (pack for packs in self._packs.values() for pack in packs if pack.head.month in months):
             with contextlib.suppress(HeinzelError):  # damaged just now: the next look says so
-                if any(pack.holds(file) for pack in packs):
-                    return True
-        return False
+                found |= pack.files()
+        return found
 
     def _read(self, entry: os.DirEntry[str], by_job: dict[str, list[Receipt]]) -> None:
         """Read one file.

@@ -13,6 +13,7 @@ __lazy_modules__ = [
     "heinzel.modules.system.daemon._ledger",
     "heinzel.modules.system.daemon._models",
     "heinzel.modules.system.daemon._owed_proof",
+    "heinzel.modules.system.daemon._reads_packs",
     "heinzel.modules.system.daemon._runtime",
     "heinzel.modules.system.daemon._wakeups",
 ]
@@ -39,7 +40,7 @@ from pydantic import TypeAdapter
 
 from heinzel import HeinzelError, JobInactive, JobLet, NothingDue, __version__
 from heinzel.kernel._logging import log_event
-from heinzel.modules.system.daemon import _nothing_due, _run_receipts
+from heinzel.modules.system.daemon import _nothing_due, _reads_packs, _run_receipts
 from heinzel.modules.system.daemon._children import ProcessSpawner
 from heinzel.modules.system.daemon._job_list import JobList
 from heinzel.modules.system.daemon._jobs import Due, Job
@@ -56,7 +57,7 @@ from heinzel.modules.system.daemon._models import (
     Wake,
 )
 from heinzel.modules.system.daemon._owed_proof import OwedProof
-from heinzel.modules.system.daemon._runtime import TickLog, acquire, describe, lock, release, write_private
+from heinzel.modules.system.daemon._runtime import TickLog, acquire, describe, held, lock, release, write_private
 from heinzel.modules.system.daemon._scheduler import (
     DRAIN_SECONDS,
     EXIT_INACTIVE,
@@ -189,12 +190,17 @@ class ResidentService:
         """
         from heinzel.modules.system.daemon import _packing  # noqa: PLC0415 - one job among many needs it
 
-        now = self._clock()
-        service = resident_view(self._read_state("heartbeat.json"), now).supervisor
+        now, heartbeat = self._clock(), self._read_state("heartbeat.json")
+        service = resident_view(heartbeat, now).supervisor
+        # Its lock says exactly whether one is there: a sign of life can be late, or from before the clock went back.
+        running = service is not None or held(self.state_dir / SUPERVISOR_LOCK)
+        if running and (
+            "stopped_at" in heartbeat or _reads_packs.version_in(heartbeat) is None
+        ):  # nothing of its own yet
+            return JobInactive(reason="The background service hasn't said yet which hz it runs.")
         if service is not None and timedelta(0) <= now - service.since < _packing.AFTER_START:
             return JobInactive(reason="The background service has just started.")
-        running = None if service is None else service.version
-        if why := _packing.older_hz(self.receipts_dir, self.state_dir, running, now):
+        if why := _packing.older_hz(self.receipts_dir, self.state_dir, heartbeat, now, running=running):
             return JobInactive(reason=why)
         receipts = _run_receipts.RunReceipts(self.receipts_dir, self.state_dir / _run_receipts.FILE)
         if packed := _packing.pack_some(receipts, now):
@@ -421,6 +427,7 @@ class ResidentService:
         loops: int | None,
         drain_seconds: float,
     ) -> ServeReport:
+        _reads_packs.on_start(self.state_dir, self._read_state("heartbeat.json"))
         stop = threading.Event()
         held: list[io.TextIOWrapper] = []
 

@@ -23,6 +23,7 @@ them, and a receipt it finds in both is one receipt.
 import hashlib
 import json
 import os
+import re
 import stat
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
@@ -45,6 +46,8 @@ LONGEST_HEAD = 4096
 """No first line has more bytes: a job's name fits into a file name."""
 LARGEST = 64 * 1024 * 1024
 """No pack has more bytes, so a larger file isn't even read. It leaves room for one very large receipt (`_packing`)."""
+_FILE = re.compile(rb'\{"file":"([\w.-]+)",')
+"""How hz begins each line of a receipt: the name is there without reading the rest."""
 _CANONICAL = json.JSONEncoder(sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
 
@@ -101,13 +104,13 @@ class Pack:
         found = (_packed(line).receipt for line in self._lines() if named in line)
         return any(one.get("idempotency_key") == key and one.get("disposition") == "rendered" for one in found)
 
-    def holds(self, file: str) -> bool:
-        """Whether the receipt that was in the file of this name is in it.
+    def files(self) -> set[str]:
+        """The names of the files its receipts were in.
 
         Raises:
             HeinzelError: If the pack was damaged since, or can't be read now.
         """
-        return any(_packed(line).file == file for line in self._lines() if file.encode() in line)
+        return {named[1].decode() if (named := _FILE.match(line)) else _packed(line).file for line in self._lines()}
 
     def _lines(self) -> list[bytes]:
         try:
@@ -156,7 +159,7 @@ def checked(directory: Path) -> frozenset[str]:
     path = directory / FOLDER / CHECKED
     try:
         return _sums(str(path), signature(path.stat()))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):  # not there, or some text that isn't the note
         return frozenset()
 
 
@@ -167,6 +170,7 @@ def _sums(file: str, _state: tuple[int, int, int, int]) -> frozenset[str]:
     Raises:
         OSError: If it can't be read.
         ValueError: If it isn't JSON.
+        RecursionError: If it is nested without end.
     """
     said: object = json.loads(Path(file).read_text(encoding="utf-8"))
     return frozenset(str(one) for one in cast("list[object]", said)) if isinstance(said, list) else frozenset()
@@ -251,7 +255,7 @@ def _is_chain(head: Head, lines: Sequence[bytes]) -> bool:
 def _newer(first: bytes) -> bool:
     try:
         head: object = json.loads(first)
-    except ValueError:
+    except (ValueError, RecursionError):
         return False
     found = cast("dict[str, object]", head).get("format") if isinstance(head, dict) else None
     return type(found) is int and found > FORMAT
