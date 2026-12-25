@@ -10,17 +10,21 @@ import logging
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import Field
 
 from heinzel import UsageEntry
 from heinzel.kernel import UsageCause
 from heinzel.kernel._logging import log_event
+from heinzel.modules.heinzel._notice_identity import notice_helper
 from heinzel.spec._agent_models import Billing
 from heinzel.spec._model import BaseModel
 
 if TYPE_CHECKING:
+    from heinzel.modules.heinzel._job_turn import JobTurn
+    from heinzel.modules.heinzel._session_crud import SessionCrud
+    from heinzel.modules.heinzel._session_models import BackendBinding
     from heinzel.services.core._claude_wire import ClaudeUse
 
 logger = logging.getLogger(__name__)
@@ -115,3 +119,33 @@ class TurnMeter:
     def billing(self) -> Billing | None:
         """How the way that answered is paid, when it says so."""
         return next((entry.billing for entry in reversed(self.entries) if entry.billing is not None), None)
+
+
+def meter_of(  # noqa: PLR0913, PLR0917 - whose turn it is, and where its requests are written down
+    crud: "SessionCrud",
+    session: str,
+    turn: str,
+    cause: UsageCause,
+    write: Callable[[UsageEntry], None] | None,
+    job: "JobTurn | None",
+) -> TurnMeter:
+    """The meter of one turn, with the Heinzel's name; a run of a `job` keeps it too, for a failed run has used some."""
+    helper = notice_helper(crud, session, "what a turn used")
+    meter = TurnMeter(session, turn, cause, write, heinzel=helper.name if helper is not None else None)
+    if job is not None:
+        meter.job, meter.job_title = job.job_id, job.title
+        job.meters.append(meter)
+    return meter
+
+
+def paid_by(binding: "BackendBinding") -> Literal["plan", "api"]:
+    """A plugin's models (mode `api`) bill per token at no known price; a CLI model is a subscription plan."""
+    return "api" if binding.mode == "api" else "plan"
+
+
+def price_of(meter: TurnMeter | None, binding: "BackendBinding | None") -> dict[str, Any]:
+    """What the answer says of its price: `billing`, `used` and `cost_usd`."""
+    billing = paid_by(binding) if binding is not None else None
+    if meter is None:
+        return {"billing": billing}
+    return {"billing": meter.billing or billing, "used": meter.used, "cost_usd": meter.cost_usd}

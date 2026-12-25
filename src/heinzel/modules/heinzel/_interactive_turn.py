@@ -51,7 +51,6 @@ from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from decimal import Decimal
 from functools import partial
-from typing import Literal
 
 from pydantic import JsonValue, TypeAdapter
 from pydantic_ai.capabilities import AbstractCapability
@@ -86,7 +85,7 @@ from heinzel.modules.heinzel._session_crud import SessionCrud, is_retired
 from heinzel.modules.heinzel._session_models import QUESTION_ASKED, BackendBinding, SessionMessage
 from heinzel.modules.heinzel._source_set_suggestions import SourceSetSuggestionTools, source_set_suggestion_schemas
 from heinzel.modules.heinzel._source_suggestions import SourceSuggestionTools, source_suggestion_schemas
-from heinzel.modules.heinzel._tool_words import ToolWords, details_tool, tool_lines
+from heinzel.modules.heinzel._tool_words import ToolWords, details_tool, through_use_tool
 from heinzel.modules.heinzel._turn_activity import (
     ToolActivity,
     TurnActivityProjection,
@@ -106,7 +105,7 @@ from heinzel.modules.heinzel._turn_progress import own_step, seconds_since
 from heinzel.modules.heinzel._turn_skill_adapter import TurnSkillAdapter, skill_tool_schemas
 from heinzel.modules.heinzel._turn_stop import StopWatch, TurnWork
 from heinzel.modules.heinzel._turn_summary import SummedUp, sum_up
-from heinzel.modules.heinzel._turn_use import TurnMeter
+from heinzel.modules.heinzel._turn_use import TurnMeter, paid_by, price_of
 from heinzel.modules.heinzel._turn_words import STATUS, TurnEnding, steps_of
 from heinzel.modules.heinzel._user_proposal_tools import UserProposalTools, user_proposal_schemas
 
@@ -125,11 +124,6 @@ def _word_count(arguments: dict[str, JsonValue]) -> str:
 
 # Host-owned implementations only. External adapters require separately enforced grants before registration.
 _READ_TOOLS: dict[str, Callable[[dict[str, JsonValue]], str]] = {"text.word_count": _word_count}
-
-
-def _billing(binding: BackendBinding) -> Literal["plan", "api"]:
-    """A plugin's models (mode `api`) bill per token at no known price; a CLI model is a subscription plan."""
-    return "api" if binding.mode == "api" else "plan"
 
 
 class InteractiveTurn:
@@ -383,7 +377,7 @@ class InteractiveTurn:
                     turn=turn,
                     data={
                         "message_id": request_id,
-                        **({"billing": _billing(backend_binding)} if backend_binding else {}),
+                        **({"billing": paid_by(backend_binding)} if backend_binding else {}),
                     },
                 )
 
@@ -672,8 +666,7 @@ class InteractiveTurn:
                 "What the person wants to be different about your own jobs is job_change. For another Heinzel, or new "
                 "work at certain times or again and again, use heinzel_propose if you have it; for other ongoing work "
                 "propose its contract with agent:propose if that is listed, before anything that depends on it. "
-                "The host runs these for you; call each through use_tool, with its name and its arguments:\n"
-                + tool_lines(map(ToolWords.listed, offered))
+                + through_use_tool(offered)
             )
             ending: TurnEnding | None = None
             if pace is None:
@@ -747,10 +740,7 @@ class InteractiveTurn:
                 steps=len(steps_of(record, turn)),
                 seconds=seconds_since(record, turn),
                 backend_binding=backend_binding,
-                billing=(meter.billing if meter is not None else None)
-                or (_billing(backend_binding) if backend_binding else None),
-                used=meter.used if meter is not None else None,
-                cost_usd=meter.cost_usd if meter is not None else None,
+                **price_of(meter, backend_binding),
             )
             self._check_owner()
             with repo.control_writer(session_id) as writer:

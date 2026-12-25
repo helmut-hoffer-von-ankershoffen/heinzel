@@ -2,8 +2,8 @@
 
 On Claude Code this invokes only the installed user-selected CLI with its documented restricted flags. On a plugin's
 `ai-models` option hz's engine runs the model the plugin built, checking before each request that the choice holds.
-Host tools are denied by default, except for bounded private proposal operations. Subscription and plugin model
-usage remains unpriced: tokens are recorded, with no dollar cost.
+Host tools are denied by default, except for bounded private proposal operations. What a turn used goes into the
+ledger, with its price when the way that answered names one (`_turn_use`).
 """
 
 __lazy_modules__ = [
@@ -13,6 +13,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._connected_read_set_approvals",
     "heinzel.modules.heinzel._connected_read_set_reviews",
     "heinzel.modules.heinzel._connected_read_sets",
+    "heinzel.modules.heinzel._job_turn",
     "heinzel.modules.heinzel._left_turns",
     "heinzel.modules.heinzel._levels",
     "heinzel.modules.heinzel._models",
@@ -43,7 +44,6 @@ from heinzel.kernel import (
     Emit,
     RunnerSnapshot,
     RunnerSnapshotProvider,
-    UsageCause,
 )
 from heinzel.kernel import ProcessOutcome as Outcome
 from heinzel.kernel import run_bounded_process as run_bounded
@@ -55,6 +55,7 @@ from heinzel.modules.heinzel._connected_grants import ConnectedReadGrants
 from heinzel.modules.heinzel._connected_read_set_approvals import ConnectedReadSetApprovals
 from heinzel.modules.heinzel._connected_read_set_reviews import ConnectedReadSetReviews
 from heinzel.modules.heinzel._connected_read_sets import ConnectedReadSets
+from heinzel.modules.heinzel._job_turn import JobTurn, intelligence_of
 from heinzel.modules.heinzel._left_turns import leaving, tools_called
 from heinzel.modules.heinzel._levels import HeinzelIntelligence, LevelChoice, declared_levels, resolve
 from heinzel.modules.heinzel._models import HeinzelSettings
@@ -77,7 +78,7 @@ from heinzel.modules.heinzel._turn_progress import (
     where_it_stands,
 )
 from heinzel.modules.heinzel._turn_stop import TurnWork, ask_to_stop, read_for_attempt
-from heinzel.modules.heinzel._turn_use import TurnMeter
+from heinzel.modules.heinzel._turn_use import TurnMeter, meter_of
 from heinzel.modules.heinzel._user_chat_models import (
     UserChatAnswer,
     UserToolActivity,
@@ -91,7 +92,6 @@ if TYPE_CHECKING:
     from pydantic_ai.models import Model
 
     from heinzel.modules.heinzel._engine import TurnDeps
-    from heinzel.modules.heinzel._job_turn import JobTurn
     from heinzel.modules.heinzel._plugin_turn import PluginTurnGuard
     from heinzel.modules.heinzel._self_chat_questions import QuestionRelay
 
@@ -170,7 +170,7 @@ class UserChatService:
         if self._models is None:
             return None
         config = self._load()
-        intelligence = self._intelligence(session, job)
+        intelligence = intelligence_of(self._crud, session, job)
         access = self._access(config, intelligence)
         if access is None or not self._models.offers(access):
             return None
@@ -201,7 +201,7 @@ class UserChatService:
         if self._models is None:
             return None
         config = self._load()
-        intelligence = self._intelligence(session, job)
+        intelligence = intelligence_of(self._crud, session, job)
         access = self._access(config, intelligence)
         if access is None or not self._models.offers(access):
             return None
@@ -219,16 +219,6 @@ class UserChatService:
         except HeinzelError as exc:
             return str(exc)
         return None
-
-    def _intelligence(self, session: str | None, job: "JobTurn | None" = None) -> HeinzelIntelligence | None:
-        """The Heinzel's intelligence, which chooses its model (ADR 0158), at the level its `job` thinks at.
-
-        None without a Heinzel.
-        """
-        if session is None:
-            return None
-        own = self._crud.intelligence(session)[0]
-        return own if job is None else own.model_copy(update={"level": job.level(own.level)})
 
     def _access(self, config: Config, intelligence: HeinzelIntelligence | None) -> str | None:
         """The AI access a turn runs on: the Heinzel's provider when it has one, else the configured one.
@@ -255,7 +245,7 @@ class UserChatService:
         Raises:
             HeinzelError: If the Heinzel has an exact model, which Claude Code's chat can't be held to.
         """
-        intelligence = self._intelligence(session, job)
+        intelligence = intelligence_of(self._crud, session, job)
         if intelligence is None:
             return None
         from heinzel.kernel._claude_code import LEVEL_MODELS  # noqa: PLC0415 - Claude Code's levels only on its path
@@ -430,23 +420,12 @@ class UserChatService:
         emit = self._emitter() if self._emitter is not None else None  # on the operation's thread, for its stream
         ends = self._ends() if self._ends is not None else lambda: False
         plugin = await asyncio.to_thread(self.plugin_selected, session, job)
-        cause: UsageCause = "chat" if user_proposals else "scheduled"
-        meter = TurnMeter(
-            session,
-            turn,
-            cause,
-            self._usage,
-            heinzel=self._crud.name(session),
-            job=job.job_id if job is not None else None,
-            job_title=job.title if job is not None else None,
-        )
-        if job is not None:
-            job.meters.append(meter)
+        meter = meter_of(self._crud, session, turn, "chat" if user_proposals else "scheduled", self._usage, job)
         hooks: list[AbstractCapability[TurnDeps]] = []
         limits = TurnLimits(requests=max_requests, total_tokens=None, output_tokens=None, timeout_seconds=duration)
         if plugin is None:
             admitted = max_requests if pace is None else max_requests + SPARE_REQUESTS
-            model, unchanged, binding = await self._claude_model(session, turn, verify, admitted, duration, meter, job)
+            model, unchanged, binding = await self._claude_model(meter, verify, admitted, duration, job)
         else:
             model, unchanged, binding, hook = await self._plugin_model(plugin, verify, meter, job)
             hooks.append(hook)
@@ -570,22 +549,16 @@ class UserChatService:
             in_chat=True,
         )
 
-    async def _claude_model(  # noqa: PLR0913, PLR0917 - the turn, its bounds and who counts it
-        self,
-        session: str,
-        turn: str,
-        verify: Callable[[], None],
-        max_requests: int,
-        duration: float,
-        meter: TurnMeter,
-        job: "JobTurn | None" = None,
+    async def _claude_model(
+        self, meter: TurnMeter, verify: Callable[[], None], max_requests: int, duration: float, job: "JobTurn | None"
     ) -> "tuple[Model, Callable[[], bool], BackendBinding]":
         """The selected Claude Code subscription as the turn's model, with its continuity check.
 
         Raises:
             HeinzelError: If the selected executable is unavailable or not signed in.
         """
-        intelligence = await asyncio.to_thread(self._intelligence, session, job)
+        session, turn = meter.session, meter.turn
+        intelligence = await asyncio.to_thread(intelligence_of, self._crud, session, job)
         level = await asyncio.to_thread(self.claude_level, session, job)
         initial, runner = self.selected()
         found = self.which(runner.claude_executable)
@@ -618,7 +591,7 @@ class UserChatService:
                 and selected == runner
                 and resolved is not None
                 and Path(resolved).resolve() == executable
-                and self._intelligence(session, job) == intelligence  # a level or provider change ends the turn
+                and intelligence_of(self._crud, session, job) == intelligence  # else the turn ends
             )
 
         verifier = ClaudeVerifier(unchanged, executable, digest, policy)

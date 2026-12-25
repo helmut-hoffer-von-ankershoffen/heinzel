@@ -26,7 +26,7 @@ from heinzel.modules.heinzel._job_models import Access, HeinzelJob, JobRun, MayR
 from heinzel.modules.heinzel._job_reads import reading_tools
 from heinzel.modules.heinzel._job_times import moment_words
 from heinzel.modules.heinzel._job_unread import Unread
-from heinzel.modules.heinzel._levels import Level
+from heinzel.modules.heinzel._levels import HeinzelIntelligence, Level
 from heinzel.modules.heinzel._turn_pace import TurnPace
 from heinzel.spec._private_data import DataKind
 
@@ -35,6 +35,7 @@ if TYPE_CHECKING:
 
     from heinzel.modules.heinzel._job_report import ReportCheck
     from heinzel.modules.heinzel._job_tools import JobTools
+    from heinzel.modules.heinzel._session_crud import SessionCrud
     from heinzel.modules.heinzel._turn_use import TurnMeter
 
 REQUESTS: Final = 12
@@ -128,6 +129,14 @@ class JobTurn:
         if kernel is None or rights is None:
             return None
         return reading_tools(kernel, session, owner, rights, self.reads)
+
+
+def intelligence_of(crud: "SessionCrud", session: str | None, job: JobTurn | None) -> HeinzelIntelligence | None:
+    """What chooses the model of a turn (ADR 0158), at the level its `job` thinks at; None without a Heinzel."""
+    if session is None:
+        return None
+    own = crud.intelligence(session)[0]
+    return own if job is None else own.model_copy(update={"level": job.level(own.level)})
 
 
 class JobRights(TurnDataRights):

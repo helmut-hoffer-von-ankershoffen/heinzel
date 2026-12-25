@@ -92,6 +92,12 @@ def tool_lines(tools: Iterable[ToolWords]) -> str:
     return "\n".join(tool.line if tool.name.startswith(BRIEF) else tool.whole for tool in tools)
 
 
+def through_use_tool(offered: Iterable[Mapping[str, Any]]) -> str:
+    """What the instructions of a turn say of the tools that are called through another one."""
+    says = "The host runs these for you; call each through use_tool, with its name and its arguments:\n"
+    return says + tool_lines(map(ToolWords.listed, offered))
+
+
 def details_tool(tools: Iterable[ToolWords]) -> "list[Tool[Any]]":
     """The tool that tells the rest about one of `tools`, if any has more to say than its line."""
     from pydantic_ai import Tool  # noqa: PLC0415 - only a turn needs the engine

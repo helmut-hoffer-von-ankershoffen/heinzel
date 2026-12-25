@@ -63,7 +63,7 @@ def test_a_level_change_ends_a_claude_code_turn_and_changes_what_a_schedule_bind
         service = UserChatService(crud, current, RunnerSnapshotService(), load=lambda: FixtureConfig(executable))
         before = service.binding_terms(session)
         meter = TurnMeter(session, "turn-1", "chat")
-        _model, unchanged, binding = asyncio.run(service._claude_model(session, "turn-1", lambda: None, 1, 30, meter))
+        _model, unchanged, binding = asyncio.run(service._claude_model(meter, lambda: None, 1, 30, None))
         assert unchanged()
         crud.profile(session, "lvl-1", 1, level=LevelChange(level="high"))
         assert not unchanged()
