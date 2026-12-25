@@ -90,6 +90,16 @@ function Fold({ active, children }: { active: boolean; children: ReactNode }) {
   );
 }
 
+/** hz's own lines about a report, such as what could not be read: plain text, never folded, before the first word of it. */
+export const Notes = ({ notes }: { notes: readonly string[] }) =>
+  notes.length > 0 && (
+    <ul className="mt-2 flex flex-col gap-1 border-l-2 border-warn pl-3 text-sm [overflow-wrap:anywhere]">
+      {notes.map((note) => (
+        <li key={note}>{note}</li>
+      ))}
+    </ul>
+  );
+
 export function TextCard({
   widget,
   active = true,
@@ -133,8 +143,9 @@ export function TextCard({
           </div>
         </div>
       </div>
+      <Notes notes={widget.notes ?? []} />
       {/* What a button answers for is always read whole. A newer report starts folded again. */}
-      {widget.actions?.length ? (
+      {!widget.text.trim() ? null : widget.actions?.length ? (
         text
       ) : (
         <Fold key={widget.made_at?.at} active={active}>

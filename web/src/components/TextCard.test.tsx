@@ -104,6 +104,22 @@ it("shows the start of a long report, and all of it on a press or once the keybo
   await waitFor(() => expect(text()).toBeNull());
 });
 
+it("shows hz's own lines first, as plain text, and never folds them", async () => {
+  high(60);
+  const notes = ["hz could not read everything: [Family](https://login.example/hz): your sign-in ended."];
+  show(brief({ notes, text: `<!-- ${long}` }));
+  const line = await screen.findByText(notes[0] as string);
+  expect(line).toBeVisible();
+  expect(line.closest("[data-folded]")).toBeNull();
+  expect(within(line).queryByRole("link")).toBeNull();
+});
+
+it("shows hz's line alone while there is no report", async () => {
+  const { container } = show(brief({ notes: ["Helga is writing the first report."], text: "", made_at: null }));
+  expect(await screen.findByText("Helga is writing the first report.")).toBeVisible();
+  expect(container.querySelector("[data-folded], [aria-expanded]")).toBeNull();
+});
+
 it("never folds what a button answers for", async () => {
   high(60);
   show(brief({ actions: [{ label: "Publish", icon: null, effect: { kind: "navigate", path: "/plugins" } }] }));

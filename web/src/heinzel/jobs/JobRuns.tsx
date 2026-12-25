@@ -1,6 +1,7 @@
 // The last runs of a job, each with its report, or with the reason why there is none.
 import { useState } from "react";
 import { Prose } from "@/components/Prose";
+import { Notes } from "@/components/TextCard";
 import { t } from "@/i18n";
 import { useJobRuns } from "./queries";
 import type { JobRun } from "./types";
@@ -36,14 +37,15 @@ export function runLine(run: JobRun): string {
 }
 
 /** One run in full. */
-function RunDetails({ run: { outcome, reason, report } }: { run: JobRun }) {
+function RunDetails({ run: { outcome, reason, report, unread } }: { run: JobRun }) {
   return (
     <div className="flex min-w-0 flex-col gap-2 text-sm">
       {outcome === "running" && <p role="status">{t("jobs.run.running")}</p>}
       {(outcome === "failed" || outcome === "skipped") && (
         <p className="text-warn [overflow-wrap:anywhere]">{reason || t(`jobs.run.${outcome}`)}</p>
       )}
-      {report && <Prose>{report}</Prose>}
+      <Notes notes={unread ?? []} />
+      {report && <Prose small>{report}</Prose>}
       {!report && outcome === "done" && <p className="text-muted-foreground">{t("jobs.run.noReport")}</p>}
     </div>
   );
