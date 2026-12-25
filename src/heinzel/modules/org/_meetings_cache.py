@@ -18,9 +18,8 @@ from collections.abc import Callable, Hashable
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 
-from heinzel import HeinzelError
+from heinzel import HeinzelError, asked_afresh
 from heinzel.modules.org._agenda import Agenda, CalendarWeek
-from heinzel.services.core._afresh import asked_afresh
 from heinzel.services.core._attention import CalendarEvents, Speaker
 
 FRESH = 30.0

@@ -1,6 +1,7 @@
 """The kernel discovers modules and injects their lets; heads expose them."""
 # ruff: noqa: F405
 
+from heinzel.kernel._afresh import asked_afresh
 from heinzel.kernel._api_access import ConfiguredApiAccess, ConfiguredApiLease, ConfiguredApiSnapshot
 from heinzel.kernel._bindings import HOWS, Adapters, CapabilitySettings, CapabilityView, How, Requester
 from heinzel.kernel._boot import boot
@@ -853,6 +854,7 @@ __all__ = [
     "Window",
     "WriteBudget",
     "agent_writes",
+    "asked_afresh",
     "audit_write",
     "boot",
     "calling",

@@ -172,6 +172,31 @@ The write still runs only after the person confirms it, whatever the dialog says
 view once the write is done. A plugin that sets `confirm`, `confirm_detail` or `show_command` needs the
 Heinzelmännchen release that added them, so require at least that version of `heinzel`.
 
+## Read again when a person asks
+
+A page that is pulled down on a touch screen is read again, and so it is by *Refresh* in its menu. Your page needs no
+line for that, unless your plugin keeps its answers for a while. Then ask `asked_afresh` before you give a kept one:
+
+```python
+import time
+
+from heinzel import asked_afresh
+
+
+def cards() -> Cards:
+    with lock:  # one read at a time, however many ask
+        if kept.answer is None or time.monotonic() - kept.at >= 240 or asked_afresh(since=kept.at):
+            kept.answer, kept.at = read_cards(), time.monotonic()
+        return kept.answer
+```
+
+- `since` is when you read the kept answer. One read after the person asked is new enough, so everybody who asked
+  meanwhile shares it, and a page that asks for the same thing twice reads it once.
+- It is false for the reads a page makes by itself and outside the app. Ask it in the call that answers, not in a
+  thread you start.
+- Answer within 10 seconds. The sign on the page goes then, and the page shows your answer when it comes.
+- Require the Heinzelmännchen release that added it.
+
 ## Let people point at what should be different
 
 A page can offer this with a button of its own. `sdk.startPointing()` takes no argument and opens the picker of "Suggest

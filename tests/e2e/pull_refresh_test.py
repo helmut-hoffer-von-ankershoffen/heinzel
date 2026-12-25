@@ -7,8 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from heinzel import Config, Module, Settings
-from heinzel.services.core._afresh import asked_afresh
+from heinzel import Config, Module, Settings, asked_afresh
 from tests.e2e._browser_result import check_browser, require_browser, wait_browser
 from tests.e2e._mounted import MountedServer
 from tests.e2e._person import known_person
