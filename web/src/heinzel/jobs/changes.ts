@@ -46,8 +46,9 @@ export function useUndoChange(sessionId: string) {
       // A read that began before the press must not bring back what stood before it.
       await client.cancelQueries({ queryKey: keys.heinzel.changes(sessionId) });
       client.setQueryData(keys.heinzel.changes(sessionId), now);
-      for (const queryKey of [keys.heinzel.jobs(sessionId), keys.heinzel.session(sessionId), keys.heinzel.sessions])
-        void client.invalidateQueries({ queryKey });
+      void client.invalidateQueries({ queryKey: keys.heinzel.jobs(sessionId) });
+      void client.invalidateQueries({ queryKey: keys.heinzel.session(sessionId) });
+      void client.invalidateQueries({ queryKey: keys.heinzel.sessions });
     },
     // Something may have changed since: what stands now is shown before anything is pressed again.
     onError: () => client.invalidateQueries({ queryKey: keys.heinzel.changes(sessionId) }),
