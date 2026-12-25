@@ -1,0 +1,198 @@
+"""The proof that a change of channel works by itself: its decisions and its workflow, without network or installs."""
+
+import importlib.util
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+import yaml
+
+pytestmark = pytest.mark.unit
+
+ROOT = Path(__file__).resolve().parents[2]
+SCRIPT = ROOT / "scripts/acceptance/channels.py"
+
+
+def load():
+    spec = importlib.util.spec_from_file_location("acceptance_channels_under_test", SCRIPT)
+    assert spec
+    assert spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+channels = load()
+
+
+def release(version, *, accepted=True, prerelease=None, draft=False):
+    return {
+        "tag_name": f"v{version}",
+        "draft": draft,
+        "prerelease": "rc" in version if prerelease is None else prerelease,
+        "assets": [{"name": "acceptance.json"}] if accepted else [],
+    }
+
+
+LIST = [
+    release("0.9.99rc72", accepted=False),
+    release("0.9.99rc71"),
+    release("0.9.99rc70", accepted=False),
+    release("0.9.99rc69"),
+    release("0.9.99rc9"),
+    release("0.9.98"),
+    release("0.9.97"),
+]
+
+
+def test_names_mean_the_newest_accepted_candidate_the_one_before_it_and_todays_stable():
+    assert channels.resolve("previous", "dev", LIST) == ("0.9.99rc69", "0.9.99rc71")
+    assert channels.resolve("stable", "dev", LIST) == ("0.9.98", "0.9.99rc71")
+    assert channels.resolve("previous", "0.9.99rc69", LIST) == ("0.9.99rc9", "0.9.99rc69")
+    assert channels.resolve("0.9.99rc70", "0.9.99rc72", LIST) == ("0.9.99rc70", "0.9.99rc72")
+
+
+def test_a_draft_and_a_final_that_is_still_a_candidate_are_no_stable():
+    newer = [release("0.9.100", prerelease=True), release("0.9.99", draft=True), *LIST]
+    assert channels.resolve("stable", "dev", newer)[0] == "0.9.98"
+
+
+@pytest.mark.parametrize(
+    ("start", "target", "releases", "words"),
+    [
+        ("stable", "dev", [release("0.9.98")], "No accepted candidate"),
+        ("previous", "dev", [release("0.9.99rc1")], "No accepted candidate precedes"),
+        ("stable", "dev", [release("0.9.99rc1")], "No stable release"),
+        ("0.9.99rc71", "0.9.99rc69", LIST, "is not older"),
+        ("stable", "dev", [release("0.9.99"), *LIST], "is not older"),
+    ],
+)
+def test_a_pair_that_proves_nothing_is_refused(start, target, releases, words):
+    with pytest.raises(channels.HARNESS.StepFailed, match=words):
+        channels.resolve(start, target, releases)
+
+
+def test_a_newer_version_ends_the_wait_and_an_older_one_does_not():
+    look = channels.not_overtaken("0.9.99rc71")
+    for version in ("0.9.99rc70", "0.9.99rc71", "", None, "0.9.99.dev1"):
+        look({"version": version, "phase": "applying"})
+    with pytest.raises(channels.Overtaken, match=r"0\.9\.99rc72 was accepted while the proof waited for 0\.9\.99rc71"):
+        look({"version": "0.9.99rc72", "phase": "idle"})
+
+
+@pytest.mark.parametrize(
+    ("asked_for", "overtaken", "runs"),
+    [("dev", [False], 1), ("dev", [True, False], 2), ("dev", [True, True], 2), ("0.9.99rc71", [True], 1)],
+)
+def test_a_newer_candidate_starts_the_story_over_once(monkeypatch, tmp_path, asked_for, overtaken, runs):
+    """The older one can never be installed any more: waiting for it made a good release's proof red."""
+    folders = []
+
+    def story(_args, folder, result, _ctx):
+        assert result["steps"] == {}  # nothing of the first try counts for the second
+        folders.append(folder.name)
+        result["overtaken"] = overtaken[len(folders) - 1]
+        result["steps"]["B4"] = {"status": "FAIL" if result["overtaken"] else "PASS", "why": "0.9.99rc72 came"}
+        return folder
+
+    monkeypatch.setattr(channels, "run", story)
+    result = {"steps": {}}
+    assert len(channels.run_newest(SimpleNamespace(target=asked_for), tmp_path, result, {})) == runs
+    assert folders == [f"try-{number}" for number in range(1, runs + 1)]
+    assert result["steps"]["B4"]["status"] == ("FAIL" if overtaken[-1] else "PASS")
+    assert ("started_over" in result) == (asked_for == "dev" and overtaken[0])
+
+
+def start(monkeypatch, tmp_path, argument):
+    """`main` with GitHub's list as above; the installation is never reached."""
+    harness = channels.HARNESS
+    monkeypatch.setattr(harness, "take_token", lambda *_: "")
+    monkeypatch.setattr(harness, "require_isolated_python", lambda: None)
+    monkeypatch.setattr(channels.os, "dup2", lambda *_: 0)
+    monkeypatch.setattr(channels.os, "umask", lambda _: 0)
+    monkeypatch.setattr(channels.tempfile, "mkdtemp", lambda prefix: str(private))
+    monkeypatch.setattr(harness, "live_snapshot", dict)
+    monkeypatch.setattr(channels, "reader", lambda _: lambda _path: json.dumps(LIST).encode())
+    asked = []
+
+    def bind(version, folder):
+        asked.append(version)
+        msg = "stopped by the test"
+        raise harness.StepFailed(msg)
+
+    monkeypatch.setattr(channels, "bind_app", bind)
+    private = tmp_path / "root"
+    private.mkdir(mode=0o700)
+    output = tmp_path / "channels.json"
+    code = channels.main(["--from", argument, "--output", str(output)])
+    return code, json.loads(output.read_text()), asked
+
+
+def test_a_stable_that_cannot_do_it_is_no_fault_of_the_candidate(monkeypatch, tmp_path, capsys):
+    code, result, asked = start(monkeypatch, tmp_path, "stable")
+    assert (code, result["verdict"], asked) == (0, "START_TOO_OLD", [])
+    assert "0.9.98 cannot change to Dev by itself" in capsys.readouterr().out
+
+
+def test_named_by_its_number_the_same_version_runs_and_may_fail(monkeypatch, tmp_path):
+    code, result, asked = start(monkeypatch, tmp_path, "0.9.98")
+    assert (code, result["verdict"]) == (1, "CHANNELS_NOT_PROVEN")
+    assert asked  # it began, so the fault would show
+
+
+def test_nothing_after_the_choice_asks_for_the_update():
+    """The updater has to find it alone; only the way back asks, to see that nothing is downgraded."""
+    text = SCRIPT.read_text(encoding="utf-8")
+    assert "/api/auto-update/check" not in text
+    assert text.count('"system", "update", label=') == 1
+    assert '"system", "update", label="update-back-on-stable"' in text
+
+
+def test_back_on_stable_a_downgrade_or_an_offer_fails(monkeypatch):
+    new = {"version": "0.9.99rc71"}
+    answers = {
+        "choose-stable": {"channel": "stable", "statement": "It stays on 0.9.99rc71."},
+        "preview-back-on-stable": {"plan": {"target": None, "core": "up to date"}},
+        "update-back-on-stable": {"before": "0.9.99rc71", "after": "0.9.99rc71"},
+    }
+    monkeypatch.setattr(channels.HARNESS, "hz", lambda _case, *_words, label: answers[label])
+    assert channels.back_to_stable(SimpleNamespace(), new)["version"] == "0.9.99rc71"
+    answers["update-back-on-stable"] = {"before": "0.9.99rc71", "after": "0.9.98"}
+    with pytest.raises(channels.HARNESS.StepFailed, match=r"went from 0.9.99rc71 to 0.9.98"):
+        channels.back_to_stable(SimpleNamespace(), new)
+    answers["preview-back-on-stable"] = {"plan": {"target": "0.9.98"}}
+    with pytest.raises(channels.HARNESS.StepFailed, match=r"would go to 0.9.98"):
+        channels.back_to_stable(SimpleNamespace(), new)
+
+
+def test_an_unfinished_installation_fails(tmp_path):
+    case = SimpleNamespace(root=tmp_path)
+    (tmp_path / "state_dir/daemon").mkdir(parents=True)
+    assert channels.nothing_unfinished(case) == {"unfinished": []}
+    (tmp_path / "state_dir" / channels.UNFINISHED[0]).symlink_to("nowhere")
+    with pytest.raises(channels.HARNESS.StepFailed, match="unfinished installation"):
+        channels.nothing_unfinished(case)
+
+
+def test_the_summary_names_every_step_and_survives_a_missing_result(tmp_path):
+    assert "No result was written" in channels.summary(tmp_path / "missing.json")
+    path = tmp_path / "channels.json"
+    path.write_text(json.dumps({"verdict": "CHANNELS_NOT_PROVEN", "steps": {"B4": {"status": "FAIL", "why": "a|b"}}}))
+    text = channels.summary(path)
+    assert "| B4 | FAIL | a b |" in text
+    assert "| C2 | NOT_RUN |" in text
+
+
+def test_the_workflow_follows_every_release_and_its_failure_is_red():
+    workflow = yaml.safe_load((ROOT / ".github/workflows/channel-proof.yml").read_text(encoding="utf-8"))
+    events = workflow.get("on", workflow.get(True))
+    tail = yaml.safe_load((ROOT / ".github/workflows/release-tail.yml").read_text(encoding="utf-8"))
+    assert events["workflow_run"] == {"workflows": [tail["name"]], "types": ["completed"]}
+    assert workflow["permissions"] == {}
+    job = workflow["jobs"]["change"]
+    assert job["permissions"] == {"contents": "read"}
+    assert "conclusion == 'success'" in job["if"]
+    assert '["previous", "stable"]' in job["strategy"]["matrix"]["start"]
+    assert not any("continue-on-error" in step for step in job["steps"])
+    assert "secrets." not in json.dumps(workflow)

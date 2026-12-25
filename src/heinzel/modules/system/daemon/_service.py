@@ -12,6 +12,7 @@ __lazy_modules__ = [
     "heinzel.modules.system.daemon._abandoned_mutation",
     "heinzel.modules.system.daemon._alarming",
     "heinzel.modules.system.daemon._handover_files",
+    "heinzel.modules.system.daemon._heal_note",
     "heinzel.modules.system.daemon._idle",
     "heinzel.modules.system.daemon._jobs",
     "heinzel.modules.system.daemon._ledger",
@@ -52,7 +53,6 @@ from heinzel import (
     Notifications,
     Progress,
     Settings,
-    Status,
     __version__,
 )
 from heinzel._phases import Phases
@@ -86,11 +86,11 @@ from heinzel.modules.system.daemon._handover_request import (
     MAX_HANDOVER_CONTRIBUTIONS,
     MAX_HANDOVER_FILE_BYTES,
     MAX_OBSERVATION_BYTES,
-    STALE_TICKS,
 )
 from heinzel.modules.system.daemon._handover_request import HandoverRequests as _HandoverRequest
 from heinzel.modules.system.daemon._handover_request import heartbeat_covers as _heartbeat_covers
-from heinzel.modules.system.daemon._idle import WAITS, idle, liveness_checks
+from heinzel.modules.system.daemon._heal_note import background_repair
+from heinzel.modules.system.daemon._idle import compile_check, idle, service_health, silent, stale_after
 from heinzel.modules.system.daemon._jobs import Due, Job
 from heinzel.modules.system.daemon._ledger import Ledger
 from heinzel.modules.system.daemon._lifecycle_repair import LifecycleRepair as _LifecycleRepair
@@ -116,7 +116,7 @@ from heinzel.modules.system.daemon._ownership import ManagerState, profile_diges
 from heinzel.modules.system.daemon._pause import Pausing as _Pausing
 from heinzel.modules.system.daemon._quiescence import QuiescenceChecks as _Quiescence
 from heinzel.modules.system.daemon._removal import OfflineRemoval as _Removal
-from heinzel.modules.system.daemon._resident import RESIDENT_INTERVAL_MINUTES, ResidentView, resident_view
+from heinzel.modules.system.daemon._resident import PACKING, RESIDENT_INTERVAL_MINUTES, ResidentView, resident_view
 from heinzel.modules.system.daemon._resident import ResidentService as _Resident
 from heinzel.modules.system.daemon._runtime import (
     Outcome,
@@ -850,7 +850,10 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Pausing, _Resident
         alive, pending = resident.supervisor is not None or self._mode() != "resident", self._handover_pending()
         beat, on = self._state_timestamp(heartbeat, "last_tick"), loaded and not self.paused
         still = idle(jobs, self._clock(), self._zone, pending=pending, alive=alive, beat=beat) if on else None
+        installed_at = self._state_timestamp(recorded, "installed_at") if installed else None
+        interval = int(recorded["interval_minutes"]) if "interval_minutes" in recorded else None
         return DaemonStatus(
+            stalled=on and silent(beat or installed_at, self._clock(), stale_after(interval)),
             idle=still.line if still else None,
             idle_fix=still.fix if still else None,
             mode=self._mode() if installed else None,
@@ -863,7 +866,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Pausing, _Resident
             installed=installed,
             loaded=loaded,
             paused=self.paused,
-            interval_minutes=int(recorded["interval_minutes"]) if "interval_minutes" in recorded else None,
+            interval_minutes=interval,
             executable=Path(str(recorded["executable"])) if "executable" in recorded else None,
             last_tick=beat,
             last_tick_interval_minutes=tick_interval,
@@ -874,7 +877,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Pausing, _Resident
             alarming=alarming_jobs(jobs, Ledger(self.receipts_dir), self._clock(), self._zone),
             version=version,
             installed_version=installed_version,
-            installed_at=self._state_timestamp(recorded, "installed_at") if installed else None,
+            installed_at=installed_at,
             version_mismatch=version_mismatch,
         )
 
@@ -957,49 +960,14 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Pausing, _Resident
 
     def health(self) -> list[Check]:
         """The daemon's checks for `hz system doctor`; not installing it is a choice, not a problem."""
-        status = self.status()
-        if not status.installed:
-            checks = [
-                Check(name="daemon", status=Status.UP, detail="not installed; `hz system daemon install` runs jobs")
-            ]
-        elif not status.owned:
-            checks = [
-                Check(
-                    name="daemon",
-                    status=Status.DEGRADED,
-                    detail="the service files or manager identity are not verified for this selected profile",
-                    fix="Run `hz system doctor fix`; `--dry-run` shows its plan first",
-                )
-            ]
-        elif not status.loaded:
-            checks = [
-                Check(
-                    name="daemon",
-                    status=Status.DEGRADED,
-                    detail="installed but not loaded, so no ticks run",
-                    fix=self.load_advice(paused=status.paused),
-                )
-            ]
-        else:
-            checks = [Check(name="daemon", status=Status.UP, detail=f"loaded, every {status.interval_minutes} minutes")]
-            since = status.last_tick or self._timestamp("install.json", "installed_at")
-            stale = STALE_TICKS * timedelta(minutes=status.interval_minutes or DEFAULT_INTERVAL)
-            checks += liveness_checks(status, since, self._clock(), stale)
-        if status.paused:
-            checks.append(
-                Check(name="paused", status=Status.DEGRADED, detail=f"paused: {WAITS}", fix="hz system daemon resume")
-            )
+        status, now = self.status(), self._clock()
+        repair = background_repair(self.state_dir, now)
+        checks = service_health(status, self.load_advice(paused=status.paused), repair, now)
         self._jobs()
         if self.compile_error is not None:
-            checks.append(
-                Check(
-                    name="compiled jobs",
-                    status=Status.DEGRADED,
-                    detail=f"compiling jobs failed, so only declared jobs run: {self.compile_error}",
-                    fix="See `hz system daemon logs`; `hz heinzel check` lists problems in contracts",
-                )
-            )
-        checks.extend(job_checks(self.jobs(), self._checked_ledger(), self._clock(), self._zone, self.alone))
+            checks.append(compile_check(self.compile_error))
+        on, jobs = status.loaded and not status.paused, self.jobs()
+        checks += job_checks(jobs, self._checked_ledger(), self._clock(), self._zone, self.alone, working=on)
         return checks
 
     def jobs(self, heartbeat: Mapping[str, object] | None = None) -> list[JobInfo]:
@@ -1505,7 +1473,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Pausing, _Resident
         return [
             Job(id=f"{module}:{let.name}", let=let)
             for module, let in (*declared, *compiled)
-            if self._kernel.available(let.func)
+            if self._kernel.available(let.func) and (f"{module}:{let.name}" != PACKING or self.packs_receipts)
         ]
 
     def _last_tick(self) -> datetime | None:

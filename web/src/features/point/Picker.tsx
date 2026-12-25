@@ -11,8 +11,9 @@ import { t } from "@/i18n";
 import { usePaneFocus } from "@/lib/paneFocus";
 import { cn } from "@/lib/utils";
 import { viewportBounds } from "@/lib/viewport";
-import { shownOnTop, useTopLayer } from "./layer";
+import { useTopLayer } from "./layer";
 import { besideOf, firstIn, nameOf, OWN, stopsFrom } from "./names";
+import { shownOnTop } from "./onTop";
 
 /** What the pointer and its clicks are called; while the picker is on, none of them reaches the page. */
 const POINTER = [

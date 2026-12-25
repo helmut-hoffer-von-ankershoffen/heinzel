@@ -7,7 +7,11 @@ import Foundation
 /// Core sends bridge frames `{id, command, agent, args}`; this answers `{id, ok, result}` or `{id, ok, error}`. It
 /// takes the person's cookie commands only, for the agent `person:cookie-import`:
 ///
-///     cookies_probe   {}                                         -> {imports: true}
+///     cookies_probe   {}                                         -> {imports: true, lists}
+///     cookies_consent {purpose: "list", seconds}                 -> {allowed: false} or {allowed: true, grant}
+///     cookies_profiles {grant}                                   -> {state: "listed", profiles: [{id, name}]}
+///     cookies_sites   {grant, profile}                           -> {state: "listed", sites: [{site, cookies}], skipped}
+///                                                                   or, for both, {state} alone: why there is no list
 ///     cookies_consent {purpose, profile?, sites: [{site, cookies, kind}], seconds}
 ///                                                                -> {allowed: false} or {allowed: true, grant}
 ///     cookies_import  {grant, profile, sites}                    -> {sites: [{site, imported, skipped}], ledger}
@@ -15,7 +19,15 @@ import Foundation
 ///     cookies_remove  {grant, cookies: [{url, name}]}            -> {removed}
 ///     cookies_end     {grant}                                    -> {}
 ///
-/// Who decides is the person, in this app's own dialog (`ask`): only its click issues a grant, and the grant is
+/// `lists` tells hz that this app knows the two commands for lists (`ChromeCookieList`); an hz from before ignores it.
+/// The probe looks at nothing, so hz may send it at any time.
+///
+/// A list is shown only after a press in this app's own window, on every version of macOS. The person allows Heinzel at
+/// Chrome's data, not every program that can reach this bridge, and site names tell which bank or clinic somebody uses.
+/// The grant of that press goes back in the answer to whoever asked, and hz keeps no copy of it, so the next program that
+/// asks brings the question up again and gets nothing by itself.
+///
+/// Who decides an import is the person, in this app's own dialog (`ask`): only its click issues a grant, and the grant is
 /// bound to the purpose, the profile and the sites that dialog listed. `cookies_set` (cookie values from outside)
 /// is refused always: this app reads Chrome's key and decrypts itself, and no value enters or leaves it over the
 /// bridge. Every command for tabs is refused too: this app does not drive the browser for agents.
@@ -36,6 +48,8 @@ actor ChromeCookieTaker {
     static let importDeadline: TimeInterval = 45
     /// An import still writing after this long stops and takes back what it wrote: Core has stopped waiting.
     static let writeDeadline: TimeInterval = 50
+    /// Core waits 60 seconds for a list too; by then this app says that macOS has not answered yet.
+    static let listDeadline: TimeInterval = 45
     /// How long Core has to acknowledge an import after its answer; it writes one small file in between.
     static let ackWait: TimeInterval = 15
     static let agentsAct = "Heinzels and other agents that use the built-in browser can then act as you on these sites."
@@ -47,6 +61,9 @@ actor ChromeCookieTaker {
 
         static let invalid = Failure(code: "invalid", message: "Invalid cookie hand-over.")
         static let noGrant = Failure(code: "invalid", message: "This cookie hand-over has no grant from the dialog.")
+        static let unreleased = Failure(
+            code: "failed", message: "Only the released, signed Heinzel app looks at Chrome's data; this build does not."
+        )
         static let noTabs = Failure(code: "failed", message: "The Heinzel Mac app does not open tabs for agents.")
         static let noValues = Failure(
             code: "invalid", message: "The Heinzel Mac app takes no cookie values; it imports from Chrome itself."
@@ -117,6 +134,8 @@ actor ChromeCookieTaker {
         var loadPending: @Sendable () -> [Removal]
         /// False when they are not on disk; what was kept before is then still there.
         var savePending: @Sendable ([Removal]) -> Bool
+        /// Does the read of a list, on a thread of its own: macOS may hold it until the person has answered.
+        var look: @Sendable (@Sendable () -> ChromeCookieList.Answer) -> ChromeCookieList.Answer = { $0() }
     }
 
     private let rules: ChromeCookieSites?
@@ -133,6 +152,9 @@ actor ChromeCookieTaker {
     private var letGo: (@Sendable () -> Void)?
     /// An import is being taken back; the next one waits for it, since both change the same file and the same cookies.
     private var undoing: Task<Void, Never>?
+    /// The read of a list that goes on now; macOS may hold it, also after hz was told so.
+    private var reading: (number: Int, question: ChromeCookieList.Question, answer: Task<ChromeCookieList.Answer, Never>)?
+    private var readings = 0
 
     init(rules: ChromeCookieSites?, chrome: URL, grants: ChromeCookieGrants = ChromeCookieGrants(), effects: Effects) {
         self.rules = rules
@@ -222,7 +244,11 @@ actor ChromeCookieTaker {
         case .keychain: text = "macOS could not read Chrome's key, so nothing was imported."
         case .noDatabase: text = "This Chrome profile has no cookie file, so nothing was imported."
         case .oldDatabase: text = "This Chrome profile's cookie file is from an old Chrome; update Chrome, then try again."
-        case .unreadableDatabase, .none: text = "Chrome's cookie file could not be read, so nothing was imported."
+        case .blocked:
+            text = "macOS keeps Heinzel out of Chrome's data, so nothing was imported. Allow it in System Settings, "
+                + "Privacy & Security, Files & Folders, then try again."
+        case .unreadableDatabase, .none:
+            text = "Chrome's cookie file could not be read just now, so nothing was imported. Open Chrome, quit it, then try again."
         }
         return Failure(code: "failed", message: text)
     }
@@ -233,7 +259,14 @@ actor ChromeCookieTaker {
         switch command {
         case "cookies_probe":
             guard args.isEmpty else { throw Failure.invalid }
-            return ["imports": true]
+            return ["imports": true, "lists": rules != nil && effects.released()]
+        case "cookies_profiles":
+            guard Set(args.keys) == ["grant"], let grant = args["grant"] as? String else { throw Failure.invalid }
+            return try await list(.profiles, grant: grant)
+        case "cookies_sites":
+            guard Set(args.keys) == ["grant", "profile"], let grant = args["grant"] as? String,
+                  let profile = args["profile"] as? String, ChromeCookieImport.isProfile(profile) else { throw Failure.invalid }
+            return try await list(.sites(profile), grant: grant)
         case "cookies_consent": return try await consent(args)
         case "cookies_import": return try await importCookies(args, id: id)
         case "cookies_remove": return try await remove(args)
@@ -256,6 +289,47 @@ actor ChromeCookieTaker {
         }
     }
 
+    /// Chrome's profiles or a profile's sites, for the grant of a press that is still good. One read at a time, away from
+    /// this actor: while macOS holds it, a second request for the same waits for the same read, so the person is never
+    /// asked twice at once, and the probe answers.
+    private func list(_ question: ChromeCookieList.Question, grant: String) async throws -> [String: Any] {
+        guard let rules, effects.released() else { throw Failure.unreleased }
+        guard grants.shows(grant, now: effects.now()) else { return ["state": "ungranted"] }
+        let read: Task<ChromeCookieList.Answer, Never>
+        if let reading, reading.question == question {
+            read = reading.answer
+        } else {
+            readings += 1
+            let number = readings, before = reading?.answer, look = effects.look, chrome = chrome, now = effects.now()
+            read = Task {
+                _ = await before?.value
+                let answer = await withCheckedContinuation { done in
+                    DispatchQueue.global(qos: .userInitiated).async {
+                        done.resume(returning: look { ChromeCookieList.answer(question, chrome: chrome, rules: rules, now: now) })
+                    }
+                }
+                self.ended(number)
+                return answer
+            }
+            reading = (number, question, read)
+        }
+        let wait = effects.wait
+        let (answers, first) = AsyncStream.makeStream(of: ChromeCookieList.Answer.self)
+        Task { first.yield(await read.value) }
+        let late = Task {
+            await wait(Self.listDeadline)
+            first.yield(.waiting)
+        }
+        defer { late.cancel() }
+        for await answer in answers { return answer.wire }
+        return ChromeCookieList.Answer.waiting.wire
+    }
+
+    /// A read that ended is no answer to a later request: the person may have allowed it meanwhile.
+    private func ended(_ number: Int) {
+        if reading?.number == number { reading = nil }
+    }
+
     private func consent(_ args: [String: Any]) async throws -> [String: Any] {
         guard let rules else {
             throw Failure(code: "failed", message: "This Heinzel app has no list of site names, so it imports nothing.")
@@ -263,6 +337,7 @@ actor ChromeCookieTaker {
         guard let request = Self.consentRequest(args, rules: rules) else {
             throw Failure(code: "invalid", message: "Invalid cookie consent.")
         }
+        if request.purpose == .list, !effects.released() { throw Failure.unreleased }
         if request.purpose == .import, !effects.released() {
             throw Failure(
                 code: "failed",
@@ -274,7 +349,7 @@ actor ChromeCookieTaker {
             throw Failure(code: "rate", message: "The app asks about cookies again in a few seconds.")
         }
         asking = true
-        grants.clear()  // a new question ends any earlier grant
+        if request.purpose != .list { grants.clear() }  // a new question ends an earlier grant to change something
         let allowed = await effects.ask(Self.dialog(request), request.seconds)
         asking = false
         guard allowed else {
@@ -380,8 +455,13 @@ actor ChromeCookieTaker {
     }
 
     /// The checked consent request, or nil: exact keys, a known purpose, an import with its profile, 1 to 25
-    /// different sites that are each a registrable domain, sensitive ones first.
+    /// different sites that are each a registrable domain, sensitive ones first. One to show lists names no site.
     static func consentRequest(_ args: [String: Any], rules: ChromeCookieSites) -> Consent? {
+        if args["purpose"] as? String == ChromeCookieGrants.Purpose.list.rawValue {
+            guard Set(args.keys) == ["purpose", "seconds"], let seconds = args["seconds"] as? Int,
+                  (1...maxConsentSeconds).contains(seconds) else { return nil }
+            return Consent(purpose: .list, profile: nil, seconds: seconds, sites: [])
+        }
         var keys: Set<String> = ["purpose", "seconds", "sites"]
         if args["profile"] != nil { keys.insert("profile") }
         guard Set(args.keys) == keys, let purpose = (args["purpose"] as? String).flatMap(ChromeCookieGrants.Purpose.init),
@@ -404,8 +484,22 @@ actor ChromeCookieTaker {
         return Consent(purpose: purpose, profile: profile, seconds: seconds, sites: sites)
     }
 
+    /// The question before any list.
+    static let listDialog = Dialog(
+        title: "Sites from Chrome", message: "Show the sites Chrome has sign-ins for?",
+        detail: [
+            "Heinzel then lists your Chrome profiles, their sites and how many cookies each site has, for five minutes and "
+                + "only for the page or terminal that asked. It shows no cookie and imports nothing.",
+            "macOS may ask too, or block Heinzel until you allow it in System Settings, Privacy & Security, Files & Folders. "
+                + "Heinzel can then read all of Chrome's data until you switch it off there again.",
+            "Only allow this if you just asked for it yourself.",
+        ].joined(separator: "\n\n"),
+        confirm: "Show"
+    )
+
     /// The words of the dialog: every site the grant covers, its count and kind, and what the import means.
     static func dialog(_ consent: Consent) -> Dialog {
+        if consent.purpose == .list { return listDialog }
         let shown = consent.sites.map { item in
             "\(item.site): \(item.cookies == 1 ? "1 cookie" : "\(item.cookies) cookies")"
                 + (item.kind.flatMap { kinds[$0] }.map { " (\($0))" } ?? "")

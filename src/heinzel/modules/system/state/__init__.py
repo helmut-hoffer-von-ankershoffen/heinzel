@@ -83,6 +83,7 @@ def health(service: StateService, user: CurrentUser) -> list[Check]:
             status=check.status,
             detail="personal state: use authenticated state status for details",
             fix="hz system state status",
+            cause=check.cause,
         )
         for check in checks
     ]

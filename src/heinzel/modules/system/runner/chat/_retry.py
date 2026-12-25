@@ -59,3 +59,19 @@ def completed_retry(chat: ChatSession, text: str, request_id: str | None) -> Cha
         return None
     msg = "This message may have started, so it was not sent again. Inspect the chat before sending a new message."
     raise HeinzelError(msg)
+
+
+_RECORDED = {
+    "queue-agent-notification": "The notification was queued; it was not repeated or confirmed shown.",
+    "schedule-control": "The exact schedule change is recorded. It was not run again.",
+    "approve-connected-read": "The exact connected read approval is recorded. It was not run again.",
+    "approve-connected-read-set": "The exact connected read approval is recorded. It was not run again.",
+    "approve-agent-schedule": "The exact agent schedule approval is recorded. It was not run again.",
+    "accept-agent-contract": "The exact contract acceptance is recorded. It was not run again.",
+    "share-draft-link": "The reviewed document link acknowledgement is recorded.",
+}
+
+
+def recorded(operation: str) -> str:
+    """What an interrupted confirmation of `operation` says when its effect turns out to be on record."""
+    return _RECORDED.get(operation, "The exact model policy approval is recorded. It was not run again.")

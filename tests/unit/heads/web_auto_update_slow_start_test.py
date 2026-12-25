@@ -143,6 +143,9 @@ def test_a_broken_start_is_refused_for_good_with_its_reason_everywhere(make_kern
     assert check.status is Status.DEGRADED
     assert reason in check.detail
     assert "it was at heinzel.heads.web:58" in check.detail
+    assert check.by_itself == "Heinzel skips it and takes the next one by itself"
+    [off] = update_trial_checks(kernel.settings.state_dir, automatic=False)
+    assert (off.by_itself, off.remedy) == (None, "Take the next one under Settings, Updates")
     # The reason survives the restart, and with it the refusal.
     again = AutoUpdater(kernel, restart=lambda: None, development=None, clock=clock, version="1.0.0")
     assert (again.plan.refused["core"], again.plan.refused_reason) == ("9.9.9", reason)
@@ -160,7 +163,10 @@ def test_the_doctor_says_that_a_slow_start_is_tried_again(make_kernel, tmp_path,
         tried(made, clock, HOUR)
     [check] = update_trial_checks(kernel.settings.state_dir)
     assert (check.status, check.fix) == (Status.DEGRADED, "hz system update")
-    assert "3 times in a row" in check.detail
+    assert check.detail.endswith("3 times in a row, so it is tried once a day")
+    assert (check.by_itself, check.remedy) == (None, "Try it again under Settings, Updates")
+    [off] = update_trial_checks(kernel.settings.state_dir, automatic=False)
+    assert off.detail.endswith("3 times in a row")
 
 
 @pytest.mark.parametrize("trial", [SLOW, BROKEN])

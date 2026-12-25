@@ -45,6 +45,7 @@ from heinzel.services.install._receipt_pins import RELEASE_WHEEL_PREFIX
 from heinzel.services.install._replaced_files import RestartingError
 from heinzel.services.install._start_check import StillStartingError
 from heinzel.testing import scaled
+from tests._local_time import local
 
 pytestmark = pytest.mark.unit
 START = datetime(2026, 11, 2, 9, 0, tzinfo=UTC)
@@ -646,7 +647,9 @@ def test_a_plugin_release_too_new_is_kept_in_the_plan_with_when_it_is_accepted(m
     made, clock, _, kernel = updater(make_kernel, tmp_path)
     kernel.bind(PluginReleases, Plugins(uploaded=START - timedelta(hours=1)))
     made.check(clock.now)
-    line = "heinzel-example 2.0.0 is not accepted yet: automatic updates install it from 2026-11-03 08:00 UTC."
+    line = (
+        f"heinzel-example 2.0.0 waits: it is under 24 hours old; it installs itself from {local('2026-11-03 08:00')}."
+    )
     assert made.plan.plugins == {}
     assert made.plan.held_plugins == [line]
     assert made.status().plugins_held == [line]
@@ -971,8 +974,8 @@ def test_a_newer_release_too_new_never_holds_back_an_older_one_old_enough(make_k
     made.check(clock.now)
     assert (made.plan.core, made.plan.commit, made.plan.core_held) == ("9.9.7", COMMIT, "9.9.9")
     assert made.status().core_held_reason == (
-        "Release 9.9.9 waits: it is under 6 hours old; it installs itself from 2026-11-02 14:39 UTC. "
-        "Before it, 9.9.8 installs itself from 2026-11-02 09:04 UTC."
+        f"Release 9.9.9 waits: it is under 6 hours old; it installs itself from {local('2026-11-02 14:39')}. "
+        f"Before it, 9.9.8 installs itself from {local('2026-11-02 09:04')}."
     )
     assert releases.asked == ["9.9.7"]  # the too-new ones are never asked for acceptance
     clock.now = START + timedelta(hours=1)
@@ -1581,7 +1584,7 @@ def test_a_young_release_is_not_asked_for_its_verdict(make_kernel, tmp_path):
     kernel.bind(PluginReleases, Plugins(core_uploaded=START))
     advance(made, clock, 5 * 60)
     assert (made.status().core, made.status().core_held, made.status().core_checked) == (None, "9.9.9", True)
-    assert "it installs itself from 2026-11-02 15:00 UTC" in made.status().core_held_reason
+    assert f"it installs itself from {local('2026-11-02 15:00')}" in made.status().core_held_reason
 
 
 def test_the_hold_survives_a_restart_in_the_saved_plan():

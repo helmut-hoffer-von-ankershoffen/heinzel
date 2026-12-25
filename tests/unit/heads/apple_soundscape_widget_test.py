@@ -1,5 +1,7 @@
 """Guard the WidgetKit destination and transfer presentation contracts on both platforms."""
 
+import json
+import re
 from pathlib import Path
 
 import pytest
@@ -63,7 +65,43 @@ def test_artwork_renders_in_full_colour_on_the_card_background_with_concentric_c
     assert art.count(".widgetAccentedRenderingMode(.fullColor)") == 2
     # No separate panel fill: the bands beside aspect-fit art show the card's own background.
     assert ".fill(" not in art
-    assert ".clipShape(ContainerRelativeShape())" in art
+    assert art.count("cornered(") == 2
+    corners = SOURCE[SOURCE.index("private func cornered(") :]
+    assert "else { art.clipShape(ContainerRelativeShape()) }" in corners[: corners.index("\n    }")]
+    # An upright poster stands whole in the square: neither the frame nor the card's large corners cut into it.
+    assert art.count(".scaledToFit()") == 2
+    assert "scaledToFill" not in art
+    assert "if upright { art.clipShape(RoundedRectangle(cornerRadius: 3" in corners[: corners.index("\n    }")]
+
+
+@pytest.mark.parametrize(
+    "path", ["apple/Widgets/HeinzelWidgets.swift", "apple/App/SoundDock.swift", "apple/Shared/SoundscapePlayback.swift"]
+)
+def test_the_picked_album_names_itself_everywhere(path: str) -> None:
+    source = (Path(__file__).resolve().parents[3] / path).read_text(encoding="utf-8")
+    for title in ("Dreaming of Electric Snow", "Stay Close Until We See the Light"):
+        assert title not in source
+    assert "album.title" in source
+
+
+def test_the_apps_and_the_web_say_the_same_albums_in_the_same_words() -> None:
+    root = Path(__file__).resolve().parents[3]
+    web = (root / "web/src/sound/albums.ts").read_text(encoding="utf-8")
+    swift = (root / "apple/Shared/AlbumLibrary.swift").read_text(encoding="utf-8")
+    catalog = json.loads((root / "desktop/src/album-catalog.json").read_text(encoding="utf-8"))["albums"]
+    assert "static let all = [stayClose, electricSnow]" in swift
+    assert "static let first = electricSnow" in swift
+    for album in catalog:
+        words = re.search(rf'id: "{album["id"]}",\s+title: "([^"]+)",\s+line: "([^"]+)"', swift)
+        assert words is not None
+        assert words[1] == album["title"]
+        for word in (album["id"], *words.groups()):
+            assert f'"{word}"' in web
+        # Every poster and cover the apps approve is the catalogue's.
+        assert f'cover: "{album["cover"]["sha256"]}"' in swift
+        for track in album["tracks"]:
+            assert f'"{track["id"]}": "{track["poster"]["sha256"]}"' in swift
+        assert (root / f"apple/App/Assets.xcassets/AlbumCover-{album['id']}.imageset/cover.jpg").is_file()
 
 
 def test_widget_dock_and_intent_share_the_three_repeat_modes() -> None:

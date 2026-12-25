@@ -214,7 +214,14 @@ class Credentials:
         `detail` says what happened ("the example service rejected the token: 401"); it must not contain the value.
         """
         declared = self._declared(credential)
-        return Check(name=f"credential {declared.label}", status=Status.DEGRADED, detail=detail, fix=declared.fix)
+        return Check(
+            name=f"credential {declared.label}",
+            status=Status.DEGRADED,
+            detail=detail,
+            fix=declared.fix,
+            cause=f"A password or key is missing or not accepted: {declared.label}",
+            remedy="Store it under Settings, Credentials",
+        )
 
 
 # The kernel path stays this module's home for pickles, resident generations and patches.

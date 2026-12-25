@@ -28,7 +28,7 @@ from pydantic import Field, ValidationError
 from heinzel import HeinzelError
 from heinzel.kernel import private_directory, private_read, private_write
 from heinzel.kernel._lifecycle_repair import LifecycleRepair
-from heinzel.modules.system.doctor._repair_walk import FixStep
+from heinzel.modules.system.doctor._repair_walk import DONE, FixStep
 from heinzel.services.core._logging import log_event
 from heinzel.spec._model import BaseModel
 
@@ -38,6 +38,8 @@ STATE = "self-heal.json"
 """In the daemon's state folder, where its status reads the last repair and a block (`daemon/_heal_note.py`)."""
 INTERVAL = timedelta(minutes=5)
 """How often the watchers ask."""
+WATCHED = timedelta(minutes=15)
+"""A watcher that has not asked for this long isn't running: a development checkout, or neither server nor app is up."""
 RECENT = timedelta(seconds=60)
 """A run this soon after the last one is skipped: the web server and the Mac app both ask."""
 SETTLE_SECONDS = 15.0
@@ -68,14 +70,22 @@ class HealReport(BaseModel):
 
     outcome: Outcome = Field(
         description="healthy: nothing wrong; repaired: fixed, and the look after found it healthy; waiting: wrong, "
-        "but the backoff after earlier failures holds the repair; failed: the repair did not work; blocked: macOS "
-        "or the organization blocks the background item; busy: another run holds the lock; recent: one ran "
-        "moments ago."
+        "but the backoff after earlier failures holds the repair, or Heinzel is still at work on it (detail says until "
+        "when); failed: the repair did not work; blocked: macOS or the organization blocks the background item; "
+        "busy: another run holds the lock; recent: one ran moments ago."
     )
     problems: list[str] = Field(default_factory=list[str], description="What was wrong, in plain words.")
     escalated: bool = Field(default=False, description="This run showed the block to the person: once per block.")
     detail: str = Field(default="", description="What was repaired, or why not.")
     retry_at: datetime | None = Field(default=None, description="The earliest next repair after a failure.")
+
+
+def next_look(folder: Path, now: datetime) -> datetime | None:
+    """When the background repair looks again by itself; None when none has looked lately. `folder` is the daemon's."""
+    state = _load(folder)
+    if state.checked_at is None or not timedelta(0) <= now - state.checked_at <= WATCHED:
+        return None
+    return max(now, state.checked_at + INTERVAL, state.retry_at or now)
 
 
 class Healer:
@@ -106,7 +116,7 @@ class Healer:
         with _try_lock(self.folder / "self-heal.lock") as held:
             if not held:
                 return HealReport(outcome="busy")
-            report = self._run(self._load())
+            report = self._run(_load(self.folder))
         log_event(log, "doctor.heal", outcome=report.outcome, problems=len(report.problems), escalated=report.escalated)
         return report
 
@@ -132,13 +142,16 @@ class Healer:
             repaired: dict[str, object] = {"checked_at": now, "problems": list[str](), "repaired_at": now}
             self._save(state.model_copy(update=repaired | {"repaired": done} | _CLEAR))
             return HealReport(outcome="repaired", problems=found, detail=done)
-        page = next((step.settings_page for step in steps if step.outcome == "needs-you" and step.settings_page), None)
+        return self._not_repaired(state.model_copy(update={"checked_at": now, "problems": after}), now, steps)
+
+    def _not_repaired(self, state: HealState, now: datetime, steps: list[FixStep]) -> HealReport:
+        """What is still wrong after the walk: the person has to allow it, Heinzel is at work on it, or it failed."""
+        after = state.problems
         why = "; ".join(f"{step.check}: {step.detail or step.found}" for step in steps if step.outcome != "healthy")
+        page = next((step.settings_page for step in steps if step.outcome == "needs-you" and step.settings_page), None)
         if page is not None:
             escalated = state.escalated_at is None
             blocked: dict[str, object] = {
-                "checked_at": now,
-                "problems": after,
                 "blocked": True,
                 "settings_page": page,
                 "escalated_at": now if escalated else state.escalated_at,
@@ -147,9 +160,12 @@ class Healer:
             }
             self._save(state.model_copy(update=blocked))
             return HealReport(outcome="blocked", problems=after, escalated=escalated, detail=why)
+        if {step.outcome for step in steps} - DONE == {"waiting"}:  # nothing failed, so the next look is not put off
+            self._save(state.model_copy(update={"retry_at": None}))
+            return HealReport(outcome="waiting", problems=after, detail=why)
         failures = state.failures + 1
         retry = now + min(BACKOFF * 2 ** (failures - 1), BACKOFF_LIMIT)
-        failed: dict[str, object] = {"checked_at": now, "problems": after, "failures": failures, "retry_at": retry}
+        failed: dict[str, object] = {"failures": failures, "retry_at": retry}
         self._save(state.model_copy(update=failed | {"blocked": False, "settings_page": None, "escalated_at": None}))
         return HealReport(outcome="failed", problems=after, detail=why, retry_at=retry)
 
@@ -160,14 +176,15 @@ class Healer:
         except (HeinzelError, OSError) as exc:
             return [f"The background services can't be inspected: {exc}"]
 
-    def _load(self) -> HealState:
-        try:
-            return HealState.model_validate_json(private_read(self.folder / STATE))
-        except (OSError, HeinzelError, ValidationError):
-            return HealState()
-
     def _save(self, state: HealState) -> None:
         private_write(self.folder / STATE, state.model_dump_json(indent=2) + "\n")
+
+
+def _load(folder: Path) -> HealState:
+    try:
+        return HealState.model_validate_json(private_read(folder / STATE))
+    except (OSError, HeinzelError, ValidationError):
+        return HealState()
 
 
 _CLEAR: dict[str, object] = {

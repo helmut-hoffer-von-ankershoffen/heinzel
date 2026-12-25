@@ -115,7 +115,13 @@ class SyncService:
             report = self.report()
         except Exception as exc:  # noqa: BLE001 - isolation boundary: drift must not take the profile check down
             return [
-                Check(name="recommendations", status=Status.DEGRADED, detail=f"can't compare: {exc}", fix="hz org sync")
+                Check(
+                    name="recommendations",
+                    status=Status.DEGRADED,
+                    detail=f"can't compare: {exc}",
+                    fix="hz org sync",
+                    cause="Heinzel can't tell what your team recommends",
+                )
             ]
         if not report.team:
             return []
@@ -124,7 +130,8 @@ class SyncService:
             detail = f"{len(report.items)} recommended, none waiting"
             return [Check(name="recommendations", status=Status.UP, detail=detail)]
         detail = f"your team or its layers recommend {', '.join(i.id for i in waiting)}, which you don't have yet"
-        return [Check(name="recommendations", status=Status.DEGRADED, detail=detail, fix="hz org sync")]
+        cause = "Your team recommends something you don't have yet"
+        return [Check(name="recommendations", status=Status.DEGRADED, detail=detail, fix="hz org sync", cause=cause)]
 
     # Comparing and applying ------------------------------------------------------------------------------------------
 

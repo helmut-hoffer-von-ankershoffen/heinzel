@@ -188,7 +188,7 @@ function MeetingItem({ now, onOpen, panelOpen }: Readonly<{ now: Date; onOpen: (
           )}
         </span>
       }
-      className="px-0"
+      word="Calendar"
       quiet={panelOpen}
       paneName="Calendar summary"
       hideHeading
@@ -213,7 +213,7 @@ function SuggestItem() {
     <Button
       variant="ghost"
       size="icon"
-      className="h-6 w-auto min-w-6 gap-0 px-1 text-muted-foreground hover:text-foreground"
+      className="h-8 w-auto min-w-8 gap-0 px-1 text-muted-foreground hover:text-foreground"
       aria-label={t("point.start")}
       title={`${t("point.start")} (${POINT_KEY})`}
       aria-keyshortcuts={POINT_KEYSHORTCUTS}
@@ -224,7 +224,7 @@ function SuggestItem() {
       }}
     >
       <MousePointerClick aria-hidden />
-      <FooterWord>{t("point.start")}</FooterWord>
+      <FooterWord first>{t("point.start")}</FooterWord>
     </Button>
   );
 }

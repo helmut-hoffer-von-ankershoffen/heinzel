@@ -204,10 +204,10 @@ def _calendar_location(protocol: object) -> dict[str, Mode]:
     return {"set_working_location": "write"} if callable(getattr(protocol, "set_working_location", None)) else {}
 
 
-def _calendar_event(sources: object) -> dict[str, Callable[..., object]]:
-    """The read of one event, when the `CalendarSources` the process holds has it; an older one doesn't."""
-    read = getattr(sources, "event", None)
-    return {"event": read} if callable(read) else {}
+def _later_reads(sources: object) -> dict[str, Callable[..., object]]:
+    """The reads `CalendarSources` got later, those of them that the one the process holds has; an older one doesn't."""
+    reads = {name: getattr(sources, name, None) for name in ("event", "has_working_locations")}
+    return {name: read for name, read in reads.items() if callable(read)}
 
 
 def _chat_person(protocol: object) -> dict[str, Mode]:
@@ -276,7 +276,7 @@ def _capabilities(held: Mapping[str, Any]) -> Mapping[str, Capability]:
                         {
                             "calendars": held["CalendarSources"].calendars,
                             "events_for": held["CalendarSources"].events_for,
-                            **_calendar_event(held["CalendarSources"]),
+                            **_later_reads(held["CalendarSources"]),
                         }
                     ),
                     checks=MappingProxyType({("free_busy", "people"): held["free_busy_people"]}),

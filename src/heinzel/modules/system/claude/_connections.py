@@ -340,6 +340,7 @@ class FoundConnections(FoundMcpServers):
                     status=Status.DEGRADED,
                     detail=f"{running} running; {broken} switched-on MCP server(s) can't be used by Heinzels",
                     fix="hz system claude list",
+                    cause="Some of Claude's tools can't be used by Heinzels",
                 )
             ]
         return [Check(name="claude servers", status=Status.UP, detail=f"{running} running")]

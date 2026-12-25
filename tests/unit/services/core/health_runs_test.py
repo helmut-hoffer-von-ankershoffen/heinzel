@@ -280,9 +280,10 @@ def test_the_log_says_when_one_that_was_left_comes_back(make_kernel, stuck, cloc
         assert doctor(kernel)["hangs"].status is Status.DEGRADED
         stuck.go.set()
         assert threads(0) == []
-    events = [(r.event, r.owner) for r in caplog.records if getattr(r, "event", "").startswith("health.check.")]  # type: ignore[attr-defined]
-    assert events == [("health.check.left", "hangs"), ("health.check.back", "hangs")]
-    assert [r.seconds for r in caplog.records if getattr(r, "event", "") == "health.check.back"] == [40]  # type: ignore[attr-defined]
+    # Only this module's: on a busy machine a check another test left behind may come back now.
+    ours = [r for r in caplog.records if getattr(r, "owner", "") == "hangs"]
+    assert [r.event for r in ours] == ["health.check.left", "health.check.back"]  # type: ignore[attr-defined]
+    assert ours[-1].seconds == 40  # type: ignore[attr-defined]
 
 
 def test_a_check_somebody_else_started_is_waited_for_and_then_asked_again(make_kernel, stuck, late):

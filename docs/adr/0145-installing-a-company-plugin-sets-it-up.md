@@ -91,6 +91,14 @@ wizard then skips what is set, and it ends with the checklist.
 when empty. The core's binding checks say what to do in words and carry the command only in the action; `hz system
 doctor` prints it, a web head shows a button.
 
+A `Check` may also say what the person does about it in plain words (`remedy`) or what Heinzel does by itself
+(`by_itself`, only what the code does, and not once that has failed). The doctor's report carries one `headline` made
+of them: the most important finding, who acts, how many more. Today's card and the doctor's notice both show it, so it
+is worded once. Every check of the core that can fail names its `cause`.
+
+While all of it mends itself and nothing is down, the card is calm and no notice is sent. The notice repeats no `detail`
+or `fix`: they may name a person.
+
 ### Consequences
 
 - Good: installing ACME binds code host, tracker, documents, calendar, mail and meetings; what is left are the person's

@@ -5,10 +5,8 @@ import { ArrowUpRight } from "lucide-react";
 import { PaneAction, PaneChrome } from "@/components/PaneActions";
 import { t } from "@/i18n";
 import { MeetingCards } from "./MeetingCards";
-import { useMeetings } from "./meetings";
+import { notConnected, useMeetings } from "./meetings";
 
-/** What the server says while no calendar is connected: nothing to show here, setup offers it. */
-const NOT_CONNECTED = /^No calendar connected/;
 /** The label of the first card, or the one line before it, as tall as the button beside it. */
 const FIRST_LINE =
   "[&>[data-variant]>:first-child>p:first-child]:flex [&>[data-variant]>:first-child>p:first-child]:min-h-9 [&>[data-variant]>:first-child>p:first-child]:items-center [&>[data-variant]>:first-child>p:first-child]:pr-10 [&>[data-variant]>p:first-child]:min-h-9 [&>[data-variant]>p:first-child]:pr-10 pointer-coarse:[&>[data-variant]>:first-child>p:first-child]:pr-12 pointer-coarse:[&>[data-variant]>p:first-child]:pr-12";
@@ -39,7 +37,8 @@ function UnreadTile({ onOpen }: { onOpen?: () => void }) {
 
 export function MeetingTile({ onOpen }: { onOpen?: () => void }) {
   const cards = useMeetings();
-  if (cards.data?.problem) return NOT_CONNECTED.test(cards.data.problem) ? null : <UnreadTile onOpen={onOpen} />;
+  // Nothing connected is nothing to show here: setup offers it.
+  if (cards.data?.problem) return notConnected(cards.data.problem) ? null : <UnreadTile onOpen={onOpen} />;
   if (!cards.data || !(cards.data.first || cards.data.asked || cards.data.overlap || cards.data.unread)) return null;
   return (
     <li

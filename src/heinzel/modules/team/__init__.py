@@ -155,7 +155,8 @@ def health(service: TeamService) -> list[Check]:
     shown = service.show()
     if shown.problems:
         fix = shown.next[0] if shown.next else "fix the file in a pull request to the team repository: hz team show"
-        return [Check(name="checkout", status=Status.DOWN, detail=shown.problems[0], fix=fix)]
+        cause = "Heinzel can't read your team's shared settings"
+        return [Check(name="checkout", status=Status.DOWN, detail=shown.problems[0], fix=fix, cause=cause)]
     return [Check(name="checkout", status=Status.UP, detail=f"{shown.name}, {len(shown.members)} member(s)")]
 
 

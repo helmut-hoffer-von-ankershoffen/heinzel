@@ -36,7 +36,7 @@ from heinzel.kernel import Installation, ReleaseCache, ReleaseFacts, WheelReleas
 from heinzel.kernel._desktop_app import desktop_app_here
 from heinzel.kernel._install_source import installed_from, source_record
 from heinzel.kernel._logging import log_event
-from heinzel.modules.system import _channel_file, _channel_list, _github, _release_index
+from heinzel.modules.system import _channel_file, _channel_list, _github, _release_index, _tagged_notes
 from heinzel.modules.system._models import (
     InstalledPlugin,
     ModuleInfo,
@@ -400,12 +400,10 @@ class GitHubReleases(SignedSource):
         return self.repository == DEFAULT_REPOSITORY
 
     def newer_than(self, version: str, timeout: float, token: SecretStr | None = None) -> list[ReleaseNotes]:
-        """The notes of every published release newer than `version`, newest first; drafts and pre-releases skipped.
+        """The notes of the releases newer than `version` that this channel offers, newest first, cleaned and cut.
 
-        At most `MAX_PAGES` pages, stopping at the first one that is short or reaches `version`; a page too large to
-        read is asked for in halves, in a bounded number of requests. Notes are
-        third-party text: cleaned of control and bidirectional characters, and cut at `MAX_NOTES` characters. A
-        `token` raises GitHub's rate limit; without one the requests are unauthenticated.
+        The official repository's come from the release tags (`_tagged_notes`), where no request is counted; else from
+        the REST API, `MAX_PAGES` pages at most and final releases only, where `token` raises the limit.
 
         Raises:
             OSError: If GitHub can't be reached or answers with an error, e.g. when rate-limited.
@@ -413,6 +411,8 @@ class GitHubReleases(SignedSource):
             TypeError: If an answer is no list.
         """
         installed, found = Version(version), dict[Version, ReleaseNotes]()
+        if self._indexed() and (listed := _tagged_notes.newer(self, installed, timeout, _shaped)) is not None:
+            return listed
         pages = ReleasePages(self.repository, timeout, token)
         for page in range(1, MAX_PAGES + 1):
             items = pages.read(page, PAGE_SIZE)
@@ -533,8 +533,10 @@ def _release_page(url: object, repository: str) -> str | None:
     return None
 
 
-def _cut(notes: str, url: str | None) -> str:
-    """`notes` cut at `MAX_NOTES` characters, closing a code block left open, with a pointer to all of it."""
+def _shaped(notes: str, url: str | None) -> str:
+    """`notes` cleaned and, past `MAX_NOTES` characters, cut: a code block left open closed, a pointer to all of it."""
+    if len(notes := clean(notes).strip()) <= MAX_NOTES:
+        return notes
     cut = notes[:MAX_NOTES].rstrip()
     if cut.count("```") % 2:
         cut += "\n```"
@@ -561,9 +563,7 @@ def _release_notes(item: object, repository: str) -> ReleaseNotes | None:
         day = None
     url = _release_page(release.get("html_url"), repository)
     body = release.get("body")
-    notes = clean(body).strip() if isinstance(body, str) else ""
-    if len(notes) > MAX_NOTES:
-        notes = _cut(notes, url)
+    notes = _shaped(body, url) if isinstance(body, str) else ""
     return ReleaseNotes(version=str(version), date=day, published_at=_moment(published), notes=notes, url=url)
 
 
