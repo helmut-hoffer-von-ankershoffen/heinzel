@@ -176,6 +176,7 @@
 "integration/read_set_adversarial_test.py" = 5.0
 "integration/read_set_interactive_prototype_test.py" = 2.9
 "integration/readme_process_test.py" = 5.8
+"integration/receipt_packing_killed_test.py" = 3.6
 "integration/release_wheel_real_uv_test.py" = 18.2
 "integration/renamed_module_test.py" = 2.3
 "integration/replaced_files_real_uv_test.py" = 41.6
@@ -432,6 +433,7 @@
 "integration/read_set_adversarial_test.py" = 5.0
 "integration/read_set_interactive_prototype_test.py" = 2.9
 "integration/readme_process_test.py" = 5.8
+"integration/receipt_packing_killed_test.py" = 3.6
 "integration/release_wheel_real_uv_test.py" = 18.2
 "integration/renamed_module_test.py" = 2.3
 "integration/replaced_files_real_uv_test.py" = 41.6

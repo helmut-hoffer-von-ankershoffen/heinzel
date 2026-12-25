@@ -9,10 +9,10 @@ import sys
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import Field
+from pydantic import Field, JsonValue
 from rich.console import RenderableType
 
-from heinzel import Check, HeinzelError, Kernel, Module
+from heinzel import Check, HeinzelError, JobInactive, Kernel, Module
 from heinzel.kernel import (
     DaemonAttestation,
     DaemonInstallationLifecycle,
@@ -277,6 +277,13 @@ def resume(service: DaemonService) -> Toggled:
 def jobs(service: DaemonService) -> list[JobInfo]:
     """List every job with its schedule, next slot and last run, or why it is quarantined."""
     return service.jobs()
+
+
+# Housekeeping is an ordinary job (ADR 0020, decision 10); listed and run only with the flag `pack_receipts` (ADR 0115).
+@module.job(schedule="41 */3 * * *", name="pack-receipts", timeout="5m")
+def pack_receipts(service: DaemonService) -> JsonValue | JobInactive:
+    """Pack old job receipts into one file per job and month; none is deleted."""
+    return service.pack_receipts()
 
 
 @module.health

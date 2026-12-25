@@ -321,6 +321,7 @@ WHOLE_PROCESS = {
     "modules/system/client/_workspace_version.py:_fixed_machine": "what this computer is, shown only",
     "modules/ai/access/_discovery.py:_opener": "builds what sends a request; asks nobody",
     "modules/system/daemon/_ledger.py:_parsed": "a file, kept until it changes; a failed read raises and is not kept",
+    "modules/system/daemon/_receipt_packs.py:_looked_at": "a file, kept until it changes; a failed read is not kept",
 }
 """Answers `functools` keeps until the process ends: a failure in one of them would stay, so each says why it can't."""
 
