@@ -139,6 +139,7 @@ def test_before_the_first_report_the_card_says_when_it_comes(pip):
     shown = card(pip)
     off = "The background service is off, so no job runs by itself. Switch it on in Settings."
     assert (shown.notes, shown.text, shown.made_at) == ([off], "", None)
+    assert [(each.label, each.effect.path) for each in shown.actions] == [("Open Settings", "/?settings=daemon")]
     assert one(report="", made_at=None, next_run=NOW).notes[0].startswith("The first report comes ")
     assert one(report="", made_at=None).notes == ["No report yet."]
     writing = one(report="", made_at=None, running=True, next_run=NOW)
@@ -178,6 +179,20 @@ def test_the_terminal_shows_the_same_reports():
     assert "Morning brief" in said
     assert "Two mails wait." in said
     assert "did not get done" in said
+
+
+@pytest.mark.parametrize(
+    ("said", "page"),
+    [
+        ({"unread": ["Your mail: The sign-in has ended. Sign in again in Settings."]}, "connectors"),
+        ({"unread": ["Your calendar: Club: This calendar is not shared with you any more"]}, None),
+        ({"problem": "Claude Code stopped without an answer. Re-check AI access in Settings.", "failed_at": NOW}, "ai"),
+    ],
+)
+def test_a_line_that_speaks_of_settings_has_the_way_there(said, page):
+    """Seen on a phone: the card said "Sign in again in Settings" and had nothing to press."""
+    shown = [each for each in one(**said).actions if each.label == "Open Settings"]
+    assert [each.effect.path for each in shown] == ([f"/?settings={page}"] if page else [])
 
 
 def test_one_report_nobody_can_see_leaves_the_others_and_a_seventh_is_counted():

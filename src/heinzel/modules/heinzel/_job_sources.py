@@ -15,7 +15,8 @@ from typing import Final
 
 from heinzel import Kernel, SignInStatus
 from heinzel.kernel import CapabilityView, Requirement, SignInLet
-from heinzel.modules.heinzel._job_models import Access, JobSource, MayRead
+from heinzel.modules.heinzel._job_models import Access, MayRead
+from heinzel.modules.heinzel._job_source import JobSource
 from heinzel.modules.heinzel._job_unread import called
 from heinzel.spec._private_data import KIND_OF_CAPABILITY, DataKind
 from heinzel.spec._text import display_name

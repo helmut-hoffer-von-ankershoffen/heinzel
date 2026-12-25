@@ -15,7 +15,7 @@ __lazy_modules__ = [
 import shutil
 import textwrap
 from datetime import datetime
-from typing import Final
+from typing import TYPE_CHECKING, Final
 
 from rich.cells import cell_len, chop_cells
 from rich.console import Group, RenderableType
@@ -27,8 +27,6 @@ from heinzel.modules.heinzel._job_models import (
     HeinzelAsk,
     HeinzelJob,
     HeinzelJobs,
-    JobReport,
-    JobReports,
     JobRun,
     JobView,
     MayFolder,
@@ -36,6 +34,9 @@ from heinzel.modules.heinzel._job_models import (
 )
 from heinzel.modules.heinzel._job_times import when_in_words
 from heinzel.modules.heinzel._job_unread import HEAD
+
+if TYPE_CHECKING:  # an hz of before there were reports on Today loads this file and knows neither
+    from heinzel.modules.heinzel._job_models import JobReport, JobReports
 
 _TELLS: Final = {
     "needs-you": "when something needs you",
@@ -181,14 +182,14 @@ def render_runs(runs: list[JobRun]) -> RenderableType:
     return Text("\n\n".join("\n".join(_whole_run(run)) for run in runs))
 
 
-def render_reports(result: JobReports) -> RenderableType:
+def render_reports(result: "JobReports") -> RenderableType:
     """Each report under its job, with the time it was made."""
     if not result.reports:
         return Text("No job stands on Today.")
     return Text("\n\n".join("\n".join(_report_lines(each)) for each in result.reports))
 
 
-def _report_lines(each: JobReport) -> list[str]:
+def _report_lines(each: "JobReport") -> list[str]:
     made = f"made {_local(each.made_at)}" if each.made_at is not None else "no report yet"
     lines = _said(f"{each.name}, {made}:", each.title, "")
     if each.problem and each.failed_at is not None:

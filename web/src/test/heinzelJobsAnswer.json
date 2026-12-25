@@ -8,7 +8,9 @@
         "title": "Look after the blog",
         "task": "Say whether the blog is well.",
         "when": {
-          "times": ["07:25"],
+          "times": [
+            "07:25"
+          ],
           "days": [],
           "every_minutes": null
         },
@@ -100,5 +102,28 @@
   "zone": "Europe/Berlin",
   "home": "/Users/ada",
   "service": false,
-  "readable": ["calendar", "work-items"]
+  "readable": [
+    "calendar",
+    "work-items"
+  ],
+  "sources": [
+    {
+      "data": "work-items",
+      "provider": null,
+      "others": [],
+      "problem": "Nothing is connected yet for your issues. Connect it in Settings."
+    },
+    {
+      "data": "mail",
+      "provider": null,
+      "others": [],
+      "problem": "No mailbox is connected yet. Connect one in Settings."
+    },
+    {
+      "data": "calendar",
+      "provider": null,
+      "others": [],
+      "problem": "No calendar is connected yet. Connect one in Settings."
+    }
+  ]
 }

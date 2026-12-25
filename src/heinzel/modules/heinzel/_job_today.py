@@ -23,6 +23,7 @@ from heinzel import (
     HeinzelError,
     HeinzelLook,
     LiveTime,
+    Navigate,
     RunOperation,
     TextWidget,
     WidgetAction,
@@ -42,6 +43,9 @@ MOST: Final = 6
 _ROOM: Final = 4000
 _LINE: Final = 80
 _REST: Final = "\n\nThe rest is in the chat."
+_SERVICE_OFF: Final = "The background service is off, so no job runs by itself. Switch it on in Settings."
+_PAGES: Final = (("daemon", _SERVICE_OFF), ("ai", "AI access in Settings"), ("connectors", "in Settings"))
+"""The page of Settings that a line of hz speaks of, by its words; the first one that fits."""
 
 
 def reports_for_today(crud: SessionCrud, service: Callable[[], bool]) -> JobReports:
@@ -114,12 +118,16 @@ def today_card(result: JobReports) -> TextWidget | WidgetViews | None:
 
 
 def _widget(each: JobReport, notes: list[str]) -> TextWidget:
+    again, page = (
+        _was_missed(each),
+        next((page for page, words in _PAGES if any(words in line for line in notes)), None),
+    )
     look = HeinzelLook.model_validate(each.appearance.model_dump(include=set(HeinzelLook.model_fields)))
     return TextWidget(
         title=_line(each.title) or "Report",
         notes=notes,
         text=_cut(clean_text(each.report).strip()),
-        actions=[_again(each)] if _was_missed(each) else [],
+        actions=[*([_again(each)] if again else []), *([_to_settings(page)] if page else [])],
         made_at=LiveTime(at=each.made_at) if each.made_at is not None else None,
         heinzel=WidgetHeinzel(session_id=each.session_id, name=_line(each.name), look=look),
     )
@@ -153,6 +161,10 @@ def _again(each: JobReport) -> WidgetAction:
     )
 
 
+def _to_settings(page: str) -> WidgetAction:
+    return WidgetAction(label="Open Settings", icon="link", effect=Navigate(path=f"/?settings={page}"))
+
+
 def _notes(each: JobReport, result: JobReports) -> list[str]:
     """What hz itself has to say, in plain lines before the report.
 
@@ -170,7 +182,7 @@ def _notes(each: JobReport, result: JobReports) -> list[str]:
             if each.next_run and result.service
             else "No report yet."
             if result.service
-            else "The background service is off, so no job runs by itself. Switch it on in Settings."
+            else _SERVICE_OFF
         )
     elif not clean_text(each.report).strip():
         said.append("This report is empty.")

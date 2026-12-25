@@ -4,6 +4,7 @@ from typing import Annotated, Literal
 
 from pydantic import AwareDatetime, ConfigDict, Field, StringConstraints, model_validator
 
+from heinzel.modules.heinzel._job_source import JobSource
 from heinzel.modules.heinzel._session_models import HeinzelAppearance, RequestId, SessionId
 from heinzel.spec._model import BaseModel
 
@@ -207,19 +208,6 @@ class JobView(BaseModel):
     state: Literal["on", "paused"] = Field(description="Whether its times count.")
     next_run: AwareDatetime | None = Field(default=None, description="When it runs next.")
     last_run: JobRun | None = Field(default=None, description="The latest run.")
-
-
-class JobSource(BaseModel):
-    """Where one kind of data comes from, as far as hz knows without asking the service."""
-
-    data: DataWord = Field(description="The kind of data.")
-    provider: str | None = Field(default=None, description="The connector it is read from; null when there is none.")
-    others: list[str] = Field(
-        default_factory=list[str], description="Other connectors installed here for it, which are not read."
-    )
-    problem: str = Field(
-        default="", description="Why it can't be read now and what to do, in one line; empty when nothing is missing."
-    )
 
 
 class HeinzelJobs(BaseModel):
