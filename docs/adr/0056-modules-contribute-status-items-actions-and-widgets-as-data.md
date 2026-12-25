@@ -240,3 +240,13 @@ data.
   Mac's own widgets read no Today widget; the workspace gallery reads only the computer's graphic and calls any other
   kind unsupported. A long text without buttons shows its start and unfolds on a press, so one report never pushes the
   rest of Today away; a text with buttons is never folded, since a yes covers all of it.
+
+- Amendment, 2026-12-25: whatever shows numbers may say where they come from. The optional field `about` (`About`:
+  `where`, `what`, `how`, `missing`, each one plain line of at most 100 characters, and `read_at`) is on every widget
+  shape, on a `StatusItem` and on a view in the `page` or `panel` slot. The names of the lines are closed and the app
+  words them, so a person learns them once; there is no free list, no Markdown and no link. The app draws one small (i)
+  after the title, always in the same corner; the CLI prints the lines and MCP carries them. A contribution without
+  `about` looks and reads as before: a sign everywhere, or one the app fills with "from plugin X", would say nothing
+  and teach people not to press it. An older app ignores the field on the wire; an older hz refuses it from a plugin,
+  which asks for `heinzel.About` first. The view SDK gains `AboutNumbers` (feature `about-numbers`) for a chart or
+  table that a page draws itself. The Mac's own Swift widgets don't show it yet.

@@ -4,6 +4,7 @@
 // small Markdown, no picture, no HTML, no command.
 import { type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";
 import type { components } from "@/api/schema";
+import { AboutNumbers, CARD_HEAD, CARD_SIGN } from "@/components/AboutNumbers";
 import { HeinzelAvatar } from "@/components/HeinzelAvatar";
 import { Prose } from "@/components/Prose";
 import { Button } from "@/components/ui/button";
@@ -108,7 +109,11 @@ export function TextCard({
   );
   return (
     <>
-      <div data-widget-head="">
+      <div
+        data-widget-head=""
+        data-about={widget.about ? "" : undefined}
+        className={widget.about ? cn(CARD_HEAD, "flow-root") : undefined}
+      >
         <div className="relative -m-1 flex max-w-full items-center gap-3 p-1 sm:w-fit">
           {chat && (
             <Button
@@ -132,6 +137,7 @@ export function TextCard({
             <Origin widget={widget} />
           </div>
         </div>
+        <AboutNumbers about={widget.about} className={CARD_SIGN} />
       </div>
       {/* What a button answers for is always read whole. A newer report starts folded again. */}
       {widget.actions?.length ? (

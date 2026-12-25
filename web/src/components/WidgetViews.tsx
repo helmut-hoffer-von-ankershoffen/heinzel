@@ -171,7 +171,8 @@ export function ViewSwitcher<Widget>({
         onPointerDown={byHand}
         onTouchStart={byHand}
         onWheel={byHand}
-        className="flex min-w-0 snap-x snap-mandatory overflow-x-auto overflow-y-hidden scroll-smooth [scrollbar-width:none] motion-reduce:scroll-auto [&::-webkit-scrollbar]:hidden"
+        // A sign (AboutNumbers) stands in the corner, a little above the head line: the strip would cut its top off.
+        className="flex min-w-0 snap-x snap-mandatory has-[[data-about]]:-mt-1.5 has-[[data-about]]:pt-1.5 overflow-x-auto overflow-y-hidden scroll-smooth [scrollbar-width:none] motion-reduce:scroll-auto [&::-webkit-scrollbar]:hidden"
       >
         {views.map((view, i) => (
           <div
