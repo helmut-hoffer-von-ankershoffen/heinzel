@@ -4,7 +4,7 @@ date: 2026-12-20
 implementation: partial
 decision-makers: owner (product: the Mac app only), security review (shape)
 amends: 0173
-amends-0173: the signed Mac app alone reads Chrome's key, decrypts and writes; hz names sites and keeps names; the desktop app only removes
+amends-0173: the signed Mac app alone shows Chrome's sites, after a press in its window, reads Chrome's key, decrypts and writes; hz names sites and keeps names; the desktop app only removes
 related: 0115, 0117, 0140, 0162
 ---
 
@@ -43,8 +43,8 @@ Chosen option: **the signed Mac app reads, decrypts and writes**, and nothing el
 **hz (Core)** checks the person, has the app list profiles and sites (see "Listing" below), asks for consent
 (`cookies_consent`), then sends `cookies_import {grant, profile, sites}` with at most 25 sites and keeps the ledger.
 There is no command that would hand a value over, and no code in hz that asks for Chrome's key or opens a value
-(a test keeps it so); where hz reads Chrome's cookie file itself, it reads hosts and expiry alone. Without the Mac app connected an import
-is refused before any dialog and says so.
+(a test keeps it so), and none that opens Chrome's folder at all. Without the Mac app connected a list or an import is
+refused before any dialog and says so.
 
 **The Mac app has a place of its own on the bridge, for these commands alone.** It hands `hz ui attach` a bridge token
 on stdin with the option `--cookie-bridge-token-stdin`; the service keeps it in a slot beside the desktop app's
@@ -59,7 +59,7 @@ only together with the socket itself: on a port that was free for a moment anoth
 
 The option is no authentication: any program of the same user can register a token while the app is not connected. It then
 learns which sites the person chose, the profile and the counts, at a removal also the names and paths of the imported
-cookies, and no value. For five seconds after a restart only the app that had the place gets it.
+cookies, and no value. It gets no list from Chrome that way: only the real app has one. For five seconds after a restart only the app that had the place gets it.
 
 An hz from before the option refuses it as unknown (a usage error); the app then attaches without it. `HZ_CALLER`, the label the desktop apps may set on their own commands, is no longer refused when an
 attach has to install the service.
@@ -75,10 +75,26 @@ Connected, the app answers `cookies_probe`, `cookies_profiles`, `cookies_sites`,
 until the person allows that program in System Settings, Privacy & Security, Files & Folders. Apple's release notes say
 that such access is denied by default, that the person can manage it there, and that a process without a bundle
 identifier can't be given it. hz's service is a Python process without one, so it can never be allowed; the signed app
-can. Therefore the app lists:
+can. Therefore the app lists, and hz never does.
 
-- `cookies_profiles {}` answers `{state: "listed", profiles: [{id, name}]}`, and `cookies_sites {profile}` answers
-  `{state: "listed", sites: [{site, cookies}], skipped}`. The app reads hosts and expiry for it, never a cookie's name or
+What the person allows in System Settings is Heinzel, not every program that can reach it. Site names alone tell which
+bank, clinic or party somebody uses. So the app shows a list only after a press in its own window, and only to the one
+who asked:
+
+- `cookies_consent {purpose: "list", seconds}` opens the app's window: **"Show the sites Chrome has sign-ins for?"**, with
+  the rules of every question of the app (see "Consent"). Only a click on Show issues a grant. The window says that
+  Heinzel can read all of Chrome's data once macOS lets it, until the person switches that off again.
+- The grant opens the two lists for five minutes and nothing else: no import, no removal, and neither of their grants
+  opens a list. It goes back in the answer to the request that asked. A page keeps it in the memory of its open import
+  dialog and sends it along in the body of the next request, never in an address. A command in a terminal shows no grant
+  and ends its own when it is done. hz keeps, stores and logs none, so the next one who asks meets the window too.
+- This is one rule for every version of macOS. Up to macOS 26 any program may read Chrome's folder by itself, so there the
+  window protects little; two rules would be harder to explain and to test than one.
+- Who gets no window at all: a script or a pipe without a person at the terminal (also with `--json`), a paired device
+  through the API, an agent, a page of another website. Each is refused with a sentence.
+- `cookies_profiles {grant}` answers `{state: "listed", profiles: [{id, name}]}`, and `cookies_sites {grant, profile}`
+  answers `{state: "listed", sites: [{site, cookies}], skipped}`. Without a live grant the answer is `{state: "ungranted"}`,
+  and nothing has looked at Chrome. The app reads hosts and expiry for it, never a cookie's name or
   value. hz checks the answer as strictly as an import's: exact fields, at most 100 profiles and 10,000 sites, every site
   a registrable domain; anything else is refused whole.
 - Without a list the answer is `{state}` alone: `blocked` (macOS did not allow it), `waiting`, `missing` (no Chrome, no
@@ -87,23 +103,23 @@ can. Therefore the app lists:
 - macOS may hold a read until the person has answered. The app reads on a thread of its own, one read at a time, and
   answers `waiting` after 45 seconds, before hz stops waiting at 60.
 - `cookies_probe` says `lists: true` where the app can do this. It touches no file. Like an import, a list needs the
-  released, signed app: what the person allows binds to that signature.
-- Neither command needs a grant. Heinzel's own dialog still comes before anything is imported.
+  released, signed app: what the person allows binds to that signature. Any other build doesn't even open the window.
 
-Looking is what makes macOS ask or tell the person, so only an act of the person looks: opening the import dialog, once
-per opening, its "Try again", and the two commands in the terminal. Settings asks `hz ui browser cookie status` on load,
-which only asks whether the app is there. A refresh, a reconnect or a failure never repeats a look.
+Settings asks `hz ui browser cookie status` on load, which only asks whether the app is there. The window comes when
+somebody opens the import dialog, once per opening, on its "Try again" when no grant is live, and for the two commands in
+the terminal. A refresh, a reconnect or a failure never repeats a question or a look, and hz does not count the two
+commands among those that only read, so nothing runs them at one press.
 
-hz reads Chrome's folder itself only when no app that lists is connected: an app from before this, or none. That works up
-to macOS 26 and wherever macOS lets it. If macOS refuses, hz says to open the app, or to update it. After the app was
-kept out hz does not try on its own: that would go around the person's answer. An older hz ignores `lists` and goes on
-reading the folder itself.
+An hz with this needs an app with this. With an app that only imports, and without one, hz shows and imports nothing and
+says to update the app, or to open it. An older hz with a new app ignores `lists` and reads the folder itself, as it did
+before, where macOS lets it.
 
 **Consent** is the Mac app's own alert (`NSAlert`), in front, Cancel as the default, closed unanswered after the
-asked seconds, no new question for 10 seconds after a Cancel. It lists every site with its count and kind, the
+asked seconds, no new question for 10 seconds after a Cancel. For an import and a removal it lists every site with its count and kind, the
 profile, and the sentence "Heinzels and other agents that use the built-in browser can then act as you on these
 sites." Only the click on Import or Remove issues a grant: 32 random bytes, bound to the purpose, the Chrome profile
-and the sites the alert listed, five minutes at most, one live grant. An import grant ends the moment its token is
+and the sites the alert listed, five minutes at most, one live grant. Beside it lives at most one grant for lists, so a
+question about an import does not end what the page may show. An import grant ends the moment its token is
 named, whatever else the request says: one grant, one import, one Keychain read, no replay, no other profile. A
 removal grant covers the batches of one removal until `cookies_end`, and never opens an import.
 
@@ -113,8 +129,20 @@ is no registrable domain, and a cookie belongs to a site only if its host's regi
 grant for `amazonaws.com` never covers `bucket.s3.amazonaws.com`, and `co.uk` or `github.io` is nobody's site, also
 when what talks to the app is not hz.
 
-**Reading and decrypting** happen in the app: a private copy of the profile's `Cookies` file (0700 folder, read-only,
-deleted afterwards; a link refused, as the file and as its folder), `SecItemCopyMatching` for `Chrome Safe Storage`, PBKDF2-HMAC-SHA1 and
+**Reading and decrypting** happen in the app, and no copy of Chrome's database is ever written to a disk, neither for a
+list nor for an import. The temporary folder belongs to every program of the person, so a copy there would hand them the
+names and encrypted values that macOS 27 keeps from them.
+
+The app reads the profile's `Cookies` file and its write-ahead
+log into memory, lays the log's committed pages over the file's, and has SQLite open that memory (`sqlite3_deserialize`);
+it neither locks nor changes Chrome's files, follows no link and zeroes the memory afterwards. If Chrome is in the middle
+of a write, the app tries once more after 0.3 seconds and then says so.
+
+At its start the app removes the copies an older
+version may have left when it ended in the middle of a read: only folders of exactly that version's name pattern that
+belong to the person.
+
+An import then uses `SecItemCopyMatching` for `Chrome Safe Storage`, PBKDF2-HMAC-SHA1 and
 AES-128-CBC through CommonCrypto, the SHA-256 of the host checked on every value, and a value Chrome did not encrypt left out. Cookie files older than version 24
 (Chrome before 130) are refused: without that hash only "it is text" would tell a wrong key. macOS's prompt names
 Heinzel, and "Always Allow" binds to the app's designated requirement (bundle identifier and team). So only a build
@@ -152,12 +180,23 @@ open, hz names it and removes nothing yet. An older hz never sees the new list.
 
 ### Consequences
 
-- Good, because whoever holds the bridge or the relay learns site names and counts, and receives no value and no key.
-- Bad, because on macOS 27 those names and counts are something a program can no longer read by itself. Once the person
-  has allowed Heinzel, a program of the same user can get them through the relay or by running hz, without a question of
-  macOS to that program. It gets no cookie name and no value. Before the person allows Heinzel it gets nothing.
-- Bad, because on macOS 27 the first import takes a detour: macOS blocks the first look, and the person has to allow
-  Heinzel in System Settings and try again. The app can't do that for them.
+- Good, because whoever holds the bridge or the relay learns only which sites the person chose, with their counts, and
+  receives no value and no key.
+- Good, because allowing Heinzel in macOS opens Chrome's site names to nobody else: another program, a second page or a
+  page on another computer gets a list only if the person presses Show for it, and the grant of one press is of no use to
+  the next one who asks. Names and encrypted values of cookies leave the app's memory for no list and no import, except
+  the names of what was imported.
+- Bad, because the window can't say who asked. A program of the same user can make it appear through the relay, and so
+  can a page on another computer that is signed in, a plugin's page or a terminal in hz's page. It gets nothing without the
+  press. But if the person presses Show for a question they did not start, that one gets profile names, site names and
+  counts for five minutes. The window says to allow it only if they asked for it themselves a moment ago. While a question is open a
+  second one is refused.
+- Bad, because once Heinzel is allowed in System Settings, macOS lets it read all of Chrome's data until the person switches
+  that off. The app's window and Settings say so, and Settings adds that this can be done after the import.
+- Bad, because every import costs one press more, and on macOS 27 the first one takes a detour: macOS blocks the first
+  look, and the person has to allow Heinzel in System Settings and try again. The app can't do that for them.
+- Bad, because hz's own older copies in the temporary folder (`hz-chrome-*`, from a version that ended in the middle of a
+  read) are not looked for: the name alone doesn't tell whether one is still in use.
 - Good, because the Keychain grant binds to the signed app; a fake taker gets a grant it made itself and nothing to
   open with it.
 - Bad, because hz cannot change Chrome's Keychain item. If the person ever chose "Always Allow" for Python there, any
@@ -167,7 +206,7 @@ open, hz names it and removes nothing yet. An older hz never sees the new list.
 - Bad, because an import now needs the Mac app, and its sign-ins are in that app's browser, which agents do not drive
   yet (ADR 0162's engine in Swift is a later step); the desktop app's browser gets no new ones.
 - Bad, because a program of the same user can still take the bridge and show nothing: it then makes its own consent
-  and gets site names. It can also read Chrome's cookie file where macOS lets it (up to macOS 26), and ask macOS
+  and gets the names of the sites the person ticks. It can also read Chrome's cookie file where macOS lets it (up to macOS 26), and ask macOS
   for the key on its own behalf, behind macOS's prompt naming that program.
 - Bad, because the acknowledgement can be lost after the ledger is written: the app then takes the cookies out
   although hz lists them, and hz says the import was taken back. The list then names cookies that are gone; a
@@ -187,16 +226,23 @@ open, hz names it and removes nothing yet. An older hz never sees the new list.
   fake dialog, Keychain, browser and clock (tab commands, another agent, `cookies_set`, a consent for a public
   suffix, an unreleased build, the replay, the slow Keychain and the slow write, the Cancel pause, removal
   batches; an import kept on its acknowledgement and undone on a lost answer, an end without acknowledgement, no
-  acknowledgement in time and at the next start); the lists: what the app answers is what hz takes and equals hz's own
-  read, no name or value in it, a folder or file with mode 000 told as `blocked` and a missing one as `missing`, a read
+  acknowledgement in time and at the next start); the lists: none without a grant, with a made-up one, one past its five
+  minutes, one that was ended, or the grant of an import or a removal, and no look at Chrome then; a Cancel and its pause;
+  what the app answers is what hz takes, no name or value in it; no file written anywhere during a list or an import (a
+  sandbox ends the app's code at the first write); a Chrome in the middle of a write; sign-ins that are only in the log; the
+  old copies removed and nothing beside them; a folder or file with mode 000 told as `blocked` and a missing one as `missing`, a read
   that macOS holds told as `waiting` while the probe still answers, no second read at once; the cookie the browser's store gets (HttpOnly, Secure, SameSite,
   host-only for `__Host-`, session); the old cookie file; and the same site for every host as hz on every rule.
 - `tests/unit/modules/ui_browser_cookie_test.py`: names only in every frame, answer, log and list; the acknowledgement
   after the list is written and none for a refused answer; refused answers and the undo they keep; the desktop app never
   asked to import, also over the relay; what an older hz imported removed by the app that holds it; and the gate that
   nothing under `src/heinzel` asks for Chrome's key, opens a value or knows `cookies_set`.
+- `tests/unit/modules/ui_browser_cookie_show_test.py`: who gets a list and who gets nothing: a plain program on the relay, a
+  script without a terminal, a page on another computer, a paired phone, another website, a second page, each without and
+  with a made-up grant; no grant in an address, in a log, in hz's files or in its book of grants.
 - `tests/unit/modules/ui_browser_cookie_list_test.py`: hz's checks of a list, the sentence for every state, both mixes of
-  versions, and `status` looking at nothing. `tests/unit/gates/consent_test.py`: no list for the desktop app.
+  versions, `status` looking at nothing, and no way to Chrome's folder in hz's code. `tests/unit/gates/consent_test.py`: no
+  list for the desktop app and none without the press.
   `web/src/layout/ChromeCookies.test.tsx` and `tests/e2e/chrome_cookie_import_test.py`: opening Settings asks the probe
   alone, the reason stands on the page, and "Try again" reads again.
 - `tests/unit/heads/web_browser_bridge_test.py`: the two apps side by side, whoever comes first; an agent's tab never at
@@ -213,6 +259,7 @@ open, hz names it and removes nothing yet. An older hz never sees the new list.
 
 ## More Information
 
-The app lists profiles and sites since the version after 0.9.99rc70; until then hz read them from Chrome's folder.
+The app lists profiles and sites, after its own question, since the version after 0.9.99rc70; until then hz read them from
+Chrome's folder, and the app made a copy of Chrome's database in the temporary folder for each import.
 
 Before 0.9.99 this was built behind the flag `app_cookie_import`, which a setting may still name and which does nothing.
