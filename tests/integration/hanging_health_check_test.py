@@ -74,7 +74,7 @@ def test_doctor_names_the_check_and_the_command_ends(site, hangs):
     report = json.loads(ran.stdout)
     [check] = report["checks"]["stuck"]
     assert check["status"] == "degraded"
-    assert check["detail"].startswith("The health check of stuck has not answered since ")
+    assert check["detail"].startswith("The health check of stuck did not answer in time (asked at ")
     assert check["fix"].endswith("remove the plugin heinzel-stuck")
     assert len(report["checks"]) > 10  # all others answered
     assert ran.returncode == (1 if report["status"] == "down" else 0), ran.stderr
@@ -118,7 +118,7 @@ def test_the_web_server_answers_however_often_a_page_looks_and_stops_at_once(ser
         answers += list(pool.map(lambda _: client.get("/system/connector/list"), range(ASKED)))
     for answer in answers[:ASKED]:
         [check] = answer.json()["checks"]["stuck"]
-        assert "has not answered since" in check["detail"]
+        assert "did not answer in time" in check["detail"]
     assert {answer.status_code for answer in answers} <= {200, 503}
     assert client.get("/system/info").status_code == 200
     assert site.started.read_text() == "x"  # one start, so one thread

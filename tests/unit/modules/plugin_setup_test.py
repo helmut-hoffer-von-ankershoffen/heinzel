@@ -3,6 +3,7 @@
 import json
 import logging
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -11,6 +12,7 @@ from heinzel import Check, ConfigEditor, HeinzelError, Login, Module, Progress, 
 from heinzel.kernel import CAPABILITIES, CapabilityView, Config, Kernel, ModuleRecord, Origin
 from heinzel.modules.system.plugin._setup import STATE_FILE, SetupService
 from heinzel.services.core import _health_runs
+from heinzel.services.core._looks import Looks
 from heinzel.testing import scaled
 
 pytestmark = pytest.mark.unit
@@ -290,11 +292,73 @@ def test_a_connector_whose_check_hangs_needs_attention_and_holds_no_other_row(ma
     try:
         for _ in range(3):
             rows = {row.connector: row for row in service.checklist("acme", bound_now=bound).rows}
-            assert (rows["drive"].state, rows["drive"].line) == ("needs-attention", "A health check does not answer")
+            assert (rows["drive"].state, rows["drive"].line) == (
+                "needs-attention",
+                "A health check did not answer in time",
+            )
             assert rows["jira"].state == "not-connected"
     finally:
         go.set()
     assert len(started) <= 1
+
+
+class Held:
+    """A checklist of one connector whose check waits until it is let go, and how often that ran."""
+
+    def __init__(self, make_kernel) -> None:
+        self.began, self.go, self.started = threading.Semaphore(0), threading.Event(), 0
+        gh = Module("gh", "The gh connector.")
+        methods = {method: lambda *_a, **_k: None for method in CAPABILITIES["tracker"].methods}
+        gh.provides("tracker", modes={"read"}, name="gh")(type("gh_tracker", (Adapter,), methods))
+        gh.health(self.check)
+        acme = company(defaults={"capabilities.tracker": "gh"})
+        self.service, _, _ = world(make_kernel, bindings={"tracker": "gh"}, acme=acme, gh=gh)
+
+    def check(self) -> list[Check]:
+        self.started += 1
+        self.began.release()
+        assert self.go.wait(scaled(20))
+        return [Check(name="cli", status=Status.UP, detail="fine")]
+
+
+def test_the_checklist_looks_twice_at_most_for_everyone_who_asks_at_once(make_kernel, monkeypatch):
+    askers, sharers, real = 10, threading.Semaphore(0), Looks._shared
+
+    def shared(looks, reader, coming):
+        sharers.release()
+        return real(looks, reader, coming)
+
+    monkeypatch.setattr(Looks, "_shared", shared)
+    held = Held(make_kernel)
+    with ThreadPoolExecutor(askers) as pool:
+        first = pool.submit(held.service.checklist, "acme")
+        assert held.began.acquire(timeout=scaled(10))
+        others = [pool.submit(held.service.checklist, "acme") for _ in range(askers - 1)]
+        try:
+            assert all(sharers.acquire(timeout=scaled(10)) for _ in range(askers - 2))
+        finally:
+            held.go.set()
+        assert all(asker.result(scaled(10)).done for asker in [first, *others])
+    assert held.started == 2
+
+
+def test_only_the_same_question_shares_a_checklist(make_kernel):
+    """One module's checklist is not that of all."""
+    held, pause = Held(make_kernel), threading.Event()
+    with ThreadPoolExecutor(4) as pool:
+        first = pool.submit(held.service.checklist, "acme")
+        assert held.began.acquire(timeout=scaled(10))
+        others = [pool.submit(held.service.checklist, module) for module in ("acme", None)]
+        try:
+            for _ in range(1000):
+                if len(held.service._looks._next) == 2 or pause.wait(scaled(0.01)):
+                    break
+            assert len(held.service._looks._next) == 2
+        finally:
+            held.go.set()
+        assert [asker.result(scaled(10)).module for asker in [first, *others]] == ["acme", "acme", None]
+    with pytest.raises(HeinzelError, match="No installed module named 'nobody'"):
+        held.service.checklist("nobody")
 
 
 def test_rows_go_green_once_signed_in_and_a_binding_of_their_own_is_theirs(make_kernel):

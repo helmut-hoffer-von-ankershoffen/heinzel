@@ -398,8 +398,9 @@ class CodeRegistrations:
         such as asking the vendor's CLI who it is signed in as; it runs only on demand (`hz system connector test`),
         never in doctor, which stays offline (ADR 0035, ADR 0055). A module has at most one of each.
 
-        An offline provider has 15 seconds (ADR 0015). After that doctor reports that it does not answer and goes on
-        without it; it runs again once that run has come back. So give what it waits for a shorter limit of its own.
+        An offline provider has up to 15 seconds, less after others that did not answer (ADR 0015). Then doctor reports
+        that it did not answer and goes on without it; it runs again once that run has come back. So give what it waits
+        for a shorter limit of its own.
 
         Args:
             func: The provider, when used as a bare decorator.

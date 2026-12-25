@@ -20,7 +20,6 @@ from rich.text import Text
 
 from heinzel import (
     Check,
-    CurrentUser,
     HealthLet,
     HeinzelError,
     Kernel,
@@ -37,12 +36,12 @@ from heinzel.kernel.install._uv_locate import find_uv
 from heinzel.modules.system import _channel_file
 from heinzel.modules.system.doctor import _activity, _compute
 from heinzel.modules.system.doctor import _repair_walk as fixing
-from heinzel.modules.system.doctor._looks import Looks
 from heinzel.modules.system.doctor._saved_state import saved_state_checks
 from heinzel.modules.system.doctor._self_heal import Healer, HealReport
 from heinzel.services.core import _github_limit
 from heinzel.services.core._config_problem import in_words, of_setting, tables_of
 from heinzel.services.core._health_runs import HealthLook
+from heinzel.services.core._looks import Looks, reader
 from heinzel.services.core._project_settings import environment_name, ignored_project_settings, invalid_project_settings
 from heinzel.services.core._settings import unknown_update_channel
 from heinzel.services.install import _chosen_wheel
@@ -101,15 +100,7 @@ def _exit_code(report: HealthReport) -> int:
 @module.operation(render=_render, exit_code=_exit_code, audience="everyday", contained=True)
 def doctor(kernel: Kernel) -> HealthReport:
     """Run every module's health checks; exits with 1 if anything is down."""
-    return _LOOKS.setdefault(kernel, Looks()).share(_reader(kernel), lambda: _look(kernel))
-
-
-def _reader(kernel: Kernel) -> frozenset[str] | None:
-    """What the asker may read: some checks say less to one who may not read private details."""
-    try:
-        return kernel.resolve(CurrentUser).context().permissions
-    except HeinzelError:
-        return None
+    return _LOOKS.setdefault(kernel, Looks()).share(reader(kernel), lambda: _look(kernel))
 
 
 def _look(kernel: Kernel) -> HealthReport:

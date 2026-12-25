@@ -25,6 +25,7 @@ from heinzel.modules.system.connector._models import (
 )
 from heinzel.modules.system.connector._sign_in import SignIns
 from heinzel.services.core._health_runs import HealthLook
+from heinzel.services.core._looks import Looks, reader
 
 PROBLEMS = (Status.DEGRADED, Status.DOWN)
 _BRANDS = {"github": "GitHub", "gitlab": "GitLab"}
@@ -87,6 +88,7 @@ class ConnectorService:
         self._kernel = kernel
         self._view = view
         self._sign_ins = sign_ins
+        self._looks = Looks[ConnectorReport]("The list of connectors")
 
     def _records(self) -> dict[str, tuple[ModuleRecord, list[ProviderLet]]]:
         """Every module that provides adapters, with its adapters, by qualified name."""
@@ -165,7 +167,13 @@ class ConnectorService:
         )
 
     def report(self) -> ConnectorReport:
-        """Every connector with its state, and every capability with who serves it and who could; nothing live."""
+        """Every connector with its state, and every capability with who serves it and who could; nothing live.
+
+        Whoever asks while it looks shares the next look, as with Doctor: slow checks don't queue for every open page.
+        """
+        return self._looks.share(reader(self._kernel), self._report)
+
+    def _report(self) -> ConnectorReport:
         records = self._records()
         checks = self._checks(record for record, _ in records.values())
         connectors = [

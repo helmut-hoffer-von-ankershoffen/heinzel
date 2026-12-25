@@ -26,8 +26,8 @@ log = get_logger("health")
 
 LIMIT = 15.0
 """Seconds a check may take. One that starts a program gives that up after 10 and can still say so itself."""
-LEAST = 1.0
-"""Seconds a check gets at least, however many in the same look did not answer before it."""
+LEAST = 5.0
+"""Seconds a check gets at least, however many in the same look did not answer before it: a healthy one needs less."""
 END = 2.0
 """Seconds a command that has done its work waits for what a check left running."""
 
@@ -122,7 +122,7 @@ class HealthLook:
         used: once it is back, the check runs again.
 
         Raises:
-            BaseException: What a check raised that is no error, such as an exit.
+            BaseException: What a check raised that is no error and no exit, such as an interrupt.
         """
         if not asked:
             return []
@@ -138,6 +138,7 @@ class _Errand:
     def __init__(self, kernel: _Kernel, runs: _Runs, asked: Sequence[tuple[_Record, Provider]], limit: float) -> None:
         self._kernel, self._runs, self._asked, self.limit = kernel, runs, asked, limit
         self._guard = threading.Lock()
+        """Held for every change of what follows and of `limit`. A thread changes them only while it is `_thread`."""
         self._found: list[Answer] = []
         self._over = threading.Event()
         self._stopped: BaseException | None = None
@@ -181,7 +182,7 @@ class _Errand:
                 return False
             record, _ = self._asked[len(self._found)]
             self._found.append([_no_answer(record, run.since)])
-            self._run = None
+            self._run = self._thread = None  # from here on what it brings back is nobody's answer
             self._in_vain()
         log_event(log, "health.check.left", level=logging.WARNING, owner=run.owner)
         return True
@@ -221,29 +222,42 @@ class _Errand:
             if new:
                 break
             if (left := run.left(self.limit)) and not run.back.wait(left):
-                self._in_vain()
+                with self._guard:
+                    self._in_vain()
             if not run.back.is_set():
                 return [_no_answer(record, run.since)]
-        self._run = run
         try:
+            with self._guard:
+                if self._thread is not threading.current_thread():  # the asker is gone: nobody wants to know
+                    return []
+                self._run = run
             return self._kernel.call(provider)
+        except SystemExit:  # it would end the whole server, or a command before the others have answered
+            return [_exited(record)]
         except Exception as exc:  # noqa: BLE001 - the asker says it in its own words
             return exc
         finally:
             self._runs.end(run)
 
 
+def _remedy(record: _Record) -> str:
+    if record.origin.builtin:
+        return "report it"
+    return f"update, reinstall or remove the plugin {record.origin.distribution}"
+
+
+def _exited(record: _Record) -> Check:
+    detail, fix = f"The health check of {record.qualname} tried to end hz.", _remedy(record)
+    return Check(name="checks", status=Status.DOWN, detail=detail, fix=fix[0].upper() + fix[1:])
+
+
 def _no_answer(record: _Record, since: float) -> Check:
-    again = "Restart hz. If it happens again, "
     return Check(
         name="checks",
         status=Status.DEGRADED,
-        detail=f"The health check of {record.qualname} has not answered since {clock(since)}. "
-        "It is not started again until it does.",
-        fix=again + "report it"
-        if record.origin.builtin
-        else again + f"update, reinstall or remove the plugin {record.origin.distribution}",
-        cause="A health check does not answer",
+        detail=f"The health check of {record.qualname} did not answer in time (asked at {clock(since)}).",
+        fix=f"Look again later. If it stays, restart hz, then {_remedy(record)}",
+        cause="A health check did not answer in time",
     )
 
 

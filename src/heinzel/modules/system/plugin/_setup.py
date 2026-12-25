@@ -51,6 +51,7 @@ from heinzel.modules.system.plugin._setup_models import (
 )
 from heinzel.services.core._durable_state import load
 from heinzel.services.core._health_runs import Answer, HealthLook
+from heinzel.services.core._looks import Looks, reader
 
 STATE_FILE = "setup-bindings.json"
 """Under the state directory: the bindings setup wrote, with who recommended them, and the playbooks considered."""
@@ -98,6 +99,7 @@ class SetupService:
         self._kernel = kernel
         self._view = view
         self._editor = editor
+        self._looks = Looks[Checklist]("The checklist")
 
     # Recommendations ------------------------------------------------------------------------------------------------
 
@@ -400,16 +402,21 @@ class SetupService:
     def checklist(self, module: str | None = None, *, bound_now: Mapping[str, str] | None = None) -> Checklist:
         """One row per connector the playbook names: installed? serving? signed in? and the one next action.
 
-        `bound_now` names bindings written in this process, which its capability view doesn't know yet.
+        `bound_now` names bindings written in this process, which its capability view doesn't know yet. Only the one who
+        wrote them knows them; everybody else who asks while it looks shares the next look, as with Doctor.
 
         Raises:
-            HeinzelError: If `module` names no installed module with a playbook.
+            HeinzelError: If `module` names no installed module with a playbook, or no look came back in time.
         """
+        if bound_now is not None:
+            return self._checklist(module, bound_now)
+        return self._looks.share((reader(self._kernel), module), lambda: self._checklist(module, {}))
+
+    def _checklist(self, module: str | None, now: Mapping[str, str]) -> Checklist:
         playbooks = self._playbooks(module, ())
         if module is not None and not playbooks:
             msg = f"No installed module named {module!r} has a playbook."
             raise HeinzelError(msg)
-        now = dict(bound_now or {})
         by_adapter: dict[str, list[str]] = {}
         for recommendation in self._recommendations(playbooks):
             if recommendation.adapter is not None:
