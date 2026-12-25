@@ -23,8 +23,8 @@ from heinzel.kernel._lifecycle_repair import LifecycleRepair, NeedsPersonError, 
 from heinzel.spec._model import BaseModel
 
 ROUNDS = 8
-"""Looks per check: fixes, a person's steps (each wait resets the "did not hold" guard) and the looks after them."""
-Outcome = Literal["healthy", "fixed", "planned", "declined", "needs-you", "failed", "blocked-by"]
+"""Looks per check: fixes, a person's steps (each wait resets the "still wrong" guard) and the looks after them."""
+Outcome = Literal["healthy", "fixed", "planned", "declined", "waiting", "needs-you", "failed", "blocked-by"]
 UNFINISHED = frozenset({"declined", "needs-you", "failed", "blocked-by"})
 DONE = frozenset({"healthy", "fixed"})
 FIX_COMMAND = "hz system doctor fix"
@@ -38,7 +38,8 @@ class FixStep(BaseModel):
     check: str = Field(description="The check: installation continuity, daemon or web launcher.")
     outcome: Outcome = Field(
         description="healthy: nothing was wrong; fixed: it was, and the look after the fix found it healthy; "
-        "planned: --dry-run, nothing changed; declined: you said no; needs-you: only you can do it, or it needs "
+        "planned: --dry-run, nothing changed; declined: you said no; waiting: nothing is broken, Heinzel is at work "
+        "on it and goes on by itself (detail says until when); needs-you: only you can do it, or it needs "
         "your confirmation in a terminal; failed: the fix did not work; blocked-by: an earlier check it needs is "
         "not fixed (named in detail), so it was not looked at."
     )
@@ -81,6 +82,11 @@ class Walk:
             blockers = [
                 need for need in repair.needs.get(name, ()) if need in steps and steps[need].outcome not in DONE
             ]
+            if any(steps[need].outcome == "waiting" for need in blockers) and not self.dry_run:
+                steps[name] = FixStep(
+                    check=name, outcome="waiting", detail=f"looked at once this is over: {', '.join(blockers)}"
+                )
+                continue
             if blockers and not self.dry_run:
                 self.say(f"{name}: not looked at, because {', '.join(blockers)} is not fixed.")
                 steps[name] = FixStep(check=name, outcome="blocked-by", detail=", ".join(blockers))
@@ -105,10 +111,13 @@ class Walk:
             if finding is None:
                 self.say(f"{name}: {'fixed' if done else 'healthy'}.")
                 return FixStep(check=name, outcome="fixed" if done else "healthy", detail="; ".join(done))
-            if (finding.problem, finding.action) == previous:
-                return self._step(finding, "failed", f"the fix did not hold: {'; '.join(done)}")
-            previous = (finding.problem, finding.action)
-            self.say(f"{finding.check}: {finding.problem}")
+            again, previous = (finding.problem, finding.action) == previous, (finding.problem, finding.action)
+            if not again:
+                self.say(f"{finding.check}: {finding.problem}")
+            if finding.goes_on and (again or finding.apply is None):
+                return self._waiting(finding)
+            if again:
+                return self._step(finding, "failed", f"Heinzel did this, and it is still wrong: {'; '.join(done)}")
             step = self._fix(finding, done)
             if step is not None:
                 return step
@@ -144,7 +153,7 @@ class Walk:
                 return self._step(finding, "needs-you", f"{exc} {exc.person.instructions}", exc.person.open_url)
             return None
         except (HeinzelError, OSError) as exc:
-            return self._step(finding, "failed", str(exc))
+            return self._waiting(finding) if finding.goes_on else self._step(finding, "failed", str(exc))
         self.say(f"Done: {done[-1]}. Looking again.")
         return None
 
@@ -161,6 +170,11 @@ class Walk:
         self.prompter.text("Press Enter when you are done", default="")
         self.waited = True
         return True
+
+    def _waiting(self, finding: RepairFinding) -> FixStep:
+        """Heinzel itself is at work on it: that is no repair that failed."""
+        self.say(finding.goes_on)
+        return self._step(finding, "waiting", finding.goes_on)
 
     @staticmethod
     def _step(finding: RepairFinding, outcome: Outcome, detail: str, page: str | None = None) -> FixStep:

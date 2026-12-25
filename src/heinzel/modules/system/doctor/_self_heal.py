@@ -38,6 +38,8 @@ STATE = "self-heal.json"
 """In the daemon's state folder, where its status reads the last repair and a block (`daemon/_heal_note.py`)."""
 INTERVAL = timedelta(minutes=5)
 """How often the watchers ask."""
+WATCHED = timedelta(minutes=15)
+"""A watcher that has not asked for this long isn't running: a development checkout, or neither server nor app is up."""
 RECENT = timedelta(seconds=60)
 """A run this soon after the last one is skipped: the web server and the Mac app both ask."""
 SETTLE_SECONDS = 15.0
@@ -78,6 +80,14 @@ class HealReport(BaseModel):
     retry_at: datetime | None = Field(default=None, description="The earliest next repair after a failure.")
 
 
+def next_look(folder: Path, now: datetime) -> datetime | None:
+    """When the background repair looks again by itself; None when none has looked lately. `folder` is the daemon's."""
+    state = _load(folder)
+    if state.checked_at is None or not timedelta(0) <= now - state.checked_at <= WATCHED:
+        return None
+    return max(now, state.checked_at + INTERVAL, state.retry_at or now)
+
+
 class Healer:
     """The background repair of one installation's services, over the repair provider's checks."""
 
@@ -106,7 +116,7 @@ class Healer:
         with _try_lock(self.folder / "self-heal.lock") as held:
             if not held:
                 return HealReport(outcome="busy")
-            report = self._run(self._load())
+            report = self._run(_load(self.folder))
         log_event(log, "doctor.heal", outcome=report.outcome, problems=len(report.problems), escalated=report.escalated)
         return report
 
@@ -160,14 +170,15 @@ class Healer:
         except (HeinzelError, OSError) as exc:
             return [f"The background services can't be inspected: {exc}"]
 
-    def _load(self) -> HealState:
-        try:
-            return HealState.model_validate_json(private_read(self.folder / STATE))
-        except (OSError, HeinzelError, ValidationError):
-            return HealState()
-
     def _save(self, state: HealState) -> None:
         private_write(self.folder / STATE, state.model_dump_json(indent=2) + "\n")
+
+
+def _load(folder: Path) -> HealState:
+    try:
+        return HealState.model_validate_json(private_read(folder / STATE))
+    except (OSError, HeinzelError, ValidationError):
+        return HealState()
 
 
 _CLEAR: dict[str, object] = {

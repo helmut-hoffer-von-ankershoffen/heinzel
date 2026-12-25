@@ -72,6 +72,7 @@ class Daemon(LifecycleRepair):
         self.unit = state / f"{LABEL}.plist"
         self.unit.write_text("plist")
         self._platform, self._uid = "darwin", lambda: 501
+        self._clock = lambda: START
         self._quiescence_installation = SimpleNamespace(prefix=state / "tool")
         self.launchd = launchd
         self.write("install.json", {"version": __version__, "installed_at": (START - timedelta(days=1)).isoformat()})

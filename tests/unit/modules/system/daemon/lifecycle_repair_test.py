@@ -1,15 +1,19 @@
 """The daemon's steps of `hz system doctor fix`, each alone: gates (only a proven recovery runs), then load."""
 
 import subprocess
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from heinzel import HeinzelError
+from heinzel.kernel import Prompter
+from heinzel.kernel._lifecycle_repair import LifecycleRepair as LifecycleRepairs
 from heinzel.modules.system.daemon._lifecycle_repair import LifecycleRepair
 from heinzel.modules.system.daemon._ownership import ManagerState
 from heinzel.modules.system.daemon._units import LABEL
+from heinzel.modules.system.doctor._repair_walk import Walk
 
 pytestmark = pytest.mark.unit
 
@@ -26,6 +30,7 @@ class Daemon(LifecycleRepair):
         self.unit = tmp_path / f"{LABEL}.plist"
         self.unit.write_text("plist")
         self._platform, self._uid = platform, lambda: 501
+        self._clock = lambda: datetime.now(UTC)
         self.host = tmp_path / "host-gate"
         self._quiescence_installation = SimpleNamespace(prefix=tmp_path / "tool")
         self.disabled, self.is_loaded, self.recovers = disabled, loaded, recovers
@@ -176,6 +181,21 @@ def test_a_held_lifecycle_lock_is_waited_for(tmp_path, monkeypatch):
     assert finding.apply is not None
     monkeypatch.setattr(_lifecycle_repair.time, "sleep", lambda _s: setattr(daemon, "busy", False))
     assert finding.apply() == "the lifecycle lock was let go"
+
+
+def test_an_update_that_takes_the_lock_again_is_no_repair_that_failed(tmp_path, monkeypatch):
+    """Seen on 25 December: "the fix did not hold: the lifecycle lock was let go", while the update went on."""
+    from heinzel.modules.system.daemon import _lifecycle_repair
+
+    daemon = Daemon(tmp_path)
+    held = iter([True, True, False, True])  # a look, the wait, let go, and the next step of the same update
+    monkeypatch.setattr(daemon, "lifecycle_busy", lambda: next(held))
+    monkeypatch.setattr(_lifecycle_repair.time, "sleep", lambda _s: None)
+    [step] = Walk(Prompter(), dry_run=False, guided=False, automatic=True).run(
+        LifecycleRepairs(checks=(("daemon gates", daemon.gate_finding),))
+    )
+    assert step.outcome == "waiting"
+    assert step.detail == "Nothing is broken: Heinzel is at work and goes on by itself. Look again in a few minutes."
 
 
 def test_a_disabled_label_is_enabled(tmp_path):

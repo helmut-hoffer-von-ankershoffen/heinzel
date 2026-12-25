@@ -1,18 +1,24 @@
 """`hz system doctor fix` walks each check: look, say, ask, fix, look again; a person's step waits for them."""
 
+import io
+import json
+from dataclasses import replace
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from rich.console import Console
 
 from heinzel import HeinzelError
-from heinzel.kernel import Installation, Prompter, ScriptedPrompter
+from heinzel.kernel import Installation, Prompter, ScriptedPrompter, Status
 from heinzel.kernel._lifecycle_repair import LifecycleRepair, NeedsPersonError, PersonAction, RepairFinding
 from heinzel.modules.system import doctor
 from heinzel.modules.system._repair import Continuity, lifecycle_repair
 from heinzel.modules.system.daemon._service import DaemonService
 from heinzel.modules.system.doctor import _repair_walk
 from heinzel.modules.system.doctor._repair_walk import Walk, support_summary
+from heinzel.modules.system.doctor._self_heal import next_look
 
 pytestmark = pytest.mark.unit
 
@@ -158,7 +164,76 @@ def test_a_fix_that_does_not_hold_fails_instead_of_looping():
     [step] = Walk(Prompter(), dry_run=False, guided=False, automatic=True).run(
         LifecycleRepair(checks=(("p", lambda: finding),))
     )
-    assert (step.outcome, step.detail) == ("failed", "the fix did not hold: did it")
+    assert (step.outcome, step.detail) == ("failed", "Heinzel did this, and it is still wrong: did it")
+
+
+GOES_ON = "Nothing is broken: Heinzel is at work and goes on by itself."
+
+
+def _at_work(let_go=lambda: "it let go"):
+    return RepairFinding(
+        check="gates", problem="an update runs", action="wait", apply=let_go, automatic=True, goes_on=GOES_ON
+    )
+
+
+def test_what_heinzel_ends_by_itself_is_no_fix_that_failed():
+    """The lock was let go and the next step of the same update took it again: nothing is wrong with that."""
+
+    def held():
+        msg = "still held after 3 minutes"
+        raise HeinzelError(msg)
+
+    for finding in (_at_work(), _at_work(held), replace(_at_work(), apply=None)):
+        looks = []
+        repair = LifecycleRepair(
+            checks=(("gates", lambda finding=finding: finding), ("web", lambda looks=looks: looks.append("web"))),
+            needs={"web": ("gates",)},
+        )
+        steps = Walk(Prompter(), dry_run=False, guided=False, automatic=True).run(repair)
+        assert [(step.check, step.outcome) for step in steps] == [("gates", "waiting"), ("web", "waiting")]
+        assert (steps[0].found, steps[0].detail) == ("an update runs", GOES_ON)
+        assert steps[1].detail == "looked at once this is over: gates"
+        assert looks == []
+        assert support_summary(steps) is None  # nothing for support, and no "blocked"
+
+
+def test_a_person_is_not_asked_to_fix_what_goes_on_by_itself():
+    prompter = ScriptedPrompter([])
+    [step] = Walk(prompter, dry_run=False, guided=True).run(
+        LifecycleRepair(checks=(("gates", lambda: replace(_at_work(), apply=None)),))
+    )
+    assert step.outcome == "waiting"
+    assert prompter.transcript == ["gates: an update runs", GOES_ON]
+
+
+@pytest.mark.parametrize(
+    ("state", "said"),
+    [
+        ({"checked_at": "2026-12-25T11:58:00Z"}, "2026-12-25T12:03:00+00:00"),
+        ({"checked_at": "2026-12-25T11:58:00Z", "retry_at": "2026-12-25T12:40:00Z"}, "2026-12-25T12:40:00+00:00"),
+        ({"checked_at": "2026-12-25T11:54:00Z"}, "2026-12-25T12:00:00+00:00"),  # overdue: any moment now
+        ({"checked_at": "2026-12-25T11:30:00Z"}, None),  # nobody looks: neither the web server nor the app runs
+        ({}, None),
+    ],
+)
+def test_the_report_says_when_heinzel_looks_again_by_itself(tmp_path, state, said):
+    if state:
+        (tmp_path / "self-heal.json").write_text(json.dumps(state))
+        (tmp_path / "self-heal.json").chmod(0o600)
+    found = next_look(tmp_path, datetime(2026, 12, 25, 12, 0, tzinfo=UTC))
+    assert (found and found.isoformat()) == said
+
+
+@pytest.mark.parametrize("outcome", ["failed", "waiting", "fixed"])
+def test_only_an_unfinished_repair_names_the_next_look(outcome):
+    at = datetime(2026, 12, 25, 12, 3, tzinfo=UTC)
+    health = doctor.HealthReport(status=Status.UP, checks={})
+    step = _repair_walk.FixStep(check="gates", outcome=outcome)
+    report = doctor.FixReport(dry_run=False, guided=False, steps=[step], next_look=at, health=health)
+    console = Console(width=200, record=True, file=io.StringIO())
+    console.print(doctor._render_fix(report))
+    line = f"Heinzel looks again by itself at about {at.astimezone():%H:%M}."
+    assert (line in console.export_text()) is (outcome != "fixed")
 
 
 def test_a_check_that_cannot_look_fails_and_the_next_one_still_runs():

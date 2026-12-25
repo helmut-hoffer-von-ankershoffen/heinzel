@@ -41,6 +41,9 @@ class RepairFinding:
     """Safe to apply without a person (`--yes`, or no terminal): it only removes doubt, never changes software."""
     person: PersonAction | None = None
     """Where only the person can act; the doctor then waits for them and looks again."""
+    goes_on: str = ""
+    """When hz itself is at work on it, so nothing is broken: that it ends by itself, and when, in plain words. A fix
+    is then at most a wait, and one that ends too early is no repair that failed."""
 
 
 class NeedsPersonError(HeinzelError):
