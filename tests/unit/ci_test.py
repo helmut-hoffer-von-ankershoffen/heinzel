@@ -25,6 +25,7 @@ import pytest
 import yaml
 
 from heinzel.testing import process_hang, scaled
+from tests._e2e_lanes import workers as e2e_workers
 from tests._git import TEMPLATE, git_environment
 from tests._mac_runner import HOSTED_OR_SELF_HOSTED
 from tests._make import printed
@@ -2001,7 +2002,7 @@ def test_e2e_prepares_core_build_before_suite_and_removes_owned_temp(tmp_path, f
         node = "tests/e2e/docs_test.py::test_readme_instructions"
         assert first.endswith(f"--maxfail=25 {node}")
         assert second.endswith(f"--maxfail=25 --deselect={node}")
-        workers = "-n 2" if sys.platform == "darwin" else "-n 3"  # macOS runs fewer workers on its 3 vCPUs
+        workers = f"-n {e2e_workers()}"  # fewer on a Mac with 3 cores
         assert first.count(workers) == second.count(workers) == 1
         budget = "--session-timeout=" + ("750" if sys.platform == "darwin" else "600")  # ci_macos_budget_test
         assert first.count(budget) == second.count(budget) == 1
