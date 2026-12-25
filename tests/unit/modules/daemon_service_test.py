@@ -627,7 +627,7 @@ def test_a_failed_run_is_reported_when_its_chain_cannot_be_read(make, monkeypatc
         msg = "ledger chain is damaged"
         raise HeinzelError(msg)
 
-    monkeypatch.setattr(Ledger, "chain", damaged)
+    monkeypatch.setattr(Ledger, "newest_first", damaged)
     [check] = [c for c in service.health() if c.name == "jobs"]
     assert (check.status, check.detail) == (Status.DEGRADED, "failing: feed:watch")
 
