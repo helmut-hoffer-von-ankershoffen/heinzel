@@ -7,7 +7,7 @@ import pytest
 
 from heinzel import SessionEvent
 from heinzel.kernel import HeinzelError
-from heinzel.modules.heinzel import _direct_tools, _job_operations
+from heinzel.modules.heinzel import _direct_tools, _job_operations, _job_reader
 from heinzel.modules.heinzel._job_journal import JobJournal, digest_of
 from heinzel.modules.heinzel._job_models import Access, HeinzelAsk, HeinzelJob, JobWhen, MayRead
 from heinzel.modules.heinzel._job_reads import reading_tools, refuse_unable
@@ -97,7 +97,8 @@ def ask_right(evidence, _world):
 
 def ask_as(evidence, world, gate):
     caller = evidence["caller"]
-    world.patch.setattr(_job_operations, "caller_or_none", lambda: caller and SimpleNamespace(kind=caller))
+    for file in (_job_operations, _job_reader):
+        world.patch.setattr(file, "caller_or_none", lambda: caller and SimpleNamespace(kind=caller))
     owner = SimpleNamespace(id="owner")
     context = SimpleNamespace(
         authentication=evidence["way"],

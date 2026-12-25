@@ -290,6 +290,21 @@ def test_an_empty_form_is_asked_for_once_more_and_ends_no_turn(tmp_path):
     assert (wrong["loc"], wrong["msg"]) == (["report"], "Field required")
 
 
+def test_a_sentence_beside_the_report_costs_no_report(tmp_path):
+    """Seen in a real run: the whole report in its field, and one sentence more about it in the field for words."""
+    policy = admission()
+    wire = {
+        "kind": "tool",
+        "name": "final_result",
+        "arguments": {"report": "**Due today**"},
+        "text": "Morning brief delivered in the report field.",
+    }
+    model = fixture_model(fake_cli(tmp_path), policy, FixtureVerifier(), lambda: policy, execute=_answering(wire))
+    done = asyncio.run(build_agent(model, "Do the job").run("go"))
+    assert done.output.report == "**Due today**"
+    assert "delivered" not in str(done.all_messages())
+
+
 def add(one: int, two: int) -> str:
     """Add two numbers."""
     return str(one + two)
