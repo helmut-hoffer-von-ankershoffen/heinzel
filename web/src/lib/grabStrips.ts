@@ -4,20 +4,22 @@
 // pull still marks text, and so does a double click.
 
 /** Pixels a press may wander before it is a pull. */
-const SLACK = 5;
+export const SLACK = 5;
 /** Let go after this share of a page, and the next page comes; less, and it springs back. */
 const ENOUGH = 0.15;
 /** Pixels per millisecond that count as a flick: a short, quick pull turns the page too. */
-const FLICK = 0.35;
+export const FLICK = 0.35;
 /** A pointer that rested this long before it let go did not flick. */
 const RESTED = 80;
 /** The speed is that of the last this many milliseconds: one late event on a busy computer must not hide a flick. */
-const RECENT = 100;
+export const RECENT = 100;
 /** The longest a page may take to settle before the strip snaps by itself again. */
 const SETTLE = 700;
-/** What takes a pull for itself. */
-const OWN_PULL =
-  'input, textarea, select, canvas, [contenteditable]:not([contenteditable="false"]), [draggable="true"], [role="slider"], [role="scrollbar"], [role="separator"]';
+/** What takes a pull for itself, by finger and by mouse. */
+export const FIELDS =
+  'input, textarea, select, canvas, [contenteditable]:not([contenteditable="false"]), [role="slider"], [role="scrollbar"], [role="separator"]';
+/** What takes a pull of the mouse for itself; a finger drags only what it was held on for a while. */
+export const OWN_PULL = `${FIELDS}, [draggable="true"]`;
 
 /** What a pull sets on the strip, and gives back as it was: a plugin's strip may set its snapping itself. */
 const HELD = {
@@ -52,7 +54,8 @@ export function speedOf(trail: Pull["trail"], now: number): number {
   return (first.x - last.x) / Math.max(1, last.at - first.at);
 }
 
-const scrolls = (element: HTMLElement) =>
+/** Whether it scrolls sideways. */
+export const scrolls = (element: HTMLElement) =>
   element.scrollWidth > element.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(element).overflowX);
 
 /** The strip a press would pull, unless something in between takes the pull for itself. */
@@ -63,6 +66,16 @@ function stripAt(event: PointerEvent): HTMLElement | null {
     if (scrolls(node)) return getComputedStyle(node).scrollSnapType.startsWith("x") ? node : null;
   }
   return null;
+}
+
+/** The click that ends a pull presses nothing. */
+export function pressNothing(): void {
+  const swallow = (click: MouseEvent) => {
+    click.preventDefault();
+    click.stopPropagation();
+  };
+  window.addEventListener("click", swallow, { capture: true, once: true });
+  setTimeout(() => window.removeEventListener("click", swallow, true));
 }
 
 /** Where each page of the strip starts, as scroll positions. */
@@ -153,14 +166,7 @@ export function grabStrips(): () => void {
     const { strip, from, to } = held;
     strip.scrollLeft = to;
     if (strip.hasPointerCapture?.(held.id)) strip.releasePointerCapture(held.id);
-    // The click that ends a pull presses nothing.
-    const swallow = (click: MouseEvent) => {
-      click.preventDefault();
-      click.stopPropagation();
-    };
-    window.addEventListener("click", swallow, { capture: true, once: true });
-    setTimeout(() => window.removeEventListener("click", swallow, true));
-
+    pressNothing();
     const speed = speedOf(held.trail, event.timeStamp);
     const places = pages(strip);
     const goal = settlesOn(places, { from, to, speed, width: strip.clientWidth });

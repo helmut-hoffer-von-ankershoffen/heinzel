@@ -186,21 +186,24 @@ class Others:
                 raise HeinzelError(msg)
             other = OtherHeinzel(session_id=one.session, name=one.name, state="retire")
             return self._journal.ask(self._session, other, by="heinzel", after_reading=after_reading)
-        waiting = {
-            ask.other.job_id: ask
+        asked = [
+            (ask, ask.other.job_id, ask.other.job)
             for ask in self._journal.standing(self._session).asks
             if ask.other is not None and ask.other.session_id == one.session and ask.other.job_id is not None
-        }
+        ]
+        about = {job_id for _, job_id, _ in asked}
+        waiting = {job_id: (ask, words) for ask, job_id, words in asked if words is not None}
         # New words or times without a name are about the one job a card is about; “pause Anton” is about all of him.
         told = bool(fields) or times is not None
-        meant = self._which(one, job or (next(iter(waiting)) if told and len(waiting) == 1 else ""), whole=not told)
+        meant = self._which(one, job or (next(iter(about)) if told and len(about) == 1 else ""), whole=not told)
         was = meant[0].job if len(meant) == 1 else None
         after = None
         if was is not None:
-            begun, waits = was, waiting.get(was.job_id)
-            if told and waits is not None and waits.other is not None and waits.other.job:
+            begun = was
+            if told and was.job_id in waiting:
                 # The words on the card come along, and so does whose they may be.
-                begun, after_reading = waits.other.job, after_reading or waits.after_reading
+                waits, begun = waiting[was.job_id]
+                after_reading = after_reading or waits.after_reading
             if times is not None:
                 fields = fields | {"when": times(begun.when).model_dump()}
             after = HeinzelJob.model_validate(begun.model_dump() | fields)

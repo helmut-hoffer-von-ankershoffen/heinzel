@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
+import { afresh } from "@/api/afresh";
 import { readDeadline } from "@/api/deadline";
 import { keys } from "@/api/keys";
 import { ReadError, standing } from "@/api/standing";
@@ -87,7 +88,7 @@ function Panel({ onClose }: { onClose: () => void }) {
     queryKey: keys.org.reminders,
     queryFn: async ({ signal }): Promise<ReminderStatus> => {
       const url = new URL("/api/org/calendar-reminders-status", window.location.origin);
-      const headers = { Authorization: `Bearer ${token() ?? ""}` };
+      const headers = { Authorization: `Bearer ${token() ?? ""}`, ...afresh() };
       const response = await fetch(new Request(url, { headers, signal: readDeadline(signal) }));
       if (!response.ok) throw new ReadError(response.status, t("calendar.reminderStatusFailed"));
       return (await response.json()) as ReminderStatus;

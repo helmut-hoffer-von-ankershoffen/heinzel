@@ -373,11 +373,15 @@ def test_a_limit_is_a_cent_at_least(dear):
     assert limit_of(dear.crud, dear.session).usd == 0.01
 
 
-def test_a_person_lowers_it_in_a_sentence_and_hz_says_what_changed(dear):
+def test_a_person_lowers_it_in_a_sentence_and_hz_says_what_changed(dear, monkeypatch):
     dear.job(tell="never")
     tools = JobTools(dear.crud, dear.session, None)
-    assert "$0.80 a day" in tools.dispatch("day_limit", {"usd": 0.8})
-    assert tools.with_changes("Done.") == "Its jobs may use in a day: $0.80. Before: $1.00.\n\nDone."
+    heard = tools.dispatch("day_limit", {"usd": 0.8})
+    said = "may use $0.80 a day now. Before: $1.00."
+    assert said in heard
+    monkeypatch.setattr(type(dear.crud.repository), "control_read", None)  # what is saved is said, whatever can be read
+    assert tools.with_changes("Done.").endswith(said)  # hz's line says it; the word it was told to say stays away
+    assert tools.with_changes("And the times are as before.").endswith(f"{said}\n\nAnd the times are as before.")
     dear.due()
     again = JobTools(dear.crud, dear.session, None)
     assert "paused until tomorrow" in again.dispatch("day_limit", {"usd": 0.4})

@@ -15,7 +15,7 @@ import { useAnswerAsk, useHeinzelJobs } from "./queries";
 import type { Answered, HeinzelAsk, HeinzelJobs, NewHeinzel } from "./types";
 
 /** One place on the screen for one matter: a newer question about access, its own words, the same job, or the same job of
- * another Heinzel takes the older one's place, and says so. */
+ * another Heinzel takes the older one's place, and says so. New words and a pause of that job are two matters. */
 const place = (ask: HeinzelAsk) =>
   ask.access
     ? "access"
@@ -24,7 +24,7 @@ const place = (ask: HeinzelAsk) =>
       : ask.job
         ? `job ${ask.job.job_id}`
         : ask.other
-          ? `other ${ask.other.session_id} ${ask.other.job_id ?? ""}`
+          ? `other ${ask.other.session_id} ${ask.other.job_id ?? ""} ${ask.other.job ? "words" : "state"}`
           : ask.day
             ? "day"
             : ask.ask_id;

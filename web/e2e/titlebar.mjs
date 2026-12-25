@@ -1,11 +1,13 @@
 // The desktop app's integrated title bar in real Chromium, with the Electron bridge stubbed as preload.cjs exposes it
-// on macOS, and the same page in a plain browser, which must keep its layout.
+// on macOS, and the same page in a plain browser, which must keep its layout. There too: a plugin page's title shows
+// the page's name whole at every width, and the plugin's name whole or not at all.
 // Usage: node e2e/titlebar.mjs URL SCREENSHOT_DIR
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
 import { TITLEBAR_HEIGHT, trafficLightPosition, WINDOW_BUTTON } from "../../desktop/src/window-options.js";
+import { contributePage } from "./contributed-panel.mjs";
 
 const [url, shots] = process.argv.slice(2);
 if (!url || !shots) throw new Error("Usage: node e2e/titlebar.mjs URL SCREENSHOT_DIR");
@@ -184,6 +186,51 @@ try {
 } catch {
   browser = await chromium.launch({ channel: "chrome" });
 }
+/** What of "Plugin: Page" the bar shows at each width, as whole names; a name cut in two fails. */
+async function titleNames(browser) {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 700 } });
+  await contributePage(page, "Heinzel Unforeseen: Latent Specimens");
+  await page.goto(url);
+  await page.locator("#splash").waitFor({ state: "hidden", timeout: 15_000 });
+  await page.evaluate(() => {
+    history.pushState(null, "", "/plugins/specimen");
+    dispatchEvent(new PopStateEvent("popstate"));
+  });
+  const title = page.getByRole("button", { name: "Heinzel Unforeseen: Latent Specimens" });
+  const shown = {};
+  const names = () =>
+    title.evaluate((button) => {
+      const row = button.firstElementChild;
+      const line = row.getBoundingClientRect();
+      return [...row.children].map((name) => {
+        const box = name.getBoundingClientRect();
+        const words = name.querySelector(".truncate") ?? name;
+        return {
+          text: name.textContent.trim(),
+          left: box.left - line.left,
+          shown: box.top < line.bottom - 1,
+          whole: words.scrollWidth <= words.clientWidth + 1 && box.left >= line.left - 1 && box.right <= line.right + 1,
+        };
+      });
+    });
+  for (const width of [1440, 430, 390]) {
+    await page.setViewportSize({ width, height: 700 });
+    await title.waitFor();
+    // The bar changes to its narrow form a moment after the window: what counts is what stays.
+    await page.waitForTimeout(500);
+    const seen = (await names()).filter((name) => name.shown);
+    for (const name of seen) assert.ok(name.whole, `${width} px: "${name.text}" is cut: ${JSON.stringify(seen)}`);
+    assert.ok(Math.min(...seen.map((name) => name.left)) <= 1, `${width} px: the title starts at the left`);
+    shown[width] = seen.map((name) => name.text);
+    await page.screenshot({
+      path: join(shots, `titlebar-names-${width}.png`),
+      clip: { x: 0, y: 0, width, height: 60 },
+    });
+  }
+  await page.close();
+  return shown;
+}
+
 const result = {};
 try {
   // A browser: no title bar mode, the 48 px top line as before.
@@ -202,6 +249,7 @@ try {
   await web.getByRole("button", { name: "Close notifications" }).click();
   result.browser = { topbar: plain.topbar.height };
   await web.close();
+  result.names = await titleNames(browser);
 
   const page = await open(browser, true);
   const bar = await measure(page);

@@ -317,8 +317,8 @@ class JobJournal:
 
     # Words and times, which change at once ----------------------------------------------------------------------------
 
-    def set_role(self, session: str, role: str, author: Author = THE_PERSON, *, saw: str | None = None) -> None:
-        """Keep what the Heinzel is there for; empty takes the role away. `saw`: the words this was written over.
+    def set_role(self, session: str, role: str, author: Author = THE_PERSON, *, saw: str | None = None) -> str:
+        """Keep what the Heinzel is there for, and return it; empty takes it away. `saw`: what this was written over.
 
         Raises:
             HeinzelError: If the Heinzel is retired.
@@ -329,11 +329,12 @@ class JobJournal:
             events = self._events(session)
             self._not_retired(events)
             if text == (now := self._role(session, facts_of(events))):
-                return
+                return text
             if saw is not None and now != saw.strip():
                 raise ChangedMeanwhileError(now, text)
             body = immutable_body(writer, "job-role", text, control=True)
             writer.append(ROLE, turn=author.turn, data={**body.model_dump(mode="json"), **self.marks(writer, author)})
+        return text
 
     def save_over(self, session: str, job: HeinzelJob, saw: int, author: Author = THE_PERSON) -> HeinzelJob:
         """Keep what somebody changed in the job as they saw it, the record `saw`; the rest stays as it is by now.
@@ -445,12 +446,13 @@ class JobJournal:
         why: str = "",
         after_reading: bool = False,
         was: HeinzelJob | None = None,
+        instead: str = "",
     ) -> HeinzelAsk:
-        """Store one question. One about access, the role, the same job or the same Heinzel replaces the one before.
+        """Store one question. One about access, the role, the same job or the same other Heinzel replaces the last.
 
         The same question again is the same. `after_reading`: the Heinzel had private data before it, so its reason is
         left out: it could be a stranger's, and would stand beside hz's own words. `was`: the job of another
-        Heinzel that a change of it was written over.
+        Heinzel that a change of it was written over. `instead`: the question about a new Heinzel it puts right.
 
         Raises:
             HeinzelError: If the Heinzel is retired, nothing would change, or too many questions wait.
@@ -492,19 +494,21 @@ class JobJournal:
             for open_ in now.asks:
                 if _asked(open_) == _asked(ask):
                     return open_
-            if len(now.asks) >= MAX_OPEN:
+            if sum(open_.ask_id != instead for open_ in now.asks) >= MAX_OPEN:
                 msg = f"This Heinzel waits for {MAX_OPEN} answers already; answer some of them first"
                 raise HeinzelError(msg)
-            self._keep(writer, ask, about)
+            self._keep(writer, ask, about, instead)
             return ask.model_copy(update=self._today(session, facts_of(events), ask, now.access, now.role))
 
-    def _keep(self, writer: SessionWriter, ask: HeinzelAsk, about: str) -> None:
+    def _keep(self, writer: SessionWriter, ask: HeinzelAsk, about: str, instead: str = "") -> None:
         body = immutable_body(writer, "job-ask", as_stored(ask), control=True)
         data = {**body.model_dump(mode="json"), "about": about, "digest": ask.digest, **self._who()}
         if ask.job is not None:
             data["job_id"] = ask.job.job_id
         elif ask.other is not None:
             data |= {"job_id": ask.other.session_id, "their_job": ask.other.job_id}
+            data |= {"ends": True} if ask.other.state == "retire" else {} if ask.other.job else {"state_only": True}
+        data |= {"instead": instead} if instead else {}
         writer.append(ASKED if about in {"access", "heinzel"} else JOB_ASKED, key=ask.ask_id, data=data)
 
     def open_ask(self, session: str, ask_id: str, digest: str) -> HeinzelAsk:

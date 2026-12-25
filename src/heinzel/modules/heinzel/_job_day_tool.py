@@ -1,26 +1,54 @@
-"""What a Heinzel can do in a chat about the day of its jobs: say how it stands, lower it, ask for more (ADR 0203).
+"""What a Heinzel can do in a chat about what its jobs use: how hard one thinks, and the day of them all (ADR 0203).
 
-Less counts at once. More, no limit or going on today is a question, and so is all of it once the turn heard words that
-somebody else may have written: only the person's press on the card is a yes.
+Of the day it says how it stands, lowers it and asks for more. Less counts at once. More, no limit or going on today is
+a question, and so is all of it once the turn heard words that somebody else may have written: only the person's press
+on the card is a yes.
 
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
-__lazy_modules__ = ["heinzel.modules.heinzel._job_day", "heinzel.modules.heinzel._job_limit"]
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._job_limit",
+    "heinzel.modules.heinzel._job_unread",
+    "heinzel.modules.heinzel._said_changes",
+]
 
-from typing import TYPE_CHECKING, Annotated, Any
+from typing import TYPE_CHECKING, Annotated, Any, Final, get_args
 
 from pydantic import ConfigDict, Field
 
 from heinzel import HeinzelError
-from heinzel.modules.heinzel._job_day import DayAsk, DayLimit
+from heinzel.modules.heinzel._job_day import DayAsk, DayLimit, Thinking
 from heinzel.modules.heinzel._job_limit import LEAST, ask_day, dollars, limit_of, set_limit
+from heinzel.modules.heinzel._job_unread import unmarked
+from heinzel.modules.heinzel._said_changes import SAID, one_press
 from heinzel.spec._model import BaseModel
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from pydantic import JsonValue
 
     from heinzel.modules.heinzel._session_crud import SessionCrud
+
+
+THINKING: "Final[JsonValue]" = {
+    "type": "string",
+    "enum": list(get_args(Thinking)),
+    "description": "How hard it thinks in each run. Leave it out unless your person spoke of that, like “use the "
+    "thorough one” or “the cheap one will do”; hz chooses by what the job needs.",
+}
+NEW_THINKING: "Final[JsonValue]" = {
+    "type": "string",
+    "enum": [*get_args(Thinking), "auto"],
+    "description": "How hard it thinks in each run, only if they spoke of that. auto: hz chooses by what it needs.",
+}
+
+
+def named_fields(said: "Mapping[str, JsonValue]", *names: str) -> dict[str, Any]:
+    """What `said` names of a job; `auto` is no level, so that hz chooses again."""
+    fields = {name: said[name] for name in names if name in said}
+    return fields | ({"thinking": None} if fields.get("thinking") == "auto" else {})
 
 
 class Day(BaseModel):
@@ -62,15 +90,17 @@ class DayTool:
         """Keep whose day it is."""
         self._crud, self._session = crud, session
         self._before: DayLimit | None = None
+        self.words = ""
+        """What this turn changed, in hz's words; made with the change, for the end of an answer must not fail."""
 
     def stands(self) -> dict[str, Any]:
         """How the day stands, for the model."""
         return limit_of(self._crud, self._session).model_dump(mode="json", exclude={"went_on", "counted_usd"})
 
-    def change(self, day: Day, *, heard: bool) -> tuple[str, bool]:
+    def change(self, day: Day, name: str, *, heard: bool) -> tuple[str, bool]:
         """Lower what the jobs may use, or ask for the rest; what the model hears, and whether it counts already.
 
-        `heard`: words somebody else may have written are in this turn.
+        `name`: of the Heinzel. `heard`: words somebody else may have written are in this turn.
 
         Raises:
             HeinzelError: If nothing would change.
@@ -84,22 +114,21 @@ class DayTool:
         if go_on or not lowers or heard:
             asked = DayAsk(usd=usd, no_limit=day.no_limit, go_on=go_on)
             ask_day(self._crud, self._session, asked, after_reading=heard)
-            waits = (
-                "Nothing has changed yet: this stands on a card right below your answer and counts once your person "
-                "presses its button. Say so in one short sentence."
-            )
-            return waits, False
+            then = "had no limit" if day.no_limit else f"could use {dollars(usd)} a day" if usd is not None else ""
+            will_be = " and ".join(filter(None, [then, "would go on today" if go_on else ""]))
+            return f"This stands on a card right below your answer. {one_press(f'My jobs {will_be}')}", False
         set_limit(self._crud, self._session, usd)
         self._before = self._before or before
         now = limit_of(self._crud, self._session)
-        stands = "your jobs are paused until tomorrow" if now.until is not None else "your jobs run at their times"
-        used = f"about {dollars(now.used_usd)} used today at list prices"
-        return f"It counts at once: at most {dollars(now.usd or 0)} a day, {used}, and {stands}.", True
+        self.words = _line(name, self._before, now)
+        used = f"About {dollars(now.used_usd)} of it is used today, at list prices."
+        return f"Done, and it counts at once. {self.words} {used} {SAID}", True
 
-    def words(self) -> str:
-        """What this turn changed about the limit, in hz's words; empty when nothing."""
-        if (before := self._before) is None:
-            return ""
-        now = limit_of(self._crud, self._session)
-        was, is_now = (dollars(each.usd) if each.usd is not None else "no limit" for each in (before, now))
-        return f"Its jobs may use in a day: {is_now}. Before: {was}." if was != is_now else ""
+
+def _line(name: str, before: DayLimit, now: DayLimit) -> str:
+    """What is different about the limit of the Heinzel called `name`, in hz's words; empty when nothing is."""
+    was, is_now = (dollars(each.usd) if each.usd is not None else "no limit" for each in (before, now))
+    if was == is_now:
+        return ""
+    paused = " They are paused until tomorrow." if now.until is not None else ""
+    return f"The jobs of {unmarked(name)} may use {is_now} a day now. Before: {was}.{paused}"

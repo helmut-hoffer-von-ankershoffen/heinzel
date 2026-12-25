@@ -57,3 +57,14 @@ def test_another_heinzel_thinks_harder_after_one_press(two):  # noqa: F811
     two.press()
     assert anton.job().thinking is None
     assert kept(anton) == [(False, None), (False, "thorough"), (False, None)]
+
+
+def test_the_one_line_after_a_change_says_how_hard_it_thinks_now(helga):  # noqa: F811
+    tools = helga.tools("turn-1")
+    heard = tools.dispatch("job_change", {"thinking": "thorough"})
+    said = tools.with_changes("Done.")
+    assert said == "Helga thinks thoroughly now."
+    assert said in heard
+    tools = helga.tools("turn-2")
+    tools.dispatch("job_change", {"thinking": "auto"})
+    assert tools.with_changes("Done.") == "hz chooses how hard Helga thinks."

@@ -88,18 +88,31 @@ def apply(facts: Facts, event: SessionEvent) -> None:
 def _asked(facts: Facts, ask: str, event: SessionEvent) -> None:
     about, job = event.data.get("about"), event.data.get("job_id")
     if isinstance(about, str) and about != "heinzel":
-        # It names all of the access, the role or the job: it takes the older one's place.
-        _close(facts, about, job, event.data.get("their_job"))
+        # It names all of what it is about, so it takes the older one's place.
+        _close(facts, about, job, event)
+    if isinstance(instead := event.data.get("instead"), str):
+        facts.open.pop(instead, None)  # the same turn put its own card right
     facts.open[ask] = event
 
 
-def _close(facts: Facts, about: str, job: object, theirs: object = None) -> None:
-    """`theirs`: about another Heinzel, the one job of it; a question about all of it and one about a job meet too."""
+def _close(facts: Facts, about: str, job: object, new: SessionEvent | None = None) -> None:
+    """Close what waits about the same; `new`: the question that takes its place.
+
+    About another Heinzel, one about a job and one about all of it both stand, and so do new words and a pause of the
+    same job. Only the one that would end it takes the others away.
+    """
+
+    def meets(old: SessionEvent) -> bool:
+        return (
+            new is None
+            or True in {old.data.get("ends"), new.data.get("ends")}
+            or all(old.data.get(what) == new.data.get(what) for what in ("their_job", "state_only"))
+        )
+
     for old in [
         ask
         for ask, event in facts.open.items()
-        if (event.data.get("about"), event.data.get("job_id")) == (about, job)
-        and (theirs is None or event.data.get("their_job") in {None, theirs})
+        if (event.data.get("about"), event.data.get("job_id")) == (about, job) and meets(event)
     ]:
         del facts.open[old]
 

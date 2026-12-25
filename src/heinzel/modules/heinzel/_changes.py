@@ -192,6 +192,9 @@ def _still_there(words: set[str], text: str) -> set[str]:
     text = text.casefold()
     now = _words(text)
 
+    if _LOST in words:  # nobody can tell which words it brought, so it may be any of them
+        return now
+
     def there(word: str) -> bool:
         half = len(word) // 2
         least = 2 if any(each >= _WIDE for each in word) else 5
@@ -229,18 +232,15 @@ class _Read:
 
 
 _NOTHING: Final = (None, "")
-_SHOWN: "Final[tuple[What, ...]]" = (
-    "role",
-    "name",
-    "look",
-    "title",
-    "when",
-    "task",
-    "tell",
-    "thinking",
-    "today",
-    "state",
-)
+_HAS: "Final[dict[str, tuple[What, ...]]]" = {
+    "role": ("role",),
+    "profile": ("name", "look"),
+    "job": ("title", "when", "task", "tell", "thinking", "today", "state"),
+}
+"""What there is of each thing, for a record whose words can't be read any more."""
+_LOST: Final = ""
+"""Stands for the words of a text that was written after a read and can't be read any more."""
+_SHOWN: "Final[tuple[What, ...]]" = ("role", "name", "look", *_HAS["job"])
 _TELLS: Final = {
     "needs-you": "a notification when something needs you",
     "every-time": "a notification every time",
@@ -425,16 +425,20 @@ class Changes:
         strange = any(step.marked("after_reading") for step in born)
         for at, step in enumerate([*born, *steps]):
             read, named = self._read(step), strange and at < len(born) and step.thing[0] == "profile"
-            for what in _SHOWN if read.damaged else read.differs:
-                key, text = (step.thing, what), read.after.get(what, _NOTHING)[1]
-                brought = left.get(key, set())
-                left[key] = _still_there(brought, text)
+            # Where the text of before can't be read, that of after may still be; else what was marked stays so.
+            after = self._now(step.thing, {step.thing: step.after}.__getitem__) if read.damaged else read.after
+            for what in _HAS[step.thing[0]] if read.damaged else read.differs:
+                key, text, was = (step.thing, what), after.get(what, _NOTHING)[1], read.before.get(what, _NOTHING)[1]
+                marked, brought = step.marked("after_reading") or (named and what == "name"), left.get(key, set())
                 if not read.damaged:
-                    stood[*key, read.before.get(what, _NOTHING)[1]] = brought
-                    left[key] = stood.get((*key, text), left[key])
-                if step.marked("after_reading") or (named and what == "name"):
+                    stood[*key, was] = brought
+                if (*key, text) in stood and not read.damaged:
+                    left[key] = stood[*key, text]
+                elif read.damaged and what not in after:
+                    left[key] = brought | ({_LOST} if marked and not after else set())
+                else:
                     now = _words(text)
-                    left[key] |= now - _words(read.before.get(what, _NOTHING)[1]) or now
+                    left[key] = _still_there(brought, text) | ((now - _words(was) or now) if marked else set())
         return frozenset(key for key, words in left.items() if words)
 
     def _change(self, read: _Read, plan: "_Plan | str | None") -> HeinzelChange:
