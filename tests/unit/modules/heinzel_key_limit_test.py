@@ -341,6 +341,17 @@ def test_a_request_is_written_down_before_it_is_sent(chat):
     assert spent(chat) == everyone(chat) == pytest.approx(0.2), "then its price takes that place"
 
 
+def after(exc, before):
+    exc.__context__ = before
+    return exc
+
+
+def in_other_words(exc):
+    said = HeinzelError("The plugin says it in its own words")
+    said.__context__ = exc  # as `raise ... from None` leaves it
+    return said
+
+
 @pytest.mark.parametrize("job", [False, True])
 @pytest.mark.parametrize(
     "exc",
@@ -350,6 +361,7 @@ def test_a_request_is_written_down_before_it_is_sent(chat):
         ModelConnectionError("m", "closed"),
         ModelHTTPError(504, "m"),
         ModelHTTPError(529, "m", in_stream=True),
+        pytest.param(after(ModelTimeoutError("m", "again", phase="read"), ModelHTTPError(529, "m")), id="again"),
         UnexpectedModelBehavior("half an answer"),
         RuntimeError("anything else"),
         asyncio.CancelledError(),
@@ -361,12 +373,6 @@ def test_a_request_without_an_answer_counts_as_the_most_it_can_have_cost(chat, e
     # A person who is there ends the work with it; what works for a job may write all it was allowed to.
     assert spent(chat) == everyone(chat) == pytest.approx(READ + (16384 * 5e-6 if job else 0), rel=0.01)
     assert [entry.cost_usd for entry in chat.usage] == [None]
-
-
-def in_other_words(exc):
-    said = HeinzelError("The plugin says it in its own words")
-    said.__context__ = exc  # as `raise ... from None` leaves it
-    return said
 
 
 @pytest.mark.parametrize(

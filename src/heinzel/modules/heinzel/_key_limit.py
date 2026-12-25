@@ -180,7 +180,7 @@ def limit_behind(crud: "SessionCrud", session: str, problem: str | None) -> str 
 
 
 def _all_reached(costs: "SessionCosts") -> LimitReachedError:
-    then = "They go on next month, or when you raise the limit."
+    then = "Your Heinzels go on next month, or when you raise the limit."
     return LimitReachedError(reason_for(ALL_SETTING, costs), then, ALL_SETTING)
 
 

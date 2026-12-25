@@ -65,16 +65,16 @@ def failure(exc: Exception, model: str, *, before_response: bool) -> HeinzelErro
 def unbilled(exc: BaseException | None) -> bool:
     """Whether nobody is billed for a request that failed with `exc`: it was never sent, or the provider refused it.
 
-    A plugin may have put its own words around the reason, so the errors behind it are asked too. Everything else may
-    be billed: a request that timed out, or an answer that broke off.
+    A plugin may have put its own words around the reason, so then the error behind it is asked. Everything else may be
+    billed: a request that timed out, or an answer that broke off.
     """
     for _ in range(8):  # a chain of causes, which could be a ring
         if isinstance(exc, UsageLimitExceeded | ConcurrencyLimitExceeded):
             return True
-        if isinstance(exc, ModelConnectionError) and exc.phase in {"pool", "connect"}:
-            return True
         if isinstance(exc, ModelHTTPError):
             return not exc.in_stream and exc.status_code not in MAYBE_BILLED
+        if isinstance(exc, ModelAPIError):
+            return isinstance(exc, ModelConnectionError) and exc.phase in {"pool", "connect"}
         if exc is None:
             return False
         exc = exc.__cause__ or exc.__context__

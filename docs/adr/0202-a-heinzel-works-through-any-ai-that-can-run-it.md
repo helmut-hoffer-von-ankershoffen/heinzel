@@ -62,18 +62,10 @@ choice is the person's, and a failure stays a failure.
 6. **Every option names who gets the texts.** `goes_to` is a company, or the address of a proxy. Settings shows it
    before the press that chooses the option.
 7. **No fallback.** A turn runs on the way that is chosen or fails with a sentence. Nothing in hz picks another way.
-8. **A key has limits in dollars**, which the person changes where the key is typed:
-
-   | Limit | Usually | Setting |
-   | --- | --- | --- |
-   | All Heinzels together, a calendar month | $20 | `heinzel.all_month_max_usd` |
-   | One Heinzel, a calendar month, its chat and its jobs | $10 | `heinzel.session_max_usd` |
-   | One answer, also a job's | $1 | `heinzel.message_max_usd` |
-   | The jobs of one Heinzel, a day | $1 | none yet |
-
-   At a limit the Heinzel says which one it was, with a button to that setting. "Go on" is a press, and gives the next
-   answer as much again. The day only keeps a job from starting by itself: a run that has begun is finished, and Try it
-   now still works. A plan is no bill and counts nothing here.
+8. **A key has limits in dollars**, in the table below, and the person changes them where the key is typed. At a limit
+   the Heinzel says which one it was, with a button to that setting. "Go on" is a press, and gives the next answer as
+   much again. The day only keeps a job from starting by itself: a run that has begun is finished, and Try it now still
+   works. A plan is no bill and counts nothing here.
 9. **A request is written down before it is sent, as the most it can cost**: all it is given to read, kept in the
    prompt cache, and all it may write. Its price takes that place when the answer comes. A request that times out,
    breaks off, or ends with hz itself keeps the most. One that reached nobody, or that the provider refused, costs
@@ -84,6 +76,13 @@ choice is the person's, and a failure stays a failure.
 11. **A model hz knows no price for is not asked on a key.** The page says so before the first message. A plugin that
     says neither who pays nor whose prices hold works as before: only the most tokens of a turn hold it, and Settings
     offers no limits in dollars for it.
+
+| Limit in dollars | Usually | Setting |
+| --- | --- | --- |
+| All Heinzels together, a calendar month | $20 | `heinzel.all_month_max_usd` |
+| One Heinzel, a calendar month, its chat and its jobs | $10 | `heinzel.session_max_usd` |
+| One answer, also a job's | $1 | `heinzel.message_max_usd` |
+| The jobs of one Heinzel, a day | $1 | none yet |
 
 ### Consequences
 
