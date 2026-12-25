@@ -635,7 +635,7 @@ export function UpdateStatus() {
           {installedDate && <p>{t("updates.installedDate", { date: installedDate })}</p>}
           {status?.reason && <p>{status.reason}</p>}
         </div>
-        <PaneChannel channel={channelKnown ? (channel ?? "stable") : null} />
+        <PaneChannel channel={channelKnown ? (channel ?? "stable") : null} leftOut={previewPlan?.left_out} />
         <AutoUpdateToggle />
         {/* The line above the button names exactly what a click installs, from the same plan as the details. */}
         {canUpdate && (

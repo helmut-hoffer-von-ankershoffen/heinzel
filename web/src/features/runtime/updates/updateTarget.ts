@@ -16,9 +16,9 @@ export type Change = {
 };
 
 export type Target = {
-  /** The Heinzel version the click installs; null when hz itself stays, or follows a channel's newest build. */
+  /** The Heinzel version the click installs; null when hz itself stays, or follows main's newest build. */
   core: string | null;
-  /** The channel whose newest build the click installs (`dev`, `main`): no published version names it. */
+  /** The channel whose newest build the click installs (`main`): no published version names it. */
   build: string | null;
   /** Each plugin that gets a newer version. */
   plugins: Change[];
@@ -51,7 +51,7 @@ export type Mode = "update" | "optional" | "retry";
 export type Context = {
   /** The server's automatic-update plan, when it answered. */
   auto?: AutoUpdateStatus;
-  /** The channel hz follows; on `dev` and `main` a click installs that channel's newest build. */
+  /** The channel hz follows; on `main` a click installs that branch's newest build. */
   channel?: string | null;
   mode?: Mode;
 };
@@ -73,11 +73,8 @@ function what(core: string | null, plugins: Change[]): string {
   return core ?? pluginWords ?? "";
 }
 
-/** The channel's name in a sentence. */
-const buildName = (channel: string): string => (channel === "dev" ? t("channel.dev") : channel);
-
 function labelOf(core: string | null, build: string | null, plugins: number, unchecked: boolean, mode: Mode): string {
-  if (build) return t("updates.action.build", { channel: buildName(build) });
+  if (build) return t("updates.action.build", { channel: build });
   if (core && mode === "retry") return t("updates.action.retry", { version: core });
   if (core && mode === "optional")
     return t(unchecked ? "updates.action.nowUnchecked" : "updates.action.now", { version: core });
@@ -89,12 +86,13 @@ function labelOf(core: string | null, build: string | null, plugins: number, unc
 
 /**
  * The target of a click, from the previewed plan. Automatic updates install only a release they cleared (`auto.core`):
- * a newest release they looked at and hold back is confirmed by name before it installs. On `dev`
- * and `main` the click installs that channel's newest build, whatever stable release the plan's `latest` names.
+ * a newest release they looked at and hold back is confirmed by name before it installs. On Beta and Dev the plan names
+ * only a release that passed its tests (ADR 0209), so that one needs no confirmation. On `main` the click installs that
+ * branch's newest build, whatever stable release the plan's `latest` names.
  */
 export function target(plan: SchemaUpdatePlan, { auto, channel, mode = "update" }: Context = {}): Target {
   const all = plan.plugins ?? [];
-  const build = channel === "dev" || channel === "main" ? channel : null;
+  const build = channel === "main" ? channel : null;
   const core = build ? null : coreTarget(plan);
   const plugins = all
     .filter((plugin) => plugin.action === "update" && plugin.target)
@@ -112,27 +110,17 @@ export function target(plan: SchemaUpdatePlan, { auto, channel, mode = "update" 
   const named = core !== null || build !== null || plugins.length > 0;
   const changes = named || refreshed.length > 0 || migrating.length > 0;
   // Asked only where automatic updates looked at hz and would not install this version themselves. Switched off, or
-  // before they looked, nobody asked for a verdict and none is claimed.
-  const held = auto?.enabled === true && auto.core_checked === true && auto.core !== core;
+  // before they looked, nobody asked for a verdict and none is claimed. On Beta and Dev the plan asked for it itself.
+  const judged = channel === "beta" || channel === "dev";
+  const held = !judged && auto?.enabled === true && auto.core_checked === true && auto.core !== core;
   const unchecked = core !== null && held ? core : null;
   const label = changes ? labelOf(core, build, plugins.length, unchecked !== null, mode) : t("updates.action.none");
   const words = what(
-    build
-      ? t("updates.target.build", { channel: buildName(build) })
-      : core
-        ? t("updates.target.core", { version: core })
-        : null,
+    build ? t("updates.target.build", { channel: build }) : core ? t("updates.target.core", { version: core }) : null,
     plugins,
   );
   const line = named
-    ? t(
-        mode !== "optional"
-          ? "updates.target.installs"
-          : build === "dev"
-            ? "updates.target.optionalDev"
-            : "updates.target.optional",
-        { what: words },
-      )
+    ? t(mode === "optional" ? "updates.target.optional" : "updates.target.installs", { what: words })
     : changes
       ? t("updates.target.asksAgain")
       : "";

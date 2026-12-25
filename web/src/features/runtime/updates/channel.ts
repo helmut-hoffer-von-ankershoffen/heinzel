@@ -62,6 +62,12 @@ export function staysLine(
   return t("channel.stays", { version: report.installed, channel: channelName(channel) });
 }
 
+/**
+ * The server's sentences about what Beta or Dev has but does not offer, such as a version that did not pass its tests,
+ * one per line: the newest such version, and the installed one when it did not pass either (ADR 0209).
+ */
+export const leftOutLines = (said: string | null | undefined): string[] => said?.split("\n").filter(Boolean) ?? [];
+
 /** A save's failure as one plain sentence that says nothing changed. */
 export function saveFailed(error: unknown): string {
   const reason = (error instanceof Error ? error.message : String(error)).trim() || "no reason was given.";

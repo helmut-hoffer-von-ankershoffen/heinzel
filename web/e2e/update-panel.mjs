@@ -43,6 +43,7 @@ const YOUNG = "It is under 6 hours old; they wait that long. Nothing to do.";
 const SKIP = "To skip the wait: installs Heinzelmännchen 0.9.94 and heinzel-sm 0.4.5, then restarts.";
 const INSTALLS = "Installs Heinzelmännchen 0.9.94 and heinzel-sm 0.4.5, then restarts.";
 const UNREAD = "Couldn't find out what would be installed: GitHub could not be reached. Check for updates tries again.";
+const LEFT_OUT = "0.9.95 did not pass its tests, so it is left out.";
 // Never said: the release a newer one replaced, two states at once, or a claim nobody checked.
 const NEVER = ["0.9.93", "up to date", "Updates available", "by hand", "on its way"];
 
@@ -157,15 +158,20 @@ const STATES = [
     "dev",
     "state=dev",
     "0.9.94 installs by itself after 09:30",
-    "Get the newest Dev build",
+    "Install 0.9.94 now",
     true,
-    [
-      "Channel: Dev",
-      "Nothing to do: this happens by itself.",
-      "Skips its tests: installs the newest Dev build of Heinzelmännchen and heinzel-sm 0.4.5, then restarts.",
-    ],
-    // Only a build of Main waits for a person.
-    ["early builds", "You confirm"],
+    ["Channel: Dev", LEFT_OUT, "Nothing to do: this happens by itself.", SKIP],
+    // Only a build of Main waits for a person, and on Dev too nothing untested is offered.
+    ["early builds", "You confirm", "Skips its tests", "newest Dev build"],
+  ],
+  [
+    "dev-left-out",
+    "state=dev-left-out&details=1",
+    "Everything is up to date · 0.9.92",
+    null,
+    false,
+    ["Channel: Dev", LEFT_OUT, "hz 0.9.92 stays: it is the newest release on Dev that passed its tests."],
+    ["to 0.9.95", "Install 0.9.95", "Nothing to install"],
   ],
   [
     "main",

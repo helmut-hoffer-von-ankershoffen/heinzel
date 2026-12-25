@@ -2912,9 +2912,11 @@ export interface paths {
          * Show the update channel, or say what switching changes and, with `--yes`, switch.
          * @description Show the update channel, or say what switching changes and, with `--yes`, switch.
          *
-         *     The channels are stable (the default), beta (the next release, a day earlier) and dev (every new build).
+         *     The channels are stable (the default), beta (the next release, a day earlier) and dev (every new build that passed a
+         *     few tests).
          *     Switching installs nothing until `hz system update`, and survives updates. Going back never downgrades: what is
-         *     installed stays until the chosen channel is as new. The report also names what Beta and Dev take today.
+         *     installed stays until the chosen channel is as new. The report also names what Beta and Dev take today, the newest
+         *     release there that passed its tests, and what is newer but left out, and why.
          */
         post: operations["system_channel"];
         delete?: never;
@@ -5451,6 +5453,11 @@ export interface paths {
          *     a URL, or a commit of a repository that tags no releases stays as it is, as does every pin with `--keep-pins`.
          *     The terminal, `--json`, the REST API and MCP all run these defaults and never ask; `--yes` is accepted and does
          *     nothing.
+         *
+         *     On Beta and Dev it installs the newest release that passed its tests and says in one line what is newer and left
+         *     out: one that did not pass, or one still being tested. If hz can't ask, it says so and installs nothing newer. On
+         *     Dev, `hz system update 0.9.99rc76` installs exactly that version all the same: the only update that asks, and only
+         *     when that version did not pass (without a terminal it needs `--yes`).
          *
          *     Installed from a release tag (`@vX.Y.Z`), it moves to the tag of the highest release in SemVer order (pre-releases
          *     only if a pre-release is installed): one unauthenticated GET to the GitHub releases API, as `hz system release`
@@ -8016,6 +8023,11 @@ export interface components {
              * @default false
              */
             installed_candidate: boolean;
+            /**
+             * Left Out
+             * @description On Beta and Dev: what is newer than the followed channel's release but not offered, and why, such as a release that did not pass its tests; also when the installed version did not.
+             */
+            left_out?: string | null;
             /**
              * Statement
              * @description What the switch changes; said before anything happens.
@@ -21564,6 +21576,11 @@ export interface components {
              */
             latest: string | null;
             /**
+             * Left Out
+             * @description On Beta and Dev: what is newer but not offered, and why, such as a release that did not pass its tests; also when the installed version did not. None when nothing was left out.
+             */
+            left_out?: string | null;
+            /**
              * Plugins
              * @description Each installed plugin.
              */
@@ -32626,11 +32643,13 @@ export interface operations {
     system_update: {
         parameters: {
             query?: {
+                /** @description Only on Dev: exactly this version, e.g. 0.9.99rc76, also one that did not pass its tests; hz then says so and asks first in a terminal, else it needs `--yes`. Never an older one than installed. */
+                version?: string | null;
                 /** @description Install from here instead, e.g. git+https://github.com/org/heinzel@v1.2.0 or a wheel. */
                 source?: string | null;
-                /** @description Follow `stable` (the default, setting `update_channel`; `release` is its earlier name): the newest published stable release, also from the other channels once it is as new; `beta`: the newest accepted candidate, or stable once it is newer; `dev`: the newest build, candidate or stable release; or `main`: its newest commit. */
+                /** @description Follow `stable` (the default, setting `update_channel`; `release` is its earlier name): the newest published stable release, also from the other channels once it is as new; `beta`: the newest accepted candidate, or stable once it is newer; `dev`: the newest build or candidate that passed its tests, or stable once it is newer; or `main`: its newest commit. */
                 channel?: ("stable" | "beta" | "dev" | "main" | "release") | null;
-                /** @description Accepted and ignored: the update never asks, so there is nothing to agree to. */
+                /** @description Agrees to install the named version though it did not pass its tests, or not yet. Without one accepted and ignored: that update never asks, so there is nothing to agree to. */
                 yes?: boolean;
                 /** @description The `token` of the plan that was shown (`--preview`). The update then installs exactly that plan; if a release appeared since, it changes nothing and answers with the new plan. */
                 plan?: string | null;

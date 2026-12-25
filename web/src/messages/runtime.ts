@@ -93,7 +93,6 @@ export const runtime = {
   "updates.target.and": "{first} and {second}",
   "updates.target.installs": "Installs {what}, then restarts",
   "updates.target.optional": "To skip the wait: installs {what}, then restarts",
-  "updates.target.optionalDev": "Skips its tests: installs {what}, then restarts",
   "updates.target.notReady": "Install now gets {core}, not {ready}.",
   "updates.target.retries": "This tries the failed update again now.",
   "updates.target.asksAgain": "Nothing newer is known; asks the plugins again",
@@ -266,7 +265,7 @@ export const runtime = {
   "channel.stableWhat":
     "Stable: releases that passed every test. Going back to Stable never downgrades: you stay on your version until Stable is newer.",
   "channel.betaWhat": "Beta: the next release about a day earlier, while it is still being tried out.",
-  "channel.devWhat": "Dev: every new build at once, with fewer tests. You can switch back any time.",
+  "channel.devWhat": "Dev: every new build as soon as it passed a few tests. You can switch back any time.",
   "channel.today": "{channel} today: {version}.",
   "channel.todayUnknown": "{channel} today: couldn't check right now.",
   "channel.noBeta": "Beta today: nothing yet. It gets Stable's {version} until there is one.",

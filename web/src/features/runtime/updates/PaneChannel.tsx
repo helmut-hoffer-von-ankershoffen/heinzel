@@ -7,9 +7,16 @@ import { useInRouterContext, useNavigate } from "react-router";
 import { useSettingsTarget } from "@/components/SettingsShortcut";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
-import { channelName, channelsToday, staysLine, useChannelReport } from "./channel";
+import { channelName, channelsToday, leftOutLines, staysLine, useChannelReport } from "./channel";
 
-export function PaneChannel({ channel }: { channel: string | null }) {
+export function PaneChannel({
+  channel,
+  leftOut,
+}: {
+  channel: string | null;
+  /** What the plan under the button left out; undefined while there is no plan, then the channel's own answer counts. */
+  leftOut?: string | null;
+}) {
   const report = useChannelReport(channel, channel !== null);
   const routed = useInRouterContext();
   if (channel === null) return null;
@@ -21,6 +28,11 @@ export function PaneChannel({ channel }: { channel: string | null }) {
         {stays && <p className="text-muted-foreground">{stays}</p>}
         {channelsToday(report.data).map((line) => (
           <p key={line} className="text-xs text-muted-foreground">
+            {line}
+          </p>
+        ))}
+        {leftOutLines(leftOut === undefined ? report.data?.left_out : leftOut).map((line) => (
+          <p key={line} className="break-words text-muted-foreground">
             {line}
           </p>
         ))}
