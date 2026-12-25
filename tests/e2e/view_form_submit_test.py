@@ -2,7 +2,8 @@
 
 The fixture module has one page view (`tests/fixtures/view_form`) with a text field, a read source and a private
 mutation that takes the typed `text`. The browser types, presses Send, sees the exact command, cancels (the view's
-promise rejects, nothing runs), sends again and confirms (the promise settles with the result).
+promise rejects, nothing runs), sends again and confirms (the promise settles with the result). A second mutation saves
+on click: a real press of the key its button names counts as that click, a typed letter or a script's key does not.
 """
 
 import json
@@ -40,6 +41,12 @@ def form_module(received: list[str]) -> Module:
         received.append(text)
         return {"received": text}
 
+    @module.operation(read_only=False, private=True, agents="never", reversible=True, consent="click")
+    def keep(text: Annotated[str, Field(description="The note.")]) -> dict[str, int]:
+        """Keep a note."""
+        received.append(text)
+        return {"kept": received.count(text)}
+
     module.view(
         BUNDLE,
         abi=1,
@@ -49,7 +56,10 @@ def form_module(received: list[str]) -> Module:
         fallback="The form demo cannot be shown here.",
         slot="page",
         route="/plugins/formdemo/form",
-        actions={"send": RunOperation(operation="submit", inputs=("text",))},
+        actions={
+            "send": RunOperation(operation="submit", inputs=("text",)),
+            "keep": RunOperation(operation="keep", inputs=("text",), confirm="Keep it"),
+        },
     )
     return module
 
@@ -111,5 +121,5 @@ def test_a_view_form_sends_only_after_confirming_and_settles_with_the_result(
     assert json.loads(stdout.strip().splitlines()[-1]) == {
         "result": "Result: " + json.dumps({"received": text}, separators=(",", ":"))
     }
-    # Cancel ran nothing; the confirmed send ran once, with exactly what was typed.
-    assert received == [text]
+    # Cancel ran nothing; the confirmed send ran once, with exactly what was typed. The note: one click and one key.
+    assert received == [text, "The note", "The note"]

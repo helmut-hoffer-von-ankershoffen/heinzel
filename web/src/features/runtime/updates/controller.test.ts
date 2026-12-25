@@ -1,5 +1,5 @@
-import { beforeEach, expect, it, vi } from "vitest";
-import { finishUpdate, pendingUpdate, startUpdate, type UpdateTransport } from "./controller";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { finishUpdate, pendingUpdate, startUpdate, type UpdateTransport, updateDesktopApp } from "./controller";
 import { registerUpdatePreparation } from "./work";
 
 const before = { instance: "old", version: "0.1.0", restartable: true };
@@ -194,4 +194,18 @@ it("marks the app's step that failed with the error that stopped the update", as
     state: "failed",
     detail: "No frontend.",
   });
+});
+
+afterEach(() => vi.unstubAllGlobals());
+
+it.each([
+  ["hidden", true, "?automatic=true&background=true"], // nobody saw the app: it opens again behind what is in front
+  ["visible", true, "?automatic=true"],
+  ["hidden", false, ""], // somebody pressed the button
+])("asks for the app's restart from a %s page", async (visibility, automatic, query) => {
+  vi.spyOn(document, "visibilityState", "get").mockReturnValue(visibility as DocumentVisibilityState);
+  const asked = vi.fn(async (_request: Request) => ({ ok: true }) as Response);
+  vi.stubGlobal("fetch", asked);
+  await updateDesktopApp(new AbortController().signal, automatic);
+  expect(new URL(asked.mock.calls[0]?.[0].url ?? "").search).toBe(query);
 });

@@ -156,6 +156,14 @@ def restart_deferred(seconds: float = 20.0) -> Problem:
     )
 
 
+def restart_refused() -> Problem:
+    """The open app refused to quit: somebody came back to it while hz got its update ready."""
+    return Problem(
+        f"{APP} is in use, so it was not replaced and stays open.",
+        "Quit it, then run hz app install again.",
+    )
+
+
 def interrupted(applications: Path, *, everyone: bool) -> Problem:
     """An earlier install stopped halfway and what is on disk no longer matches it."""
     return Problem(
