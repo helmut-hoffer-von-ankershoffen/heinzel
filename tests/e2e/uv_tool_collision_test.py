@@ -136,16 +136,16 @@ def test_uv_reinstall_preserves_foreign_entrypoint_and_allows_restoration(
 
 
 def _assert_dangling_guard(root, shim, monkeypatch, run, previous):
-    # An unresolved foreign link is invisible to uv's exists() collision check. Our guard must stop
-    # the command before its runner, even though the fixture would otherwise let uv replace the link.
+    # An unresolved link is invisible to uv's exists() collision check. For a command of hz our guard must
+    # stop the install before its runner, even though the fixture would otherwise let uv replace the link.
     from heinzel import HeinzelError, Progress
     from heinzel.kernel import Installation
     from heinzel.kernel.install import _installation
 
-    dangling = root / "bin" / "fixture-dangling"
+    dangling = root / "bin" / "heinzel"
     missing = root / "absent-target"
     dangling.symlink_to(missing)
-    later = _fixture_wheel(root / "wheels", "1.0.3", ["hz", "fixture-dangling"])
+    later = _fixture_wheel(root / "wheels", "1.0.3", ["hz", "heinzel"])
     monkeypatch.setattr(_installation, "CORE_DISTRIBUTION", "fixture-owned")
     installation = Installation(
         Progress(), prefix=root / "tools" / "fixture-owned", uv="fixture-guard", runner=lambda *_: pytest.fail("uv ran")

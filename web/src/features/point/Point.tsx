@@ -10,7 +10,7 @@ import { Picker } from "./Picker";
 import { packed, takePicture, windowSize } from "./picture";
 import { Sent } from "./Sent";
 import { closeSheet, Sheet } from "./Sheet";
-import { changeDraft, type Draft, point, setPoint, usePoint } from "./store";
+import { changeDraft, type Draft, type Goes, point, setPoint, usePoint } from "./store";
 import { titleOf } from "./title";
 
 /** The element is chosen: open the sheet at once, and put the picture in when it is there. */
@@ -40,7 +40,8 @@ async function write(element: Element): Promise<void> {
   if (now?.picture === "taking") setPoint({ draft: { ...now, picture: taken } });
 }
 
-async function send(queries: QueryClient): Promise<void> {
+/** Send says where the page said it goes: chosen otherwise meanwhile, nothing is sent and the page says the new place. */
+async function send(queries: QueryClient, goes: Goes | undefined): Promise<void> {
   const { draft, sending } = point();
   if (!draft || sending) return;
   setPoint({ sending: true, error: null, draft: { ...draft, unanswered: true } });
@@ -59,6 +60,8 @@ async function send(queries: QueryClient): Promise<void> {
           window,
           theme,
           picture: taken?.slice(taken.indexOf(",") + 1) ?? null,
+          to_tracker: goes?.adapter,
+          to_project: goes?.project,
         },
       }),
     );
@@ -69,8 +72,15 @@ async function send(queries: QueryClient): Promise<void> {
   } catch (error) {
     // A network failure says nothing about whether the tracker got it: a second Send could file it twice.
     const answered = !(error instanceof TypeError);
-    if (answered) changeDraft({ unanswered: false });
-    setPoint({ stage: "write", sending: false, error: answered ? (error as Error).message : null });
+    let said = answered ? (error as Error).message : null;
+    if (answered) {
+      changeDraft({ unanswered: false });
+      // Before Send can be pressed again the page shows where it goes now, or why it goes nowhere.
+      await queries.invalidateQueries({ queryKey: keys.suggest.ready });
+      const now = queries.getQueryData<Goes>(keys.suggest.ready);
+      if (now?.ready === false && now.reason) said = now.reason;
+    }
+    setPoint({ stage: "write", sending: false, error: said });
   }
 }
 
@@ -98,7 +108,7 @@ export default function Point() {
           error={error}
           onAgain={() => setPoint({ stage: "pick", error: null })}
           onClose={closeSheet}
-          onSend={() => void send(queries)}
+          onSend={(goes) => void send(queries, goes)}
           onList={list}
         />
       )}

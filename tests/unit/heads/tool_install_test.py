@@ -138,6 +138,16 @@ def test_the_heads_command_preflight_does_not_claim_other_tools_names(target):
     assert (target.binary / "unrelated").is_symlink()
 
 
+def test_a_dead_command_beside_an_installed_tool_is_pointed_at_it_again_and_not_removed(target):
+    write_tool(target)
+    command, gone = target.binary / "heinzel", target.store / "gone"
+    command.unlink()
+    command.symlink_to(gone)
+    with pytest.raises(HeinzelError, match="Point it at hz again with `ln -sfn ") as refused:
+        tool._identities(target)
+    assert f"{command} points to {gone}, " in str(refused.value)
+
+
 @pytest.mark.parametrize("kind", ["file", "foreign-link", "dangling-link"])
 def test_initial_command_collisions_are_refused_without_invoking_uv(target, monkeypatch, kind):
     command = target.binary / "heinzel"
@@ -149,7 +159,7 @@ def test_initial_command_collisions_are_refused_without_invoking_uv(target, monk
         command.symlink_to(foreign if kind == "foreign-link" else target.store / "missing")
     before = command.lstat()
     monkeypatch.setattr(tool.subprocess, "run", lambda *_args, **_kwargs: pytest.fail("Must refuse before uv"))
-    with pytest.raises(HeinzelError, match=r"another installation|unresolved"):
+    with pytest.raises(HeinzelError, match=r"another installation|which does not exist. Remove the link"):
         run_tool(COMMAND, target, EXPECTED)
     assert command.lstat().st_ino == before.st_ino
     assert foreign.read_text() == "keep me"

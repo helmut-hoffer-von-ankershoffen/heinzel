@@ -254,7 +254,7 @@ export const PAGES: Page[] = [
     title: "System",
     icon: Cpu,
     heading: "computer",
-    owns: ["system"],
+    owns: ["system", "suggest"],
     keywords: "directory",
   },
 ];

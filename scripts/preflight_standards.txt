@@ -109,6 +109,7 @@ tests/unit/release_version_test.py
 tests/unit/review_tier_test.py
 tests/unit/scripts_test.py
 tests/unit/ship_test.py
+tests/unit/site_check_test.py
 tests/unit/site_privacy_test.py
 tests/unit/sonar_ratings_test.py
 tests/unit/stable_update_test.py

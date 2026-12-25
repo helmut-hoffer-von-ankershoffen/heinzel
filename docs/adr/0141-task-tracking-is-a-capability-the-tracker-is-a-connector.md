@@ -58,6 +58,16 @@ tracker be the system of record, and gives every head and every agent the same b
   which is what "Released in" shows and what measures ask-to-release.
 - The board is reachable by other agents through the tracker's own CLI and API on the machine, and over the user's
   private network with per-client tokens; never on the public internet.
+- What a person suggests about Heinzel has a tracker of its own: the setting `suggest.tracker` names the adapter, and
+  sending, the list and the background job use that one, whatever `[capabilities]` binds. The bound tracker may be an
+  employer's, so it never steps in: while the setting is empty, or names an adapter that is missing or can only be
+  read, nothing is sent and one sentence says what to choose. The kernel resolves it where a requester's requirement is
+  resolved, from `ModuleSettings.own_adapters`, so the heads, `doctor` and the matrix of who reads and writes what see
+  the same adapter. Only a built-in module may name one: a plugin would write into a connector the person did not bind
+  for it. Each entry of the list keeps the adapter it went to and is looked up only there. One that an older hz sent
+  without writing the adapter down is taken up by the chosen adapter only if that has an issue at the same address; a
+  key alone may be a stranger's. The adapter is asked for it once a day for two weeks, in a question of its own. Send
+  from the app names the adapter and the project the page showed, and is refused if they are others by then.
 
 ### Consequences
 
