@@ -102,9 +102,17 @@ final class MenuBarSectionStore {
         persist()
     }
 
+    /// The sections of one place that Settings shows. One that the workspace's last list no longer names is left out:
+    /// there is nothing to switch on. Its choice stays saved, for the day a plugin offers it again.
+    func shown(_ place: MenuBarPlace) -> [MenuBarSectionChoice] {
+        choices.filter { MenuBarSections.place(of: $0.id) == place && listed($0.id) }
+    }
+
+    /// One step among the rows a person sees, past the ones left out.
     func move(_ id: String, by step: Int) {
-        choices = MenuBarSections.moved(choices, id: id, by: step)
-        persist()
+        let rows = shown(MenuBarSections.place(of: id)).map(\.id)
+        guard let at = rows.firstIndex(of: id), rows.indices.contains(at + step) else { return }
+        drop(id, onto: rows[at + step])
     }
 
     /// Drops `id` into the place of `target` (a drag inside one group).
@@ -114,7 +122,8 @@ final class MenuBarSectionStore {
               let to = choices.firstIndex(where: { $0.id == target }) else { return }
         let steps = choices.indices.filter { MenuBarSections.place(of: choices[$0].id) == MenuBarSections.place(of: id) }
         guard let a = steps.firstIndex(of: from), let b = steps.firstIndex(of: to) else { return }
-        move(id, by: b - a)
+        choices = MenuBarSections.moved(choices, id: id, by: b - a)
+        persist()
     }
 
     func restore() {
@@ -274,7 +283,7 @@ struct MenuBarSettingsView: View {
 
     @ViewBuilder
     private func group(_ title: String, place: MenuBarPlace) -> some View {
-        let rows = store.choices.filter { MenuBarSections.place(of: $0.id) == place }
+        let rows = store.shown(place)
         VStack(alignment: .leading, spacing: 4) {
             Text(title).font(.headline)
             if rows.isEmpty {
@@ -289,18 +298,13 @@ struct MenuBarSettingsView: View {
 
     private func row(_ choice: MenuBarSectionChoice) -> some View {
         let name = store.title(choice.id)
-        let listed = store.listed(choice.id)
         return HStack(spacing: 8) {
             Image(systemName: "line.3.horizontal").foregroundStyle(.secondary).accessibilityHidden(true)
                 .draggable(choice.id)
             Toggle(name.title, isOn: Binding(get: { choice.on }, set: { store.setOn(choice.id, $0) }))
-                .disabled(!listed)
             Spacer()
             Text(name.origin.map { "from \($0)" } ?? (choice.id.hasPrefix(MenuBarSections.widgetPrefix) ? "" : "Built in"))
                 .font(.callout).foregroundStyle(.secondary).frame(width: 130, alignment: .trailing)
-            if !listed {
-                Text("Shown again when the workspace is online.").font(.caption).foregroundStyle(.secondary)
-            }
         }
         .dropDestination(for: String.self) { items, _ in
             guard let id = items.first else { return false }
