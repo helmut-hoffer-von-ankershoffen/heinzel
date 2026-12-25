@@ -1258,7 +1258,75 @@ def test_human_decline_revokes_the_pending_mcp_handoff(kernel, tmp_path):
 
     anyio.run(mcp_cannot_use_declined_action)
     current = client.get("/api/heinzel/session", headers=AUTH, params={"session_id": session_id}).json()
-    assert current["schedule"]["status"] == "proposed"
+    assert current["schedule"] is None  # the no is the Heinzel's too: it asks no more
+
+
+def _asked_check_in(client, name):
+    """A Heinzel whose check-in waits for the person on a card, as chat id, action id and session id."""
+    created = client.post("/api/heinzel/new-chat", headers=AUTH, json={"request_id": f"{name}-create", "name": "Moss"})
+    session_id = created.json()["session_id"]
+    schedule = client.post(
+        "/api/heinzel/propose-check-in",
+        headers=AUTH,
+        json={"session_id": session_id, "request_id": f"{name}-schedule", "timezone": "UTC"},
+    ).json()["schedule"]
+    proposal = stage_schedule(client, session_id, activation_arguments(session_id, schedule, f"{name}-action")).json()
+    return proposal["id"], proposal["actions"][0]["id"], session_id
+
+
+def _waiting(client, session_id):
+    listed = client.get("/api/heinzel/sessions", headers=AUTH).json()["sessions"]
+    return next((row["activity"], row["waiting_count"]) for row in listed if row["session_id"] == session_id)
+
+
+def test_no_to_a_check_in_takes_the_question_away_and_it_can_be_asked_anew(kernel, tmp_path):
+    client = web_client(kernel, tmp_path)
+    chat_id, action, session_id = _asked_check_in(client, "no-check-in")
+    assert _waiting(client, session_id) == ("waiting_for_you", 1)
+
+    declined = client.post(
+        "/api/system/runner/chat/decline", headers=AUTH, params={"session": chat_id, "action": action}
+    )
+
+    assert declined.status_code == 200, declined.text
+    assert declined.json()["actions"][0]["status"] == "declined"
+    assert _waiting(client, session_id) == ("idle", 0)
+    # Written where the question is kept, so a new hz, or another browser, does not ask it again either.
+    with kernel.resolve(CurrentUser).local("cli"):
+        journal = PersonalSessionRepository(kernel.resolve(CurrentUser)).control_read(session_id).events
+    assert [event.kind for event in journal][-2:] == ["contract.proposed", "check-in.declined"]
+    reopened = client.get("/api/heinzel/session", headers=AUTH, params={"session_id": session_id}).json()
+    assert reopened["schedule"] is None
+    assert [(item["version"], item["status"]) for item in reopened["contracts"]] == [(1, "rejected")]
+    again = client.post(
+        "/api/heinzel/propose-check-in",
+        headers=AUTH,
+        json={"session_id": session_id, "request_id": "no-check-in-again", "timezone": "UTC"},
+    )
+    assert again.status_code == 200, again.text
+    assert again.json()["schedule"]["status"] == "proposed"
+    assert _waiting(client, session_id) == ("waiting_for_you", 1)
+
+
+def test_a_no_that_cannot_be_recorded_says_so_and_the_question_stays(kernel, tmp_path, monkeypatch):
+    client = web_client(kernel, tmp_path)
+    chat_id, action, session_id = _asked_check_in(client, "no-disk")
+
+    def full_disk(*_):
+        msg = "The answer could not be saved; free some disk space and try again"
+        raise HeinzelError(msg)
+
+    monkeypatch.setattr("heinzel.modules.heinzel._session_crud.SessionCrud.decline", full_disk, raising=False)
+
+    refused = client.post(
+        "/api/system/runner/chat/decline", headers=AUTH, params={"session": chat_id, "action": action}
+    )
+
+    assert refused.status_code == 400, refused.text
+    assert "could not be saved" in refused.text
+    shown = client.get("/api/system/runner/chat/show", headers=AUTH, params={"session": chat_id}).json()
+    assert shown["actions"][0]["status"] == "pending"
+    assert _waiting(client, session_id) == ("waiting_for_you", 1)
 
 
 @pytest.mark.parametrize(

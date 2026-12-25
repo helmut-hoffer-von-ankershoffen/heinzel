@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import type { SchemaNotice } from "@/api/client";
@@ -151,6 +151,31 @@ describe("The notification center", () => {
 });
 
 describe("The notification center's actions", () => {
+  it("closes on a press beside it, which presses nothing else, and gives the focus back to the bell", async () => {
+    mockApi({
+      ...shell,
+      "/api/system/doctor": doctor,
+      "/api/system/daemon/jobs": [],
+      "/api/system/notify/list": { notices: [checkIn], waiting: 0, native: "" },
+    });
+    const { container, router } = renderAt("/doctor");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: /notifications|^Notifications/i }));
+    const panel = await screen.findByRole("region", { name: "Notifications" });
+    // A press inside is one of the panel's own.
+    await user.click(within(panel).getByRole("tab", { name: "Health" }));
+    expect(panel).toBeInTheDocument();
+    // The page beside it lies under a cover, one layer below the panel: what is there never gets the press.
+    const cover = container.querySelector<HTMLElement>("[data-pane-cover]");
+    if (!cover) throw new Error("Nothing covers the page beside the notifications");
+    expect(cover).toHaveClass("fixed", "inset-0", "z-[calc(var(--layer-popover)-1)]");
+    await user.click(cover);
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Notifications" })).not.toBeInTheDocument());
+    expect(container.querySelector("[data-pane-cover]")).toBeNull();
+    expect(router.state.location.search).toBe("");
+    await waitFor(() => expect(screen.getByRole("button", { name: /notifications|^Notifications/i })).toHaveFocus());
+  });
+
   it("closes from the title row and keeps Mark all read in the bottom row after the test", async () => {
     mockApi({
       ...shell,

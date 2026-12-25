@@ -72,6 +72,8 @@ describe("TopBar title", () => {
     expect([plugin?.textContent, page?.textContent]).toEqual(["Heinzel Media:", " Drafts"]);
     expect(plugin).toHaveClass("shrink-[999]");
     expect(page).not.toHaveClass("shrink-[999]");
+    // The space after the colon leads the second part, where a plain cut line would swallow it.
+    expect(page).toHaveClass("whitespace-pre");
   });
 });
 
@@ -380,7 +382,11 @@ describe("compact TopBar menus", () => {
     const copyText = vi.spyOn(navigator.clipboard, "writeText");
     const title = screen.getByRole("button", { name: "Doctor" });
     await user.click(title);
-    const menu = screen.getByRole("menu", { name: "Doctor" });
+    // It holds things to do with this page, not other pages, and says so before and after it opens.
+    expect(title).toHaveAttribute("title", "Copy this page’s link or command");
+    const menu = screen.getByRole("menu", { name: "This page: Doctor" });
+    expect(within(menu).getByText("This page")).toBeVisible();
+    expect(within(menu).getByText("hz system doctor")).not.toHaveClass("truncate");
     const command = within(menu).getByRole("menuitem", { name: /Copy the hz command/ });
     const link = within(menu).getByRole("menuitem", { name: "Copy link to this screen" });
     expect(within(menu).getAllByRole("menuitem")).toEqual([command, link]);

@@ -111,7 +111,8 @@ checked in review like the brand rules:
 3. **No empty bands or decorative gaps.** Spacing comes from one compact scale (Tailwind steps 1, 1.5, 2, 3, 4);
    a gap larger than that needs a reason.
 4. **Chrome earns its space.** Sidebars, footers, side panes and toasts are collapsible and hidden when empty. Rarely
-   needed facts live in hover, focus or tap panes, never in persistent text.
+   needed facts live in hover, focus or tap panes, never in persistent text. A sign in the bottom bar says its name
+   beside it while the bar has room, what needs attention first; a name never takes another sign's place.
 5. **Content takes all remaining space** on desktop, tablet and phone: no fixed widths that leave the rest empty, no
    chrome that stays when it has nothing to say. Under 480 px a page has the whole width: no rail beside it. The
    navigation is at the thumb, in the bottom bar (the menu, Today, Notifications, Search and what the person opens most)

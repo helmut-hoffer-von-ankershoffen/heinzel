@@ -4,6 +4,7 @@ import { Palette } from "lucide-react";
 import { describe, expect, it } from "vitest";
 import type { SchemaNavEntry, SchemaPluginInfo } from "@/api/client";
 import { ICONS } from "@/components/Contributions";
+import type { ViewEntry } from "@/plugins/Views";
 import { config, shell } from "@/test/fixtures";
 import { expectAccessible, mockApi } from "@/test/render";
 import { renderAt } from "@/test/renderApp";
@@ -315,5 +316,51 @@ describe("navigation declared by any installed provider", () => {
     expect(sourceLabel(provider, false, "https://github.com/acme-example/heinzel-harbor")).toBe("Custom");
     expect(sourceLabel(provider, true, "https://github.com/acme-example/heinzel-harbor")).toBe("Private");
     expect(sourceLabel(provider, false, "https://github.com/acme-example/heinzel-harbor")).toBe("Custom");
+  });
+
+  it("marks a plugin's entry on every page of that plugin, and as the page itself only where it leads", async () => {
+    const page = (route: string, title: string): ViewEntry => ({
+      id: `media:${route}`,
+      module: "media",
+      plugin: "heinzel-media",
+      title,
+      slot: "page",
+      route,
+      abi: 1,
+      actions: {},
+      bundle: null,
+      fallback: "Needs a newer Heinzel.",
+      order: 50,
+      problem: null,
+      refresh: 60,
+      section: null,
+      source: null,
+      styles: [],
+    });
+    const media: SchemaNavEntry = {
+      ...entry,
+      id: "media:pages",
+      module: "media",
+      plugin: "heinzel-media",
+      title: "Media",
+      sidebar: { kind: "navigate", path: "/media" },
+    };
+    mockApi({
+      ...answers,
+      "/api/system/ui/navigation": [entry, media],
+      "/api/system/ui/views": [page("/media", "Media"), page("/media/universe", "Media: Universe")],
+    });
+    for (const [path, current] of [
+      ["/media/universe", "true"],
+      ["/media", "page"],
+      ["/doctor", null],
+    ] as const) {
+      const { unmount } = renderAt(path);
+      const link = await screen.findByRole("link", { name: "Media" });
+      if (current) await waitFor(() => expect(link).toHaveAttribute("aria-current", current));
+      else expect(link).not.toHaveAttribute("aria-current");
+      expect(screen.getByRole("link", { name: "Local conditions" })).not.toHaveAttribute("aria-current");
+      unmount();
+    }
   });
 });

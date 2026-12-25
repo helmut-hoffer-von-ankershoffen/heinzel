@@ -1,4 +1,5 @@
-// The right sidebar is resizable: drag, keyboard, persistence across reload, the terminal refits, no handle on a phone.
+// The right sidebar and the left column are resizable: drag, keyboard, persistence across reload, the terminal refits,
+// no handle on a phone. The left column folds in a narrow window and comes back in a wide one.
 // Usage: node e2e/sidebar-resize.mjs URL SCREENSHOT_DIR
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
@@ -58,6 +59,38 @@ try {
   await page.getByRole("separator", { name: "Resize sidebar" }).dblclick();
   assert.equal(await widthOf(), 384);
   await page.screenshot({ path: join(shots, "sidebar-resize.png") });
+
+  const column = page.getByRole("complementary", { name: "Main" });
+  const columnIs = (width) =>
+    page.waitForFunction(
+      (expected) =>
+        Math.abs((document.querySelector('aside[aria-label="Main"]')?.getBoundingClientRect().width ?? 0) - expected) <=
+        1,
+      width,
+      { timeout: 5000 },
+    );
+  const edge = page.getByRole("separator", { name: "Resize navigation" });
+  const left = await column.boundingBox();
+  assert.equal(Math.round(left.width), 256);
+  await page.mouse.move(left.x + left.width, y);
+  await page.mouse.down();
+  await page.mouse.move(left.x + left.width + 80, y, { steps: 6 });
+  await page.mouse.up();
+  await columnIs(336);
+  await page.setViewportSize({ width: 900, height: 900 });
+  await columnIs(56);
+  assert.equal(await edge.count(), 0, "a folded column has no edge to pull");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await columnIs(336);
+  await page.reload();
+  await columnIs(336);
+  await edge.focus();
+  // As wide as it goes, the chat still stands beside the page.
+  await page.keyboard.press("End");
+  assert.equal(await page.locator('[data-placement="beside"]').count(), 1);
+  await edge.dblclick();
+  await columnIs(256);
+  result.column = "pulled, folded and back";
   await context.close();
 
   const phone = await browser.newContext({
@@ -69,7 +102,7 @@ try {
   await small.goto(url);
   await openTerminal(small);
   await small.getByRole("region", { name: "Terminal", exact: true }).waitFor();
-  assert.equal(await small.getByRole("separator", { name: "Resize sidebar" }).count(), 0);
+  assert.equal(await small.getByRole("separator", { name: /^Resize / }).count(), 0);
   result.phone = "no handle";
   await phone.close();
 } finally {

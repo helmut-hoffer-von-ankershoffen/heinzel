@@ -47,6 +47,8 @@ import { FailureLine } from "@/chat/FailureLine";
 import { aboutAccess, type Ended, leaveTurn, reasonOf } from "@/chat/failedTurn";
 import { HeinzelActions } from "@/chat/HeinzelActions";
 import { HeinzelHeader } from "@/chat/HeinzelHeader";
+import { LeftMessage } from "@/chat/LeftMessage";
+import { keepLeftReason } from "@/chat/leftTurns";
 import { MessageState } from "@/chat/MessageState";
 import { DayHeading, MessageTime } from "@/chat/MessageTime";
 import { ModelPolicyReviewCard, supportedPolicy } from "@/chat/ModelPolicyReviewCard";
@@ -936,6 +938,7 @@ function DurableSessionView({
     if (!pending) return;
     void settle(pending.request_id, pending.accepted === true, beginOwn, (ended) => {
       setError(false);
+      if (ended === "left") keepLeftReason(sessionId, pending.request_id, pending.reason);
       // Words that hz never got are not lost: they are in the composer again.
       if (ended === "unsent") updateComposer((now) => ({ pending: null, text: withWords(now.text, pending.message) }));
       else dropPending(pending.message);
@@ -1102,6 +1105,7 @@ function DurableSessionView({
       rememberChat(updated, approvalChat.id);
       const decided = updated.actions?.find((item) => item.id === action)?.status;
       if (decided === "done" || decided === "failed" || decided === "declined") forgetApprovalChat();
+      if (decided === "declined") setCheckInOpen(false);
     } catch (reason) {
       setScheduleError(true);
       setScheduleErrorMessage(visibleScheduleError(reason));
@@ -1475,7 +1479,17 @@ function DurableSessionView({
                 ) : isHead ? (
                   waitingLine("head", own)
                 ) : isLeft ? (
-                  <MessageState kind="left" />
+                  <LeftMessage
+                    sessionId={sessionId}
+                    message={message}
+                    own={own}
+                    settings={aiSettings}
+                    disabled={sendBlocked}
+                    sent={(query.data?.messages ?? [])
+                      .slice(index + 1)
+                      .some((next) => next.role === "user" && next.text === message.text)}
+                    onRetry={() => void send(anew(message.text))}
+                  />
                 ) : own &&
                   message.seq > lastReply &&
                   message.status === "pending" &&
