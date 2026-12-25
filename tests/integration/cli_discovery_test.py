@@ -93,7 +93,7 @@ def test_schema_v1_keeps_builtin_parameter_types_and_choices(make_kernel):
     commands = command_catalog(CliHarness(make_kernel(builtins=True)))
     expected = {
         ("hz setup", "answers"): ("file", None),
-        ("hz ai usage", "period"): ("choice", ["today", "week"]),
+        ("hz ai usage", "period"): ("choice", ["today", "week", "month"]),
         ("hz chat send", "effort"): ("choice", ["", "low", "medium", "high", "xhigh", "max"]),
         ("hz system serve daemon", "interval"): ("_duration", None),
     }
