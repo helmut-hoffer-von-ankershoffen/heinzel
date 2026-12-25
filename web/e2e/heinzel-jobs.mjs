@@ -118,6 +118,11 @@ function workspace({
     zone: "Europe/Berlin",
     home: "/Users/ada",
     readable: ["work-items", "calendar"],
+    sources: [
+      { data: "work-items", provider: "github", others: [], problem: "" },
+      { data: "mail", provider: "larch-mail", others: [], problem: "" },
+      { data: "calendar", provider: "larch-days", others: [], problem: "" },
+    ],
   });
   const session = () => ({
     session_id: pip,
@@ -176,6 +181,7 @@ function workspace({
         { name: "codex", title: "Codex", core_engine: false, plugin: null, models: [] },
       ],
     }),
+    "/api/org/calendars": () => ({ provider: "larch-days", read: ["Ada", "Family"], switched_off: [], problem: null }),
     "/api/ai/models": () => ({ access: "claude-code", title: "Claude Code", billing: "plan", models: [], efforts: [] }),
     "/api/heinzel/data-rights": () => ({
       session_id: pip,
@@ -427,9 +433,9 @@ async function day(options) {
   await press(may.getByRole("button", { name: "Let it read: your calendars" }));
   const ask = may.getByRole("region", { name: "Let Pip use this in its jobs?" });
   await says(ask, [
-    "Reads your calendars",
+    "Reads your calendars: Ada and Family",
     "Only reads, changes and deletes nothing",
-    "What it reads goes to Claude, which writes the report",
+    "What it reads goes to Claude",
     "For all of its jobs, until you take it back",
   ]);
   await sound("may-ask", may);
@@ -641,10 +647,10 @@ async function created(options) {
       [
         "Morning brief, every day at 07:00",
         "Shows its report on your Today page",
-        "Reads your mail",
-        "Reads your calendars",
+        "Reads your mail: Larch Mail",
+        "Reads your calendars: Ada and Family",
         "Only reads, changes and deletes nothing",
-        "What it reads goes to Claude, which writes the report",
+        "What it reads goes to Claude",
         "Uses a little of your Claude plan",
         "Change, pause or retire Helga at any time",
       ],

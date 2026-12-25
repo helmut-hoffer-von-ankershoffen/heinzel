@@ -62,10 +62,11 @@ export const sourceOf = (may: May, sources: readonly Source[]) =>
 function useSource({ may, source }: SourceProps): { from: string; without: string; wrong: string } {
   const isCalendar = nameOf(may) === "calendar";
   const { data } = useCalendars(isCalendar);
-  const calendars = isCalendar ? data : undefined; // a read of the row above stands in the cache for every row
-  const wrong = source?.problem || calendars?.problem || "";
-  const names = calendars?.read.length ? named(calendars.read) : "";
-  const off = calendars?.switched_off.length ? t("jobs.access.off", { names: named(calendars.switched_off) }) : "";
+  // The answer stands in the cache for every row, and it is only about this one.
+  const { read = [], switched_off = [], problem = "" } = (isCalendar && data) || {};
+  const wrong = source?.problem || problem || "";
+  const names = named(read);
+  const off = switched_off.length ? t("jobs.access.off", { names: named(switched_off) }) : "";
   const others = source?.others.length
     ? t("jobs.access.others", { names: named(source.others.map((other) => displayName(other))) })
     : "";

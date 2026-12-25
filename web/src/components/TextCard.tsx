@@ -37,9 +37,9 @@ function Origin({ widget }: { widget: WholeText }) {
   );
 }
 
-/** What stands at once, in rem (`max-h-96`): about a morning brief. A little more than that stands whole, too. */
-const FOLDED = 24;
-const A_LITTLE_MORE = 6;
+/** What stands of a long text, in rem (`max-h-128`). A morning brief of 150 words, 42 rem on a phone, stands whole. */
+const FOLDED = 32;
+const A_LITTLE_MORE = 12;
 
 /** The start of a long text, and all of it on a press or once the keyboard goes into it. */
 function Fold({ active, children }: { active: boolean; children: ReactNode }) {
@@ -67,7 +67,7 @@ function Fold({ active, children }: { active: boolean; children: ReactNode }) {
         id={id}
         data-folded={folded || undefined}
         className={cn(
-          folded && "max-h-96 overflow-hidden [mask-image:linear-gradient(to_bottom,black_80%,transparent)]",
+          folded && "max-h-128 overflow-hidden [mask-image:linear-gradient(to_bottom,black_80%,transparent)]",
         )}
         onFocusCapture={() => setOpen(true)}
       >
@@ -91,9 +91,14 @@ function Fold({ active, children }: { active: boolean; children: ReactNode }) {
 }
 
 /** hz's own lines about a report, such as what could not be read: plain text, never folded, before the first word of it. */
-export const Notes = ({ notes }: { notes: readonly string[] }) =>
+export const Notes = ({ notes, calm = false }: { notes: readonly string[]; calm?: boolean }) =>
   notes.length > 0 && (
-    <ul className="mt-2 flex flex-col gap-1 border-l-2 border-warn pl-3 text-sm [overflow-wrap:anywhere]">
+    <ul
+      className={cn(
+        "mt-2 flex flex-col gap-1 border-l-2 pl-3 text-sm [overflow-wrap:anywhere]",
+        calm ? "border-border" : "border-warn",
+      )}
+    >
       {notes.map((note) => (
         <li key={note}>{note}</li>
       ))}
@@ -143,7 +148,8 @@ export function TextCard({
           </div>
         </div>
       </div>
-      <Notes notes={widget.notes ?? []} />
+      {/* A first report that is being written is nothing to worry about; whatever went wrong is. */}
+      <Notes notes={widget.notes ?? []} calm={!widget.text.trim() && !widget.actions?.length} />
       {/* What a button answers for is always read whole. A newer report starts folded again. */}
       {!widget.text.trim() ? null : widget.actions?.length ? (
         text

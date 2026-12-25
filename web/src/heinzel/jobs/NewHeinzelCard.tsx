@@ -66,7 +66,6 @@ export function NewHeinzelCard({
         </h3>
         <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{role}</p>
       </Portrait>
-      <hr className="border-border" />
       {afterReading && <AfterReading />}
       {/* Never folded: the yes covers these words, and a notification carries the title. */}
       {jobs.map((job) => (
@@ -75,7 +74,7 @@ export function NewHeinzelCard({
           <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{job.task.split("\n").map(seen).join("\n")}</p>
         </div>
       ))}
-      <ul className="flex flex-col gap-2">
+      <ul className="flex flex-col gap-1.5">
         {jobs.map((job) => (
           <Fact key={job.job_id} icon={Clock}>
             {timeWords(job, jobs.length === 1)}

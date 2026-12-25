@@ -54,7 +54,7 @@ export const jobs = {
   "jobs.new.today": "Shows its report on your Today page",
   "jobs.new.noAccess": "Needs no access to anything of yours",
   "jobs.new.onlyReads": "Only reads, changes and deletes nothing",
-  "jobs.new.goesTo": "What it reads goes to {ai}, which writes the report",
+  "jobs.new.goesTo": "What it reads goes to {ai}",
   "jobs.new.end": "Change, pause or retire {name} at any time",
   "jobs.new.problem": "It can't work yet. {problem}",
   "jobs.new.create": "Create {name}",

@@ -39,7 +39,7 @@ it("asks for access with what is new, and one press allows exactly this text", a
   expect(facts()).toEqual([
     "Reads your calendars",
     "Only reads, changes and deletes nothing",
-    "What it reads goes to the AI it uses, which writes the report",
+    "What it reads goes to the AI it uses",
     "For all of its jobs, until you take it back",
   ]);
   expect(screen.queryByText("New")).toBeNull();
