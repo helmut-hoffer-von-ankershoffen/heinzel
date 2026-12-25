@@ -1,12 +1,13 @@
 // One item of the footer: only an icon, in the colour and shape of its state, or a short text; what it says in a pane
 // above it on hover, focus or a click (which pins it), like the clock's. Every footer item is drawn with this, so
 // plugin items get it for free: they declare `tone` as data and the renderer does the rest.
-import { type PointerEvent, type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { AppIcon } from "@/components/PluginIcon";
 import { t } from "@/i18n";
-import { focusReturns, usePaneFocus } from "@/lib/paneFocus";
+import { usePaneFocus } from "@/lib/paneFocus";
 import { placePopover, popoverHeight } from "@/lib/placement";
+import { usePreviewPane } from "@/lib/previewPane";
 import { cn } from "@/lib/utils";
 import { watchViewport } from "@/lib/viewport";
 import { FOOTER_RELOCATED, useFooterVisibility, useOpenFooterOverflow } from "./FooterLayout";
@@ -31,7 +32,6 @@ const WORD: Record<State, string> = {
   bad: "state.bad",
   off: "state.off",
 };
-const CLOSE_DELAY = 200;
 
 export function FooterItem({
   label,
@@ -101,16 +101,16 @@ export function FooterItem({
   // Longest text seen, in characters: monospace `ch` units make the slot's width exact and never smaller.
   const widest = useRef(0);
   if (steady && text) widest.current = Math.max(widest.current, [...text].length);
-  const [hovered, setHovered] = useState(false);
-  const [focused, setFocused] = useState(false);
-  const [pinned, setPinned] = useState(false);
-  const timer = useRef<number | undefined>(undefined);
   const wrapper = useRef<HTMLSpanElement>(null);
   const pane = useRef<HTMLDivElement>(null);
   const [positioned, setPositioned] = useState(false);
   const position = useRef<(() => void) | null>(null);
   const section = useRef<HTMLElement>(null);
   const visible = useFooterVisibility();
+  const preview = usePreviewPane({ shown: visible, parts: [wrapper, pane] });
+  const { pinned, close } = preview;
+  const pin = useRef(preview.pin);
+  pin.current = preview.pin;
   const id = useId();
   const openOverflow = useOpenFooterOverflow();
   const pendingPin = useRef(false);
@@ -119,7 +119,7 @@ export function FooterItem({
   useEffect(() => {
     if (openRequest <= handled.current) return;
     handled.current = openRequest;
-    if (visible) setPinned(true);
+    if (visible) pin.current();
     else {
       pendingPin.current = true;
       openOverflow?.(true);
@@ -128,20 +128,13 @@ export function FooterItem({
   useEffect(() => {
     if (visible && pendingPin.current) {
       pendingPin.current = false;
-      setPinned(true);
+      pin.current();
     }
   }, [visible]);
-  const open = visible && !quiet && (hovered || focused || pinned);
+  const open = preview.open && !quiet;
   // In development and tests, an open pane that breaks the structure fails loudly, on each render and late change.
   const structured = useRef(!freeform);
   structured.current = !freeform;
-  useEffect(() => {
-    if (!visible) {
-      setHovered(false);
-      setFocused(false);
-      setPinned(false);
-    }
-  }, [visible]);
   useLayoutEffect(() => {
     if (!open) {
       setPositioned(false);
@@ -202,22 +195,6 @@ export function FooterItem({
     if (open && structured.current && pane.current) assertFooterPane(pane.current);
     if (open) position.current?.();
   });
-  useEffect(() => () => window.clearTimeout(timer.current), []);
-  useEffect(() => {
-    if (!pinned) return;
-    const outside = (event: MouseEvent) => {
-      if (!wrapper.current?.contains(event.target as Node) && !pane.current?.contains(event.target as Node))
-        setPinned(false);
-    };
-    window.addEventListener("mousedown", outside);
-    return () => window.removeEventListener("mousedown", outside);
-  }, [pinned]);
-  const close = () => {
-    window.clearTimeout(timer.current);
-    setHovered(false);
-    setFocused(false);
-    setPinned(false);
-  };
   // Hover and focus only preview it: the focus goes in with the click that pins it.
   usePaneFocus({
     open,
@@ -227,49 +204,17 @@ export function FooterItem({
     onClose: close,
     into: pinned ? "pane" : "none",
   });
-  // Only a mouse that moves here hovers. When something above closes, the browser reports the resting mouse as entering
-  // what appears under it, and a touch never leaves: either way the pane would open, or stay, over the panel tabs.
-  const hover = (event: PointerEvent) => {
-    if (event.pointerType === "touch") return;
-    window.clearTimeout(timer.current);
-    setHovered(true);
-  };
   const leave = () => {
     close();
     openOverflow?.(false);
   };
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: hover and focus only show what the button opens on click
-    <span
-      ref={wrapper}
-      className="relative inline-flex shrink-0"
-      data-state={state}
-      onPointerMove={hover}
-      onMouseLeave={() => {
-        window.clearTimeout(timer.current);
-        timer.current = window.setTimeout(() => setHovered(false), CLOSE_DELAY);
-      }}
-      onFocus={() => {
-        if (!focusReturns()) setFocused(true);
-      }}
-      onBlur={(event) => {
-        if (
-          !wrapper.current?.contains(event.relatedTarget as Node | null) &&
-          !pane.current?.contains(event.relatedTarget as Node | null)
-        )
-          setFocused(false);
-      }}
-    >
+    // Hover and focus only show what the button opens on click
+    <span ref={wrapper} className="relative inline-flex shrink-0" data-state={state} {...preview.area}>
       <button
         type="button"
-        onClick={
-          onActivate ??
-          (() => {
-            // The press itself can have focused the button: the second one closes the pane all the same.
-            if (pinned) setFocused(false);
-            setPinned(!pinned);
-          })
-        }
+        onClick={onActivate ?? preview.press}
+        {...preview.line}
         disabled={disabled}
         aria-expanded={onActivate ? undefined : open}
         aria-label={
@@ -312,7 +257,7 @@ export function FooterItem({
       {open &&
         createPortal(
           // The pane shares hover/focus with its trigger across the small gap, and stays above body-portaled media.
-          // biome-ignore lint/a11y/noStaticElementInteractions: hover only previews what the trigger opens on click
+          // biome-ignore lint/a11y/noStaticElementInteractions: focus in the pane keeps it open
           <div
             ref={pane}
             id={id}
@@ -323,12 +268,8 @@ export function FooterItem({
               pinned ? "z-[calc(var(--layer-popover,40)+1)]" : "z-[var(--layer-popover,40)]",
             )}
             style={{ visibility: positioned ? undefined : "hidden" }}
-            onPointerMove={hover}
-            onMouseLeave={() => {
-              window.clearTimeout(timer.current);
-              timer.current = window.setTimeout(() => setHovered(false), CLOSE_DELAY);
-            }}
-            onFocus={() => setFocused(true)}
+            // The pointer's events reach the span around the button too: for React the pane is inside it.
+            onFocus={preview.focusInside}
           >
             <PaneLeave.Provider value={leave}>
               <section

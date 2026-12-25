@@ -87,7 +87,7 @@ import { HeinzelFace } from "@/components/HeinzelFace";
 import { HideToast, useWidgetVisibility } from "@/components/HiddenWidgets";
 import { MACHINE_ENTRY, MachineGallery, MachineNote, type RemoteEntry } from "@/components/MachineGallery";
 import { OperationDialog } from "@/components/OperationDialog";
-import { PaneAction, PaneActions, PaneChrome } from "@/components/PaneActions";
+import { PaneAction, PaneActions, PaneChrome, PaneLeave } from "@/components/PaneActions";
 import { ownIcon } from "@/components/PluginIcon";
 import { Progress } from "@/components/Progress";
 import { ShareBar } from "@/components/ShareBar";
@@ -101,6 +101,7 @@ import { openLink } from "@/lib/openLink";
 import { appCallFor } from "@/lib/operationCalls";
 import { requestOperation } from "@/lib/operationRun";
 import { usePaneFocus } from "@/lib/paneFocus";
+import { usePreviewPane } from "@/lib/previewPane";
 import { cn } from "@/lib/utils";
 import { knownZone, zoneClock, zoneTime } from "@/lib/zoneTime";
 
@@ -565,22 +566,13 @@ function SidebarStatusItem({
 }) {
   const current = useEntry("status", entry, updatedAt);
   const now = useNow(current.item?.live?.kind === "clock" ? 1000 : 30_000);
-  const [open, setOpen] = useState(false);
-  const closing = useRef<number | undefined>(undefined);
   const detailId = useId();
+  const whole = useRef<HTMLSpanElement>(null);
   const box = useRef<HTMLDivElement>(null);
+  const preview = usePreviewPane({ parts: [whole] });
+  const { open } = preview;
   // It stands right after its button and describes it, so the focus stays there.
-  usePaneFocus({ open, pane: box, onClose: () => setOpen(false), into: "none" });
-  // Closed a moment after the pointer leaves, so it can cross the gap up to the detail and its buttons.
-  const show = () => {
-    window.clearTimeout(closing.current);
-    setOpen(true);
-  };
-  const hide = () => {
-    window.clearTimeout(closing.current);
-    closing.current = window.setTimeout(() => setOpen(false), 200);
-  };
-  useEffect(() => () => window.clearTimeout(closing.current), []);
+  usePaneFocus({ open, pane: box, opener: whole, onClose: preview.close, into: "none" });
   const item = current.item;
   if (!item) {
     return current.problem ? (
@@ -595,13 +587,13 @@ function SidebarStatusItem({
   const actions = item.actions ?? [];
   const more = detail.length > 0 || actions.length > 0;
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: hover only previews what the focusable button shows
-    <span className={cn("relative min-w-0", compact ? "block" : "shrink")} onMouseEnter={show} onMouseLeave={hide}>
+    // Hover only previews what the focusable button shows
+    <span ref={whole} className={cn("relative min-w-0", compact ? "block" : "shrink")} {...preview.area}>
       <button
         type="button"
         title={!more ? label : undefined}
-        onClick={() => (item.effect ? run(item.effect) : setOpen((was) => !was))}
-        onFocus={show}
+        onClick={() => (item.effect ? run(item.effect) : preview.press())}
+        {...preview.line}
         aria-expanded={more ? open : undefined}
         aria-describedby={more ? detailId : undefined}
         className={cn(
@@ -654,18 +646,21 @@ function SidebarStatusItem({
               </li>
             ))}
           </ul>
-          <PaneActions>
-            {ordered(actions).map((action) => (
-              <PaneAction
-                key={action.label}
-                icon={action.icon ? ICONS[action.icon] : effectIcon(action.effect)}
-                destructive={destroys(action.effect)}
-                onClick={() => run(action.effect)}
-              >
-                {action.label}
-              </PaneAction>
-            ))}
-          </PaneActions>
+          <PaneLeave.Provider value={preview.close}>
+            <PaneActions>
+              {ordered(actions).map((action) => (
+                <PaneAction
+                  key={action.label}
+                  icon={action.icon ? ICONS[action.icon] : effectIcon(action.effect)}
+                  destructive={destroys(action.effect)}
+                  leaves={action.effect.kind === "navigate"}
+                  onClick={() => run(action.effect)}
+                >
+                  {action.label}
+                </PaneAction>
+              ))}
+            </PaneActions>
+          </PaneLeave.Provider>
         </div>
       )}
     </span>
