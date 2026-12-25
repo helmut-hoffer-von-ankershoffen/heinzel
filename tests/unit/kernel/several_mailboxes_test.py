@@ -192,7 +192,7 @@ def test_several_mails_are_asked_of_their_own_connector_and_stand_in_the_order_a
 def test_a_connector_that_fails_leaves_the_mails_of_the_others(both):
     mail = handle(both, "read")
     assert [each.message.id for each in mail.read_several(["look:gone", "post:1"], 5.0)] == ["post:1"]
-    with pytest.raises(HeinzelError, match="No mail connector could read several: look: look has no mail gone"):
+    with pytest.raises(HeinzelError, match="No mail connector could read several: Look: look has no mail gone"):
         mail.read_several(["look:gone"], 5.0)
 
 

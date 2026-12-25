@@ -50,6 +50,7 @@ keys then also decides which key is used, and no caller has to change.
 3. An account that can't be read is one of `Gathered.failures`, by its name and with a reason for people, or an error of
    its calendar. Only when none can be read does the call fail.
 4. A change goes to the account that holds the thing, a new draft or event to the first.
+   Removing or renaming an account first stops its sign-in that is still open, so nothing comes back afterwards.
 5. A connector keeps each account's sign-in apart and never falls back to another one. What it stores where stands in
    its own documentation.
 
@@ -67,6 +68,9 @@ keys then also decides which key is used, and no caller has to change.
    the person's explicit choice (ADR 0055).
 9. With several bound, hz writes the connector's name before each id it hands out, such as `imap:…`, and takes it off
    again on the way back. So a mail finds back to its mailbox after a restart too. With one bound, ids are untouched.
+   A mail whose adapter names no account, for it reads only one, carries the connector's name. A name that accounts of
+   two connectors share carries the connector too: `Family (Google)`. A connector that is chosen but not there, for its
+   plugin is missing or did not load, is one of the failures.
 10. A reply goes to the connector that holds the mail. A new draft goes to the first one that can write. One that only
     reads says so when it is asked to write.
 11. `read_several` is an optional read: hz asks each connector for its own mails, and reads one after the other where a

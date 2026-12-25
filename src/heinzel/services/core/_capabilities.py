@@ -295,6 +295,12 @@ class Capabilities:
                 serving.append(candidates[0])
         return serving
 
+    def absent(self, capability: str) -> list[tuple[str, str]]:
+        """The bound adapters of `capability` that can't be asked at all, and why: nobody else would name them."""
+        why = {0: "its plugin is not installed or did not load", 2: "two plugins provide it"}
+        counts = ((name, len(self.adapters.get((capability, name), []))) for name in self.bindings(capability)[0])
+        return [(name, why[min(count, 2)]) for name, count in counts if count != 1]
+
     def remember(self, capability: str, refs: Iterable[str | None], source: str) -> None:
         """Note that `source` gave out `refs`, so a later call naming one without a link goes back to it.
 

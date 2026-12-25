@@ -28,7 +28,7 @@ from heinzel.spec._documents import Gathered, SourceFailure
 from heinzel.spec._errors import HeinzelError, NotSupportedError
 from heinzel.spec._lets import host_of
 from heinzel.spec._published import publish_namespace as _publish_namespace
-from heinzel.spec._text import clean_text
+from heinzel.spec._text import clean_text, display_name
 
 if TYPE_CHECKING:
     from heinzel.services.core._capabilities import Capabilities
@@ -77,20 +77,26 @@ def _labelled(value: object, source: str) -> object:
     return value
 
 
-def _named(value: object, source: str, fields: frozenset[str]) -> object:
-    """`value` with every id it holds in `fields`, however deep, as `source:id` (ADR 0200)."""
+def _named(value: object, source: str, fields: frozenset[str], title: str) -> object:
+    """`value` with every id it holds in `fields`, however deep, as `source:id` (ADR 0200).
+
+    An `account` its adapter left empty, for it reads only one, is the connector's `title`: beside another connector
+    nobody would see whose it is.
+    """
     if isinstance(value, list):
-        return [_named(each, source, fields) for each in cast("list[object]", value)]
+        return [_named(each, source, fields, title) for each in cast("list[object]", value)]
     if not fields or not isinstance(value, BaseModel):
         return value
     changed: dict[str, object] = {}
     for name in type(value).model_fields:
         held = getattr(value, name)
-        if isinstance(held, str):
+        if name == "account" and not held:
+            changed[name] = title
+        elif isinstance(held, str):
             if name in fields:
                 changed[name] = f"{source}:{held}"
         elif isinstance(held, (BaseModel, list)):
-            changed[name] = _named(cast("object", held), source, fields)
+            changed[name] = _named(cast("object", held), source, fields, title)
     return value.model_copy(update=changed)
 
 
@@ -104,6 +110,31 @@ def _failures(outcome: object) -> list[SourceFailure]:
         for each in cast("list[object]", given)
         if isinstance(each, SourceFailure)
     ]
+
+
+def _told_apart(
+    results: list[tuple[str, list[object]]], failures: list[tuple[str, SourceFailure]], titles: Mapping[str, str]
+) -> tuple[list[tuple[str, list[object]]], list[SourceFailure]]:
+    """Two connectors may each have an account called Family: then each says of which connector it is."""
+    holders: dict[str, set[str]] = {}
+    for name, items in results:
+        for item in items:
+            holders.setdefault(str(getattr(item, "account", "")).casefold(), set()).add(name)
+    for name, failure in failures:
+        holders.setdefault(failure.source.casefold(), set()).add(name)
+    shared = {account for account, names in holders.items() if len(names) > 1}
+
+    def full(name: str, account: str) -> str:
+        return f"{account} ({titles[name]})" if account.casefold() in shared else account
+
+    def apart(name: str, item: object) -> object:
+        account: object = getattr(item, "account", None)
+        if not isinstance(item, BaseModel) or not isinstance(account, str) or account.casefold() not in shared:
+            return item
+        return item.model_copy(update={"account": full(name, account)})
+
+    told = [(name, [apart(name, item) for item in items]) for name, items in results]
+    return told, [each.model_copy(update={"source": full(name, each.source)}) for name, each in failures]
 
 
 class _Busy(Exception):  # noqa: N818 - an outcome, not an error anyone raises
@@ -295,7 +326,11 @@ class _RoutedHandle:
 
     def _given(self, name: str, result: object) -> object:
         """`result` of the adapter `name` as a requester gets it: with its source, and ids that name it."""
-        return _named(_labelled(result, name), name, self._capability.ids)
+        return _named(_labelled(result, name), name, self._capability.ids, self._title(name))
+
+    def _title(self, name: str) -> str:
+        """The adapter `name` as people know its connector, where what it gives names accounts; else its own name."""
+        return display_name(name) if self._capability.ids else name
 
     def _batched(self, method: str, *args: Any, **kwargs: Any) -> list[object]:  # noqa: ANN401 - as the protocol method
         """Ask each adapter for its own of the items at once; what came, in the order asked.
@@ -325,7 +360,7 @@ class _RoutedHandle:
                 raise outcome
             if isinstance(outcome, BaseException) or not isinstance(outcome, list):
                 why = outcome if isinstance(outcome, BaseException) else _Malformed("answered without a list")
-                failed.append(f"{name}: {_reason(name, why, method, timeout)}")
+                failed.append(f"{self._title(name)}: {_reason(name, why, method, timeout)}")
                 continue
             for each in cast("list[object]", outcome):
                 given = self._given(name, each)
@@ -340,18 +375,26 @@ class _RoutedHandle:
         timeout = self._capabilities.fan_out_timeout
         calls = {name: partial(getattr(handle, method), *args, **kwargs) for name, (_, handle) in self._handles.items()}
         results: list[tuple[str, list[object]]] = []
-        failures: list[SourceFailure] = []
+        failures = [
+            (name, SourceFailure(source=self._title(name), reason=f"{name} is switched on for this, but {why}"))
+            for name, why in self._capabilities.absent(capability.name)
+        ]
         for name, outcome in _gather(calls, timeout, self._capabilities.in_flight):
             checked = outcome if isinstance(outcome, BaseException) else _checked(capability, method, outcome)
             if isinstance(checked, BaseException):
-                failures.append(SourceFailure(source=name, reason=_reason(name, checked, method, timeout)))
+                why = _reason(name, checked, method, timeout)
+                failures.append((name, SourceFailure(source=self._title(name), reason=why)))
                 continue
-            failures += _failures(outcome)
+            failures += [(name, failure) for failure in _failures(outcome)]
             items = [self._given(name, item) for item in checked]
             self._capabilities.remember(capability.name, (ref for item in items for ref in _refs(item)), name)
             results.append((name, items))
+        titles = {name: self._title(name) for name in self._capabilities.bindings(capability.name)[0]}
+        results, told = (
+            _told_apart(results, failures, titles) if capability.ids else (results, [f for _, f in failures])
+        )
         if not results:
-            reasons = "; ".join(f"{failure.source}: {failure.reason}" for failure in failures)
+            reasons = "; ".join(f"{failure.source}: {failure.reason}" for failure in told)
             msg = f"No {capability.name} connector could {method.replace('_', ' ')}: {reasons}."
             raise HeinzelError(msg)
         merged = _interleaved(results)
@@ -361,7 +404,7 @@ class _RoutedHandle:
         limit = bound.arguments.get("limit")
         if isinstance(limit, int) and not isinstance(limit, bool) and limit >= 0:
             merged = merged[:limit]
-        return Gathered(merged, failures)
+        return Gathered(merged, told)
 
 
 _SCHEME = re.compile(r"^([A-Za-z][A-Za-z0-9+.-]*):")
