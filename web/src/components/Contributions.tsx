@@ -1552,7 +1552,7 @@ export function ContributionToggles({ module }: { module: string }) {
   );
 }
 
-/** A widget that declares a place in the menu bar window and the app's "At a glance" group (`menu_bar`, design v3 5.4). */
+/** A widget that declares a place in the menu bar window (`menu_bar`, design v3 5.4). */
 export type MenuBarWidget = SchemaWidgetEntry & {
   menu_bar?: "small" | "medium" | "wide" | null;
   title?: string | null;

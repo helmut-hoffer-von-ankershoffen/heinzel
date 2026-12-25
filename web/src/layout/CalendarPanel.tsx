@@ -1,5 +1,5 @@
 // The app's calendar sidebar (design v3, section 7): the same meeting cards the menu bar window draws, a countdown strip,
-// Today or Week with paging, the calendar chooser, the plugins' "At a glance" group and the reminders at the foot. On a
+// Today or Week with paging, the calendar chooser and the reminders at the foot. On a
 // phone the first card's main actions repeat in a bar above the home indicator.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -27,7 +27,6 @@ import { settled } from "@/calendar/answer";
 import { CountdownStrip } from "@/calendar/CountdownStrip";
 import { CalendarLink, DayWeek, type Event, eventKey, useView, useWeek } from "@/calendar/DayWeek";
 import { EventDetail, useEventDetail } from "@/calendar/EventDetail";
-import { GlanceGroup } from "@/calendar/GlanceSections";
 import { MeetingCards, MeetingProvider, PhoneActionBar, useMeetingContext } from "@/calendar/MeetingCards";
 import { httpsOnly } from "@/calendar/meetings";
 import { OperationDialog } from "@/components/OperationDialog";
@@ -35,7 +34,6 @@ import { PaneAction, PaneActions, PaneTitle } from "@/components/PaneActions";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { isLocalServer } from "@/lib/browser";
-import { contributionPath } from "@/lib/navigation";
 import { requestOperation } from "@/lib/operationRun";
 import { cn } from "@/lib/utils";
 import { useKeyboardOpen } from "@/lib/viewport";
@@ -137,7 +135,6 @@ function Panel({ onClose }: { onClose: () => void }) {
     ...[week, state?.query].filter((read) => read?.data !== undefined).map((read) => read ?? {}),
   );
   const offline = since !== null;
-  const phone = useMediaQuery("(max-width: 639px)");
   // A phone in landscape: the notices, the events and the actions don't fit one above the other, so they scroll together
   // under the title. The largest iPhones are 440 px high then.
   // A short screen, or one the keyboard made short: the whole panel scrolls as one, so that no action ends outside it.
@@ -297,11 +294,6 @@ function Panel({ onClose }: { onClose: () => void }) {
                   disabled={offline}
                   selected={detail.event ? eventKey(detail.event) : null}
                   onSelect={detail.open}
-                />
-                <GlanceGroup
-                  onOpen={() => void navigate("/")}
-                  onDetail={(path) => void navigate(contributionPath(path, window.location))}
-                  phone={phone}
                 />
               </>
             )}

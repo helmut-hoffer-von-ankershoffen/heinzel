@@ -245,7 +245,7 @@ for (const [name, engine] of [
           `${name}/${size}: ${await heading.evaluate((element) => element.outerHTML.slice(0, 300))}`,
         );
       }
-      // Scroll Today's last row to the bottom edge (the glance cards below the agenda would take Today out of view).
+      // Scroll Today's last row to the bottom edge (what comes after it would take Today out of view).
       await todayHeader.evaluate((element) => {
         const box = element.closest("[data-calendar-scroll]");
         box.scrollTop += element.closest("section").getBoundingClientRect().bottom - box.getBoundingClientRect().bottom;
