@@ -10,7 +10,7 @@ from pydantic_ai.usage import RequestUsage
 
 from heinzel import CallIdentity, HeinzelError, JobInactive, SessionEvent, UsageEntry
 from heinzel.kernel import ProcessOutcome
-from heinzel.modules.heinzel import _job_operations, _job_runs
+from heinzel.modules.heinzel import _job_day_tool, _job_operations, _job_runs
 from heinzel.modules.heinzel._job_left import RunFile
 from heinzel.modules.heinzel._job_limit import (
     LIMIT,
@@ -378,10 +378,12 @@ def test_a_person_lowers_it_in_a_sentence_and_hz_says_what_changed(dear, monkeyp
     tools = JobTools(dear.crud, dear.session, None)
     heard = tools.dispatch("day_limit", {"usd": 0.8})
     said = "may use $0.80 a day now. Before: $1.00."
-    assert said in heard
-    monkeypatch.setattr(type(dear.crud.repository), "control_read", None)  # what is saved is said, whatever can be read
-    assert tools.with_changes("Done.").endswith(said)  # hz's line says it; the word it was told to say stays away
-    assert tools.with_changes("And the times are as before.").endswith(f"{said}\n\nAnd the times are as before.")
+    assert f"{said} Your person reads exactly this from hz" in heard  # and nothing else stands before these words
+    assert "Undo" not in heard  # the limit is in no list of changes, so there is none
+    with monkeypatch.context() as unread:  # what is saved is said, whatever can be read
+        unread.setattr(type(dear.crud.repository), "control_read", None)
+        assert tools.with_changes("Done.").endswith(said)  # hz's line says it; the word it was told to say stays away
+        assert tools.with_changes("And the times are as before.").endswith(f"{said}\n\nAnd the times are as before.")
     dear.due()
     again = JobTools(dear.crud, dear.session, None)
     assert "paused until tomorrow" in again.dispatch("day_limit", {"usd": 0.4})
@@ -389,6 +391,22 @@ def test_a_person_lowers_it_in_a_sentence_and_hz_says_what_changed(dear, monkeyp
         with pytest.raises(HeinzelError):
             again.dispatch("day_limit", wrong)
     assert dear.day.usd == 0.4
+
+
+def test_a_lower_limit_that_is_saved_is_never_called_not_done(dear, monkeypatch):
+    dear.job(tell="never")
+    dear.due()
+    saves, saved = _job_day_tool.set_limit, []
+
+    def save(crud, session, usd):
+        saves(crud, session, usd)
+        saved.append(usd)
+        monkeypatch.setattr(_job_day_tool, "limit_of", None)  # nothing can be read any more
+
+    monkeypatch.setattr(_job_day_tool, "set_limit", save)
+    heard = JobTools(dear.crud, dear.session, None).dispatch("day_limit", {"usd": 0.4})
+    assert (saved, dear.day.usd) == ([0.4], 0.4)
+    assert "may use $0.40 a day now. Before: $1.00. They are paused until tomorrow." in heard
 
 
 @pytest.mark.parametrize(

@@ -21,7 +21,7 @@ from heinzel import HeinzelError
 from heinzel.modules.heinzel._job_day import DayAsk, DayLimit, Thinking
 from heinzel.modules.heinzel._job_limit import LEAST, ask_day, dollars, limit_of, set_limit
 from heinzel.modules.heinzel._job_unread import unmarked
-from heinzel.modules.heinzel._said_changes import SAID, one_press
+from heinzel.modules.heinzel._said_changes import SAID_FOR_GOOD, one_press
 from heinzel.spec._model import BaseModel
 
 if TYPE_CHECKING:
@@ -107,28 +107,27 @@ class DayTool:
         """
         before = limit_of(self._crud, self._session)
         go_on, usd = day.go_on and before.until is not None, None if day.no_limit else day.usd
-        lowers = usd is not None and (before.usd is None or usd < before.usd)
+        lower = usd if usd is not None and (before.usd is None or usd < before.usd) else None
         if not go_on and (before.usd is None if day.no_limit else usd in {None, before.usd}):
             msg = "Nothing would change: job_list says how the day stands"
             raise HeinzelError(msg)
-        if go_on or not lowers or heard:
+        if go_on or lower is None or heard:
             asked = DayAsk(usd=usd, no_limit=day.no_limit, go_on=go_on)
             ask_day(self._crud, self._session, asked, after_reading=heard)
             then = "had no limit" if day.no_limit else f"could use {dollars(usd)} a day" if usd is not None else ""
             will_be = " and ".join(filter(None, [then, "would go on today" if go_on else ""]))
             return f"This stands on a card right below your answer. {one_press(f'My jobs {will_be}')}", False
-        set_limit(self._crud, self._session, usd)
         self._before = self._before or before
-        now = limit_of(self._crud, self._session)
-        self.words = _line(name, self._before, now)
-        used = f"About {dollars(now.used_usd)} of it is used today, at list prices."
-        return f"Done, and it counts at once. {self.words} {used} {SAID}", True
+        # Made before it is saved and with nothing read after it: what counts already is never called not done.
+        words = _line(name, self._before, lower, paused=before.counted_usd >= lower)
+        set_limit(self._crud, self._session, lower)
+        self.words = words
+        used = f"Only you hear that about {dollars(before.used_usd)} is used today, at list prices."
+        return f"Done, and it counts at once. {used} {words} {SAID_FOR_GOOD}", True
 
 
-def _line(name: str, before: DayLimit, now: DayLimit) -> str:
-    """What is different about the limit of the Heinzel called `name`, in hz's words; empty when nothing is."""
-    was, is_now = (dollars(each.usd) if each.usd is not None else "no limit" for each in (before, now))
-    if was == is_now:
-        return ""
-    paused = " They are paused until tomorrow." if now.until is not None else ""
-    return f"The jobs of {unmarked(name)} may use {is_now} a day now. Before: {was}.{paused}"
+def _line(name: str, before: DayLimit, usd: float, *, paused: bool) -> str:
+    """What is different about the limit of the Heinzel called `name`, which is `usd` now, in hz's words."""
+    was = dollars(before.usd) if before.usd is not None else "no limit"
+    waits = " They are paused until tomorrow." if paused else ""
+    return f"The jobs of {unmarked(name)} may use {dollars(usd)} a day now. Before: {was}.{waits}"

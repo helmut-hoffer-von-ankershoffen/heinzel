@@ -805,7 +805,7 @@ def test_what_shows_while_it_is_written_is_the_heinzels_alone(house):
     said = house.messages()[-1][1]
     assert len(shown) > 3
     assert "".join(shown) == claims
-    assert said.startswith("The job “Look after my blog” is different now:")
+    assert said.startswith("New Heinzel runs every 30 minutes, day and night now. Next: ")
     assert said.endswith(claims)
 
 
