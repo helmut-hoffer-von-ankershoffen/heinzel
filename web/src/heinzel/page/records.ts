@@ -32,7 +32,11 @@ function unfinished(sessionId: string, start: string): boolean {
 function reads(sessionId: string, authority: number): Record<RecordEntry, () => Promise<boolean>[]> {
   const params = { query: { session_id: sessionId } };
   const one = { query: { session_id: sessionId, cursor: 0, limit: 1 } };
-  const terms = () => holds(api.GET("/heinzel/latest-scheduled-agent-proposal", { params }), (data) => data !== null);
+  let asked: Promise<boolean> | undefined;
+  const terms = () => {
+    asked ??= holds(api.GET("/heinzel/latest-scheduled-agent-proposal", { params }), (data) => data !== null);
+    return asked;
+  };
   return {
     terms: () => [Promise.resolve(unfinished(sessionId, "hz.agent-proposal.")), terms()],
     files: () => [holds(api.GET("/heinzel/personal-artifacts", { params }), (data) => !!data.artifacts?.length)],

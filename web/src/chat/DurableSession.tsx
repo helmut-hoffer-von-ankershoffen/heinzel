@@ -56,6 +56,7 @@ import { Prose } from "@/components/Prose";
 import { StableTextarea } from "@/components/StableInput";
 import { Button } from "@/components/ui/button";
 import { JobAsks } from "@/heinzel/jobs/JobAsks";
+import { useChatFollowsRuns } from "@/heinzel/jobs/queries";
 import { RunLine } from "@/heinzel/jobs/RunLine";
 import { appearanceLook } from "@/heinzel/look";
 import { t } from "@/i18n";
@@ -388,6 +389,7 @@ function DurableSessionView({
     refetchInterval: (current) => answeringElsewhere(current.state.data?.queue_head, pending?.request_id),
   });
   const reading = standing(query);
+  useChatFollowsRuns(sessionId);
   useEffect(() => {
     if (
       searchJump &&

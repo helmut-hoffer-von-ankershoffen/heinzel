@@ -3,6 +3,8 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it } from "vitest";
+import { keys } from "@/api/keys";
+import { queryClient } from "@/app/providers";
 import { dataRights } from "@/test/dataRights";
 import { shell } from "@/test/fixtures";
 import { posted, sessionId } from "@/test/heinzelPage";
@@ -61,6 +63,29 @@ it("says that the person asked for a run, and why one gave no report", async () 
   renderAt(`/heinzel?chat=${sessionId}`);
   expect(await screen.findByText("The folder is not there any more.")).toBeInTheDocument();
   expect(document.querySelector("[data-job-run=failed]")).toHaveTextContent(/^Look after the blog, because you asked/);
+});
+
+it("shows a run in the open chat as soon as the background service has done it", async () => {
+  let ran = false;
+  mockApi(
+    base([], {
+      "/api/heinzel/session": () => ({
+        session_id: sessionId,
+        heinzel_id: sessionId,
+        name: "Pip",
+        messages: ran ? chat({}) : [],
+      }),
+      "/api/heinzel/jobs": () => heinzelJobs({ session_id: sessionId, jobs: [view({ last_run: ran ? run() : null })] }),
+    }),
+  );
+  const client = queryClient();
+  renderAt(`/heinzel?chat=${sessionId}`, client);
+  await waitFor(() => expect(client.getQueryData(keys.heinzel.jobs(sessionId))).toBeDefined());
+  expect(screen.queryByText("The blog is well.")).not.toBeInTheDocument();
+  ran = true;
+  await client.invalidateQueries({ queryKey: keys.heinzel.jobs(sessionId) }); // as its own clock does
+  expect(await screen.findByText("The blog is well.")).toBeInTheDocument();
+  expect(screen.getByText("Look after the blog, 07:25")).toBeInTheDocument();
 });
 
 it("says once why a run failed, where hz answered it", async () => {

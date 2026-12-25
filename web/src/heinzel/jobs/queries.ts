@@ -1,6 +1,7 @@
 // A Heinzel's jobs as the API gives them (`hz heinzel jobs`), and every press on them. One read per Heinzel: the chat,
 // its page and Today share it, so a question answered in one place is gone in the others.
 import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
 import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
 import { HEARTBEAT } from "@/lib/refreshFeedback";
@@ -32,6 +33,19 @@ export const useHeinzelJobs = (sessionId: string, enabled = true) =>
     enabled,
     refetchInterval: ({ state }) => (state.error ? false : running(state.data) ? WORKING_MS : RESTING_MS),
   });
+
+/** An open chat reads itself again when a run begins or ends: its line and its report stand there, whoever began it. */
+export function useChatFollowsRuns(sessionId: string) {
+  const client = useQueryClient();
+  const runs = useHeinzelJobs(sessionId).data?.jobs.map((view) => [view.last_run?.run_id, view.last_run?.outcome]);
+  const now = runs && JSON.stringify(runs);
+  const before = useRef(now);
+  useEffect(() => {
+    if (now === undefined || now === before.current) return;
+    if (before.current !== undefined) void client.invalidateQueries({ queryKey: keys.heinzel.session(sessionId) });
+    before.current = now;
+  }, [client, sessionId, now]);
+}
 
 /** What stands after a press: hz's answer at once, then everything that counts questions or runs. */
 function settle(client: QueryClient, sessionId: string, jobs?: HeinzelJobs) {
