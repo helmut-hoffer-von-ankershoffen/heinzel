@@ -38,20 +38,21 @@ class Room:
 ROOMS: tuple[Room, ...] = (
     Room(
         "day",
-        "Your day comes in",
-        "Mail, calendar, chat, code and tickets. hz reads them with your logins, when a Heinzel needs them.",
+        "With you all day",
+        "It reminds you of the next meeting, answers what you ask and drafts what is due. For that it reads mail, "
+        "calendar, chat, code and tickets, with your logins.",
         "A connector is a plugin that serves a capability, such as mail or a tracker. The credentials hz keeps for you "
         "are in your system's keychain.",
         command="hz system connector list",
     ),
     Room(
         "shelf",
-        "The shelf",
+        "Plugins",
         "{plugins} public plugins, each with its own releases. Take what you need and leave the rest.",
-        "The drawers carry the names you type after hz system plugin add. The acme drawer holds {samples} samples of a "
-        "made-up company, to show how yours could look.",
+        "Each name is what you type after hz system plugin add. A coloured dot marks a connector, a plugin that brings "
+        "in something you already use.",
         link="CATALOG/",
-        action="Open the drawers",
+        action="See the plugins",
     ),
     Room(
         "kernel",
@@ -65,8 +66,8 @@ ROOMS: tuple[Room, ...] = (
     Room(
         "doors",
         "Five doors, one house",
-        "Terminal, web and Mac app, iPhone, coding agents (MCP) and REST. Write an operation once, it opens every "
-        "door.",
+        "The CLI in your terminal, REST for programs, MCP for coding agents, the web, and apps for Mac and iPhone. "
+        "Write an operation once, it opens every door.",
         "A typed Python function becomes a command, a tool and an endpoint. What it may do is declared once too, so an "
         "operation can keep a door shut.",
         command="hz ui open",
@@ -135,18 +136,16 @@ DRAWERS = 20
 
 
 def drawers(plugins: list[Object]) -> list[tuple[str, bool]]:
-    """(name, is a connector) of every drawer: connectors first, and all samples of the made-up company in one.
+    """(name, is a connector) of every plugin but the samples of a made-up company, connectors first.
 
     Raises:
-        ValueError: If the shelf would hide a plugin or runs out of room.
+        ValueError: If there is no plugin to show, or no room for one.
     """
     real = [plugin for plugin in plugins if not plugin["name"].startswith(SAMPLES)]
     real.sort(key=lambda plugin: (plugin.get("category") != "connectors", plugin["name"]))
     found = [(plugin["name"].removeprefix("heinzel-"), plugin.get("category") == "connectors") for plugin in real]
-    if samples := len(plugins) - len(real):
-        found.append((f"acme ×{samples}", False))  # noqa: RUF001 - lettering in a drawing, meant as "times"
     if not found or len(found) > DRAWERS:
-        msg = f"The shelf has {DRAWERS} drawers and the catalog wants {len(found)}: draw a bigger shelf"
+        msg = f"The house has room for {DRAWERS} plugins and the catalog has {len(found)}: draw a bigger room"
         raise ValueError(msg)
     return found
 
@@ -171,8 +170,7 @@ def facts(data: Object, root: Path = ROOT) -> dict[str, str]:
     return {
         "kernel": f"{kernel:,}",
         "share": f"{100 * kernel / total:.0f}",
-        "plugins": str(len(data["plugins"])),
-        "samples": str(sum(plugin["name"].startswith(SAMPLES) for plugin in data["plugins"])),
+        "plugins": str(len(drawers(data["plugins"]))),
         "days": row[1],
     }
 
@@ -450,7 +448,7 @@ def hit(key: str, w: float, h: float, shape: str = "") -> str:
 def shelf(  # noqa: PLR0913, PLR0917 - a pen stroke: place, size and kind
     plugins: list[Object], x: float, y: float, w: float, h: float, columns: int
 ) -> str:
-    """A cabinet with one drawer for every public plugin, connectors with a coloured knob."""
+    """A cabinet with one drawer for every plugin of the drawing, connectors with a coloured knob."""
     found = drawers(plugins)
     rows = -(-len(found) // columns)
     width, height = w / columns, h / rows
@@ -484,10 +482,7 @@ def door(  # noqa: PLR0913, PLR0917 - a pen stroke: place, size and kind
 def doors(w: float, h: float) -> str:
     """Five doors on one wire: what the kernel offers is there at every one."""
     marks = (
-        (path("M-10 -6L-3 0L-10 6M1 7H10", "a2"), "Terminal"),
-        (rect(-12, -9, 24, 18, "a", 2) + path("M-12 -4H12M-9 -6.5H-8M-6 -6.5H-5", "a"), "Web, Mac"),
-        (rect(-7, -12, 14, 24, "a", 3) + path("M-2 8.5H2", "a"), "iPhone"),
-        (path("M-4 -11V-5M4 -11V-5M-8 -5H8V0A8 8 0 0 1 -8 0ZM0 8V13", "a"), "Agents"),
+        (path("M-10 -6L-3 0L-10 6M1 7H10", "a2"), "CLI"),
         (
             path(
                 "M-6 -9Q-10 -9 -10 -5V-3Q-10 0 -13 0Q-10 0 -10 3V5Q-10 9 -6 9"
@@ -496,6 +491,9 @@ def doors(w: float, h: float) -> str:
             ),
             "REST",
         ),
+        (path("M-4 -11V-5M4 -11V-5M-8 -5H8V0A8 8 0 0 1 -8 0ZM0 8V13", "a"), "MCP"),
+        (rect(-12, -9, 24, 18, "a", 2) + path("M-12 -4H12M-9 -6.5H-8M-6 -6.5H-5", "a"), "Web"),
+        (rect(-7, -12, 14, 24, "a", 3) + path("M-2 8.5H2", "a"), "Apps"),
     )
     gap = 9
     width = (w - 24 - 4 * gap) / 5
@@ -831,15 +829,15 @@ def wide(data: Object, count: dict[str, str]) -> str:
         path(f"{outline}V{bottom}H{left}Z", "outer"),
         chimney(48, 90, 92),
         falling(70, 48),
-        say(110, 6, "YOUR DAY COMES IN", "h"),
-        say(110, 25, "Mail, calendar, chat, code, tickets.", "t"),
-        say(110, 42, "With your logins.", "t"),
+        say(110, 6, "WITH YOU ALL DAY", "h"),
+        say(110, 25, "It reminds, answers and drafts:", "t"),
+        say(110, 42, "calendar, mail, chat, tickets.", "t"),
         dot(400, 56, 13, "lit2"),
         path("M400 43V69M387 56H413M400 34V12M388 20H412"),
         path("M392 12q-6 -8 2 -10q2 6 8 5q6 -1 8 -7q6 8 -4 12Z", "a"),
         path(attic, "room"),
         path(attic, "glow"),
-        say(226, 110, "THE SHELF", "h"),
+        say(226, 110, "PLUGINS", "h"),
         say(226, 128, f"{count['plugins']} plugins, in and out as you like", "t"),
         shelf(data["plugins"], 134, 146, 532, 74, 4),
         at(32, 262, doors(296, 176)),
@@ -853,7 +851,7 @@ def wide(data: Object, count: dict[str, str]) -> str:
         at(32, 706, cellar(736, 96, 4)),
         cat(732, 182),
         signpost(ground),
-        # the way: chimney, under the shelf, into the kernel, on to the workshop
+        # the way: chimney, under the plugins, into the kernel, on to the workshop
         pipe([(70, 182), (70, 235), (451, 235), (451, 364)]),
         pipe([(437, 424), (437, 450), (176, 450), (176, 530)]),
         path(f"M329 308H340M536 {262 + 176}V443H238V474", "wire"),
@@ -998,7 +996,7 @@ def tall(data: Object, count: dict[str, str]) -> str:
     small = 214
     bodies = {
         "shelf": frame(width, 190)
-        + say(12, 24, "THE SHELF", "h")
+        + say(12, 24, "PLUGINS", "h")
         + say(12, 42, f"{count['plugins']} plugins, in and out as you like", "t")
         + shelf(data["plugins"], 10, 54, 330, 104, 3),
         "kernel": kernel(width, 176, count["kernel"], tall=True),
@@ -1018,10 +1016,10 @@ def tall(data: Object, count: dict[str, str]) -> str:
         path(f"{outline}V{num(bottom)}H8Z", "outer"),
         chimney(65, 64, 72),
         falling(87, 38),
-        say(122, 26, "YOUR DAY COMES IN", "h"),
-        say(122, 44, "Mail, calendar, chat,", "t"),
-        say(122, 61, "code, tickets.", "t"),
-        say(122, 78, "With your logins.", "t"),
+        say(122, 26, "WITH YOU ALL DAY", "h"),
+        say(122, 44, "It reminds, answers and", "t"),
+        say(122, 61, "drafts: calendar, mail,", "t"),
+        say(122, 78, "chat, tickets.", "t"),
         dot(195, 142, 15, "lit2"),
         path("M195 127V157M180 142H210", "l"),
         *(at(x, places[key], body) for key, body in bodies.items()),
