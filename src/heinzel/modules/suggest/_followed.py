@@ -1,9 +1,13 @@
-"""What became of the suggestions you sent: a small list on this computer, read against your tracker.
+"""What became of the suggestions you sent: a small list on this computer, read against the tracker that got them.
 
 The list holds what was sent from here and how it stood at the last look. A look asks the tracker for what changed
-since the one before (`Tracker.issues_updated`). The background job looks at an open suggestion every time, at a closed
-one once a day for two weeks (it can be opened again, or get its release), and then no more. Whoever asks for the list
-sees a fresh look at all of these; only the job writes one down, so it alone tells you that something was closed, once.
+since the one before (`Tracker.issues_updated`), and only about what that tracker got. The background job looks at an
+open suggestion every time, at a closed one once a day for two weeks (it can be opened again, or get its release), and
+then no more. Whoever asks for the list sees a fresh look at all of these; only the job writes one down, so it alone
+tells you that something was closed, once.
+An older hz did not write down which tracker got a suggestion. The one chosen now takes it up if it has an issue at the
+very address that was written down: a key alone may be a stranger's. It is asked for it once a day for two weeks, since
+one answer may lack an issue that is there, and in a question of its own: it goes far back, and may be refused.
 """
 
 __lazy_modules__ = ["heinzel.modules.suggest._service"]
@@ -36,7 +40,7 @@ FOLLOWED = timedelta(days=365)
 SETTLED = timedelta(days=14)
 """So long after it was closed one is still looked at: it can be opened again, or get its release."""
 DAILY = timedelta(days=1)
-"""So often the background job looks at a closed one."""
+"""So often the background job looks at a closed one, and a tracker is asked for one of an older hz."""
 OVERLAP = timedelta(hours=1)
 """A look begins this long before the one before: the tracker's clock may be behind this one."""
 _log = logging.getLogger("heinzel.suggest")
@@ -45,6 +49,16 @@ _log = logging.getLogger("heinzel.suggest")
 class Kept(BaseModel):
     """One line of the list as it is written down."""
 
+    tracker: str | None = Field(
+        default=None,
+        description="The connector it was sent to, by its adapter name; none if an older hz sent it, until a tracker "
+        "is found that has an issue at its address.",
+    )
+    not_in: list[str] = Field(
+        default_factory=list[str],
+        description="The connectors that were asked for one without a `tracker` and had no issue at its address: the "
+        "name once for each time, the last one last.",
+    )
     project: str = Field(description="The project in the tracker it was sent to.")
     shown: Followed = Field(description="What people see of it.")
     looked_at: AwareDatetime | None = Field(
@@ -56,6 +70,13 @@ class Book(BaseModel):
     """The file: what was sent, oldest first."""
 
     sent: list[Kept] = Field(default_factory=list[Kept])
+
+
+class Look(BaseModel):
+    """What a look found."""
+
+    seen: list[tuple[Kept, Kept]] = Field(description="Each suggestion as it was written down, and as it is now.")
+    problem: str | None = Field(default=None, description="Why some could not be asked about; they stay as they were.")
 
 
 class Suggestions:
@@ -101,18 +122,18 @@ class Suggestions:
         finally:
             temporary.unlink(missing_ok=True)
 
-    def follow(self, project: str, issue: Issue, kind: Kind, now: datetime) -> bool:
+    def follow(self, tracker: str, project: str, issue: Issue, kind: Kind, now: datetime) -> bool:
         """Add the issue just filed; whether it could be written down. The issue is there either way."""
         shown = Followed(key=issue.key, title=issue.title, url=issue.url, kind=kind, sent_at=now, state=issue.state)
         try:
             with self._changed() as book:
-                book.sent = [*book.sent, Kept(project=project, shown=shown)][-KEPT:]
+                book.sent = [*book.sent, Kept(tracker=tracker, project=project, shown=shown)][-KEPT:]
         except (OSError, HeinzelError):
             log_event(_log, "suggest.follow.failed", level=logging.WARNING, exc_info=True)
             return False
         return True
 
-    def settle(self, looked: Sequence[Kept], tell: Callable[[Followed], bool]) -> list[Followed]:
+    def settle(self, looked: Look, tell: Callable[[Followed], bool]) -> list[Followed]:
         """Write a look down and `tell` of each one that was closed since; those that were told.
 
         One that `tell` could not record stays as it was, with its last look: the next one asks for the same time
@@ -130,15 +151,17 @@ class Suggestions:
                         continue
                     told.append(now.shown)
                 kept.shown, kept.looked_at = now.shown, now.looked_at
+                kept.tracker, kept.not_in = now.tracker, now.not_in
         return told
 
 
-def _issue(kept: Kept) -> tuple[str, str]:
-    return kept.project, kept.shown.key
+def _issue(kept: Kept) -> tuple[str | None, str, str, datetime]:
+    """Which line of the list it is: two of an older hz may have the same project and key."""
+    return kept.tracker, kept.project, kept.shown.key, kept.shown.sent_at
 
 
-def _by_issue(looked: Sequence[Kept]) -> dict[tuple[str, str], Kept]:
-    return {_issue(kept): kept for kept in looked}
+def _by_issue(looked: Look) -> dict[tuple[str | None, str, str, datetime], Kept]:
+    return {_issue(was): now for was, now in looked.seen}
 
 
 def _next_look(kept: Kept, now: datetime) -> datetime | None:
@@ -146,7 +169,8 @@ def _next_look(kept: Kept, now: datetime) -> datetime | None:
     closed_at = kept.shown.closed_at
     if now - kept.shown.sent_at >= FOLLOWED or (closed_at is not None and now - closed_at >= SETTLED):
         return None
-    return now if closed_at is None or kept.looked_at is None else kept.looked_at + DAILY
+    always = closed_at is None and not kept.not_in
+    return now if always or kept.looked_at is None else kept.looked_at + DAILY
 
 
 def followed(book: Book, now: datetime) -> list[Kept]:
@@ -159,27 +183,65 @@ def waiting(book: Book, now: datetime) -> list[Kept]:
     return [kept for kept in book.sent if (due := _next_look(kept, now)) is not None and due <= now]
 
 
+def opened(book: Book, now: datetime) -> list[Kept]:
+    """What is looked at when a person opens the list: all that are followed, one of an older hz only when it is due."""
+    due = waiting(book, now)
+    return [kept for kept in followed(book, now) if kept.tracker is not None or kept in due]
+
+
+def _asked_in(tracker: str, kept: Kept) -> bool:
+    return kept.tracker == tracker or (kept.tracker is None and kept.not_in.count(tracker) < SETTLED // DAILY)
+
+
+def _as_asked(tracker: str, kept: Kept) -> Kept:
+    """One of an older hz is due at once in a `tracker` that was not the last one asked for it."""
+    known = kept.tracker is not None or kept.not_in[-1:] == [tracker]
+    return kept if known else kept.model_copy(update={"looked_at": None})
+
+
+def sent_to(tracker: str, book: Book) -> Book:
+    """The part of the list that `tracker` is asked about: never what another one got."""
+    return Book(sent=[_as_asked(tracker, kept) for kept in book.sent if _asked_in(tracker, kept)])
+
+
+def left_behind(tracker: str, book: Book, now: datetime) -> list[Kept]:
+    """What would still be looked after if `tracker` had got it."""
+    return [kept for kept in followed(book, now) if not _asked_in(tracker, kept)]
+
+
 def next_look(book: Book, now: datetime) -> datetime | None:
     """When one is looked at next; none if only a new suggestion can change that."""
     return min((due for kept in book.sent if (due := _next_look(kept, now)) is not None), default=None)
 
 
-def look(tracker: Tracker, watched: Sequence[Kept], now: datetime) -> list[Kept]:
-    """These suggestions as the tracker has them now.
+def look(tracker: Tracker, name: str, watched: Sequence[Kept], now: datetime) -> Look:
+    """These suggestions as the tracker `name` has them now; a question it refuses holds back no other one."""
+    seen: list[tuple[Kept, Kept]] = []
+    problems: list[tuple[bool, str]] = []
+    questions = dict.fromkeys((kept.tracker is None, kept.project) for kept in watched)
+    for older, project in questions:
+        here = [kept for kept in watched if (kept.tracker is None, kept.project) == (older, project)]
+        since = min(now, *(_changed_since(kept) for kept in here)) - OVERLAP
+        try:
+            issues = tracker.issues_updated(project, Window(since=since, until=now + OVERLAP))
+        except HeinzelError as exc:
+            problems.append((older, one_line(str(exc))))
+            continue
+        found = {each.key: each for each in issues}
+        seen += [(kept, _now(kept, name, found.get(kept.shown.key), now)) for kept in here]
+    # What an older hz sent may never have been in this tracker: no fault of its own, unless it answers nothing at all.
+    said = [why for older, why in problems if not older] or [why for _, why in problems if not seen]
+    return Look(seen=seen, problem=next(iter(said), None))
 
-    Raises:
-        HeinzelError: If the tracker can't be asked.
-    """
-    looked: list[Kept] = []
-    for project in dict.fromkeys(kept.project for kept in watched):
-        here = [kept for kept in watched if kept.project == project]
-        since = min(now, *(kept.looked_at or kept.shown.sent_at for kept in here)) - OVERLAP
-        found = {each.key: each for each in tracker.issues_updated(project, Window(since=since, until=now + OVERLAP))}
-        looked += [_now(kept, found.get(kept.shown.key), now) for kept in here]
-    return looked
+
+def _changed_since(kept: Kept) -> datetime:
+    """From when on it is asked about; for one without a tracker the whole time since it was sent."""
+    return kept.looked_at if kept.looked_at is not None and kept.tracker is not None else kept.shown.sent_at
 
 
-def _now(kept: Kept, issue: Issue | None, now: datetime) -> Kept:
+def _now(kept: Kept, tracker: str, issue: Issue | None, now: datetime) -> Kept:
+    if kept.tracker is None and (issue is None or not issue.url or issue.url != kept.shown.url):
+        return kept.model_copy(update={"not_in": [*kept.not_in, tracker], "looked_at": now})
     if issue is None:
         return kept.model_copy(update={"looked_at": now})
     shown = kept.shown.model_copy(
@@ -193,15 +255,23 @@ def _now(kept: Kept, issue: Issue | None, now: datetime) -> Kept:
             "outcome": outcome_of(issue),
         }
     )
-    return kept.model_copy(update={"shown": shown, "looked_at": now})
+    return kept.model_copy(update={"shown": shown, "looked_at": now, "tracker": tracker, "not_in": []})
 
 
-def listed(book: Book, looked: Sequence[Kept] = (), problem: str | None = None) -> SuggestionList:
-    """The list for people, newest first, with what a look just found."""
+def listed(book: Book, problem: str | None = None) -> SuggestionList:
+    """The list for people as it was last written down, newest first."""
+    return SuggestionList(suggestions=[kept.shown for kept in reversed(book.sent)], problem=problem)
+
+
+def listed_now(book: Book, tracker: str, looked: Look, now: datetime, problem: str | None = None) -> SuggestionList:
+    """The list with what a look at `tracker` just found; one it was not asked about, or does not have, says so."""
     fresh = _by_issue(looked)
-    return SuggestionList(
-        suggestions=[fresh.get(_issue(kept), kept).shown for kept in reversed(book.sent)], problem=problem
-    )
+    kept = Book(sent=[fresh.get(_issue(each), each) for each in book.sent])
+    for each in followed(kept, now):
+        if each.tracker != tracker:
+            why = "older" if each.tracker is None else "moved"
+            each.shown = each.shown.model_copy(update={"unfollowed": why})
+    return listed(kept, problem)
 
 
 def closed_key(shown: Followed) -> str:
@@ -235,12 +305,17 @@ def tell_closed(notifications: Notifications, shown: Followed) -> bool:
 __all__ = [
     "Book",
     "Kept",
+    "Look",
     "Suggestions",
     "closed_key",
     "followed",
+    "left_behind",
     "listed",
+    "listed_now",
     "look",
     "next_look",
+    "opened",
+    "sent_to",
     "tell_closed",
     "waiting",
 ]

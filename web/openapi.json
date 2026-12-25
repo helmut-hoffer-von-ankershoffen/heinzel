@@ -3375,13 +3375,25 @@
                 "type": "null"
               }
             ],
-            "description": "The adapter that serves it: the pinned or bound one; none if none can.",
+            "description": "The adapter that serves it: the pinned or bound one, or the one in `setting`; none if none can.",
             "title": "Adapter"
           },
           "capability": {
             "description": "The capability, e.g. `tracker`.",
             "title": "Capability",
             "type": "string"
+          },
+          "chosen": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The adapter `setting` names, installed or not; none while it names none.",
+            "title": "Chosen"
           },
           "health_on_demand": {
             "default": false,
@@ -3446,6 +3458,18 @@
             "description": "As declared, e.g. `documents:read` or `github:tracker:read`.",
             "title": "Requirement",
             "type": "string"
+          },
+          "setting": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The requester's own setting that names the adapter, e.g. `suggest.tracker`; none if the binding decides.",
+            "title": "Setting"
           }
         },
         "required": [
@@ -6478,7 +6502,7 @@
             "type": "string"
           },
           "used": {
-            "description": "Whether this adapter serves the capability now.",
+            "description": "Whether this adapter serves the capability now, for everything or for one module.",
             "title": "Used",
             "type": "boolean"
           }
@@ -9493,6 +9517,22 @@
             "description": "Its title.",
             "title": "Title",
             "type": "string"
+          },
+          "unfollowed": {
+            "anyOf": [
+              {
+                "enum": [
+                  "moved",
+                  "older"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it is shown as it last stood and nobody looks after it: `moved`, it went to another tracker than the one chosen now; `older`, an older hz sent it and the tracker chosen now does not have it.",
+            "title": "Unfollowed"
           },
           "url": {
             "description": "Where you open it, as the tracker names it.",
@@ -18811,6 +18851,18 @@
       "Readiness": {
         "description": "Whether a suggestion can be sent now.",
         "properties": {
+          "adapter": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The same by its name in `suggest.tracker`, for Send to say where the page said it goes.",
+            "title": "Adapter"
+          },
           "project": {
             "anyOf": [
               {
@@ -18824,7 +18876,7 @@
             "title": "Project"
           },
           "ready": {
-            "description": "The preview is on and a tracker takes new issues.",
+            "description": "The preview is on and the tracker you chose takes new issues.",
             "title": "Ready",
             "type": "boolean"
           },
@@ -18839,6 +18891,18 @@
             ],
             "description": "What is missing; none when it is ready.",
             "title": "Reason"
+          },
+          "settings": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The page of Settings that puts it right, e.g. `suggest`; none if no page does.",
+            "title": "Settings"
           },
           "tracker": {
             "anyOf": [
@@ -23820,7 +23884,7 @@
                 "type": "null"
               }
             ],
-            "description": "Why the tracker could not be asked now, so this is how they stood before; else none.",
+            "description": "Why some are shown as they stood before, in whole sentences; none if all are new.",
             "title": "Problem"
           },
           "suggestions": {
@@ -30423,6 +30487,32 @@
             "description": "The issue's title; your first sentence if left out.",
             "title": "Title"
           },
+          "to_project": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Send it only if this is the project it goes to.",
+            "title": "To Project"
+          },
+          "to_tracker": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Send it only if this is the tracker it goes to, e.g. `issues`.",
+            "title": "To Tracker"
+          },
           "window": {
             "anyOf": [
               {
@@ -36080,7 +36170,7 @@
     },
     "/suggest/list": {
       "get": {
-        "description": "Show what you suggested from this computer and how each one stands in your tracker now.",
+        "description": "Show what you suggested from this computer and how each one stands now in the tracker that got it.",
         "operationId": "suggest_list",
         "responses": {
           "200": {
@@ -36094,7 +36184,7 @@
             "description": "Successful Response"
           }
         },
-        "summary": "Show what you suggested from this computer and how each one stands in your tracker now.",
+        "summary": "Show what you suggested from this computer and how each one stands now in the tracker that got it.",
         "tags": [
           "suggest"
         ]
@@ -36124,7 +36214,7 @@
     },
     "/suggest/send": {
       "post": {
-        "description": "File a suggestion about Heinzel as an issue in your tracker, with its place and a picture.\n\nRaises:\n    HeinzelError: If the preview is off, the text or the picture can't be used, or the tracker refused the issue.",
+        "description": "File a suggestion about Heinzel as an issue in the tracker you chose, with its place and a picture.\n\nRaises:\n    HeinzelError: If the preview is off, no tracker is chosen, it would go elsewhere than the page said, the text\n        or the picture can't be used, or the tracker refused the issue.",
         "operationId": "suggest_send",
         "requestBody": {
           "content": {
@@ -36158,7 +36248,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "File a suggestion about Heinzel as an issue in your tracker, with its place and a picture.",
+        "summary": "File a suggestion about Heinzel as an issue in the tracker you chose, with its place and a picture.",
         "tags": [
           "suggest"
         ]

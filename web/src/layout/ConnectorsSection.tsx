@@ -71,14 +71,21 @@ export function ConnectorsSection({ connectors, loading = false, open, settings,
   const capabilities = useCapabilities();
   const report = useConnectorReport(open !== undefined);
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
-  /** The capabilities bound to one of `connector`'s adapters, from `[capabilities]`. */
+  /** The capabilities bound to one of `connector`'s adapters, or served by one that a module's own setting names. */
   const used = (connector: Connector) => {
     const adapters = new Set((connector.plugin.capabilities ?? []).map((capability) => capability.split(":")[0]));
+    const chosen = new Set(
+      (capabilities.data?.uses ?? [])
+        .filter((use) => use.setting && use.adapter && adapters.has(use.adapter))
+        .map((use) => use.capability),
+    );
     return (capabilities.data?.capabilities ?? [])
-      .filter((capability) =>
-        (capability.adapters?.length ? capability.adapters : capability.bound ? [capability.bound] : []).some(
-          (adapter) => adapters.has(adapter),
-        ),
+      .filter(
+        (capability) =>
+          chosen.has(capability.name) ||
+          (capability.adapters?.length ? capability.adapters : capability.bound ? [capability.bound] : []).some(
+            (adapter) => adapters.has(adapter),
+          ),
       )
       .map((capability) => capability.name);
   };

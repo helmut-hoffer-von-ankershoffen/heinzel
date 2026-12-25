@@ -17,6 +17,7 @@ from heinzel.modules.suggest._followed import (
     Suggestions,
     followed,
     listed,
+    listed_now,
     look,
     next_look,
     waiting,
@@ -210,6 +211,12 @@ def test_the_project_is_a_name(project):
         SuggestSettings(project=project)
 
 
+def test_the_name_of_a_tracker_is_no_essay():
+    assert SuggestSettings(tracker="a" * 200).tracker == "a" * 200
+    with pytest.raises(ValueError, match="tracker"):
+        SuggestSettings(tracker="a" * 201)
+
+
 NOW = datetime(2026, 12, 24, 12, tzinfo=UTC)
 
 
@@ -234,7 +241,7 @@ def test_the_list_keeps_what_was_sent_for_the_owner_alone_and_only_the_newest(tm
     suggestions = Suggestions(tmp_path)
     assert suggestions.read().sent == []
     for number in range(KEPT + 2):
-        assert suggestions.follow("heinzel", an_issue(f"ACME-{number}"), "wish", NOW)
+        assert suggestions.follow("acme", "heinzel", an_issue(f"ACME-{number}"), "wish", NOW)
     keys = [shown.key for shown in listed(suggestions.read()).suggestions]
     assert (len(keys), keys[0], keys[-1]) == (KEPT, f"ACME-{KEPT + 1}", "ACME-2")
     assert suggestions.path.stat().st_mode & 0o077 == 0
@@ -244,35 +251,38 @@ def test_the_list_keeps_what_was_sent_for_the_owner_alone_and_only_the_newest(tm
 
 def test_an_issue_is_never_lost_because_the_list_could_not_be_written(tmp_path):
     (tmp_path / "suggestions").write_text("a file where the folder should be")
-    assert Suggestions(tmp_path).follow("heinzel", an_issue(), "wish", NOW) is False
+    assert Suggestions(tmp_path).follow("acme", "heinzel", an_issue(), "wish", NOW) is False
 
 
 def test_a_damaged_list_is_kept_beside_the_new_one(tmp_path):
     suggestions = Suggestions(tmp_path)
-    suggestions.follow("heinzel", an_issue(), "wish", NOW)
+    suggestions.follow("acme", "heinzel", an_issue(), "wish", NOW)
     suggestions.path.write_text('{"sent": [')
-    assert suggestions.follow("heinzel", an_issue("ACME-2"), "bug", NOW)
+    assert suggestions.follow("acme", "heinzel", an_issue("ACME-2"), "bug", NOW)
     assert [kept.shown.key for kept in suggestions.read().sent] == ["ACME-2"]
     assert [file.read_text() for file in suggestions.path.parent.glob("*.damaged-*")] == ['{"sent": [']
 
 
 def test_a_look_takes_the_trackers_own_words_and_asks_only_for_what_changed_since(tmp_path):
     suggestions = Suggestions(tmp_path)
-    suggestions.follow("heinzel", an_issue(), "wish", NOW)
-    suggestions.follow("heinzel", an_issue("ACME-2"), "bug", NOW + timedelta(minutes=1))
+    suggestions.follow("acme", "heinzel", an_issue(), "wish", NOW)
+    suggestions.follow("acme", "heinzel", an_issue("ACME-2"), "bug", NOW + timedelta(minutes=1))
     later = NOW + timedelta(days=2)
     board = Tracked(an_issue(state="in_progress", title="Larger letters", updated_at=later), an_issue("ACME-99"))
 
-    looked = look(board, waiting(suggestions.read(), later), later)  # type: ignore[arg-type]
+    looked = look(board, "acme", waiting(suggestions.read(), later), later)  # type: ignore[arg-type]
 
-    assert [(shown.key, shown.state, shown.title) for shown in listed(suggestions.read(), looked).suggestions] == [
+    assert [
+        (shown.key, shown.state, shown.title)
+        for shown in listed_now(suggestions.read(), "acme", looked, later).suggestions
+    ] == [
         ("ACME-2", "open", "Larger"),
         ("ACME-1", "in_progress", "Larger letters"),
     ]
     assert board.asked == [("heinzel", Window(since=NOW - OVERLAP, until=later + OVERLAP))]
     assert suggestions.settle(looked, lambda _: False) == []
     again = later + timedelta(minutes=10)
-    look(board, waiting(suggestions.read(), again), again)  # type: ignore[arg-type]
+    look(board, "acme", waiting(suggestions.read(), again), again)  # type: ignore[arg-type]
     assert board.asked[-1][1].since == later - OVERLAP
 
 
@@ -282,7 +292,7 @@ class Story:
     def __init__(self, folder: Path) -> None:
         self.suggestions, self.board, self.told = Suggestions(folder), Tracked(), list[str]()
         self.records = True
-        self.suggestions.follow("heinzel", an_issue(), "wish", NOW)
+        self.suggestions.follow("acme", "heinzel", an_issue(), "wish", NOW)
 
     def tell(self, shown: object) -> bool:
         if self.records:
@@ -296,7 +306,7 @@ class Story:
     def looks(self, at: timedelta) -> str:
         """The job runs; how the suggestion stands then."""
         now = NOW + at
-        looked = look(self.board, waiting(self.suggestions.read(), now), now)  # type: ignore[arg-type]
+        looked = look(self.board, "acme", waiting(self.suggestions.read(), now), now)  # type: ignore[arg-type]
         self.suggestions.settle(looked, self.tell)
         return standing(self.suggestions.read().sent[0].shown)
 
@@ -357,10 +367,10 @@ def test_a_notice_that_could_not_be_recorded_is_told_at_a_later_look_however_lat
 def test_a_failed_notice_holds_back_nothing_else(tmp_path):
     suggestions, board = Suggestions(tmp_path), Tracked()
     for key in ("ACME-1", "ACME-2"):
-        suggestions.follow("heinzel", an_issue(key), "wish", NOW)
+        suggestions.follow("acme", "heinzel", an_issue(key), "wish", NOW)
     board.issues = [an_issue(key, updated_at=NOW, state="closed", closed_at=NOW) for key in ("ACME-1", "ACME-2")]
     now = NOW + 3 * HOUR
-    looked = look(board, waiting(suggestions.read(), now), now)  # type: ignore[arg-type]
+    looked = look(board, "acme", waiting(suggestions.read(), now), now)  # type: ignore[arg-type]
     told = suggestions.settle(looked, lambda shown: shown.key == "ACME-2")
     assert [shown.key for shown in told] == ["ACME-2"]
     assert [kept.looked_at for kept in suggestions.read().sent] == [None, NOW + 3 * HOUR]
@@ -420,15 +430,36 @@ def test_a_closed_one_is_looked_at_once_a_day_for_two_weeks_and_then_no_more(tmp
     assert one.told == ["Done"]
 
 
-def test_a_repository_never_says_which_project_gets_it():
+def test_a_repository_never_says_which_tracker_or_project_gets_it():
     assert set(SuggestSettings.model_fields) == SuggestSettings.ignored_in_project
+
+
+def test_two_of_an_older_hz_with_the_same_key_stay_apart(tmp_path):
+    """The bound tracker may have changed in between: each kept its own title and address, and only one is here."""
+    suggestions = Suggestions(tmp_path)
+    suggestions.follow("acme", "heinzel", an_issue(), "wish", NOW)
+    suggestions.follow(
+        "acme", "heinzel", an_issue(url="https://work.invalid/ACME-1", title="Mine"), "bug", NOW + MINUTE
+    )
+    book = suggestions.read()
+    for kept in book.sent:
+        kept.tracker = None
+    suggestions.path.write_text(book.model_dump_json())
+    later = NOW + HOUR
+    board = Tracked(an_issue(state="in_progress", updated_at=later))
+    looked = look(board, "acme", waiting(suggestions.read(), later), later)  # type: ignore[arg-type]
+    suggestions.settle(looked, lambda _: True)
+    assert [(kept.tracker, kept.not_in, kept.shown.title, kept.shown.state) for kept in suggestions.read().sent] == [
+        ("acme", [], "Larger", "in_progress"),
+        (None, ["acme"], "Mine", "open"),
+    ]
 
 
 def test_an_issue_sent_while_a_look_was_under_way_stays_in_the_list(tmp_path):
     suggestions = Suggestions(tmp_path)
-    suggestions.follow("heinzel", an_issue(), "wish", NOW)
-    looked = look(Tracked(an_issue(state="in_progress")), waiting(suggestions.read(), NOW), NOW)  # type: ignore[arg-type]
-    suggestions.follow("heinzel", an_issue("ACME-2"), "wish", NOW)
+    suggestions.follow("acme", "heinzel", an_issue(), "wish", NOW)
+    looked = look(Tracked(an_issue(state="in_progress")), "acme", waiting(suggestions.read(), NOW), NOW)  # type: ignore[arg-type]
+    suggestions.follow("acme", "heinzel", an_issue("ACME-2"), "wish", NOW)
     suggestions.settle(looked, lambda _: True)
     assert [(kept.shown.key, kept.shown.state) for kept in suggestions.read().sent] == [
         ("ACME-1", "in_progress"),
