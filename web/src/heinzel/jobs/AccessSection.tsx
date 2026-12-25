@@ -7,10 +7,10 @@ import { Button } from "@/components/ui/button";
 import { ChatData } from "@/heinzel/page/ChatData";
 import { t } from "@/i18n";
 import { accessWords, holds, nameOf } from "./access";
-import { accessIcon } from "./Facts";
+import { accessIcon, ConnectButton, SourceNote, sourceOf } from "./Facts";
 import { JobAsks, reasonOf } from "./JobAsks";
 import { useAskAccess, useHeinzelJobs, useTakeBack } from "./queries";
-import { type Access, DATA_KINDS, type HeinzelJobs, type May } from "./types";
+import { type Access, DATA_KINDS, type DataKind, type HeinzelJobs, type May } from "./types";
 import { together } from "./when";
 
 function JobAccess({ sessionId, name, jobs, retired }: AccessProps & { jobs: HeinzelJobs }) {
@@ -18,12 +18,14 @@ function JobAccess({ sessionId, name, jobs, retired }: AccessProps & { jobs: Hei
   const top = useRef<HTMLHeadingElement>(null);
   const ask = useAskAccess(sessionId);
   const back = useTakeBack(sessionId);
-  const { access, readable, home } = jobs;
-  const possible = DATA_KINDS.filter((data) => readable.includes(data)).map((data): May => ({ kind: "read", data }));
+  const { access, readable, home, sources = [] } = jobs;
+  // What is not connected can't be given: it is named below, not offered. What it has already stays with its reason.
+  const works = (data: DataKind) => readable.includes(data) && !sources.find((one) => one.data === data)?.problem;
+  const possible = DATA_KINDS.filter(works).map((data): May => ({ kind: "read", data }));
   // A Heinzel reads data or works in a folder, never both: beside a folder no kind of data is offered.
   const inFolder = access.may.some(({ kind }) => kind === "folder");
   const rows = [...access.may, ...(inFolder || retired ? [] : possible.filter((may) => !holds(access, may)))];
-  const missing = DATA_KINDS.filter((data) => !readable.includes(data) && !holds(access, { kind: "read", data }));
+  const missing = DATA_KINDS.filter((data) => !works(data) && !holds(access, { kind: "read", data }));
   const busy = ask.isPending || back.isPending;
   const failed = ask.error ?? back.error;
   const without = (may: May): Access => ({ may: access.may.filter((one) => nameOf(one) !== nameOf(may)) });
@@ -50,6 +52,7 @@ function JobAccess({ sessionId, name, jobs, retired }: AccessProps & { jobs: Hei
                 <Icon aria-hidden className="size-4 shrink-0" />
                 <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
                   {on ? words : t(`jobs.may.not.${may.kind === "read" ? may.data : "folder"}`)}
+                  <SourceNote may={may} home={home} source={sourceOf(may, sources)} />
                 </span>
                 {!retired && (
                   <Button
@@ -71,6 +74,11 @@ function JobAccess({ sessionId, name, jobs, retired }: AccessProps & { jobs: Hei
             );
           })}
         </ul>
+      )}
+      {!retired && (
+        <div className="empty:hidden">
+          <ConnectButton may={access.may} sources={sources} />
+        </div>
       )}
       {back.isSuccess && <p role="status">{t("jobs.may.taken", { name })}</p>}
       {failed && <p role="alert">{reasonOf(failed)}</p>}

@@ -197,8 +197,8 @@ hz heinzel chat <session-id> <request-id> <message> --json
 This queues your message. A queued receipt means it arrived, not that the Heinzel has answered. Repeat the same
 `request_id` after a lost reply and you get the same message back, not a second one.
 
-Ask your own Heinzel what is open for you, or tell it to file a bug. Before it reads your work items, calendar or
-documents for the first time, a card in the app's chat asks you: *Always*, *This time* or *No*. It says what the Heinzel
+Ask your own Heinzel what is open for you, what came by mail, or tell it to file a bug. Before it reads your work items,
+calendar, mail or documents for the first time, a card in the app's chat asks you: *Always*, *This time* or *No*. It says what the Heinzel
 then sees and which AI gets the text. Only your press on the card counts, never a sentence in the chat, and without it
 nothing is read. A Heinzel that works on a schedule reads what *Always* covers and says what it had to leave out. Once
 it has read there, it uses nothing that could pass your data on, such as web pages, and its page tells you when it left
@@ -215,9 +215,13 @@ CLI:
 hz heinzel data-rights <session-id>
 hz heinzel take-back-data <session-id> work-items
 hz tracker list                    # what the Heinzel would see: the open work items of your projects
+hz mail new                        # what it would see of your mail: who wrote, about what, and how it begins
 ```
 
 `[tracker] projects` names the projects; the tracker itself is the one you [bound](#4-bind-what-it-requires).
+
+`hz mail new` reads the inbox of the mailbox you bound, at most three days back. It names the people who wrote and the
+place their mail comes from, never their addresses, and says what it left out.
 
 ### 13. Schedule a check-in
 
@@ -256,24 +260,36 @@ A card shows the new Heinzel: its name and look, what it is there for, when it w
 use. Whatever you did not say, the Heinzel chose, and says so. One press creates it, and its first run starts at once.
 
 A job is words and a time, so you change it by saying so in its chat, "make it every two hours", or on its page. That
-counts at once. While you are not there, a Heinzel changes nothing, not even its own job.
+counts at once. After it has read your mail or calendar in that chat, or told you there what it read, the change is a
+card with the job as it is and as it would be: a mail may hold a stranger's words. While you are not there, a Heinzel
+changes nothing, not even its own job.
 
 **What it may use** is a list of its own, and empty at first. A Heinzel asks when it needs more, and only your press in
-the app is a yes. Today it can be given your calendar and your work items to read. Mail, documents and a folder to work
-in follow. You can take all of it back at any time.
+the app is a yes. It can be given your calendars, your new mail and your work items to read. Documents and a folder to
+work in follow. You can take all of it back at any time. For a brief in the morning, say:
+
+> Create a Heinzel named Helga who reads my new mail and all my calendars every morning and shows a summary on Today.
+
+The card names what Helga will read, such as your mailbox and each calendar you have switched on, and says so when no
+mailbox is connected yet. The latest report stands on Today then, with its time. What was not read, such as one calendar
+of several or a second mailbox, stands before it in hz's own words. Other programs you connect over MCP get neither
+these reports nor `hz mail new`.
 
 Any spending, deleting for good and every email always wait for you, whatever it may use.
 
-Each run stands in the Heinzel's chat as one line with its time and the report below it. A failure stands there too. If
+Each run stands in the Heinzel's chat as one line with its time and the report below it. A failure stands there too. The
+latest report can also stand on your Today page: say so, or switch it on in the job. Several jobs share one card there. If
 your computer slept, the newest missed time runs once, late. A notification you ordered from every run comes at its
 time, also at night and at weekends; quiet mode holds it. If a Heinzel may use your data, its notification says only
-that there is something to read.
+what waits: a report, a run that did not get done, or something that may need you.
 
 From the CLI:
 
 ```bash
 hz heinzel save-job <session-id> "Say what time it is now." --every-minutes 60 --tell every-time
-hz heinzel save-job <session-id> "Look at my day and remind me of one thing." --title "My morning" --at 07:00
+hz heinzel save-job <session-id> "Look at my day and remind me of one thing." --title "My morning" --at 07:00 --today
+hz heinzel job-reports                          # the reports that stand on Today
+hz org calendars                                # the calendars it reads, by name
 hz heinzel jobs <session-id>                    # its jobs with their ids and next times, and what it may use
 hz heinzel run-job-now <session-id> <job-id>    # and wait for the report
 hz heinzel job-runs <session-id> <job-id>       # the latest runs
@@ -421,4 +437,4 @@ not expose them. A failed check-in notice is retried twice within its tick, then
 - The team sink and team scope with leases.
 - Waking a contract on any change but a tracker issue's.
 - An always-on runner.
-- Mail and documents in a job, an amount of money for its runs, and a Heinzel that makes another one or moves.
+- Documents in a job, an amount of money for its runs, and a Heinzel that makes another one or moves.

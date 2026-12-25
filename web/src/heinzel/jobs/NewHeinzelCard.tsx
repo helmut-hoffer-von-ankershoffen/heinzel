@@ -8,10 +8,11 @@ import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { Button } from "@/components/ui/button";
 import { appearanceLook } from "@/heinzel/look";
 import { t } from "@/i18n";
-import { Fact, MayFacts, ReadsFact } from "./Facts";
+import { ConnectButton, Fact, MayFacts, ReadsFact } from "./Facts";
+import { AfterReading } from "./QuestionCard";
 import { useHeinzelJobs } from "./queries";
 import { useNoticePlace, useUsage } from "./thisHz";
-import type { NewHeinzel } from "./types";
+import type { NewHeinzel, Source } from "./types";
 import { createdWords, timeWords } from "./when";
 import { seen } from "./words";
 
@@ -30,18 +31,23 @@ function Portrait({ heinzel, children }: { heinzel: NewHeinzel; children: ReactN
 export function NewHeinzelCard({
   heinzel,
   home,
+  sources = [],
   busy,
   problem,
   unable,
+  afterReading = false,
   onAnswer,
 }: {
   heinzel: NewHeinzel;
   home?: string;
+  sources?: readonly Source[];
   busy: boolean;
   /** Why the last press did not count, in hz's words. */
   problem?: string | null;
   /** Why it could not work now, such as the chosen AI; it can be made all the same, and waits. */
   unable?: string | null;
+  /** The Heinzel that suggests it had read private data before. */
+  afterReading?: boolean;
   onAnswer: (yes: boolean) => void;
 }) {
   const title = useId();
@@ -60,7 +66,7 @@ export function NewHeinzelCard({
         </h3>
         <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{role}</p>
       </Portrait>
-      <hr className="border-border" />
+      {afterReading && <AfterReading />}
       {/* Never folded: the yes covers these words, and a notification carries the title. */}
       {jobs.map((job) => (
         <div key={job.job_id} className="flex flex-col gap-1 border-l-2 border-border pl-3">
@@ -68,7 +74,7 @@ export function NewHeinzelCard({
           <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{job.task.split("\n").map(seen).join("\n")}</p>
         </div>
       ))}
-      <ul className="flex flex-col gap-2">
+      <ul className="flex flex-col gap-1.5">
         {jobs.map((job) => (
           <Fact key={job.job_id} icon={Clock}>
             {timeWords(job, jobs.length === 1)}
@@ -81,7 +87,7 @@ export function NewHeinzelCard({
           </Fact>
         ))}
         {access.may.length === 0 && <Fact icon={ShieldCheck}>{t("jobs.new.noAccess")}</Fact>}
-        <MayFacts may={access.may} home={home} />
+        <MayFacts may={access.may} home={home} sources={sources} />
         <ReadsFact access={access} />
         {unable ? (
           <Fact icon={TriangleAlert}>{t("jobs.new.problem", { problem: unable })}</Fact>
@@ -98,6 +104,7 @@ export function NewHeinzelCard({
         <Button type="button" data-pane-action disabled={busy} onClick={() => onAnswer(false)}>
           {t("jobs.new.notNow")}
         </Button>
+        <ConnectButton may={access.may} sources={sources} />
       </div>
     </section>
   );
@@ -111,11 +118,16 @@ export function CreatedHeinzel({ sessionId, heinzel }: { sessionId: string; hein
       <Portrait heinzel={heinzel}>
         <p className="text-lg font-semibold [overflow-wrap:anywhere]">{heinzel.name}</p>
         <p role="status" className="[overflow-wrap:anywhere]">
-          {jobs ? createdWords(jobs) : t("jobs.new.justCreated")}
+          {jobs ? createdWords(heinzel.name, jobs) : t("jobs.new.justCreated")}
         </p>
       </Portrait>
-      <p>{t("jobs.new.there")}</p>
-      <PaneActions className="mt-0">
+      <p>{t("jobs.new.there", { name: heinzel.name })}</p>
+      <PaneActions className="mt-0 px-0" words="fit">
+        {heinzel.jobs.some((job) => job.today) && (
+          <PaneAction icon={Sun} to="/">
+            {t("jobs.new.seeToday")}
+          </PaneAction>
+        )}
         <PaneAction icon={ArrowRight} to={`/heinzel/${sessionId}`}>
           {t("jobs.new.page", { name: heinzel.name })}
         </PaneAction>

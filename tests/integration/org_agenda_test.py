@@ -106,6 +106,7 @@ def test_without_a_calendar_the_agenda_says_what_to_run(make_kernel):
         "web_today": None,
         "problem": "No calendar connected (calendar:read: no adapter bound).",
         "fix": "hz system config set capabilities.calendar diary",
+        "warnings": [],
     }
 
 

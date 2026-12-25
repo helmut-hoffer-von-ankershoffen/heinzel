@@ -22,7 +22,7 @@ const LINKS: Record<string, { count: number; reason: string }> = {
     count: 2,
     reason: "KEEP: the link inside PaneAction to= and href=: the one place a link is a button",
   },
-  "../components/Prose.tsx": { count: 3, reason: "KEEP: rendered Markdown: links and images in running text" },
+  "../components/Prose.tsx": { count: 2, reason: "KEEP: rendered Markdown: links and images in running text" },
   "../layout/PhoneNavigation.tsx": { count: 2, reason: "KEEP: navigation, the whole button is the target" },
   "../layout/ProviderNavigation.tsx": { count: 1, reason: "KEEP: navigation row or icon, the whole row is the target" },
   "../layout/Shell.tsx": { count: 1, reason: "KEEP: the skip link to #content, visually hidden (accessibility)" },

@@ -19,6 +19,7 @@ from heinzel.modules.heinzel._claude_subscription_model import (
     SubscriptionDeniedError,
 )
 from heinzel.modules.heinzel._claude_subscription_model import ClaudeSubscriptionModel as _ClaudeSubscriptionModel
+from heinzel.modules.heinzel._engine import build_agent
 
 
 class FixtureSlots:
@@ -172,7 +173,7 @@ def test_closed_result_rejects_what_names_no_tool_or_has_extra_fields(tmp_path):
     for wire in (
         {"kind": "tool", "name": "rm -rf ~", "arguments": {"command": "ignored"}, "text": None},
         {"kind": "tool", "name": "", "arguments": {}, "text": None},
-        {"kind": "tool", "name": "fixture:read", "arguments": None, "text": None},
+        {"kind": "tool", "name": "", "arguments": None, "text": None},
         {"kind": "tool", "name": "fixture:read", "arguments": {}, "text": "and more"},
         {"kind": "text", "name": None, "arguments": None, "text": "ok", "unexpected": "x"},
     ):
@@ -226,10 +227,11 @@ def test_a_tool_the_model_names_itself_is_that_same_call_of_use_tool(tmp_path, n
 
 
 def test_a_slip_of_the_model_does_not_end_the_turn(tmp_path):
-    policy = admission(max_requests=4)
+    policy = admission(max_requests=5)
     sent = []
     wires = [
         {"kind": "tool", "name": "clock_now", "arguments": {}, "text": None},  # no such tool, and no `use_tool`
+        {"kind": "tool", "name": "add", "arguments": None, "text": None},  # as a real one did with a long list
         {"kind": "tool", "name": "add", "arguments": {"one": "x"}, "text": None},
         {"kind": "tool", "name": "add", "arguments": {"one": 1, "two": 2}, "text": None},
         {"kind": "text", "name": None, "arguments": None, "text": "3"},
@@ -238,13 +240,13 @@ def test_a_slip_of_the_model_does_not_end_the_turn(tmp_path):
     def fake(command, **more):
         return _answering(wires[len(sent)], sent)(command, **more)
 
-    agent = Agent(fixture_model(fake_cli(tmp_path), policy, FixtureVerifier(), lambda: policy, execute=fake), retries=2)
+    agent = Agent(fixture_model(fake_cli(tmp_path), policy, FixtureVerifier(), lambda: policy, execute=fake), retries=3)
     agent.tool_plain(add)
     assert asyncio.run(agent.run("private")).output == "3"
     heard = [request["messages"][-1]["parts"][0]["content"] for request in sent[1:]]
     assert "Unknown tool name: 'clock_now'. Available tools: 'add'" in heard[0]
-    assert [each["loc"] for each in heard[1]] == [["one"], ["two"]]
-    assert heard[2] == "3"
+    assert [each["loc"] for each in heard[1]] == [each["loc"] for each in heard[2]] == [["one"], ["two"]]
+    assert heard[3] == "3"
 
 
 def test_an_answer_in_words_is_the_output_when_a_text_is_all_it_needs(tmp_path):
@@ -263,8 +265,44 @@ def test_an_answer_in_words_is_the_output_when_a_text_is_all_it_needs(tmp_path):
 
     [part] = parts("report")
     assert (part.tool_name, part.args) == ("final_result", {"report": "It is 13:00."})
+    wire["text"] = '{"report": "**Today**\\n- By 20:00"}'  # the output's arguments, written out
+    [part] = parts("report")
+    assert (part.tool_name, part.args) == ("final_result", {"report": "**Today**\n- By 20:00"})
+    wire["text"] = '{"weather": "mild"}'
+    assert parts("report")[0].args == {"report": wire["text"]}
+    wire["text"] = "It is 13:00."
     for other in (parts("report", limit=3), parts("steps"), parts("report", "steps"), parts()):
         assert [part.content for part in other] == ["It is 13:00."]  # the engine asks for its output tool then
+
+
+def test_an_empty_form_is_asked_for_once_more_and_ends_no_turn(tmp_path):
+    """Claude Code answers with its form empty now and then; a run of the night must not end on that."""
+    policy, sent = admission(), []
+    empty = {"kind": "text", "name": None, "arguments": None, "text": None}
+    whole = {"kind": "tool", "name": "final_result", "arguments": {"report": "All read."}, "text": None}
+
+    def fake(command, **more):
+        return _answering([empty, whole][len(sent)], sent)(command, **more)
+
+    model = fixture_model(fake_cli(tmp_path), policy, FixtureVerifier(), lambda: policy, execute=fake)
+    assert asyncio.run(build_agent(model, "Do the job").run("go")).output.report == "All read."
+    [wrong] = sent[1]["messages"][-1]["parts"][0]["content"]
+    assert (wrong["loc"], wrong["msg"]) == (["report"], "Field required")
+
+
+def test_a_sentence_beside_the_report_costs_no_report(tmp_path):
+    """Seen in a real run: the whole report in its field, and one sentence more about it in the field for words."""
+    policy = admission()
+    wire = {
+        "kind": "tool",
+        "name": "final_result",
+        "arguments": {"report": "**Due today**"},
+        "text": "Morning brief delivered in the report field.",
+    }
+    model = fixture_model(fake_cli(tmp_path), policy, FixtureVerifier(), lambda: policy, execute=_answering(wire))
+    done = asyncio.run(build_agent(model, "Do the job").run("go"))
+    assert done.output.report == "**Due today**"
+    assert "delivered" not in str(done.all_messages())
 
 
 def add(one: int, two: int) -> str:
