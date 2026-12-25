@@ -14,6 +14,8 @@ pytestmark = pytest.mark.e2e
 REPO = Path(__file__).resolve().parents[2]
 
 
+# Both engines run on Linux; the hosted Mac's browser lanes are at their share, and nothing here is a Mac's.
+@pytest.mark.skipif(sys.platform == "darwin" and "CI" in os.environ, reason="runs in the Linux browser lanes")
 @pytest.mark.timeout(900)
 def test_the_sign_stands_in_one_corner_and_opens_its_lines_everywhere():
     run = [sys.executable, str(REPO / "scripts" / "web_build.py")]
