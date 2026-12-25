@@ -1,8 +1,10 @@
 // A message sent from another surface (the Mac menu bar's quick entry) is answered by the host while the chat opens:
 // the chat keeps its page fresh until the reply lands, then stops polling.
+
 import { screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { base } from "@/test/chat";
+import { dataRights } from "@/test/dataRights";
 import { mockApi } from "@/test/render";
 import { renderAt } from "@/test/renderApp";
 import { ANSWERING_WINDOW_MS, answeringElsewhere } from "./DurableSession";
@@ -34,6 +36,7 @@ describe("a reply answered elsewhere", () => {
     const { calls } = mockApi({
       ...base,
       "/api/system/runner/chat/heinzel-actions": () => [],
+      ...dataRights(helmi),
       "/api/heinzel/sessions": {
         sessions: [{ session_id: helmi, name: "Helmi", state: "awake", last_seq: 2, updated_at: at }],
       },

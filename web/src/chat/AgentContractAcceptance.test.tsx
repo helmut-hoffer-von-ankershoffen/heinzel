@@ -117,7 +117,7 @@ describe("Accepting the terms of a scheduled agent", () => {
       "/api/system/runner/chat/confirm": chatWith([action("done")]),
     });
     mount("/?contract-chat=chat-1");
-    await user.click(await screen.findByRole("button", { name: "Confirm" }));
+    await user.click(await screen.findByRole("button", { name: "Do it" }));
     await waitFor(() => expect(posts(calls)).toContain("/api/system/runner/chat/confirm"));
     const paths = calls.map((c) => `${c.method} ${new URL(c.url).pathname}`);
     const reread = paths.lastIndexOf(
@@ -140,7 +140,7 @@ describe("Accepting the terms of a scheduled agent", () => {
       "/api/system/runner/chat/confirm": chatWith([action("done")]),
     });
     mount("/?contract-chat=chat-1");
-    await user.click(await screen.findByRole("button", { name: "Confirm" }));
+    await user.click(await screen.findByRole("button", { name: "Do it" }));
     expect(await screen.findByText(/could not be confirmed/)).toBeInTheDocument();
     expect(posts(calls)).not.toContain("/api/system/runner/chat/confirm");
   });
@@ -153,7 +153,7 @@ describe("Accepting the terms of a scheduled agent", () => {
       "/api/system/runner/chat/decline": chatWith([action("declined")]),
     });
     mount("/?contract-chat=chat-1");
-    await user.click(await screen.findByRole("button", { name: "Decline" }));
+    await user.click(await screen.findByRole("button", { name: "Don’t" }));
     await waitFor(() => expect(posts(calls)).toEqual(["/api/system/runner/chat/decline"]));
     expect(await screen.findByText(/These terms were declined/)).toBeInTheDocument();
   });
@@ -166,7 +166,7 @@ describe("Accepting the terms of a scheduled agent", () => {
       "/api/system/runner/chat/recover": chatWith([action("done")]),
     });
     mount("/?contract-chat=chat-1");
-    expect(screen.queryByRole("button", { name: "Confirm" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Do it" })).not.toBeInTheDocument();
     await user.click(await screen.findByRole("button", { name: "Check outcome" }));
     await waitFor(() => expect(posts(calls)).toEqual(["/api/system/runner/chat/recover"]));
   });
@@ -196,7 +196,7 @@ describe("Accepting the terms of a scheduled agent", () => {
     mount("/?contract-chat=chat-1");
     await waitFor(() => expect(calls.some((c) => c.url.includes("/chat/show"))).toBe(true));
     await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(screen.queryByRole("button", { name: "Confirm" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Do it" })).not.toBeInTheDocument();
     expect(screen.queryByText("Review Heinzel terms")).not.toBeInTheDocument();
   });
 
@@ -207,6 +207,6 @@ describe("Accepting the terms of a scheduled agent", () => {
     });
     mount("/?contract-chat=chat-1");
     expect(await screen.findByText(/saved review conversation could not be verified/)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Confirm" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Do it" })).not.toBeInTheDocument();
   });
 });

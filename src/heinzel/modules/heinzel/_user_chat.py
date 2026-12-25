@@ -355,6 +355,7 @@ class UserChatService:
             user_proposals=True,
             attended=_person_watches(),
             pace=pace,
+            reads_data=True,
         )
 
     def pace(self) -> TurnPace:
@@ -378,10 +379,15 @@ class UserChatService:
         notification_binding: str | None = None,
         attended: bool = False,
         pace: TurnPace | None = None,
+        reads_data: bool = False,
+        in_chat: bool = False,
     ) -> UserChatAnswer:
         """Run one accepted message of `session` as a turn; `attended` when the person sent it and watches.
 
-        With a `pace` the turn ends with an answer whatever stopped its work (`_long_turn.py`).
+        With a `pace` the turn ends with an answer whatever stopped its work (`_long_turn.py`). Only a turn whose answer
+        stays in this conversation says `reads_data`: any other is offered nothing of the person's data and hears
+        nothing of what was read before, for its answer may leave hz (ADR 0193). `in_chat`: the person wrote it in
+        their connected chat, so they are there, but not at the app.
 
         Raises:
             HeinzelError: If the turn may not run, or a recorded state forbids running it again.
@@ -402,6 +408,7 @@ class UserChatService:
             msg = "This interrupted turn has an uncertain outcome and cannot be retried automatically"
             raise HeinzelError(msg)
         from heinzel.modules.heinzel._chat_diagnostics import prepare_toolbox  # noqa: PLC0415 - model execution only
+        from heinzel.modules.heinzel._data_rights import TurnDataRights  # noqa: PLC0415 - model execution only
         from heinzel.modules.heinzel._engine import TurnLimits  # noqa: PLC0415 - model execution only during a turn
         from heinzel.modules.heinzel._interactive_turn import InteractiveTurn  # noqa: PLC0415 - model execution only during a turn
 
@@ -451,13 +458,21 @@ class UserChatService:
             if user_proposals and connected is not None
             else None
         )
+        rights = (
+            TurnDataRights(self.current, self._crud.repository, session, turn, attended=attended, in_chat=in_chat)
+            if reads_data
+            else None
+        )
         toolbox, diagnostics = await prepare_toolbox(
-            self._tools_kernel,
+            # An answer that leaves hz needs no tools, and one could hand it what a turn with rights had put down: the
+            # name of a contract, or the address of an open tab.
+            self._tools_kernel if rights is not None else None,
             session,
             self._crud.repository.principal_id,
             attended=attended,
             emit=emit,
             started=started,
+            rights=rights,
         )
         hooks.extend((diagnostics,) if diagnostics else ())
         message = await InteractiveTurn(self._crud).run(
@@ -477,6 +492,7 @@ class UserChatService:
             toolbox=toolbox,
             pace=pace,
             work=TurnWork(ends, step_teller(emit, self.titles, turn)),
+            rights=rights,
         )
         if self.questions is not None and any(
             e.kind == QUESTION_ASKED and e.key == f"question-{turn}"
@@ -508,7 +524,15 @@ class UserChatService:
 
         pace = self.pace()
         return await self.dispatch(
-            session, request, verify, pace.requests, pace.seconds, user_proposals=True, pace=pace
+            session,
+            request,
+            verify,
+            pace.requests,
+            pace.seconds,
+            user_proposals=True,
+            pace=pace,
+            reads_data=True,
+            in_chat=True,
         )
 
     async def _claude_model(

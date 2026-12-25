@@ -45,7 +45,7 @@ try {
   await terms.getByText("Review proposed terms").click();
   await terms.getByText(/Inspect the approved source/).waitFor();
   await terms.getByRole("button", { name: "Review these terms" }).click();
-  await terms.getByRole("button", { name: "Confirm", exact: true }).click();
+  await terms.getByRole("button", { name: "Do it", exact: true }).click();
   await terms.getByText("These exact terms were accepted.").waitFor();
   const panel = page.getByRole("region", { name: "Connected read review" });
   await panel.getByLabel("Read operation").selectOption("calendar.events");
@@ -62,7 +62,7 @@ try {
   await panel.getByText("Account: account-one").waitFor();
   await panel.getByRole("button", { name: "Review access" }).click();
   await panel.getByRole("heading", { name: "Review connected read" }).waitFor();
-  await panel.getByRole("button", { name: "Confirm", exact: true }).click();
+  await panel.getByRole("button", { name: "Do it", exact: true }).click();
   await panel.getByText(/Recorded state: approved/).waitFor();
   const schedule = recurringTurns(page);
   await schedule.getByText("Recurring Heinzel turns", { exact: true }).click();
@@ -93,7 +93,7 @@ try {
   for (let i = 0; i < 600 && !existsSync(join(directory, "preconfirm-result.json")); i++)
     await new Promise((resolve) => setTimeout(resolve, 50));
   assert.equal(JSON.parse(readFileSync(join(directory, "preconfirm-result.json"), "utf8")).zero_effects, true);
-  await schedule.getByRole("button", { name: "Confirm", exact: true }).click();
+  await schedule.getByRole("button", { name: "Do it", exact: true }).click();
   await schedule
     .getByText("Approved; the daemon must be running. A first turn may run in the current interval after approval.", {
       exact: true,

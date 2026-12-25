@@ -34,6 +34,7 @@ from heinzel.spec._lets import (
     host_of,
     served_modes,
 )
+from heinzel.spec._private_data import DataKind
 
 _PUBLISHED_MODULE = "heinzel.kernel._module"
 SERVICE_PATTERN = re.compile(r"^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)*$")
@@ -82,6 +83,8 @@ class CodeRegistrations:
         reversible: bool = False,
         destructive: bool = False,
         consent: Consent = "confirm",
+        data: DataKind | None = None,
+        contained: bool = False,
     ) -> Callable[[F], F]: ...
 
     def operation[F: Callable[..., Any]](  # noqa: PLR0913 - keyword-only options of a decorator
@@ -106,6 +109,8 @@ class CodeRegistrations:
         reversible: bool = False,
         destructive: bool = False,
         consent: Consent = "confirm",
+        data: DataKind | None = None,
+        contained: bool = False,
     ) -> F | Callable[[F], F]:
         """Advertise a function as an operation. Its docstring is required: it becomes the help text.
 
@@ -139,11 +144,16 @@ class CodeRegistrations:
             consent: How the app asks before a plugin view runs it: `confirm` (a dialog, the default) or `click`
                 (saves on the person's genuine click; only for a private, reversible, non-destructive write with
                 `agents="never"`; ADR 0186).
+            data: The kind of the person's data it reads or changes: `work-items`, `mail`, `calendar` or
+                `documents`. It lets the owner's Heinzel ask for it in the chat; without it a private operation
+                stays unknown to every agent (ADR 0193).
+            contained: True if no text of its arguments leaves hz, except a choice from what hz already holds.
+                Without it a turn that nobody watches may not call it after it has read the person's data.
 
         Raises:
             ValueError: If the docstring is missing, the audience unknown, a requirement is malformed or writes from
-                a read-only operation, a publish operation is optional, an alias isn't a command path, or `consent`
-                is `click` on an operation that doesn't qualify.
+                a read-only operation, a publish operation is optional, an alias isn't a command path, `consent`
+                is `click` on an operation that doesn't qualify, or `data` isn't the kind of what it requires.
         """
         requirements = self._requirements(requires)
         old_paths = tuple(aliases)
@@ -178,6 +188,8 @@ class CodeRegistrations:
                     reversible=reversible,
                     destructive=destructive,
                     consent=consent,
+                    data=data,
+                    contained=contained,
                 )
             )
             return target

@@ -41,6 +41,7 @@ from heinzel import (
 from heinzel.kernel import CompiledJobs, PlaybookLet, PlaybookSetup, TeamPromises
 from heinzel.modules.heinzel._autonomous_schedule import AutonomousSchedules
 from heinzel.modules.heinzel._calendar_heinzel import ChosenCalendarHeinzel
+from heinzel.modules.heinzel._data_operations import register_data_operations
 from heinzel.modules.heinzel._measure import Measurements, Sent
 from heinzel.modules.heinzel._models import Frontmatter, HeinzelSettings
 from heinzel.modules.heinzel._playbooks import Discovery, PlaybookList
@@ -162,6 +163,7 @@ module.service(CompiledJobs, _compiled)
 module.service(TeamPromises, ContractPromises)
 module.service(CalendarHeinzel, ChosenCalendarHeinzel)
 register_session_operations(module)
+register_data_operations(module)
 
 
 @module.operation(name="calendar-heinzel-choose", private=True, read_only=False, heads={"cli", "web"}, agents="never")
@@ -202,7 +204,7 @@ def _prune_exit_code(report: PruneReport) -> int:
 
 # Your contracts, your systems' readiness and your drafts' times: the CLI, MCP and the web app behind its token get it,
 # never the unauthenticated REST head; the HTTP API of this module exists only for the UI (ADR 0051).
-@module.operation(render=render_list, heads={"cli", "mcp", "web"}, audience="everyday")
+@module.operation(render=render_list, heads={"cli", "mcp", "web"}, audience="everyday", contained=True)
 def list_(
     service: HeinzelService,
     state: Annotated[
@@ -260,7 +262,7 @@ def new(
         ),
     ] = None,
 ) -> NewContract:
-    """Write a starter contract, or a playbook's template (--template), into your contracts folder."""
+    """Write a starter contract into your contracts folder, or the template of a playbook."""
     return service.new(name, team=team, template=template, assets=_assets(asset or []))
 
 
@@ -316,7 +318,7 @@ class _PlaybookSetup(PlaybookSetup):
 module.service(PlaybookSetup, _PlaybookSetup)
 
 
-@module.operation(render=render_show, heads={"cli", "mcp", "web"}, audience="everyday")
+@module.operation(render=render_show, heads={"cli", "mcp", "web"}, audience="everyday", contained=True)
 def show(service: HeinzelService, name: Name) -> CompiledContract:
     """Show a contract as the daemon runs it: schedule, requirements, adapters, readiness, next steps."""
     return service.show(name)
@@ -325,7 +327,7 @@ def show(service: HeinzelService, name: Name) -> CompiledContract:
 # Drafts hold data fetched from your systems; a web page can reach a local REST server, so the CLI and MCP list them.
 # ADR 0051 moves this to a top-level `hz drafts` module; that waits for a home for `HeinzelService`'s type outside this
 # module, since top-level modules don't import each other.
-@module.operation(render=render_drafts, heads={"cli", "mcp"}, audience="everyday")
+@module.operation(render=render_drafts, heads={"cli", "mcp"}, audience="everyday", contained=True)
 def drafts(
     service: HeinzelService,
     name: Annotated[str | None, Field(description="Only this contract's drafts; every contract's if omitted.")] = None,

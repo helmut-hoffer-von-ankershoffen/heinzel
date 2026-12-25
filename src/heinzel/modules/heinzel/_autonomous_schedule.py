@@ -674,6 +674,7 @@ class AutonomousSchedules:
                 notification_contract=binding.contract_sha256,
                 notification_schedule=binding.request_id,
                 notification_binding=arguments_hash(_binding_intent(binding)),
+                reads_data=True,
             )
         except HeinzelError as exc:
             self._report_failed_turn(session, str(exc))

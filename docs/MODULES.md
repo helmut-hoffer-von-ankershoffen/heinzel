@@ -45,6 +45,7 @@ mode (`hz system expert on`); every one runs either way, and MCP and REST list t
 | [`system.ui`](#systemui) | List what modules add to the web app: status items, header actions and Today widgets. |
 | [`system.write`](#systemwrite) | See what agents changed, and allow a plugin's writes to run without asking. |
 | [`team`](#team) | Your team's repository: create one (`hz team new`), join one by its URL (`hz team join`), add people to it. |
+| [`tracker`](#tracker) | The work items in your own tracker: see, file and note them. |
 | [`ui`](#ui) | Open the web workspace or manage its optional persistent service. |
 | [`ui.browser`](#uibrowser) | Let a Heinzel or an outside agent use its own tabs in the desktop app's browser. |
 | [`ui.browser.cookie`](#uibrowsercookie) | Bring your Chrome sign-ins into the built-in browser, one site at a time. |
@@ -142,9 +143,11 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Inspect the exact inert proposal; a separate future human approval is required to run it. | `hz heinzel scheduled-agent-proposal` | `heinzel_scheduled_agent_proposal` | — | `GET /api/heinzel/scheduled-agent-proposal` |  |  |
 | Pause a schedule; activation and resume require an exact-intent approval from a trusted issuer. | `hz heinzel schedule-control` | `heinzel_schedule_control` | — | `POST /api/heinzel/schedule-control` | yes |  |
 | Durably queue a message for this Heinzel; acceptance is distinct from a completed model answer. | `hz heinzel chat` | `heinzel_chat` | — | `POST /api/heinzel/chat` | yes |  |
+| Show what this Heinzel may read of your data, and what it asks you now. | `hz heinzel data-rights` | — | — | `GET /api/heinzel/data-rights` |  |  |
+| Take back that this Heinzel may always read a kind of your data; it ends for a running answer too. | `hz heinzel take-back-data` | — | — | `POST /api/heinzel/take-back-data` | yes |  |
 | Choose which personal Heinzel speaks for your calendar: countdown, push and menu bar head. | `hz heinzel calendar-heinzel-choose` | — | — | `POST /api/heinzel/calendar-heinzel-choose` | yes | expert |
 | List your Heinzelmännchen, one per contract: owner, schedule, state, last and next run. | `hz heinzel list` | `heinzel_list` | — | `GET /api/heinzel/list` |  |  |
-| Write a starter contract, or a playbook's template (--template), into your contracts folder. | `hz heinzel new` | `heinzel_new` | — | — | yes |  |
+| Write a starter contract into your contracts folder, or the template of a playbook. | `hz heinzel new` | `heinzel_new` | — | — | yes |  |
 | List the playbooks plugins contribute: artifact types, template contracts and recommended settings. | `hz heinzel playbooks` | `heinzel_playbooks` | — | `GET /api/heinzel/playbooks` |  | expert |
 | Find candidates for each playbook's artifact types through your bound capabilities; reads only. | `hz heinzel discover` | `heinzel_discover` | — | `GET /api/heinzel/discover` |  | expert |
 | Show a contract as the daemon runs it: schedule, requirements, adapters, readiness, next steps. | `hz heinzel show` | `heinzel_show` | — | `GET /api/heinzel/show` |  |  |
@@ -198,6 +201,7 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Stage an inert model policy for independent human review. | — | — | — | `POST /api/heinzel/propose-model-policy` | yes |  |
 | Read the current exact proposed policy; no permission is granted. | — | — | — | `GET /api/heinzel/model-policy` |  |  |
 | Apply an exact human-confirmed policy; direct callers cannot issue or consume approval. | — | — | — | `POST /api/heinzel/approve-model-grant` | yes |  |
+| Answer whether this Heinzel may read a kind of your data; only your own press in the app counts. | — | — | — | `POST /api/heinzel/answer-data-question` | yes |  |
 
 Settings: [`[heinzel]`](CONFIGURATION.md#heinzel).
 
@@ -563,7 +567,7 @@ Chat with the agent runner about where you are; it acts through hz once you conf
 | Stage the current read-set review for an explicit human decision. | `hz chat propose-connected-read-set-review` | — | — | `POST /api/system/runner/chat/propose-connected-read-set-review` | yes |  |
 | Stage the exact current agent schedule for human review; no schedule is approved yet. | `hz chat propose-agent-schedule-review` | — | — | `POST /api/system/runner/chat/propose-agent-schedule-review` | yes |  |
 | Show a chat session: its context, messages, actions and costs. | `hz chat show` | — | — | `GET /api/system/runner/chat/show` |  | expert |
-| Show what a Heinzel's turns proposed, oldest chat first; each waits for your Confirm (ADR 0162). | `hz chat heinzel-actions` | — | — | `GET /api/system/runner/chat/heinzel-actions` |  |  |
+| Show what a Heinzel's turns proposed, oldest chat first; each waits for your yes (ADR 0162). | `hz chat heinzel-actions` | — | — | `GET /api/system/runner/chat/heinzel-actions` |  |  |
 | List chat sessions, most recent first; they are kept for system.runner.chat.keep_days. | `hz chat list` | — | — | `GET /api/system/runner/chat/list` |  |  |
 | Delete a chat session and everything it holds; returns the sessions left. | `hz chat remove` | — | — | `POST /api/system/runner/chat/remove` | yes | expert |
 | Stage the edited draft link for separate human confirmation. | — | — | — | `POST /api/system/runner/chat/propose-release-draft-share` | yes |  |
@@ -635,7 +639,7 @@ List what modules add to the web app: status items, header actions and Today wid
 | List active providers' navigation and owned Settings metadata without running their operations. | `hz system ui navigation` | `system_ui_navigation` | — | `GET /api/system/ui/navigation` |  | expert |
 | List how many things wait behind each sidebar entry that shows a number, from what the plugins keep. | `hz system ui waiting` | `system_ui_waiting` | — | `GET /api/system/ui/waiting` |  | expert |
 | List every contribution to the web app, where it may show and whether it does; nothing runs. | `hz system ui list` | `system_ui_list` | — | `GET /api/system/ui/list` |  | expert |
-| Show a contribution in a slot of the web app, such as the clock in the sidebar. | `hz system ui show` | `system_ui_show` | — | `POST /api/system/ui/show` | yes | expert |
+| Put a contribution into a slot of the web app, such as the clock into the sidebar. | `hz system ui show` | `system_ui_show` | — | `POST /api/system/ui/show` | yes | expert |
 | Hide a contribution from a slot of the web app, such as the clock from the footer. | `hz system ui hide` | `system_ui_hide` | — | `POST /api/system/ui/hide` | yes | expert |
 | Choose which view a Today card with several views shows; the web app remembers it the same way. | `hz system ui select` | `system_ui_select` | — | `POST /api/system/ui/select` | yes | expert |
 | Bring back every contribution you hid from a slot, such as the widgets hidden from Today. | `hz system ui restore` | `system_ui_restore` | — | `POST /api/system/ui/restore` | yes | expert |
@@ -673,6 +677,19 @@ Your team's repository: create one (`hz team new`), join one by its URL (`hz tea
 Settings: [`[team]`](CONFIGURATION.md#team).
 
 Health checks: reported by `hz system doctor`.
+
+## `tracker`
+
+The work items in your own tracker: see, file and note them.
+
+| Operation | CLI | MCP tool | REST | Web | Changes state | Expert |
+| --- | --- | --- | --- | --- | --- | --- |
+| Show your work items: what is open, who works on it and how it stands. | `hz tracker list` | `tracker_list` | — | `GET /api/tracker/list` |  | expert |
+| Show one work item: how it stands, who works on it, and where to open it. | `hz tracker show` | `tracker_show` | — | `GET /api/tracker/show` |  | expert |
+| File a work item in your tracker, in your name; it gets the label `from-hz` and its kind. | `hz tracker file` | `tracker_file` | — | `POST /api/tracker/file` | yes | expert |
+| Add a note to a work item in your tracker, in your name. | `hz tracker note` | `tracker_note` | — | `POST /api/tracker/note` | yes | expert |
+
+Settings: [`[tracker]`](CONFIGURATION.md#tracker).
 
 ## `ui`
 

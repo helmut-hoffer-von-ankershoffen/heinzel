@@ -77,6 +77,7 @@ from heinzel.services.ai._module_registrations import AiRegistrations
 from heinzel.services.look._module_registrations import LookRegistrations, contribution_name
 from heinzel.spec._model import BaseModel
 from heinzel.spec._module_registrations import SERVICE_PATTERN, CodeRegistrations
+from heinzel.spec._private_data import data_of, data_problem
 
 # The historical namespace: the registrations moved to `heinzel.spec._module_registrations` and
 # `heinzel.services.ai._module_registrations` and `heinzel.services.look._module_registrations`; the names stay here.
@@ -261,6 +262,7 @@ class Module(CodeRegistrations, AiRegistrations, LookRegistrations):
             msg = f"Module {self.name!r} already has a {type(let).__name__} named {let.name!r}"
             raise ValueError(msg)
         self._refuse_click_with_module_requires(let)
+        self._refuse_data_beside_module_requires(let)
         self._lets.append(let)
 
     def _refuse_click_with_module_requires(self, let: Let) -> None:
@@ -286,6 +288,18 @@ class Module(CodeRegistrations, AiRegistrations, LookRegistrations):
                 f"person makes for themselves and can undo"
             )
             raise ValueError(msg)
+
+    def _refuse_data_beside_module_requires(self, let: Let) -> None:
+        """Refuse an operation that calls its data by another name than what the module requires (ADR 0193).
+
+        Raises:
+            ValueError: If the person would be asked about less than what the operation can read, in either order.
+        """
+        lets = (*self._lets, let)
+        if needs := [each.requirement for each in lets if isinstance(each, RequirementLet)]:
+            for each in lets:
+                if isinstance(each, OperationLet) and (problem := data_problem(each.name, data_of(each), needs)):
+                    raise ValueError(problem)
 
     def sign_in[F: Callable[..., SignInProvider]](self, *, grants: Iterable[Grant]) -> Callable[[F], F]:
         """Advertise the connector's sign-in: a provider that runs its vendor's own flow for the person (ADR 0136).

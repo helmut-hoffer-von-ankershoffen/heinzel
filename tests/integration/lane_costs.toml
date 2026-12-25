@@ -171,6 +171,7 @@
 "integration/program_name_test.py" = 5.5
 "integration/pypi_release_test.py" = 16.7
 "integration/pyyaml_bootstrap_test.py" = 0.9
+"integration/read_data_stays_test.py" = 9.0
 "integration/read_set_adversarial_test.py" = 5.0
 "integration/read_set_interactive_prototype_test.py" = 2.9
 "integration/readme_process_test.py" = 5.8
@@ -252,6 +253,7 @@
 "integration/web_widget_webkit_contract_test.py" = 0.1
 "integration/work_boundary_gate_test.py" = 0.1
 "integration/work_boundary_test.py" = 0.1
+"integration/work_items_test.py" = 2.8
 "unit/modules/autonomous_schedule_test.py" = 6.2
 "unit/modules/scheduled_notifications_test.py" = 2.1
 "unit/modules/user_chat_test.py" = 8.7
@@ -425,6 +427,7 @@
 "integration/program_name_test.py" = 9.5
 "integration/pypi_release_test.py" = 16.7
 "integration/pyyaml_bootstrap_test.py" = 0.9
+"integration/read_data_stays_test.py" = 9.0
 "integration/read_set_adversarial_test.py" = 5.0
 "integration/read_set_interactive_prototype_test.py" = 2.9
 "integration/readme_process_test.py" = 5.8
@@ -506,6 +509,7 @@
 "integration/web_widget_webkit_contract_test.py" = 0.1
 "integration/work_boundary_gate_test.py" = 0.1
 "integration/work_boundary_test.py" = 69.6
+"integration/work_items_test.py" = 2.8
 "unit/modules/autonomous_schedule_test.py" = 6.2
 "unit/modules/scheduled_notifications_test.py" = 2.1
 "unit/modules/user_chat_test.py" = 8.7

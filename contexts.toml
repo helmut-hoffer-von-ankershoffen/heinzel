@@ -133,7 +133,7 @@ exclude = ["src/heinzel/modules/ui/__init__.py", "src/heinzel/modules/ui/_overvi
 package = "heinzel.modules.ui.browser"
 
 [context.leaf]
-summary = "small modules that stand alone: org, team, graph, document, suggest, telemetry and system's small parts"
+summary = "small modules that stand alone: org, team, graph, document, suggest, telemetry, tracker and system's small parts"
 src = [
     "src/heinzel/modules/org/**",
     "src/heinzel/modules/team/**",
@@ -141,6 +141,7 @@ src = [
     "src/heinzel/modules/document/**",
     "src/heinzel/modules/suggest/**",
     "src/heinzel/modules/telemetry/**",
+    "src/heinzel/modules/tracker/**",
     "src/heinzel/modules/system/bookmark/**",
     "src/heinzel/modules/system/changelog/**",
     "src/heinzel/modules/system/config/**",

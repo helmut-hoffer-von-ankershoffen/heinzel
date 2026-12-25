@@ -273,7 +273,7 @@ describe("personal identities", () => {
     fireEvent.click(await chat.findByRole("button", { name: "Five-minute check-in" }));
     fireEvent.click(await chat.findByRole("button", { name: "Propose check-in schedule" }));
     fireEvent.click(await chat.findByRole("button", { name: "Review activation in chat" }));
-    fireEvent.click(await chat.findByRole("button", { name: "Confirm" }));
+    fireEvent.click(await chat.findByRole("button", { name: "Do it" }));
     expect(await chat.findByText("active")).toBeInTheDocument();
   });
 
