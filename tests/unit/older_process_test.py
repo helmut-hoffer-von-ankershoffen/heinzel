@@ -4,36 +4,95 @@ A meeting or work can hold the restart for hours, and everybody on Stable goes t
 for are checked in `cross_version_imports_test`; here are attributes, arguments and the words of what has to wait.
 """
 
+import asyncio
 import importlib
 import importlib.util
+import inspect
 import sys
+import threading
 from datetime import UTC, datetime
 from enum import StrEnum
 from http import HTTPStatus
+from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from typing import Any, ClassVar, cast
 
 import pytest
+from annotationlib import Format
+from pydantic import BaseModel, ValidationError
+from pydantic_ai.messages import ModelRequest, UserPromptPart
+from pydantic_ai.models import ModelRequestParameters
 
 from heinzel import HeinzelError, Kernel
 from heinzel.kernel import _claude_code
-from heinzel.kernel._claude_code import Denial
+from heinzel.kernel._claude_code import Denial, SubscriptionDeniedError
 from heinzel.modules.heinzel._turn_bounds import reopen
 from heinzel.modules.system.daemon._alarming import alarming_jobs
 from heinzel.modules.system.daemon._ledger import Ledger
+from heinzel.modules.system.lifecycle._runtime import runtime_checks
+from heinzel.modules.system.notify._push_support import Background
 from heinzel.modules.system.updater import _plugin_attestation
 from heinzel.modules.system.updater._plugin_releases import PLUGINS_REPOSITORY
 from heinzel.modules.system.updater._update_agreed import Held
 from heinzel.modules.ui.browser import _relay
-from heinzel.services.core._config_problem import user_only
+from heinzel.services.core._config_problem import of_setting, user_only
 from heinzel.services.core._cookie_bridge import APP_COOKIES, COOKIES
 from heinzel.services.core._guarded_settings import SettingNames, setting_refusal
 from heinzel.services.core._restart_first import RESTART_FIRST
-from tests.unit.cross_version_imports_test import published
+from heinzel.testing import scaled
+from tests.unit.cross_version_imports_test import RETIRED_MODULES, VERSIONS, Call, Published, published
+from tests.unit.modules.claude_subscription_model_test import FixtureSlots, FixtureVerifier, admission, fake_cli
 
 pytestmark = pytest.mark.unit
 
 SERVICE = "heinzel.modules.org._attention_service"
+BUILT_AT_START = "heinzel.heads._compose_owned"
+"""Every `hz` makes its command line with it before anything else, which a record of the kernel alone does not show."""
+
+
+def _refused_calls(old: Published) -> list[str]:
+    """The calls of modules in memory that today's code refuses: a new parameter without a default, one that is gone."""
+    problems: list[str] = []
+    for call in old.calls:
+        if call.importer not in old.resident or call.target in {*old.resident, *RETIRED_MODULES, BUILT_AT_START}:
+            continue
+        called = getattr(importlib.import_module(call.target), call.name, None)
+        try:
+            takes = inspect.signature(called, annotation_format=Format.FORWARDREF) if callable(called) else None
+        except ValueError:  # a built-in class without a signature
+            continue
+        try:
+            if takes is None:
+                problems.append(f"{call.importer} calls {call.target}.{call.name}: it is gone")
+            else:
+                takes.bind(*range(call.count), **dict.fromkeys(call.named))
+        except TypeError as refused:
+            problems.append(f"{call.importer} calls {call.target}.{call.name}: {refused}")
+    return problems
+
+
+@pytest.mark.parametrize("version", VERSIONS)
+def test_new_files_take_the_calls_of_the_modules_in_memory(version: str) -> None:
+    # On 25 December 2026 an MCP server of 0.9.98 lost its notices to a new parameter of `_push_support.Background`.
+    assert _refused_calls(published(version)) == [], "give the new parameter a default that is right for the older hz"
+
+
+def test_a_call_that_new_files_refuse_is_found() -> None:
+    held, fresh = "heinzel.held", "heinzel.modules.system.notify._push_support"
+    old = Published(resident={held: set()})
+    old.calls = [
+        Call(held, fresh, "Background", 0),
+        Call(held, fresh, "Background", 2),
+        Call(held, fresh, "Background", 0, ("colour",)),
+        Call(held, fresh, "Foreground", 0),
+        Call("heinzel.fresh", fresh, "Background", 2),  # that file is loaded anew too
+    ]
+    found = _refused_calls(old)
+    assert [line.partition(": ")[2] for line in found] == [
+        "too many positional arguments",
+        "got an unexpected keyword argument 'colour'",
+        "it is gone",
+    ]
 
 
 class OlderSettings:
@@ -52,16 +111,40 @@ def test_a_chat_may_change_what_it_could_before_the_update() -> None:
     assert setting_refusal("garden.channel", names) is not None
 
 
+def test_a_wrong_setting_is_still_explained() -> None:
+    class Older(BaseModel):  # it has no `user_only_fields`
+        ignored_in_project: ClassVar[frozenset[str]] = frozenset({"plots"})
+        plots: int = 1
+
+    with pytest.raises(ValidationError) as wrong:
+        Older.model_validate({"plots": "many"})
+    said = of_setting(wrong.value, cast("Any", [(Older, "garden")]), {})
+    assert said is not None
+    assert said[0].startswith("garden.plots: ")
+
+
 def test_the_background_service_is_still_looked_at(tmp_path) -> None:
     job = SimpleNamespace(job="garden:water", problem=None, last_disposition=None, trigger="cron", schedule="* * * * *")
     assert alarming_jobs(cast("Any", [job]), Ledger(tmp_path), datetime(2026, 12, 25, tzinfo=UTC), UTC) == []
 
 
-def test_an_update_it_can_not_do_says_what_to_do_first() -> None:
-    older = cast("Any", Held)
-    with pytest.raises(HeinzelError, match="restart it, then try again") as refused:
-        older({})
+@pytest.mark.parametrize("given", [({},), ({"heinzel": "0.9.99"}, None, None, None), ({}, b"", None, None, None)])
+def test_an_update_it_can_not_do_says_what_to_do_first(given: tuple[Any, ...]) -> None:
+    older = cast("Any", Held)  # it gave no receipt, or a copy to put back as well
+    with pytest.raises(HeinzelError) as refused:
+        older(*given)
     assert str(refused.value) == RESTART_FIRST
+
+
+def test_the_notices_and_the_doctor_go_on() -> None:
+    ran = threading.Event()
+    sender = Background()  # as `notify._service` of 0.9.98 makes it
+    sender.kick(ran.set)
+    assert ran.wait(scaled(5))
+    none = cast("Any", SimpleNamespace(installed=False))
+    behind = cast("Any", SimpleNamespace(installed=True, ready=True, version="0.9.66", pid=1, port=2))
+    for seen, status in ((none, "up"), (behind, "up")):  # as `ui` of 0.9.66 asks
+        assert [check.status for check in runtime_checks(lambda seen=seen: seen, Path("/tools"), "0.9.66")] == [status]
 
 
 def test_a_new_plugin_release_waits_for_its_age() -> None:
@@ -74,6 +157,29 @@ def test_a_turn_with_its_claude_code_goes_on(monkeypatch) -> None:
     older = StrEnum("Denial", {reason.name: reason.value for reason in Denial if reason is not Denial.TOO_LONG})
     monkeypatch.setattr(_claude_code, "Denial", older)
     assert {Denial.TIMEOUT, Denial.CLI_ERROR} <= _again("heinzel.modules.heinzel._long_turn")._PROVIDER
+
+
+@pytest.fixture
+def older_model(monkeypatch, tmp_path) -> Any:
+    """Today's Claude Code model over the reasons of 0.9.98; its command never answers in time."""
+    older = StrEnum("Denial", {reason.name: reason.value for reason in Denial if reason is not Denial.TOO_LONG})
+    monkeypatch.setattr(_claude_code, "Denial", older)
+
+    def run(*_: object, **__: object) -> None:
+        raise SubscriptionDeniedError(cast("Any", older)["TIMEOUT"])
+
+    policy = admission()
+    model = _again("heinzel.modules.heinzel._claude_subscription_model").ClaudeSubscriptionModel
+    executable, verifier = fake_cli(tmp_path), FixtureVerifier()
+    return model(executable, policy, verifier, lambda: policy, slots=FixtureSlots(), turn_id="t", execute=run)
+
+
+@pytest.mark.parametrize(("text", "reason"), [("Hello", "timeout"), ("x" * 5_000_000, "refused")])
+def test_a_failed_request_is_still_refused_in_words(older_model, text: str, reason: str) -> None:
+    request = [ModelRequest(parts=[UserPromptPart(content=text)])]
+    with pytest.raises(SubscriptionDeniedError) as refused:
+        asyncio.run(older_model.request(request, None, ModelRequestParameters()))
+    assert refused.value.reason == reason
 
 
 class _Kernel:
@@ -136,12 +242,20 @@ def test_the_countdown_rests_until_the_restart_and_says_so(countdown, monkeypatc
     monkeypatch.setenv("HZ_FEATURES", "attention_countdown")
     unread = cast("Any", lambda: pytest.fail("the calendar is not asked"))
     assert not countdown.countdown_enabled()  # the meeting cards and the reminders go on without it
-    with pytest.raises(HeinzelError) as refused:
-        countdown.serve_read(unread)
-    assert str(refused.value) == RESTART_FIRST
+    for read in (lambda: countdown.serve_read(unread), lambda: countdown.read_events(unread, unread)):
+        with pytest.raises(HeinzelError) as refused:
+            read()
+        assert str(refused.value) == RESTART_FIRST
     answer = countdown.serve_act(unread, '{"id": "0123456789abcdef", "rev": 1, "act": "join"}')
     assert (answer.status, answer.body) == (HTTPStatus.SERVICE_UNAVAILABLE, {"v": 1, "error": RESTART_FIRST})
     assert countdown.push_due(unread, cast("Any", None)) == countdown.PUSH_POLL
+
+
+def test_a_countdown_that_is_switched_off_waits_for_no_restart(countdown, monkeypatch) -> None:
+    monkeypatch.setenv("HZ_FEATURES", "")
+    unread = cast("Any", lambda: pytest.fail("the calendar is not asked"))
+    assert countdown.serve_read(unread).object is None
+    assert countdown.serve_act(unread, "{}").status == HTTPStatus.NOT_FOUND
 
 
 def test_the_countdown_counts_in_todays_hz(monkeypatch) -> None:

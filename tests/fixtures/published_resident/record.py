@@ -11,6 +11,9 @@ script runs inside a published interpreter, standard library only, with its own 
     lazy IMPORTER TARGET NAME,...  an import the published code makes inside a function, or a module-level
                                    PEP 810 lazy import (`__lazy_modules__`) still unresolved after the boot
                                    (ADR 0174), so after a swap
+    call IMPORTER TARGET NAME COUNT KEYWORD,...
+                                   a call that a resident module makes on a name of a module not yet in memory: how
+                                   many arguments it gives, and which by name
 
 Record a published version (never against a real profile):
 
@@ -84,6 +87,53 @@ def _pending(module: str, package: bool, tree: ast.Module, resident: object) -> 
                 bound_name = alias.asname or alias.name.partition(".")[0]
                 if _heinzel(alias.name) and type(names.get(bound_name)).__name__ == "lazy_import":
                     yield alias.name, []
+
+
+type _Bound = dict[str, tuple[str, str | None]]
+"""A name in a file, and what an import bound it to: a module, or a name of a module."""
+
+
+def _imported(module: str, package: bool, scope: ast.AST, root: Path) -> _Bound:
+    found: _Bound = {}
+    for node in ast.walk(scope):
+        target = _target(module, package, node) if isinstance(node, ast.ImportFrom) else None
+        if isinstance(node, ast.ImportFrom) and target is not None and _heinzel(target):
+            for alias in node.names:
+                file = root.joinpath(*target.split("."), alias.name)
+                whole = file.with_suffix(".py").is_file() or file.is_dir()
+                found[alias.asname or alias.name] = (f"{target}.{alias.name}", None) if whole else (target, alias.name)
+    return found
+
+
+def _called(node: ast.Call, bound: _Bound) -> tuple[str, str] | None:
+    """The module and the name that a call reaches through an import; None for any other call, or one with `*`."""
+    if any(isinstance(a, ast.Starred) for a in node.args) or not all(k.arg for k in node.keywords):
+        return None
+    match node.func:
+        case ast.Name(id=name):
+            module, inner = bound.get(name, ("", None))
+        case ast.Attribute(value=ast.Name(id=name), attr=inner) if bound.get(name, ("", ""))[1] is None:
+            module = bound[name][0]
+        case _:
+            return None
+    return None if inner is None else (module, inner)
+
+
+def _calls(module: str, package: bool, tree: ast.Module, root: Path) -> Iterator[str]:
+    """The calls on what `module` imports from modules that are not in memory yet."""
+
+    def visit(node: ast.AST, bound: _Bound) -> Iterator[str]:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            bound = bound | _imported(module, package, node, root)
+        if isinstance(node, ast.Call) and (called := _called(node, bound)) and called[0] not in sys.modules:
+            named = ",".join(sorted(str(k.arg) for k in node.keywords))
+            yield f"call {module} {called[0]} {called[1]} {len(node.args)} {named}".rstrip()
+        for child in ast.iter_child_nodes(node):
+            yield from visit(child, bound)
+
+    scopes = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+    top = ast.Module([node for node in tree.body if not isinstance(node, scopes)], [])
+    yield from visit(tree, _imported(module, package, top, root))
 
 
 def _defined_class(module: object, name: str) -> bool:
@@ -177,6 +227,7 @@ def _record() -> None:
             lines.append(" ".join(["define", name, *classes]))
         lines += _model_fields(name, classes)
     lines += _takes()
+    calls: list[str] = []
     root = Path(heinzel.__file__).parent.parent
     for path in sorted((root / "heinzel").rglob("*.py")):
         parts = list(path.relative_to(root).with_suffix("").parts)
@@ -186,8 +237,10 @@ def _record() -> None:
         found = list(_lazy(module, package, tree))
         if module in sys.modules:
             found += _pending(module, package, tree, sys.modules[module])
+            calls += _calls(module, package, tree, root)
         for target, names in found:
             lines.append(f"lazy {module} {target} {','.join(names)}".rstrip())
+    lines += sorted(calls)
     sys.__stdout__.write("\n".join(dict.fromkeys(lines)) + "\n")
 
 

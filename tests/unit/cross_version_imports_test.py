@@ -87,6 +87,17 @@ RETIRED_NAMES = {
 }
 
 
+@dataclass(frozen=True, slots=True)
+class Call:
+    """A call that a module in memory makes on `name` of `target`: so many arguments, and these by name."""
+
+    importer: str
+    target: str
+    name: str
+    count: int
+    named: tuple[str, ...] = ()
+
+
 @dataclass
 class Published:
     resident: dict[str, set[str]] = field(default_factory=dict[str, set[str]])
@@ -94,6 +105,7 @@ class Published:
     lazy: list[tuple[str, str, list[str]]] = field(default_factory=list[tuple[str, str, list[str]]])
     takes: dict[str, set[str]] = field(default_factory=dict[str, set[str]])
     fields: dict[str, set[str]] = field(default_factory=dict[str, set[str]])
+    calls: list["Call"] = field(default_factory=list["Call"])
 
     def has(self, module: str, name: str) -> bool:
         return name in self.resident.get(module, set()) or f"{module}.{name}" in self.resident
@@ -113,6 +125,10 @@ def published(version: str) -> Published:
             record.takes[rest[0]] = set(rest[1].split(",")) if len(rest) > 1 else set()
         elif kind == "fields":
             record.fields[f"{rest[0]}.{rest[1]}"] = set(rest[2:])
+        elif kind == "call":
+            record.calls.append(
+                Call(rest[0], rest[1], rest[2], int(rest[3]), tuple(rest[4].split(",")) if rest[4:] else ())
+            )
         elif kind == "lazy" and not rest[0].startswith(TEST_HARNESS):
             record.lazy.append((rest[0], rest[1], rest[2].split(",") if len(rest) > 2 else []))
     return record
@@ -223,8 +239,7 @@ type Import = tuple[str, tuple[str, ...], Asked | None]
 
 def _running(node: ast.If) -> list[ast.stmt]:
     """The body, unless it is for type checkers alone."""
-    alone = "TYPE_CHECKING" in ast.unparse(node.test) and not isinstance(node.test, ast.BoolOp)
-    return [] if alone else node.body
+    return [] if ast.unparse(node.test).rpartition(".")[2] == "TYPE_CHECKING" else node.body
 
 
 def _question(test: ast.expr, modules: Mapping[str, str]) -> Asked | None:
@@ -304,7 +319,7 @@ def _run(module: str, old: Published, tree: Tree | SourceTree) -> Imports:
     return tuple(
         (target, names)
         for target, names, asked in tree.top_level_imports(module)
-        if asked is None or asked[0] not in old.resident or old.has(*asked)
+        if asked is None or asked[0] not in old.resident or old.has(*asked) or old.has(asked[0], "__getattr__")
     )
 
 
@@ -501,6 +516,15 @@ if TYPE_CHECKING or hasattr(planner, "plan_day"):
     assert problems("plan_day") == [f"{fresh} needs {held}.plan_night"]
     tree.modules[fresh] = (ast.parse(source.replace("hasattr(planner", "hasattr(unknown")), False)
     assert problems("Object") == [f"{fresh} needs {held}.plan_day", f"{fresh} needs {held}.plan_night"]
+
+
+def test_a_held_module_that_serves_names_on_first_use_is_no_excuse() -> None:
+    tree = Tree(SOURCE)
+    tree.modules["heinzel.held"] = (ast.parse("def __getattr__(name): ...\nplan = other = 1\n"), False)
+    fresh = "from heinzel import held\nif hasattr(held, 'plan'):\n    from heinzel.held import plan, gone\n"
+    tree.modules["heinzel.fresh"] = (ast.parse(fresh), False)
+    old = Published(resident={"heinzel": set(), "heinzel.held": {"__getattr__"}}, lazy=[("x", "heinzel.fresh", [])])
+    assert swap_problems(old, tree) == {"heinzel.fresh": ["heinzel.fresh needs heinzel.held.gone"]}
 
 
 def test_recent_evidence_loads_without_any_resident_kernel_exports() -> None:
