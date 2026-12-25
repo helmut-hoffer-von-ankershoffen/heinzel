@@ -972,6 +972,29 @@ it("names on Dev the version that passed its tests and the one left out, and sen
   expect(vi.mocked(startUpdate).mock.calls[0]?.[4]).toEqual({ plan: "dev-plan", desktop: true });
 });
 
+it("never says up to date over a button that names a newer version: the headline follows the plan", async () => {
+  // Kept from Stable, just before the change to Dev. Reading the plan makes the server keep what Dev has.
+  const now = new Date().toISOString();
+  const asked = { ...status, checked_at: now, last_ok_at: now, check_failed: false };
+  let kept = { ...asked, latest: "0.0.9", available: false };
+  mockApi({
+    ...shell,
+    "/api/update-status": () => kept,
+    "/api/system/config/show": { ...config, settings: [autoUpdate, following("dev")] },
+    "/api/auto-update": { ...autoOn, enabled: false, core_checked: false, core_held: null, message: null },
+  });
+  vi.mocked(readUpdatePlan).mockImplementation(async () => {
+    kept = { ...asked, latest: "0.3.0rc1", available: true };
+    return { ...updatePlan, latest: "0.3.0rc1", target: "0.3.0rc1", core: "hz 0.1.0 → 0.3.0rc1" };
+  });
+  const user = userEvent.setup();
+  renderAt("/");
+  await user.click(await screen.findByRole("button", { name: /^Heinzelmännchen 0\.1\.0 is up to date/ }));
+  expect(await screen.findByRole("button", { name: /0\.3\.0rc1$/ })).toBeEnabled();
+  expect(await screen.findByRole("region", { name: /0\.3\.0rc1/ })).toBeVisible();
+  expect(screen.queryByText(/is up to date/)).not.toBeInTheDocument();
+});
+
 it("offers no install before the settings say which channel hz follows", async () => {
   // On main the plan's `latest` is the newest stable release, which a click does not install.
   let answer: (value: unknown) => void = () => {};

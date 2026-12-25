@@ -277,6 +277,11 @@ class PluginReleases:
         return None
 
 
+def _asked(channel: str) -> str:
+    """Whose newest release the hints of someone on `channel` name: its own on Beta and Dev, else Stable's."""
+    return channel if channel in CANDIDATE_CHANNELS else "stable"
+
+
 @dataclass(frozen=True, slots=True)
 class ReleaseCache:
     """The latest release last seen, in the cache directory (setting `cache_dir`); losing it only loses the hint."""
@@ -332,11 +337,14 @@ class ReleaseCache:
         except ValueError:
             return None
 
-    def is_fresh(self, max_age: timedelta, now: datetime | None = None) -> bool:
-        """Whether the package source was asked, successfully or not, less than `max_age` ago.
+    def is_fresh(self, max_age: timedelta, now: datetime | None = None, channel: str | None = None) -> bool:
+        """Whether the package source was asked, successfully or not, less than `max_age` ago, and for `channel`.
 
+        After a change of the channel the old one's answer is not fresh, so the hints soon name what the new one has.
         A time in the future (the clock went back) is not fresh, so a wrong clock can't stop the checks for good.
         """
+        if channel is not None and self._read().get("asked", "stable") != _asked(channel):
+            return False
         checked_at, now = self.checked_at, now or datetime.now(UTC)
         return checked_at is not None and now - max_age < checked_at <= now
 
@@ -364,16 +372,20 @@ class ReleaseCache:
         An unwritable cache directory only costs the hint.
         """
         stamp = (checked_at or datetime.now(UTC)).isoformat()
-        named = {} if channel == "stable" else {"channel": channel}
+        named = {} if channel == "stable" else {"channel": channel, "asked": _asked(channel)}
         self._write({"latest": latest, "checked_at": stamp, "ok_at": stamp, "passed": True, **named})
 
-    def stamp(self, error: str | None = None, checked_at: datetime | None = None) -> None:
+    def stamp(self, error: str | None = None, checked_at: datetime | None = None, channel: str = "stable") -> None:
         """Record that the package source was asked, keeping the latest release last seen.
 
         Stamped before asking, so that an attempt that is cut short still counts; and after a failure, with its
-        `error`, so that an offline machine waits for the next check instead of asking on every command.
+        `error`, so that an offline machine waits for the next check instead of asking on every command. `channel` is
+        the one asked for, which the release kept may not be of.
         """
-        data: dict[str, Any] = {"checked_at": (checked_at or datetime.now(UTC)).isoformat()}
+        data: dict[str, Any] = {
+            "checked_at": (checked_at or datetime.now(UTC)).isoformat(),
+            "asked": _asked(channel),
+        }
         if (latest := self.latest) is not None:
             data["latest"] = latest
             kept = self._read()
@@ -397,7 +409,7 @@ class ReleaseCache:
             else:
                 latest = str(Version(source.latest_version(timeout)))
         except Exception as exc:  # noqa: BLE001 - isolation boundary: a failed check only costs the hint
-            self.stamp(error=f"{type(exc).__name__}: {exc}")
+            self.stamp(error=f"{type(exc).__name__}: {exc}", channel=channel)
             return
         self.remember(latest, channel=channel)
 

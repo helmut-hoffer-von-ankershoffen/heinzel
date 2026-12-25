@@ -348,6 +348,22 @@ def test_the_kept_release_is_the_newest_that_passed(server, tmp_path):
     assert cache.newer_than("0.9.99rc74", "dev") is None
 
 
+def test_what_a_plan_on_dev_learned_is_what_the_hints_say_next(hz):
+    service = hz("0.9.99rc73")
+    cache = ReleaseCache(service._releases.cache_dir)
+    cache.remember("0.9.98")  # Stable's, asked just before the change to Dev
+    service.plan(current="0.9.99rc73", channel="dev")
+    assert (cache.newer_than("0.9.99rc73", "dev"), cache.channel) == ("0.9.99rc74", "dev")
+
+
+def test_a_look_at_a_channel_nobody_follows_changes_no_hint(hz):
+    service = hz("0.9.98", "stable")
+    cache = ReleaseCache(service._releases.cache_dir)
+    cache.remember("0.9.98")
+    service.channel_summary("dev", "0.9.98")
+    assert (cache.latest, cache.channel) == ("0.9.98", "stable")
+
+
 def test_no_answer_about_the_tests_keeps_what_was_known(server, tmp_path):
     cache = ReleaseCache(tmp_path)
     source = GitHubReleases(DEFAULT_REPOSITORY, "dev", tmp_path)

@@ -19,6 +19,7 @@ from packaging.version import InvalidVersion, Version
 from heinzel import HeinzelError, __version__
 from heinzel.kernel import (
     CorePin,
+    ReleaseCache,
 )
 from heinzel.kernel._logging import get_logger, log_event
 from heinzel.modules.system import _channel_file
@@ -169,12 +170,15 @@ class UpdateChannels(UpdateInstall):
     def _offered(self, channel: str, current: str) -> Choice:
         """What Beta or Dev offers hz `current`, asked now, with what it left out (`newest_passed`, ADR 0209).
 
-        The answer is kept for `channel_today`, so the channel says next what the plan or the update just learned.
-        Whatever the release source raises passes through.
+        The answer is kept for `channel_today`, so the channel says next what the plan or the update just learned, and
+        on the followed channel for the hints (`ReleaseCache`). Whatever the release source raises passes through.
         """
         choice = newest_passed(self._releases, channel, RELEASE_TIMEOUT, current=current)
         if (key := self._today_key(channel)) is not None:
             _today[key] = (self._clock(), choice)
+        cache = getattr(self._releases, "cache_dir", None)
+        if isinstance(cache, Path) and getattr(self._releases, "channel", None) == channel:
+            ReleaseCache(cache).remember(choice.release.version, channel=channel)
         return choice
 
     def left_out(self, channel: str, current: str = __version__) -> str | None:

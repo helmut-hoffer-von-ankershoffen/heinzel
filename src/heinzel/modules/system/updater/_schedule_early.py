@@ -294,10 +294,10 @@ def _keep_for_hints(cache: ReleaseCache, source: ReleaseSource, channel: str, no
     if core is not None:
         cache.remember(core, now, channel)
         return
-    if cache.is_fresh(HINTS_EVERY, now):
+    if cache.is_fresh(HINTS_EVERY, now, channel):
         return
     try:
         cache.remember(newest_passed(source, channel, TIMEOUT, now=now).release.version, now, channel)
     # Isolation boundary: whatever the release source raises only costs the hint; Doctor names it.
     except Exception as exc:  # noqa: BLE001
-        cache.stamp(error=f"{type(exc).__name__}: {exc}", checked_at=now)
+        cache.stamp(error=f"{type(exc).__name__}: {exc}", checked_at=now, channel=channel)

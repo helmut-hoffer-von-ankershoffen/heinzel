@@ -770,7 +770,7 @@ class SystemService:
             reason: object = exc
             if isinstance(exc, urllib.error.URLError) and not isinstance(exc, urllib.error.HTTPError):
                 reason = exc.reason
-            cache.stamp(error=str(reason))  # the hourly check waits too: nobody gains from asking again right away
+            cache.stamp(error=str(reason), channel=channel)  # the hourly check waits too: asking again gains nothing
             warning = f"Could not ask {source} for the latest release ({reason})."
             return ReleaseCheck(
                 current=__version__, latest=None, update_available=False, url=None, source=source, warnings=[warning]
