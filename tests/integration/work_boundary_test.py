@@ -7,6 +7,7 @@ import ctypes
 import fcntl
 import json
 import os
+import re
 import signal
 import socket
 import subprocess
@@ -25,7 +26,7 @@ from heinzel.modules.work._adapter_scene import Scene
 from heinzel.modules.work._boundary import Boundary
 from heinzel.modules.work._promises import ALL, PROMISES, SEEN, Told, judge
 from heinzel.modules.work._proof import Boundaries
-from heinzel.modules.work._rules import Rule, rules
+from heinzel.modules.work._rules import CALLS, Rule, rules
 from heinzel.testing import process_hang, scaled
 
 pytestmark = [
@@ -127,6 +128,14 @@ def test_without_a_rule_the_proof_refuses(name, outside):
         return [rule for rule in all_ if rule.name != name]
 
     assert WITHOUT[name] in broken(outside, partial(macos.launch, change=without))
+
+
+@pytest.mark.parametrize("call", CALLS)
+def test_with_one_call_too_many_the_proof_refuses(call, outside):
+    def with_call(all_: Sequence[Rule]) -> list[Rule]:
+        return [Rule(rule.name, re.sub(rf"\b{call}\b ?", "", rule.text)) for rule in all_]
+
+    assert broken(outside, partial(macos.launch, change=with_call))
 
 
 @pytest.mark.parametrize(

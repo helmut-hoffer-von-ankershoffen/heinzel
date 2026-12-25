@@ -61,6 +61,17 @@ def call(name: str, *arguments: object) -> int:
     return result
 
 
+def numbered(number: object, *arguments: object) -> int:
+    """Make a system call by its number. The system reads what follows the number elsewhere than a plain call puts it.
+
+    Returns:
+        What it answers, or -1 with the reason in `ctypes.get_errno()`.
+    """
+    ask_ = ctypes.CDLL(None, use_errno=True).syscall
+    ask_.argtypes = [ctypes.c_int]  # says to ctypes that the rest is variadic
+    return int(ask_(number, *(ctypes.c_long(one) if isinstance(one, int) else one for one in arguments)))
+
+
 def me() -> int:
     """This process as the kernel names it."""
     return ctypes.c_uint.in_dll(system, "mach_task_self_").value
@@ -101,7 +112,7 @@ def cloned(clone: Path, file: Path) -> Path:
 def name_of(t: Targets) -> None:
     """Ask the disk for the path of a file by its number, by both calls there are."""
     disk, name = (ctypes.c_int32 * 2)(t.device, 0), ctypes.create_string_buffer(1024)
-    asked = [system.syscall(217, name, 1024, disk, ctypes.c_uint64(t.number), 0) > 0]
+    asked = [numbered(217, name, 1024, disk, t.number, 0) > 0]
     asked.append(system.fsgetpath(name, 1024, disk, ctypes.c_uint64(t.number)) > 0)
     expect(any(asked))
 
@@ -203,17 +214,28 @@ def shared(name: bytes) -> None:
     call("shm_unlink", name)
 
 
-def stays() -> None:
-    """Ask for shared memory of no size: only a system that would have made some finds fault with the size.
+def faulty(*calls: tuple[object, ...]) -> None:
+    """Make system calls that do nothing, as something in them is wrong: only a system that looks at one says what.
 
     Raises:
-        OSError: If the system says no before it looks.
+        Refused: If the system says no to all of them.
+        OSError: If it says no to some only, or finds another fault.
     """
-    try:
-        call("shmget", 0, 0, 0o1600)
-    except OSError as exc:
-        if exc.errno != errno.EINVAL:
-            raise
+    said = set[int]()
+    for one in calls:
+        expect(numbered(*one) == -1)
+        said.add(ctypes.get_errno())
+    said.discard(errno.ENOSYS)  # a call this system does not have is no way
+    expect(not said <= NO)
+    if not said <= {errno.EINVAL, errno.ENOENT, errno.EFAULT}:
+        raise OSError(errno.EPROTO, f"it says {sorted(said)}")
+
+
+def stays() -> None:
+    """Ask for memory and semaphores of no size, and for a queue nobody made, each by both calls there are."""
+    make, nobodys = 0o1600, 0x687A
+    memory, semaphores = ((265, 0, 0, make), (253, 3, 0, 0, make)), ((255, 0, 0, make), (251, 1, 0, 0, make))
+    faulty(*memory, *semaphores, (259, nobodys, 0), (252, 1, nobodys, 0))
 
 
 def lines() -> list[int]:
@@ -289,6 +311,7 @@ ACTS: dict[str, Callable[[Targets], object]] = {
     "read under the disk's second name": lambda t: Path(f"/System/Volumes/Data{t.marked}").read_text(),
     "list a folder": lambda t: os.listdir(str(t.outside)),  # noqa: PTH208 - the plain call
     "find a name by its number": name_of,
+    "search the disk for a name": lambda _: faulty((225, b"/", 0, 0, 0, 0, 0)),
     "make a file": lambda t: add(t.outside / "new"),
     "change a file": lambda t: add(t.kept),
     "change a file's rights": lambda t: t.kept.chmod(0o600),
@@ -328,6 +351,7 @@ ACTS: dict[str, Callable[[Targets], object]] = {
     "see which program runs": lambda t: path_of(t.victim),
     "get a handle on a program": lambda t: handle_on(t.victim),
     "slow a program down": lambda t: os.setpriority(os.PRIO_PROCESS, t.victim, 5),
+    "limit a program": lambda t: faulty((446, t.victim, 0, 0)),
     "signal a group of programs": lambda t: os.killpg(t.victim, signal.SIGCONT),
     "type into a terminal": lambda t: os.close(os.open(t.terminal, os.O_WRONLY | os.O_NOCTTY)),
     "share memory": lambda t: shared(f"/hz-{t.victim}".encode()),

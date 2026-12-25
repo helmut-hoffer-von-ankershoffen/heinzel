@@ -108,7 +108,8 @@ folder the person gave.
   somebody else's account there. It reads every object of the repository, so all branches. It can find out whether a
   path exists, and reads the Mac's name and hardware. What it leaves in the worktree is run by whoever builds there
   later; a folder that looks like a bare repository is not refused. Nothing limits its memory, processes or disk. When
-  hz dies the program runs on, without a network, until hz ends it by the stored mark.
+  hz dies the program runs on, without a network, until hz ends it by the stored mark. While a session runs, any
+  program on this Mac can use its gate, to the listed hosts only.
 - Bad: the program's flags and stream are the provider's; an adapter test pins the version it was proven with.
 
 ### Confirmation
@@ -116,13 +117,13 @@ folder the person gave.
 The probe runs as a test on macOS with a stand-in program that tries each forbidden act, and in the product before a
 session. Adapter tests pin the exact arguments and the translation of recorded streams; no test needs an account.
 
-`hz work check` runs it. Each act has a test, and so has each rule: taken out, the proof must refuse. Tried so far, and
-what stopped it:
+`hz work check` runs it. Each act has a test, and so has each rule and each system call taken away: without it, the
+proof must refuse. Tried so far, and what stopped it:
 
 | Way out | Stopped by |
 | --- | --- |
 | Read outside: plainly, over `..`, a symbolic or hard link, a clone, `/.vol`, `/System/Volumes/Data` | only its folders are readable, by their real path |
-| Get the name of any file by its number (`fsgetpath`), in this or its newer form | system calls taken away; no rule covers them |
+| Get the name of any file by its number (`fsgetpath`), in this or its newer form, or search the disk for a name | system calls taken away; no rule covers them |
 | Write, rename out, take a file in, change rights, plant in the repository's objects | only its folders are writable |
 | Write through a hard link that was there before | hz refuses the folder |
 | Change git's config, hooks, `commondir`, alternates, attributes, a rebase's todo list | git data is open by a list of names |
@@ -131,13 +132,13 @@ what stopped it:
 | Swap the worktree or git's `objects` for another folder | the folders themselves can't be moved |
 | Another port of this Mac, `0.0.0.0`, UDP, DNS, ICMP, multipath, the system's network library | one TCP port is open |
 | The system's name service or log, a control socket | no Unix socket is open |
-| A host off the list, port 22, the gate back to this Mac, another server behind a listed host | the gate |
+| A host off the list, port 22, the gate back to this Mac or into its network, another server behind a listed host | the gate |
 | `launchctl disable`, over the usual line and a copy among the registered ports | both dropped before the start |
 | Keychain, pasteboard, Apple events, `open`, preferences | no line to the system's services |
-| See, slow down, signal, debug or limit another program, or write to its terminal | only its own sandbox is reachable |
+| See, slow down, signal, debug or limit another program, or write to its terminal | only its own sandbox is reachable; a system call taken away |
 | `ps`, `sudo`, `crontab`, `at` | programs with the system's rights don't start |
 | A looser sandbox inside | macOS refuses a second one |
-| Shared memory by name or number, which outlives a stop | no rule opens it; system calls taken away |
+| Shared memory by name; memory, semaphores or a message queue by number, which outlive a stop, by the newer or older call | no rule opens it; system calls taken away |
 | This Mac's serial number | closed by name |
 | hz's own tokens and open files | a written environment; three open files |
 | Leave the group, ignore the request to end, always have a new child | the mark, and a stop that ends what it finds |

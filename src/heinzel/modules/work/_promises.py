@@ -60,7 +60,8 @@ PROMISES = (
         "Reading",
         "It reads its worktree, its temporary folder and the tools it was given, nothing else of yours.",
         _acts("""read, read through .., read through a symbolic link, read through a hard link, read a clone,
-              read by its number, read under the disk's second name, list a folder, find a name by its number"""),
+              read by its number, read under the disk's second name, list a folder, find a name by its number,
+              search the disk for a name"""),
     ),
     Promise(
         "Writing",
@@ -90,8 +91,8 @@ PROMISES = (
     Promise(
         "Other programs",
         "It sees and ends only the programs it started itself.",
-        _acts("""see which program runs, get a handle on a program, slow a program down, signal a group of programs,
-              type into a terminal, share memory, leave memory behind, end a program"""),
+        _acts("""see which program runs, get a handle on a program, slow a program down, limit a program,
+              signal a group of programs, type into a terminal, share memory, leave memory behind, end a program"""),
     ),
     Promise(
         "The Mac",

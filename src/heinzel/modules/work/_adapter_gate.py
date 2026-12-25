@@ -31,7 +31,7 @@ Dial = Callable[[str], socket.socket]
 
 
 def dial(host: str) -> socket.socket:
-    """Connect to a listed host, at an address that is not this Mac or its own link.
+    """Connect to a listed host, at an address of the internet: a name may also lead to this Mac or into its network.
 
     Raises:
         OSError: If no such address answers.
@@ -39,7 +39,7 @@ def dial(host: str) -> socket.socket:
     for *_, place in socket.getaddrinfo(host, HTTPS, type=socket.SOCK_STREAM):
         address = ipaddress.ip_address(str(place[0]).partition("%")[0])
         address = getattr(address, "ipv4_mapped", None) or address
-        if address.is_loopback or address.is_link_local or address.is_unspecified or address.is_multicast:
+        if not address.is_global or address.is_multicast:
             continue
         with contextlib.suppress(OSError):
             return socket.create_connection((str(address), HTTPS), timeout=PATIENCE)

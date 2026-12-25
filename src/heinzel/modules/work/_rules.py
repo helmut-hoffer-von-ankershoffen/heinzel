@@ -38,8 +38,20 @@ SYSTEM_FILES = (
 LINKS = ("/etc", "/tmp", "/var")  # noqa: S108 - names in rules: the system's links to `/private`
 SYSTEM_FACTS = ("kern.hostname", "kern.osrelease", "kern.ostype", "kern.version")
 """What a program may ask the kernel, beside the hardware: without these four, `uname` fails."""
-CALLS = ("SYS_fsgetpath", "217", "SYS_searchfs", "SYS_proc_rlimit_control", "SYS_shmget", "SYS_msgget", "SYS_semget")
-"""System calls that the sandbox lets through without a question. 217 is `fsgetpath_ext`, which older systems lack."""
+CALLS = (
+    "SYS_fsgetpath",
+    "217",
+    "SYS_searchfs",
+    "SYS_proc_rlimit_control",
+    "SYS_shmget",
+    "SYS_msgget",
+    "SYS_semget",
+    "SYS_shmsys",
+    "SYS_msgsys",
+    "SYS_semsys",
+)
+"""System calls that the sandbox lets through without a question. 217 is `fsgetpath_ext`, which older systems lack. The
+last three are an older way to the three before them."""
 GIT_FILES = (
     "HEAD|ORIG_HEAD|FETCH_HEAD|MERGE_HEAD|CHERRY_PICK_HEAD|REVERT_HEAD|AUTO_MERGE|MERGE_MODE|MERGE_MSG|SQUASH_MSG"
     "|COMMIT_EDITMSG|TAG_EDITMSG|index|packed-refs|packed-refs[.]new|next-index-[0-9]+|index[.]stash[.][0-9]+"

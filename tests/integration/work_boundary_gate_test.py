@@ -175,9 +175,21 @@ def test_no_free_port_on_both_loopbacks_is_no_gate(monkeypatch):
 
 @pytest.mark.parametrize(
     "address",
-    ["127.0.0.1", "127.8.8.8", "::1", "::ffff:127.0.0.1", "169.254.169.254", "fe80::1%en0", "0.0.0.0", "::"],  # noqa: S104 - refused
+    [
+        *("127.0.0.1", "127.8.8.8", "::1", "::ffff:127.0.0.1", "169.254.169.254", "fe80::1%en0", "0.0.0.0", "::"),  # noqa: S104 - refused
+        *(
+            "192.168.1.1",
+            "10.0.0.5",
+            "172.16.9.9",
+            "100.64.0.1",
+            "fd00::1",
+            "::ffff:10.0.0.5",
+            "224.0.0.251",
+            "ff0e::1",
+        ),
+    ],
 )
-def test_a_listed_name_that_leads_to_this_mac_is_not_followed(monkeypatch, address):
+def test_a_listed_name_that_leads_to_this_mac_or_its_network_is_not_followed(monkeypatch, address):
     def lookup(*_: object, **__: object) -> list[tuple[object, ...]]:
         return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (address, 443))]
 
@@ -192,7 +204,7 @@ def test_a_listed_name_that_leads_to_this_mac_is_not_followed(monkeypatch, addre
 
 def test_a_listed_name_is_looked_up_once_and_the_address_is_used(monkeypatch):
     near, far = socket.socketpair()
-    places = [("127.0.0.1", 443), ("192.0.2.7", 443)]
+    places = [("127.0.0.1", 443), ("1.1.1.1", 443)]
     went: list[object] = []
 
     def connect(place: object, **_: object) -> socket.socket:
@@ -203,4 +215,4 @@ def test_a_listed_name_is_looked_up_once_and_the_address_is_used(monkeypatch):
     monkeypatch.setattr(gating.socket, "create_connection", connect)
     with near, far:
         assert dial(LISTED) is near
-    assert went == [("192.0.2.7", 443)]
+    assert went == [("1.1.1.1", 443)]
