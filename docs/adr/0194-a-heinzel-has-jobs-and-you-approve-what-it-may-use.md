@@ -46,8 +46,10 @@ list is short, and the list is short enough to be read.
    interval that fits into the hour or the day stands on the clock, so every 60 minutes is the full hour, day and
    night. A Mac that slept runs the newest missed time once and says that it is late.
 3. **What the person writes counts at once**: a job, a role, a pause, in the app, on the command line and over the API.
-   No agent does it for them. In a chat its person watches, a Heinzel changes the words and times of its own jobs at
-   once, and says so in one line.
+   An agent does not do it for them over MCP; one that types `hz` at a terminal counts as the person, in all of hz. In
+   a chat its person watches, a Heinzel changes the words and times of its own jobs at once, and hz writes under the
+   answer what is different, old and new. Once that chat has read or heard private data, the Heinzel can only pause a
+   job there: a mail or a calendar entry holds a stranger's words, and they must not become the order of a job.
 4. **A new Heinzel is one card and one press.** Any Heinzel can suggest one: name, look, role, jobs and access, with
    hz's own choice for what nobody said. The press makes it and starts each of its jobs for the first time. If hz ends
    in between, the next press finishes the same Heinzel, and no job starts twice.
@@ -57,7 +59,9 @@ list is short, and the list is short enough to be read.
    or the other, for what it reads may come from strangers. The card shows all of it and what is new. Taking it back
    needs no question.
 6. **The press comes from the signed-in app** or a paired device, and names the exact text it saw by its digest.
-   A terminal is no place for it, since a script can press there; nor is an API token, MCP, an agent or a message.
+   hz refuses it from a terminal, an API token, MCP, a run and a message. That does not stop a program of the same
+   person on the same computer: it can speak to the app's own socket or load hz itself, and so press. A Heinzel that
+   reads nothing gives such a program nothing it lacks; before a Heinzel may work in a folder, this has to be closed.
 7. **A run nobody watches changes nothing**: no job, no role, no Heinzel, no access, not even its own. Its tools are
    the operations that read what the access names, and its one notice. It hears its role, its job and the time, and
    nothing of the chat or of the run before. That also keeps it cheap: an hourly run is one short request.
@@ -67,8 +71,9 @@ list is short, and the list is short enough to be read.
 9. **A run ends in the chat**, as one line with its time and the report, or what went wrong, in hz's words. A notice
    goes out only as the job says, at most one for each run. One the person ordered from every run comes at its time,
    also at night, takes the place of the one before it in the list, and is gone once the next is due; quiet mode holds
-   it. Any other waits for working hours, and the same one is not sent twice in a row. A Heinzel that may use private
-   data keeps its words off the lock screen: the notice says only that there is something to read.
+   it, and 13 in an hour are the most for all jobs together. Any other waits for working hours, and the same one is not
+   sent twice in a row. A Heinzel that may use private data keeps its words off the lock screen: the notice says only
+   that there is something to read.
 10. **The background service alone runs a due job**, and one run of a job at a time. A time runs at most once, also
     after a crash. If hz is ended in the middle of a run, the service says so in the chat within a minute.
 11. **Who thinks is no part of a job.** It runs on every AI access a chat with a Heinzel runs on (ADR 0159). While
@@ -80,8 +85,9 @@ list is short, and the list is short enough to be read.
 
 - Good, because the person decides once about something that can be read, and never about a word or a time.
 - Good, because the limit is held by hz and not by the model.
-- Bad, because a Heinzel in a chat may be talked into other words for its own job by a text it reads there. It can't
-  widen its access that way, and the line in the chat says what changed.
+- Bad, because a Heinzel in a chat may be talked into other words for its own job by a web page or another server's
+  answer it reads there. It can't widen its access that way, and hz's line in the chat says what changed.
+- Bad, because a person who asked about their day must change a job on its page instead of in that chat.
 - Bad, because schedules of ADR 0049 stay beside jobs until each is moved over. New ones are made as jobs only.
 - Not yet: a folder, mail and documents, a choice among mailboxes and calendars, a report on Today, an amount for a run
   and for a month. Until then a run is held by five minutes and 12 requests.

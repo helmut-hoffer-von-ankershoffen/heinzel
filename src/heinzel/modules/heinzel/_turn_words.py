@@ -31,14 +31,15 @@ Step = tuple[str, str]
 """One recorded tool call: its activity name and how it ended, or `requested` while it has no end."""
 _SHOWN = 12
 _SAID: Mapping[str, tuple[str, str]] = {
-    "heinzel_propose": ("Suggested a new Heinzel", "Suggest a new Heinzel"),
-    "access_ask": ("Asked to use more of your data", "Ask to use more of your data"),
-    "job_change": ("Changed one of its jobs", "Change one of its jobs"),
-    "job_list": ("Looked at its jobs", "Look at its jobs"),
-    "job_tell": ("Sent you a notice", "Send you a notice"),
+    "heinzel:propose": ("Suggested a new Heinzel", "Suggest a new Heinzel"),
+    "access:ask": ("Asked to use more of your data", "Ask to use more of your data"),
+    "job:change": ("Changed one of its jobs", "Change one of its jobs"),
+    "job:list": ("Looked at its jobs", "Look at its jobs"),
+    "job:tell": ("Sent you a notice", "Send you a notice"),
 }
-"""A turn's own steps about jobs, as what it did and as what it did not."""
-_ON_A_CARD = frozenset({"heinzel_propose", "access_ask"})
+"""A turn's own steps about jobs, as what it did and as what it did not. A record has the name with a colon, which every
+version reads; the model calls the tool `heinzel_propose`."""
+_ON_A_CARD = frozenset({"heinzel:propose", "access:ask"})
 """What the person now answers with a press on a card in the chat."""
 _CARD = "Look at the card in this chat."
 

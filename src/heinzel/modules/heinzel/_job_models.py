@@ -10,6 +10,11 @@ from heinzel.spec._model import BaseModel
 MAX_TASK = 6000
 MAX_ROLE = 600
 
+MINUTES_APART = 5
+"""How often a job runs at most, by an interval or by clock times."""
+
+OneLine = StringConstraints(pattern=r"^[^\x00-\x1f\x7f\x85\u2028\u2029]*$")
+"""A name or a title is one line: a second one could look like words of hz on a card or in a notice."""
 ClockTime = Annotated[str, StringConstraints(pattern=r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$")]
 Weekday = Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 Tell = Literal["needs-you", "every-time", "never"]
@@ -30,7 +35,11 @@ class JobWhen(_Fixed):
         default_factory=list[Weekday], max_length=7, description="Weekdays; empty means every day."
     )
     every_minutes: int | None = Field(
-        default=None, ge=5, le=1440, strict=True, description="Instead of clock times: every so many minutes."
+        default=None,
+        ge=MINUTES_APART,
+        le=1440,
+        strict=True,
+        description="Instead of clock times: every so many minutes.",
     )
 
     @model_validator(mode="after")
@@ -38,7 +47,7 @@ class JobWhen(_Fixed):
         """Clock times or an interval, each time and day once.
 
         Raises:
-            ValueError: If both are set, days stand without times, or something is there twice.
+            ValueError: If both are set, days stand without times, something is there twice, or times are too close.
         """
         if self.every_minutes is not None and (self.times or self.days):
             msg = "Choose clock times or every so many minutes, not both"
@@ -49,6 +58,11 @@ class JobWhen(_Fixed):
         if len(set(self.times)) != len(self.times) or len(set(self.days)) != len(self.days):
             msg = "Name each time and each day once"
             raise ValueError(msg)
+        minutes = sorted(int(clock[:2]) * 60 + int(clock[3:]) for clock in self.times)
+        following = [*minutes[1:], *(first + 24 * 60 for first in minutes[:1])]
+        if any(after - one < MINUTES_APART for one, after in zip(minutes, following, strict=True)):
+            msg = f"Leave at least {MINUTES_APART} minutes between two times"
+            raise ValueError(msg)
         return self
 
 
@@ -56,7 +70,7 @@ class HeinzelJob(_Fixed):
     """What a Heinzel does for its person: a prompt in plain words, and a time."""
 
     job_id: RequestId = Field(description="Stays the same when the job changes.")
-    title: str = Field(min_length=1, max_length=80, description="A short name for the job.")
+    title: Annotated[str, OneLine] = Field(min_length=1, max_length=80, description="A short name for the job.")
     task: str = Field(min_length=1, max_length=MAX_TASK, description="What to do, in plain words.")
     when: JobWhen = Field(default_factory=JobWhen, description="When it runs.")
     tell: Tell = Field(
@@ -109,7 +123,7 @@ class Access(_Fixed):
 class NewHeinzel(_Fixed):
     """Another Heinzel that is suggested: who it is, its jobs and what it may use, for one yes."""
 
-    name: str = Field(min_length=1, max_length=100, description="Its name.")
+    name: Annotated[str, OneLine] = Field(min_length=1, max_length=100, description="Its name.")
     role: str = Field(min_length=1, max_length=MAX_ROLE, description="What it is there for, in plain words.")
     appearance: HeinzelAppearance = Field(description="The look it will have; hz picks what nobody chose.")
     jobs: list[HeinzelJob] = Field(

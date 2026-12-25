@@ -26,12 +26,12 @@ def berlin(monkeypatch):
     monkeypatch.setenv("TZ", "Europe/Berlin")
 
 
-def tell(service, now: datetime, when: JobWhen = HOURLY, *, ordered: bool = True) -> str:
+def tell(service, now: datetime, when: JobWhen = HOURLY, *, ordered: bool = True, job: str = "job") -> str:
     """The report of a run that ends at `now`, as `RunNotice` sends it."""
     said = f"It is {now:%H:%M}."
-    more = {"order": "job", "expires": over_at(when, now)} if ordered else {}
+    more = {"order": job, "expires": over_at(when, now)} if ordered else {}
     assert service.emit_once(
-        NoticeKind.HEINZEL, "The time", said, route="/", command="hz", key=f"job:{now.isoformat()}", **more
+        NoticeKind.HEINZEL, "The time", said, route="/", command="hz", key=f"{job}:{now.isoformat()}", **more
     )
     return said
 
@@ -96,13 +96,27 @@ def test_quiet_mode_holds_it_too(make, clock):  # noqa: F811
 def test_one_every_five_minutes_is_not_held_and_leaves_the_others_their_room(make, clock):  # noqa: F811
     service, clock.now = make(per_hour=2), WEEKDAY
     seen = list[str]()
-    for _ in range(12):
+    for turn in range(36):
         tell(service, clock.now, JobWhen(every_minutes=5))
         seen += shown(service, clock.now)
-        clock.now += timedelta(minutes=5)
-    assert len(seen) == 12
+        clock.now += timedelta(minutes=5, seconds=9 if turn % 2 else -9)  # a run takes a moment, never the same
+    assert len(seen) == 36
     others = [tell(service, clock.now + timedelta(seconds=n), ordered=False) for n in range(3)]
     assert shown(service, clock.now) == others[:2]
+
+
+def test_all_jobs_together_have_a_limit_for_an_hour_and_the_next_one_says_so(make, clock):  # noqa: F811
+    service, clock.now = make(), SATURDAY_NIGHT
+    seen = list[datetime]()
+    for _ in range(14):
+        for job in range(15):
+            clock.now += timedelta(seconds=1)
+            tell(service, clock.now, JobWhen(every_minutes=5), job=f"job-{job}")
+            seen += [clock.now] * len(shown(service, clock.now))
+        clock.now += timedelta(minutes=4, seconds=45)
+    assert max(sum(first <= at < first + timedelta(hours=1) for at in seen) for first in seen) == 13
+    assert {notice.held for notice in service.recent()} >= {"more than 12 notices of jobs this hour"}
+    assert len(service.recent()) == 15  # one line for each job
 
 
 @pytest.mark.parametrize(

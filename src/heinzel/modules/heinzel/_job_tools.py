@@ -1,6 +1,8 @@
 """What a Heinzel can do about jobs in a turn: see its own, change one, suggest another Heinzel, tell (ADR 0194).
 
-In a chat its person watches it changes the words and times of its own jobs at once. Another Heinzel, and anything it
+In a chat its person watches it changes the words and times of its own jobs at once, and hz writes under its answer what
+is different. Not once the turn read or heard private data: a mail or a calendar entry holds a stranger's words, and
+those must not become the order of a job. Then it can only pause one. Another Heinzel, and anything it
 may use, is a stored question: only the person's press on its card is a yes. A run nobody watches has none of this; it
 may only send its one notification.
 
@@ -17,6 +19,7 @@ __lazy_modules__ = [
 
 import hashlib
 import json
+import textwrap
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any, Final, get_args
@@ -51,6 +54,7 @@ if TYPE_CHECKING:
 
     from pydantic_ai import Tool
 
+    from heinzel.modules.heinzel._data_rights import TurnDataRights
     from heinzel.spec._private_data import DataKind
 
 _HATS: Final = ("red", "rust", "ochre", "green", "teal", "blue", "purple", "slate")
@@ -97,6 +101,8 @@ _TODAY: Final[JsonValue] = {
     "type": "boolean",
     "description": "true if they speak of Today, a widget or their start page: its latest report stands there.",
 }
+_QUOTED: Final = 200
+"""How much of a job's words hz repeats when it says what it changed."""
 _WHY: Final[JsonValue] = {"type": "string", "maxLength": 600, "description": "Why, in one sentence the person reads."}
 
 
@@ -207,10 +213,30 @@ def no_such_tool(offered: "Iterable[Mapping[str, object]]") -> str:
     return f"Nothing was done: there is no such tool. use_tool takes these: {names or 'none'}."
 
 
+def _difference(before: StandingJob, now: StandingJob) -> str:
+    """What is different about a job, old and new, in hz's words; empty when nothing is."""
+
+    def quoted(text: str) -> str:
+        return f"“{textwrap.shorten(text, _QUOTED, placeholder=' …')}”"
+
+    old, new = before.job, now.job
+    lines = [
+        f"- {what}: {is_now}. Before: {was}."
+        for what, was, is_now in (
+            ("Name", quoted(old.title), quoted(new.title)),
+            ("Times", when_in_words(old.when), when_in_words(new.when)),
+            ("Task", quoted(old.task), quoted(new.task)),
+            ("State", *("paused" if each.paused else "on" for each in (before, now))),
+        )
+        if was != is_now
+    ]
+    return "\n".join([f"hz changed the job {quoted(old.title)}:", "", *lines]) if lines else ""
+
+
 class JobTools:
     """The tools of one turn: a chat the person watches, or a run of a job."""
 
-    def __init__(
+    def __init__(  # noqa: PLR0913 - whose turn, and what sets a run apart from a chat
         self,
         crud: SessionCrud,
         session: str,
@@ -218,10 +244,12 @@ class JobTools:
         notice: RunNotice | None = None,
         *,
         run: bool = False,
+        rights: "TurnDataRights | None" = None,
     ) -> None:
-        """`run`: this turn is a run of a job, which may send `notice` if there is one."""
+        """`run`: this turn is a run of a job, which may send `notice` if there is one; `rights`: what a chat read."""
         self._journal, self._session, self._kernel = JobJournal(crud), session, kernel
-        self._notice, self._run = notice, run
+        self._notice, self._run, self._rights = notice, run, rights
+        self._changes: dict[str, tuple[StandingJob, StandingJob]] = {}
 
     @property
     def names(self) -> frozenset[str]:
@@ -338,22 +366,40 @@ class JobTools:
         return self._notice.send(text)
 
     def _change(self, change: _Change, said: "Mapping[str, JsonValue]") -> str:
-        jobs = {each.job.job_id: each.job for each in self._journal.standing(self._session).jobs}
+        jobs = {each.job.job_id: each for each in self._journal.standing(self._session).jobs}
         wanted = change.job_id or (next(iter(jobs)) if len(jobs) == 1 else "")
         if wanted not in jobs:
             msg = "You have no such job; job_list names yours"
             raise HeinzelError(msg)
+        if self._heard_a_stranger() and (change.paused is not True or set(said) - {"job_id", "paused"}):
+            msg = (
+                "you read or heard your person's private data in this chat, and it may hold a stranger's words; so you "
+                "can only pause a job here. Say in their language that you can't change your job in this chat because "
+                "you read their data here, and that they can change it themselves on your page in the app"
+            )
+            raise HeinzelError(msg)
+        before = jobs[wanted]
         fields: dict[str, Any] = {name: said[name] for name in ("title", "task") if name in said}
         if {"every_minutes", "at", "days"} & set(said):
             fields["when"] = change.when().model_dump()
-        job = self._journal.save(self._session, HeinzelJob.model_validate(jobs[wanted].model_dump() | fields))
+        job = self._journal.save(self._session, HeinzelJob.model_validate(before.job.model_dump() | fields))
         if change.paused is not None:
             self._journal.change(self._session, wanted, PAUSED if change.paused else RESUMED)
         self._changed()
+        now = StandingJob(job, before.paused if change.paused is None else change.paused)
+        self._changes[wanted] = (self._changes.get(wanted, (before, before))[0], now)
         stands = "is paused" if change.paused else f"runs {when_in_words(job.when)}"
         return (
             f"Done, and it counts at once. Tell your person in one line what is different now: “{job.title}” {stands}."
         )
+
+    def _heard_a_stranger(self) -> bool:
+        """Whether words somebody else may have written are in this turn; an older hz in memory can't tell."""
+        return self._rights is not None and bool(getattr(self._rights, "has_read", lambda: True)())
+
+    def with_changes(self, text: str) -> str:
+        """The turn's answer, and under it what hz changed in the Heinzel's jobs, whatever the answer says of it."""
+        return "\n\n".join([text, *filter(None, (_difference(*change) for change in self._changes.values()))])
 
     def _changed(self) -> None:
         """Tell the background service that a job is another one now."""
