@@ -33,8 +33,9 @@ def _messages(stdout: str) -> dict[object, tuple[str | None, ClaudeUse]]:
     for line in stdout.split("\n"):
         with contextlib.suppress(ValueError):  # the last line may be half a line
             row: object = json.loads(line)
-            message = cast("dict[str, object]", row).get("message") if isinstance(row, dict) else None
-            if isinstance(message, dict) and isinstance(usage := message.get("usage"), dict):
+            sent = cast("dict[str, object]", row).get("message") if isinstance(row, dict) else None
+            message = cast("dict[str, object]", sent) if isinstance(sent, dict) else {}
+            if isinstance(usage := message.get("usage"), dict):
                 model = message.get("model")
                 # One message comes in several lines, each with its use so far.
                 use = counted(cast("dict[str, object]", usage))

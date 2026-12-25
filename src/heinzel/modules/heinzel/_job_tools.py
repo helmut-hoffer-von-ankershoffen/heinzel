@@ -29,7 +29,7 @@ __lazy_modules__ = [
 import contextlib
 import hashlib
 import json
-from collections.abc import Iterator
+from collections.abc import Generator
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any, Final, Literal, get_args
@@ -129,7 +129,8 @@ _TIMES: Final[dict[str, JsonValue]] = {
         "description": "With at, or with from and to; leave it out for every day.",
     },
 }
-_NEW_TIMES: Final[dict[str, JsonValue]] = _TIMES | {
+_NEW_TIMES: Final[dict[str, JsonValue]] = {
+    **_TIMES,
     "from": {
         "type": "string",
         "description": "The first time of the day, with every_minutes: “never at night” is 07:00 and 22:00. Left out, "
@@ -147,7 +148,8 @@ _TITLE: Final[dict[str, JsonValue]] = {
     "maxLength": 80,
     "description": "A short name for the job, in the language of its reports: they stand under it.",
 }
-_NEW_TITLE: Final = _TITLE | {
+_NEW_TITLE: Final[dict[str, JsonValue]] = {
+    **_TITLE,
     "description": "A short name for the job. Its reports stand under it: another language for them is one for it too.",
 }
 _TASK: Final[JsonValue] = {
@@ -602,7 +604,7 @@ class JobTools:
         return f"Done: “{now.job.title}” is again as it was before this answer. Say so in one line."
 
     @contextlib.contextmanager
-    def _refused_in_words_it_may_hear(self, job: str) -> Iterator[None]:
+    def _refused_in_words_it_may_hear(self, job: str) -> Generator[None]:
         """What stands now may have come from a card since this turn began, and hold what this chat may not hear.
 
         Raises:
@@ -735,9 +737,7 @@ class JobTools:
             when=when,
             tell=new.tell,
             today=new.today,
-            **(
-                {"thinking": new.thinking} if new.thinking is not None else {}
-            ),  # an older hz in memory has no such field
+            thinking=new.thinking,
         )
         access = Access(may=new.access())
         look = look_for(new.name, new.look)

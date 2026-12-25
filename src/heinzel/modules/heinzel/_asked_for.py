@@ -82,7 +82,7 @@ def _wished(clause: str) -> bool:
 def _named(message: str) -> set[str]:
     """Every clock time that stands in the message, but for what it says no to: “not at 7 but at 8” names 8."""
     message = " | ".join(filter(_wished, _split(_LEFT_OUT.sub(" | ", message))))
-    return set().union(
+    return set[str]().union(
         *(_at(*found) for form in (_CLOCK, _DOTTED, _DOTTED_ALONE) for found in form.findall(message)),
         *(_at(hour, "00", half) for hour, half in _HOUR.findall(message)),
         *(_at(hour, "00", "") for hour in _BARE.findall(message)),

@@ -39,7 +39,7 @@ from heinzel.services.core._guarded_settings import chat_limits
 from heinzel.services.core._identity import CurrentUser
 from heinzel.services.core._logging import get_logger, log_event, step
 from heinzel.services.session import _tool_presentation
-from heinzel.services.session._chat_relay import _relayed
+from heinzel.services.session._chat_relay import relayed as _relayed
 from heinzel.services.session._chat_services import FOUND_MODULE, FoundMcpServers, FoundMcpTool, McpChatSessions
 from heinzel.services.session._chat_writes import (
     guarded_audit,

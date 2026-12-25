@@ -14,7 +14,7 @@ import asyncio
 import logging
 import threading
 import time
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Final, cast
@@ -93,7 +93,8 @@ def _media(value: object) -> Iterator[BinaryContent | FileUrl | UploadedFile]:
     if isinstance(value, BinaryContent | FileUrl | UploadedFile):
         yield value
     elif isinstance(value, Mapping | list | tuple):
-        for item in value.values() if isinstance(value, Mapping) else value:
+        pairs = isinstance(value, Mapping)
+        for item in cast("Mapping[object, object]", value).values() if pairs else cast("Iterable[object]", value):
             yield from _media(item)
 
 

@@ -32,13 +32,13 @@ if TYPE_CHECKING:
     from heinzel.modules.heinzel._session_crud import SessionCrud
 
 
-THINKING: "Final[JsonValue]" = {
+THINKING: Final["JsonValue"] = {
     "type": "string",
     "enum": list(get_args(Thinking)),
     "description": "How hard it thinks in each run. Leave it out unless your person spoke of that, like “use the "
     "thorough one” or “the cheap one will do”; hz chooses by what the job needs.",
 }
-NEW_THINKING: "Final[JsonValue]" = {
+NEW_THINKING: Final["JsonValue"] = {
     "type": "string",
     "enum": [*get_args(Thinking), "auto"],
     "description": "How hard it thinks in each run, only if they spoke of that. auto: hz chooses by what it needs.",

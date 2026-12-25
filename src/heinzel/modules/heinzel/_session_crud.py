@@ -79,7 +79,7 @@ from heinzel.modules.heinzel._session_models import (
     WakeScheduleView,
 )
 from heinzel.modules.heinzel._session_protocol import SessionRepository
-from heinzel.modules.heinzel._session_state import _session_state
+from heinzel.modules.heinzel._session_state import session_state
 from heinzel.spec._model import BaseModel
 
 _VISIBLE_KINDS = {"message.accepted", "message.replied", "agent.schedule-failed", "draft.workflow-message"}
@@ -1741,7 +1741,7 @@ class SessionCrud(ApprovalIssuer):
             appearance=profile.appearance,
             profile_revision=revision,
             contract_version=approved,
-            state=_session_state(schedule, retired=is_retired(events)),
+            state=session_state(schedule, retired=is_retired(events)),
             contracts=contracts,
             schedule=schedule,
             last_seq=events[-1].seq if events else 0,
@@ -1784,7 +1784,7 @@ class SessionCrud(ApprovalIssuer):
             contracts = self._contracts(head.session, events)
             schedule = self._schedule_view(head.session, events)
             approved = next((item.version for item in reversed(contracts) if item.status == "approved"), None)
-            state = _session_state(schedule, retired=is_retired(events))
+            state = session_state(schedule, retired=is_retired(events))
             runs = run_counts(events, now)
             # Reuses the schedule view already read. Drafts of the deleted captured-write preview stay unread.
             waiting = int(schedule is not None and schedule.status == "proposed") + open_asks(events)

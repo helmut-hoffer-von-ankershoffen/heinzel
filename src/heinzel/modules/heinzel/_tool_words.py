@@ -149,8 +149,8 @@ def _kind(schema: Schema, shared: Schema, depth: int) -> str:  # noqa: PLR0911 -
             return number if low is None or high is None else f"{number} {low}-{high}"
         case str(kind) if kind != "object":
             return kind
-        case list(kinds):
-            return "|".join(str(kind) for kind in kinds if kind != "null")
+        case list():
+            return "|".join(str(kind) for kind in cast("list[object]", schema["type"]) if kind != "null")
         case _:
             return _object(schema, shared, depth)
 

@@ -13,7 +13,7 @@ from heinzel.spec._chat_tool_contracts import ChatToolError
 from heinzel.spec._text import redact_emails
 
 
-def _relayed(answer: Mapping[str, Any]) -> object:
+def relayed(answer: Mapping[str, Any]) -> object:
     """What the process with the desktop answered: the tool's text or picture.
 
     Raises:

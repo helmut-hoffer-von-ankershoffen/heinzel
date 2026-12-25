@@ -264,7 +264,7 @@ def _looks(look: "HeinzelAppearance", other: "HeinzelAppearance | None") -> str:
     fields = look.model_dump(mode="json")
     beside = other.model_dump(mode="json") if other is not None else {}
     return ", ".join(
-        f"{name}: {', '.join(value) or 'none' if isinstance(value, list) else value or 'as in hz'}"
+        f"{name}: {', '.join(cast('list[str]', value)) or 'none' if isinstance(value, list) else value or 'as in hz'}"
         for name, value in fields.items()
         if value != beside.get(name, ...)
     )
@@ -400,7 +400,7 @@ class Changes:
         lines = list[str]()
         for step in reversed(own):
             read, today = self._read(step), self._now(step.thing, now)
-            differs = [
+            differs: list[What] = [
                 what
                 for what in read.differs
                 if latest[step.thing, what] == step.change_id
@@ -429,7 +429,8 @@ class Changes:
             # Where the text of before can't be read, that of after may still be; else what was marked stays so.
             after = self._now(step.thing, {step.thing: step.after}.__getitem__) if read.damaged else read.after
             for what in _HAS[step.thing[0]] if read.damaged else read.differs:
-                key, text, was = (step.thing, what), after.get(what, _NOTHING)[1], read.before.get(what, _NOTHING)[1]
+                key: tuple[Thing, What] = (step.thing, what)
+                text, was = after.get(what, _NOTHING)[1], read.before.get(what, _NOTHING)[1]
                 marked, brought = step.marked("after_reading") or (named and what == "name"), left.get(key, set())
                 if what not in after and read.damaged:
                     left[key] = brought | ({_LOST} if marked and not after else set())
@@ -454,7 +455,7 @@ class Changes:
             by=step.by,
             asked=step.marked("asked"),
             after_reading=step.marked("after_reading"),
-            why=" ".join(dict.fromkeys(filter(None, map(self._why, step.events)))),
+            why=" ".join(dict.fromkeys(why for each in step.events if (why := self._why(each)))),
             turn_id=event.turn,
             kind=step.kind,
             job_id=step.thing[1] or None,
@@ -564,7 +565,7 @@ class Changes:
                 old[what] = value
             if source:
                 last[what] = source.step
-        differs = [what for what in _SHOWN if what in old and old[what][0] != today.get(what, _NOTHING)[0]]
+        differs: list[What] = [what for what in _SHOWN if what in old and old[what][0] != today.get(what, _NOTHING)[0]]
         if not differs:
             return "It is like before again already"
         read = any(last[what].marked("after_reading") for what in differs if what in last)
