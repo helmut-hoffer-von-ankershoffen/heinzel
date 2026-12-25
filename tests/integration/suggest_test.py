@@ -61,11 +61,16 @@ def office() -> Module:
     return module
 
 
+@pytest.fixture(autouse=True)
+def _empty_trackers() -> None:
+    """Both trackers live in their classes, so a test would find what another one on the same worker had filed."""
+    AcmeTracker.reset()
+    WorkTracker.asked.clear()
+
+
 @pytest.fixture
 def booted(make_kernel, monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[..., Kernel]]:
     """Boots with `office` bound for the person's work and `acme`, if installed, chosen for what they suggest."""
-    AcmeTracker.reset()
-    WorkTracker.asked.clear()
     AcmeTracker.clock[0] = datetime.now(UTC)  # its made-up clock starts in the past, where no look asks
     monkeypatch.setenv("HZ_FEATURES", FEATURE)
 

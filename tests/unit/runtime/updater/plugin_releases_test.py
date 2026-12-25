@@ -249,6 +249,78 @@ def test_a_tag_without_a_published_github_release_is_never_announced_and_says_wh
     assert news.followed == ["heinzel-weather"]
 
 
+class Unreached(GitHub):
+    """GitHub, where the repository listings of the plugins in `away` time out."""
+
+    def __init__(self, tags, away):
+        super().__init__(tags, {(name, sha): project(name, "0.4.1") for name, sha in NEW.items()})
+        self.away = set(away)
+
+    def __call__(self, path):
+        if any(path == f"{API}/git/matching-refs/tags/{name}/v" for name in self.away):
+            self.asked.append(path)
+            msg = f"gh api {path} timed out"
+            raise OSError(msg)
+        return super().__call__(path)
+
+
+TAGS = {name: [("0.4.1", sha)] for name, sha in NEW.items()}
+INSTALLED = dict.fromkeys(NEW, "0.4.0")
+
+
+def test_a_repository_that_is_not_reached_holds_only_its_own_plugin():
+    """The Air, 25 Dec: one repository that timed out kept every other plugin from its update."""
+    github = Unreached(TAGS, away=[])
+    receipt = Receipt([tagged_pin(name) for name in NEW], INSTALLED)
+    releases = PyPIPluginReleases(receipt, github=github, requires=lambda name: [])
+    assert set(releases.newer(5.0)) == set(NEW)
+    github.away = {"heinzel-weather"}  # the first one asked
+    news = releases.announceable(5.0, lambda r: True)
+    assert set(news.releases) == {"heinzel-maps", "heinzel-clock"}
+    assert news.held == ["heinzel-weather waits: its repository couldn't be reached just now."]
+    assert news.followed == sorted(NEW)  # it still follows its releases
+
+
+def test_a_release_whose_needs_cannot_be_read_now_holds_only_its_own_plugin():
+    github = Unreached(TAGS, away=[])
+    path = f"{API}/contents/plugins/heinzel-maps/pyproject.toml?ref={NEW['heinzel-maps']}"
+
+    def ask(asked):
+        if asked == path and github.away:
+            raise OSError(asked)
+        return github(asked)
+
+    receipt = Receipt([tagged_pin(name) for name in NEW], INSTALLED)
+    releases = PyPIPluginReleases(receipt, github=ask, requires=lambda name: [])
+    github.away = {"the project file"}
+    news = releases.announceable(5.0, lambda r: True)
+    assert set(news.releases) == {"heinzel-weather", "heinzel-clock"}
+    assert news.held == ["heinzel-maps 0.4.1 waits: its release couldn't be read just now."]
+    github.away = set()
+    assert set(releases.announceable(5.0, lambda r: True).releases) == set(NEW)  # asked again, not remembered
+
+
+def test_without_a_network_the_look_fails_after_two_repositories():
+    github = Unreached(TAGS, away=NEW)
+    releases = PyPIPluginReleases(Receipt([tagged_pin(name) for name in NEW], INSTALLED), github=github)
+    with pytest.raises(OSError, match="timed out"):
+        releases.newer_releases(5.0)
+    assert len(github.asked) == 2
+
+
+def test_a_plugin_from_the_index_goes_on_while_github_is_away():
+    pins = [CorePin("index", "heinzel-newer"), *(tagged_pin(name) for name in NEW)]
+    releases = PyPIPluginReleases(
+        Receipt(pins, {"heinzel-newer": "1.0.0", **INSTALLED}),
+        lambda url, timeout: {"releases": {"1.0.0": [UPLOAD], "1.1.0": [UPLOAD]}},
+        Unreached(TAGS, away=NEW),
+        requires=lambda name: [],
+    )
+    news = releases.announceable(5.0, lambda r: True)
+    assert set(news.releases) == {"heinzel-newer"}
+    assert news.held == [f"{name} waits: its repository couldn't be reached just now." for name in NEW]
+
+
 def test_a_tag_naming_a_commit_with_a_trailing_newline_is_never_offered():
     github = GitHub({})
     github.answers[f"{API}/git/matching-refs/tags/heinzel-weather/v"] = [

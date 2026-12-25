@@ -18,7 +18,16 @@ from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 from heinzel.modules.heinzel._turn_pace import TurnPace
 from heinzel.modules.heinzel._turn_stop import STOP, StopWatch, TurnWork
 from heinzel.testing._timing import scaled
-from tests.unit.modules.long_turn_test import LOOK, FakeClaude, desk, finish, look, say, size  # noqa: F401 - fixtures
+from tests.unit.modules.long_turn_test import (  # noqa: F401 - fixtures
+    LOOK,
+    FakeClaude,
+    desk,
+    finish,
+    look,
+    say,
+    size,
+    time_is_up,
+)
 from tests.unit.modules.user_chat_plugin_test import Models, Plugin
 
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
@@ -173,11 +182,14 @@ def test_a_change_that_never_comes_back_is_named_and_the_conversation_is_free(de
     assert done == [{"page": 1}]
 
 
-def test_a_change_with_an_unknown_end_is_named_under_the_models_own_answer(desk, run, hammer):  # noqa: F811
-    _begun, go, _done = hammer
-    desk.chat.pace = lambda: TurnPace(seconds=60.2, write_seconds=0.1)  # a minute of it is kept for the answer
+def test_a_change_with_an_unknown_end_is_named_under_the_models_own_answer(desk, run, hammer, time_is_up):  # noqa: F811
+    begun, go, _done = hammer
+    desk.chat.pace = lambda: TurnPace(seconds=90, write_seconds=0.1)
     desk.respond = lambda _messages, info: look(1) if info.function_tools else say(info, "The nail is next.")
-    message = run("long").result(scaled(5))
+    reply = run("long")
+    assert begun.wait(scaled(5))
+    time_is_up.set()
+    message = reply.result(scaled(5))
     go.set()
     assert message.ending == "time"
     assert message.text == "The nail is next.\n\nI don't know whether this happened:\n\n- desk look"
