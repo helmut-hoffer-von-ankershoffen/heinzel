@@ -137,7 +137,9 @@ try {
   await short.close();
   const tablet = await open(IPAD, "/plugins/pulldemo/short");
   await tablet.page.getByText("Read 4 times", { exact: true }).waitFor({ timeout: 15000 });
-  await tablet.refresh([300, 700], "ipad-short"); // in the empty room below a short page
+  // In the empty room below a short page, where the finger stands on the page itself: one pull must not eat the next.
+  await tablet.refresh([300, 700], "ipad-short");
+  await tablet.refresh([300, 700], "ipad-short-again");
   await tablet.close();
   result.pulled.push("short");
 
