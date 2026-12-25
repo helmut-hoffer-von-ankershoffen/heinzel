@@ -596,6 +596,15 @@ def test_what_does_not_fit_is_said_and_leaves_no_card(house, wrong, says):
     assert house.journal.standing(house.session).asks == []
 
 
+def test_nothing_offers_a_place_on_today_before_a_report_can_stand_there(house):
+    schemas = {each["name"]: each for each in JobTools(house.crud, house.session, None).schemas()}
+    assert set(schemas) == {"heinzel_propose", "job_change", "job_list", "access_ask"}
+    assert not [name for name, each in schemas.items() if "today" in each["schema"]["properties"]]
+    assert "can't stand on Today" in schemas["heinzel_propose"]["description"]
+    with pytest.raises(HeinzelError, match="today"):
+        JobTools(house.crud, house.session, None).dispatch("heinzel_propose", CLOCK | {"today": True})
+
+
 def test_in_the_chat_a_heinzel_changes_the_words_and_times_of_its_own_job_at_once(house):
     house.job()
     chat(house, ("job_change", {"every_minutes": 30}))
