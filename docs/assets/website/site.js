@@ -274,6 +274,16 @@
       gallery.querySelector('[data-gallery-controls]').hidden = slides.length < 2;
       const position = slide => slide.offsetLeft - slides[0].offsetLeft;
       let current = 0;
+      // A browser may move the track by itself while the page settles (snapping again after a layout change, say). For
+      // the first ten seconds, or until the person acts on the gallery, it stays on the first picture. Not longer: a
+      // screen reader scrolls to a slide without any event. A page restored by back/forward keeps the person's place.
+      let theirs = false;
+      const release = () => { theirs = true; };
+      addEventListener('load', () => setTimeout(release, 10_000), { once: true });
+      ['pointerdown', 'pointermove', 'touchstart', 'wheel', 'focusin'].forEach(name =>
+        gallery.addEventListener(name, release, { passive: true }));
+      // Any key: find-in-page scrolls to a match inside the track without an event of its own there.
+      document.addEventListener('keydown', release);
       function fitTrack() {
         // Slide size is the input; changing the track never changes a slide's height.
         const style = getComputedStyle(track);
@@ -286,6 +296,10 @@
         current = slides.reduce((best, slide, index) =>
           Math.abs(position(slide) - track.scrollLeft) < Math.abs(position(slides[best]) - track.scrollLeft)
             ? index : best, 0);
+        if (!theirs && current) {
+          track.scrollTo({ left: 0, behavior: 'instant' });
+          current = 0;
+        }
         fitTrack();
         previous.disabled = current === 0;
         next.disabled = current === slides.length - 1;
@@ -293,6 +307,7 @@
         if (counter.textContent !== label) counter.textContent = label;
       }
       function go(index) {
+        release();
         const target = Math.max(0, Math.min(slides.length - 1, index));
         track.scrollTo({
           left: position(slides[target]),

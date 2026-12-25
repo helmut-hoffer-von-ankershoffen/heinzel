@@ -7,6 +7,7 @@ from contextlib import contextmanager
 import pytest
 
 from heinzel.heads import _desktop_installation as desktop
+from heinzel.heads._desktop_unowned import Unowned
 
 pytestmark = pytest.mark.unit
 
@@ -17,22 +18,19 @@ def test_replacing_unowned_app_preserves_it_when_trashing_is_unsafe(monkeypatch,
     bundle.mkdir()
     contents = bundle / "fictional-data"
     contents.write_text("retain")
-    monkeypatch.setattr(desktop, "_bundles", lambda _home: (bundle, tmp_path / "absent.app"))
-    monkeypatch.setattr(desktop, "_owned_installation", lambda *_args: None)
-    monkeypatch.setattr(desktop, "_in_use", lambda _bundle: failure == "running")
-
-    moves = []
-
-    def refuse_move(*args):
-        moves.append(args)
-        raise OSError(13, "permission denied")
-
-    monkeypatch.setattr(desktop, "_rename", refuse_move)
-    with pytest.raises(desktop.DesktopInstallationError):
-        desktop._trash_unowned(tmp_path, tmp_path / "config")
-    assert len(moves) == (0 if failure == "running" else 1)
+    monkeypatch.setattr(desktop, "bundles", lambda _home: (bundle, tmp_path / "absent.app"))
+    notes = []
+    unowned = Unowned(tmp_path, tmp_path / "config", notes)
+    if failure == "running":
+        with pytest.raises(desktop.DesktopInstallationError, match="in use"):
+            unowned.look(tmp_path / "hz", lambda _bundle: True, replace=True)
+    else:
+        unowned.look(tmp_path / "hz", lambda _bundle: False, replace=True)
+        assert unowned.leaving == [bundle]
+        with pytest.raises(desktop.DesktopInstallationError, match="to the Trash in Finder"):
+            unowned.clear()  # this home has no Trash
     assert contents.read_text() == "retain"
-    assert not (tmp_path / ".Trash").exists()
+    assert notes == []
 
 
 def test_move_status_rejects_unexpected_file_identity_and_reverses(tmp_path, monkeypatch):

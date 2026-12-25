@@ -10,6 +10,11 @@ from heinzel.kernel._desktop_app import DesktopApp
 from heinzel.kernel._desktop_update_failure import desktop_update_failure, may_replace_app
 from heinzel.modules.system.lifecycle._web_models import WebStatus
 from heinzel.services.core import _github_limit
+from heinzel.services.core._desktop_update_settled import (
+    DesktopUpdateSettled,
+    app_did_not_start,
+    desktop_update_settled,
+)
 from heinzel.services.install._channels import without_app
 
 VAIN_TRIES = 3
@@ -27,12 +32,14 @@ def runtime_checks(
 
 
 def desktop_app_checks(installed: str, app: DesktopApp | None, home: Path, *, automatic: bool = True) -> list[Check]:
-    """The finding when the app stayed behind because its update failed; none if current, waiting or beside a build.
+    """The finding when the app stayed behind because its update failed, or came and did not start; else none.
 
     `automatic`: automatic updates are on. Off, the app isn't updated by itself either.
     """
-    if app is None or app.version in {None, installed} or without_app(installed):
+    if app is None or app.version is None or without_app(installed):
         return []
+    if app.version == installed:
+        return _not_started(app_did_not_start(home, installed))
     if not may_replace_app(Path(app.path)):
         return [
             Check(
@@ -45,6 +52,8 @@ def desktop_app_checks(installed: str, app: DesktopApp | None, home: Path, *, au
                 remedy="In that account, update it under Settings, Updates",
             )
         ]
+    if (settled := desktop_update_settled(home, installed)) is not None:
+        return [_settled(app, settled, automatic=automatic)]
     failure = desktop_update_failure(home, installed)
     if failure is None:
         return []
@@ -62,6 +71,39 @@ def desktop_app_checks(installed: str, app: DesktopApp | None, home: Path, *, au
             by_itself=f"Heinzel tries again by itself after {next_try}" if mends else None,
         )
     ]
+
+
+def _not_started(told: str) -> list[Check]:
+    """The app of this version is the one here and did not start; no button in Heinzel brings another."""
+    if not told:
+        return []
+    return [
+        Check(
+            name="runtime: desktop app",
+            status=Status.DEGRADED,
+            detail=" ".join(told.splitlines()),
+            fix="Try it again with `hz app open`",
+            cause="The new Heinzel app didn't start on this Mac",
+            remedy="Open it again from the Applications folder",
+        )
+    ]
+
+
+def _settled(app: DesktopApp, settled: DesktopUpdateSettled, *, automatic: bool) -> Check:
+    """The app of this version is not tried again by itself: it did not start here, or needs a newer macOS."""
+    stays = f"the desktop app stays at {app.version}: {settled.reason}"
+    if settled.macos is not None:
+        again = " (it is updated once macOS is)" if automatic else ""
+        return Check(name="runtime: desktop app", status=Status.UP, detail=f"{stays}{again}")
+    again = " (hz tries its next version by itself)" if automatic else ""
+    return Check(
+        name="runtime: desktop app",
+        status=Status.DEGRADED,
+        detail=f"{stays}{again}",
+        fix="Try this one again with `hz app install --restart`",
+        cause="The new Heinzel app didn't start, so the one before stays",
+        remedy="Try it again under Settings, Updates",
+    )
 
 
 def _service(observed: WebStatus, installed: str) -> Check:

@@ -320,7 +320,7 @@ def test_verifier_requires_both_invocation_bindings(monkeypatch, tmp_path):
 @pytest.fixture
 def fictional_archive(monkeypatch, request):
     version = getattr(request, "param", "1.2.3")
-    archive = f"heinzel-desktop-{version}-darwin-arm64.tar.gz"
+    archive = f"heinzel-desktop-swift-{version}-darwin-arm64.tar.gz"
     body = b"fictional archive bytes"
     core = json.dumps(
         {
@@ -373,7 +373,7 @@ def test_fetch_archive_verifies_before_and_after_archive_download(fictional_arch
     contents, _, calls = fictional_archive
     version = json.loads(contents[release.CORE_MANIFEST_NAME])["version"]
     result = release.fetch_archive(version, tmp_path)
-    assert result.name == f"heinzel-desktop-{version}-darwin-arm64.tar.gz"
+    assert result.name == f"heinzel-desktop-swift-{version}-darwin-arm64.tar.gz"
     assert result.read_bytes() == contents[result.name]
     assert calls == [
         ("download", release.MANIFEST_NAME),
@@ -387,36 +387,22 @@ def test_fetch_archive_verifies_before_and_after_archive_download(fictional_arch
     ]
 
 
-def test_swift_fetch_selects_and_verifies_only_swift_assets(fictional_archive, monkeypatch, tmp_path):
-    contents, assets, calls = fictional_archive
-    old = "heinzel-desktop-1.2.3-darwin-arm64.tar.gz"
+def test_only_the_native_apps_files_are_asked_for(fictional_archive, monkeypatch, tmp_path):
+    contents, assets, _ = fictional_archive
     archive = "heinzel-desktop-swift-1.2.3-darwin-arm64.tar.gz"
-    manifest = "desktop-swift-artifact-manifest.json"
-    contents[archive] = contents.pop(old)
-    payload = json.loads(contents.pop(release.MANIFEST_NAME))
-    payload["archive"]["name"] = archive
-    contents[manifest] = json.dumps(payload).encode()
-    assets.clear()
-    assets.update(
-        {
-            name: release._AssetIdentity(TAG, i, hashlib.sha256(data).hexdigest())
-            for i, (name, data) in enumerate(contents.items(), 1)
-        }
-    )
     requested = []
     monkeypatch.setattr(release, "_release_assets", lambda _tag, names, _reporter: requested.append(names) or assets)
-    result = release.fetch_archive("1.2.3", tmp_path, flavor=release.DesktopFlavor.NATIVE)
-    assert result.name == archive
-    assert result.read_bytes() == contents[archive]
-    assert requested == [set(contents), set(contents)]
-    assert ("verify", manifest) in calls
-    assert ("verify", archive) in calls
+    release.fetch_archive("1.2.3", tmp_path)
+    files = {"desktop-swift-artifact-manifest.json", "artifact-manifest.json", "provenance.sigstore.json", archive}
+    assert requested == [files, files]
+    with pytest.raises(release.HeinzelError, match="no longer makes an Electron app for the Mac"):
+        release.fetch_archive("1.2.3", tmp_path, flavor=release.DesktopFlavor.ELECTRON)
+    assert len(requested) == 2  # refused before anything is asked
 
     release._desktop_kept.forget()  # a verified release is not asked for again
-    payload["archive"]["name"] = old
-    contents[manifest] = json.dumps(payload).encode()
+    contents[release.MANIFEST_NAME] = contents[release.MANIFEST_NAME].replace(b"desktop-swift-", b"desktop-")
     with pytest.raises(release.HeinzelError, match="different artifact"):
-        release.fetch_archive("1.2.3", tmp_path, flavor=release.DesktopFlavor.NATIVE)
+        release.fetch_archive("1.2.3", tmp_path)
 
 
 def test_fetch_archive_rejects_bad_version_and_missing_verifier(monkeypatch, tmp_path):
@@ -430,7 +416,7 @@ def test_fetch_archive_rejects_bad_version_and_missing_verifier(monkeypatch, tmp
 @pytest.mark.parametrize("failure", ["manifest-version", "archive-digest", "identity-change"])
 def test_fetch_archive_rejects_mismatched_artifact(fictional_archive, monkeypatch, tmp_path, failure):
     contents, assets, calls = fictional_archive
-    name = "heinzel-desktop-1.2.3-darwin-arm64.tar.gz"
+    name = "heinzel-desktop-swift-1.2.3-darwin-arm64.tar.gz"
     if failure == "manifest-version":
         contents[release.MANIFEST_NAME] = contents[release.MANIFEST_NAME].replace(b"1.2.3", b"9.9.9", 1)
     if failure == "archive-digest":
