@@ -13,7 +13,7 @@ __lazy_modules__ = [
 ]
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from packaging.requirements import Requirement
@@ -21,8 +21,19 @@ from packaging.specifiers import SpecifierSet
 from packaging.utils import canonicalize_name
 from packaging.version import Version
 
+from heinzel import HeinzelError
 from heinzel.kernel import CorePin, Installation, ToolConstraintPolicy
 from heinzel.modules.system.updater._update_rules import Installed, Mode
+from heinzel.services.core._restart_first import RESTART_FIRST
+
+
+def _restart_first() -> bytes:
+    """An hz up to 0.9.98 that has replaced its files asks for `Held` without a receipt: its steps are not these.
+
+    Raises:
+        HeinzelError: Always, before anything is installed.
+    """
+    raise HeinzelError(RESTART_FIRST)
 
 
 @dataclass
@@ -31,7 +42,7 @@ class Held:
 
     exact: Mapping[str, str]
     """The version each distribution must end at, by canonical name; empty when nothing is held."""
-    receipt: bytes
+    receipt: bytes = field(default_factory=_restart_first)
     policy: ToolConstraintPolicy | None = None
 
     def settle_guards(self, installation: Installation, modes: Mapping[str, Mode], selected: list[str]) -> list[str]:
