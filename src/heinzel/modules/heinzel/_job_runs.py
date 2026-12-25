@@ -74,6 +74,8 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 BUSY: Final = timedelta(minutes=10)
+WAIT: Final = 1.0
+"""So many seconds until a run that waits for its turn looks again."""
 """How long a run waits while the Heinzel answers its person."""
 MARGIN: Final = timedelta(minutes=2)
 """What a run may take beside its turn."""
@@ -266,7 +268,8 @@ class JobRuns:
         done = [each for each in before if each.outcome in {"done", "partly"}]
         last = done[0].started_at if done else None
         said = said_to(job, standing.role, run, last)
-        turn = JobTurn(said, tools, kinds_of(access), job.job_id, job.title, job.thinking, run.run_id, meters)
+        level = getattr(job, "thinking", None)  # an hz in memory may hold a job from before there were any
+        turn = JobTurn(said, tools, kinds_of(access), job.job_id, job.title, level, run.run_id, meters)
         mail = next((each.started_at for each in done if "mail" in each.read), last)
         tools.unread.back_to = {"mail": mail or run.started_at - _FIRST_LOOK}
         alone = len(standing.jobs) == 1  # else the yes may be for another job, and this one says what it used to read
@@ -334,10 +337,12 @@ class JobRuns:
                     return await answer()
                 except _DayUsedUpError:
                     raise
-                except HeinzelError:
-                    if begun or not self._answers_now(session):
-                        raise  # else the person's message was a moment faster
-            await asyncio.sleep(min(1.0, BUSY.total_seconds()))
+                except HeinzelError as exc:
+                    # Somebody was a moment faster: the person, another job, or one that only looked whether it is free.
+                    taken = getattr(exc, "busy", False) or self._answers_now(session)
+                    if begun or not taken:
+                        raise
+            await asyncio.sleep(min(WAIT, BUSY.total_seconds()))
         msg = f"The Heinzel was busy with something else for {BUSY.total_seconds() / 60:.0f} minutes"
         raise HeinzelError(msg)
 

@@ -82,11 +82,16 @@ def test_the_day_is_the_sum_of_its_requests(events, total, held):
         assert (midnight.hour, midnight.minute) == (0, 0)
 
 
+def test_what_counts_against_the_limit_begins_anew_with_each_press():
+    day = day_limit([used(1.2), event(WENT_ON), used(0.7), event(LIMIT, usd=5.0)], NOON)
+    assert (day.used_usd, day.counted_usd) == (1.9, 0.7)  # so the jobs may use 4.30 more today, 6.20 in all
+
+
 class Claude:
     """Claude Code in this process: every answer says that it was worth sixty cents."""
 
     def __init__(self) -> None:
-        self.asked, self.hangs = 0, False
+        self.asked, self.ends = 0, ""
 
     def __call__(self, command, *, cancel=None, **_more) -> ProcessOutcome:
         if command[1:] == ["--version"]:
@@ -97,15 +102,18 @@ class Claude:
             said = {"loggedIn": True, "authMethod": "claude.ai", "apiProvider": "firstParty"}
             return ProcessOutcome(0, json.dumps(said), "")
         self.asked += 1
-        if self.hangs:  # it had read everything and begun to write when hz ended it
+        if self.ends:  # it had read everything and begun to write
             message = {
                 "id": "msg-1",
                 "model": "claude-sonnet-5-5",
                 "content": [],
                 "usage": {"input_tokens": 4, "cache_creation_input_tokens": 150_000, "output_tokens": 9_000},
             }
-            cancel.wait(20)
-            return ProcessOutcome(None, json.dumps({"type": "assistant", "message": message}) + '\n{"type": "ass', "")
+            printed = json.dumps({"type": "assistant", "message": message}) + '\n{"type": "ass'
+            if self.ends == "by hz":
+                cancel.wait(20)
+            code = {"by hz": None, "by the system": -9, "too long": 0}[self.ends]
+            return ProcessOutcome(code, printed, "", truncated=self.ends == "too long")
         result = {
             "type": "result",
             "subtype": "success",
@@ -176,11 +184,12 @@ def test_a_press_runs_a_held_job_all_the_same(dear):
     assert dear.runs.now(dear.session, "blog", wait=True).outcome == "done"
 
 
-def test_a_run_that_hz_cuts_off_has_used_something(dear, monkeypatch):
+@pytest.mark.parametrize("ends", ["by hz", "by the system", "too long"])
+def test_a_run_whose_request_never_ended_has_used_something(dear, monkeypatch, ends):
     """A job too heavy for its time is ended each time; without a count it would never reach the limit."""
     pace = TurnPace(requests=12, seconds=3.0, history_bytes=0, closing_seconds=1.0, request_seconds=0.5)
     monkeypatch.setattr(_job_runs, "PACE", pace)
-    dear.claude.hangs = True
+    dear.claude.ends = ends
     dear.job(tell="never")
     assert dear.due()["outcome"] == "failed"
     assert len(dear.entries) == dear.claude.asked > 0
@@ -215,6 +224,26 @@ def test_jobs_of_the_same_time_do_not_run_past_the_limit_together(dear):
     assert {run.outcome for run in late} <= {"skipped"}
     assert all("used up" in run.reason for run in late)
     assert not any("did not get done" in body for _, body in dear.notices.sent)  # the pause is the one word about it
+
+
+def test_a_run_waits_as_often_as_somebody_only_looked(dear, monkeypatch):
+    """Another job that looks, or is skipped at the limit, has the turn for a moment: taken now, free a moment later."""
+    dear.job(tell="every-time")
+    prepared, taken = dear.chat.dispatch, []
+
+    async def dispatch(*args, **more):
+        if len(taken) == 5:
+            return await prepared(*args, **more)
+        with dear.crud.repository.main_writer(dear.session):
+            taken.append(True)
+            return await prepared(*args, **more)
+
+    monkeypatch.setattr(dear.chat, "dispatch", dispatch)
+    monkeypatch.setattr(_job_runs, "BUSY", timedelta(seconds=30))
+    monkeypatch.setattr(_job_runs, "WAIT", 0.01)
+    assert dear.due()["outcome"] == "done"
+    assert (len(taken), dear.claude.asked) == (5, 1)
+    assert [body for _, body in dear.notices.sent] == ["All is well."]
 
 
 def test_a_run_that_met_its_person_s_message_first_is_counted(dear, monkeypatch):
