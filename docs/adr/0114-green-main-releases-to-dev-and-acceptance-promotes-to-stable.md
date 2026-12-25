@@ -3,12 +3,13 @@ status: proposed
 date: 2026-10-31
 implementation: partial
 decision-makers: maintainer
-amends: 0013, 0079, 0110, 0172
+amends: 0013, 0031, 0079, 0110, 0172
 amends-0013: release pull requests can merge without a person
+amends-0031: on Beta and Dev the check looks for that channel's newest release instead of the latest one
 amends-0079: workflow code dispatches the upload; candidates upload a wheel only; a candidate's upload takes the attested wheel of the tag's build and no longer waits for the public GitHub release
 amends-0110: discovery stays stable, and Dev is opt-in
 amends-0172: signing and TestFlight are admitted from a protected v* tag as well as main, and TestFlight uploads in the publish fan-out, before acceptance
-related: 0008, 0031, 0085, 0094, 0096
+related: 0008, 0085, 0094, 0096
 ---
 
 # 0114: Tested main commits release Dev candidates on demand, and a daily full suite promotes one to stable

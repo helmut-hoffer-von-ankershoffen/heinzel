@@ -67,6 +67,45 @@ No unrelated plugin or core tests run. Write a test for the new behavior and mar
 level: `unit`, `integration` or `e2e`. Installed acceptance belongs in `tests/acceptance/`. A richer frontend declares
 its own build and tests; a small static view needs no JavaScript build system.
 
+## Add a setting
+
+One class holds the module's settings, usually in `_models.py`. Add a field; nothing else registers it:
+
+```python
+from typing import ClassVar
+
+from heinzel import Module, ModuleSettings
+from pydantic import Field
+
+module = Module("harbor", "Useful Harbor operations.")
+
+
+@module.settings
+class HarborSettings(ModuleSettings):
+    """What Harbor shows."""
+
+    berths: int = Field(default=12, ge=1, title="Berths shown", description="How many berths the list shows.")
+
+    allowed_in_project: ClassVar[frozenset[str]] = frozenset({"berths"})
+
+
+@module.operation
+def limit(settings: HarborSettings) -> int:
+    """Show how many berths the list shows."""
+    return settings.berths
+```
+
+It works at once as `hz system config set harbor.berths 20`, as `HZ_HARBOR__BERTHS`, in the app's Settings and on the
+plugin's page. The title, the description and the type decide which control Settings shows
+([rules and schema keys](dev/SETTINGS_UX.md)). A running app applies a change after a restart.
+
+- A project's `hz.toml`, which someone else may control, sets only the fields in `allowed_in_project`. Leave out whatever
+  decides what runs, where data goes or what it costs. A chat may change only these settings too, after the person's
+  yes; for any other it hands the person the finished command.
+- A key, token or password is a credential (`module.credential`), never a setting.
+- Test the default, a value the schema refuses, and what the setting changes. In `heinzel-plugins`, also give the field
+  its place in the plugin's `project_settings_test.py`.
+
 ## Say what an agent may do with a write
 
 An operation that changes things (`read_only=False`) says what happens when an agent calls it:
@@ -310,11 +349,6 @@ bindings, a checklist of sign-in rows only and a done checklist after the fake s
 stays yours. It signs in nowhere. Those steps are yours, once: `gh auth login` and `acli jira auth login --web`
 (then `acli confluence auth login --web` if you use Confluence); `hz system doctor` names whichever is still open.
 
-To prove a company plugin on a clean profile, run `scripts/acme_setup_e2e.py --hz <hz>`: it adds `acme` from the
-plugin catalog under a throwaway HOME (never your live profile) and asserts `heinzel-github` and `heinzel-atlassian`
-came with it. It signs in nowhere. Those steps are yours, once: `gh auth login` and `acli jira auth login --web`
-(then `acli confluence auth login --web` if you use Confluence); `hz system doctor` names whichever is still open.
-
 ## Declare the programs your plugin needs
 
 If a feature runs an external command line (a VPN client, a vendor CLI), declare it in the module that owns the
@@ -350,11 +384,6 @@ module.prerequisite(
     linux=ManualInstall("Install the VPN tool from your distribution.", "https://example.org/vpn-tool/install"),
 )
 ```
-
-A project's `hz.toml`, which someone else may control, sets none of a plugin's settings unless the class names them:
-`allowed_in_project: ClassVar[frozenset[str]] = frozenset({"greeting"})`. Leave out whatever decides what runs, where
-data goes or what it costs; hz ignores the rest of that file and names it. A chat may change only these settings too,
-after the person's yes; for any other it hands the person the finished command.
 
 `when` says how early the program is needed: `install` (every standard app), `setup` (the module's setup step) or
 `feature` (only when `needed`, a read-only predicate over settings, says the person's selection requires it).

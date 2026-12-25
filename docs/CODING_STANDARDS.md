@@ -104,9 +104,9 @@ These keep the modulith a modulith. See [ARCHITECTURE.md](https://github.com/hel
 | Layer | May import | Must not import |
 | --- | --- | --- |
 | `heinzel.kernel` | stdlib, pydantic, pluggy, rich (types only) | `heinzel.heads`, `heinzel.modules` |
-| `heinzel.modules.*` | `hz` (public API), its own submodules | `heinzel.heads`, other modules' private `_` files |
+| `heinzel.modules.*` | `heinzel` (public API), its own submodules | `heinzel.heads`, other modules' private `_` files |
 | `heinzel.heads.*` | `heinzel.kernel`, typer/rich (CLI) | `heinzel.modules` (heads discover, never import) |
-| plugins | `hz` (public API only) | `heinzel.kernel._*`, `heinzel.modules.*`, `heinzel.heads.*` |
+| plugins | `heinzel` (public API only) | `heinzel.kernel._*`, `heinzel.modules.*`, `heinzel.heads.*` |
 
 - A module talks to another module through services injected by type, never through private imports.
 - An operation is a thin function: validate input via types, call a service, return a model.
@@ -188,18 +188,11 @@ known flake cannot block every merge and release:
 - One logical change per commit; the body says *why*.
 - `main` changes only through pull requests ([ADR 0013](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/blob/main/docs/adr/0013-pull-request-based-development-and-releases.md)).
   They are squash-merged; the PR title must be a conventional commit and becomes the commit on `main`.
-- Releases are pull requests too, opened by the Release workflow; merging one tags and publishes it.
-- An integration pull request (a release assembled on an `integrate/*` branch, one squash commit) lists every
-  change in its body so the changelog gets one entry each: put the release summary first, then the block
-  `uv run --script scripts/integration_changelog.py --head integrate/NNN --changelog CHANGELOG.md` prints. The
-  release script expands it (`scripts/changelog_combines.py`); a published section is corrected in a PR with
-  `changelog_combines.py CHANGELOG.md --version X.Y.Z --body SHA=FILE`. The block lists user-facing changes
-  without tracker codes and counts build, CI, test and tooling changes in one Maintenance entry; `--code ID`
-  strips a leading tracker code the script cannot recognize. A change undone on the branch is left out with the
-  change that undid it: git reverts are found; name a hand-made undo with `--drop "TITLE"` (both commits). The
-  block keeps the reviewed list as `- Drops ...` lines; `--body FILE` reads them back from the current PR body.
-- Versions follow [SemVer](https://semver.org) and are derived from commits by git-cliff. While on 0.x, `feat`
-  bumps the minor version, everything else the patch version.
+- Releases are pull requests too, opened by the workflow `prepare-release.yml`; merging one tags and publishes it.
+- An integration pull request (a branch `integrate/*`, one squash commit) lists every change in its body, so the changelog
+  gets one entry each. In Heinzelmännchen itself `scripts/integration_changelog.py` prints that block; its docstring says how.
+- Versions follow [SemVer](https://semver.org) and are derived from commits by git-cliff. While on 0.x, a breaking
+  change bumps the minor version, everything else the patch version.
 
 ## Security
 
