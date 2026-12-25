@@ -150,7 +150,7 @@ def test_the_heinzels_provider_overrides_the_configured_access(tmp_path):
         chat = chat_service(crud, current, Settings(access="claude-code"))
         plugin = chat.plugin_selected(session)
         set_level(crud, session, "lvl-2", provider="elsewhere")
-        with pytest.raises(HeinzelError, match="can't work through elsewhere yet"):
+        with pytest.raises(HeinzelError, match="brings the AI elsewhere is not installed"):
             chat.plugin_selected(session)
     assert plugin is not None
     assert plugin.level is not None
@@ -162,7 +162,7 @@ def test_a_heinzel_works_on_claude_code_beside_another_configured_ai(tmp_path):
     with current.local("cli"):
         current, crud, session = setup_chat(current)
         chat = chat_service(crud, current, Settings())
-        with pytest.raises(HeinzelError, match="Heinzels can't work through acme yet"):  # as Core alone sees it
+        with pytest.raises(HeinzelError, match="brings the AI acme is not installed"):  # as Core alone sees it
             chat.selected(session)
         set_level(crud, session, "lvl-1", provider="claude-code", level="low")
         assert chat.plugin_selected(session) is None

@@ -95,7 +95,7 @@ def test_chat_refuses_unavailable_connections_and_unknown_provider(tmp_path):
         with pytest.raises(HeinzelError, match="Connected reads are unavailable"):
             service.connected_grants()
         assert service._plugin_held() is None
-        with pytest.raises(HeinzelError, match="can't work through missing yet"):
+        with pytest.raises(HeinzelError, match="brings the AI missing is not installed"):
             service._access(config, SimpleNamespace(provider="missing"))
         service._models = SimpleNamespace(offers=lambda name: name == "installed")
         assert service._access(config, SimpleNamespace(provider="installed")) == "installed"
