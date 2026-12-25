@@ -69,7 +69,7 @@ from heinzel.kernel._claude_code import (
 )
 from heinzel.kernel._logging import log_event
 from heinzel.modules.heinzel._subscription_slots import SubscriptionSlots
-from heinzel.modules.heinzel._tool_words import ToolWords, tool_lines
+from heinzel.modules.heinzel._tool_words import DETAILS, ToolWords, meant, spoken, tool_lines
 from heinzel.modules.heinzel._turn_authority_fence import TurnAuthorityFence
 from heinzel.services.core import _claude_wire
 from heinzel.services.core._claude_wire import ClaudeUse
@@ -193,7 +193,9 @@ def _system(instructions: str | None, tools: list[ToolDefinition], outputs: list
     if outputs:
         parts.append("The listed outputs:\n" + tool_lines(map(ToolWords.of, outputs)))
     # Last, for what stands next to the conversation is followed best: a tool called by itself costs a request.
-    return "\n\n".join(filter(None, [*parts, _claude_wire.answering(allow_text=text)]))
+    field = _main(outputs)
+    deliver = _claude_wire.delivering(outputs[0].name, field) if field is not None else ""
+    return spoken("\n\n".join(filter(None, [*parts, _claude_wire.answering(allow_text=text, deliver=deliver)])))
 
 
 def _blocks(messages: list[ModelMessage], tools: list[ToolDefinition]) -> list[str]:
@@ -216,18 +218,28 @@ def _part(part: ModelRequestPart | ModelResponsePart, tools: dict[str, ToolDefin
         case TextPart(content=text):
             return {"you": text}
         case ToolCallPart():
-            return {"call": part.tool_name, "arguments": part.args_as_dict()}
+            return {"call": spoken(part.tool_name), "arguments": _named(part.tool_name, part.args_as_dict(), spoken)}
         case ToolReturnPart() if isinstance(part.content, str) or _what_was_wrong(part):
             # A call that did not fit: now the model needs to hear everything about its arguments.
             missed = tools.get(part.tool_name) if part.retry is not None else None
-            takes = {"takes": ToolWords.of(missed).whole} if missed is not None else {}
-            return {"result": to_jsonable_python(part.content), "of": part.tool_name, **takes}
+            takes = {"takes": spoken(ToolWords.of(missed).whole)} if missed is not None else {}
+            # What a tool gave back stays as it is; hz's own words about a call that did not fit name tools.
+            told = spoken(part.content) if isinstance(part.content, str) and part.retry is not None else part.content
+            return {"result": to_jsonable_python(told), "of": spoken(part.tool_name), **takes}
+        case RetryFeedbackPart(content=str(text)):
+            return {"message": spoken(text)}
         case SystemPromptPart() | UserPromptPart() | RetryFeedbackPart() if isinstance(
             part.content, str
         ) or _what_was_wrong(part):
             return {"message": to_jsonable_python(part.content)}
         case _:
             raise SubscriptionDeniedError(Denial.REFUSED)
+
+
+def _named(tool: str, arguments: dict[str, Any], words: Callable[[str], str]) -> dict[str, Any]:
+    """The arguments of a call; two of hz's tools take the name of another one, and that goes through `words`."""
+    name = arguments.get("name")
+    return arguments | {"name": words(name)} if tool in {"use_tool", DETAILS} and isinstance(name, str) else arguments
 
 
 def _usage(use: ClaudeUse | None) -> RequestUsage:
@@ -242,9 +254,43 @@ def _usage(use: ClaudeUse | None) -> RequestUsage:
     )
 
 
+def _actions(wires: list[Any], names: list[str], outputs: list[ToolDefinition]) -> list[ToolCallPart]:
+    """Every action among several answers to one request, as an API's model may ask for several at once.
+
+    An output among them waits: it was written before the actions had a result, and the next request asks for it.
+
+    Raises:
+        SubscriptionDeniedError: If one names no tool at all.
+    """
+    delivered = {tool.name for tool in outputs}
+    found: list[ToolCallPart] = []
+    for wire in wires:
+        if wire.kind == "tool" and wire.name is not None and wire.name not in delivered and not wire.text:
+            call = _called(wire.name, wire.arguments or {}, names)
+            if all((call.tool_name, call.args) != (other.tool_name, other.args) for other in found):
+                found.append(call)
+    return found
+
+
+def _called(name: str, arguments: dict[str, JsonValue], names: list[str]) -> ToolCallPart:
+    """The call of what the model named in the wire's words."""
+    full = name if name in names else meant(name)
+    return _call(full, _named(full, arguments, meant), names)
+
+
 def _in_words(kind: str, name: str | None, outputs: list[ToolDefinition]) -> bool:
     """Whether an answer is a plain text, also when it names the only output beside it; never one for a tool."""
     return (kind == "text" and name is None) or (len(outputs) == 1 and name == outputs[0].name)
+
+
+def _main(outputs: list[ToolDefinition]) -> str | None:
+    """The one field the only output needs, if that is a text: what the person reads."""
+    if len(outputs) != 1:
+        return None
+    schema = outputs[0].parameters_json_schema
+    needed, fields = schema.get("required", []), schema.get("properties", {})
+    field: dict[str, Any] = fields.get(needed[0], {}) if len(needed) == 1 else {}
+    return needed[0] if field.get("type") == "string" else None
 
 
 def _said(text: str, outputs: list[ToolDefinition]) -> TextPart | ToolCallPart:
@@ -252,13 +298,25 @@ def _said(text: str, outputs: list[ToolDefinition]) -> TextPart | ToolCallPart:
 
     So it is when there is one such tool and a text is all it needs. Else the engine tells the model what it wants.
     """
-    if len(outputs) == 1:
-        schema = outputs[0].parameters_json_schema
-        needed, fields = schema.get("required", []), schema.get("properties", {})
-        field: dict[str, Any] = fields.get(needed[0], {}) if len(needed) == 1 else {}
-        if field.get("type") == "string" and len(text) <= field.get("maxLength", len(text)):
-            return ToolCallPart(outputs[0].name, {needed[0]: text})
+    field = _main(outputs)
+    if field is not None:
+        limit = outputs[0].parameters_json_schema["properties"][field].get("maxLength", len(text))
+        if len(text) <= limit:
+            return ToolCallPart(outputs[0].name, {field: text})
     return TextPart(text)
+
+
+def _filled(
+    name: str | None, arguments: dict[str, JsonValue] | None, text: str | None, outputs: list[ToolDefinition]
+) -> tuple[dict[str, JsonValue] | None, str | None]:
+    """An answer's arguments and text, where the text of a delivered output has gone to its field in the arguments.
+
+    One that fills the field in both places stays as it is: hz can't know which of them the person should read.
+    """
+    field = _main(outputs)
+    if text and arguments and field is not None and name == outputs[0].name and field not in arguments:
+        return {**arguments, field: text}, None
+    return arguments, text or None
 
 
 def _call(name: str, arguments: dict[str, JsonValue], names: list[str]) -> ToolCallPart:
@@ -462,16 +520,22 @@ class ClaudeSubscriptionModel(Model):
             if use is not None and self._used is not None:
                 self._used(use)
             wire = structured_result(outcome)
-            if len(wire.model_dump_json()) > self._policy.max_output_bytes:
-                raise SubscriptionDeniedError(Denial.OUTPUT_INVALID)  # noqa: TRY301
-            parts: list[TextPart | ToolCallPart]
             outputs = model_request_parameters.output_tools
+            several = [type(wire).model_validate(answer) for answer in _claude_wire.answers(outcome.stdout)]
+            if sum(len(each.model_dump_json()) for each in several or [wire]) > self._policy.max_output_bytes:
+                raise SubscriptionDeniedError(Denial.OUTPUT_INVALID)  # noqa: TRY301
+            if len(several) > 1 and (actions := _actions(several, names, outputs)):
+                return ModelResponse(actions, model_name=self.model_name, usage=_usage(use))
+            parts: list[TextPart | ToolCallPart]
             # The real CLI can omit the name of the only output: that delivers a validated result, never a host tool.
             name = wire.name if wire.name is not None or len(outputs) != 1 else outputs[0].name
-            if wire.kind == "tool" and name is not None and wire.arguments is not None and wire.text is None:
-                parts = [_call(name, wire.arguments, names)]
-            elif wire.text and wire.arguments is None and _in_words(wire.kind, wire.name, outputs):
-                parts = [TextPart(wire.text) if asked.allow_text_output else _said(wire.text, outputs)]
+            # The smallest model says `text` when it fills in the output, for its answer is a text.
+            delivers = wire.kind == "tool" or name in {tool.name for tool in outputs}
+            arguments, text = _filled(name, wire.arguments, wire.text, outputs)
+            if delivers and name is not None and arguments is not None and text is None:
+                parts = [_called(name, arguments, names)]
+            elif text and not arguments and _in_words(wire.kind, wire.name, outputs):
+                parts = [TextPart(text) if asked.allow_text_output else _said(text, outputs)]
             else:
                 raise SubscriptionDeniedError(Denial.OUTPUT_INVALID)  # noqa: TRY301
             return ModelResponse(parts, model_name=self.model_name, usage=_usage(use))

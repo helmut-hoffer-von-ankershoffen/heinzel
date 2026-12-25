@@ -3,7 +3,7 @@
 import pytest
 from pydantic import BaseModel, Field
 
-from heinzel.modules.heinzel._tool_words import ToolWords, details_tool, tool_lines
+from heinzel.modules.heinzel._tool_words import ToolWords, details_tool, meant, spoken, tool_lines
 
 pytestmark = pytest.mark.unit
 
@@ -68,3 +68,21 @@ def test_only_tools_of_hz_are_brief_and_tell_the_rest_when_asked():
 
 def test_there_is_nothing_to_ask_when_every_line_says_it_all():
     assert details_tool([_tool("job_change"), _tool("mcp__hz__look", _Look)]) == []
+
+
+@pytest.mark.parametrize(
+    ("full", "short"),
+    [
+        ("mcp__hz__org_calendar", "hz.org_calendar"),
+        ("mcp__work_mail-2__list_all", "work_mail-2.list_all"),
+        ("job_change", "job_change"),
+    ],
+)
+def test_a_name_that_looks_like_a_tool_of_an_agent_cli_has_a_short_form_and_comes_back(full, short):
+    assert spoken(f"Use {full}, or {full}.") == f"Use {short}, or {short}."
+    assert meant(short) == full
+
+
+def test_the_short_form_also_names_all_tools_of_a_server():
+    assert spoken("Your tools named mcp__hz__* are hz's own.") == "Your tools named hz.* are hz's own."
+    assert meant("../hz.md") == "../hz.md"

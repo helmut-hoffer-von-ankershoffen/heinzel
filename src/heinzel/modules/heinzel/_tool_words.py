@@ -8,6 +8,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 import json
+import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final, cast
@@ -22,7 +23,25 @@ BRIEF: Final = "mcp__hz__"
 _DEEP: Final = 4
 """A kind of argument inside another one is written out this far."""
 
+_FULL: Final = re.compile(r"\bmcp__([A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*)__(?=[A-Za-z0-9*])")
+_SHORT: Final = re.compile(r"([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)")
+
 type Schema = Mapping[str, Any]
+
+
+def spoken(text: str) -> str:
+    """Hz's own `text` with every `mcp__hz__wish` as `hz.wish`, for an agent CLI's own model.
+
+    Such a model knows the long form as a tool that it calls by itself. There is none, so it wastes requests, and a
+    small one then believes that the tool is missing.
+    """
+    return _FULL.sub(r"\1.", text)
+
+
+def meant(name: str) -> str:
+    """The tool's full name again, from the one `spoken` gave it; every other name as it is."""
+    short = _SHORT.fullmatch(name)
+    return f"mcp__{short[1]}__{short[2]}" if short is not None else name
 
 
 @dataclass(frozen=True, slots=True)

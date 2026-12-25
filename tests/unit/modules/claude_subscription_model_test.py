@@ -10,7 +10,15 @@ from pathlib import Path
 import pytest
 from pydantic import BaseModel
 from pydantic_ai import Agent
-from pydantic_ai.messages import ModelRequest, ModelResponse, TextPart, ToolCallPart, ToolReturnPart, UserPromptPart
+from pydantic_ai.messages import (
+    ModelRequest,
+    ModelResponse,
+    RetryInfo,
+    TextPart,
+    ToolCallPart,
+    ToolReturnPart,
+    UserPromptPart,
+)
 from pydantic_ai.models import ModelRequestParameters
 from pydantic_ai.tools import ToolDefinition
 
@@ -199,7 +207,14 @@ def test_closed_result_rejects_what_names_no_tool_or_has_extra_fields(tmp_path):
             asyncio.run(model.request([ModelRequest(parts=[UserPromptPart(content="private")])], None, parameters()))
 
 
-def _answering(wire, sent=None):
+def _answering(wire, sent=None, *, beside=()):
+    """A CLI that answers `wire`; in the same breath it took the answers in `beside`."""
+    asked = [{"type": "tool_use", "id": n, "name": "StructuredOutput", "input": each} for n, each in enumerate(beside)]
+    taken = [{"type": "tool_result", "tool_use_id": n} for n in range(len(beside))]
+    before = [{"type": kind, "message": {"content": parts}} for kind, parts in (("assistant", asked), ("user", taken))]
+    result = {"type": "result", "subtype": "success", "is_error": False, "structured_output": wire}
+    printed = "\n".join(json.dumps(line) for line in ([*before, result] if beside else [result]))
+
     def fake(command, *, input=None, **_kwargs):  # noqa: A002 - the runner's keyword
         from heinzel.modules.system.runner._process import Outcome
 
@@ -209,9 +224,7 @@ def _answering(wire, sent=None):
             return Outcome(0, " ".join(CONTRACT_OPTIONS), "")
         if sent is not None:
             sent.append(request_of(command, input))
-        return Outcome(
-            0, json.dumps({"type": "result", "subtype": "success", "is_error": False, "structured_output": wire}), ""
-        )
+        return Outcome(0, printed, "")
 
     return fake
 
@@ -342,6 +355,128 @@ def test_an_omitted_name_only_ever_means_the_single_output_tool(tmp_path):
         request = refused.request(prompt, None, unnamed)
         with pytest.raises(HeinzelError, match="cannot verify"):
             asyncio.run(request)
+
+
+def test_what_names_the_output_and_fills_it_in_delivers_it_whatever_kind_it_says(tmp_path):
+    """The smallest model writes `text` there, for its answer is a text; both fields say the same thing twice."""
+    policy = admission()
+    prompt = [ModelRequest(parts=[UserPromptPart(content="private")])]
+    asks = ModelRequestParameters(
+        function_tools=[ToolDefinition(name="use_tool")],
+        output_tools=[ToolDefinition(name="final_result", kind="output")],
+        allow_text_output=False,
+    )
+
+    def parts(name, **more):
+        wire = {"kind": "text", "name": name, "arguments": {"report": "Done"}, "text": None, **more}
+        model = fixture_model(fake_cli(tmp_path), policy, FixtureVerifier(), lambda: policy, execute=_answering(wire))
+        return asyncio.run(model.request(prompt, None, asks)).parts
+
+    for name in ("final_result", None):  # there is one output, so it needs no name
+        assert [(part.tool_name, part.args) for part in parts(name)] == [("final_result", {"report": "Done"})]
+    for name, more in (("Bash", {}), ("use_tool", {}), ("final_result", {"text": "And this"})):
+        with pytest.raises(HeinzelError, match="cannot verify"):  # never a call of a tool, and never two answers
+            parts(name, **more)
+
+
+LONG = 'She said "now", and\nthen {left}.'
+
+
+@pytest.mark.parametrize(
+    ("wire", "delivered"),
+    [
+        ({"kind": "text", "text": LONG, "arguments": {"steps": []}}, {"steps": [], "report": LONG}),
+        ({"kind": "tool", "name": "final_result", "text": LONG, "arguments": {"steps": []}}, "the same"),
+        ({"kind": "tool", "name": "final_result", "text": LONG}, {"report": LONG}),
+        ({"kind": "tool", "name": "final_result", "text": LONG, "arguments": {"report": "Other"}}, None),
+        ({"kind": "tool", "name": "use_tool", "text": LONG, "arguments": {"steps": []}}, None),
+    ],
+)
+def test_a_report_comes_as_plain_text_and_its_other_fields_beside_it(tmp_path, wire, delivered):
+    policy = admission()
+    fields = {"report": {"type": "string"}, "steps": {"type": "array"}}
+    schema = {"type": "object", "properties": fields, "required": ["report"]}
+    asks = ModelRequestParameters(
+        function_tools=[ToolDefinition(name="use_tool")],
+        output_tools=[ToolDefinition(name="final_result", kind="output", parameters_json_schema=schema)],
+        allow_text_output=False,
+    )
+    sent = []
+    model = fixture_model(fake_cli(tmp_path), policy, FixtureVerifier(), lambda: policy, execute=_answering(wire, sent))
+    request = model.request([ModelRequest(parts=[UserPromptPart(content="private")])], None, asks)
+    if delivered is None:  # two reports, or a tool with words beside it: hz does not guess which one counts
+        with pytest.raises(HeinzelError, match="cannot verify"):
+            asyncio.run(request)
+    else:
+        [part] = asyncio.run(request).parts
+        assert part.tool_name == "final_result"
+        assert part.args == ({"steps": [], "report": LONG} if delivered == "the same" else delivered)
+    assert 'text="the report"' in sent[0]["system"]
+
+
+def test_what_the_model_asks_for_at_once_is_done_at_once_and_its_report_waits_for_it(tmp_path):
+    policy = admission()
+    look, week = ({"kind": "tool", "name": name, "arguments": {}} for name in ("hz.org_agenda", "hz.org_calendar"))
+    early = {"kind": "tool", "name": "final_result", "arguments": {"report": "Without having looked"}}
+    asks = ModelRequestParameters(
+        function_tools=[ToolDefinition(name="mcp__hz__org_agenda"), ToolDefinition(name="mcp__hz__org_calendar")],
+        output_tools=[ToolDefinition(name="final_result", kind="output")],
+        allow_text_output=False,
+    )
+
+    def called(*beside):
+        fake = _answering(beside[-1], beside=beside)
+        model = fixture_model(fake_cli(tmp_path), policy, FixtureVerifier(), lambda: policy, execute=fake)
+        prompt = [ModelRequest(parts=[UserPromptPart(content="private")])]
+        return [part.tool_name for part in asyncio.run(model.request(prompt, None, asks)).parts]
+
+    assert called(week, look) == ["mcp__hz__org_calendar", "mcp__hz__org_agenda"]
+    assert called(look, look) == ["mcp__hz__org_agenda"]
+    assert called(look, early) == ["mcp__hz__org_agenda"]
+    assert called(early, early) == ["final_result"]
+
+
+def test_the_wire_never_shows_a_name_the_cli_would_take_for_a_tool_of_its_own(tmp_path):
+    policy = admission()
+    sent = []
+    wire = {"kind": "tool", "name": "hz.org_calendar", "arguments": {"offset": 0}, "text": None}
+    model = fixture_model(fake_cli(tmp_path), policy, FixtureVerifier(), lambda: policy, execute=_answering(wire, sent))
+    prompt = [
+        ModelRequest(parts=[UserPromptPart(content="mcp__hz__x stands in my file")], instructions="Use mcp__hz__*."),
+        ModelResponse(parts=[ToolCallPart("use_tool", {"name": "mcp__hz__org_agenda", "arguments": {}}, "1")]),
+        ModelRequest(parts=[ToolReturnPart("use_tool", "mcp__hz__x is in the file", "1")]),
+        ModelResponse(parts=[ToolCallPart("mcp__hz__org_agenda", {"name": "mcp__a__b"}, "2")]),
+        ModelRequest(
+            parts=[
+                ToolReturnPart(
+                    "wish", "There is mcp__hz__wish", "2", outcome="retried", retry=RetryInfo(cause="model_retry")
+                )
+            ]
+        ),
+    ]
+
+    def answered(tools):
+        asks = ModelRequestParameters(function_tools=[ToolDefinition(name=name) for name in tools])
+        return asyncio.run(model.request(prompt, None, asks)).parts[0]
+
+    direct = answered(["mcp__hz__org_calendar"])
+    assert (direct.tool_name, direct.args) == ("mcp__hz__org_calendar", {"offset": 0})
+    through = answered(["use_tool"])
+    assert (through.tool_name, through.args) == (
+        "use_tool",
+        {"name": "mcp__hz__org_calendar", "arguments": {"offset": 0}},
+    )
+    said = [part for message in sent[0]["messages"] for part in message]
+    assert "mcp__" not in sent[0]["system"]
+    assert "- hz.org_calendar(" in sent[0]["system"]
+    # The person's words, what a tool gave back and what a tool of others was given stay as they are.
+    assert said == [
+        {"message": "mcp__hz__x stands in my file"},
+        {"call": "use_tool", "arguments": {"name": "hz.org_agenda", "arguments": {}}},
+        {"result": "mcp__hz__x is in the file", "of": "use_tool"},
+        {"call": "hz.org_agenda", "arguments": {"name": "mcp__a__b"}},
+        {"result": "There is hz.wish", "of": "wish"},
+    ]
 
 
 def test_history_does_not_repeat_the_instructions_of_every_request(tmp_path):

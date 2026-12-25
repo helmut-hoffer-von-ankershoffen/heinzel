@@ -141,11 +141,13 @@ _WIRE_SCHEMA = {
     "additionalProperties": False,
     "properties": {
         "kind": {"type": "string", "enum": ["tool", "text"]},
-        "name": {"type": ["string", "null"]},
-        "arguments": {"type": ["object", "null"]},
-        "text": {"type": ["string", "null"]},
+        # No field may be null: arguments that the CLI cannot read would pass as null, and the answer would be lost. So
+        # it asks the model again. And no field is needed that says nothing: for a missing one it asks for it all again.
+        "name": {"type": "string", "description": "The listed action that hz carries out, or the output you deliver"},
+        "arguments": {"type": "object", "description": "What it takes"},
+        "text": {"type": "string", "description": "What the person reads, as it is"},
     },
-    "required": ["kind", "name", "arguments", "text"],
+    "required": ["kind"],
 }
 COMMAND_FLAGS = (*_FLAGS, "--json-schema", json.dumps(_WIRE_SCHEMA, separators=(",", ":")))
 MODEL_FLAG = "--model"
