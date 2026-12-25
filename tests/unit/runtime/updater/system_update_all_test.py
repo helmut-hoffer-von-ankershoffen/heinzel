@@ -1214,20 +1214,20 @@ def test_an_electron_app_hz_did_not_record_is_brought_along_and_reopened(tmp_pat
         "verified",
         "0.1.0",
         "0.4.0",
-        "electron",
+        "native",  # what is there now
         True,
     )
 
 
-def test_an_app_whose_record_does_not_match_is_updated_and_the_row_names_electron(tmp_path, desktop_home):
+def test_an_app_whose_record_does_not_match_is_updated_and_the_row_names_the_new_app(tmp_path, desktop_home):
     (desktop_home / _update_rules.DESKTOP_RECEIPT).write_text('{"release": "0.3.0"}', encoding="utf-8")
     app = App()
     service = with_found(tmp_path, desktop_home, app, found_app("electron", "0.3.5"), running=True)
     result = service.update(current="0.2.0", desktop=True, restart=True)
     assert app.calls == [True]
     lines = render_update(result).plain.splitlines()
-    row = next(line for line in lines if "Electron app" in line)
-    assert "0.3.0 → 0.4.0, quit and reopened; `hz app install --flavor native` switches to the Native app" in row
+    row = next(line for line in lines if "Native app" in line)
+    assert row.endswith("0.3.0 → 0.4.0, quit and reopened")
 
 
 def test_a_native_app_hz_did_not_record_updates_itself_and_is_never_replaced(tmp_path, desktop_home):

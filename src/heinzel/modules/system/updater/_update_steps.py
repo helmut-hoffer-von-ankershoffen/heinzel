@@ -12,9 +12,11 @@ from heinzel._phases import Phases, State
 from heinzel.kernel import (
     HeadRefresh,
 )
-from heinzel.kernel._desktop_app import app_hint
 from heinzel.modules.system._models import UpdatePlan, UpdateResult
 from heinzel.modules.system.updater._update_rules import SETTLED, is_newer, plugin_step
+
+APP_STAYS = "The Mac app stays "
+"""How `app_stays` begins; `_render` has its own (see there)."""
 
 
 def own_rows(names: Sequence[str], plan: UpdatePlan | None) -> list[str]:
@@ -109,7 +111,7 @@ class Steps:
         """Finish the desktop app's row: done, or a warning with what finishes it."""
         self._running = None
         if "desktop" in self._labels:
-            self._note("desktop", "done" if head.status == "verified" else "warn", _app_words(head) + app_hint(head))
+            self._note("desktop", "done" if head.status == "verified" else "warn", _app_words(head))
 
 
 def _plugins_label(count: int) -> str:
@@ -125,7 +127,7 @@ def _service_words(head: HeadRefresh) -> str:
 def _app_words(head: HeadRefresh) -> str:
     """The desktop app's row: where it went, and whether it was quit and reopened; what finishes it otherwise."""
     before, running = getattr(head, "before", None), getattr(head, "was_running", None)
-    if head.status != "verified":
+    if head.status != "verified" or head.detail.startswith(APP_STAYS):
         return head.detail.removesuffix(".")
     if not head.detail.startswith("Updated") and (before == head.version or before is None):
         return "newest, running" if running else "newest"
