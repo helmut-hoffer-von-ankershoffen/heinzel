@@ -58,8 +58,7 @@ BILLED: Final = "ai.billed"
 MESSAGE_SETTING: Final = "heinzel.message_max_usd"
 MONTH_SETTING: Final = "heinzel.session_max_usd"
 ALL_SETTING: Final = "heinzel.all_month_max_usd"
-JOBS_DAY_USD: Final = 1.0
-"""What the jobs of one Heinzel may cost in a day."""
+DAY_SETTING: Final = "heinzel.jobs_day_max_usd"
 UNCOUNTED: Final = "hz could not keep what this answer costs, so it asks for no more"
 
 
@@ -108,6 +107,7 @@ def limits_now() -> "SessionCosts":
         session_max_usd=policy.session_max_usd,
         message_max_usd=min(policy.session_max_usd, policy.all_month_max_usd, policy.message_max_usd),
         all_month_max_usd=policy.all_month_max_usd,
+        jobs_day_max_usd=min(policy.session_max_usd, policy.all_month_max_usd, policy.jobs_day_max_usd),
     )
 
 
@@ -159,11 +159,12 @@ def month_used_up(crud: "SessionCrud", session: str) -> str | None:
 
 def day_used_up(crud: "SessionCrud", session: str) -> str | None:
     """Why no job of this Heinzel starts by itself any more today, as a sentence; None while they may."""
-    if billed(crud.repository.control_read(session).events, since=midnight(), jobs=True) < JOBS_DAY_USD:
+    limit = crud.costs().jobs_day_max_usd
+    if billed(crud.repository.control_read(session).events, since=midnight(), jobs=True) < limit:
         return None
     return (
-        f"The jobs of this Heinzel have cost ${JOBS_DAY_USD:.2f} today, the most for one day. "
-        "They go on tomorrow; Try it now still works."
+        f"The jobs of this Heinzel have reached your limit of ${limit:.2f} a day. "
+        "They go on tomorrow, or when you raise it; Try it now still works."
     )
 
 
@@ -178,7 +179,9 @@ def limit_behind(crud: "SessionCrud", session: str, problem: str | None) -> str 
         return None
     if problem == all_used_up(crud):
         return ALL_SETTING
-    return MONTH_SETTING if problem == month_used_up(crud, session) else None
+    if problem == month_used_up(crud, session):
+        return MONTH_SETTING
+    return DAY_SETTING if problem == day_used_up(crud, session) else None
 
 
 def _all_reached(costs: "SessionCosts") -> LimitReachedError:

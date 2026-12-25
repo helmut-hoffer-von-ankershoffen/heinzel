@@ -533,6 +533,17 @@ class HeinzelSettings(ModuleSettings):
         json_schema_extra={"x-unit": "usd", "x-live": True},  # read again with every chat turn
     )
 
+    jobs_day_max_usd: float = Field(
+        default=1.0,
+        gt=0,
+        allow_inf_nan=False,
+        title="Most per day for a Heinzel's jobs",
+        description="The most the jobs of one Heinzel may cost in US dollars in a day when a key pays for each answer. "
+        "Then none of them starts by itself until tomorrow, or until you raise this. One that has begun is finished, "
+        "so a day may pass this a little; Try it now still works.",
+        json_schema_extra={"x-unit": "usd", "x-live": True},  # read again before every run
+    )
+
     subscription_budget_mode: Literal["usd-cap", "plan-unknown"] = Field(
         default="plan-unknown",
         title="Subscription chat budget",
@@ -587,6 +598,7 @@ class HeinzelSettings(ModuleSettings):
             "all_month_max_usd",
             "session_max_usd",
             "message_max_usd",
+            "jobs_day_max_usd",
             "subscription_budget_mode",
             "chat_requests",
             "chat_minutes",

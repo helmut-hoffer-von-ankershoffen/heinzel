@@ -22581,6 +22581,13 @@
             "title": "All Month Max Usd",
             "type": "number"
           },
+          "jobs_day_max_usd": {
+            "default": 1.0,
+            "description": "The most its jobs may cost in a day when a key pays, in US dollars.",
+            "exclusiveMinimum": 0.0,
+            "title": "Jobs Day Max Usd",
+            "type": "number"
+          },
           "message_max_usd": {
             "description": "The most the next answer may cost when a key pays, in US dollars.",
             "minimum": 0.0,

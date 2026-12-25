@@ -18797,6 +18797,12 @@ export interface components {
              */
             all_month_max_usd: number;
             /**
+             * Jobs Day Max Usd
+             * @description The most its jobs may cost in a day when a key pays, in US dollars.
+             * @default 1
+             */
+            jobs_day_max_usd: number;
+            /**
              * Message Max Usd
              * @description The most the next answer may cost when a key pays, in US dollars.
              */

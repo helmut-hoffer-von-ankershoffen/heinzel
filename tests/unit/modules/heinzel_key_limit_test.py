@@ -32,7 +32,7 @@ from pydantic_ai.messages import (
 from pydantic_ai.models.function import FunctionModel
 from pydantic_ai.usage import RequestUsage
 
-from heinzel import CurrentUser, HeinzelError, JobInactive, SessionEvent, UsageEntry
+from heinzel import Config, CurrentUser, HeinzelError, JobInactive, SessionEvent, UsageEntry
 from heinzel.kernel import ModelOffer
 from heinzel.modules.heinzel import _job_runs, _job_turn, _key_limit, _plugin_turn
 from heinzel.modules.heinzel._key_limit import ASKED, BILLED, LimitReachedError, billed, first_of_month, month_used_up
@@ -94,8 +94,25 @@ def chat(tmp_path):
 
 def test_the_usual_limits():
     usual = HeinzelSettings()
-    assert (usual.message_max_usd, _key_limit.JOBS_DAY_USD) == (1.0, 1.0)
+    assert (usual.message_max_usd, usual.jobs_day_max_usd) == (1.0, 1.0)
     assert (usual.session_max_usd, usual.all_month_max_usd) == (10.0, 20.0)
+
+
+@pytest.mark.parametrize(
+    ("kept", "holds"),
+    [
+        ({}, (20, 10, 1, 1)),
+        ({"message_max_usd": 3, "jobs_day_max_usd": 4}, (20, 10, 3, 4)),
+        ({"session_max_usd": 0.5}, (20, 0.5, 0.5, 0.5)),
+        ({"all_month_max_usd": 0.25}, (0.25, 10, 0.25, 0.25)),
+    ],
+)
+def test_an_answer_and_a_day_never_have_more_than_the_month(monkeypatch, kept, holds):
+    """Also when a file or a terminal says so; the dialog doesn't take it."""
+    config = Config(files=(), data={"heinzel": kept})
+    monkeypatch.setattr(Config, "load", classmethod(lambda _cls, _cwd=None: config))
+    now = _key_limit.limits_now()
+    assert (now.all_month_max_usd, now.session_max_usd, now.message_max_usd, now.jobs_day_max_usd) == holds
 
 
 def test_one_message_ends_at_its_limit_and_go_on_carries_on(chat):
@@ -253,30 +270,31 @@ def test_a_run_of_a_job_is_held_to_the_same_limits(tmp_path):
 
 
 def test_no_job_starts_by_itself_once_the_day_has_reached_its_limit(tmp_path, monkeypatch):
-    monkeypatch.setattr(_key_limit, "JOBS_DAY_USD", 0.7)
     house = DearHouse(tmp_path)
-    house.costs = SessionCosts(session_max_usd=10, message_max_usd=0.4)
+    house.costs = SessionCosts(session_max_usd=10, message_max_usd=0.4, jobs_day_max_usd=0.7)
     with house.user.local("cli"):
         house.job(tell="every-time")
         assert house.due()["outcome"] == house.due()["outcome"] == "failed"
         assert (house.asked, house.last().limit) == (4, "heinzel.message_max_usd"), "a run that has begun is finished"
         assert house.due()["outcome"] == "failed"
-        assert (house.asked, house.last().limit) == (4, None)
+        assert (house.asked, house.last().limit) == (4, "heinzel.jobs_day_max_usd")
         assert house.last().reason == (
-            "The jobs of this Heinzel have cost $0.70 today, the most for one day. "
-            "They go on tomorrow; Try it now still works."
+            "The jobs of this Heinzel have reached your limit of $0.70 a day. "
+            "They go on tomorrow, or when you raise it; Try it now still works."
         )
         assert isinstance(house.due(), JobInactive), "said once, then they wait quietly"
         assert house.chat.access_problem(house.session) is None, "its person can still write to it"
+        reached, house.costs = house.costs, house.costs.model_copy(update={"jobs_day_max_usd": 5})
+        assert house.chat.access_problem(house.session, due=True) is None, "raised: they go on at once"
+        house.costs = reached
         assert house.runs.now(house.session, "blog", wait=True).limit == "heinzel.message_max_usd"
         assert house.asked == 6, "Try it now is the person's own press"
         monkeypatch.setattr(_key_limit, "midnight", lambda: datetime.now(UTC) + timedelta(seconds=1))
         assert house.chat.access_problem(house.session, due=True) is None, "a new day"
 
 
-def test_what_the_person_wrote_for_counts_to_no_day_of_its_jobs(chat, monkeypatch):
-    monkeypatch.setattr(_key_limit, "JOBS_DAY_USD", 0.2)
-    chat.costs = SessionCosts(session_max_usd=10, message_max_usd=0.4)
+def test_what_the_person_wrote_for_counts_to_no_day_of_its_jobs(chat):
+    chat.costs = SessionCosts(session_max_usd=10, message_max_usd=0.4, jobs_day_max_usd=0.2)
     assert chat.say("hello").limit == "heinzel.message_max_usd"
     assert chat.service.access_problem(chat.session, due=True) is None
 
@@ -306,8 +324,7 @@ def test_requests_that_time_out_reach_a_limit_too(tmp_path, monkeypatch):
     for module in (_job_turn, _job_runs):
         monkeypatch.setattr(module, "PACE", pace)
     house = SlowHouse(tmp_path)
-    monkeypatch.setattr(_key_limit, "JOBS_DAY_USD", 0.2)
-    house.costs = SessionCosts(session_max_usd=10, message_max_usd=1)
+    house.costs = SessionCosts(session_max_usd=10, message_max_usd=1, jobs_day_max_usd=0.2)
     with house.user.local("cli"):
         house.job()
         ended = [house.due() for _ in range(6)]

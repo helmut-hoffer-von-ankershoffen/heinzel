@@ -87,7 +87,7 @@ choice is the person's, and a failure stays a failure.
 | All Heinzels together, a calendar month | $20 | `heinzel.all_month_max_usd` |
 | One Heinzel, a calendar month, its chat and its jobs | $10 | `heinzel.session_max_usd` |
 | One answer, also a job's | $1 | `heinzel.message_max_usd` |
-| The jobs of one Heinzel, a day | $1 | none yet |
+| The jobs of one Heinzel, a day | $1 | `heinzel.jobs_day_max_usd` |
 
 ### Consequences
 

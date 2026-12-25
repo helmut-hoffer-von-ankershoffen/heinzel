@@ -6,28 +6,55 @@ import { useConfig, useRemoveAiKey, useSetAiKey, useSetSetting } from "@/api/que
 import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { t } from "@/i18n";
 
-/** The two limits of a month, the one for all Heinzels first. */
+/** The limits in dollars. None may be higher than the one it lies `within`; the last two are folded away. */
 const LIMITS = [
-  { key: "all_month_max_usd", label: "aiAccess.setup.monthAll" },
-  { key: "session_max_usd", label: "aiAccess.setup.monthEach" },
+  { key: "all_month_max_usd", label: "aiAccess.setup.monthAll", within: null, tooHigh: null },
+  {
+    key: "session_max_usd",
+    label: "aiAccess.setup.monthEach",
+    within: "all_month_max_usd",
+    tooHigh: "aiAccess.setup.eachTooHigh",
+  },
+  {
+    key: "message_max_usd",
+    label: "aiAccess.setup.answer",
+    within: "session_max_usd",
+    tooHigh: "aiAccess.setup.answerTooHigh",
+  },
+  {
+    key: "jobs_day_max_usd",
+    label: "aiAccess.setup.jobsDay",
+    within: "session_max_usd",
+    tooHigh: "aiAccess.setup.jobsTooHigh",
+  },
 ] as const;
-type LimitKey = (typeof LIMITS)[number]["key"];
+type Limit = (typeof LIMITS)[number];
+type LimitKey = Limit["key"];
+const FIRST = LIMITS.slice(0, 2);
+const FOLDED = LIMITS.slice(2);
 
-/** The limits in dollars as they are now, and which are set in the environment and can't be changed from here. */
+/** The limits as they are now, and which are set in the environment and can't be changed from here. */
 function useLimits() {
   const settings = useConfig().data?.settings.filter((setting) => setting.section === "heinzel") ?? [];
-  const found = (key: string) => settings.find((setting) => setting.key === key);
-  const usd = (key: string) => Number(found(key)?.value ?? found(key)?.default ?? Number.NaN);
-  const limits = { all_month_max_usd: usd("all_month_max_usd"), session_max_usd: usd("session_max_usd") };
-  const answer = usd("message_max_usd");
-  if ([answer, ...Object.values(limits)].some(Number.isNaN)) return null;
-  return { limits, answer, fixed: (key: LimitKey) => found(key)?.source === "env" };
+  const found = (key: LimitKey) => settings.find((setting) => setting.key === key);
+  const usd = (key: LimitKey) => Number(found(key)?.value ?? found(key)?.default ?? Number.NaN);
+  const limits = {
+    all_month_max_usd: usd("all_month_max_usd"),
+    session_max_usd: usd("session_max_usd"),
+    message_max_usd: usd("message_max_usd"),
+    jobs_day_max_usd: usd("jobs_day_max_usd"),
+  };
+  if (Object.values(limits).some(Number.isNaN)) return null;
+  return { limits, fixed: (key: LimitKey) => found(key)?.source === "env" };
 }
+
+const dollars = (usd: number) => `$${Number.isInteger(usd) ? usd : usd.toFixed(2)}`;
 
 /** Typed here, kept by the plugin in the credentials store, never shown again; the limits are saved with it. */
 export function PluginKey({ option }: { option: SchemaAccessOption }) {
   const [secret, setSecret] = useState("");
   const [typed, setTyped] = useState<Partial<Record<LimitKey, string>>>({});
+  const [more, setMore] = useState(false);
   const store = useSetAiKey(option.name);
   const remove = useRemoveAiKey(option.name);
   const save = useSetSetting();
@@ -36,7 +63,14 @@ export function PluginKey({ option }: { option: SchemaAccessOption }) {
   const busy = store.isPending || remove.isPending || save.isPending;
   const kept = option.key === "kept";
   const usd = (key: LimitKey) => Number((typed[key] ?? "").trim().replace(",", "."));
-  const wrong = LIMITS.some(({ key }) => typed[key] !== undefined && !(Number.isFinite(usd(key)) && usd(key) > 0));
+  const amount = (key: LimitKey) => (typed[key] === undefined ? (known?.limits[key] ?? Number.NaN) : usd(key));
+  /** What is wrong with a limit, in words; one from before that nobody touches here is left alone. */
+  const wrongWith = ({ key, within, tooHigh }: Limit) => {
+    if (typed[key] !== undefined && !(Number.isFinite(usd(key)) && usd(key) > 0)) return t("aiAccess.setup.monthWrong");
+    if (!within || known?.fixed(key) || (typed[key] === undefined && typed[within] === undefined)) return null;
+    return amount(key) > amount(within) ? t(tooHigh) : null;
+  };
+  const wrong = LIMITS.map(wrongWith).find((words) => words !== null);
   const changed = LIMITS.filter(({ key }) => known && typed[key] !== undefined && usd(key) !== known.limits[key]);
   const error = save.error ?? store.error ?? remove.error;
   const ready = !busy && !wrong && (secret.trim() !== "" || changed.length > 0);
@@ -50,6 +84,23 @@ export function PluginKey({ option }: { option: SchemaAccessOption }) {
     await store.mutateAsync(secret.trim());
     setSecret(""); // gone from the page as soon as it is kept
   };
+  const field = (limit: Limit) => (
+    <label key={limit.key} className="flex flex-col gap-1 text-sm">
+      {t(limit.label)}
+      <input
+        inputMode="decimal"
+        autoComplete="off"
+        value={typed[limit.key] ?? String(known?.limits[limit.key])}
+        disabled={busy || known?.fixed(limit.key)}
+        aria-invalid={wrongWith(limit) !== null}
+        onChange={(event) => {
+          save.reset();
+          setTyped({ ...typed, [limit.key]: event.target.value });
+        }}
+        className="w-28 rounded-md border border-border bg-background px-2 py-1 text-ui-sm"
+      />
+    </label>
+  );
   return (
     <form
       className="flex flex-col gap-2"
@@ -80,30 +131,25 @@ export function PluginKey({ option }: { option: SchemaAccessOption }) {
       {known && (
         <fieldset className="flex flex-col gap-2">
           <legend className="pb-1 text-sm font-medium">{t("aiAccess.setup.limits")}</legend>
-          <div className="flex flex-wrap gap-x-6 gap-y-2">
-            {LIMITS.map(({ key, label }) => (
-              <label key={key} className="flex flex-col gap-1 text-sm">
-                {t(label)}
-                <input
-                  inputMode="decimal"
-                  autoComplete="off"
-                  value={typed[key] ?? String(known.limits[key])}
-                  disabled={busy || known.fixed(key)}
-                  aria-invalid={typed[key] !== undefined && !(usd(key) > 0)}
-                  onChange={(event) => {
-                    save.reset();
-                    setTyped({ ...typed, [key]: event.target.value });
-                  }}
-                  className="w-28 rounded-md border border-border bg-background px-2 py-1 text-ui-sm"
-                />
-              </label>
-            ))}
-          </div>
+          <div className="flex flex-wrap gap-x-6 gap-y-2">{FIRST.map(field)}</div>
           <p data-limits="" className={wrong ? "text-ui-sm text-bad" : "text-ui-sm text-muted-foreground"}>
-            {wrong
-              ? t("aiAccess.setup.monthWrong")
-              : t("aiAccess.setup.monthNote", { answer: `$${known.answer.toFixed(2)}` })}
+            {wrong ?? t("aiAccess.setup.monthNote")}
           </p>
+          <details
+            data-more-limits=""
+            open={more || FOLDED.some((limit) => wrongWith(limit) !== null)}
+            onToggle={(event) => setMore(event.currentTarget.open)}
+            className="text-ui-sm text-muted-foreground"
+          >
+            <summary className="cursor-pointer select-none">
+              {t("aiAccess.setup.moreLimits", {
+                answer: dollars(known.limits.message_max_usd),
+                day: dollars(known.limits.jobs_day_max_usd),
+              })}
+            </summary>
+            <div className="mt-2 flex flex-wrap gap-x-6 gap-y-2 text-foreground">{FOLDED.map(field)}</div>
+            <p className="mt-2">{t("aiAccess.setup.moreNote")}</p>
+          </details>
           <p className="text-ui-sm text-muted-foreground">{t("aiAccess.setup.monthCounted")}</p>
         </fieldset>
       )}

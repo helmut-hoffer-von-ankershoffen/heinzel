@@ -193,11 +193,19 @@ export const settings = {
   "aiAccess.setup.save": "Save",
   "aiAccess.setup.key": "API key",
   "aiAccess.setup.saveKey": "Keep this key",
-  "aiAccess.setup.limits": "The most it may cost in a month, in US dollars",
-  "aiAccess.setup.monthAll": "All Heinzels together",
-  "aiAccess.setup.monthEach": "Each Heinzel",
+  "aiAccess.setup.limits": "The most it may cost, in US dollars",
+  "aiAccess.setup.monthAll": "All Heinzels together, a month",
+  "aiAccess.setup.monthEach": "Each Heinzel, a month",
+  "aiAccess.setup.moreLimits": "More limits: {answer} an answer, {day} a day for a Heinzel's jobs",
+  "aiAccess.setup.answer": "One answer",
+  "aiAccess.setup.jobsDay": "Each Heinzel's jobs, a day",
+  "aiAccess.setup.moreNote":
+    "At the limit for an answer the Heinzel stops, and you can tell it to go on. At the limit for a day no job starts by itself until tomorrow; one that has begun is finished.",
+  "aiAccess.setup.eachTooHigh": "Each Heinzel can't have a higher limit than all Heinzels together.",
+  "aiAccess.setup.answerTooHigh": "One answer can't have a higher limit than each Heinzel has for a month.",
+  "aiAccess.setup.jobsTooHigh": "A day of jobs can't have a higher limit than each Heinzel has for a month.",
   "aiAccess.setup.monthNote":
-    "At a limit they say so and ask for nothing more until next month, or until you raise it here. No other AI takes over. One answer may cost {answer}.",
+    "At a limit they say so and ask for nothing more until next month, or until you raise it here. No other AI takes over.",
   "aiAccess.setup.monthCounted":
     "Counted on this computer. Another one with the same key counts for itself. A test isn't counted, nor is a contract file, which has its own limit for each run.",
   "aiAccess.setup.monthWrong": "Give an amount above zero, such as 20.",

@@ -434,6 +434,12 @@ class SessionCosts(BaseModel):
         gt=0,
         allow_inf_nan=False,
     )
+    jobs_day_max_usd: float = Field(
+        description="The most its jobs may cost in a day when a key pays, in US dollars.",
+        default=1.0,
+        gt=0,
+        allow_inf_nan=False,
+    )
     unknown_turns: int = Field(description="Turns whose actual spend requires reconciliation.", default=0, ge=0)
 
 
