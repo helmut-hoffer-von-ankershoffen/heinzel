@@ -69,9 +69,6 @@ export function RoleLine({
             maxLength={MAX_ROLE}
             rows={3}
             onChange={(event) => setDraft(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Escape") done();
-            }}
             className="w-full rounded-lg border border-border bg-card p-3 text-sm"
           />
           <p className="text-xs text-muted-foreground">{t("jobs.role.help")}</p>
