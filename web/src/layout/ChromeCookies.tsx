@@ -62,8 +62,8 @@ export function ChromeCookies() {
   };
   const start = () => {
     // Each opening looks anew: the person may have changed macOS's setting since the last one.
-    for (const queryKey of [keys.ui.browserCookies.profiles, keys.ui.browserCookies.previews])
-      client.removeQueries({ queryKey });
+    client.removeQueries({ queryKey: keys.ui.browserCookies.profiles });
+    client.removeQueries({ queryKey: keys.ui.browserCookies.previews });
     setOpen(true);
   };
   return (

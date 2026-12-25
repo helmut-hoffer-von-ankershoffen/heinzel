@@ -34,6 +34,7 @@ this user can reach that socket, which is why the grant, not the socket, decides
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.ui.browser.cookie",
     "heinzel.modules.ui.browser.cookie._app_import",
     "heinzel.modules.ui.browser.cookie._app_list",
     "heinzel.modules.ui.browser.cookie._grants",
