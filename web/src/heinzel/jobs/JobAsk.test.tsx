@@ -30,8 +30,8 @@ it("says who asks, what, when, all it may do and how it tells, with two equal an
     "Exit codes 0 and 1 count as an answer.",
     "Each command takes up to 1 minute, then hz ends it.",
     "It has 5 minutes for its report.",
-    "Everything else it asks you first. That always includes spending more than you agreed to, deleting for good",
-    "Whoever can change that folder can change what these commands do.",
+    "Everything else it asks you first. That always includes any spending, deleting for good and every email.",
+    "Whoever can change that folder can change what they do.",
     "sends a notice only when something needs you",
   ])
     expect(text).toContain(said);
@@ -119,7 +119,7 @@ it("names a change without more freedom, your own job, another Heinzel and a mov
   const later = job({ when: { times: ["09:00"], days: [], every_minutes: null } });
   expect(heading({ job: later, approved: job() })).toBe("Pip wants to change its job Look after the blog");
   expect(heading({ by: "person" })).toBe("A job for Pip: Look after the blog");
-  expect(heading({ by: "person", job: later, approved: job() })).toBe("Your change to Look after the blog");
+  expect(heading({ by: "person", job: later, approved: job() })).toBe("A change to Look after the blog");
   expect(heading({ job: null, heinzel: { name: "Wim", role: "Reads", appearance: null, jobs: [job()] } })).toBe(
     "Pip suggests another Heinzel: Wim",
   );
@@ -156,4 +156,10 @@ it("says that its text has changed, and takes no press before it can be read", (
   expect(yes).toBeEnabled();
   yes.click();
   expect(onAnswer).toHaveBeenCalledExactlyOnceWith(true, "b".repeat(64));
+});
+
+it("shows the reason somebody gave in the person's name, without claiming whose it is", () => {
+  render(card(ask({ by: "person", why: "The blog was down twice." })));
+  expect(screen.getByText("The reason given:")).toBeInTheDocument();
+  expect(screen.getByText("The blog was down twice.")).toBeInTheDocument();
 });

@@ -186,7 +186,7 @@ it("changes a job in the same form and ends with the same card", async () => {
   // What is folded away says that something is there.
   expect(form.getByText("More, with your own: exit codes, parts it hears")).toBeInTheDocument();
   await userEvent.click(form.getByRole("button", { name: "Next" }));
-  const card = within(await form.findByRole("region", { name: "Your change to Look after the blogs" }));
+  const card = within(await form.findByRole("region", { name: "A change to Look after the blogs" }));
   expect(card.getByText("Before: Look after the blog")).toBeInTheDocument();
   expect(await posted(calls, "/heinzel/ask-job")[0]?.json()).toMatchObject({
     job: job({ title: "Look after the blogs" }),

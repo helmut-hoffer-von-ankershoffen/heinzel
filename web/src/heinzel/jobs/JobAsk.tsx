@@ -159,10 +159,10 @@ export function JobAsk({
           {t("jobs.ask.changed")}
         </p>
       )}
-      {ask.why && ask.by === "heinzel" && (
+      {ask.why && (
         <figure className="flex flex-col gap-1">
           <figcaption className="text-xs font-medium text-muted-foreground">
-            {t("jobs.ask.itsReason", { name })}
+            {ask.by === "heinzel" ? t("jobs.ask.itsReason", { name }) : t("jobs.ask.givenReason")}
           </figcaption>
           <blockquote className={`border-l-2 border-border pl-3 ${written}`}>{ask.why}</blockquote>
         </figure>

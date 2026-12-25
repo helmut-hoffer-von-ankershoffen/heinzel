@@ -455,7 +455,7 @@ async function day(options) {
   const text = await says(card, [
     "Weekdays at 07:00",
     "Read your calendar, in this job only",
-    "Everything else it asks you first. That always includes spending more than you agreed to, deleting for good",
+    "Everything else it asks you first. That always includes any spending, deleting for good and every email.",
     "Who paysYour subscription, through Claude Code.",
   ]);
   assert.doesNotMatch(text, /folder|command/i);
@@ -539,7 +539,7 @@ async function watch(options) {
     "Run this command in ~/blog",
     "The whole path: /Users/ada/blog",
     'git log --format "%h %s" --since {yesterday}',
-    "Whoever can change that folder can change what these commands do.",
+    "Whoever can change that folder can change what they do.",
   ]);
   await sound("card", form);
   await press((await unswayed(card)).first());
