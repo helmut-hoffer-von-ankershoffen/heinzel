@@ -28,6 +28,7 @@ if TYPE_CHECKING:
 
 from heinzel.kernel.ai._agent_writes import Caller, calling
 from heinzel.services.core._config_problem import sentence
+from heinzel.services.core._service_mark import handed_over
 from heinzel.spec._signatures import parameter_signature
 
 FORMAT_PARAMETER = "output_format"
@@ -107,10 +108,9 @@ def command(  # noqa: PLR0913 - the head's collaborators, plus the optional prol
         kernel.bind(Prompter, ConsolePrompter(console) if has_terminal() and not as_json else Prompter())
         try:
             # The supported service-manager tick is a trusted owner CLI entry point. MCP keeps its own
-            # context, so a model-triggered tick cannot obtain the daemon's standing-grant authority.
-            identity: Literal["daemon", "cli"] = (
-                "daemon" if module == "system.daemon" and operation.name == "tick" else "cli"
-            )
+            # context, so a model-triggered tick cannot obtain the daemon's standing-grant authority. A single job is
+            # the daemon's only in the child the background service started (ADR 0194); typed by hand it is yours.
+            identity: Literal["daemon", "cli"] = "daemon" if _is_daemon(kernel, module, operation.name) else "cli"
             caller = Caller("daemon", "tick") if identity == "daemon" else Caller("person", "cli", attended=True)
             with kernel.resolve(CurrentUser).local(identity), calling(caller):
                 mark_presence(kernel, module)
@@ -148,6 +148,13 @@ def command(  # noqa: PLR0913 - the head's collaborators, plus the optional prol
     run.__doc__ = inspect.getdoc(operation.func)
     run.__name__ = operation.name
     return run
+
+
+def _is_daemon(kernel: "_head_view.HeadKernel", module: str, operation: str) -> bool:
+    """Whether this command is the background service at work: its tick, or a run of a job it started itself."""
+    if module != "system.daemon":
+        return False
+    return operation == "tick" or (operation == "run-job" and handed_over(kernel.settings.state_dir / "daemon"))
 
 
 def _say_failure(

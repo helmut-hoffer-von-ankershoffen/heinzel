@@ -72,6 +72,7 @@ from heinzel.services.core._config import config_file_stamp
 from heinzel.services.core._durable_state import StateUnreadableError, load, refused_once
 from heinzel.services.core._error_kind import broke
 from heinzel.services.core._job_start import JobStart, job_starts, loaded_lets
+from heinzel.services.core._service_mark import ServiceMark
 from heinzel.services.install import _replaced_files, _start_check
 
 if TYPE_CHECKING:
@@ -113,6 +114,8 @@ class ResidentService:
     _owed: OwedProof | None = None
     _finishing: bool = False
     """Whether the jobs wait for a change that ended half way (`_owed`)."""
+    _mark: ServiceMark | None = None
+    """What this service hands its children, so that they know who started them."""
     _outdated = False
     """Whether such a change ended with another hz than this process started from."""
 
@@ -353,10 +356,13 @@ class ResidentService:
                     "To run the background service in this terminal, add --foreground."
                 )
                 raise HeinzelError(msg)
+            self._mark = ServiceMark(self.state_dir)
             # The supervisor is long-lived: it shows where its CPU time goes, unless that is switched off (ADR 0184).
             with sampling("daemon", self.state_dir.parent, enabled=self._kernel.settings.activity_sampling):
                 return self._supervise(started, manager_bound, spawner, monotonic, sleep, loops, drain_seconds)
         finally:
+            if self._mark is not None:
+                self._mark.close()
             release(mine)
 
     def _supervise(  # noqa: PLR0913, PLR0917 - serve's resolved arguments
@@ -575,6 +581,7 @@ class ResidentService:
             stderr=self.log_path.parent / "children.err.log",
             starts=starts,
             service_start=secrets.token_hex(8),
+            mark=self._mark,
         )
 
     def observe_start(self) -> tuple[str, str, dict[str, int]] | None:
