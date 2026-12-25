@@ -77,6 +77,42 @@ export const ask = (more: Partial<HeinzelAsk> = {}): HeinzelAsk => ({
   ...more,
 });
 
+/** The first Heinzel anybody asks for: it tells the time, once an hour, and needs nothing. */
+export const kuno: NonNullable<HeinzelAsk["heinzel"]> = {
+  name: "Kuno",
+  role: "Tells you the time, once an hour.",
+  appearance: { age: "old", beard: "long", hat: "ochre", shirt: "blue", build: "round", accessories: [] },
+  jobs: [
+    job({
+      job_id: "job-time-0001",
+      title: "Tell the time",
+      task: "Send me a notification with the current time.",
+      when: { times: [], days: [], every_minutes: 60 },
+      may: [],
+      tell: "every-time",
+    }),
+  ],
+};
+
+/** One for a private life: she reads, she writes, and says so once a day. */
+export const helga: NonNullable<HeinzelAsk["heinzel"]> = {
+  name: "Helga",
+  role: "Reads your mail and your calendars and writes you a short brief for the day.",
+  appearance: { age: "grown", beard: "none", hat: "green", shirt: "rose", build: "regular", accessories: ["scarf"] },
+  jobs: [
+    morning({
+      title: "Morning brief",
+      task: "Look at my mail and my calendars. Say what is on today, which mails need an answer and what to watch out for.",
+      when: { times: ["07:00"], days: [], every_minutes: null },
+      may: [
+        { kind: "read", data: "mail" },
+        { kind: "read", data: "calendar" },
+      ],
+      tell: "never",
+    }),
+  ],
+};
+
 export const run = (more: Partial<JobRun> = {}): JobRun => ({
   run_id: "run-blog-0001",
   job_id: "job-blog-0001",

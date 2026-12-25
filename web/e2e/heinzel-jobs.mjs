@@ -1,7 +1,7 @@
 // A Heinzel gets a job on its page (ADR 0194), in the three cases it is made for: a private life without any command, a
 // team at work, and a watch with commands. The form's four steps, the card in full, one press, a try, the report. The real page with local API fakes, in Chromium and WebKit on a phone
 // (with taps) and a desk, light and dark, with axe on every state. HZ_JOBS_PICTURES: a folder for pictures; HZ_JOBS_ONLY:
-// one engine and width, such as `chromium-390`.
+// one engine and width, such as `chromium-390`; HZ_JOBS_WALK: one walk, such as `created`.
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -13,6 +13,7 @@ const require = createRequire(import.meta.url);
 const axe = readFileSync(require.resolve("axe-core/axe.min.js"), "utf8");
 const pictures = process.env.HZ_JOBS_PICTURES;
 const only = process.env.HZ_JOBS_ONLY;
+const walked = process.env.HZ_JOBS_WALK;
 if (pictures) mkdirSync(pictures, { recursive: true });
 const pip = "hz-01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const digest = (letter) => letter.repeat(64);
@@ -104,6 +105,11 @@ const asked = (job, letter, rest = {}) => ({
 /** What a press for a finger is looked at in, when a state is looked at as a whole. */
 const PARTS = /^(Jobs|Waiting for|Pip (wants|asks))/;
 const at = (hours) => new Date(Date.now() + hours * 3_600_000).toISOString();
+/** The next full hour of `every` hours, counted from 06:00 UTC, which is 07:00 in Berlin in winter. */
+const nextFull = (every) => {
+  const [step, shift] = [every * 3_600_000, 6 * 3_600_000];
+  return new Date((Math.floor((Date.now() - shift) / step) + 1) * step + shift).toISOString();
+};
 const seen = [
   {
     says: "Whether the page answers",
@@ -255,7 +261,7 @@ function workspace({
     "/api/heinzel/latest-schedule-suggestion-view": () => null,
     "/api/heinzel/release-draft-activity": () => [],
     "/api/system/daemon/status": () => ({ installed: false, supported: true, paused: false }),
-    "/api/heinzel/jobs": state,
+    "/api/heinzel/jobs": (_, query) => (query.get("session_id") === born ? now.born : state()),
     "/api/heinzel/set-role": ({ role: said }) => {
       now.role = said;
       return state();
@@ -271,13 +277,24 @@ function workspace({
     "/api/heinzel/answer-ask": (press) => {
       presses.push(press);
       const ask = now.asks.find((open) => open.ask_id === press.ask_id);
-      if (press.yes && !ask.job) return { status: 400, error: NOT_YET };
+      if (press.yes && !ask.job && ask.heinzel.name === "Mo") return { status: 400, error: NOT_YET };
       if (refuse && press.digest === refuse.old) {
         now.asks = [refuse.next];
         return { status: 409, error: "This is not the text you saw; look at the question again before you answer" };
       }
       assert.equal(press.digest, ask.digest, "the press names the text that was shown");
       now.asks = now.asks.filter((open) => open !== ask);
+      if (press.yes && ask.heinzel) {
+        const [job] = ask.heinzel.jobs;
+        const first = { ...run("run-first"), job_id: job.job_id, outcome: "running", seconds: null, report: "" };
+        const next_run = nextFull(job.when.every_minutes ? 1 : 24);
+        now.born = {
+          ...state(),
+          session_id: born,
+          jobs: [{ job, state: "on", problem: "", next_run, last_run: first, open_ask: null }],
+        };
+        return { ...state(), created: born };
+      }
       if (press.yes)
         now.jobs = [
           ...now.jobs.filter((view) => view.job.job_id !== ask.job.job_id),
@@ -327,7 +344,7 @@ function workspace({
   return { answers, presses, finish, now };
 }
 
-async function opened(browser, { width, mode, engine, view, hz }) {
+async function opened(browser, { width, mode, engine, view, name = view, hz }) {
   const phone = width < 700;
   const context = await browser.newContext({
     viewport: { width, height: phone ? 844 : 900 },
@@ -353,13 +370,13 @@ async function opened(browser, { width, mode, engine, view, hz }) {
   const press = (target) => (phone ? target.tap() : target.click());
   let shot = 0;
   /** Every state is checked as it stands: names, contrast, nothing wider than the screen, targets for a finger. */
-  const sound = async (name, part) => {
+  const sound = async (state, part) => {
     const target = part ?? page.locator("body");
     await target.scrollIntoViewIfNeeded();
     await page.evaluate(() => Promise.all(document.getAnimations().map((one) => one.finished.catch(() => null))));
     shot += 1;
     if (pictures) {
-      const file = `${String(shot).padStart(2, "0")}-${view}-${name}-${engine}-${width}-${mode}.png`;
+      const file = `${String(shot).padStart(2, "0")}-${name}-${state}-${engine}-${width}-${mode}.png`;
       await page.screenshot({ path: `${pictures}/${file}`, fullPage: !(await page.locator("dialog[open]").count()) });
     }
     await page.evaluate(axe);
@@ -369,20 +386,20 @@ async function opened(browser, { width, mode, engine, view, hz }) {
       });
       return found.violations.map((item) => `${item.id}: ${item.nodes.map((n) => n.target.join(" ")).join("; ")}`);
     });
-    assert.deepEqual(violations, [], `axe on ${name} in ${mode} at ${width}`);
+    assert.deepEqual(violations, [], `axe on ${state} in ${mode} at ${width}`);
     const wide = await page.evaluate(
       () =>
         [...document.querySelectorAll("body *")]
           .filter((one) => one.getBoundingClientRect().right > innerWidth + 0.5)
           .filter((one) => !one.closest(".sr-only")).length,
     );
-    assert.equal(wide, 0, `${name} fits the screen at ${width}`);
+    assert.equal(wide, 0, `${state} fits the screen at ${width}`);
     if (phone)
       // Of the whole page only the parts this journey is about: the older sections have checks of their own.
       for (const button of await (part ?? page.getByRole("region", { name: PARTS })).getByRole("button").all())
         if (await button.isVisible()) {
           const box = await button.boundingBox();
-          assert.ok(box.height >= 43.5, `${await button.textContent()} is large enough for a finger in ${name}`);
+          assert.ok(box.height >= 43.5, `${await button.textContent()} is large enough for a finger in ${state}`);
         }
   };
   return { page, context, press, sound, errors, phone };
@@ -646,6 +663,87 @@ async function today(options) {
   await context.close();
 }
 
+const born = "hz-01ARZ3NDEKTSV4RRFFQ69G5FBB";
+const kuno = {
+  name: "Kuno",
+  role: "Tells you the time, once an hour.",
+  appearance: { age: "old", beard: "long", hat: "ochre", shirt: "blue", build: "round", accessories: [] },
+  jobs: [
+    {
+      job_id: "job-time",
+      title: "Tell the time",
+      task: "Send me a notification with the current time.",
+      when: { times: [], days: [], every_minutes: 60 },
+      may: [],
+      tell: "every-time",
+      minutes: 5,
+    },
+  ],
+};
+const helga = {
+  name: "Helga",
+  role: "Reads your mail and your calendars and writes you a short brief for the day.",
+  appearance: { age: "grown", beard: "none", hat: "green", shirt: "rose", build: "regular", accessories: ["scarf"] },
+  jobs: [
+    {
+      job_id: "job-brief",
+      title: "Morning brief",
+      task: "Look at my mail and my calendars. Say what is on today, which mails need an answer and what to watch out for.",
+      when: { times: ["07:00"], days: [], every_minutes: null },
+      may: read("mail", "calendar"),
+      tell: "never",
+      minutes: 5,
+    },
+  ],
+};
+
+/** The first thing anybody asks for: a Heinzel made in the chat, with one card and one press. */
+async function created(options) {
+  for (const [heinzel, wish, reply, facts, after] of [
+    [
+      kuno,
+      "Create a Heinzel that pushes a notification with the current time, once an hour.",
+      "This is who I would suggest. One press and it begins.",
+      ["Every hour, on the hour", "A notification each time", "Needs no access to anything of yours"],
+      /^Created\. The first notification is on its way, the next one comes (tomorrow )?at \d\d:\d\d\.$/,
+    ],
+    [
+      helga,
+      "Create a calendar assistant, let's call her Helga. She writes me a brief every morning from my mail and my calendars.",
+      "You named no time, so I suggest 07:00.",
+      ["Morning brief, every day at 07:00", "Reads your mail", "Reads your calendars", "Any spending"],
+      /^Created\. It is writing its first report, the next one comes (tomorrow )?at \d\d:\d\d\.$/,
+    ],
+  ]) {
+    const said = (seq, role, text) => ({ id: `m${seq}`, seq, role, text, status: "completed", at: at(0) });
+    const hz = workspace({
+      asks: [asked(null, "e", { by: "heinzel", heinzel })],
+      messages: [said(1, "user", wish), said(2, "assistant", reply)],
+    });
+    const name = heinzel.name.toLowerCase();
+    const { page, context, press, sound, errors } = await opened(options.browser, {
+      ...options,
+      view: "chat",
+      name,
+      hz,
+    });
+    const card = page.getByRole("region", { name: heinzel.name, exact: true });
+    await card.waitFor();
+    await says(card, [heinzel.role, ...facts]);
+    assert.deepEqual(await card.getByRole("button").allTextContents(), [`Create ${heinzel.name}`, "Not now"]);
+    assert.equal(await card.getByRole("textbox").count(), 0, "nothing on the card is typed into");
+    await sound("card", card);
+    await press(card.getByRole("button", { name: `Create ${heinzel.name}` }));
+    await page.getByText(after).waitFor();
+    assert.deepEqual(hz.presses, [{ session_id: pip, ask_id: "ask-e", digest: digest("e"), yes: true }]);
+    const link = page.getByRole("link", { name: `Open the page of ${heinzel.name}` });
+    assert.equal(await link.getAttribute("href"), `/heinzel/${born}`);
+    await sound("created", link);
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+}
+
 /** In the chat a run is one line; what hz can't do yet is a sentence, and a no still goes through. */
 async function chat(options) {
   const TASK = "Look at my calendar and prepare my day.";
@@ -683,11 +781,11 @@ async function chat(options) {
   const card = page.getByRole("region", { name: /Mo/ }).last();
   await card.getByText("Plan what we eat, so that nobody has to think of it at six.").waitFor();
   await sound("another", card);
-  await press(card.getByRole("button", { name: "Yes, do this" }));
+  await press(card.getByRole("button", { name: "Create Mo" }));
   await card.getByText(`${NOT_YET}.`).waitFor();
   await sound("not-yet", card);
-  await press(card.getByRole("button", { name: "No", exact: true }));
-  await page.getByText("All right. Nothing changed.").waitFor();
+  await press(card.getByRole("button", { name: "Not now" }));
+  await page.getByText("All right. Nothing was created.").waitFor();
   assert.deepEqual(errors, []);
   await context.close();
 }
@@ -734,7 +832,8 @@ try {
         for (const mode of modes(engine, width)) {
           const options = { browser, engine, width, mode };
           try {
-            for (const walk of [day, watch, answer, today, chat, meet]) await walk(options);
+            for (const walk of [created, day, watch, answer, today, chat, meet])
+              if (!walked || walk.name === walked) await walk(options);
           } catch (error) {
             // What stood on the screen says more than the line that waited.
             const page = browser.contexts().at(-1)?.pages().at(-1);

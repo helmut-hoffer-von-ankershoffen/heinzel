@@ -5,7 +5,7 @@ import { useEffect, useRef } from "react";
 import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
 import { HEARTBEAT } from "@/lib/refreshFeedback";
-import type { HeinzelAsk, HeinzelJob, HeinzelJobs, JobRun, TakesOver } from "./types";
+import type { Answered, HeinzelAsk, HeinzelJob, HeinzelJobs, JobRun, TakesOver } from "./types";
 
 const WORKING_MS = 2_000;
 const RESTING_MS = 20_000;
@@ -55,11 +55,11 @@ function settle(client: QueryClient, sessionId: string, jobs?: HeinzelJobs) {
   return jobs ? undefined : client.invalidateQueries({ queryKey: keys.heinzel.jobs(sessionId) });
 }
 
-/** One press on a question: it names the exact text that was on the screen. */
+/** One press on a question: it names the exact text that was on the screen. A yes to a new Heinzel says which it is. */
 export function useAnswerAsk(sessionId: string) {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: async (press: { ask_id: string; digest: string; yes: boolean }): Promise<HeinzelJobs> =>
+    mutationFn: async (press: { ask_id: string; digest: string; yes: boolean }): Promise<Answered> =>
       mine(sessionId, await unwrap(api.POST("/heinzel/answer-ask", { body: { session_id: sessionId, ...press } }))),
     onSuccess: (jobs) => settle(client, sessionId, jobs),
     // The question may have changed or gone: the card shows what stands now before anything is pressed again.

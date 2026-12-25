@@ -19,7 +19,7 @@ function dayWords(days: readonly Weekday[]): string {
   return together(WEEKDAYS.filter((day) => days.includes(day)).map((day) => t(`jobs.days.${day}`)));
 }
 
-/** "Every day at 00:25 and 07:25", "Mondays at 08:00", "Every 30 minutes", "Only when you ask". */
+/** "Every day at 00:25 and 07:25", "Mondays at 08:00", "Every hour, on the hour", "Only when you ask". */
 export function whenWords(when: JobWhen): string {
   const { times, days, every_minutes: every } = when;
   if (every !== null) {
@@ -31,6 +31,10 @@ export function whenWords(when: JobWhen): string {
   if (times.length === 0) return t("jobs.when.asked");
   return t("jobs.when.at", { days: dayWords(days), times: together([...times].sort()) });
 }
+
+/** "every day at 07:00": the same words inside a sentence; a weekday keeps its capital. */
+export const inSentence = (words: string): string =>
+  words.replace(/^(Every|Weekdays|Weekends|Only)/, (word) => word.toLowerCase());
 
 const longDay = new Intl.DateTimeFormat("en-GB", { weekday: "long", timeZone: "UTC" });
 const date = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", timeZone: "UTC" });

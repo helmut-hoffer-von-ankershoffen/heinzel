@@ -4,7 +4,9 @@ import { type ComponentProps, useEffect, useRef, useState } from "react";
 import { ApiError } from "@/api/client";
 import type { HeinzelLook } from "@/components/heinzel";
 import { t } from "@/i18n";
+import type { NewHeinzel } from "./access";
 import { JobAsk } from "./JobAsk";
+import { CreatedHeinzel, NewHeinzelCard } from "./NewHeinzelCard";
 import { OnLine } from "./OnLine";
 import { useAnswerAsk, useHeinzelJobs } from "./queries";
 import type { HeinzelAsk, HeinzelJobs } from "./types";
@@ -19,12 +21,12 @@ export const reasonOf = (error: unknown): string =>
     ? `${error.message.replace(/[.!]?$/, "")}.`
     : t("jobs.noAnswer");
 
-type Said = { place: string; title: string; yes: boolean; jobId: string | null };
+type Said = { place: string; yes: boolean; jobId: string | null; heinzel: NewHeinzel | null; created: string | null };
 type Refused = { place: string; digest: string; reason: string };
 
 /** The card with the line that says who pays; read only while a question stands there. */
 function PaidAsk(props: Omit<ComponentProps<typeof JobAsk>, "pays">) {
-  return <JobAsk {...props} pays={useWhoPays(props.ask.session_id, props.ask.heinzel !== null)} />;
+  return <JobAsk {...props} pays={useWhoPays(props.ask.session_id)} />;
 }
 
 export function JobAsks({
@@ -66,8 +68,8 @@ export function JobAsks({
     answer.mutate(
       { ask_id: ask.ask_id, digest, yes },
       {
-        onSuccess: () => {
-          setSaid({ place: place(ask), title: ask.job?.title ?? "", yes, jobId: ask.job?.job_id ?? null });
+        onSuccess: ({ created = null }) => {
+          setSaid({ place: place(ask), yes, jobId: ask.job?.job_id ?? null, heinzel: ask.heinzel, created });
           onAnswered?.(yes);
           box.current?.focus(); // the pressed card goes away: the keyboard stays where it was
         },
@@ -86,27 +88,35 @@ export function JobAsks({
       {gone && <p role="alert">{t("jobs.ask.closed")}</p>}
       {said && !said.yes && (
         <p role="status" className="text-muted-foreground">
-          {t("jobs.done.no")}
+          {t(said.heinzel ? "jobs.new.no" : "jobs.done.no")}
         </p>
       )}
+      {said?.heinzel && said.created && <CreatedHeinzel sessionId={said.created} heinzel={said.heinzel} />}
       {line && <OnLine sessionId={sessionId} name={name} jobs={jobs} jobId={line} />}
       {open.length > 0 && (
         <ol className="flex flex-col gap-2">
           {open.map((ask) => {
             const last = refused?.place === place(ask) ? refused : null;
+            const card = {
+              home: jobs.home,
+              // A refused text is not sent again before hz has said what stands now.
+              busy: answer.isPending || (last !== null && query.isFetching),
+              problem: last && last.digest === ask.digest ? last.reason : null,
+            };
             return (
               <li key={place(ask)}>
-                <PaidAsk
-                  ask={ask}
-                  name={name}
-                  look={look}
-                  home={jobs.home}
-                  together={jobs.together_minutes}
-                  // A refused text is not sent again before hz has said what stands now.
-                  busy={answer.isPending || (last !== null && query.isFetching)}
-                  problem={last && last.digest === ask.digest ? last.reason : null}
-                  onAnswer={(yes, digest) => press(ask, yes, digest)}
-                />
+                {ask.heinzel ? (
+                  <NewHeinzelCard {...card} heinzel={ask.heinzel} onAnswer={(yes) => press(ask, yes, ask.digest)} />
+                ) : (
+                  <PaidAsk
+                    {...card}
+                    ask={ask}
+                    name={name}
+                    look={look}
+                    together={jobs.together_minutes}
+                    onAnswer={(yes, digest) => press(ask, yes, digest)}
+                  />
+                )}
               </li>
             );
           })}

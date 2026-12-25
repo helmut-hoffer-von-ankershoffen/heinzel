@@ -12,7 +12,7 @@ it.each<[Partial<JobWhen>, string]>([
   [{ times: ["10:00"], days: ["sun", "sat"] }, "Weekends at 10:00"],
   [{ times: ["10:00"], days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] }, "Every day at 10:00"],
   [{ every_minutes: 30 }, "Every 30 minutes"],
-  [{ every_minutes: 60 }, "Every hour"],
+  [{ every_minutes: 60 }, "Every hour, on the hour"],
   [{ every_minutes: 240 }, "Every 4 hours"],
   [{}, "Only when you ask"],
 ])("says %j as %s", (given, words) => expect(whenWords(when(given))).toBe(words));

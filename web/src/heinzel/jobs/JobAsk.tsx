@@ -5,7 +5,6 @@ import { type ReactNode, useEffect, useId, useState } from "react";
 import { HeinzelAvatar } from "@/components/HeinzelAvatar";
 import type { HeinzelLook } from "@/components/heinzel";
 import { Button } from "@/components/ui/button";
-import { appearanceLook } from "@/heinzel/look";
 import { t } from "@/i18n";
 import { lasting, MayList } from "./MayList";
 import { addsFreedom } from "./may";
@@ -16,7 +15,6 @@ import { whenWords } from "./when";
 export const REREAD_MS = 1_500;
 
 function heading(ask: HeinzelAsk, name: string): string {
-  if (ask.heinzel) return t("jobs.ask.heinzel", { name, other: ask.heinzel.name });
   if (ask.move) return t("jobs.ask.move", { name, workspace: ask.move.workspace });
   const title = ask.job?.title ?? "";
   if (!ask.approved) return t(ask.by === "person" ? "jobs.ask.newByYou" : "jobs.ask.new", { name, title });
@@ -141,7 +139,7 @@ export function JobAsk({
     const timer = setTimeout(() => setText((now) => ({ ...now, resting: false })), REREAD_MS);
     return () => clearTimeout(timer);
   }, [text]);
-  const { job, heinzel, move, takes_over: old } = ask;
+  const { job, move, takes_over: old } = ask;
   return (
     <section
       aria-labelledby={title}
@@ -169,34 +167,6 @@ export function JobAsk({
       )}
       {job && <JobText job={job} approved={ask.approved} home={home} together={together} />}
       {move && <p>{t("jobs.ask.moveMeans")}</p>}
-      {heinzel && (
-        <>
-          <Part label={t("jobs.ask.role", { name: heinzel.name })}>
-            <div className="flex items-start gap-3">
-              {heinzel.appearance && (
-                <HeinzelAvatar
-                  view="bust"
-                  {...appearanceLook(heinzel.appearance)}
-                  className="size-10 shrink-0 overflow-hidden"
-                />
-              )}
-              <p className={written}>{heinzel.role}</p>
-            </div>
-          </Part>
-          {heinzel.jobs.length > 0 && (
-            <Part label={t("jobs.ask.itsJobs")}>
-              <ul className="flex flex-col gap-3">
-                {heinzel.jobs.map((one) => (
-                  <li key={one.job_id} className="flex flex-col gap-3 rounded-lg border border-border p-3">
-                    <p className="font-semibold [overflow-wrap:anywhere]">{one.title}</p>
-                    <JobText job={one} approved={null} home={home} together={together} />
-                  </li>
-                ))}
-              </ul>
-            </Part>
-          )}
-        </>
-      )}
       {old && (
         <Part label={t("jobs.ask.until")}>
           <p className="[overflow-wrap:anywhere]">
@@ -204,7 +174,7 @@ export function JobAsk({
           </p>
         </Part>
       )}
-      {(job || heinzel) && pays && (
+      {job && pays && (
         <Part label={t("jobs.pays")}>
           <p className="[overflow-wrap:anywhere]">{pays}</p>
         </Part>

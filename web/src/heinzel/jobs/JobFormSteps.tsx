@@ -20,7 +20,7 @@ import {
 } from "./draft";
 import { lasting } from "./MayList";
 import { DATA_KINDS, type DataKind, SHOWN_KINDS, type Tell, WEEKDAYS } from "./types";
-import { whenWords } from "./when";
+import { inSentence, whenWords } from "./when";
 import { plainTyping, readWords, seen } from "./words";
 
 type StepProps = {
@@ -124,9 +124,6 @@ export function WhatStep({ draft, readable, problems, onChange }: StepProps) {
     </>
   );
 }
-
-/** "Every day" inside a sentence; a weekday keeps its capital. */
-const inSentence = (words: string) => words.replace(/^(Every|Weekdays|Weekends)/, (word) => word.toLowerCase());
 
 const TELLS: readonly Tell[] = ["needs-you", "every-time", "never"];
 

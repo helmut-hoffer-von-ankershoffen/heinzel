@@ -6,12 +6,11 @@ import { keys } from "@/api/keys";
 import { useAiAccess, useHeinzelLevel } from "@/api/queries";
 import { t } from "@/i18n";
 
-/** `fresh`: another Heinzel that is only suggested; it starts with the AI access in use. */
-export function useWhoPays(sessionId: string, fresh = false): string | null {
+export function useWhoPays(sessionId: string): string | null {
   const level = useHeinzelLevel(sessionId).data;
   const options = useAiAccess().data?.options;
   const used = useQuery({ queryKey: keys.ai.models, queryFn: () => unwrap(api.GET("/ai/models")), retry: false }).data;
-  const own = fresh ? null : level?.provider;
+  const own = level?.provider;
   if (own === undefined || !used?.access) return null;
   if (own && own !== used.access) {
     const title = options?.find((option) => option.name === own)?.title;

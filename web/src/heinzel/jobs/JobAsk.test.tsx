@@ -109,7 +109,7 @@ it("puts what is new first and says what it was before", () => {
   expect(order).toEqual([...order].sort((a, b) => a - b));
 });
 
-it("names a change without more freedom, your own job, another Heinzel and a move", () => {
+it("names a change without more freedom, your own job and a move", () => {
   const heading = (more: Partial<HeinzelAsk>) => {
     const { unmount } = render(card(ask(more)));
     const text = screen.getByRole("heading", { level: 3 }).textContent;
@@ -120,9 +120,6 @@ it("names a change without more freedom, your own job, another Heinzel and a mov
   expect(heading({ job: later, approved: job() })).toBe("Pip wants to change its job Look after the blog");
   expect(heading({ by: "person" })).toBe("A job for Pip: Look after the blog");
   expect(heading({ by: "person", job: later, approved: job() })).toBe("A change to Look after the blog");
-  expect(heading({ job: null, heinzel: { name: "Wim", role: "Reads", appearance: null, jobs: [job()] } })).toBe(
-    "Pip suggests another Heinzel: Wim",
-  );
   expect(heading({ job: null, move: { workspace: "Studio" } })).toBe("Pip wants to move to Studio");
 });
 

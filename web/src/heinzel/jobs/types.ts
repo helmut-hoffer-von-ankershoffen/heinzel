@@ -9,6 +9,8 @@ type Full<T> = T extends (infer Item)[]
     : T;
 
 export type HeinzelJobs = Full<Schemas["HeinzelJobs"]>;
+/** What hz answers to a press; after a yes to a new Heinzel, `created` is its session. */
+export type Answered = HeinzelJobs & { created?: string | null };
 export type HeinzelAsk = HeinzelJobs["asks"][number];
 export type JobView = HeinzelJobs["jobs"][number];
 export type HeinzelJob = JobView["job"];
