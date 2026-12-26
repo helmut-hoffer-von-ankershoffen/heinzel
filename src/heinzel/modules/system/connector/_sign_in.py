@@ -29,6 +29,7 @@ from heinzel.kernel import (
     SignInStatus,
 )
 from heinzel.modules.system.connector._models import Access, SignInFlow
+from heinzel.services.core._computer import computer_name
 
 TIMEOUT = 900.0
 """Seconds a sign-in may wait for the person's consent before its tool is stopped."""
@@ -121,17 +122,20 @@ class SignIns:
             HeinzelError: If the connector has no sign-in hz can run.
         """
         status = self._status(self._let(name), live=live)
-        return Access(name=name, title=title, status=status, flow=self._latest(name))
+        return Access(name=name, title=title, status=status, computer=computer_name(), flow=self._latest(name))
 
     def _latest(self, name: str) -> SignInFlow | None:
         with self._lock:
             mine = [r.flow for r in self._flows.values() if r.flow.connector == name]
         return mine[-1].model_copy(deep=True) if mine else None
 
-    def connect(self, name: str, allow: frozenset[str], *, wait: bool, prompter: Prompter) -> SignInFlow:
+    def connect(
+        self, name: str, allow: frozenset[str], *, wait: bool, prompter: Prompter, show: bool = False
+    ) -> SignInFlow:
         """Start `name`'s sign-in asking for what it holds or needs plus `allow`; wait for it when `wait`.
 
-        A sign-in of the same connector still running is stopped first: the person asked again.
+        A sign-in of the same connector still running is stopped first: the person asked again. With `show` the
+        consent page opens in this computer's browser as soon as the tool names it, so one press is enough.
 
         Raises:
             HeinzelError: If there is no such sign-in, a grant in `allow` is unknown, or its tool can't run.
@@ -168,7 +172,7 @@ class SignIns:
             self._forget()
         for other in others:  # its tool may hold the vendor's loopback callback port the new one needs
             other.done.wait(_STOP_GRACE)
-        progress = self._reporter(running, prompter if wait else None)
+        progress = self._reporter(running, prompter if wait else None, show=show or wait)
         thread = threading.Thread(target=self._run, args=(running, provider, grants, progress), daemon=True)
         timer = threading.Timer(self.timeout, self._expire, args=(running,))
         timer.daemon = True
@@ -186,27 +190,39 @@ class SignIns:
                 timer.cancel()
         return self.flow(running.flow.id)
 
-    def _reporter(self, running: _Running, prompter: Prompter | None) -> Callable[[SignInProgress], None]:
-        """What the provider calls with the consent page; a waiting caller is told once and the page opened here."""
-        said = threading.Event()
+    def _reporter(
+        self, running: _Running, prompter: Prompter | None, *, show: bool
+    ) -> Callable[[SignInProgress], None]:
+        """What the provider calls with the consent page: opened here once with `show`; a waiting caller is told."""
+        shown = threading.Event()
 
         def progress(update: SignInProgress) -> None:
             with self._lock:
-                if running.flow.state in FLOW_ENDED:
+                if running.flow.state in FLOW_ENDED or running.stop.is_set():
                     return
                 running.flow = running.flow.model_copy(update={"state": "waiting", "progress": update})
-            if prompter is None or said.is_set():
+            if not show or shown.is_set():
                 return
-            said.set()
-            prompter.say(f"Sign in on this page: {update.url}")
-            if update.code:
-                prompter.say(f"Enter this code there: {update.code}")
-            try:
-                self.opener(update.url)
-            except (OSError, subprocess.SubprocessError):
+            shown.set()
+            if prompter is not None:
+                prompter.say(f"Sign in on this page: {update.url}")
+                if update.code:
+                    prompter.say(f"Enter this code there: {update.code}")
+            if self._show(running, update.url) and prompter is not None:
                 prompter.say("No browser opened here: open the page yourself, on this machine.")
 
         return progress
+
+    def _show(self, running: _Running, url: str) -> str:
+        """Open the consent page here, note on the sign-in whether a browser took it; what went wrong, else empty."""
+        problem = ""
+        try:
+            self.opener(url)
+        except (OSError, subprocess.SubprocessError) as exc:
+            problem = type(exc).__name__
+        with self._lock:
+            running.flow = running.flow.model_copy(update={"opened": not problem})
+        return problem
 
     def _run(
         self,
@@ -300,12 +316,10 @@ class SignIns:
         if current.progress is None:
             msg = "The sign-in has no consent page yet; try again in a moment."
             raise HeinzelError(msg)
-        try:
-            self.opener(current.progress.url)
-        except (OSError, subprocess.SubprocessError) as exc:
-            msg = f"No browser opened on this machine ({type(exc).__name__}); open the page from here instead."
-            raise HeinzelError(msg) from None
-        return current
+        if problem := self._show(self._running(flow), current.progress.url):
+            msg = f"No browser opened on this machine ({problem}); open the page there yourself."
+            raise HeinzelError(msg)
+        return self.flow(flow)
 
     def disconnect(self, name: str, title: str) -> Access:
         """Sign `name`'s tool out through its own command, then say how it stands.

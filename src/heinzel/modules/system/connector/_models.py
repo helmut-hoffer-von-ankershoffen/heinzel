@@ -107,6 +107,11 @@ class SignInFlow(BaseModel):
     progress: SignInProgress | None = Field(
         default=None, description="The vendor's consent page, once its tool gave it; where it must be opened."
     )
+    opened: bool | None = Field(
+        default=None,
+        description="Whether the consent page was opened in the browser of the computer hz runs on; none until it was "
+        "asked to.",
+    )
     message: str = Field(default="", description="What happened, in plain words; what to do if it failed.")
     account: str = Field(default="", description="Who is signed in, once it succeeded and the tool says.")
     started_at: AwareDatetime = Field(description="When it started.")
@@ -119,5 +124,8 @@ class Access(BaseModel):
     name: str = Field(description="Qualified name of the module, as `hz system connector list` names it.")
     title: str = Field(description="Its name for people, e.g. `Google`.")
     status: SignInStatus = Field(description="Who is signed in, which grants hold, and whether the tool can run.")
+    computer: str = Field(
+        default="", description="What the computer hz runs on is called: the sign-in finishes there; empty if unknown."
+    )
     flow: SignInFlow | None = Field(default=None, description="Its sign-in running now or ended last; none.")
     message: str = Field(default="", description="What the request did, such as signing out; empty if nothing.")

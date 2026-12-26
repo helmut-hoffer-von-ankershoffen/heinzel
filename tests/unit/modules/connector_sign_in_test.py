@@ -10,6 +10,7 @@ from heinzel import Document, Grant, GrantStatus, HeinzelError, Module, SignInOu
 from heinzel.kernel import CapabilityView, Prompter, ScriptedPrompter
 from heinzel.modules.system.connector import ConnectorService, SignInFlow, SignIns, connect
 from heinzel.modules.system.connector._sign_in import wanted
+from heinzel.services.core._computer import computer_name
 from heinzel.testing import scaled
 
 pytestmark = pytest.mark.unit
@@ -144,6 +145,51 @@ def test_on_the_web_head_connect_neither_waits_nor_opens_the_page_without_a_clic
     sign_ins.open(started.id)
     assert OPENED == [PAGE]
     sign_ins.cancel(started.id)
+
+
+def test_one_press_starts_the_sign_in_and_opens_its_page_on_the_computer_hz_runs_on(sign_ins):
+    started = connect(sign_ins, Prompter(), "notes", wait=False, show=True)
+    wait_for(sign_ins, started.id, "waiting")
+    for _ in range(500):
+        if sign_ins.flow(started.id).opened is not None:
+            break
+        threading.Event().wait(scaled(0.01))
+    assert (OPENED, sign_ins.flow(started.id).opened) == ([PAGE], True)
+    assert sign_ins.access("notes", "Notes").computer == computer_name()
+    sign_ins.cancel(started.id)
+
+
+def test_a_page_no_browser_took_is_said_and_can_be_opened_again(sign_ins):
+    def no_browser(url: str) -> None:
+        raise FileNotFoundError(url)
+
+    sign_ins.opener = no_browser
+    started = connect(sign_ins, Prompter(), "notes", wait=False, show=True)
+    for _ in range(500):
+        if sign_ins.flow(started.id).opened is not None:
+            break
+        threading.Event().wait(scaled(0.01))
+    assert (sign_ins.flow(started.id).state, sign_ins.flow(started.id).opened) == ("waiting", False)
+    sign_ins.opener = OPENED.append
+    assert sign_ins.open(started.id).opened is True
+    assert OPENED == [PAGE]
+    sign_ins.cancel(started.id)
+
+
+def test_a_cancelled_sign_in_never_opens_its_page_afterwards(sign_ins, monkeypatch):
+    late = threading.Event()
+
+    def slow(self, grants, progress, stop) -> SignInOutcome:
+        stop.wait(scaled(5))
+        progress(SignInProgress(url=PAGE, finish_on="host"))
+        late.set()
+        return SignInOutcome(state="cancelled", message="stopped by the caller")
+
+    monkeypatch.setattr(Fake, "sign_in", slow)
+    started = connect(sign_ins, Prompter(), "notes", wait=False, show=True)
+    ended = sign_ins.cancel(started.id)
+    assert late.wait(scaled(5))
+    assert (ended.state, ended.opened, OPENED) == ("cancelled", None, [])
 
 
 def test_with_nothing_held_needed_or_allowed_a_first_sign_in_asks_for_the_defaults(sign_ins, monkeypatch):
