@@ -75,7 +75,7 @@ from heinzel.modules.system.notify._store import Store
 from heinzel.modules.system.notify._text import event_route, no_url, with_command
 from heinzel.modules.system.notify._told import DamagedNotices
 from heinzel.modules.system.notify._upkeep import clean, install_app, look_after, open_command
-from heinzel.modules.system.notify._waiting import LOOK_EVERY, Waiting
+from heinzel.modules.system.notify._waiting import LOOK_AGAIN, LOOK_EVERY, Waiting
 from heinzel.modules.system.notify._watch import calendar_keys as _calendar_keys
 from heinzel.modules.system.notify._watch import daemon_state, looks
 
@@ -190,13 +190,15 @@ class NotifyService(Waiting, DeviceActionPort):
     def look(self) -> int:
         """Run the watcher once an hour (doctor's findings, a newer release); how many notices it reported.
 
-        Its failure is logged, never raised: it must not stop due notices from popping up.
+        A minute after it found something for the first time it runs again: only what is still there is told. Its
+        failure is logged, never raised: it must not stop due notices from popping up.
         """
         if self.watcher is None:
             return 0
         now = self._clock()
         last = self.store.looked_at()
-        if last is not None and now - LOOK_EVERY < last <= now:
+        every = LOOK_AGAIN if self.store.first_seen() else LOOK_EVERY
+        if last is not None and now - every < last <= now:
             return 0
         self.store.looked(now)
         try:
@@ -204,6 +206,10 @@ class NotifyService(Waiting, DeviceActionPort):
         except Exception:
             logger.exception("looking for doctor's findings failed")
             return 0
+
+    def stood(self, problems: Sequence[str]) -> set[str]:
+        """Those of `problems` that an earlier look found too; a look counts from when it began (`look`)."""
+        return self.store.stood(self.store.looked_at() or self._clock(), problems, LOOK_AGAIN)
 
     @property
     def notifier(self) -> Native:
@@ -410,6 +416,7 @@ class NotifyService(Waiting, DeviceActionPort):
             notice
             for notice in notices
             if notice.resolved_at is None
+            and not _resolve.old_words(notice)
             and not (
                 (when := _resolve.condition(notice)) is not None
                 and _resolve.at_read(when)
@@ -424,6 +431,9 @@ class NotifyService(Waiting, DeviceActionPort):
         problems = _resolve.once(self.problems) if check_health and self.problems is not None else None
         found: dict[str, str] = {}
         for notice in notices:
+            if notice.resolved_at is None and _resolve.old_words(notice):
+                found[notice.id] = "doctor says it in plain words now"
+                continue
             when = _resolve.condition(notice) if notice.resolved_at is None else None
             if when is not None and (why := _resolve.holds(when, installed, probe, problems)) is not None:
                 found[notice.id] = why

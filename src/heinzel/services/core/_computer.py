@@ -1,0 +1,40 @@
+"""What people call the computer hz runs on: a person at another device has to know which one to walk to."""
+
+import subprocess
+import sys
+from functools import lru_cache
+from socket import gethostname
+
+from heinzel.spec._text import clean_text
+
+LONGEST = 64
+"""Characters kept: a name on a card, never a paragraph."""
+
+
+@lru_cache(maxsize=1)
+def computer_name() -> str:
+    """The name its owner gave it (macOS: System Settings, General, About), else its host name; empty if it has none."""
+    return _clean(_given()) or _clean(_host().removesuffix(".local"))
+
+
+def _given() -> str:
+    if sys.platform != "darwin":
+        return ""
+    try:
+        done = subprocess.run(
+            ["/usr/sbin/scutil", "--get", "ComputerName"], check=False, capture_output=True, text=True, timeout=5
+        )
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return ""
+    return done.stdout if done.returncode == 0 else ""
+
+
+def _host() -> str:
+    try:
+        return gethostname()
+    except OSError:
+        return ""
+
+
+def _clean(name: str) -> str:
+    return " ".join(clean_text(name).split())[:LONGEST].strip()

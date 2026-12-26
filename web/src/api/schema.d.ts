@@ -12285,6 +12285,17 @@ export interface components {
              */
             detail: string;
             /**
+             * Fresh
+             * @description Whether hz saw all of it for the first time less than a minute ago: it may pass by itself, so Today waits.
+             * @default false
+             */
+            fresh: boolean;
+            /**
+             * Sign In
+             * @description The connector whose sign-in mends this finding, when hz can run it: a head shows its button.
+             */
+            sign_in?: string | null;
+            /**
              * Title
              * @description What is wrong, in plain words.
              */
@@ -19400,6 +19411,11 @@ export interface components {
              * @default
              */
             message: string;
+            /**
+             * Opened
+             * @description Whether the consent page was opened in the browser of the computer hz runs on; none until it was asked to.
+             */
+            opened?: boolean | null;
             /** @description The vendor's consent page, once its tool gave it; where it must be opened. */
             progress?: components["schemas"]["SignInProgress"] | null;
             /**
@@ -23283,6 +23299,17 @@ export interface components {
          * @description A connector's sign-in as its own provider sees it: account, grants, and what can be done (ADR 0136).
          */
         heinzel__modules__system__connector___models__Access: {
+            /**
+             * Asks
+             * @description The grants a sign-in asks for when nothing else is chosen: what holds or is needed, and what the person allowed last time.
+             */
+            asks?: string[];
+            /**
+             * Computer
+             * @description What the computer hz runs on is called: the sign-in finishes there; empty if unknown.
+             * @default
+             */
+            computer: string;
             /** @description Its sign-in running now or ended last; none. */
             flow?: components["schemas"]["SignInFlow"] | null;
             /**
@@ -23296,6 +23323,12 @@ export interface components {
              * @description Qualified name of the module, as `hz system connector list` names it.
              */
             name: string;
+            /**
+             * Remembered
+             * @description Whether hz knows what the person allowed last time. If not, and a grant's state is unknown, a head lets them choose first, so that a new sign-in takes nothing away unnoticed.
+             * @default false
+             */
+            remembered: boolean;
             /** @description Who is signed in, which grants hold, and whether the tool can run. */
             status: components["schemas"]["SignInStatus"];
             /**
@@ -24556,7 +24589,7 @@ export interface components {
         system_connector_connect_Input: {
             /**
              * Allow
-             * @description A grant to add, such as `calendar-write`, as `access` lists them; repeat for each.
+             * @description A grant to add, such as `calendar-write`, as `access` lists them; repeat for each. Without any, what you allowed last time.
              */
             allow?: string[] | null;
             /**
@@ -24564,6 +24597,12 @@ export interface components {
              * @description The connector, as `hz system connector list` names it, e.g. `github`.
              */
             name: string;
+            /**
+             * Show
+             * @description Open the consent page in the browser of the computer hz runs on as soon as it is there, without waiting for the end: what the web app's one button asks for.
+             * @default false
+             */
+            show: boolean;
             /**
              * Wait
              * @description Wait here until it ends, opening the consent page in this machine's browser; only where a person is told (the terminal). Elsewhere it returns at once: poll `flow`, open the page with `open`.

@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 import heinzel
-from heinzel import Check, Status
+from heinzel import Check, Login, Status
 from heinzel.services.core import _health_runs
 from heinzel.services.core._headline import THEN, WRONG, headline
 
@@ -57,6 +57,38 @@ def test_what_the_person_must_do_comes_before_what_heinzel_mends_by_itself():
         "b": [finding("Yours", remedy="Do it")],
     }
     assert words(checks)[0] == "Yours"
+
+
+def signed_out(**more: object) -> Check:
+    """A connector's finding as one writes it that knows only its program's name."""
+    said = "gws no longer accepts token 4711 in ~/.config/gws/credentials.enc (invalid_grant)"
+    login = Login(signed_in=False, command="hz setup acme")
+    return Check.model_validate({"name": "gws", "status": DEGRADED, "detail": said, "login": login, **more})
+
+
+def test_a_sign_in_that_ended_says_so_and_names_the_connector_whose_button_mends_it():
+    said = headline({"acme": [signed_out()]}, sign_ins=frozenset({"acme"}))
+    assert said is not None
+    assert (said.title, said.detail, said.sign_in) == (
+        "Heinzel is not signed in to Acme",
+        "Sign in again, right here.",
+        "acme",
+    )
+
+
+def test_a_sign_in_hz_cannot_run_has_no_button():
+    said = headline({"acme": [signed_out()]}, sign_ins=frozenset({"another"}))
+    assert said is not None
+    assert said.sign_in is None
+    assert "right here" not in said.detail
+
+
+def test_a_finding_that_no_sign_in_mends_names_none_whatever_it_says():
+    """The button comes from what the check declares, never from words in it."""
+    text = "Sign in again: hz setup acme"
+    said = headline({"acme": [finding("Broken", remedy=text)]}, sign_ins=frozenset({"acme"}))
+    assert said is not None
+    assert said.sign_in is None
 
 
 def record(name: str, plugin: str | None = None) -> SimpleNamespace:

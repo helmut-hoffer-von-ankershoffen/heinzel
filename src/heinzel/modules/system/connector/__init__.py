@@ -66,7 +66,12 @@ SIGN_IN_HEADS = frozenset({"cli", "web"})
 Live = Annotated[bool, Field(description="Ask the vendor too: confirms the account and which grants hold.")]
 Allow = Annotated[
     list[str] | None,
-    Field(description="A grant to add, such as `calendar-write`, as `access` lists them; repeat for each."),
+    Field(
+        description=(
+            "A grant to add, such as `calendar-write`, as `access` lists them; repeat for each. Without any, what "
+            "you allowed last time."
+        )
+    ),
 ]
 Wait = Annotated[
     bool,
@@ -74,6 +79,15 @@ Wait = Annotated[
         description=(
             "Wait here until it ends, opening the consent page in this machine's browser; only where a person is "
             "told (the terminal). Elsewhere it returns at once: poll `flow`, open the page with `open`."
+        )
+    ),
+]
+Show = Annotated[
+    bool,
+    Field(
+        description=(
+            "Open the consent page in the browser of the computer hz runs on as soon as it is there, without waiting "
+            "for the end: what the web app's one button asks for."
         )
     ),
 ]
@@ -87,16 +101,18 @@ def access(service: ConnectorService, name: Name, live: Live = False) -> Access:
 
 
 @module.operation(heads=SIGN_IN_HEADS, private=True, read_only=False)
-def connect(
+def connect(  # noqa: PLR0913, PLR0917 - its services and one parameter per choice
     sign_ins: SignIns,
     prompter: Prompter,
     name: Name,
     allow: Allow = None,
     wait: Wait = True,
+    show: Show = False,
 ) -> SignInFlow:
     """Sign a connector in through its vendor's own page, keeping what it holds and adding what you allow."""
-    # Nobody is told on the web head: never hold a worker for the consent, nor open the page without a click.
-    return sign_ins.connect(name, frozenset(allow or ()), wait=wait and prompter.interactive, prompter=prompter)
+    # Nobody is told on the web head: never hold a worker for the consent, nor open the page unless the click said so.
+    waits = wait and prompter.interactive
+    return sign_ins.connect(name, frozenset(allow or ()), wait=waits, prompter=prompter, show=show)
 
 
 @module.operation(name="flow", heads=SIGN_IN_HEADS, private=True)

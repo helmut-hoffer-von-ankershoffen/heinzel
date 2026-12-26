@@ -7,9 +7,10 @@ from typing import ClassVar
 import pytest
 
 from heinzel import Document, Grant, GrantStatus, HeinzelError, Module, SignInOutcome, SignInProgress, SignInStatus
-from heinzel.kernel import CapabilityView, Prompter, ScriptedPrompter
+from heinzel.kernel import CapabilityView, Config, Prompter, ScriptedPrompter
 from heinzel.modules.system.connector import ConnectorService, SignInFlow, SignIns, connect
 from heinzel.modules.system.connector._sign_in import wanted
+from heinzel.services.core._computer import computer_name
 from heinzel.testing import scaled
 
 pytestmark = pytest.mark.unit
@@ -146,6 +147,51 @@ def test_on_the_web_head_connect_neither_waits_nor_opens_the_page_without_a_clic
     sign_ins.cancel(started.id)
 
 
+def test_one_press_starts_the_sign_in_and_opens_its_page_on_the_computer_hz_runs_on(sign_ins):
+    started = connect(sign_ins, Prompter(), "notes", wait=False, show=True)
+    wait_for(sign_ins, started.id, "waiting")
+    for _ in range(500):
+        if sign_ins.flow(started.id).opened is not None:
+            break
+        threading.Event().wait(scaled(0.01))
+    assert (OPENED, sign_ins.flow(started.id).opened) == ([PAGE], True)
+    assert sign_ins.access("notes", "Notes").computer == computer_name()
+    sign_ins.cancel(started.id)
+
+
+def test_a_page_no_browser_took_is_said_and_can_be_opened_again(sign_ins):
+    def no_browser(url: str) -> None:
+        raise FileNotFoundError(url)
+
+    sign_ins.opener = no_browser
+    started = connect(sign_ins, Prompter(), "notes", wait=False, show=True)
+    for _ in range(500):
+        if sign_ins.flow(started.id).opened is not None:
+            break
+        threading.Event().wait(scaled(0.01))
+    assert (sign_ins.flow(started.id).state, sign_ins.flow(started.id).opened) == ("waiting", False)
+    sign_ins.opener = OPENED.append
+    assert sign_ins.open(started.id).opened is True
+    assert OPENED == [PAGE]
+    sign_ins.cancel(started.id)
+
+
+def test_a_cancelled_sign_in_never_opens_its_page_afterwards(sign_ins, monkeypatch):
+    late = threading.Event()
+
+    def slow(self, grants, progress, stop) -> SignInOutcome:
+        stop.wait(scaled(5))
+        progress(SignInProgress(url=PAGE, finish_on="host"))
+        late.set()
+        return SignInOutcome(state="cancelled", message="stopped by the caller")
+
+    monkeypatch.setattr(Fake, "sign_in", slow)
+    started = connect(sign_ins, Prompter(), "notes", wait=False, show=True)
+    ended = sign_ins.cancel(started.id)
+    assert late.wait(scaled(5))
+    assert (ended.state, ended.opened, OPENED) == ("cancelled", None, [])
+
+
 def test_with_nothing_held_needed_or_allowed_a_first_sign_in_asks_for_the_defaults(sign_ins, monkeypatch):
     def nothing(self, *, live: bool) -> SignInStatus:
         return SignInStatus(signed_in=False, grants=[status(READ, "missing"), status(WRITE, "missing")], live=live)
@@ -154,6 +200,67 @@ def test_with_nothing_held_needed_or_allowed_a_first_sign_in_asks_for_the_defaul
     Fake.release.set()
     ended = sign_ins.connect("notes", frozenset(), wait=True, prompter=ScriptedPrompter())
     assert (ended.state, ended.grants) == ("succeeded", ["notes-read"])
+
+
+def test_nothing_opens_while_the_tool_still_stops(sign_ins, monkeypatch):
+    """Another device presses "Open the page again" between the cancel and the end of the vendor's tool."""
+    ended = threading.Event()
+
+    def lingers(_self, _grants, progress, stop):
+        progress(SignInProgress(url=PAGE, finish_on="host"))
+        stop.wait(scaled(10))
+        ended.wait(scaled(10))
+        return SignInOutcome(state="cancelled", message="stopped by the caller")
+
+    monkeypatch.setattr(Fake, "sign_in", lingers)
+    flow = connect(sign_ins, Prompter(), "notes", wait=False, show=True)
+    wait_for(sign_ins, flow.id, "waiting")
+    for _ in range(500):
+        if OPENED:
+            break
+        threading.Event().wait(scaled(0.01))
+    running = sign_ins._running(flow.id)
+    canceller = threading.Thread(target=sign_ins.cancel, args=(flow.id,))
+    canceller.start()
+    try:
+        assert running.stop.wait(scaled(10))
+        with pytest.raises(HeinzelError, match="being stopped"):
+            sign_ins.open(flow.id)
+        assert OPENED == [PAGE]
+    finally:
+        ended.set()
+        canceller.join()
+    assert sign_ins.flow(flow.id).state == "cancelled"
+
+
+def test_a_page_that_finishes_anywhere_is_left_to_the_browser_at_hand(sign_ins, monkeypatch):
+    """The web app always asks with `show`, and offers such a page as a link; a caller who waits here has it opened."""
+
+    def anywhere(_self, _grants, progress, stop):
+        progress(SignInProgress(url=PAGE, code="ABCD-1234", finish_on="anywhere"))
+        if stop.wait(0) or not Fake.release.wait(scaled(10)):
+            return SignInOutcome(state="cancelled", message="stopped by the caller")
+        return Fake.outcome
+
+    monkeypatch.setattr(Fake, "sign_in", anywhere)
+    flow = connect(sign_ins, Prompter(), "notes", wait=False, show=True)
+    wait_for(sign_ins, flow.id, "waiting")
+    Fake.release.set()
+    wait_for(sign_ins, flow.id, "succeeded")
+    assert OPENED == []
+    assert sign_ins.flow(flow.id).opened is None
+    connect(sign_ins, ScriptedPrompter([]), "notes", wait=True)
+    assert OPENED == [PAGE]
+
+
+def test_an_ended_sign_in_leaves_no_timer_behind(sign_ins):
+    """Pressed again and again, each attempt kept a thread for the rest of its quarter of an hour."""
+    flows = [connect(sign_ins, Prompter(), "notes", wait=False, show=True).id for _ in range(5)]
+    sign_ins.cancel(flows[-1])
+    for flow in flows:
+        timer = sign_ins._running(flow).timer
+        timer.join(scaled(10))
+        assert not timer.is_alive()
 
 
 def test_the_cli_waits_is_told_the_page_once_and_it_opens_here(sign_ins):
@@ -209,7 +316,7 @@ def test_a_provider_escaping_with_a_base_exception_still_ends_the_sign_in(sign_i
     Fake.raises = raised
     running = _sign_in._Running(SignInFlow(id="f", connector="notes", state="starting", grants=[], started_at=NOW))
     with pytest.raises(type(raised)):
-        sign_ins._run(running, Fake(), frozenset(), lambda _: None)
+        sign_ins._run(running, sign_ins._let("notes"), Fake(), frozenset(), lambda _: None)
     assert running.done.is_set()
     assert (running.flow.state, running.flow.message) == ("failed", "The sign-in stopped unexpectedly.")
 
@@ -247,6 +354,95 @@ def test_open_needs_a_page_and_a_browser(sign_ins):
     with pytest.raises(HeinzelError, match=r"No browser opened on this machine \(FileNotFoundError\)"):
         sign_ins.open(started.id)
     sign_ins.cancel(started.id)
+
+
+def untold(self, *, live: bool) -> SignInStatus:
+    """A vendor whose tool doesn't say which grants hold, only who signed in when it is asked."""
+    grants = [status(grant, "unknown") for grant in (READ, WRITE, SHARE)]
+    return SignInStatus(signed_in=live, account="ada@notes.invalid" if live else "", grants=grants, live=live)
+
+
+def signed_in(sign_ins, *allow: str) -> SignInFlow:
+    Fake.release.set()
+    return sign_ins.connect("notes", frozenset(allow), wait=True, prompter=ScriptedPrompter())
+
+
+def test_one_press_asks_for_reading_until_the_person_allowed_more_and_then_for_that(sign_ins, monkeypatch):
+    monkeypatch.setattr(Fake, "status", untold)
+    first = sign_ins.access("notes", "Notes")
+    assert (first.asks, first.remembered) == (["notes-read"], False)  # the web app asks the person before it asks
+    assert signed_in(sign_ins).grants == ["notes-read"]
+    assert signed_in(sign_ins, "notes-write").grants == ["notes-read", "notes-write"]
+    later = SignIns(sign_ins._kernel)  # hz was restarted since
+    later.opener = OPENED.append
+    known = later.access("notes", "Notes")
+    assert (known.asks, known.remembered) == (["notes-read", "notes-write"], True)
+    assert signed_in(later).grants == ["notes-read", "notes-write"]
+    # What the person chooses now is what counts, also when it is less than last time.
+    assert signed_in(later, "notes-read").grants == ["notes-read"]
+    assert later.access("notes", "Notes").asks == ["notes-read"]
+
+
+def test_a_sign_in_that_did_not_succeed_changes_nothing_about_the_next_one(sign_ins, monkeypatch):
+    monkeypatch.setattr(Fake, "status", untold)
+    Fake.outcome = SignInOutcome(state="failed", message="Access was refused.")
+    assert signed_in(sign_ins, "notes-write").state == "failed"
+    after = sign_ins.access("notes", "Notes")
+    assert (after.asks, after.remembered) == (["notes-read"], False)
+
+
+def test_a_sign_out_forgets_what_was_allowed(sign_ins, monkeypatch):
+    monkeypatch.setattr(Fake, "status", untold)
+    signed_in(sign_ins, "notes-write")
+    left = sign_ins.disconnect("notes", "Notes")
+    assert (left.asks, left.remembered) == (["notes-read"], False)
+
+
+def test_what_the_vendor_says_the_person_took_back_is_not_asked_for_again(sign_ins, monkeypatch):
+    signed_in(sign_ins, "notes-write")
+
+    def taken_back(self, *, live: bool) -> SignInStatus:
+        return SignInStatus(signed_in=True, grants=[status(READ, "granted"), status(WRITE, "missing")], live=live)
+
+    monkeypatch.setattr(Fake, "status", taken_back)
+    assert sign_ins.access("notes", "Notes").asks == ["notes-read"]
+
+
+def test_nothing_is_asked_for_a_capability_the_person_gave_to_none(make_kernel, monkeypatch):
+    """They said no to it in the setup after they had allowed it once."""
+    monkeypatch.setattr(Fake, "status", untold)
+    monkeypatch.setattr(Fake, "release", threading.Event())
+    letters = Grant(id="letters", title="Read letters", explanation="Reads letters.", capability="documents")
+
+    def built(**settings) -> SignIns:
+        module = Module("notes", "Reads Notes for tests.")
+        module.provides("documents", modes={"read"}, hosts=["notes.invalid"])(Notes)
+        module.sign_in(grants=[READ, letters])(Fake)
+        found = SignIns(make_kernel(notes=module, **settings))
+        found.opener = OPENED.append
+        return found
+
+    assert signed_in(built(), "letters").grants == ["letters", "notes-read"]
+    assert built().access("notes", "Notes").asks == ["notes-read", "letters"]
+    declined = built(config=Config(files=(), data={"capabilities": {"documents": "none"}}))
+    assert declined.access("notes", "Notes").asks == ["notes-read"]
+
+
+@pytest.mark.parametrize("kept", ["", "{", '{"a": 1}', "[1, null]", "[]"])
+def test_a_damaged_note_of_last_time_is_none(sign_ins, monkeypatch, kept):
+    monkeypatch.setattr(Fake, "status", untold)
+    signed_in(sign_ins, "notes-write")
+    [note] = (sign_ins._kernel.settings.state_dir / "sign-in-grants").iterdir()
+    assert note.read_text() == '["notes-read", "notes-write"]\n'  # names of grants, nothing of the person
+    note.write_text(kept)
+    after = sign_ins.access("notes", "Notes")
+    assert (after.asks, after.remembered) == (["notes-read"], False)
+
+
+def test_a_sign_in_names_its_account_also_when_the_tool_does_not(sign_ins, monkeypatch):
+    monkeypatch.setattr(Fake, "status", untold)
+    Fake.outcome = SignInOutcome(state="succeeded", message="Signed in.")
+    assert signed_in(sign_ins).account == "ada@notes.invalid"
 
 
 def test_disconnect_signs_out_through_the_provider(sign_ins):

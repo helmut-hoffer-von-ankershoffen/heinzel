@@ -7,7 +7,7 @@ import { ProcessActivity } from "@/components/ProcessActivity";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { ConnectorSignIn } from "@/layout/ConnectorSignIn";
-import { useSignInConnector } from "@/layout/SignInProblem";
+import { useSignInForCheck } from "@/layout/SignInProblem";
 import { refreshIcon, refreshName } from "@/lib/refreshFeedback";
 import { commandsIn } from "@/lib/utils";
 
@@ -93,7 +93,7 @@ export function Doctor() {
                       <td className="p-2 @max-3xl:min-w-0 @max-3xl:order-5 @max-3xl:w-full @max-3xl:p-0">
                         {check.status !== "up" && check.fix && (
                           <div className="flex flex-col items-start gap-1 @max-3xl:pt-2">
-                            <DoctorSignIn module={module} detail={check.detail} fix={check.fix} />
+                            <DoctorSignIn module={module} check={check} />
                             <span className="text-xs wrap-anywhere text-muted-foreground">
                               <CodeText text={check.fix} />
                             </span>
@@ -115,8 +115,10 @@ export function Doctor() {
   );
 }
 
+type Check = SchemaHealthReport["checks"][string][number];
+
 /** For an expired sign-in hz can run itself, the connector's Sign in above the command that does it (79dm). */
-function DoctorSignIn({ module, detail, fix }: Readonly<{ module: string; detail: string; fix: string }>) {
-  const connector = useSignInConnector(`${detail} ${fix}`, { connector: module });
-  return connector ? <ConnectorSignIn name={connector.name} title={connector.title} /> : null;
+function DoctorSignIn({ module, check }: Readonly<{ module: string; check: Check }>) {
+  const connector = useSignInForCheck(module, check);
+  return connector ? <ConnectorSignIn name={connector.name} title={connector.title} brief /> : null;
 }

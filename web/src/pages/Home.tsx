@@ -6,6 +6,7 @@ import { ArrowUpRight, MessageSquarePlus, X } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { useOutletContext, useSearchParams } from "react-router";
 import { MeetingTile } from "@/calendar/MeetingTile";
+import { useMeetings } from "@/calendar/meetings";
 import { type AskHeinzel, useAskHeinzel } from "@/chat/askHeinzel";
 import { type TodayCard, useToday } from "@/chat/today";
 import { TodayWidgets } from "@/components/Contributions";
@@ -14,6 +15,7 @@ import { PaneAction, PaneActions, PaneChrome } from "@/components/PaneActions";
 import { useReportsFollowRuns } from "@/heinzel/jobs/todayReports";
 import { useWaitingAsks, WaitingAsks } from "@/heinzel/jobs/WaitingAsks";
 import { t } from "@/i18n";
+import { expiredSignIn, SignInFor } from "@/layout/SignInProblem";
 import type { ShellContext } from "@/layout/shellContext";
 import { cn } from "@/lib/utils";
 import { TodayNotifications } from "@/notifications/TodayNotifications";
@@ -57,6 +59,7 @@ function Card({
       </PaneChrome>
       <h3 className="pr-10 font-semibold">{card.title}</h3>
       {card.detail && <p className="line-clamp-2 text-xs text-muted-foreground">{card.detail}</p>}
+      {card.signIn && <SignInFor name={card.signIn} />}
       <PaneActions className="mt-auto">
         <PaneAction key="open" icon={ArrowUpRight} to={card.route}>
           {t("today.open")}
@@ -83,6 +86,10 @@ function Card({
 
 export function Home() {
   const today = useToday({ deferSetup: useOnboardingOpen() });
+  // One ended sign-in is one card: the calendar's own, when it is the calendar that can't be read.
+  const problem = useMeetings().data?.problem ?? "";
+  const unread = expiredSignIn(problem)?.named;
+  const cards = today.cards.filter((card) => !card.signIn || card.signIn !== unread);
   const [params] = useSearchParams();
   const focused = params.get("card");
   const ask = useAskHeinzel();
@@ -104,7 +111,7 @@ export function Home() {
         <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(15rem,100%),1fr))] gap-3 empty:hidden">
           {!shell?.calendarOpen && <MeetingTile onOpen={shell?.openCalendar} />}
           <TodayNotifications />
-          {today.cards.map((card) => (
+          {cards.map((card) => (
             <Card
               key={card.id}
               card={card}
@@ -115,7 +122,7 @@ export function Home() {
           ))}
           <TodayWidgets ask={ask} />
         </ul>
-        {today.cards.length || waiting.open ? null : (
+        {cards.length || waiting.open || unread ? null : (
           <p className="mt-2 text-sm text-muted-foreground">{today.loading ? t("state.loading") : t("today.quiet")}</p>
         )}
       </section>
