@@ -314,6 +314,8 @@ final class SharedKeys {
             mine.state = .gone
         } else if let before = mine.written, written != before {
             mine.state = .own // not the shared key: it stays, whatever becomes of that one
+        } else if mine.written == nil, let written, written.addingTimeInterval(2) < mine.at {
+            mine.state = .own // the app ended before hz kept the shared key: this entry was there already
         } else if shelf.ends[mine.key] != nil {
             do { try await removeHere(option: option) } catch { return } // tried again at the next look
             mine.state = .gone

@@ -50,8 +50,9 @@ Chosen option: **iCloud Keychain, through the signed Mac app**. The app alone ho
    since. The list shows a Mac as waiting until that Mac itself said that its copy is gone. It never says "everywhere",
    because a Mac where somebody typed the key by hand isn't in it. The dialog says that deleting the key at the company
    stops it at once.
-6. **Another key is never removed.** The app notes when the keychain entry was written. If that time changed, the Mac has
-   a key of its own, and it stays whatever becomes of the shared one.
+6. **Another key is never removed from another Mac.** The app notes when the keychain entry was written. If that time
+   changed, or the entry is older than the press that took the shared key, the Mac has a key of its own. It stays
+   whatever becomes of the shared one.
 7. **What it costs.** Each Mac counts its limits for itself. The dialog names the sum in dollars from the month's limit in
    its own field and the number of Macs, since the limits of the others are not known here.
 

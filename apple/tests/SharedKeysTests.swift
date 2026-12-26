@@ -76,6 +76,8 @@ struct SharedKeysTests {
         /// hz does what it is asked and says that it failed, as when two removals meet.
         var hzMeetsAnother = false
         var keychain = true
+        /// Called when hz is about to keep a key, before it does.
+        var keeps: (() -> Void)?
         private(set) var keys: SharedKeys!
 
         init(_ name: String, _ cloud: Cloud) {
@@ -87,6 +89,7 @@ struct SharedKeysTests {
                     return (0, try! JSONEncoder().encode(place))
                 }
                 precondition(arguments.suffix(3) == ["api-key", "--service", "keyed"], "only this Mac's own hz names the credential")
+                if input != nil { keeps?() }
                 if hzFails { return (1, Data()) }
                 SharedKeysTests.clock += 1
                 login.put(input.map { String(decoding: $0, as: UTF8.self) }, at: SharedKeysTests.clock)
@@ -119,6 +122,7 @@ struct SharedKeysTests {
         await takenBackEverywhere()
         await takenBackButKeptHere()
         await anotherKeyIsNeverRemoved()
+        await anAppThatEndedWhileItTookAKey()
         await aRefusalChangesNothing()
         await aFailureLeavesNothingBehind()
         await onlyTheOwnPressCounts()
@@ -256,6 +260,31 @@ struct SharedKeysTests {
         pro.login.put("typed-on-the-pro", at: clock)
         await pro.keys.settle()
         precondition(pro.login.key == "typed-on-the-pro")
+    }
+
+    /// It noted that it takes the key, and hz kept it or not: the time of the keychain's entry tells which.
+    @MainActor static func anAppThatEndedWhileItTookAKey() async {
+        for kept in [false, true] {
+            let cloud = Cloud(), air = Mac("Air", cloud), mini = Mac("Mini", cloud)
+            mini.login.put(second, at: clock)
+            clock += 60
+            air.login.put(first, at: clock)
+            clock += 60
+            try! await air.share()
+            clock += 60
+            var noted: [String: Data] = [:]
+            let old = mini.login.written(.init(option: option, title: "", service: "", name: "", keychain: true))!
+            mini.keeps = { noted = cloud.content.withLock { $0.facts } }
+            try! await mini.take()
+            cloud.content.withLock { $0.facts = noted } // as the app left it when it ended
+            if !kept { mini.login.put(second, at: old) }
+            clock += 60
+            try! await air.back(everywhere: true)
+            await mini.keys.settle()
+            precondition(mini.login.key == (kept ? nil : second), "kept: \(kept)")
+            let list = await states(mini)
+            precondition(list == [kept ? "Mini gone here" : "Mini own here", "Air gone"], "\(list)")
+        }
     }
 
     @MainActor static func aRefusalChangesNothing() async {
