@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Heinzelmännchen</title>
+    <!-- The answer to a page request that did not come from the browser itself (web/public/sw.js, ADR 0046):
+         boot-retry.js loads the page once more. The link is for when that does not help. -->
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #faf8f3;
+        --fg: #263b32;
+        --muted: #56675e;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #18231e;
+          --fg: #e9ede5;
+          --muted: #b4c3b5;
+        }
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 16px;
+        padding: 24px 16px;
+        box-sizing: border-box;
+        background: var(--bg);
+        color: var(--fg);
+        font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+        text-align: center;
+      }
+      img {
+        width: 28px;
+        height: 28px;
+      }
+      h1 {
+        margin: 0;
+        font-size: 20px;
+        font-weight: 600;
+      }
+      p {
+        margin: 0;
+        max-width: 28rem;
+        font-size: 14px;
+        color: var(--muted);
+      }
+      a {
+        color: var(--fg);
+      }
+    </style>
+  </head>
+  <body>
+    <img src="/favicon.svg" alt="" width="28" height="28" />
+    <h1>Heinzelmännchen</h1>
+    <p role="status">Opening…</p>
+    <p><a href="/?hz-probe=1">Open Heinzelmännchen</a></p>
+    <script src="/boot-retry.js" data-mode="again"></script>
+  </body>
+</html>

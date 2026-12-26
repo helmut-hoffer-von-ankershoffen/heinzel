@@ -36,10 +36,15 @@ function load({ fetcher = never, caches = {}, claim = async () => undefined, reg
 }
 
 /** The answer a fetch event got, or "pending" while there is none yet. */
-function request(handlers: Record<string, Handler>, url: string, mode = "navigate") {
+function request(
+  handlers: Record<string, Handler>,
+  url: string,
+  { mode = "navigate", page = never() }: { mode?: string; page?: Promise<unknown> } = {},
+) {
   let answer: unknown = "pending";
   handlers.fetch?.({
     request: { method: "GET", url, mode },
+    preloadResponse: page,
     respondWith: (pending: Promise<unknown>) => {
       pending.then(
         (value) => {
@@ -95,11 +100,12 @@ it("shows the offline page when hz takes the connection but never answers a page
 it("still serves a slow but healthy hz's page, not the offline page", async () => {
   const page = { ok: true };
   let answerPage: (value: unknown) => void = () => undefined;
-  const handlers = load({
-    fetcher: () => new Promise((resolve) => (answerPage = resolve)),
-    caches: { open: async () => ({ match: async () => "offline-page" }) },
+  const handlers = load({ caches: { open: async () => ({ match: async () => "offline-page" }) } });
+  const answer = request(handlers, "http://localhost/", {
+    page: new Promise((resolve) => {
+      answerPage = resolve;
+    }),
   });
-  const answer = request(handlers, "http://localhost/");
   await vi.advanceTimersByTimeAsync(NAVIGATION_MS - 1_000);
   answerPage(page);
   await vi.advanceTimersByTimeAsync(0);
@@ -110,39 +116,34 @@ it("still serves a slow but healthy hz's page, not the offline page", async () =
 
 it("serves hz's own error page, not the offline page, when hz answers with an error", async () => {
   const failed = { ok: false, status: 500 };
-  const handlers = load({
-    fetcher: async () => failed,
-    caches: { open: async () => ({ match: async () => "offline-page" }) },
-  });
-  const answer = request(handlers, "http://localhost/");
+  const handlers = load({ caches: { open: async () => ({ match: async () => "offline-page" }) } });
+  const answer = request(handlers, "http://localhost/", { page: Promise.resolve(failed) });
   await vi.advanceTimersByTimeAsync(0);
   expect(answer()).toBe(failed);
 });
 
-it("aborts the page request it gave up on, so it holds no connection to hz", async () => {
-  let signal: AbortSignal | undefined;
-  const handlers = load({
-    fetcher: (_request, init?: { signal?: AbortSignal }) => {
-      signal = init?.signal;
-      return never();
+it.each([
+  ["the browser made no request of its own", Promise.resolve(undefined), "again-page"],
+  ["the browser does not know such requests", undefined, "again-page"],
+])("never asks for a page itself: when %s, the page asks once more", async (_, page, expected) => {
+  const fetcher = vi.fn(never);
+  const pages: Record<string, string> = { "/again.html": "again-page", "/offline.html": "offline-page" };
+  const handlers = load({ fetcher, caches: { open: async () => ({ match: async (path: string) => pages[path] }) } });
+  let answer: Promise<unknown> | undefined;
+  handlers.fetch?.({
+    request: { method: "GET", url: "http://localhost/", mode: "navigate" },
+    preloadResponse: page,
+    respondWith: (given: Promise<unknown>) => {
+      answer = given;
     },
-    caches: { open: async () => ({ match: async () => "offline-page" }) },
   });
-  request(handlers, "http://localhost/");
-  await vi.advanceTimersByTimeAsync(NAVIGATION_MS - 1);
-  expect(signal?.aborted).toBe(false);
-  await vi.advanceTimersByTimeAsync(1);
-  expect(signal?.aborted).toBe(true);
+  expect(await answer).toBe(expected);
+  expect(fetcher).not.toHaveBeenCalled();
 });
 
 it("ends the navigation with the browser's own error when neither hz nor the cache answers", async () => {
-  const handlers = load({
-    fetcher: async () => {
-      throw new TypeError("Load failed");
-    },
-    caches: { open: never },
-  });
-  const answer = request(handlers, "http://localhost/");
+  const handlers = load({ caches: { open: never } });
+  const answer = request(handlers, "http://localhost/", { page: Promise.reject(new TypeError("Load failed")) });
   await vi.advanceTimersByTimeAsync(CACHE_MS);
   expect(answer()).toBe("network-error");
 });
@@ -157,7 +158,7 @@ it("loads a hashed asset from the network when the cache fails", async () => {
       },
     },
   });
-  const answer = request(handlers, "http://localhost/assets/index-abc123.js", "same-origin");
+  const answer = request(handlers, "http://localhost/assets/index-abc123.js", { mode: "same-origin" });
   await vi.advanceTimersByTimeAsync(0);
   expect(answer()).toBe(response);
 });
@@ -165,7 +166,7 @@ it("loads a hashed asset from the network when the cache fails", async () => {
 it("loads a hashed asset from the network when the cache never answers", async () => {
   const response = { ok: false, type: "basic" };
   const handlers = load({ fetcher: async () => response, caches: { match: never } });
-  const answer = request(handlers, "http://localhost/assets/index-abc123.js", "same-origin");
+  const answer = request(handlers, "http://localhost/assets/index-abc123.js", { mode: "same-origin" });
   await vi.advanceTimersByTimeAsync(CACHE_MS);
   expect(answer()).toBe(response);
 });
@@ -193,6 +194,25 @@ it("activates once the claim bound passed when the claim never settles", async (
   await vi.advanceTimersByTimeAsync(CLAIM_MS - 1);
   expect(settled()).toBe(false);
   await vi.advanceTimersByTimeAsync(1);
+  expect(settled()).toBe(true);
+});
+
+it("lets the browser ask for pages itself before it activates, and activates all the same when that never settles", async () => {
+  const enable = vi.fn(never);
+  const settled = activate({ registration: { navigationPreload: { enable } }, caches: { keys: async () => [] } });
+  expect(enable).toHaveBeenCalledOnce();
+  await vi.advanceTimersByTimeAsync(CLAIM_MS - 1);
+  expect(settled()).toBe(false);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(settled()).toBe(true);
+});
+
+it("activates when the browser can't ask by itself", async () => {
+  const enable = async () => {
+    throw new DOMException("no", "InvalidStateError");
+  };
+  const settled = activate({ registration: { navigationPreload: { enable } }, caches: { keys: async () => [] } });
+  await vi.advanceTimersByTimeAsync(0);
   expect(settled()).toBe(true);
 });
 
