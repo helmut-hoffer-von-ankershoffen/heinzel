@@ -359,13 +359,7 @@
       "Install what the tests need, and no more",
       "Run Apple fixtures without skips",
       "Compile the unsigned Swift Mac Release target",
-      "Compile the unsigned Swift iOS Release target",
-      "Require Apple silicon for macOS CI",
-      "Set up Node for Electron",
-      "Set up pnpm for Electron",
-      "Install the locked Electron package and native runtime",
-      "Build and verify unsigned native package",
-      "macOS Electron native window smoke test"
+      "Compile the unsigned Swift iOS Release target"
     ],
     "macOS supervised and web end-to-end": [
       "Reuse the browsers this lockfile's Playwright installs",
@@ -428,5 +422,5 @@
     "macOS smoke"
   ],
   "workflow": ".github/workflows/ci.yml",
-  "workflow_sha256": "6b7078e08b12dc2f533bf93fa28a63a1093d1d19cb0a1778fa173a2fb5971bb4"
+  "workflow_sha256": "7d9b5789e26568a86181239107bb9bc0407082a33b16ec971f12f5a965aacba8"
 }

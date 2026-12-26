@@ -1,8 +1,10 @@
 """Mac package capability and signing choices without running Xcode."""
 
+import json
 import os
 import plistlib
 import re
+import shutil
 import subprocess
 import tarfile
 import tomllib
@@ -458,25 +460,13 @@ def test_profile_installer_refuses_a_profile_without_uuid(tmp_path):
 
 def test_release_wrapper_takes_icloud_from_the_profile_installer():
     wrapper = (SCRIPT.parent / "package-macos-release").read_text()
-    assert "target=${1:-desktop-swift-package}" in wrapper
-    assert wrapper.index("install-macos-cloud-profiles") < wrapper.index('make "$target"')
-    assert "unset HEINZEL_MAC_APP_PROFILE_B64 HEINZEL_MAC_WIDGET_PROFILE_B64" in wrapper
-
-
-def test_only_the_swift_target_reads_the_icloud_profiles():
-    # The Electron job has no profiles; running the installer there warned "iCloud sign-in is off" in every release
-    # log, which read as the signed Swift app's state (apwe2).
-    wrapper = (SCRIPT.parent / "package-macos-release").read_text()
-    branch = wrapper.index('if [[ "$target" == desktop-swift-package ]]; then')
-    end = wrapper.index("\nfi\n", branch)
-    assert wrapper.index("target=${1:-desktop-swift-package}") < branch
-    assert wrapper.count("install-macos-cloud-profiles") == 1
-    assert branch < wrapper.index("install-macos-cloud-profiles") < end
-    assert (
-        end
-        < wrapper.index("unset HEINZEL_MAC_APP_PROFILE_B64 HEINZEL_MAC_WIDGET_PROFILE_B64")
-        < wrapper.index('make "$target"')
-    )
+    order = [
+        'cloud="$(bash apple/scripts/install-macos-cloud-profiles "$scratch")"',
+        "unset HEINZEL_MAC_APP_PROFILE_B64 HEINZEL_MAC_WIDGET_PROFILE_B64",
+        "make desktop-swift-package",
+    ]
+    assert [wrapper.count(f"\n{line}\n") for line in order] == [1, 1, 1]
+    assert [wrapper.index(f"\n{line}\n") for line in order] == sorted(wrapper.index(f"\n{line}\n") for line in order)
 
 
 @pytest.mark.parametrize(
@@ -499,3 +489,134 @@ def test_the_version_gate_takes_a_final_or_a_release_candidate(tmp_path, version
         assert "HTTPS links require" in result.stderr
     else:
         assert f"Version {version} is not a release version" in result.stderr
+
+
+SUBMISSION = "5bc7e4c9-80a3-4fb6-bdf6-9c1250bcc053"
+# Every tool that signs, submits or asks Apple is a fake that writes down how it was called.
+RELEASE_TOOLS = {
+    "xcodebuild": 'app="$OUT/Build/Products/Release/Heinzel.app/Contents"\n'
+    'mkdir -p "$app"\nprintf "signed %s" "$$" > "$app/code"\nprintf "%s" "$REVISION" > "$app/revision"',
+    "git": 'printf "%s\\n" "$REVISION"',
+    "ditto": 'case "$1" in\n'
+    '-x) exec /usr/bin/tar -xf "$3" -C "$4" ;;\n'
+    '-c) exec /usr/bin/tar -cf "$5" -C "$(dirname "$4")" "$(basename "$4")" ;;\n'
+    '*) exec cp -R "$1" "$2" ;;\nesac',
+    "codesign": "",
+    "spctl": "",
+    "plutil": 'case "$2" in\nstatus) sed -n \'s/.*"status": "\\(.*\\)".*/\\1/p\' "$6" ;;\n*) echo NO ;;\nesac',
+    "tar": 'if [ "$1" = --format=pax ]; then shift 5; fi\nexec /usr/bin/tar "$@"',
+    "xcrun": 'case "$1 $2" in\n'
+    f'"notarytool submit") echo \'{{"id": "{SUBMISSION}"}}\' ;;\n'
+    f'"notarytool info") echo \'{{"id": "{SUBMISSION}", "status": "\'"$APPLE"\'"}}\' ;;\nesac',
+}
+
+
+@pytest.fixture
+def release(tmp_path):
+    """`package-macos` as a release job runs it, in a tree of its own; what it returned and which tools it called."""
+    scripts, tools, log = tmp_path / "apple" / "scripts", tmp_path / "tools", tmp_path / "log"
+    scripts.mkdir(parents=True)
+    tools.mkdir()
+    (tmp_path / "pyproject.toml").write_text(f'version = "{VERSION}"\n')
+    package, notary = SCRIPT.read_text(), SCRIPT.with_name("notary.py").read_text()
+    for name, command in RELEASE_TOOLS.items():
+        (tools / name).write_text(f'#!/bin/sh\necho "{name} $*" >> "$LOG"\n{command}\n')
+        (tools / name).chmod(0o700)
+        for folder in ("/usr/bin", "/usr/sbin"):
+            package, notary = (text.replace(f"{folder}/{name}", name) for text in (package, notary))
+    (scripts / SCRIPT.name).write_text(package)
+    (scripts / "notary.py").write_text(notary)
+    # The verifier has its own tests; here it refuses what is not of the revision it is asked for.
+    (scripts / "verify-macos-developer-id.py").write_text(
+        "import pathlib, sys\nsys.exit((pathlib.Path(sys.argv[1]) / 'Contents/revision').read_text() != sys.argv[4])\n"
+    )
+    out = tmp_path / "apple" / ".build" / "package"
+
+    def run(apple, *, revision="a" * 40, **settings):
+        log.write_text("")
+        env = {name: value for name, value in os.environ.items() if not name.startswith(("HEINZEL_", "GITHUB_"))} | {
+            "PATH": f"{tools}:{os.environ['PATH']}",
+            "LOG": str(log),
+            "OUT": str(out),
+            "APPLE": apple,
+            "REVISION": revision,
+            "HEINZEL_MAC_DISTRIBUTION": "developer-id",
+            "HEINZEL_MAC_SIGNING_TEAM": "ABCDEFGHIJ",
+            "HEINZEL_MAC_NOTARY_PROFILE": "Fixture notarization",
+            **{f"HEINZEL_MAC_NOTARY_{name.upper()}": str(value) for name, value in settings.items()},
+        }
+        done = subprocess.run(
+            ["bash", str(scripts / SCRIPT.name)], env=env, capture_output=True, check=False, timeout=scaled(30)
+        )
+        assert not list(out.glob(".package.*"))
+        return done.returncode, log.read_text().splitlines()
+
+    run.archive = out / f"heinzel-desktop-swift-{VERSION}-darwin-arm64.tar.gz"
+    run.built = out / "Build/Products/Release/Heinzel.app/Contents/code"
+    return run
+
+
+def _called(log, *words):
+    return [line for line in log if line.startswith(" ".join(words))]
+
+
+def _submitted(release, pending):
+    """The first job: the app is signed and submitted once, and Apple is not done within its budget."""
+    code, log = release("In Progress", budget=0, pending=pending)
+    assert code == 75
+    assert len(_called(log, "xcodebuild")) == len(_called(log, "xcrun notarytool submit")) == 1
+    assert not _called(log, "xcrun stapler")
+    assert not release.archive.exists()
+    assert sorted(path.name for path in pending.iterdir()) == ["notarize.zip", "notary.json"]
+    assert json.loads((pending / "notary.json").read_text())["id"] == SUBMISSION
+
+
+def test_a_pending_notarization_resumes_the_same_submission_without_resigning(release, tmp_path):
+    pending = tmp_path / "pending"
+    _submitted(release, pending)
+    signed = release.built.read_text()
+    shutil.rmtree(release.built.parents[1])  # the job that resumes is another one: it has the recorded bytes only
+    code, log = release("Accepted", resume=pending)
+    assert code == 0
+    assert not _called(log, "xcodebuild")
+    assert not [line for line in log if "--sign" in line or "--force" in line]
+    assert not _called(log, "xcrun notarytool submit")
+    [waited] = _called(log, "xcrun notarytool wait")
+    assert waited.split()[3] == SUBMISSION
+    order = [log.index(_called(log, *words)[0]) for words in (["xcrun notarytool info"], ["xcrun stapler staple"])]
+    assert order == sorted(order)
+    assert _called(log, "xcrun stapler validate")
+    assert _called(log, "spctl --assess")
+    with tarfile.open(release.archive) as archive:
+        packed = archive.extractfile("Heinzelmaennchen.app/Contents/code")
+        assert packed.read().decode() == signed
+
+
+def test_a_resumed_notarization_may_stay_pending_and_be_resumed_again(release, tmp_path):
+    first, second = tmp_path / "first", tmp_path / "second"
+    _submitted(release, first)
+    code, log = release("In Progress", budget=0, resume=first, pending=second)
+    assert code == 75
+    assert not _called(log, "xcrun notarytool submit")
+    assert (second / "notarize.zip").read_bytes() == (first / "notarize.zip").read_bytes()
+    assert not release.archive.exists()
+    assert release("Accepted", resume=second)[0] == 0
+    assert release.archive.exists()
+
+
+@pytest.mark.parametrize("wrong", ["another revision", "other bytes", "no record", "refused by Apple"])
+def test_a_resume_that_does_not_fit_packages_nothing(release, tmp_path, wrong):
+    pending = tmp_path / "pending"
+    _submitted(release, pending)
+    record = pending / "notary.json"
+    if wrong == "other bytes":
+        record.write_text(json.dumps(json.loads(record.read_text()) | {"sha256": "0" * 64}))
+    elif wrong == "no record":
+        record.unlink()
+    revision = ("b" if wrong == "another revision" else "a") * 40
+    code, log = release("Invalid" if wrong == "refused by Apple" else "Accepted", resume=pending, revision=revision)
+    assert code not in {0, 75}
+    assert not _called(log, "xcodebuild")
+    assert not _called(log, "xcrun notarytool submit")
+    assert not _called(log, "xcrun stapler")
+    assert not release.archive.exists()

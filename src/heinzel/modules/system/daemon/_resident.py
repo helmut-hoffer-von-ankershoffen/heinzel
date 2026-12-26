@@ -39,7 +39,7 @@ from pydantic import TypeAdapter
 
 from heinzel import HeinzelError, JobInactive, JobLet, NothingDue, __version__
 from heinzel.kernel._logging import log_event
-from heinzel.modules.system.daemon import _nothing_due, _run_receipts
+from heinzel.modules.system.daemon import _nothing_due, _reads_packs, _run_receipts
 from heinzel.modules.system.daemon._children import ProcessSpawner
 from heinzel.modules.system.daemon._job_list import JobList
 from heinzel.modules.system.daemon._jobs import Due, Job
@@ -56,7 +56,7 @@ from heinzel.modules.system.daemon._models import (
     Wake,
 )
 from heinzel.modules.system.daemon._owed_proof import OwedProof
-from heinzel.modules.system.daemon._runtime import TickLog, acquire, describe, lock, release, write_private
+from heinzel.modules.system.daemon._runtime import TickLog, acquire, describe, held, lock, release, write_private
 from heinzel.modules.system.daemon._scheduler import (
     DRAIN_SECONDS,
     EXIT_INACTIVE,
@@ -75,7 +75,6 @@ from heinzel.services.core._durable_state import StateUnreadableError, load, ref
 from heinzel.services.core._error_kind import broke
 from heinzel.services.core._job_start import JobStart, job_starts, loaded_lets
 from heinzel.services.core._service_mark import ServiceMark
-from heinzel.services.core._user_features import users_feature_enabled
 from heinzel.services.install import _replaced_files, _start_check
 
 if TYPE_CHECKING:
@@ -93,8 +92,6 @@ SUPERVISOR_LOCK = "supervisor.lock"
 RESUME_REQUESTS = "resume-requests.json"
 KEEPING_LABELS = {"org:calendar-reminders": "Calendar reminders"}
 """Plain words for why the service keeps running, by resident task (e9g0); others show their id."""
-PACKING = "system.daemon:pack-receipts"
-"""The job that packs old receipts; nobody sees it while the flag `pack_receipts` is off (ADR 0115)."""
 PROOF_LOOK = 1.0
 """Seconds between two looks whether the proof of a new version's start is done (`StartProof`)."""
 
@@ -184,25 +181,26 @@ class ResidentService:
         _run_receipts.RunReceipts(self.receipts_dir, self.state_dir / _run_receipts.FILE).found_broken(ledger.broken())
         return ledger
 
-    @property
-    def packs_receipts(self) -> bool:
-        """Whether old receipts are packed, by the person's own settings."""
-        return users_feature_enabled("pack_receipts")
-
     def pack_receipts(self) -> "JsonValue | JobInactive":
-        """Pack some of the old receipts (`_packing`): never while the background service starts.
+        """Pack some of the old receipts (`_packing`): never while the background service starts or an older hz is left.
 
         Raises:
             HeinzelError: If the disk refuses; every receipt is still there.
         """
         from heinzel.modules.system.daemon import _packing  # noqa: PLC0415 - one job among many needs it
 
-        if not self.packs_receipts:
-            return JobInactive(reason="Packing receipts is a preview; the feature pack_receipts switches it on.")
-        now = self._clock()
-        service = resident_view(self._read_state("heartbeat.json"), now).supervisor
+        now, heartbeat = self._clock(), self._read_state("heartbeat.json")
+        service = resident_view(heartbeat, now).supervisor
+        # Its lock says exactly whether one is there: a sign of life can be late, or from before the clock went back.
+        running = service is not None or held(self.state_dir / SUPERVISOR_LOCK)
+        if running and (
+            "stopped_at" in heartbeat or _reads_packs.version_in(heartbeat) is None
+        ):  # nothing of its own yet
+            return JobInactive(reason="The background service hasn't said yet which hz it runs.")
         if service is not None and timedelta(0) <= now - service.since < _packing.AFTER_START:
             return JobInactive(reason="The background service has just started.")
+        if why := _packing.older_hz(self.receipts_dir, self.state_dir, heartbeat, now, running=running):
+            return JobInactive(reason=why)
         receipts = _run_receipts.RunReceipts(self.receipts_dir, self.state_dir / _run_receipts.FILE)
         if packed := _packing.pack_some(receipts, now):
             return {"packed": packed}
@@ -418,6 +416,10 @@ class ResidentService:
                 self._mark.close()
             release(mine)
 
+    def _look_who_was_here(self) -> None:
+        """Before the own sign of life takes the place of the last one: was it an hz that reads no packs?"""
+        _reads_packs.on_start(self.state_dir, self._read_state("heartbeat.json"))
+
     def _supervise(  # noqa: PLR0913, PLR0917 - serve's resolved arguments
         self,
         started: datetime,
@@ -428,6 +430,7 @@ class ResidentService:
         loops: int | None,
         drain_seconds: float,
     ) -> ServeReport:
+        self._look_who_was_here()
         stop = threading.Event()
         held: list[io.TextIOWrapper] = []
 
