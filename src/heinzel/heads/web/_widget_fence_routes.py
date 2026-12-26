@@ -4,10 +4,10 @@ from typing import Literal
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
 
 from heinzel.kernel import CurrentUser, HeinzelError
-from heinzel.modules.system.client import Devices, FenceConflictError, FenceRequest
+from heinzel.modules.system.client import Devices, FenceConflictError, FenceReceipt, FenceRequest, WidgetFence
 
 NO_STORE = {"Cache-Control": "no-store"}
 MAX_BODY = 4096
@@ -27,6 +27,28 @@ class FencedWidgetRequest(BaseModel):
     attempt: str = Field(pattern=FENCE_ID_PATTERN)
     operation: Literal["issue", "revoke"]
     commitment: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+
+
+def standing(fence: WidgetFence) -> dict[str, JsonValue]:
+    """What a device needs to know of its fence before it asks for a credential."""
+    return {
+        "epoch": fence.epoch,
+        "revision": fence.revision,
+        "workspace_id": fence.workspace,
+        "last_attempt": fence.receipt.attempt if fence.receipt else None,
+    }
+
+
+def committed(fence: WidgetFence, receipt: FenceReceipt) -> dict[str, JsonValue]:
+    """What was done, without any credential."""
+    return {
+        "epoch": fence.epoch,
+        "workspace_id": fence.workspace,
+        "attempt": receipt.attempt,
+        "operation": receipt.operation,
+        "revision": receipt.revision,
+        "expires_at": receipt.expires.isoformat() if receipt.expires else None,
+    }
 
 
 def paired_token(request: Request) -> str:
@@ -51,15 +73,7 @@ def _negotiate(request: Request, devices: Devices, user: CurrentUser) -> JSONRes
         fence = devices.widget_fence_negotiate(request.state.device, paired_token(request), user.principal().id)
         if fence is None:
             return JSONResponse({"error": "The device is no longer paired."}, status_code=403, headers=NO_STORE)
-        return JSONResponse(
-            {
-                "epoch": fence.epoch,
-                "revision": fence.revision,
-                "workspace_id": fence.workspace,
-                "last_attempt": fence.receipt.attempt if fence.receipt else None,
-            },
-            headers=NO_STORE,
-        )
+        return JSONResponse(standing(fence), headers=NO_STORE)
     except (HeinzelError, OSError, ValueError):
         return JSONResponse({"error": "Widget fence unavailable."}, status_code=503, headers=NO_STORE)
 
@@ -87,18 +101,7 @@ async def _mutate(request: Request, devices: Devices, user: CurrentUser) -> JSON
         )
         if result is None:
             return JSONResponse({"error": "The device is no longer paired."}, status_code=403, headers=NO_STORE)
-        fence, receipt = result
-        return JSONResponse(
-            {
-                "epoch": fence.epoch,
-                "workspace_id": fence.workspace,
-                "attempt": receipt.attempt,
-                "operation": receipt.operation,
-                "revision": receipt.revision,
-                "expires_at": receipt.expires.isoformat() if receipt.expires else None,
-            },
-            headers=NO_STORE,
-        )
+        return JSONResponse(committed(*result), headers=NO_STORE)
     except (FenceConflictError, HeinzelError, OSError, ValueError) as error:
         return _failure(error)
 

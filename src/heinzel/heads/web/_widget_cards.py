@@ -30,6 +30,7 @@ from starlette.concurrency import run_in_threadpool
 from heinzel import Config, Settings
 from heinzel.heads.web._widget import NO_STORE, conditional_tag
 from heinzel.heads.web._widget_fence_routes import RequestTooLargeError, _read_body  # pyright: ignore[reportPrivateUsage] - an older hz that updates itself lacks a public name
+from heinzel.heads.web._widget_renew import add_widget_renewal
 from heinzel.kernel import (
     KERNEL_SECTION,
     CallIdentity,
@@ -271,6 +272,7 @@ def add_widget_cards(
     )
     if kernel.provides(Notifications):
         kernel.resolve(Notifications).add_device_action(ACTION, SCOPE, ways.signed, _enabled)
+    add_widget_renewal(app, devices, kernel.resolve(CurrentUser), _enabled)
 
 
 __all__ = ["add_widget_cards"]
