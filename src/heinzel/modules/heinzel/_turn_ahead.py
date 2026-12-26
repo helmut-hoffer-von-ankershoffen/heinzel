@@ -14,6 +14,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 import threading
+import time
 from contextvars import copy_context
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Final, Protocol
@@ -43,6 +44,14 @@ class Answers(Protocol):
 _guard = threading.Lock()
 _loading = threading.Lock()
 _begun = False
+ASKED: Final = threading.Event()
+"""A turn has begun in this process: from then on it does by itself what a rehearsal would do for it."""
+
+
+def turn_begins() -> float:
+    """Somebody asks something now: nothing is rehearsed any more. Returns the moment, by the monotonic clock."""
+    ASKED.set()
+    return time.monotonic()
 
 
 def load_engine() -> None:

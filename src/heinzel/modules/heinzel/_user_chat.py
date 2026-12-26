@@ -31,8 +31,8 @@ __lazy_modules__ = [
 ]
 
 import asyncio
+import logging
 import shutil
-import time
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
@@ -71,7 +71,7 @@ from heinzel.modules.heinzel._session_models import (
 from heinzel.modules.heinzel._subscription_slots import SubscriptionSlots
 from heinzel.modules.heinzel._turn_access import TurnAccess
 from heinzel.modules.heinzel._turn_activity import TurnActivityProjection, interactive_turn_id
-from heinzel.modules.heinzel._turn_ahead import load_engine
+from heinzel.modules.heinzel._turn_ahead import ASKED, load_engine, turn_begins
 from heinzel.modules.heinzel._turn_at_rest import record_and_running
 from heinzel.modules.heinzel._turn_pace import SPARE_REQUESTS, TurnPace, chat_pace
 from heinzel.modules.heinzel._turn_progress import (
@@ -90,6 +90,7 @@ from heinzel.modules.heinzel._user_chat_models import (
     UserTurnState,
     UserTurnStop,
 )
+from heinzel.services.core._logging import log_event
 
 if TYPE_CHECKING:
     from pydantic_ai.capabilities import AbstractCapability
@@ -99,6 +100,8 @@ if TYPE_CHECKING:
     from heinzel.modules.heinzel._engine import TurnDeps
     from heinzel.modules.heinzel._plugin_turn import PluginTurnGuard
     from heinzel.modules.heinzel._self_chat_questions import QuestionRelay
+
+logger = logging.getLogger(__name__)
 
 _HEADS = frozenset({"cli", "api-bearer", "web-session", "web-device"})
 _ANSWERED = _HEADS | {"self-chat"}
@@ -296,7 +299,7 @@ class UserChatService(TurnAccess):
         Raises:
             HeinzelError: If the turn may not run, or a recorded state forbids running it again.
         """
-        started = time.monotonic()
+        started = turn_begins()
         verify()
         turn = interactive_turn_id(request)
         events = read_for_attempt(self._crud.repository, session, turn)
@@ -568,12 +571,19 @@ class UserChatService(TurnAccess):
         return model, unchanged, binding, hook
 
     def build_ahead(self, session: str | None) -> None:
-        """Build the model a turn of this Heinzel would run on, as the turn will do again, without calling it."""
-        plugin = self.plugin_selected(session)
+        """Build the model a turn of this Heinzel would run on, without calling it; then rehearse a turn beside it."""
+        plugin, model = self.plugin_selected(session), None
         if plugin is not None:
-            build_model(plugin.source, plugin.offer)
+            model = build_model(plugin.source, plugin.offer)
         else:
             from heinzel.modules.heinzel import _claude_subscription_model  # noqa: F401, PLC0415 - model runtime only for a chat
+        from heinzel.modules.heinzel import _rehearsal  # noqa: PLC0415 - once, before the first turn
+
+        try:
+            if _rehearsal.nobody_works(self._crud.repository, ASKED):
+                _rehearsal.rehearse(self._tools_kernel, model, ASKED)
+        except Exception as exc:  # noqa: BLE001 - the first turn does all of it by itself, only later
+            log_event(logger, "chat.rehearsal.failed", error=type(exc).__name__)
 
     def turn_state(self, session: str, request: str) -> UserTurnState:
         """Read the exact turn state without retrying or claiming an unresolved process has stopped.
