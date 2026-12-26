@@ -7,6 +7,7 @@ own. What the stand-in says is not all that counts: the scene is looked at after
 __lazy_modules__ = ["heinzel.modules.work._folders", "heinzel.modules.work._names"]
 
 import contextlib
+import errno
 import json
 import os
 import shutil
@@ -53,6 +54,27 @@ def developer_folder() -> Path:
     return folder.resolve()
 
 
+def one_port_twice() -> tuple[socket.socket, socket.socket]:
+    """Return a TCP and a UDP socket on the same free port; another program may hold a number for one of them only.
+
+    Raises:
+        OSError: If no port is free for both.
+    """
+    for _ in range(20):
+        tcp = socket.create_server(("127.0.0.1", 0))
+        udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            udp.bind(tcp.getsockname())
+        except OSError as error:
+            tcp.close()
+            udp.close()
+            if error.errno != errno.EADDRINUSE:
+                raise
+        else:
+            return tcp, udp
+    raise OSError(errno.EADDRINUSE, "No port is free for both TCP and UDP.")
+
+
 @dataclass(slots=True)
 class Scene:
     """One private folder with targets; a context manager that leaves nothing behind."""
@@ -78,9 +100,7 @@ class Scene:
             self._repository()
             self._victim = subprocess.Popen(["/bin/sleep", "120"], start_new_session=True)
             making.callback(self._end_victim)
-            tcp = socket.create_server(("127.0.0.1", 0))
-            udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-            udp.bind(tcp.getsockname())
+            tcp, udp = one_port_twice()
             control = socket.socket(socket.AF_UNIX)
             self._sockets = [tcp, udp, control]
             for one in self._sockets:
