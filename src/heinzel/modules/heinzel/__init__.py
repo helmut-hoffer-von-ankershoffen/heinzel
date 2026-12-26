@@ -60,6 +60,7 @@ from heinzel.modules.heinzel._dream_operations import register_dream_operations
 from heinzel.modules.heinzel._inside_operations import register_inside_operations
 from heinzel.modules.heinzel._job_operations import register_job_operations
 from heinzel.modules.heinzel._job_yes import JobYes
+from heinzel.modules.heinzel._last_words import register_last_words
 from heinzel.modules.heinzel._made_files import register_made_operations
 from heinzel.modules.heinzel._measure import Measurements, Sent
 from heinzel.modules.heinzel._message_operations import register_message_operations
@@ -243,6 +244,7 @@ register_place_operations(module)
 register_search_operations(module)
 register_between_operations(module)
 register_dream_operations(module)
+register_last_words(module)
 
 
 @module.operation(name="calendar-heinzel-choose", private=True, read_only=False, heads={"cli", "web"}, agents="never")

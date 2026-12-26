@@ -1,0 +1,121 @@
+"""One line of each Heinzel for a card of the Home Screen: what it said last and what it asks."""
+
+import time
+
+import pytest
+from fastapi.testclient import TestClient
+
+from heinzel import Config, CurrentUser
+from heinzel.heads import web
+from heinzel.modules.heinzel._job_tools import JobTools
+from heinzel.modules.heinzel._last_words import ROOM, first_words
+from heinzel.modules.heinzel._session_crud import SessionCrud
+from heinzel.modules.heinzel._session_models import MessageRequest
+from heinzel.modules.system.client._devices import Devices
+from heinzel.testing import scaled
+
+pytestmark = pytest.mark.integration
+TOKEN = "last-words-session"
+
+
+@pytest.mark.parametrize(
+    ("text", "line"),
+    [
+        ("Three hotels fit.\n\nShall I ask the first one?", "Three hotels fit. Shall I ask the first one?"),
+        ("## Today\n- **Dentist** at _nine_\n- [the bill](https://example.test/x)", "Today Dentist at nine the bill"),
+        ("```python\nprint(1)\n```\nThat is the program.", "That is the program."),
+        ("| Day | What |\n| --- | --- |\nNothing else.", "Day | What | Nothing else."),
+        ("snake_case and 2 * 3 * 4 stay", "snake_case and 2 * 3 * 4 stay"),
+        ("one\x00two\u202ethree", "one two three"),
+        ("```\nnever closed", ""),
+        ("", ""),
+    ],
+)
+def test_a_message_becomes_one_plain_line(text, line):
+    assert first_words(text) == line
+
+
+def test_a_long_message_ends_between_two_words():
+    line = first_words("Donaudampfschiff " * 40)
+    assert len(line) <= ROOM
+    assert line.endswith("Donaudampfschiff…")
+    assert len(first_words("x" * 5000)) == ROOM
+
+
+@pytest.fixture
+def kernel(make_kernel, monkeypatch):
+    monkeypatch.setenv("HZ_CAPABILITIES__AI_ACCESS", "dummy")
+    return make_kernel(builtins=True, config=Config(files=(), data={"capabilities": {"ai_access": "dummy"}}))
+
+
+@pytest.fixture
+def phone(kernel, tmp_path):
+    client = TestClient(
+        web.build(kernel, port=8000, token=TOKEN, devices=Devices(tmp_path / "devices"), static=None),
+        base_url="http://127.0.0.1:8000",
+    )
+    session = {"Authorization": f"Bearer {TOKEN}"}
+    paired = client.post("/api/_web/device", headers=session, json={"name": "phone"}).json()
+    device = {"Authorization": f"Bearer {paired['token']}"}
+    issued = client.post("/api/_web/widget-credential", headers=device).json()
+    widget = {"Authorization": "Bearer " + issued["token"], "X-Hz-Workspace-Id": issued["workspace_id"]}
+    return client, device, widget
+
+
+def _new(client, device, name="words-one"):
+    created = client.post("/api/heinzel/new-chat", headers=device, json={"request_id": name})
+    assert created.status_code == 200, created.text
+    return created.json()["session_id"]
+
+
+def test_the_widget_hears_what_a_heinzel_asks_only_when_it_asks_for_words(phone):
+    client, device, widget = phone
+    session_id = _new(client, device)
+    path = "/api/_web/widget-snapshot?version=2"
+    before = client.get(path, headers=widget)
+    assert "says" not in before.json()["roster"][0], "an app of before gets what it knows"
+    row = client.get(path + "&words=1", headers=widget).json()["roster"][0]
+    assert row["id"] == session_id
+    assert (row["says"], row["wants"], row["said_by"], row["said_at"]) == ("", "", "heinzel", None)
+    assert "says" not in client.get("/api/_web/widget-snapshot?words=1", headers=widget).json()["roster"][0]
+
+
+def test_only_the_person_reads_the_lines(phone):
+    client, device, widget = phone
+    session_id = _new(client, device)
+    path, asked = "/api/heinzel/last-words", {"session_ids": [session_id]}
+    lines = client.get(path, headers=device, params=asked)
+    assert lines.status_code == 200, lines.text
+    assert [line["session_id"] for line in lines.json()] == [session_id]
+    assert client.get(path, headers=widget, params=asked).status_code == 401
+    unknown = "hz-" + "0" * 26
+    both = client.get(path, headers=device, params={"session_ids": [unknown, session_id]})
+    assert [line["session_id"] for line in both.json()] == [unknown, session_id], "a damaged chat takes no other's away"
+
+
+def test_the_line_is_the_latest_message_and_a_report_stays_in_the_chat(phone, kernel):
+    client, device, widget = phone
+
+    def rows():
+        answer = client.get("/api/_web/widget-snapshot?version=2&words=1", headers=widget)
+        assert answer.status_code == 200, answer.text
+        return {row["id"]: row for row in answer.json()["roster"]}
+
+    pip, crud = _new(client, device), kernel.resolve(SessionCrud)
+    with kernel.resolve(CurrentUser).local("cli"):
+        crud.accept(pip, MessageRequest(request_id="asked", text="Which **flights** fit?"))
+        clock = {"name": "Tick", "role": "Tells the time.", "title": "The time", "task": "Say what time it is."}
+        JobTools(crud, pip, kernel).dispatch("heinzel_propose", {**clock, "every_minutes": 60, "tell": "every-time"})
+    row = rows()[pip]
+    assert (row["says"], row["said_by"], row["wants"]) == ("Which flights fit?", "you", "May a new Heinzel start?")
+    assert abs(row["said_at"] - time.time()) < scaled(60)
+
+    [ask] = client.get("/api/heinzel/jobs", headers=device, params={"session_id": pip}).json()["asks"]
+    yes = {"session_id": pip, "ask_id": ask["ask_id"], "digest": ask["digest"], "yes": True}
+    tick = client.post("/api/heinzel/answer-ask", headers=device, json=yes).json()["created"]
+    until = time.monotonic() + scaled(30)
+    while rows()[tick]["said_by"] != "heinzel" or not rows()[tick]["says"]:
+        assert time.monotonic() < until, rows()[tick]
+        time.sleep(0.1)
+    assert rows()[tick]["says"] == "A report is ready."
+    assert rows()[pip]["wants"] == ""

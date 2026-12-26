@@ -11,6 +11,9 @@ and treat the snapshot as stale after its freshness interval.
 Request ?version=2 to receive `calendar_heinzel` (the session id of the Heinzel that keeps the owner's calendar, or
 null), the workspace host label, full eligible roster count and total open asks,
 bounded to 9999, with explicit nullable scheduling information and appearance data for the returned rows.
+With &words=1 each returned row also has `says` (the beginning of its latest message as plain text, at most 180
+characters), `said_by`, `said_at` and `wants` (what waits for an answer, in hz's words). A job's report is never in it
+(ADR 0194), only that there is one, and the app shows none of these words on a locked screen.
 The weak ETag identifies the authorized projection for one credential, independent of the observation clock.
 """
 
@@ -40,13 +43,13 @@ type WidgetDevices = Devices
 """The paired devices, for the other widget routes: a head names the `client` context in one file."""
 
 
-def _snapshot_operation(kernel: "_head_view.HeadKernel") -> OperationLet | None:
-    """Select only the built-in, read-only session operation for the widget identity."""
+def _snapshot_operation(kernel: "_head_view.HeadKernel", name: str = "sessions") -> OperationLet | None:
+    """Select only a built-in, read-only operation of the Heinzels for the widget identity."""
     return next(
         (
             op
             for record, op in kernel.lets(OperationLet)
-            if record.qualname == "heinzel" and record.origin.builtin and op.name == "sessions" and op.read_only
+            if record.qualname == "heinzel" and record.origin.builtin and op.name == name and op.read_only
         ),
         None,
     )
@@ -70,6 +73,25 @@ def _calendar_heinzel(kernel: "_head_view.HeadKernel") -> str | None:
     except (ImportError, HeinzelError, OSError, ValueError, NotImplementedError):
         return None
     return found.session if found else None
+
+
+def _add_words(kernel: "_head_view.HeadKernel", roster: list[dict[str, object]]) -> None:
+    """What each Heinzel said last and what it asks; a row stays without when it can't be read."""
+    operation = _snapshot_operation(kernel, "last-words")
+    if operation is None or not roster:
+        return
+    try:
+        said = {item.session_id: item for item in kernel.invoke(operation, session_ids=[row["id"] for row in roster])}
+    except (HeinzelError, OSError, ValueError):
+        return
+    for row in roster:
+        if (item := said.get(str(row["id"]))) is not None:
+            row.update(
+                says=item.words,
+                said_by=item.by,
+                said_at=item.at.timestamp() if item.at else None,
+                wants=item.asks,
+            )
 
 
 def conditional_tag(token: str, representation: str) -> str:
@@ -119,6 +141,8 @@ def _snapshot_response(
                 next_wake_at=None,
                 artwork=artwork,
             )
+        if request.query_params.get("words") == "1":
+            _add_words(kernel, roster)
         tag = conditional_tag(token, json.dumps(projection, sort_keys=True, separators=(",", ":")))
         headers["ETag"] = tag
         candidates = {value.strip().removeprefix("W/") for value in request.headers.get("if-none-match", "").split(",")}
