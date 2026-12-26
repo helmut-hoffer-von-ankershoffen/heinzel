@@ -2,7 +2,7 @@
 // hold; nothing but routing is stored; APNs sees only the placeholder and the ciphertext; 410 drops the route.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { b64url, handle, installId, LIMITS, MAX_BODY, MAX_ROUTES, PLACEHOLDER, ROUTE_TTL, signedText } from "../src/relay.js";
+import { b64url, handle, installId, LIMITS, MAX_BODY, MAX_ROUTES, PLACEHOLDER, ROUTE_TTL, signedText, WIDGET_TOPIC } from "../src/relay.js";
 
 class MemoryStore {
   constructor() {
@@ -342,4 +342,131 @@ test("requests per install are limited before anything is remembered for them", 
   assert.equal(limited, 6, "the enrolment was the install's first request");
   const seen = [...deps.store.values.keys()].filter((key) => key.startsWith("seen:"));
   assert.equal(seen.length, LIMITS.requests.max, "a limited request leaves nothing behind");
+});
+
+// Widgets: a second route of a device, one fixed push, off unless the platform says so, and never at the notices' cost.
+const WIDGETS = "widgets-0123456789abcdef";
+const widgetRoute = (who, id = WIDGETS) =>
+  signed(who, "PUT", `/v1/routes/${id}`, { token: "cd".repeat(32), environment: "production", topic: `team.example.app${WIDGET_TOPIC}` });
+const look = (who, extra = {}) => signed(who, "POST", "/v1/widget-pushes", { route: WIDGETS, ...extra });
+
+async function withWidgets() {
+  const { deps, sent } = relay();
+  deps.widgets = true;
+  const who = await enrolled(deps);
+  assert.equal((await handle(await route(who), deps)).status, 200);
+  assert.equal((await handle(await widgetRoute(who), deps)).status, 200);
+  return { deps, sent, who };
+}
+
+test("without the switch a widget's route and its push are refused, as before there were any", async () => {
+  for (const widgets of [undefined, false, "1", 1]) {
+    const { deps, sent } = relay();
+    deps.widgets = widgets;
+    const who = await enrolled(deps);
+    assert.equal((await handle(await widgetRoute(who), deps)).status, 400);
+    assert.equal((await handle(await look(who), deps)).status, 404);
+    assert.equal(sent.length, 0);
+  }
+});
+
+test("switched off again, a route kept from before gets nothing", async () => {
+  const { deps, sent, who } = await withWidgets();
+  deps.widgets = false;
+  assert.equal((await handle(await look(who), deps)).status, 404);
+  assert.equal((await handle(await push(who, { route: WIDGETS }), deps)).status, 404);
+  assert.equal(sent.length, 0);
+});
+
+test("a widget's push is one fixed body, and the install can add nothing to it", async () => {
+  const { deps, sent, who } = await withWidgets();
+  for (const extra of [{ ciphertext: "Y2lwaGVy" }, { card: "x" }, { kind: "alert" }, { collapse: "collapse-12345678" }])
+    assert.equal((await handle(await look(who, extra), deps)).status, 400);
+  assert.equal(sent.length, 0);
+  assert.equal((await handle(await look(who), deps)).status, 200);
+  assert.deepEqual(sent, [
+    {
+      token: "cd".repeat(32),
+      environment: "production",
+      headers: {
+        "apns-topic": "team.example.app.push-type.widgets",
+        "apns-push-type": "widgets",
+        "apns-priority": "5",
+        "apns-expiration": "1003600",
+      },
+      payload: { aps: { "content-changed": true } },
+    },
+  ]);
+});
+
+test("each kind of push goes only to its own kind of route, and only for the install that owns it", async () => {
+  const { deps, sent, who } = await withWidgets();
+  assert.equal((await handle(await push(who, { route: WIDGETS }), deps)).status, 404);
+  assert.equal((await handle(await look(who, { route: ROUTE }), deps)).status, 404);
+  const other = await enrolled(deps);
+  assert.equal((await handle(await look(other), deps)).status, 404);
+  assert.equal(sent.length, 0);
+});
+
+test("only the app's own widget topic is taken, not another app's or one that merely ends like it", async () => {
+  const { deps } = relay();
+  deps.widgets = true;
+  const who = await enrolled(deps);
+  for (const topic of [`team.other.app${WIDGET_TOPIC}`, `x.team.example.app${WIDGET_TOPIC}`, "team.example.app.push-type.liveactivity"]) {
+    const put = await signed(who, "PUT", `/v1/routes/${WIDGETS}`, { token: TOKEN, environment: "production", topic });
+    assert.equal((await handle(put, deps)).status, 400);
+  }
+});
+
+test("a device's widgets get at most one push a minute and a hundred a day", async () => {
+  const { deps, sent, who } = await withWidgets();
+  let now = 86400 * 20;
+  deps.now = () => now;
+  const ask = async () => handle(await signed(who, "POST", "/v1/widget-pushes", { route: WIDGETS }, { timestamp: now }), deps);
+  assert.equal((await ask()).status, 200);
+  const second = await ask();
+  assert.equal(second.status, 429);
+  assert.equal(second.headers.get("retry-after"), "60");
+  for (let n = 1; n < LIMITS.widgetDay.max; n++) {
+    now += 60;
+    assert.equal((await ask()).status, 200);
+  }
+  now += 60;
+  assert.equal((await ask()).status, 429);
+  assert.equal(sent.length, LIMITS.widgetDay.max);
+});
+
+test("widgets that ask without end take nothing from the notices", async () => {
+  const { deps, who } = await withWidgets();
+  const before = new Map([...deps.store.values].filter(([key]) => key.startsWith("limit:")));
+  for (let n = 0; n < LIMITS.widgetRequests.max + 5; n++) await handle(await look(who), deps);
+  assert.equal((await handle(await look(who), deps)).status, 429);
+  for (const [key, used] of before) assert.equal(deps.store.values.get(key), used, key);
+  assert.equal((await handle(await push(who), deps)).status, 200);
+});
+
+test("all installs together stay under one daily number", async () => {
+  const { deps, sent, who } = await withWidgets();
+  deps.store.values.set(`limit:widget-all:86400:${Math.floor(1_000_000 / 86400)}`, String(LIMITS.widgetAllDay.max));
+  assert.equal((await handle(await look(who), deps)).status, 429);
+  assert.equal(sent.length, 0);
+  assert.equal((await handle(await push(who), deps)).status, 200);
+});
+
+test("a widget token Apple no longer knows loses its route, and the notices' route stays", async () => {
+  const { deps, who } = await withWidgets();
+  deps.apnsAnswer = { status: 410, reason: "Unregistered" };
+  assert.equal((await handle(await look(who), deps)).status, 410);
+  assert.equal(deps.store.values.has(`route:${WIDGETS}`), false);
+  assert.equal(deps.store.values.has(`route:${ROUTE}`), true);
+});
+
+test("widget routes have a cap of their own", async () => {
+  const { deps } = relay();
+  deps.widgets = true;
+  const who = await enrolled(deps);
+  const id = (n) => `widgets-${String(n).padStart(16, "0")}`;
+  for (let n = 0; n < MAX_ROUTES; n++) assert.equal((await handle(await widgetRoute(who, id(n)), deps)).status, 200);
+  assert.equal((await handle(await widgetRoute(who, id(MAX_ROUTES)), deps)).status, 409);
+  assert.equal((await handle(await route(who), deps)).status, 200);
 });

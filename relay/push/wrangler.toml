@@ -15,6 +15,8 @@ logpush = false
 
 [vars]
 APNS_TOPIC = "team.heinzel.apple"
+# "1" once the APNs key also serves team.heinzel.apple.push-type.widgets; until then such a push would be refused there.
+WIDGET_PUSHES = "0"
 
 [observability]
 enabled = false

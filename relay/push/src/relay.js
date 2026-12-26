@@ -9,6 +9,10 @@
 // unless refreshed (the apps register again on every launch). A signed request is accepted once: its signature is
 // remembered for twice the clock skew, so a replay inside the window is refused.
 //
+// Widgets (off unless the platform sets `widgets`): a route of the topic `APNS_TOPIC.push-type.widgets` can be asked to
+// look again. That push is always the same fixed body, so the relay learns when something changed and nothing else. It
+// has its own path and its own limits: whatever widgets do, the notices keep all of theirs.
+//
 // Pure of the platform: `handle(request, deps)` takes the storage, clock and APNs sender, so the tests run it in
 // Node with fakes, the Worker (worker.js) runs it in one SQLite-backed Durable Object (store.js) and the container
 // (node.js) with a file. It never throws: anything unexpected answers 500 without detail.
@@ -26,7 +30,15 @@ export const LIMITS = Object.freeze({
   installHour: { per: 3600, max: 300 },
   installDay: { per: 86400, max: 3000 },
   route: { per: 3600, max: 60 },
+  // Widgets count apart. The last one is for all installs together: it keeps the store's daily rows for the notices.
+  widgetRequests: { per: 60, max: 40 },
+  widgetMinute: { per: 60, max: 1 },
+  widgetDay: { per: 86400, max: 100 },
+  widgetInstallDay: { per: 86400, max: 500 },
+  widgetAllDay: { per: 86400, max: 2000 },
 });
+export const WIDGET_TOPIC = ".push-type.widgets";
+const WIDGET_PATH = "/v1/widget-pushes";
 export const PLACEHOLDER = Object.freeze({ title: "Heinzel", body: "New notice" });
 
 const ID = /^[A-Za-z0-9_-]{16,64}$/;
@@ -177,7 +189,8 @@ async function authenticate(request, path, body, store, now, publicKey) {
   if ((await installId(key)) !== id) return { id: null };
   const text = await signedText(request.method, path, timestamp, body);
   if (!(await verify(key, raw, text))) return { id: null };
-  if (!(await allowed(store, `requests:${id}`, LIMITS.requests, now))) return { id: null, limited: true };
+  const [scope, limit] = path === WIDGET_PATH ? ["widget-requests", LIMITS.widgetRequests] : ["requests", LIMITS.requests];
+  if (!(await allowed(store, `${scope}:${id}`, limit, now))) return { id: null, limited: true };
   const seen = `seen:${b64url(raw)}`;
   if (await store.get(seen)) return { id: null, replayed: true };
   await store.put(seen, "1", { expirationTtl: 2 * SKEW_SECONDS });
@@ -200,6 +213,21 @@ export function apnsRequest(route, push) {
   return { token: route.token, environment: route.environment, headers, payload };
 }
 
+/** The APNs request that makes a device's widgets look again: always the same words, with nothing from the install. */
+export function widgetRequest(route, now) {
+  return {
+    token: route.token,
+    environment: route.environment,
+    headers: {
+      "apns-topic": route.topic,
+      "apns-push-type": "widgets",
+      "apns-priority": "5",
+      "apns-expiration": String(now + 3600), // later than that the widget has looked by itself
+    },
+    payload: { aps: { "content-changed": true } },
+  };
+}
+
 async function enrol(request, path, body, deps, now) {
   const { store, client } = deps;
   if (!(await allowed(store, `enrol:${clientScope(client)}`, LIMITS.enrol, now)))
@@ -219,7 +247,7 @@ async function routes(store, id) {
 }
 
 async function writeRoute(request, routeId, body, deps, id, now) {
-  const { store, topic: allowedTopic } = deps;
+  const { store, topic: allowedTopic, widgets } = deps;
   if (!(await allowed(store, `writes:${id}`, LIMITS.routeWrites, now)))
     return refuse(429, "too many route changes", { "retry-after": String(LIMITS.routeWrites.per) });
   const key = `route:${routeId}`;
@@ -243,13 +271,21 @@ async function writeRoute(request, routeId, body, deps, id, now) {
   if (!allowedTopic) return refuse(503, "relay has no APNs topic configured");
   if (environment !== "production")
     return refuse(400, "only production builds can receive pushes: the APNs key is production-only");
-  if (topic !== allowedTopic) return refuse(400, "this relay's APNs key serves another topic");
+  if (topic !== allowedTopic && !(widgets === true && topic === allowedTopic + WIDGET_TOPIC))
+    return refuse(400, "this relay's APNs key serves another topic");
   if (!owned.includes(routeId)) {
     // Routes that expired are forgotten here, so the cap counts only the ones still kept.
+    // A device's widgets have a route beside its notices, so each topic has its own cap.
     const alive = [];
-    for (const route of owned) if (await store.get(`route:${route}`)) alive.push(route);
+    let same = 0;
+    for (const route of owned) {
+      const kept = await stored(store, `route:${route}`);
+      if (!kept) continue;
+      alive.push(route);
+      if (kept.topic === topic) same += 1;
+    }
     owned = alive;
-    if (owned.length >= MAX_ROUTES) return refuse(409, "too many routes for this install");
+    if (same >= MAX_ROUTES) return refuse(409, "too many routes for this install");
     owned.push(routeId);
   }
   await store.put(key, JSON.stringify({ install: id, token, environment, topic }), { expirationTtl: ROUTE_TTL });
@@ -277,7 +313,7 @@ async function push(body, deps, id, now) {
   )
     return refuse(400, "invalid push");
   const route = await stored(store, `route:${routeId}`);
-  if (!route || route.install !== id) return refuse(404, "no such route");
+  if (!route || route.install !== id || route.topic.endsWith(WIDGET_TOPIC)) return refuse(404, "no such route");
   for (const [scope, limit] of [
     [`install:${id}`, LIMITS.installHour],
     [`install:${id}`, LIMITS.installDay],
@@ -286,9 +322,14 @@ async function push(body, deps, id, now) {
     if (!(await allowed(store, scope, limit, now)))
       return refuse(429, "too many pushes", { "retry-after": String(limit.per) });
   const expires = now + 12 * 3600; // a notice older than 12 hours no longer pops up (ADR 0043)
+  return deliver(store, apns, routeId, apnsRequest(route, { kind, ciphertext, collapse, expires, hint }));
+}
+
+/** Hand it to APNs once; a device Apple no longer knows loses its route. */
+async function deliver(store, apns, routeId, message) {
   let answer;
   try {
-    answer = await apns(apnsRequest(route, { kind, ciphertext, collapse, expires, hint }));
+    answer = await apns(message);
   } catch {
     answer = { status: 502, reason: "Transport" };
   }
@@ -298,6 +339,26 @@ async function push(body, deps, id, now) {
   }
   if (answer.status !== 200) return refuse(502, "apns refused");
   return json(200, { sent: true });
+}
+
+async function widgetPush(body, deps, id, now) {
+  const { store, apns, topic } = deps;
+  const value = parse(body);
+  const routeId = String(value?.route ?? "");
+  // Only the route and hz's nonce: a card, a count or a name must not even arrive here.
+  if (!ID.test(routeId) || Object.keys(value ?? {}).some((key) => key !== "route" && key !== "nonce"))
+    return refuse(400, "invalid push");
+  const route = await stored(store, `route:${routeId}`);
+  if (!route || route.install !== id || route.topic !== topic + WIDGET_TOPIC) return refuse(404, "no such route");
+  for (const [scope, limit] of [
+    [`widget-minute:${routeId}`, LIMITS.widgetMinute],
+    [`widget-day:${routeId}`, LIMITS.widgetDay],
+    [`widget-install:${id}`, LIMITS.widgetInstallDay],
+    ["widget-all", LIMITS.widgetAllDay],
+  ])
+    if (!(await allowed(store, scope, limit, now)))
+      return refuse(429, "too many pushes", { "retry-after": String(limit.per) });
+  return deliver(store, apns, routeId, widgetRequest(route, now));
 }
 
 async function answer(request, deps) {
@@ -315,13 +376,15 @@ async function answer(request, deps) {
   const routeMatch = /^\/v1\/routes\/([A-Za-z0-9_-]{16,64})$/.exec(path);
   if (routeMatch) return writeRoute(request, routeMatch[1], body, deps, id, now);
   if (request.method === "POST" && path === "/v1/push") return push(body, deps, id, now);
+  if (request.method === "POST" && path === WIDGET_PATH && deps.widgets === true) return widgetPush(body, deps, id, now);
   return refuse(404, "not found");
 }
 
 /**
  * Answer one request; never throws. `deps`: `store` (get/put/delete of strings with `expirationTtl`),
  * `now()` in seconds, `apns(request)` resolving to `{status, reason}`, `client` (the caller's address, for the
- * enrolment limit) and `topic` (the one bundle id the APNs key serves).
+ * enrolment limit), `topic` (the one bundle id the APNs key serves) and `widgets` (true once that key serves the
+ * widgets' topic too).
  */
 export async function handle(request, deps) {
   try {
