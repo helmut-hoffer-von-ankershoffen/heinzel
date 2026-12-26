@@ -17,7 +17,7 @@ from pydantic import ValidationError
 from heinzel import HeinzelError, SessionEvent, SessionStore
 from heinzel.kernel.session import _session as published_records
 from heinzel.kernel.session import _session_store as published_store
-from heinzel.services.session import _session_io, _session_store, _spine_memory
+from heinzel.services.session import _index_kept, _session_io, _session_store, _spine_memory
 from heinzel.services.session._session_io import MAX_LINE
 from heinzel.spec import _session as session_records
 
@@ -1020,6 +1020,81 @@ def test_words_read_before_never_pass_a_check_that_reading_would_fail(tmp_path, 
             sessions.body("one", "t1", expected_hash=digest)
         said.append((refused.type, str(refused.value)))
     assert said[0] == said[1]
+
+
+@pytest.fixture
+def connected(monkeypatch):
+    """The connections to an index that were opened to write to it, none being kept from before."""
+    _index_kept.close_all()
+    opened, real = [], SessionStore._open
+
+    def counted(self, root, stack, flags):
+        index = real(self, root, stack, flags)
+        opened.append(index)
+        return index
+
+    monkeypatch.setattr(SessionStore, "_open", counted)
+    yield opened
+    _index_kept.close_all()
+
+
+def test_the_next_writer_goes_on_with_the_connection_of_the_last(tmp_path, connected):
+    sessions = store(tmp_path)
+    with sessions.writer("one") as writer:
+        for number in range(5):
+            writer.append("step", data={"count": number})
+    made = len(connected)
+    with store(tmp_path).writer("two") as writer:
+        writer.append("step")
+    assert len(connected) == made
+    assert [event.data["count"] for event in sessions.read("one").events] == list(range(5))
+
+
+def test_a_connection_outlives_neither_its_file_nor_a_failed_write(tmp_path, connected, monkeypatch):
+    sessions = store(tmp_path)
+    append(sessions)
+    made = len(connected)
+    (sessions.root / "index.sqlite").unlink()
+    append(sessions, kind="turn.finished")
+    assert len(connected) > made
+    assert [head.seq for head in sessions.heads()] == [2]
+    with monkeypatch.context() as patch, sessions.writer("one") as writer:
+        patch.setattr(_session_store, "append_line", _full)
+        with pytest.raises(OSError, match="disk full"):
+            writer.append("later")
+    assert not _index_kept._kept
+    assert append(sessions, kind="later").seq == 3
+
+
+def _full(*_args):
+    msg = "disk full"
+    raise OSError(msg)
+
+
+def test_only_a_few_connections_are_kept_and_all_are_closed_at_the_end(tmp_path, connected):
+    for number in range(_index_kept.MOST + 2):
+        append(store(tmp_path / str(number)))
+    assert len(_index_kept._kept) == _index_kept.MOST
+    kept = [one.connection for one in _index_kept._kept.values()]
+    for index in set(connected) - set(kept):
+        with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+            index.execute("SELECT 1")
+    _index_kept.close_all()
+    for index in kept:
+        with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+            index.execute("SELECT 1")
+
+
+@pytest.mark.usefixtures("connected")
+def test_a_child_process_never_uses_the_connection_of_its_parent(tmp_path, monkeypatch):
+    sessions = store(tmp_path)
+    append(sessions)
+    kept = next(iter(_index_kept._kept.values())).connection
+    monkeypatch.setattr(_index_kept.os, "getpid", lambda: -1)
+    with _session_io.directory(sessions.root) as root:
+        assert _index_kept.take(sessions.root, root) is None
+    assert kept.execute("SELECT count(*) FROM sessions").fetchone()[0] == 1, "nor closes it"
+    kept.close()
 
 
 @pytest.mark.parametrize("asked", ["heads", "read", "append", "indexed page", "writer"])

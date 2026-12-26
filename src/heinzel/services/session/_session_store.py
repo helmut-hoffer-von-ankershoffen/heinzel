@@ -25,6 +25,7 @@ from typing import Final, cast
 
 from pydantic import JsonValue, TypeAdapter, ValidationError
 
+from heinzel.services.session import _index_kept
 from heinzel.services.session._session_io import (
     ID,
     JSON_VALUE,
@@ -571,8 +572,7 @@ class SessionStore:
         with contextlib.suppress(FileNotFoundError, sqlite3.DatabaseError, HeinzelError):
             with _lock(root, "index.lock", wait=True, shared=True), contextlib.ExitStack() as opened:
                 index = self._open(root, opened, os.O_RDWR)
-                versions = index.execute("SELECT (SELECT version FROM meta), (SELECT version FROM digest_meta)")
-                known = tuple(versions.fetchone()) == (self.projection_version, _EXACT_LINES)
+                known = self._is_current(index)
                 rows = _rows(index, session)
                 answer = question(index, rows)
             # Rows first, then the disk: a spine that still matches has not changed since they were read.
@@ -586,23 +586,51 @@ class SessionStore:
         # Lock order: an optional session lock, then this short global index lock. Reindex takes no session locks.
         # With a session only its spine is brought up to date: each of the others is when somebody asks for it.
         with _lock(root, "index.lock", wait=True), contextlib.ExitStack() as opened:
-            index = self._connect(root, opened)
-            self._sync(root, index, session=session)
-            marker = index.execute("SELECT version FROM digest_meta").fetchone()
-            if marker is None or marker["version"] != _EXACT_LINES:
-                index.execute("DELETE FROM digest_meta")
-                index.execute("INSERT INTO digest_meta VALUES (?)", (_EXACT_LINES,))
+            index = self._current(root, opened)
+            if index is not None:
+                self._sync(root, index, session=session)
+            else:
+                index = self._connect(root, opened)
+                self._sync(root, index, session=session)
+                marker = index.execute("SELECT version FROM digest_meta").fetchone()
+                if marker is None or marker["version"] != _EXACT_LINES:
+                    index.execute("DELETE FROM digest_meta")
+                    index.execute("INSERT INTO digest_meta VALUES (?)", (_EXACT_LINES,))
             # Publish schema, versions and synchronized checkpoints in one fully durable transaction.
             index.commit()
             yield index
             index.commit()
+            opened.pop_all()  # it did all it was asked: the next writer goes on with it
+            _index_kept.put(self.root, root, index)
+
+    def _is_current(self, index: sqlite3.Connection) -> bool:
+        found = index.execute(
+            "SELECT (SELECT version FROM meta), (SELECT version FROM digest_meta), (SELECT count(*) FROM sqlite_master"
+            " WHERE type = 'table' AND name IN ('sessions', 'events', 'event_lines'))"
+        )
+        return tuple(found.fetchone()) == (self.projection_version, _EXACT_LINES, 3)
+
+    def _current(self, root: int, opened: contextlib.ExitStack) -> sqlite3.Connection | None:
+        """An index that is there with this schema and these versions; None if it must be made, brought up or mended."""
+        with contextlib.suppress(FileNotFoundError, sqlite3.DatabaseError), contextlib.ExitStack() as mine:
+            index = _index_kept.take(self.root, root)
+            if index is not None:
+                mine.callback(index.close)
+            else:
+                index = self._open(root, mine, os.O_RDWR)
+                index.execute("PRAGMA synchronous = FULL")
+                index.execute("PRAGMA journal_mode = TRUNCATE")  # as durable as deleting it, for less work
+            if self._is_current(index):
+                opened.push(mine.pop_all())
+                return index
+        return None
 
     def _open(self, root: int, opened: contextlib.ExitStack, flags: int) -> sqlite3.Connection:
         descriptor = open_file(root, "index.sqlite", flags)
         try:
             before = os.fstat(descriptor)
             root_before = os.fstat(root)
-            index = sqlite3.connect(self.root / "index.sqlite", timeout=30)
+            index = sqlite3.connect(self.root / "index.sqlite", timeout=30, check_same_thread=False)
             opened.callback(index.close)
             after = os.stat("index.sqlite", dir_fd=root, follow_symlinks=False)
             root_after = self.root.stat(follow_symlinks=False)
