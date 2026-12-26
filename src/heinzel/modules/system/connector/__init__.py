@@ -66,7 +66,12 @@ SIGN_IN_HEADS = frozenset({"cli", "web"})
 Live = Annotated[bool, Field(description="Ask the vendor too: confirms the account and which grants hold.")]
 Allow = Annotated[
     list[str] | None,
-    Field(description="A grant to add, such as `calendar-write`, as `access` lists them; repeat for each."),
+    Field(
+        description=(
+            "A grant to add, such as `calendar-write`, as `access` lists them; repeat for each. Without any, what "
+            "you allowed last time."
+        )
+    ),
 ]
 Wait = Annotated[
     bool,

@@ -58,18 +58,30 @@ and stores its own credentials; hz only needs to start it, show the page and rea
   that a grant takes effect only on the vendor's consent page, from the person's click. Only the CLI waits for the
   sign-in; on the web head `connect` returns at once, and the page opens through `show` or `open`.
 
-### Amendment 2026-12-25: one press, from any device
+### Amendment: one press, from any device
 
 A person in front of their calendar's "could not be read" was told to run a command, and on a tablet was only told to
 go to the computer. So the button stands wherever such a finding stands, on every paired device, and one press is all:
 
 - **`connect --show`** opens the consent page on the machine hz runs on as soon as the vendor's tool names it. The web
   head asks for it on every device, because the vendor's answer goes to a local address there: opened on the device at
-  hand, that page could not complete. `open` stays for opening it again. After a cancel or the time limit nothing
-  opens any more. The flow says whether a browser took the page (`opened`).
+  hand, that page could not complete. `open` stays for opening it again. From a cancel or the time limit on nothing
+  opens any more, also while the tool still stops. The flow says whether a browser took the page (`opened`).
 - **`access` names the computer** (its name in System Settings, else its host name), so that another device can say
   "Go to '<name>': the page is open there". A vendor whose page finishes anywhere (`finish_on` `anywhere`, a device
   code) opens in the browser at hand instead.
+- **One press never asks for more than the person chose, and takes nothing away unnoticed.** `access` says what it
+  would ask for (`asks`): what holds or is needed, and what was allowed the last time a sign-in through hz succeeded.
+  Every card, the connector's page included, says it in one line with a way to change it. hz keeps the names of those
+  grants for each connector (`<state>/sign-in-grants/`), nothing of the account. A sign-out and `hz setup` of the
+  connector, which may sign in with others, forget them, and nothing is asked for a capability the person has since
+  given to another connector or to none. When hz does not know what was allowed (`remembered` is false) and the vendor
+  does not say either, the card asks "Read only, or read and change?" first, and names what neither asks for. `gws auth
+  status` names the scopes of a sign-in Google still accepts, by asking Google for a new token; of one that ended, which
+  is when the card stands there, it can't.
+- **A sign-in names its account** once it worked. The vendor's page is answered at another place than the press, and a
+  tool may not check who answered (`gws` checks no `state`), so a strange account must be seen. When the tool does not
+  say who it was, hz asks the vendor once.
 - **A sign-in that runs is one for all heads**: whoever looks sees it and can cancel it, also when it was started on
   another device.
 - **Not taken: finishing on the other device.** `gws` takes the answer at a random port of its own machine and checks

@@ -58,7 +58,7 @@ describe("footer system health", () => {
       "/api/system/connector/connect": { id: "from-the-bar", state: "starting" },
       "/api/system/connector/flow": () => {
         health.mockReturnValue(report("up"));
-        return { id: "from-the-bar", state: "succeeded", message: "Signed in to Google." };
+        return { id: "from-the-bar", state: "succeeded", message: "Signed in to Google.", account: "mira@example.com" };
       },
     });
     render(
@@ -75,7 +75,7 @@ describe("footer system health", () => {
     const button = await screen.findByRole("button", { name: "Sign in to Google" });
     await waitFor(() => expect(button).toBeEnabled());
     fireEvent.click(button);
-    expect(await screen.findByText(/^Signed in to Google\. It is read again now\./)).toBeVisible();
+    expect(await screen.findByText("Signed in to Google as mira@example.com. It is read again now.")).toBeVisible();
     expect(await screen.findByRole("button", { name: "System health, OK" })).toBeVisible();
     expect(screen.queryByRole("button", { name: "Sign in to Google" })).not.toBeInTheDocument();
     expect(calls.filter((call) => call.method === "POST")).toHaveLength(1);

@@ -3498,7 +3498,7 @@ $ hz system connector connect [OPTIONS] {name}
 
 **Options**:
 
-* `--allow <list[str]>`: A grant to add, such as `calendar-write`, as `access` lists them; repeat for each.
+* `--allow <list[str]>`: A grant to add, such as `calendar-write`, as `access` lists them; repeat for each. Without any, what you allowed last time.
 * `--wait / --no-wait`: Wait here until it ends, opening the consent page in this machine&#x27;s browser; only where a person is told (the terminal). Elsewhere it returns at once: poll `flow`, open the page with `open`.  [default: wait]
 * `--show / --no-show`: Open the consent page in the browser of the computer hz runs on as soon as it is there, without waiting for the end: what the web app&#x27;s one button asks for.  [default: no-show]
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.

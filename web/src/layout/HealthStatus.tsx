@@ -61,7 +61,11 @@ export function HealthStatus() {
         ) : (
           <p>{t("health.empty")}</p>
         )}
-        {signedIn && <p role="status">{t("signIn.done", { title: signedIn })}</p>}
+        {signedIn && (
+          <p role="status" className="wrap-anywhere">
+            {signedIn}
+          </p>
+        )}
         {problems.slice(0, 3).map((check) => (
           <Finding key={`${check.module}:${check.name}`} module={check.module} check={check} />
         ))}

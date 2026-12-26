@@ -1,19 +1,20 @@
 // A sign-in that worked, said for a moment where its card stood: the card itself is gone as soon as the calendar and the
 // checks were read again, so without this line nobody would hear that it worked.
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { t } from "@/i18n";
 
 const SAID_FOR = 30_000;
 
-type Done = { title: string; at: number };
+type Done = { title: string; account: string; at: number };
 let last: Done | null = null;
 const told = new Set<string>();
 const listeners = new Set<() => void>();
 
 /** `title`'s sign-in `flow` worked: said once, however many cards watched it. False for all but the first. */
-export function announceSignedIn(flow: string, title: string): boolean {
+export function announceSignedIn(flow: string, title: string, account = ""): boolean {
   if (told.has(flow)) return false;
   told.add(flow);
-  last = { title, at: Date.now() };
+  last = { title, account, at: Date.now() };
   for (const listener of listeners) listener();
   return true;
 }
@@ -29,7 +30,7 @@ const subscribe = (listener: () => void) => {
   return () => void listeners.delete(listener);
 };
 
-/** The vendor somebody signed in to within the last half minute, by its name for people; else null. */
+/** That somebody signed in within the last half minute, to which vendor and as whom; else null. */
 export function useSignedIn(): string | null {
   const done = useSyncExternalStore(subscribe, () => last);
   const [now, setNow] = useState(() => Date.now());
@@ -40,5 +41,7 @@ export function useSignedIn(): string | null {
     const id = window.setTimeout(() => setNow(Date.now()), Math.max(0, done.at + SAID_FOR - Date.now()) + 50);
     return () => window.clearTimeout(id);
   }, [done]);
-  return done && left > 0 ? done.title : null;
+  if (!done || left <= 0) return null;
+  const { title, account } = done;
+  return account ? t("signIn.doneAs", { title, account }) : t("signIn.done", { title });
 }

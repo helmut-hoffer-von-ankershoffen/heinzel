@@ -124,6 +124,16 @@ class Access(BaseModel):
     name: str = Field(description="Qualified name of the module, as `hz system connector list` names it.")
     title: str = Field(description="Its name for people, e.g. `Google`.")
     status: SignInStatus = Field(description="Who is signed in, which grants hold, and whether the tool can run.")
+    asks: list[str] = Field(
+        default_factory=list,
+        description="The grants a sign-in asks for when nothing else is chosen: what holds or is needed, and what the "
+        "person allowed last time.",
+    )
+    remembered: bool = Field(
+        default=False,
+        description="Whether hz knows what the person allowed last time. If not, and a grant's state is unknown, a "
+        "head lets them choose first, so that a new sign-in takes nothing away unnoticed.",
+    )
     computer: str = Field(
         default="", description="What the computer hz runs on is called: the sign-in finishes there; empty if unknown."
     )

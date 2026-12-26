@@ -30665,6 +30665,14 @@
       "heinzel__modules__system__connector___models__Access": {
         "description": "A connector's sign-in as its own provider sees it: account, grants, and what can be done (ADR 0136).",
         "properties": {
+          "asks": {
+            "description": "The grants a sign-in asks for when nothing else is chosen: what holds or is needed, and what the person allowed last time.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Asks",
+            "type": "array"
+          },
           "computer": {
             "default": "",
             "description": "What the computer hz runs on is called: the sign-in finishes there; empty if unknown.",
@@ -30692,6 +30700,12 @@
             "description": "Qualified name of the module, as `hz system connector list` names it.",
             "title": "Name",
             "type": "string"
+          },
+          "remembered": {
+            "default": false,
+            "description": "Whether hz knows what the person allowed last time. If not, and a grant's state is unknown, a head lets them choose first, so that a new sign-in takes nothing away unnoticed.",
+            "title": "Remembered",
+            "type": "boolean"
           },
           "status": {
             "$ref": "#/components/schemas/SignInStatus",
@@ -33039,7 +33053,7 @@
                 "type": "null"
               }
             ],
-            "description": "A grant to add, such as `calendar-write`, as `access` lists them; repeat for each.",
+            "description": "A grant to add, such as `calendar-write`, as `access` lists them; repeat for each. Without any, what you allowed last time.",
             "title": "Allow"
           },
           "name": {

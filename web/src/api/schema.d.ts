@@ -23279,6 +23279,11 @@ export interface components {
          */
         heinzel__modules__system__connector___models__Access: {
             /**
+             * Asks
+             * @description The grants a sign-in asks for when nothing else is chosen: what holds or is needed, and what the person allowed last time.
+             */
+            asks?: string[];
+            /**
              * Computer
              * @description What the computer hz runs on is called: the sign-in finishes there; empty if unknown.
              * @default
@@ -23297,6 +23302,12 @@ export interface components {
              * @description Qualified name of the module, as `hz system connector list` names it.
              */
             name: string;
+            /**
+             * Remembered
+             * @description Whether hz knows what the person allowed last time. If not, and a grant's state is unknown, a head lets them choose first, so that a new sign-in takes nothing away unnoticed.
+             * @default false
+             */
+            remembered: boolean;
             /** @description Who is signed in, which grants hold, and whether the tool can run. */
             status: components["schemas"]["SignInStatus"];
             /**
@@ -24557,7 +24568,7 @@ export interface components {
         system_connector_connect_Input: {
             /**
              * Allow
-             * @description A grant to add, such as `calendar-write`, as `access` lists them; repeat for each.
+             * @description A grant to add, such as `calendar-write`, as `access` lists them; repeat for each. Without any, what you allowed last time.
              */
             allow?: string[] | null;
             /**

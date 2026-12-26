@@ -55,6 +55,7 @@ from heinzel.kernel import (
 from heinzel.services.core._config_place import placed
 from heinzel.services.core._config_problem import in_words
 from heinzel.services.core._error_kind import broke
+from heinzel.services.core._sign_in_grants import SignInGrants
 
 if TYPE_CHECKING:
     from heinzel.kernel import _head_view
@@ -393,7 +394,10 @@ class Runner:
         elif offer_skip and not let.required and not ask(f"Set up {record.qualname} now?"):
             return Outcome.SKIPPED
         self._require_tools(record)
-        self.kernel.call(let.func)
+        try:
+            self.kernel.call(let.func)
+        finally:  # it may have signed in with other permissions than hz knows of
+            SignInGrants(self.kernel.settings.state_dir).forget(record.qualname)
         return Outcome.DONE
 
     def _require_tools(self, record: ModuleRecord) -> None:

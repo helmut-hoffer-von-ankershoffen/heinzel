@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { authorityEpoch, notifyAuthorityChange } from "@/api/token";
 import * as browser from "@/lib/browser";
 import { mockApi } from "@/test/render";
@@ -100,26 +100,26 @@ it.each([undefined, "", "   "])("does not show entry instructions for an empty c
   client.clear();
 });
 
-const googleGrant = (id: string, title: string, defaultGrant: boolean) => ({
+const about = (id: string, capability: string, state = "unknown") => ({
   grant: {
     id,
-    title,
-    explanation: `Allows ${title}`,
-    default: defaultGrant,
-    capability: null,
+    title: id,
+    explanation: `Allows ${id}`,
+    default: ["docs-read", "calendar-read"].includes(id),
+    capability,
     modes: [id.endsWith("write") ? "write" : "read"],
     scopes: [],
   },
-  state: "unknown",
+  state,
   needed: false,
 });
 const googleGrants = [
-  googleGrant("docs-read", "Read Docs", true),
-  googleGrant("calendar-read", "Read Calendar", true),
-  googleGrant("mail-read", "Read Gmail", false),
-  googleGrant("calendar-write", "Change Calendar", false),
-  googleGrant("docs-write", "Change Docs", false),
-  googleGrant("mail-write", "Change Gmail", false),
+  about("docs-read", "documents"),
+  about("calendar-read", "calendar"),
+  about("mail-read", "mail"),
+  about("calendar-write", "calendar"),
+  about("docs-write", "documents"),
+  about("mail-write", "mail"),
 ];
 const googleAccess = (grants: unknown[] = googleGrants, tool = "ready") => ({
   name: "google",
@@ -127,52 +127,6 @@ const googleAccess = (grants: unknown[] = googleGrants, tool = "ready") => ({
   status: { signed_in: false, account: "", grants, tool, install: "", problem: "", live: false },
   flow: null,
   message: "",
-});
-
-it.each([false, true])(
-  "requests only the chosen Google access and asks nothing before it (custom: %s)",
-  async (custom) => {
-    const { calls } = mockApi({
-      "/api/system/connector/access": googleAccess(),
-      "/api/system/connector/connect": { ...waiting, progress: { ...waiting.progress, code: "" } },
-      "/api/system/connector/flow": waiting,
-    });
-    const { client } = setup("google");
-    const user = userEvent.setup();
-    expect(await screen.findByText(/Google Docs, Sheets, Slides, Drive, Calendar and Gmail/)).toBeVisible();
-    const primary = screen.getByRole("button", { name: "Sign in to Google with read and write access" });
-    expect(primary).toBeEnabled();
-    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
-    if (custom) {
-      await user.click(screen.getByRole("button", { name: "Customize permissions" }));
-      expect(screen.getByText(/Select any optional permissions you want to keep/)).toBeVisible();
-      const docsRead = screen.getByRole("checkbox", { name: /Read Docs/ });
-      expect(docsRead).toBeChecked();
-      expect(docsRead).toBeDisabled();
-      expect(screen.getByRole("checkbox", { name: /Read Gmail/ })).not.toBeChecked();
-      expect(screen.getByRole("checkbox", { name: /Change Docs/ })).not.toBeChecked();
-      await user.click(screen.getByRole("checkbox", { name: /Change Calendar/ }));
-      await user.click(screen.getByRole("button", { name: "Sign in to Google with selected permissions" }));
-    } else await user.click(primary);
-    await screen.findByRole("button", { name: "Open Google’s sign-in page" });
-    const writes = calls.filter((call) => call.method === "POST");
-    expect(writes).toHaveLength(1);
-    expect(await writes[0]?.json()).toEqual({
-      name: "google",
-      allow: custom ? ["calendar-write"] : googleGrants.map(({ grant }) => grant.id),
-      wait: false,
-      show: true,
-    });
-    client.clear();
-  },
-);
-
-it("does not offer one-click Google access when a read or write permission is missing", async () => {
-  mockApi({ "/api/system/connector/access": googleAccess(googleGrants.slice(0, 5)) });
-  const { client } = setup("google");
-  await screen.findByText(/Google Docs, Sheets/);
-  expect(screen.getByRole("button", { name: "Sign in to Google with read and write access" })).toBeDisabled();
-  client.clear();
 });
 
 const chatGrant = (id: string, title: string, state: string, needed: boolean, scopes: string[]) => ({
@@ -263,25 +217,89 @@ it("says what only the vendor's settings can change, links there, and holds a si
 
 const page = { url: "https://example.invalid/consent", finish_on: "host" };
 
-it("on a card one press asks Google for everything it is used for, as `hz setup google` does", async () => {
-  const { calls } = mockApi({
-    "/api/system/connector/access": { ...googleAccess(), computer: "Kitchen Mac" },
-    "/api/system/connector/connect": { id: "one-press", state: "starting" },
-    "/api/system/connector/flow": { id: "one-press", state: "waiting", opened: true, progress: page },
-  });
-  const { client } = setup("google", { brief: true });
-  expect(await screen.findByText(/Google asks for read and write access/)).toBeVisible();
-  expect(screen.queryByRole("button", { name: "Customize permissions" })).not.toBeInTheDocument();
-  await userEvent.setup().click(screen.getByRole("button", { name: "Sign in to Google" }));
+const asking = (asks: string[], remembered = true, grants: unknown[] = googleGrants) => ({
+  "/api/system/connector/access": { ...googleAccess(grants), asks, remembered, computer: "Kitchen Mac" },
+  "/api/system/connector/connect": { id: "pressed", state: "starting" },
+  "/api/system/connector/flow": { id: "pressed", state: "waiting", opened: true, progress: page },
+});
+const READING = ["docs-read", "calendar-read"];
+type Calls = ReturnType<typeof mockApi>["calls"];
+const pressed = async (calls: Calls) => {
   expect(await screen.findByText(/^Google’s page is open in your browser\./)).toBeVisible();
   const writes = calls.filter((call) => call.method === "POST");
   expect(writes).toHaveLength(1);
-  expect(await writes[0]?.json()).toEqual({
-    name: "google",
-    allow: googleGrants.map(({ grant }) => grant.id),
-    wait: false,
-    show: true,
+  return writes[0]?.json();
+};
+
+describe.each([true, false])("what Google is asked for, on a card: %s", (brief) => {
+  it("is what was allowed last time, said in one line, and one press asks for no more", async () => {
+    const { calls } = mockApi(asking(READING));
+    const { client } = setup("google", { brief });
+    expect(await screen.findByText(/^Files and calendar, read only/)).toBeVisible();
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Sign in to Google" }));
+    // Nothing is named here: hz asks for what it said.
+    expect(await pressed(calls)).toEqual({ name: "google", wait: false, show: true });
+    client.clear();
   });
+
+  it.each([
+    ["Read only: sign in to Google", READING],
+    ["Read and change: sign in to Google", [...READING, "calendar-write", "docs-write"]],
+  ])("is asked first when nobody knows what was allowed: %s", async (button, allow) => {
+    const { calls } = mockApi(asking(READING, false));
+    const { client } = setup("google", { brief });
+    expect(await screen.findByText("Read only, or read and change?")).toBeVisible();
+    // Mail may have been allowed before too: it is not taken away without a word.
+    expect(screen.getByText(/^For files and calendar\..* Not asked for: mail\.$/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Sign in to Google" })).not.toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole("button", { name: button }));
+    expect(await pressed(calls)).toEqual({ name: "google", allow, wait: false, show: true });
+    client.clear();
+  });
+
+  it("can be chosen one by one, also before anything is known", async () => {
+    const { calls } = mockApi(asking(READING, false));
+    const { client } = setup("google", { brief });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Choose each: what Google is asked for" }));
+    await user.click(screen.getByRole("checkbox", { name: /mail-read/ }));
+    expect(screen.getByText(/^Files, calendar and mail, read only/)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Sign in to Google" }));
+    expect(await pressed(calls)).toEqual({ name: "google", allow: [...READING, "mail-read"], wait: false, show: true });
+    client.clear();
+  });
+
+  it("can be changed, starting from last time", async () => {
+    const { calls } = mockApi(asking([...READING, "calendar-write"]));
+    const { client } = setup("google", { brief });
+    const user = userEvent.setup();
+    expect(await screen.findByText(/^Files and calendar, read only; change calendar/)).toBeVisible();
+    const change = screen.getByRole("button", { name: "Change what Google is asked for" });
+    expect(change).toHaveAttribute("aria-expanded", "false");
+    await user.click(change);
+    expect(screen.getByRole("checkbox", { name: /docs-read/ })).toBeDisabled(); // the connector needs it anyway
+    await user.click(screen.getByRole("checkbox", { name: /calendar-write/ }));
+    expect(screen.getByText(/^Files and calendar, read only ·/)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Sign in to Google" }));
+    expect(await pressed(calls)).toEqual({ name: "google", allow: READING, wait: false, show: true });
+    client.clear();
+  });
+});
+
+it("says when everything asked for may be changed", async () => {
+  mockApi(asking(googleGrants.map(({ grant }) => grant.id)));
+  const { client } = setup("google", { brief: true });
+  expect(await screen.findByText(/^Files, calendar and mail, read and change/)).toBeVisible();
+  client.clear();
+});
+
+it("asks nothing first when the vendor says itself what holds", async () => {
+  const told = [about("docs-read", "documents", "granted"), about("docs-write", "documents", "missing")];
+  mockApi(asking(["docs-read"], false, told));
+  const { client } = setup("google", { brief: true });
+  expect(await screen.findByText(/^Files, read only/)).toBeVisible();
+  expect(screen.queryByText("Read only, or read and change?")).not.toBeInTheDocument();
   client.clear();
 });
 
@@ -355,12 +373,18 @@ it("reads the calendar and the checks again by itself once it worked", async () 
   const { calls } = mockApi({
     "/api/system/connector/access": { ...googleAccess(), computer: "Kitchen Mac" },
     "/api/system/connector/connect": { id: "worked", state: "starting" },
-    "/api/system/connector/flow": { id: "worked", state: "succeeded", message: "Signed in to Google." },
+    "/api/system/connector/flow": {
+      id: "worked",
+      state: "succeeded",
+      message: "Signed in to Google.",
+      account: "mira@example.com",
+    },
   });
   const { client } = setup("google", { brief: true });
   const again = vi.spyOn(client, "invalidateQueries");
   await userEvent.setup().click(await screen.findByRole("button", { name: "Sign in to Google" }));
-  expect(await screen.findByText("Signed in to Google.")).toBeVisible();
+  // Whose account it is, so that a strange one is noticed.
+  expect(await screen.findByText("Signed in to Google. The account is mira@example.com.")).toBeVisible();
   await waitFor(() =>
     expect(again.mock.calls.map(([filter]) => filter?.queryKey)).toEqual(
       expect.arrayContaining([["org"], ["system", "doctor"], ["system", "connector", "list"]]),

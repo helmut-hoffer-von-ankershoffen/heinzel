@@ -43,10 +43,12 @@ function UnreadTile({ problem, onOpen }: { problem: string; onOpen?: () => void 
 }
 
 /** After a sign-in that worked, when the day has nothing to show: said for a moment where the card stood. */
-function SignedInTile({ title }: { title: string }) {
+function SignedInTile({ said }: { said: string }) {
   return (
     <li className="min-w-0 self-start rounded-lg border-l-4 border-l-ok bg-card p-3 text-sm shadow-sm">
-      <p role="status">{t("signIn.done", { title })}</p>
+      <p role="status" className="wrap-anywhere">
+        {said}
+      </p>
     </li>
   );
 }
@@ -58,7 +60,7 @@ export function MeetingTile({ onOpen }: { onOpen?: () => void }) {
   if (cards.data?.problem)
     return notConnected(cards.data.problem) ? null : <UnreadTile problem={cards.data.problem} onOpen={onOpen} />;
   if (!cards.data || !(cards.data.first || cards.data.asked || cards.data.overlap || cards.data.unread))
-    return signedIn ? <SignedInTile title={signedIn} /> : null;
+    return signedIn ? <SignedInTile said={signedIn} /> : null;
   return (
     <li
       data-widget="meeting-tile"
@@ -67,8 +69,8 @@ export function MeetingTile({ onOpen }: { onOpen?: () => void }) {
     >
       {onOpen && <OpenCalendar onOpen={onOpen} />}
       {signedIn && (
-        <p role="status" className="pt-1 pr-10 pl-1 text-xs text-muted-foreground">
-          {t("signIn.done", { title: signedIn })}
+        <p role="status" className="pt-1 pr-10 pl-1 text-xs wrap-anywhere text-muted-foreground">
+          {signedIn}
         </p>
       )}
       {/* Only the first line leaves room for the button in the corner; the cards below take the whole width. */}

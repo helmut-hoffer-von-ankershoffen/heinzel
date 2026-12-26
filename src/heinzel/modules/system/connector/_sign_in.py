@@ -20,8 +20,11 @@ from datetime import UTC, datetime
 
 from heinzel import HeinzelError, Kernel, Prompter
 from heinzel.kernel import (
+    CAPABILITIES,
     FLOW_ENDED,
+    CapabilityView,
     GrantStatus,
+    ProviderLet,
     SignInLet,
     SignInOutcome,
     SignInProgress,
@@ -30,6 +33,7 @@ from heinzel.kernel import (
 )
 from heinzel.modules.system.connector._models import Access, SignInFlow
 from heinzel.services.core._computer import computer_name
+from heinzel.services.core._sign_in_grants import SignInGrants
 
 TIMEOUT = 900.0
 """Seconds a sign-in may wait for the person's consent before its tool is stopped."""
@@ -66,6 +70,7 @@ class _Running:
     flow: SignInFlow
     stop: threading.Event = field(default_factory=threading.Event)
     done: threading.Event = field(default_factory=threading.Event)
+    timer: threading.Timer | None = None
     timed_out: bool = False
     cancelled: bool = False
 
@@ -81,6 +86,7 @@ class SignIns:
         self.clock: Callable[[], datetime] = _now
         self.opener: Callable[[str], None] = _open
         self.timeout = TIMEOUT
+        self._grants = SignInGrants(kernel.settings.state_dir)
 
     def _let(self, name: str) -> SignInLet:
         lets = {record.qualname: let for record, let in self._kernel.lets(SignInLet)}
@@ -116,13 +122,51 @@ class SignIns:
         return status.model_copy(update={"grants": [s for s in status.grants if s.grant.id in declared] + missing})
 
     def access(self, name: str, title: str, *, live: bool = False) -> Access:
-        """`name`'s sign-in status, and its latest sign-in run here.
+        """`name`'s sign-in status, what one press would ask for, and its latest sign-in run here.
 
         Raises:
             HeinzelError: If the connector has no sign-in hz can run.
         """
-        status = self._status(self._let(name), live=live)
-        return Access(name=name, title=title, status=status, computer=computer_name(), flow=self._latest(name))
+        let = self._let(name)
+        status = self._status(let, live=live)
+        asks = self._asks(name, let, status)
+        return Access(
+            name=name,
+            title=title,
+            status=status,
+            asks=[grant.id for grant in let.grants if grant.id in asks],
+            remembered=self._grants.of(name) is not None,
+            computer=computer_name(),
+            flow=self._latest(name),
+        )
+
+    def _asks(
+        self, name: str, let: SignInLet, status: SignInStatus, allow: frozenset[str] = frozenset()
+    ) -> frozenset[str]:
+        """What a sign-in asks for: what holds or is needed, and `allow`; without it, what was allowed last time.
+
+        Of last time, only what the vendor does not say the person took back there, and nothing for a capability the
+        person has since given to another connector or to none. With nothing of all that, a first sign-in's defaults.
+        """
+        if not allow:
+            removed = {s.grant.id for s in status.grants if s.state == "missing"} if status.signed_in else set[str]()
+            before = (self._grants.of(name) or frozenset()) - removed
+            allow = frozenset(
+                grant.id for grant in let.grants if grant.id in before and not self._declined(name, grant.capability)
+            )
+        return wanted(status.grants, allow) or frozenset(g.id for g in let.grants if g.default)
+
+    def _declined(self, name: str, capability: str | None) -> bool:
+        """Whether the person chose something other than connector `name` for `capability`, `none` included."""
+        if capability is None or capability not in CAPABILITIES:
+            return False
+        serving, how = self._kernel.resolve(CapabilityView).bindings(capability)
+        own = {
+            provider.adapter
+            for record, provider in self._kernel.lets(ProviderLet)
+            if record.qualname == name and provider.capability == capability
+        }
+        return how in {"configured", "off"} and own.isdisjoint(serving)
 
     def _latest(self, name: str) -> SignInFlow | None:
         with self._lock:
@@ -134,8 +178,11 @@ class SignIns:
     ) -> SignInFlow:
         """Start `name`'s sign-in asking for what it holds or needs plus `allow`; wait for it when `wait`.
 
+        With nothing in `allow` it adds what the person allowed last time, so that one press never asks for more.
+
         A sign-in of the same connector still running is stopped first: the person asked again. With `show` the
-        consent page opens in this computer's browser as soon as the tool names it, so one press is enough.
+        consent page opens in this computer's browser as soon as the tool names it, so one press is enough; one that
+        finishes anywhere is left to the browser at hand, unless the caller waits here.
 
         Raises:
             HeinzelError: If there is no such sign-in, a grant in `allow` is unknown, or its tool can't run.
@@ -151,8 +198,7 @@ class SignIns:
             fix = f" Install it: {status.install}" if status.install else ""
             msg = f"{name}'s sign-in can't run: {status.problem or 'its tool is ' + status.tool}.{fix}"
             raise HeinzelError(msg)
-        # Nothing holds, is needed or allowed (nothing bound yet): a first sign-in asks for the defaults.
-        grants = wanted(status.grants, allow) or frozenset(g.id for g in let.grants if g.default)
+        grants = self._asks(name, let, status, allow)
         provider = self._provider(let)
         running = _Running(
             SignInFlow(
@@ -173,11 +219,11 @@ class SignIns:
         for other in others:  # its tool may hold the vendor's loopback callback port the new one needs
             other.done.wait(_STOP_GRACE)
         progress = self._reporter(running, prompter if wait else None, show=show or wait)
-        thread = threading.Thread(target=self._run, args=(running, provider, grants, progress), daemon=True)
-        timer = threading.Timer(self.timeout, self._expire, args=(running,))
-        timer.daemon = True
+        thread = threading.Thread(target=self._run, args=(running, let, provider, grants, progress), daemon=True)
+        running.timer = threading.Timer(self.timeout, self._expire, args=(running,))
+        running.timer.daemon = True
         thread.start()
-        timer.start()
+        running.timer.start()
         if wait:
             try:
                 running.done.wait()
@@ -186,14 +232,16 @@ class SignIns:
                 running.stop.set()
                 running.done.wait(_STOP_GRACE)
                 raise
-            finally:
-                timer.cancel()
         return self.flow(running.flow.id)
 
     def _reporter(
         self, running: _Running, prompter: Prompter | None, *, show: bool
     ) -> Callable[[SignInProgress], None]:
-        """What the provider calls with the consent page: opened here once with `show`; a waiting caller is told."""
+        """What the provider calls with the consent page: opened here once with `show`; a waiting caller is told.
+
+        A page that finishes anywhere opens here only for a caller who waits here: the web app offers it in the
+        browser at hand.
+        """
         shown = threading.Event()
 
         def progress(update: SignInProgress) -> None:
@@ -201,7 +249,7 @@ class SignIns:
                 if running.flow.state in FLOW_ENDED or running.stop.is_set():
                     return
                 running.flow = running.flow.model_copy(update={"state": "waiting", "progress": update})
-            if not show or shown.is_set():
+            if not show or shown.is_set() or (prompter is None and update.finish_on != "host"):
                 return
             shown.set()
             if prompter is not None:
@@ -213,8 +261,13 @@ class SignIns:
 
         return progress
 
-    def _show(self, running: _Running, url: str) -> str:
-        """Open the consent page here, note on the sign-in whether a browser took it; what went wrong, else empty."""
+    def _show(self, running: _Running, url: str) -> str | None:
+        """Open the consent page here and note on the sign-in whether a browser took it.
+
+        What went wrong, else empty; None when the sign-in was told to stop, after which nothing opens any more.
+        """
+        if running.stop.is_set():
+            return None
         problem = ""
         try:
             self.opener(url)
@@ -227,6 +280,7 @@ class SignIns:
     def _run(
         self,
         running: _Running,
+        let: SignInLet,
         provider: SignInProvider,
         grants: frozenset[str],
         progress: Callable[[SignInProgress], None],
@@ -235,6 +289,10 @@ class SignIns:
         outcome = SignInOutcome(state="failed", message="The sign-in stopped unexpectedly.")
         try:
             outcome = provider.sign_in(grants, progress, running.stop)
+            if outcome.state == "succeeded":
+                self._grants.keep(running.flow.connector, grants)
+                if not outcome.account:  # the person must see whose account it is: a strange one is noticed only so
+                    outcome = outcome.model_copy(update={"account": self._status(let, live=True).account})
         except HeinzelError as exc:
             outcome = SignInOutcome(state="failed", message=str(exc))
         except Exception as exc:  # noqa: BLE001 - isolate plugins; their messages may carry what a page shouldn't show
@@ -256,6 +314,8 @@ class SignIns:
                     update={"state": state, "message": message, "account": outcome.account, "ended_at": self.clock()}
                 )
         finally:
+            if running.timer is not None:
+                running.timer.cancel()
             running.done.set()
 
     def _expire(self, running: _Running) -> None:
@@ -307,8 +367,9 @@ class SignIns:
         """Open the sign-in's consent page in the default browser of the machine hz runs on.
 
         Raises:
-            HeinzelError: If the sign-in is unknown, has no consent page (yet), ended, or no browser opens.
+            HeinzelError: If the sign-in is unknown, has no consent page (yet), ended or stops, or no browser opens.
         """
+        running = self._running(flow)
         current = self.flow(flow)
         if current.state in FLOW_ENDED:
             msg = f"The sign-in already ended ({current.state}); start a new one."
@@ -316,7 +377,11 @@ class SignIns:
         if current.progress is None:
             msg = "The sign-in has no consent page yet; try again in a moment."
             raise HeinzelError(msg)
-        if problem := self._show(self._running(flow), current.progress.url):
+        problem = self._show(running, current.progress.url)
+        if problem is None:
+            msg = "The sign-in is being stopped; start a new one."
+            raise HeinzelError(msg)
+        if problem:
             msg = f"No browser opened on this machine ({problem}); open the page there yourself."
             raise HeinzelError(msg)
         return self.flow(flow)
@@ -329,5 +394,6 @@ class SignIns:
         """
         let = self._let(name)
         message = self._provider(let).sign_out()
+        self._grants.forget(name)
         access = self.access(name, title)
         return access.model_copy(update={"message": message})
