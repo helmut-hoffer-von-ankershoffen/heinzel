@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from heinzel import Config, CurrentUser
 from heinzel.heads import web
 from heinzel.modules.heinzel._job_tools import JobTools
-from heinzel.modules.heinzel._last_words import ROOM, first_words
+from heinzel.modules.heinzel._last_words import ROOM, first_words, question_in
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import MessageRequest
 from heinzel.modules.system.client._devices import Devices
@@ -33,6 +33,18 @@ TOKEN = "last-words-session"
 )
 def test_a_message_becomes_one_plain_line(text, line):
     assert first_words(text) == line
+
+
+@pytest.mark.parametrize(
+    ("text", "question"),
+    [
+        ("Three hotels fit: A, B and C.\n\n**Shall I ask the first one?**", "Shall I ask the first one?"),
+        ("Is it Monday? No, Tuesday. Which day suits you? Any is fine.", "Which day suits you?"),
+        ("Tell me the day.", "Tell me the day."),
+    ],
+)
+def test_a_question_is_shown_and_not_what_comes_before_it(text, question):
+    assert question_in(text) == question
 
 
 def test_a_long_message_ends_between_two_words():
@@ -109,13 +121,15 @@ def test_the_line_is_the_latest_message_and_a_report_stays_in_the_chat(phone, ke
     row = rows()[pip]
     assert (row["says"], row["said_by"], row["wants"]) == ("Which flights fit?", "you", "May a new Heinzel start?")
     assert abs(row["said_at"] - time.time()) < scaled(60)
+    assert (row["wrote_at"], row["question"]) == (row["said_at"], False)
 
     [ask] = client.get("/api/heinzel/jobs", headers=device, params={"session_id": pip}).json()["asks"]
     yes = {"session_id": pip, "ask_id": ask["ask_id"], "digest": ask["digest"], "yes": True}
     tick = client.post("/api/heinzel/answer-ask", headers=device, json=yes).json()["created"]
     until = time.monotonic() + scaled(30)
-    while rows()[tick]["said_by"] != "heinzel" or not rows()[tick]["says"]:
-        assert time.monotonic() < until, rows()[tick]
+    while not (row := rows()[tick])["says"]:
+        assert time.monotonic() < until, row
         time.sleep(0.1)
-    assert rows()[tick]["says"] == "A report is ready."
+    assert (row["says"], row["said_by"]) == ("A report is ready.", "heinzel")
+    assert rows()[tick]["wrote_at"] is None, "a job that ran is nobody's message"
     assert rows()[pip]["wants"] == ""

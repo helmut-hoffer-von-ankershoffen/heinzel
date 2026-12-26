@@ -12,8 +12,9 @@ Request ?version=2 to receive `calendar_heinzel` (the session id of the Heinzel 
 null), the workspace host label, full eligible roster count and total open asks,
 bounded to 9999, with explicit nullable scheduling information and appearance data for the returned rows.
 With &words=1 each returned row also has `says` (the beginning of its latest message as plain text, at most 180
-characters), `said_by`, `said_at` and `wants` (what waits for an answer, in hz's words). A job's report is never in it
-(ADR 0194), only that there is one, and the app shows none of these words on a locked screen.
+characters), `said_by`, `said_at`, `question` (it asks the person something), `wrote_at` and `wants` (what waits for an
+answer, in hz's words). A job's report is never in it (ADR 0194), only that there is one, and the app shows none of
+these words on a locked screen.
 The weak ETag identifies the authorized projection for one credential, independent of the observation clock.
 """
 
@@ -91,6 +92,8 @@ def _add_words(kernel: "_head_view.HeadKernel", roster: list[dict[str, object]])
                 said_by=item.by,
                 said_at=item.at.timestamp() if item.at else None,
                 wants=item.asks,
+                question=item.question,
+                wrote_at=item.wrote_at.timestamp() if item.wrote_at else None,
             )
 
 

@@ -10,6 +10,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_journal",
     "heinzel.modules.heinzel._job_limit",
     "heinzel.modules.heinzel._job_reader",
+    "heinzel.modules.heinzel._job_records",
     "heinzel.modules.heinzel._session_crud",
 ]
 
@@ -23,10 +24,14 @@ from heinzel import CurrentUser, HeinzelError, Module
 from heinzel.modules.heinzel._job_journal import JobJournal
 from heinzel.modules.heinzel._job_limit import open_day_ask
 from heinzel.modules.heinzel._job_reader import KEPT, for_an_agent, is_the_owner
+from heinzel.modules.heinzel._job_records import READERS
 from heinzel.modules.heinzel._session_crud import SessionCrud
-from heinzel.modules.heinzel._session_models import SessionId
+from heinzel.modules.heinzel._session_models import QUESTION_ASKED, SessionId
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from heinzel import SessionEvent
     from heinzel.modules.heinzel._job_models import HeinzelAsk
 
 ROOM: Final = 180
@@ -37,6 +42,7 @@ _FENCE: Final = re.compile(r"(?ms)^[ \t]*(`{3,}|~{3,}).*?(?:^[ \t]*\1[ \t]*$|\Z)
 _LINK: Final = re.compile(r"!?\[([^\]\n]*)\]\([^)\n]*\)")
 _LINE_MARK: Final = re.compile(r"(?m)^[ \t]*(?:#{1,6}[ \t]+|>[ \t]?|[-*+][ \t]+|\|)")
 _RULE: Final = re.compile(r"(?m)^[ \t|:*_-]{3,}$")
+_SENTENCE: Final = re.compile(r"[.!?:]\s+")
 _EMPHASIS: Final = re.compile(r"(\*\*|__|~~|`|(?<!\w)[*_](?=\S)|(?<=\S)[*_](?!\w))")
 
 
@@ -47,6 +53,10 @@ class LastWords(BaseModel):
     words: str = Field(default="", description="The beginning of the latest message, as plain text in one line.")
     by: Literal["heinzel", "you"] = Field(default="heinzel", description="Who said it.")
     at: datetime | None = Field(default=None, description="When it was said; null when nobody has said anything.")
+    question: bool = Field(
+        default=False, description="Whether it is a question to you nobody has answered; then `words` is that question."
+    )
+    wrote_at: datetime | None = Field(default=None, description="When you last wrote to this Heinzel.")
     asks: str = Field(default="", description="What waits for your answer, in hz's words; empty when nothing does.")
 
 
@@ -59,6 +69,16 @@ def first_words(text: str, room: int = ROOM) -> str:
         return line
     cut = line[: room - 1]
     return (cut.rsplit(" ", 1)[0] if " " in cut[room // 2 :] else cut).rstrip(" ,;:.") + "…"
+
+
+def question_in(text: str) -> str:
+    """The last question of a message; its beginning when none can be made out."""
+    line = first_words(text, room=len(text) + 1)
+    end = line.rfind("?")
+    if end < 0:
+        return first_words(text)
+    start = max((found.end() for found in _SENTENCE.finditer(line, 0, end)), default=0)
+    return first_words(line[start : end + 1])
 
 
 def _asked(ask: "HeinzelAsk") -> str:
@@ -81,14 +101,38 @@ def _of_one(crud: SessionCrud, session: str) -> LastWords:
     asks = [*standing.asks, *filter(None, [open_day_ask(crud, session)])]
     waits = _asked(asks[-1]) if asks and not standing.retired else ""
     found = LastWords(session_id=session, asks=waits)
-    spoken = next((event for event in reversed(events) if event.kind in _SPOKEN), None)
-    if spoken is None:
+    spoken = [event for event in events if event.kind in _SPOKEN][-4:]
+    # A job's start is a line of hz's own: the words before it stand until its report is there.
+    message = next(
+        (m for m in reversed(for_an_agent(crud, session, events, spoken)) if m.job_run is None or m.text == KEPT), None
+    )
+    if message is None:
         return found
-    message = for_an_agent(crud, session, events, [spoken])[0]
-    whole = message.status in {"completed", "pending"}
-    words = "A report is ready." if message.text == KEPT else first_words(message.text) if whole else ""
-    by = "you" if message.role == "user" else "heinzel"
-    return found.model_copy(update={"words": words, "by": by, "at": message.at})
+    asked = any(e.kind == QUESTION_ASKED and e.data.get("message_id") == message.id for e in events[-8:])
+    said = ""
+    if message.text == KEPT:
+        said = "A report is ready."
+    elif message.status in {"completed", "pending"}:
+        said = question_in(message.text) if asked else first_words(message.text)
+    return found.model_copy(
+        update={
+            "words": said,
+            "by": "you" if message.role == "user" else "heinzel",
+            "at": message.at,
+            "question": asked,
+            "wrote_at": _wrote_at(crud, session, events),
+        }
+    )
+
+
+def _wrote_at(crud: SessionCrud, session: str, events: "Sequence[SessionEvent]") -> datetime | None:
+    """When the person last wrote; a job's start is no word of theirs."""
+    for event in reversed(events[-60:]):
+        if event.kind == "message.accepted" and event.data.get("origin") in READERS:
+            message = for_an_agent(crud, session, events, [event])[0]
+            if message.job_run is None:
+                return message.at
+    return None
 
 
 def register_last_words(module: Module) -> None:
