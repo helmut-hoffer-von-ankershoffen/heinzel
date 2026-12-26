@@ -24,8 +24,8 @@
             WidgetHeinzel(id: "hz-" + String(repeating: "0", count: 24) + String(format: "%02d", index),
                           name: long ? one.long : one.name, state: "awake", activity: calm && ["waiting_for_you", "stuck"].contains(one.activity) ? "idle" : one.activity,
                           asks: one.wants.isEmpty || calm ? 0 : 1, lastApproved: nil, nextWake: nil,
-                          portrait: faces ? try? Data(contentsOf: URL(fileURLWithPath: facesDirectory + "/\(index).png")) : nil,
-                          says: one.says, saidBy: one.by, saidAt: now.addingTimeInterval(-one.minutes * 60 - age).timeIntervalSince1970,
+                          portrait: faces ? try? Data(contentsOf: URL(fileURLWithPath: facesDirectory + "/\(index)\(calm ? "-calm" : "").png")) : nil,
+                          says: calm && one.question ? "Your seat is booked: the train at 9:12, coach 7." : one.says, saidBy: one.by, saidAt: now.addingTimeInterval(-one.minutes * 60 - age).timeIntervalSince1970,
                           wants: calm ? "" : one.wants, question: calm ? false : one.question,
                           wroteAt: now.addingTimeInterval(-Double(index) * 600 - age).timeIntervalSince1970)
         }

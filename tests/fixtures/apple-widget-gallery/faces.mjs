@@ -22,4 +22,6 @@ const looks = [
 ];
 looks.forEach(([age, beard, build, hat, shirt, state], index) => {
   writeFileSync(`${directory}/${index}.svg`, heinzelSvg({ age, beard, build, hat, shirt, state }, "bust"));
+  const calm = ["waiting", "blocked"].includes(state) ? "dozing" : state;
+  writeFileSync(`${directory}/${index}-calm.svg`, heinzelSvg({ age, beard, build, hat, shirt, state: calm }, "bust"));
 });
