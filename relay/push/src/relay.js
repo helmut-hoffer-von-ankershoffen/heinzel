@@ -30,15 +30,19 @@ export const LIMITS = Object.freeze({
   installHour: { per: 3600, max: 300 },
   installDay: { per: 86400, max: 3000 },
   route: { per: 3600, max: 60 },
-  // Widgets count apart. The last one is for all installs together: it keeps the store's daily rows for the notices.
+  // Widgets count apart. The two for all installs together keep the store's daily rows for the notices. An install none
+  // of whose widget pushes Apple ever took counts among the new ones: made-up tokens can't use up what real devices need.
   widgetRequests: { per: 60, max: 40 },
   widgetMinute: { per: 60, max: 1 },
   widgetDay: { per: 86400, max: 100 },
   widgetInstallDay: { per: 86400, max: 500 },
   widgetAllDay: { per: 86400, max: 2000 },
+  widgetNewDay: { per: 86400, max: 5 },
+  widgetNewAllDay: { per: 86400, max: 200 },
 });
 export const WIDGET_TOPIC = ".push-type.widgets";
 const WIDGET_PATH = "/v1/widget-pushes";
+const WIDGET_ALL = ["widget-all", LIMITS.widgetAllDay];
 export const PLACEHOLDER = Object.freeze({ title: "Heinzel", body: "New notice" });
 
 const ID = /^[A-Za-z0-9_-]{16,64}$/;
@@ -105,12 +109,20 @@ async function verify(publicKey, signature, text) {
  * to another request (the Durable Object's synchronous SQLite, the container's memory), so nothing runs in between.
  */
 async function allowed(store, scope, limit, now) {
-  const window = Math.floor(now / limit.per);
-  const key = `limit:${scope}:${limit.per}:${window}`;
+  const key = windowKey(scope, limit, now);
   const used = Number((await store.get(key)) ?? "0");
   if (used >= limit.max) return false;
   await store.put(key, String(used + 1), { expirationTtl: Math.max(60, limit.per * 2) });
   return true;
+}
+
+const windowKey = (scope, limit, now) => `limit:${scope}:${limit.per}:${Math.floor(now / limit.per)}`;
+
+/** The first of these limits that is used up, or null; it counts nothing. */
+async function usedUp(store, limits, now) {
+  for (const [scope, limit] of limits)
+    if (Number((await store.get(windowKey(scope, limit, now))) ?? "0") >= limit.max) return limit;
+  return null;
 }
 
 /**
@@ -273,6 +285,9 @@ async function writeRoute(request, routeId, body, deps, id, now) {
     return refuse(400, "only production builds can receive pushes: the APNs key is production-only");
   if (topic !== allowedTopic && !(widgets === true && topic === allowedTopic + WIDGET_TOPIC))
     return refuse(400, "this relay's APNs key serves another topic");
+  // Else a route counted under one topic could be turned into one of the other, past that topic's cap.
+  if (existing && existing.topic !== topic && [existing.topic, topic].includes(allowedTopic + WIDGET_TOPIC))
+    return refuse(409, "a route keeps its topic: delete it first");
   if (!owned.includes(routeId)) {
     // Routes that expired are forgotten here, so the cap counts only the ones still kept.
     // A device's widgets have a route beside its notices, so each topic has its own cap.
@@ -350,15 +365,20 @@ async function widgetPush(body, deps, id, now) {
     return refuse(400, "invalid push");
   const route = await stored(store, `route:${routeId}`);
   if (!route || route.install !== id || route.topic !== topic + WIDGET_TOPIC) return refuse(404, "no such route");
-  for (const [scope, limit] of [
-    [`widget-minute:${routeId}`, LIMITS.widgetMinute],
-    [`widget-day:${routeId}`, LIMITS.widgetDay],
+  const known = `widget-known:${id}`;
+  const isKnown = Boolean(await store.get(known));
+  const limits = [
+    ...(isKnown ? [WIDGET_ALL] : [["widget-new-all", LIMITS.widgetNewAllDay], [`widget-new:${id}`, LIMITS.widgetNewDay]]),
     [`widget-install:${id}`, LIMITS.widgetInstallDay],
-    ["widget-all", LIMITS.widgetAllDay],
-  ])
-    if (!(await allowed(store, scope, limit, now)))
-      return refuse(429, "too many pushes", { "retry-after": String(limit.per) });
-  return deliver(store, apns, routeId, widgetRequest(route, now));
+    [`widget-day:${routeId}`, LIMITS.widgetDay],
+    [`widget-minute:${routeId}`, LIMITS.widgetMinute],
+  ];
+  const full = await usedUp(store, limits, now); // looked at first, so a refusal writes no counter
+  if (full) return refuse(429, "too many pushes", { "retry-after": String(full.per) });
+  for (const [scope, limit] of limits) await allowed(store, scope, limit, now);
+  const sent = await deliver(store, apns, routeId, widgetRequest(route, now));
+  if (sent.status === 200 && !isKnown) await store.put(known, "1", { expirationTtl: ROUTE_TTL });
+  return sent;
 }
 
 async function answer(request, deps) {
@@ -369,6 +389,10 @@ async function answer(request, deps) {
   const body = await readBody(request);
   if (body === null) return tooLarge();
   if (request.method === "POST" && path === "/v1/installs") return enrol(request, path, body, deps, now);
+  const forWidgets = request.method === "POST" && path === WIDGET_PATH && deps.widgets === true;
+  // Once the day is used up, asking costs nothing more: not even the note that this request was seen.
+  if (forWidgets && (await usedUp(deps.store, [WIDGET_ALL], now)))
+    return refuse(429, "too many pushes", { "retry-after": String(LIMITS.widgetAllDay.per) });
   const { id, replayed, limited } = await authenticate(request, path, body, deps.store, now);
   if (limited) return refuse(429, "too many requests", { "retry-after": String(LIMITS.requests.per) });
   if (replayed) return refuse(409, "replayed request");
@@ -376,7 +400,7 @@ async function answer(request, deps) {
   const routeMatch = /^\/v1\/routes\/([A-Za-z0-9_-]{16,64})$/.exec(path);
   if (routeMatch) return writeRoute(request, routeMatch[1], body, deps, id, now);
   if (request.method === "POST" && path === "/v1/push") return push(body, deps, id, now);
-  if (request.method === "POST" && path === WIDGET_PATH && deps.widgets === true) return widgetPush(body, deps, id, now);
+  if (forWidgets) return widgetPush(body, deps, id, now);
   return refuse(404, "not found");
 }
 

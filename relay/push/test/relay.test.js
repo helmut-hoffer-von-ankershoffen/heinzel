@@ -448,7 +448,9 @@ test("widgets that ask without end take nothing from the notices", async () => {
 test("all installs together stay under one daily number", async () => {
   const { deps, sent, who } = await withWidgets();
   deps.store.values.set(`limit:widget-all:86400:${Math.floor(1_000_000 / 86400)}`, String(LIMITS.widgetAllDay.max));
+  const before = new Map(deps.store.values);
   assert.equal((await handle(await look(who), deps)).status, 429);
+  assert.deepEqual(deps.store.values, before, "a refusal then writes nothing at all");
   assert.equal(sent.length, 0);
   assert.equal((await handle(await push(who), deps)).status, 200);
 });
@@ -459,6 +461,74 @@ test("a widget token Apple no longer knows loses its route, and the notices' rou
   assert.equal((await handle(await look(who), deps)).status, 410);
   assert.equal(deps.store.values.has(`route:${WIDGETS}`), false);
   assert.equal(deps.store.values.has(`route:${ROUTE}`), true);
+});
+
+test("a widget route and a notice route never turn into each other, so neither cap can be passed", async () => {
+  const { deps, who } = await withWidgets();
+  const id = (n) => `turning-${String(n).padStart(16, "0")}`;
+  const notice = (n) => signed(who, "PUT", `/v1/routes/${id(n)}`, { token: TOKEN, environment: "production", topic: "team.example.app" });
+  for (let n = 0; n < MAX_ROUTES - 1; n++) {
+    assert.equal((await handle(await widgetRoute(who, id(n)), deps)).status, 200);
+    assert.equal((await handle(await notice(n), deps)).status, 409);
+  }
+  assert.equal((await handle(await widgetRoute(who, ROUTE), deps)).status, 409);
+  const topics = [...deps.store.values].filter(([key]) => key.startsWith("route:")).map(([, value]) => JSON.parse(value).topic);
+  assert.equal(topics.filter((topic) => topic === "team.example.app").length, 1);
+  assert.equal((await handle(await signed(who, "DELETE", `/v1/routes/${id(0)}`), deps)).status, 200);
+  assert.equal((await handle(await notice(0), deps)).status, 200, "deleted first, it may");
+});
+
+test("a notice route still takes the relay's new topic, as it always did", async () => {
+  const { deps } = relay();
+  const who = await enrolled(deps);
+  assert.equal((await handle(await route(who), deps)).status, 200);
+  deps.topic = "team.example.next";
+  const put = signed(who, "PUT", `/v1/routes/${ROUTE}`, { token: TOKEN, environment: "production", topic: deps.topic });
+  assert.equal((await handle(await put, deps)).status, 200);
+});
+
+test("installs with made-up tokens can't use up the day of a real device", async () => {
+  const { deps, who } = await withWidgets();
+  let now = 86400 * 20;
+  deps.now = () => now;
+  const at = { get timestamp() { return now; } };
+  const put = (from, id, token) =>
+    signed(from, "PUT", `/v1/routes/${id}`, { token, environment: "production", topic: `team.example.app${WIDGET_TOPIC}` }, at);
+  const ask = async (from, id) => (await handle(await signed(from, "POST", "/v1/widget-pushes", { route: id }, at), deps)).status;
+  const real = async (id) => {
+    deps.apnsAnswer = { status: 200 };
+    const status = await ask(who, id);
+    deps.apnsAnswer = { status: 400, reason: "BadDeviceToken" };
+    return status;
+  };
+  assert.equal(await real(WIDGETS), 200, "Apple took one of its pushes");
+  let reached = 0;
+  for (let n = 0; n < 4; n++) {
+    const stranger = await install();
+    await handle(await signed(stranger, "POST", "/v1/installs", { public_key: b64url(stranger.raw) }, at), deps);
+    for (let m = 0; m < 40; m++) {
+      const id = `stranger-${n}-${String(m).padStart(16, "0")}`;
+      now += 90;
+      await handle(await put(stranger, id, "ef".repeat(32)), deps);
+      const status = await ask(stranger, id);
+      assert.ok([410, 429, 404].includes(status), String(status)); // 404: past its cap of routes
+      if (status === 410) reached += 1;
+    }
+  }
+  assert.equal(reached, 4 * LIMITS.widgetNewDay.max);
+  assert.equal(await real(WIDGETS), 200);
+  assert.equal(deps.store.values.has(`limit:widget-all:86400:${Math.floor(now / 86400)}`), true);
+  assert.equal(deps.store.values.get(`limit:widget-all:86400:${Math.floor(now / 86400)}`), "1", "only the known install counts there");
+});
+
+test("many new installs share a small number of their own", async () => {
+  const { deps, sent, who } = await withWidgets();
+  const day = Math.floor(1_000_000 / 86400);
+  deps.store.values.set(`limit:widget-new-all:86400:${day}`, String(LIMITS.widgetNewAllDay.max));
+  assert.equal((await handle(await look(who), deps)).status, 429);
+  deps.store.values.set(`widget-known:${who.id}`, "1");
+  assert.equal((await handle(await look(who), deps)).status, 200);
+  assert.equal(sent.length, 1);
 });
 
 test("widget routes have a cap of their own", async () => {

@@ -28,7 +28,9 @@ Off (`WIDGET_PUSHES = "0"`): the relay then refuses a widget's route and doesn't
 have a second route, with the token Apple gives its widgets and the topic `APNS_TOPIC.push-type.widgets`. The push to it
 is always `{"aps": {"content-changed": true}}`: no ciphertext, no card, no count, no name. The relay and Apple learn
 only when something changed on a device. At most one a minute and 100 a day go to a device, 500 a day from an install
-and 2,000 a day from all of them, counted apart from the notices, which keep all of theirs. The APNs key must serve that
+and 2,000 a day from all of them, counted apart from the notices, which keep all of theirs. An install none of whose
+widget pushes Apple took yet gets five a day, and all of these together 200, so made-up tokens never use up what real
+devices need; the relay keeps one mark that an install is past that. A route keeps its topic. The APNs key must serve that
 topic before this is switched on.
 
 ## Test
