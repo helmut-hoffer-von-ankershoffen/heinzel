@@ -30,6 +30,16 @@ struct Link<Label: View>: View {
     }
 }
 
+struct ProbeTaps: PreferenceKey {
+    static let defaultValue: [String] = []
+    static func reduce(value: inout [String], nextValue: () -> [String]) { value += nextValue() }
+}
+
+/// What a tap beside every link opens, and the only tap a small card has.
+extension View {
+    func probeTap(_ url: URL?) -> some View { preference(key: ProbeTaps.self, value: url.map { [$0.absoluteString] } ?? []) }
+}
+
 private struct FamilyKey: EnvironmentKey { static let defaultValue = WidgetFamily.systemSmall }
 private struct ContainerKey: EnvironmentKey { static let defaultValue = true }
 extension EnvironmentValues {
@@ -65,8 +75,17 @@ struct Shot {
     var bare: Bool { size.height < 100 || !container }
 }
 
+private final class Found {
+    var links: [ProbeLink] = []
+    var taps: [String] = []
+}
+
+/// One PNG for each shot, and `links.json`: what a tap opens, first the card's own address, then each link in it. All
+/// links lie inside the card.
 @MainActor func draw(_ shots: [Shot], out: URL) {
+    var opens: [String: [String]] = [:]
     for shot in shots {
+        let found = Found()
         for dark in shot.bare ? [true] : [false, true] {
             let ownColours = shot.mode == .fullColor && !shot.bare
             let paper = shot.bare ? Color(red: 0.12, green: 0.14, blue: 0.18) : ownColours
@@ -75,6 +94,9 @@ struct Shot {
             let view = shot.view
                 .padding(shot.size.height < 100 ? 0 : 16)
                 .frame(width: shot.size.width, height: shot.size.height)
+                .coordinateSpace(.named("widget"))
+                .onPreferenceChange(ProbeLinks.self) { links in MainActor.assumeIsolated { found.links = links } }
+                .onPreferenceChange(ProbeTaps.self) { taps in MainActor.assumeIsolated { found.taps = taps } }
                 .clipped()
                 .foregroundStyle(ownColours ? Color.primary : Color.white)
                 .background(paper, in: RoundedRectangle(cornerRadius: shot.size.height < 100 ? 8 : 24))
@@ -91,6 +113,12 @@ struct Shot {
             CGImageDestinationAddImage(target, image, nil)
             precondition(CGImageDestinationFinalize(target))
         }
+        // WidgetKit leaves open which of two would count.
+        guard found.taps.count < 2 else { fatalError("FAIL \(shot.name) has two addresses: \(found.taps)") }
+        let card = CGRect(origin: .zero, size: shot.size).insetBy(dx: -0.5, dy: -0.5)
+        for link in found.links where !card.contains(link.frame) { fatalError("FAIL \(shot.name): \(link) is outside") }
+        opens[shot.name] = found.taps + found.links.map(\.url)
     }
+    do { try JSONEncoder().encode(opens).write(to: out.appendingPathComponent("links.json")) } catch { fatalError("FAIL \(error)") }
     print("DREW \(shots.count)")
 }

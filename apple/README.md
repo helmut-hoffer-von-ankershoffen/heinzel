@@ -31,7 +31,7 @@ In the local Mac app, turn on private sharing and choose **Copy app link** in th
 
 The Swift shell uses the same title-bar layout and Browser panel as Electron. The Browser panel uses a separate WebKit session. The browser uses an authenticated loopback HTTPS proxy with public-only DNS resolution and no direct fallback. The guest enables WebKit Lockdown Mode to disable peer connections. Mac, iPhone simulator, and iPad simulator probes confirmed that public HTTPS works through the proxy, loopback HTTP and WebRTC STUN are blocked, and closing the proxy stops public navigation. Lockdown Mode may limit some websites. See [ADR 0140](../docs/adr/0140-isolate-sidebar-browser-content-in-the-desktop.md).
 
-Add **Workspace**, **Active Heinzels**, **Heinzel Status**, **Heinzel Picker**, or **Heinzel Roster** from the **Heinzelmännchen** entry in the widget gallery. Edit the Status widget to pin a Heinzel. Its status always includes the snapshot age; open asks and future scheduled wakes appear only while the snapshot is fresh. Launcher widgets name the action rather than repeating app branding. Tap a roster entry to open its chat. Activity and roster widgets put Heinzels needing attention first, show the snapshot age, and label expired statuses as last known. Tap a row to open its chat and refresh through the app. On the iPhone and iPad Lock Screen, add **Workspace** or **Connection Help**. In Shortcuts, use **Open Workspace**, **Open Connection Help**, or **Ask Heinzel**, including with the Action Button on supported iPhones. **Ask Heinzel** opens Write a Prompt, where you choose a Heinzel, enter your question, and tap **Send Prompt**.
+Add **Your Heinzels**, **Write to a Heinzel**, **One Heinzel**, **Who Needs You**, **Heinzel Picker** or **Workspace** from the **Heinzelmännchen** entry in the widget gallery. The cards put who waits for you first and say for what: what hz asks you, else the question the Heinzel asked, else what it does, else what was said last. A tap on a Heinzel opens its chat; a small card opens the chat of the one it shows. Hold **One Heinzel** and choose **Edit Widget** to pin a Heinzel; until then it shows the one that needs you most. A state older than five minutes carries its time ("as of 08:12"), and after 24 hours the card is empty. On the iPhone and iPad Lock Screen, add **Who Needs You** (how many wait and who, never a word of a chat), **Write to a Heinzel**, **Workspace** or **Connection Help**. `uv run python tests/apple_widget_gallery.py OUT` draws every card in every size and state without a simulator. In Shortcuts, use **Open Workspace**, **Open Connection Help**, or **Ask Heinzel**, including with the Action Button on supported iPhones. **Ask Heinzel** opens Write to a Heinzel: enter your message and tap **Send**.
 
 **From my Heinzels** shows what a Heinzel made for you: a number, a chart, a list, a countdown, days, a picture. Add it once to the Home Screen, the Lock Screen or the Mac’s desktop and pick a card, or **Let my Heinzels choose**; from then on a Heinzel can make and change what stands there without a new app.
 
@@ -264,10 +264,10 @@ fresh signed installation. The
 fallback page reads the workspace address from the URL fragment, which keeps it
 out of the page request.
 
-The **Write a Prompt** Home Screen or desktop widget opens a native composer. Choose a Heinzel, write the prompt,
-then select **Send Prompt**. A widget cannot contain a text editor. Sending uses the signed-in workspace and
-the existing durable chat API; the regular web interface is unchanged. A confirmed receipt opens the exact chat
-to follow the response. Unconfirmed sends keep a private copy on this device and retry with the same request ID,
+The **Write to a Heinzel** widget opens a native composer with the keyboard up. The message goes to the Heinzel you
+wrote to last; a tap on another face in the medium card, or on the name in the composer, picks another. A widget cannot
+contain a text editor. Sending uses the signed-in workspace and the existing durable chat API, and waits for the
+workspace's page when you were faster. Once the message is in the Heinzel's inbox the app goes to its chat. Unconfirmed sends keep a private copy on this device and retry with the same request ID,
 so a lost acknowledgement does not duplicate the prompt. **Discard** removes that retry copy but does not cancel
 work the host may already have accepted. Prompt text is never saved in shared widget storage or widget links.
 

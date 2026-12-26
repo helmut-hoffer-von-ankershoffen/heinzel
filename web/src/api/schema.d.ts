@@ -2061,6 +2061,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/heinzel/last-words": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show what each of these Heinzels said last and what it asks, one line each.
+         * @description Show what each of these Heinzels said last and what it asks, one line each.
+         *
+         *     Raises:
+         *         HeinzelError: If anybody but the person asks.
+         */
+        get: operations["heinzel_last_words"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/heinzel/latest-profile-proposal": {
         parameters: {
             query?: never;
@@ -19725,6 +19748,52 @@ export interface components {
             ok: boolean;
         };
         /**
+         * LastWords
+         * @description One Heinzel's latest words, ready for a small card.
+         */
+        LastWords: {
+            /**
+             * Asks
+             * @description What waits for your answer, in hz's words; empty when nothing does.
+             * @default
+             */
+            asks: string;
+            /**
+             * At
+             * @description When it was said; null when nobody has said anything.
+             */
+            at?: string | null;
+            /**
+             * By
+             * @description Who said it.
+             * @default heinzel
+             * @enum {string}
+             */
+            by: "heinzel" | "you";
+            /**
+             * Question
+             * @description Whether it is a question to you nobody has answered; then `words` is that question.
+             * @default false
+             */
+            question: boolean;
+            /**
+             * Session Id
+             * @description The Heinzel.
+             */
+            session_id: string;
+            /**
+             * Words
+             * @description The beginning of the latest message, as plain text in one line.
+             * @default
+             */
+            words: string;
+            /**
+             * Wrote At
+             * @description When you last wrote to this Heinzel.
+             */
+            wrote_at?: string | null;
+        };
+        /**
          * Later
          * @description How the card looks from a moment on that hz already knows of.
          */
@@ -36653,6 +36722,7 @@ export type SchemaKeptReport = components['schemas']['KeptReport'];
 export type SchemaKeyState = components['schemas']['KeyState'];
 export type SchemaKind = components['schemas']['Kind'];
 export type SchemaLastTest = components['schemas']['LastTest'];
+export type SchemaLastWords = components['schemas']['LastWords'];
 export type SchemaLater = components['schemas']['Later'];
 export type SchemaLayerDoc = components['schemas']['LayerDoc'];
 export type SchemaLayerList = components['schemas']['LayerList'];
@@ -40309,6 +40379,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HeinzelJobs"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_last_words: {
+        parameters: {
+            query: {
+                /** @description The Heinzels, by their session ids. */
+                session_ids: string[];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LastWords"][];
                 };
             };
             /** @description Validation Error */

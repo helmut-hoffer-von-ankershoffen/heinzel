@@ -161,6 +161,14 @@ enum NativeRoute: Equatable {
         }
     }
 
+    /// Whether it opens the sheet for a message.
+    var writes: Bool {
+        switch self {
+        case .writePrompt, .write: true
+        default: false
+        }
+    }
+
     static func isSessionID(_ value: String) -> Bool {
         value.wholeMatch(of: /hz-[0-9A-HJKMNP-TV-Z]{26}/) != nil
     }

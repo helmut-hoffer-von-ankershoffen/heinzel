@@ -70,6 +70,7 @@ def source(main: Path) -> str:
         ("@main\nstruct HeinzelWidgets: WidgetBundle", "struct HeinzelWidgets: WidgetBundle"),
         ("        MeetingLiveActivity()\n        WorkLiveActivity()\n", ""),
         ("\\.widgetFamily", "\\.probeFamily"),
+        (".widgetURL(", ".probeTap("),
         ("\\.showsWidgetContainerBackground", "\\.probeContainer"),
         ('Image("HeinzelCrew")', "crewImage()"),
     ):

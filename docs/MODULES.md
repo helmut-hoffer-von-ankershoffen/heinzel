@@ -345,6 +345,7 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Say yes to the workspace that used your code. | — | — | — | `POST /api/heinzel/workspace-accept` | yes |  |
 | End a connection: nothing goes over from then on, and the copies of notes that are here stay. | — | — | — | `POST /api/heinzel/workspace-cut` | yes |  |
 | Hand a note or a Heinzel over to a workspace that gets only what you hand over. | — | — | — | `POST /api/heinzel/workspace-hand-over` | yes |  |
+| Show what each of these Heinzels said last and what it asks, one line each. | — | — | — | `GET /api/heinzel/last-words` |  | expert |
 
 Settings: [`[heinzel]`](CONFIGURATION.md#heinzel).
 

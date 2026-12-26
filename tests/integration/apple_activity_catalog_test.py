@@ -60,7 +60,7 @@ def test_ipad_offers_a_large_and_extra_large_music_and_chat_widget() -> None:
     assert "WidgetCredentialStore" not in provider
     assert "WidgetSnapshotClient" not in provider
     data = (ROOT / "apple/Shared/ActivityWidgetData.swift").read_text(encoding="utf-8")
-    assert "for kind in [kind, pinnedKind, rosterKind, musicChatKind]" in data
+    assert "for kind in [kind, pinnedKind, rosterKind, musicChatKind, writeKind, chooserKind]" in data
     playback = (ROOT / "apple/Shared/SoundscapePlayback.swift").read_text(encoding="utf-8")
     assert "reloadTimelines(ofKind: ActivityWidgetData.musicChatKind)" in playback
 
@@ -99,7 +99,7 @@ def test_refresh_keeps_old_requested_pin_in_bounded_artwork_and_all_eligible_cho
         (ROOT / "apple/App" / f"{n}.swift").read_text(encoding="utf-8")
         for n in ["WorkspaceView", "NativePrompt", "TitleBarDragLayout", "Navigation"]
     )
-    selection = source.split("            const eligible =", 1)[1].split("            const roster =", 1)[0]
+    selection = source.split("            const eligible =", 1)[1].split("            // The first dozen carry", 1)[0]
     script = (
         """
 const assert = require('node:assert/strict');
@@ -122,6 +122,42 @@ assert.equal(rich[0].session_id, sessions[124].session_id);
 assert.equal(catalog.filter(item => item.name === 'Duplicate').length, 2);
 assert.deepEqual(Object.keys(catalog[0]).sort(), ['activity', 'asks', 'id', 'lastApproved', 'name', 'state']);
 assert.deepEqual([catalog.at(-1).activity, catalog.at(-1).asks, catalog.at(-1).lastApproved], ['stuck', 3, 1767225600]);
+"""
+    )
+    subprocess.run([node, "-e", script], check=True, timeout=process_hang())
+
+
+def test_the_first_dozen_carry_their_words_and_an_older_workspace_has_none() -> None:
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node is required to exercise the workspace bridge")
+    source = (ROOT / "apple/App/Navigation.swift").read_text(encoding="utf-8")
+    block = source.split("            // The first dozen carry", 1)[1].split("            const roster =", 1)[0]
+    script = (
+        """
+const assert = require('node:assert/strict');
+const options = {};
+const rich = Array.from({length: 40}, (_, n) => ({ session_id: 'hz-' + String(n).padStart(26, '0') }));
+const ask = async (fetch) => {
+//"""
+        + block
+        + """
+  return words;
+};
+(async () => {
+  let asked = '';
+  const words = await ask(async (url) => {
+    asked = url;
+    return { ok: true, json: async () => [{ session_id: rich[3].session_id, words: 'Hello' }] };
+  });
+  assert.equal(asked.split('?')[0], '/api/heinzel/last-words');
+  const ids = new URLSearchParams(asked.split('?')[1]).getAll('session_ids');
+  assert.deepEqual(ids, rich.slice(0, 12).map(one => one.session_id));
+  assert.deepEqual([...words.keys()], [rich[3].session_id]);
+  assert.equal((await ask(async () => ({ ok: false }))).size, 0);
+  assert.equal((await ask(async () => { throw new Error('offline'); })).size, 0);
+  assert.equal((await ask(async () => ({ ok: true, json: async () => ({ detail: 'odd' }) }))).size, 0);
+})().catch(error => { console.error(error); process.exit(1); });
 """
     )
     subprocess.run([node, "-e", script], check=True, timeout=process_hang())

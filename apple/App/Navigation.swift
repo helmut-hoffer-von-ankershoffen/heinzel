@@ -193,9 +193,36 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         load(chat: ready)
     }
 
+    /// A page that is up goes to the chat in place (ADR 0170), with what it already knows; loading it anew is for a page
+    /// that does not know the contract, or has no answer in time.
     private func load(chat request: HeinzelChatRequest) {
-        guard let workspace, let destination = chatDestination(for: request) else { return }
-        if workspace.url != destination { workspace.load(URLRequest(url: destination)) }
+        guard let workspace, chatDestination(for: request) != nil else { return }
+        let revision = documentRevision
+        Task { [weak self, weak workspace] in
+            guard let self, let workspace else { return }
+            if await openInPlace(request, in: workspace) { return }
+            guard self.workspace === workspace, revision == documentRevision, let again = chatDestination(for: request),
+                  workspace.url != again else { return }
+            workspace.load(URLRequest(url: again))
+        }
+    }
+
+    private func openInPlace(_ request: HeinzelChatRequest, in view: WKWebView) async -> Bool {
+        let envelope: [String: Any] = ["v": 1, "id": request.request.uuidString.lowercased(), "action": "open-chat",
+                                       "args": ["heinzel": request.id]]
+        for _ in 0..<10 {
+            let answer = try? await view.callAsyncJavaScript("""
+                const contract = window.heinzelNativeContract;
+                if (!contract || !contract.versions.includes(1)) return "none";
+                const ack = await contract.deliver(envelope);
+                return ack && ack.ok === false ? ack.reason : "ok";
+                """, arguments: ["envelope": envelope], contentWorld: .page) as? String
+            if answer == "ok" { return true }
+            // Its list of Heinzels is still on the way.
+            guard answer == "not-ready" else { return false }
+            try? await Task.sleep(for: .milliseconds(200))
+        }
+        return false
     }
 
     private func chatDestination(for request: HeinzelChatRequest) -> URL? {
@@ -323,12 +350,19 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
             const chosen = eligible.filter(item => detailIDs.includes(item.session_id));
             const selected = new Set(chosen.map(item => item.session_id));
             const rich = [...chosen, ...eligible.filter(item => !selected.has(item.session_id))].slice(0, 40);
+            // The first dozen carry their latest words. A workspace without that operation answers 404: then none do.
+            const asked = rich.slice(0, 12).map(item => 'session_ids=' + encodeURIComponent(item.session_id)).join('&');
+            const said = asked ? await fetch('/api/heinzel/last-words?' + asked, options)
+                .then(response => response.ok ? response.json() : []).catch(() => []) : [];
+            const words = new Map((Array.isArray(said) ? said : []).map(one => [one.session_id, one]));
             const roster = await Promise.all(rich.map(async item => {
+                const last = words.get(item.session_id);
                 const details = detailIDs.includes(item.session_id) ? fetch(
                     '/api/heinzel/session?session_id=' + encodeURIComponent(item.session_id) + '&limit=1', options
                 ).then(response => response.ok ? response.json() : null).catch(() => null) : null;
-                const [portrait, detail] = await Promise.all([
-                    makePortrait(item.appearance ?? {}, item.activity).catch(() => null), details
+                const [portrait, calm, detail] = await Promise.all([
+                    makePortrait(item.appearance ?? {}, item.activity).catch(() => null),
+                    last && poses[item.activity] ? makePortrait(item.appearance ?? {}, 'idle').catch(() => null) : null, details
                 ]);
                 return {
                     id: item.session_id, name: item.name.slice(0, 128), state: item.state,
@@ -336,7 +370,11 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
                     asks: Number.isInteger(item.waiting_count) && item.waiting_count >= 0 ? item.waiting_count : null,
                     lastApproved: seconds(item.last_approved_at),
                     nextWake: detail?.schedule?.status === 'active' ? seconds(detail.schedule.next_wake) : null,
-                    portrait
+                    portrait, calm,
+                    ...(last ? {
+                        says: last.words, said_by: last.by, said_at: seconds(last.at), wants: last.asks,
+                        question: last.question === true, wrote_at: seconds(last.wrote_at)
+                    } : {})
                 };
             }));
             return JSON.stringify({

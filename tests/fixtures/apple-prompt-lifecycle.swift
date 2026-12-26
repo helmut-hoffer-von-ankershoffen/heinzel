@@ -22,9 +22,11 @@ enum NativeRoute {
     var calls: [NativePromptRequest] = []
     var continuation: CheckedContinuation<NativePromptOutcome, Never>?
     var wasCancelled = false
+    var delivered: (@MainActor () -> Void)?
     func sendPrompt(_ request: NativePromptRequest,
                     onDelivered: (@MainActor () -> Void)? = nil) async -> NativePromptOutcome {
         calls.append(request)
+        delivered = onDelivered
         let outcome: NativePromptOutcome = await withCheckedContinuation { continuation = $0 }
         wasCancelled = Task.isCancelled
         return outcome
@@ -111,5 +113,44 @@ enum NativeRoute {
         let recovered = NativePromptComposer(storageRoot: root)
         recovered.prepare(scope: scope, roster: roster)
         precondition(recovered.pending == nil)
+        // A widget names the Heinzel; the sheet opens again on a new message, not on the last one's receipt.
+        composer.address("heinzel")
+        precondition(!composer.accepted && composer.pending == nil && composer.recipientID == "heinzel" && composer.text.isEmpty)
+        composer.text = "Half a sentence"
+        composer.addressIfOpen("other")
+        precondition(composer.recipientID == "heinzel" && composer.text == "Half a sentence")
+        // The Heinzel a card still shows is gone: nobody is guessed.
+        composer.address(nil)
+        composer.addressIfOpen("heinzel")
+        precondition(composer.mustChoose && composer.recipientID.isEmpty && !composer.canSend && composer.text == "Half a sentence")
+        composer.address("heinzel")
+        precondition(composer.canSend)
+        // Written before the page is up: nothing left the app, so it goes once the page can take it, under one identity.
+        composer.navigation = nil
+        composer.startSend()
+        while !composer.sending { await Task.yield() }
+        let early = composer.pending!
+        composer.navigation = navigation
+        navigation.continuation = nil
+        while navigation.continuation == nil { try await Task.sleep(for: .milliseconds(20)) }
+        navigation.continuation!.resume(returning: .unavailable)
+        navigation.continuation = nil
+        while navigation.continuation == nil { try await Task.sleep(for: .milliseconds(20)) }
+        precondition(navigation.calls.suffix(2) == [early, early] && composer.sending)
+        // In the inbox: the next message can be written while the Heinzel still works on this one.
+        navigation.delivered?()
+        precondition(composer.delivered)
+        composer.handOver()
+        precondition(!composer.sending && !composer.delivered && composer.pending == nil && composer.text.isEmpty)
+        composer.address("heinzel")
+        composer.text = "And one more"
+        precondition(composer.canSend)
+        navigation.continuation!.resume(returning: .accepted)
+        try await Task.sleep(for: .milliseconds(50))
+        precondition(!composer.accepted && composer.text == "And one more" && !navigation.wasCancelled)
+        let clean = NativePromptComposer(storageRoot: root)
+        clean.prepare(scope: scope, roster: roster)
+        precondition(clean.pending == nil)
+        print("PASS: a widget's message has its Heinzel, waits for the page and makes room for the next")
     }
 }

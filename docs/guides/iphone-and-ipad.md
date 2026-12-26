@@ -35,12 +35,15 @@ link once.
 
 ## Add widgets
 
-- **Heinzels:** **Active Heinzels**, **Heinzel Status**, **Heinzel Picker**, **Heinzel Roster**
-- **Quick start:** **Workspace**, **Write a Prompt**
+- **Heinzels:** **Your Heinzels**, **One Heinzel**, **Who Needs You**, **Heinzel Picker**
+- **Quick start:** **Write to a Heinzel**, **Workspace**
 - **Music:** **Soundscape**, **Music and Chat**
-- **Lock Screen:** **Workspace**, **Connection Help**
+- **Lock Screen:** **Who Needs You**, **Write to a Heinzel**, **Workspace**, **Connection Help**
 
-Open the app once a day. Widgets and the countdown lose their access after 24 hours.
+A tap on a Heinzel opens its chat. The Lock Screen shows how many wait and who, never what they said.
+
+Open the app once a day. Widgets and the countdown lose their access after 24 hours. When your Mac does not answer,
+the widgets show the last state with its time, for a day at most.
 
 ## Turn on the previews
 

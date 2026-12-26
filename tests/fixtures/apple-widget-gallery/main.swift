@@ -46,6 +46,29 @@
         }
     }
 
+    #if os(iOS)
+    static func withoutWords(_ snapshot: ActivityWidgetData) -> ActivityWidgetData {
+        var silent = ActivityWidgetData(awake: snapshot.awake, waiting: snapshot.waiting, updatedAt: snapshot.updatedAt,
+                                        heinzels: snapshot.roster.map { item in
+            var item = item
+            item.says = item.says == nil ? nil : "x"
+            item.wants = item.wants?.isEmpty == false ? "x" : item.wants
+            return item
+        })
+        silent.workspaceScope = snapshot.workspaceScope
+        silent.rosterCount = snapshot.rosterCount
+        return silent
+    }
+
+    static func pixels(_ entry: ActivityEntry, _ family: WidgetFamily, _ size: CGSize, container: Bool = false) -> Data {
+        let view = ActivityWidgetView(entry: entry).frame(width: size.width, height: size.height)
+            .environment(\.probeFamily, family).environment(\.probeContainer, container)
+            .environment(\.widgetRenderingMode, .fullColor).environment(\.colorScheme, .dark)
+        guard let image = ImageRenderer(content: view).cgImage, let data = image.dataProvider?.data else { fatalError("FAIL \(family)") }
+        return data as Data
+    }
+    #endif
+
     static func main() {
         let arguments = CommandLine.arguments
         facesDirectory = arguments[1]
@@ -98,5 +121,19 @@
         add("tinted-write-M", .systemMedium, WritePromptWidgetView(entry: entry(5)), mode: .accented)
         add("tinted-one-S", .systemSmall, HeinzelRosterView(entry: entry(5)).paperWidget(), mode: .accented)
         draw(shots, out: URL(fileURLWithPath: arguments[2]))
+        #if os(iOS)
+        // Where anybody near can read, a card looks the same with and without the words of the chats (ADR 0194).
+        let spoken = entry(5), silent = ActivityEntry(date: now, activity: spoken.activity.map(withoutWords), fresh: spoken.fresh)
+        let open: [(WidgetFamily, CGSize)] = [
+            (.accessoryCircular, CGSize(width: 76, height: 76)), (.accessoryRectangular, CGSize(width: 172, height: 76)),
+            (.accessoryInline, CGSize(width: 240, height: 26)), (.systemSmall, size(.systemSmall)),
+        ]
+        for (family, size) in open {
+            precondition(pixels(spoken, family, size) == pixels(silent, family, size), "FAIL words of a chat on \(family)")
+        }
+        precondition(pixels(spoken, .systemSmall, size(.systemSmall), container: true)
+            != pixels(silent, .systemSmall, size(.systemSmall), container: true), "FAIL the check sees no words anywhere")
+        print("PASS: no words of a chat on the Lock Screen or in StandBy")
+        #endif
     }
 }
