@@ -119,6 +119,6 @@ tests/unit/stable_update_test.py
 tests/unit/state_read_guard_test.py
 tests/unit/stop_hook_test.py
 tests/unit/tools_test.py
-tests/unit/unit_halves_test.py
+tests/unit/unit_lanes_test.py
 tests/unit/web_e2e_drivers_test.py
 tests/unit/workspace_term_copy_test.py

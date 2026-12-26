@@ -102,6 +102,7 @@
     "Test (ubuntu-24.04, Python 3.15, integration-4)": "test",
     "Test (ubuntu-24.04, Python 3.15, unit-1)": "test",
     "Test (ubuntu-24.04, Python 3.15, unit-2)": "test",
+    "Test (ubuntu-24.04, Python 3.15, unit-3)": "test",
     "Upgrade in place (published to candidate, Linux)": "upgrade",
     "macOS apps and CLI end-to-end": "macos-apps",
     "macOS smoke": "macos-smoke",
@@ -346,6 +347,11 @@
       "Select the locked wheel Node without executing it",
       "Unit and integration tests (unit first, 4 workers, stop at the first failure)"
     ],
+    "Test (ubuntu-24.04, Python 3.15, unit-3)": [
+      "Install Python 3.15 dependencies with the verified PyYAML compatibility build",
+      "Select the locked wheel Node without executing it",
+      "Unit and integration tests (unit first, 4 workers, stop at the first failure)"
+    ],
     "Upgrade in place (published to candidate, Linux)": [
       "The published release updates in place to this wheel",
       "Upload the receipt, logs and the updater plan"
@@ -422,5 +428,5 @@
     "macOS smoke"
   ],
   "workflow": ".github/workflows/ci.yml",
-  "workflow_sha256": "7d9b5789e26568a86181239107bb9bc0407082a33b16ec971f12f5a965aacba8"
+  "workflow_sha256": "412818095a9658b2010ac8550b7336fb3abd42dd43076b404745c3d97182983c"
 }

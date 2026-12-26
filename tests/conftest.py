@@ -432,11 +432,11 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         "lanes each (CI's Coverage tests).",
     )
     parser.addoption(
-        "--unit-half",
+        "--unit-lane",
         type=int,
         choices=range(integration_lanes.UNIT_LANES + 1),
         default=0,
-        help="Run one half of the unit level (CI's unit-1 and unit-2); 0 runs all.",
+        help="Run one lane of the unit level (CI's unit-1 to unit-3); 0 runs all.",
     )
 
 
@@ -481,8 +481,8 @@ def _unit_partition() -> dict[str, int]:
     return integration_lanes.lanes(integration_lanes.unit_files(_ROOT), costs, integration_lanes.UNIT_LANES)
 
 
-def _outside_unit_half(collection_path: Path, config: pytest.Config, half: int) -> bool | None:
-    """Prune the other half and the other levels, whose lane markers the undivided unit session still checks."""
+def _outside_unit_lane(collection_path: Path, config: pytest.Config, lane: int) -> bool | None:
+    """Prune the other lanes and the other levels, whose lane markers the undivided unit session still checks."""
     if (
         not _level_layout(config)
         or not collection_path.is_file()
@@ -492,13 +492,13 @@ def _outside_unit_half(collection_path: Path, config: pytest.Config, half: int) 
         return None
     if level != "unit":
         return True
-    return True if _unit_partition()[collection_path.relative_to(_ROOT / "tests").as_posix()] != half else None
+    return True if _unit_partition()[collection_path.relative_to(_ROOT / "tests").as_posix()] != lane else None
 
 
 def pytest_ignore_collect(collection_path: Path, config: pytest.Config) -> bool | None:
     """Prune unrelated unit files, retaining E2E inventory when the integration partition guard is collected."""
-    if half := config.getoption("unit_half"):
-        return _outside_unit_half(collection_path, config, half)
+    if lane := config.getoption("unit_lane"):
+        return _outside_unit_lane(collection_path, config, lane)
     if (
         config.getoption("markexpr") != "(integration) and not perf"
         or config.getoption("full_level_collection")
