@@ -74,11 +74,12 @@ target into `tail` or `grep` (`VERBOSE=1` streams everything).
 What the gates must allow; changed only on the owner's word. What each workflow does:
 [.github/WORKFLOWS.md](.github/WORKFLOWS.md).
 
-- Three channels: Dev, Beta and Stable (the default). Dev takes every build and candidate. Until 0.9.99 is final (it
-  gets a final of its own), candidates are `X.Y.ZrcN` and reach Dev only. 0.9.100 follows 0.9.99; from then on a
-  candidate is built once under the plain next number and goes to Beta, a fix takes the next number, and the candidate
-  that passes goes to Stable as the very same files, nothing rebuilt. Stable gets a release almost daily, only when a
-  candidate passed. Plugins the same (2026-12-22).
+- Three channels: Dev, Beta and Stable (the default). Every build and candidate is published for Dev, and hz offers and
+  installs only what passed its tests; on Dev a person can still name another version by its number (2026-12-26). Until
+  0.9.99 is final (it gets a final of its own), candidates are `X.Y.ZrcN` and reach Dev only. 0.9.100 follows 0.9.99;
+  from then on a candidate is built once under the plain next number and goes to Beta, a fix takes the next number, and
+  the candidate that passes goes to Stable as the very same files, nothing rebuilt. Stable gets a release almost daily,
+  only when a candidate passed. Plugins the same (2026-12-22).
 - A candidate is a real, signed release from a tested commit of main, cut on demand or by the maintainers' own timer,
   with focused tests that always include install and update on macOS (2026-12-13, 2026-12-22). It is never Latest.
 - A release needs the full suite (2026-12-22). Latest comes only after first-attempt acceptance. A started release runs

@@ -37,12 +37,17 @@ export function UpdatePlanDetails({
   const names = target.migrating.map((plugin) => plugin.distribution).join(", ");
   return (
     <div className="mt-2 space-y-2 text-sm">
-      {!plan.latest && <p>{t("updates.plan.core.unknown", { current: plan.current })}</p>}
+      {/* The server's own line says why nothing newer is known; on main it stands with the build below. */}
+      {!plan.latest && (
+        <p className="whitespace-pre-line break-words">
+          {(!target.build && plan.core) || t("updates.plan.core.unknown", { current: plan.current })}
+        </p>
+      )}
       {named ? (
         <div>
           <p className="text-xs text-muted-foreground">{t("updates.plan.changes")}</p>
           <ul aria-label={t("updates.plan.changes")} className="space-y-1">
-            {/* On Dev and main the plan's own line says what happens to hz: no version names that build. */}
+            {/* On main the plan's own line says what happens to hz: no version names that build. */}
             {target.build && plan.core && <li className="break-words">{plan.core}</li>}
             {target.core && (
               <li>
@@ -75,8 +80,9 @@ export function UpdatePlanDetails({
       ) : (
         plan.latest &&
         target.migrating.length === 0 && (
-          // A release candidate on stable is newer than the newest release: the plan's own line says why it stays.
-          <p>{plan.core && plan.latest !== plan.current ? plan.core : t("updates.plan.nothing")}</p>
+          // Newer than the channel's newest release, or something newer was left out (the line above the button names it):
+          // the plan's own line says why hz stays.
+          <p>{plan.core && (plan.latest !== plan.current || plan.left_out) ? plan.core : t("updates.plan.nothing")}</p>
         )
       )}
       {target.current.length > 0 && (

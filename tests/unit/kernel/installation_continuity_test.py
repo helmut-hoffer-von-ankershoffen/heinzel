@@ -1,6 +1,7 @@
 """Continuity checks use only temporary files and never start the installed interpreter."""
 
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -11,6 +12,7 @@ import pytest
 from heinzel import HeinzelError, Progress
 from heinzel.kernel import Installation
 from heinzel.kernel.install import _installation, _installation_continuity
+from heinzel.services.install import _continuity_restart
 from heinzel.testing import scaled
 
 pytestmark = pytest.mark.unit
@@ -1200,3 +1202,100 @@ def test_a_walk_builds_no_path_per_entry_and_reads_nested_continuity_names(tool,
     assert changed != before
     (tool.prefix / ".heinzel-startup-pending").write_text("top-level continuity files are never read")
     assert _installation_continuity._snapshot(tool.prefix) == changed
+
+
+def _recorded_on_another_disk(tool, disk):
+    """The record the same files had before a restart, when macOS gave their disk the number `disk`."""
+    observation = _installation_continuity.Observation(tool.prefix)
+    observation.hash.update(f"{disk}:{tool.prefix.stat().st_ino}\0".encode("ascii"))
+    root = os.open(tool.prefix, os.O_RDONLY)
+    try:
+        observation.visit(root, "")
+    finally:
+        os.close(root)
+    return observation.hash.hexdigest()
+
+
+def _restarted(tool, stored, *, expected=None, platform="darwin", mode=0o600):
+    record = tool.prefix / ".heinzel-startup-state"
+    record.write_text(stored + "\n")
+    record.chmod(mode)
+    return _continuity_restart.restarted(
+        tool.prefix, tool._continuity_authority, expected=expected or tool.startup_fingerprint(), platform=platform
+    )
+
+
+@pytest.fixture
+def disk(tool):
+    """A number macOS could have given the disk before: never the one it has now."""
+    return next(number for number in (0x1000011, 0x1000012) if number != tool.prefix.stat().st_dev)
+
+
+def test_a_restart_that_only_renumbered_the_disk_is_told_from_every_change(tool, disk):
+    stored = _recorded_on_another_disk(tool, disk)
+    assert stored != tool.startup_fingerprint()
+    assert _restarted(tool, stored)
+    assert not _restarted(tool, stored, platform="linux")  # only macOS's numbers are known
+    assert not _restarted(tool, stored, expected="a" * 64)  # not the generation the caller will record
+    assert not _restarted(tool, tool.startup_fingerprint())  # the disk kept its number: nothing to explain
+    assert not _restarted(tool, _recorded_on_another_disk(tool, 0x2000001))  # no disk of this Mac
+
+
+@pytest.mark.parametrize("mode", [0o644, 0o666, 0o620])
+def test_a_record_others_can_open_speaks_for_no_tool(tool, disk, mode):
+    assert not _restarted(tool, _recorded_on_another_disk(tool, disk), mode=mode)
+
+
+def test_a_record_with_a_second_name_or_behind_a_link_speaks_for_no_tool(tool, disk, tmp_path):
+    assert _restarted(tool, _recorded_on_another_disk(tool, disk))
+    record, expected = tool.prefix / ".heinzel-startup-state", tool.startup_fingerprint()
+
+    def said():
+        return _continuity_restart.restarted(
+            tool.prefix, tool._continuity_authority, expected=expected, platform="darwin"
+        )
+
+    os.link(record, tmp_path / "second-name")
+    assert not said()
+    record.unlink()
+    record.symlink_to(tmp_path / "second-name")
+    with pytest.raises(HeinzelError, match="safely"):
+        said()
+
+
+def test_a_tool_that_changes_between_the_two_readings_is_not_the_same(tool, disk, monkeypatch):
+    stored, read = _recorded_on_another_disk(tool, disk), _continuity_restart._on_every_disk
+
+    def then_changed(prefix):
+        found = read(prefix)
+        (tool.prefix / "lib/site-packages/example/__init__.py").write_text("changed meanwhile")
+        return found
+
+    monkeypatch.setattr(_continuity_restart, "_on_every_disk", then_changed)
+    assert not _restarted(tool, stored)
+
+
+@pytest.mark.parametrize("change", ["bytes", "mode", "added", "removed", "folder"])
+def test_a_change_beside_the_restart_is_still_a_change(tool, disk, change):
+    stored = _recorded_on_another_disk(tool, disk)
+    module = tool.prefix / "lib/site-packages/example/__init__.py"
+    if change == "bytes":
+        module.write_text("another package")
+    elif change == "mode":
+        module.chmod(0o700)
+    elif change == "added":
+        (module.parent / "more.py").write_text("")
+    elif change == "removed":
+        module.unlink()
+    else:  # the same files in a new folder
+        aside = tool.prefix.with_name("aside")
+        tool.prefix.rename(aside)
+        shutil.copytree(aside, tool.prefix, symlinks=True)
+    assert not _restarted(tool, stored)
+
+
+def test_a_tool_that_cannot_be_inspected_is_never_said_to_be_the_same(tool, disk):
+    stored, expected = _recorded_on_another_disk(tool, disk), tool.startup_fingerprint()
+    tool.prefix.chmod(0o777)
+    with pytest.raises(HeinzelError, match="privately owned"):
+        _restarted(tool, stored, expected=expected)

@@ -7,6 +7,7 @@ says what is wrong and who does something about it, then how many more there are
 
 import re
 from collections.abc import Mapping, Sequence
+from collections.abc import Set as AbstractSet
 
 from pydantic import Field
 
@@ -33,9 +34,20 @@ class Headline(BaseModel):
     calm: bool = Field(
         default=False, description="Whether Heinzel mends all of it by itself and nothing is down: no cause for alarm."
     )
+    fresh: bool = Field(
+        default=False,
+        description="Whether hz saw all of it for the first time less than a minute ago: it may pass by itself, so "
+        "Today waits.",
+    )
+    sign_in: str | None = Field(
+        default=None,
+        description="The connector whose sign-in mends this finding, when hz can run it: a head shows its button.",
+    )
 
 
-def headline(checks: Mapping[str, Sequence[Check]], *, leaves: bool = False) -> Headline | None:
+def headline(
+    checks: Mapping[str, Sequence[Check]], *, leaves: bool = False, sign_ins: AbstractSet[str] = frozenset()
+) -> Headline | None:
     """The headline of these checks by module; None when all of them are up.
 
     What is down comes before what is degraded, then what the person must act on before what Heinzel mends by itself,
@@ -44,16 +56,29 @@ def headline(checks: Mapping[str, Sequence[Check]], *, leaves: bool = False) -> 
 
     `leaves`: the words leave this computer, for a phone or a chat. A `detail` or `fix` may name a person or an account
     in words that look plain, so only what a check says for this place (`cause`, `remedy`, `by_itself`) goes along.
+    `sign_ins`: the connectors whose sign-in hz runs itself; a finding that one of them mends names it.
     """
     found = [(module, check) for module in sorted(checks) for check in checks[module] if check.status is not Status.UP]
     if not found:
         return None
-    _, first = min(found, key=_rank)
+    owner, first = min(found, key=_rank)
+    ended = signed_out(first)
     then = _then(first, leaves=leaves)
+    if ended and owner in sign_ins and not getattr(first, "remedy", None):
+        then = "Sign in again, right here."
     if more := len(found) - 1:
         then += f" {more} more there." if "Doctor" in then else f" {more} more in Doctor."
     calm = all(check.status is not Status.DOWN and _by_itself(check) is not None for _, check in found)
-    return Headline(title=_wrong(first, leaves=leaves), detail=then, calm=calm)
+    title = _wrong(first, leaves=leaves, about=owner.rpartition(".")[2] if ended else None)
+    return Headline(title=title, detail=then, calm=calm, sign_in=owner if ended and owner in sign_ins else None)
+
+
+def signed_out(check: Check) -> bool:
+    """Whether what `check` found is a sign-in that is missing or ended."""
+    action, login = getattr(check, "action", None), getattr(check, "login", None)
+    if action is not None:
+        return bool(action.kind == "sign-in")
+    return check.status is not Status.UP and login is not None and login.signed_in is False
 
 
 def _rank(found: tuple[str, Check]) -> tuple[bool, bool, bool, bool]:
@@ -71,10 +96,15 @@ def _by_itself(check: Check) -> str | None:
     return getattr(check, "by_itself", None)
 
 
-def _wrong(check: Check, *, leaves: bool) -> str:
-    """What is wrong: the check's own words, else its detail if anybody can read it, else what it is about."""
+def _wrong(check: Check, *, leaves: bool, about: str | None = None) -> str:
+    """What is wrong: the check's own words, else its detail if anybody can read it, else what it is about.
+
+    `about`: the connector whose sign-in ended. Its check is named after a program, which tells nobody anything.
+    """
     if check.cause:
         return check.cause
+    if about and (leaves or not _plain(check.detail, WRONG)):
+        return f"Heinzel is not signed in to {about.replace('-', ' ').capitalize()}"
     name = _OWNER.sub("", check.name)
     if leaves or not (said := _plain(check.detail, WRONG)):
         return f"Heinzel found a problem with {name}"
@@ -97,4 +127,4 @@ def _plain(text: str, longest: int) -> str:
     return "" if len(first) > longest or _TECHNICAL.search(first) else first
 
 
-__all__ = ["STOPPED", "UNANSWERED", "Headline", "headline"]
+__all__ = ["STOPPED", "UNANSWERED", "Headline", "headline", "signed_out"]

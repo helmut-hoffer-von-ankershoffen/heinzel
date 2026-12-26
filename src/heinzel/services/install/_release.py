@@ -7,7 +7,7 @@ package source, which a module provides as a `ReleaseSource`, nor how heads pres
 
 import json
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -15,7 +15,8 @@ from typing import Any
 
 from packaging.version import InvalidVersion, Version
 
-from heinzel.services.install._channels import takes
+from heinzel.services.install._channels import CANDIDATE_CHANNELS, takes
+from heinzel.services.install._passed import Candidate, Marker, newest_passed, walked
 
 CACHE_FILENAME = "release.json"
 _PUBLISHED_MODULE = "heinzel.kernel.install._release"
@@ -113,6 +114,21 @@ class ReleaseSource:
         del channel, below, until, timeout
         return None
 
+    def published(self, channel: str, timeout: float) -> Iterator[Candidate]:
+        """What is published for Beta or Dev, newest first, whatever its tests said; `newest_passed` chooses (ADR 0209).
+
+        This base class goes down from the newest release with `older_release`.
+        """
+        return walked(self, channel, timeout)
+
+    def named(self, version: str, timeout: float) -> Candidate:
+        """Release `version`, asked for by its number and whatever its tests said (`hz system update VERSION`).
+
+        May raise anything when there is no such published release, or when it can't tell.
+        """
+        release = self.release_wheel(version, timeout)
+        return Candidate(release, since=release.published_at)
+
     def release_wheel(self, version: str, timeout: float) -> WheelRelease:
         """Release `version` as Dev and Beta install it: its wheel bound by its digest, asked again now.
 
@@ -154,7 +170,7 @@ class ReleaseSource:
 
         The release train publishes the verdict with the release once acceptance has judged the published wheel; a
         release without one, or with one that says not accepted, is held. This base class can't tell, so none is.
-        `hz system update` never asks: a person may install any published release.
+        On Stable `hz system update` never asks: what is Stable passed. On Beta and Dev it asks `marker` (ADR 0209).
         """
         del version, timeout
         return False
@@ -168,6 +184,14 @@ class ReleaseSource:
         del version, timeout
         return None
 
+    def marker(self, version: str, timeout: float) -> Marker | None:
+        """What release `version`'s acceptance marker says, a refusal included; None while it has none (ADR 0209).
+
+        May raise anything when it can't be asked. This base class knows an acceptance, never a refusal.
+        """
+        wheel = self.accepted_wheel(version, timeout)
+        return None if wheel is None else Marker(accepted=True, sha256=wheel)
+
     def named_plugins(self, timeout: float) -> dict[str, tuple[str, str]]:
         """The newest version and wheel digest of plugins the release side vouches for; empty when it says nothing."""
         del timeout
@@ -178,8 +202,17 @@ class ReleaseSource:
         del version, flavor, timeout
         return None
 
+    def stable_version(self, timeout: float) -> str:
+        """The version `hz system update` takes on Stable, whatever channel is followed (ADR 0209).
+
+        GitHub's Latest, where the source knows it: a final release is published before its tests ran and becomes
+        Latest once it passed. This base class doesn't, so its highest version counts. May raise anything when the
+        source can't tell; then nothing is updated.
+        """
+        return self.highest_version(timeout, prereleases=False)
+
     def highest_version(self, timeout: float, *, prereleases: bool = False) -> str:
-        """The highest version among the published releases in SemVer order, for `hz system update`.
+        """The highest version among the published releases in SemVer order, whatever its tests said.
 
         Drafts never count; pre-releases only with `prereleases`. Waits at most `timeout` seconds per network
         operation.
@@ -253,6 +286,11 @@ class PluginReleases:
         return None
 
 
+def _asked(channel: str) -> str:
+    """Whose newest release the hints of someone on `channel` name: its own on Beta and Dev, else Stable's."""
+    return channel if channel in CANDIDATE_CHANNELS else "stable"
+
+
 @dataclass(frozen=True, slots=True)
 class ReleaseCache:
     """The latest release last seen, in the cache directory (setting `cache_dir`); losing it only loses the hint."""
@@ -276,6 +314,12 @@ class ReleaseCache:
             return str(Version(latest))
         except InvalidVersion:
             return None
+
+    @property
+    def channel(self) -> str:
+        """The channel `latest` was asked for."""
+        channel = self._read().get("channel")
+        return channel if isinstance(channel, str) else "stable"
 
     @property
     def checked_at(self) -> datetime | None:
@@ -302,11 +346,14 @@ class ReleaseCache:
         except ValueError:
             return None
 
-    def is_fresh(self, max_age: timedelta, now: datetime | None = None) -> bool:
-        """Whether the package source was asked, successfully or not, less than `max_age` ago.
+    def is_fresh(self, max_age: timedelta, now: datetime | None = None, channel: str | None = None) -> bool:
+        """Whether the package source was asked, successfully or not, less than `max_age` ago, and for `channel`.
 
+        After a change of the channel the old one's answer is not fresh, so the hints soon name what the new one has.
         A time in the future (the clock went back) is not fresh, so a wrong clock can't stop the checks for good.
         """
+        if channel is not None and self._read().get("asked", "stable") != _asked(channel):
+            return False
         checked_at, now = self.checked_at, now or datetime.now(UTC)
         return checked_at is not None and now - max_age < checked_at <= now
 
@@ -315,33 +362,43 @@ class ReleaseCache:
 
         Only what `channel` takes is news: right after someone goes back to Stable, the cache can still hold a build
         or a candidate (ADR 0114). A candidate's number looks final, so it counts as flagged unless Stable named it.
+        One that an earlier hz kept without asking for its tests is no news either: `passed` is missing (ADR 0209).
         """
         latest = self.latest
         try:
-            flagged = self._read().get("channel") not in {None, "stable"}
+            flagged = self.channel != "stable"
             if latest is None or not takes(channel, Version(latest), flagged=flagged):
+                return None
+            if self._read().get("passed") is not True and (flagged or Version(latest).is_prerelease):
                 return None
             return latest if Version(latest) > Version(current) else None
         except InvalidVersion:
             return None
 
     def remember(self, latest: str, checked_at: datetime | None = None, channel: str = "stable") -> None:
-        """Cache the latest release on `channel`; an unwritable cache directory only costs the hint."""
-        stamp = (checked_at or datetime.now(UTC)).isoformat()
-        named = {} if channel == "stable" else {"channel": channel}
-        self._write({"latest": latest, "checked_at": stamp, "ok_at": stamp, **named})
+        """Cache the latest release on `channel`, on Beta and Dev the newest that passed its tests (`newest_passed`).
 
-    def stamp(self, error: str | None = None, checked_at: datetime | None = None) -> None:
+        An unwritable cache directory only costs the hint.
+        """
+        stamp = (checked_at or datetime.now(UTC)).isoformat()
+        named = {} if channel == "stable" else {"channel": channel, "asked": _asked(channel)}
+        self._write({"latest": latest, "checked_at": stamp, "ok_at": stamp, "passed": True, **named})
+
+    def stamp(self, error: str | None = None, checked_at: datetime | None = None, channel: str = "stable") -> None:
         """Record that the package source was asked, keeping the latest release last seen.
 
         Stamped before asking, so that an attempt that is cut short still counts; and after a failure, with its
-        `error`, so that an offline machine waits for the next check instead of asking on every command.
+        `error`, so that an offline machine waits for the next check instead of asking on every command. `channel` is
+        the one asked for, which the release kept may not be of.
         """
-        data: dict[str, Any] = {"checked_at": (checked_at or datetime.now(UTC)).isoformat()}
+        data: dict[str, Any] = {
+            "checked_at": (checked_at or datetime.now(UTC)).isoformat(),
+            "asked": _asked(channel),
+        }
         if (latest := self.latest) is not None:
             data["latest"] = latest
-            if (channel := self._read().get("channel")) is not None:
-                data["channel"] = channel
+            kept = self._read()
+            data.update({name: kept[name] for name in ("channel", "passed") if kept.get(name) is not None})
         if error is not None:
             data["error"] = error
         if (ok_at := self.ok_at) is not None:
@@ -349,16 +406,21 @@ class ReleaseCache:
         self._write(data)
 
     def refresh(self, source: ReleaseSource, timeout: float) -> None:
-        """Ask `source` for the latest release and remember it, or stamp the failure; never raises.
+        """Ask `source` for the latest release, on Beta and Dev the newest that passed, and remember it; never raises.
 
-        Runs on a background thread in the CLI, where an exception would only print a traceback over the output.
+        A failure is stamped. Runs on a background thread in the CLI, where an exception would only print a traceback
+        over the output.
         """
+        channel = str(getattr(source, "channel", "stable"))
         try:
-            latest = str(Version(source.latest_version(timeout)))
+            if channel in CANDIDATE_CHANNELS:
+                latest = newest_passed(source, channel, timeout).release.version
+            else:
+                latest = str(Version(source.latest_version(timeout)))
         except Exception as exc:  # noqa: BLE001 - isolation boundary: a failed check only costs the hint
-            self.stamp(error=f"{type(exc).__name__}: {exc}")
+            self.stamp(error=f"{type(exc).__name__}: {exc}", channel=channel)
             return
-        self.remember(latest, channel=str(getattr(source, "channel", "stable")))
+        self.remember(latest, channel=channel)
 
     def _write(self, data: dict[str, Any]) -> None:
         """Replace the cache file at once, so that a process ending mid-write never leaves half a file."""

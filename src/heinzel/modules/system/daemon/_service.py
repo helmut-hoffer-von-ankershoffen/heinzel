@@ -116,7 +116,7 @@ from heinzel.modules.system.daemon._ownership import ManagerState, profile_diges
 from heinzel.modules.system.daemon._pause import Pausing as _Pausing
 from heinzel.modules.system.daemon._quiescence import QuiescenceChecks as _Quiescence
 from heinzel.modules.system.daemon._removal import OfflineRemoval as _Removal
-from heinzel.modules.system.daemon._resident import PACKING, RESIDENT_INTERVAL_MINUTES, ResidentView, resident_view
+from heinzel.modules.system.daemon._resident import RESIDENT_INTERVAL_MINUTES, ResidentView, resident_view
 from heinzel.modules.system.daemon._resident import ResidentService as _Resident
 from heinzel.modules.system.daemon._runtime import (
     Outcome,
@@ -1045,6 +1045,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Pausing, _Resident
                 handover = self._begin_handover_observation()
                 log = TickLog(self.log_path, f"{now:%Y%m%dT%H%M%S}", self._clock)
                 try:
+                    self._look_who_was_here()
                     runs = self._run(jobs, job, now, log)
                     manager_pid = self._service_manager_pid()
                     manager_bound = manager_pid == os.getpid()
@@ -1058,8 +1059,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Pausing, _Resident
                             "failed" if any(run.disposition is Disposition.FAILED for run in runs) else "completed"
                         ),
                     }
-                    recorded = self._read_state("install.json")
-                    interval = recorded.get("interval_minutes")
+                    interval = self._read_state("install.json").get("interval_minutes")
                     if manager_bound and isinstance(interval, int) and not isinstance(interval, bool) and interval > 0:
                         heartbeat["interval_minutes"] = interval
                     if manager_bound:
@@ -1473,7 +1473,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Pausing, _Resident
         return [
             Job(id=f"{module}:{let.name}", let=let)
             for module, let in (*declared, *compiled)
-            if self._kernel.available(let.func) and (f"{module}:{let.name}" != PACKING or self.packs_receipts)
+            if self._kernel.available(let.func)
         ]
 
     def _last_tick(self) -> datetime | None:

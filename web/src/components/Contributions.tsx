@@ -105,6 +105,7 @@ import { appCallFor } from "@/lib/operationCalls";
 import { requestOperation } from "@/lib/operationRun";
 import { usePaneFocus } from "@/lib/paneFocus";
 import { usePreviewPane } from "@/lib/previewPane";
+import { useFollows } from "@/lib/useFollows";
 import { cn } from "@/lib/utils";
 import { knownZone, zoneClock, zoneTime } from "@/lib/zoneTime";
 
@@ -1319,9 +1320,11 @@ function WidgetCard({
   updatedAt: number;
   run: (effect: Effect) => void;
   ask?: AskHeinzel | null;
-  onHide: (id: string, title: string) => void;
+  /** Settled once it is off Today. */
+  onHide: (id: string) => Promise<void>;
 }) {
   const current = useEntry("widgets", entry, updatedAt);
+  const follows = useFollows(() => onHide(current.id));
   const choice = useViewChoice(current);
   const widget = current.widget;
   if (!widget) return null;
@@ -1341,6 +1344,7 @@ function WidgetCard({
   const ask = chat ? null : askDefault;
   return (
     <li
+      ref={follows}
       className={cn(
         // Only the head line leaves room for the buttons in the corner; the rest of the card uses its full width.
         "group/card relative flex min-w-0 flex-col gap-2 rounded-lg border-l-4 bg-card p-3 text-sm shadow-sm",
@@ -1362,7 +1366,7 @@ function WidgetCard({
             {chat?.label ?? t("today.openDetail", { title })}
           </PaneAction>
         )}
-        <PaneAction ghost icon={X} onClick={() => onHide(current.id, title)}>
+        <PaneAction ghost icon={X} onClick={() => void onHide(current.id)}>
           {t("today.hide", { title })}
         </PaneAction>
       </PaneChrome>
@@ -1415,9 +1419,7 @@ export function TodayWidgets({ ask }: { ask?: AskHeinzel | null }) {
   const { run, dialog } = useEffectRunner();
   const { hide, restore } = useWidgetVisibility();
   const [undo, setUndo] = useState<string | null>(null);
-  const onHide = (id: string) => {
-    void hide(id).then(() => setUndo(id));
-  };
+  const onHide = (id: string) => hide(id).then(() => setUndo(id));
   // One card per contribution id, whatever the list repeats.
   const unique = [...new Map(entries.map((entry) => [entry.id, entry])).values()];
   if (!unique.length && !undo) return null;

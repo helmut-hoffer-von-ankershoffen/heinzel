@@ -113,6 +113,20 @@ async function restyleSelects(page, caller) {
   if (restyled) process.stderr.write(`${caller}: restyled ${restyled} select(s) after the WebKit visibility quirk\n`);
 }
 
+/**
+ * What the doctor found has stood for its minute. Today keeps the card back while hz saw all of it for the first time
+ * less than a minute ago (`headline.fresh`), and the hz of a journey has only just started. hz's own report, with only
+ * that mark taken off; that hz sets it, and takes it off after the minute, is tests/unit/services/core/lasting_test.py.
+ */
+export async function findingsHaveStood(page) {
+  await page.route("**/api/system/doctor", async (route) => {
+    const response = await route.fetch();
+    const report = await response.json();
+    if (report.headline) report.headline.fresh = false;
+    await route.fulfill({ response, json: report });
+  });
+}
+
 // Runs in the page, so it stands alone. WebKit sometimes leaves a <select> in an open disclosure with
 // checkVisibility() false although it and every ancestor are displayed and painted; Playwright's visibility wait then
 // never ends (0.9.40 candidate, bead rbl3). Users see the field. One restyle of the field clears it: do that only in

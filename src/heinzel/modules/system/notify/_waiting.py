@@ -10,6 +10,7 @@ __lazy_modules__ = [
     "heinzel.modules.system.notify",
 ]
 
+import logging
 import time
 from datetime import timedelta
 from typing import TYPE_CHECKING
@@ -19,9 +20,11 @@ from heinzel.modules.system.notify import _policy as policy
 from heinzel.modules.system.notify._at_once import ASK_AGAIN, AtOnce
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Sequence
 
     from heinzel.modules.system.notify._push import Pusher
+
+logger = logging.getLogger(__name__)
 
 SEND_FOR = 60.0
 """Seconds the job waits for what goes to chat and to devices before its process ends."""
@@ -31,6 +34,8 @@ WAIT_STEPS = 24
 """How often it looks at most: a little longer than an app that said nothing more counts as open."""
 LOOK_EVERY = timedelta(hours=1)
 """How often the daemon runs doctor to look for problems no one asked about."""
+LOOK_AGAIN = timedelta(minutes=1)
+"""How soon it looks again at a problem it found for the first time: what is over by then is told nobody."""
 
 
 class Waiting(AtOnce):
@@ -40,10 +45,36 @@ class Waiting(AtOnce):
     """How it waits for an app; tests replace it."""
 
     pusher: "Pusher"
+    watcher: "Callable[[], int] | None"
+    """Looks for what no one asked about and records it; None where nobody looks."""
 
     if TYPE_CHECKING:
 
         def post_native(self) -> int: ...
+
+    def look(self) -> int:
+        """Run the watcher once an hour (doctor's findings, a newer release); how many notices it reported.
+
+        A minute after it found something for the first time it runs again: only what is still there is told. Its
+        failure is logged, never raised: it must not stop due notices from popping up.
+        """
+        if self.watcher is None:
+            return 0
+        now = self._clock()
+        last = self.store.looked_at()
+        every = LOOK_AGAIN if self.store.first_seen() else LOOK_EVERY
+        if last is not None and now - every < last <= now:
+            return 0
+        self.store.looked(now)
+        try:
+            return self.watcher()
+        except Exception:
+            logger.exception("looking for doctor's findings failed")
+            return 0
+
+    def stood(self, problems: "Sequence[str]") -> set[str]:
+        """Those of `problems` that an earlier look found too; a look counts from when it began (`look`)."""
+        return self.store.stood(self.store.looked_at() or self._clock(), problems, LOOK_AGAIN)
 
     def _wait_for_app(self) -> None:
         """While something is due, wait until an app that said it shows notices says so again, or didn't for too long.
@@ -83,7 +114,7 @@ class Waiting(AtOnce):
         if refused is not None:
             moments.append(refused + ASK_AGAIN)
         elif (looked := store.looked_at()) is not None:
-            moments.append(looked + LOOK_EVERY)
+            moments.append(looked + (LOOK_AGAIN if store.first_seen() else LOOK_EVERY))
         if (again := self.pusher.again_at(now)) is not None:
             moments.append(again)
         why = (

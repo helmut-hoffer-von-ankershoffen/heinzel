@@ -99,6 +99,16 @@ follows from it:
   applied, verified, owning, apply, intent, mapping, origin, handler, readiness). Longer text goes to the
   provider's `explanation` and detail lines, shown only under the native **Details** disclosure, never as bullets.
 
+- **What a hand pulls comes along (2026-12-25).** A card on Today, a card with a question, the left menu and the chat's
+  top row follow a finger and the mouse from 8 px on. Let go past a third of the way, or thrown, a card goes to that
+  side exactly as its X does, with the same "Hidden. Undo" line; the menu closes or folds, the chat's row closes the
+  chat, and below the page brings it up or down. Less springs back. What waits for a yes or a no, and a card without an
+  X, always springs back: an answer is a press. The mouse does not pull such a card, it marks its words. Buttons, links
+  and fields are pressed, not pulled. A strip of pages inside a card goes first and passes the pull on only at its end.
+  The axis is decided once, so up and down stays a scroll. A pull marks no text; a double click and a held finger do.
+  With reduced motion there is no glide. The X, the buttons and the keyboard stay: the pull is never the only way.
+  `useFollows` on the card is all it takes; no component tells a pull from a press itself (`web/src/lib/pull.ts`).
+
 ## Content in focus, no screen space wasted
 
 The content the person came for gets the space; everything else earns its place. This is a first-class principle,
@@ -191,7 +201,7 @@ card, a dialog, a panel, a page, a settings section, a toast) places its actions
 | Updates pane | One headline (the state, a heading), who acts next, automatic-updates switch, the line naming what installs; divider; [⬇ Update to 0.9.94] [⟳ Check for updates]. Beside automatic updates the install is an option: no outline, "Install 0.9.94 now". Nothing to install: only [⟳ Check for updates] |
 | Daemon pane (plugin) | Status lines; divider; [⚡ Restart daemon] and the others with their words too; with too little room [⚡ Restart daemon] [📄] [⏱] [⚠] (red) |
 | Audio visualizer pane | Show checkbox chips, available source segments, status and master switch; desktop system audio: divider and the opt-in [Use system audio] |
-| Today card | title row with [x] Dismiss; body; divider; [↗ Open] [💬] |
+| Today card | title row with [x] Dismiss, or thrown to a side; body; divider; [↗ Open] [💬] |
 | Operation dialog | title row with [x]; question; divider; right: [Cancel] [Install] |
 | Plugins list row | ghost [⏻] [🗑] (red); Remove opens a confirming dialog |
 | Version pane | About card; what is new in at most eight sentences; divider; [ℹ About Heinzelmännchen] [↗ GitHub release] |

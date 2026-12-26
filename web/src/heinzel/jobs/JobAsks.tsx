@@ -1,9 +1,10 @@
 // The open questions of one Heinzel, wherever they stand: the chat, its page, Today. A press sends the digest of the
 // text on the screen and nothing else; after a yes the card says what came of it, after a no it is gone.
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { ApiError } from "@/api/client";
 import type { HeinzelLook } from "@/components/heinzel";
 import { t } from "@/i18n";
+import { useFollows } from "@/lib/useFollows";
 import { AccessAsk } from "./AccessAsk";
 import { AskBoundary, Unreadable } from "./AskBoundary";
 import { JobAsk } from "./JobAsk";
@@ -33,6 +34,9 @@ type AsksProps = {
   /** Only the questions about this: its page shows each beside what it changes. */
   about?: "access" | "jobs";
 };
+
+/** It comes along with a pull and springs back: a yes or a no is a press. */
+const Waiting = ({ children }: { children: ReactNode }) => <li ref={useFollows()}>{children}</li>;
 
 /** Whatever a question holds, it never takes the chat around it away. */
 export const JobAsks = (props: AsksProps) => (
@@ -100,7 +104,7 @@ function Asks({ sessionId, name, look, refresh = "", about }: AsksProps) {
               problem: last && last.digest === ask.digest ? last.reason : null,
             };
             return (
-              <li key={place(ask)}>
+              <Waiting key={place(ask)}>
                 <AskBoundary of={ask.digest} name={name}>
                   {!ask.heinzel && !ask.access && !ask.job && <Unreadable name={name} />}
                   {ask.heinzel && (
@@ -137,7 +141,7 @@ function Asks({ sessionId, name, look, refresh = "", about }: AsksProps) {
                     />
                   )}
                 </AskBoundary>
-              </li>
+              </Waiting>
             );
           })}
         </ol>
