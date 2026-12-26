@@ -185,6 +185,7 @@ Status says whether we agreed. The second line of the Status column says whether
 | [0203](0203-what-a-heinzel-costs-is-seen-kept-small-and-limited.md) What a Heinzel costs is seen, kept small and limited | proposed · 25 Dec<br>built |  |
 | [0206](0206-a-heinzel-wakes-itself-at-times-it-sets-and-its-person-sees-them.md) A Heinzel wakes itself at times it sets, and its person sees them | proposed · 26 Dec<br>partial |  |
 | [0209](0209-dev-offers-only-what-passed-its-tests.md) Dev offers only what passed its tests, and says what it left out | proposed · 25 Dec<br>built |  |
+| [0212](0212-one-ai-key-on-all-of-a-persons-macs.md) One AI key on all of a person's Macs | proposed · 25 Dec<br>partial |  |
 | [0213](0213-a-heinzel-searches-the-web-and-asks-once-it-has-read-something-private.md) A Heinzel searches the web, and asks once it has read something private | proposed · 25 Dec<br>partial |  |
 | [0214](0214-files-and-pictures-are-things-a-heinzel-has.md) Files and pictures are things a Heinzel has | proposed · 26 Dec<br>built |  |
 | [0215](0215-a-heinzel-searches-for-the-tools-of-its-connectors.md) A Heinzel searches for the tools of its Connectors | proposed · 26 Dec<br>partial |  |

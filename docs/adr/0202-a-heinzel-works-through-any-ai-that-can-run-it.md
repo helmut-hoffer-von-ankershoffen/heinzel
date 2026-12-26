@@ -9,6 +9,7 @@ amends-0158: a Heinzel's own AI may be Claude Code beside another configured one
 amends-0159: a plugin's models may say who pays, whose prices hold and how they are signed in, and take a typed key
 amended-by: 0214
 related: 0045, 0180, 0194
+amended-by: 0212
 ---
 
 # 0202: A Heinzel works through any AI that can run it
