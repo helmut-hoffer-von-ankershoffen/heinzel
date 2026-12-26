@@ -355,6 +355,32 @@ describe("one key on all my Macs", () => {
     expect(here.queryByRole("switch", { name: SWITCH })).not.toBeInTheDocument();
   });
 
+  it("says why no key is shared where hz keeps its keys outside the login keychain, and still names the other Macs", async () => {
+    mac({ kept: true, facts: { ...nobody, readable: false, copies: [copy("Example Air", "uses")] } });
+    const { here } = await dialogOf();
+    expect(await here.findByText(/hz keeps this Mac's keys outside your login keychain/)).toBeInTheDocument();
+    expect(here.getByText(/Example Air: uses this key since today/)).toBeInTheDocument();
+    expect(here.queryByRole("switch", { name: SWITCH })).not.toBeInTheDocument();
+    expect(here.queryByRole("button", { name: "Use it here" })).not.toBeInTheDocument();
+  });
+
+  it("lets a key shared before that be taken back there", async () => {
+    const { log } = mac({
+      kept: true,
+      facts: {
+        ...nobody,
+        readable: false,
+        offer: offered({ mine: true, used: true, newer: false }),
+        copies: [copy("Example Mini", "uses")],
+      },
+    });
+    const { user, here } = await dialogOf();
+    await user.click(await here.findByRole("switch", { name: SWITCH }));
+    expect(here.getByText(/also the one where you first typed it/)).toBeInTheDocument();
+    await user.click(here.getByRole("button", { name: "Take it back from my other Macs" }));
+    await waitFor(() => expect(log).toEqual(["press back", "app back"]));
+  });
+
   it("says so when iCloud Keychain doesn't answer, and offers no switch", async () => {
     mac({ kept: true, refuse: { facts: "cloud" } });
     const { here } = await dialogOf();

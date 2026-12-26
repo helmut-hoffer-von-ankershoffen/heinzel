@@ -98,13 +98,17 @@ struct SharedKeysTests {
         }
 
         func facts() async -> SharedKeys.Facts { try! await keys.facts(option: option) }
-        func share(_ typed: String? = nil) async throws {
-            try await keys.share(option: option, typed: typed, press: keys.pressed(.share, option: option))
+        /// Nobody presses twice in one second.
+        func press(_ act: SharedKeyPress.Act) -> UUID {
+            SharedKeysTests.clock += SharedKeyPress.apart
+            return keys.pressed(act, option: option)!
         }
-        func take() async throws { try await keys.take(option: option, press: keys.pressed(.take, option: option)) }
+        func share(_ typed: String? = nil) async throws {
+            try await keys.share(option: option, typed: typed, press: press(.share))
+        }
+        func take() async throws { try await keys.take(option: option, press: press(.take)) }
         func back(everywhere: Bool) async throws {
-            try await keys.takeBack(option: option, everywhere: everywhere,
-                                    press: keys.pressed(everywhere ? .everywhere : .back, option: option))
+            try await keys.takeBack(option: option, everywhere: everywhere, press: press(everywhere ? .everywhere : .back))
         }
     }
 
@@ -123,6 +127,10 @@ struct SharedKeysTests {
         await takenBackButKeptHere()
         await anotherKeyIsNeverRemoved()
         await anAppThatEndedWhileItTookAKey()
+        await hzKeptItAndSaidNo()
+        await onlyTheLoginKeychain()
+        await hzLooksElsewhereSince()
+        await aTypedKeyIsTheSameOnEachMac()
         await aRefusalChangesNothing()
         await aFailureLeavesNothingBehind()
         await onlyTheOwnPressCounts()
@@ -296,10 +304,66 @@ struct SharedKeysTests {
         air.login.put(nil, at: clock)
         let none = await problem { try await air.share() }
         precondition(none == .type)
-        let elsewhere = Mac("Elsewhere", cloud)
-        elsewhere.keychain = false
-        let typed = await problem { try await elsewhere.share() }
-        precondition(typed == .type && elsewhere.login.questions == 0)
+    }
+
+    /// hz kept the key and then ended badly, or after the app stopped waiting: the Mac has it, so it is in the list.
+    @MainActor static func hzKeptItAndSaidNo() async {
+        for own in [nil, second] {
+            let cloud = Cloud(), air = Mac("Air", cloud), mini = Mac("Mini", cloud)
+            mini.login.put(own, at: clock)
+            clock += 60
+            air.login.put(first, at: clock)
+            try! await air.share()
+            mini.hzMeetsAnother = true
+            try! await mini.take()
+            mini.hzMeetsAnother = false
+            let list = await states(air)
+            precondition(mini.login.key == first && list == ["Air uses here", "Mini uses"], "\(list)")
+            try! await air.back(everywhere: true)
+            await mini.keys.settle()
+            precondition(mini.login.key == nil)
+        }
+    }
+
+    /// Where hz keeps its keys outside the login keychain, the app knows no time of writing: nothing goes there or comes
+    /// from there, and a key typed there stays.
+    @MainActor static func onlyTheLoginKeychain() async {
+        let cloud = Cloud(), air = Mac("Air", cloud), mini = Mac("Mini", cloud)
+        mini.keychain = false
+        for typed in [nil, second] {
+            let no = await problem { try await mini.share(typed) }
+            precondition(no == .elsewhere && mini.login.questions == 0 && cloud.facts.isEmpty && cloud.keys.isEmpty)
+        }
+        air.login.put(first, at: clock)
+        try! await air.share()
+        let there = await mini.facts()
+        precondition(there.offer?.newer == false && !there.readable, "it isn't offered")
+        let taken = await problem { try await mini.take() }
+        let list = await states(air)
+        precondition(taken == .elsewhere && mini.login.key == nil && list == ["Air uses here"], "\(list)")
+    }
+
+    /// The key was taken into the login keychain, and hz was told to keep keys elsewhere afterwards.
+    @MainActor static func hzLooksElsewhereSince() async {
+        let cloud = Cloud(), air = Mac("Air", cloud), mini = Mac("Mini", cloud)
+        air.login.put(first, at: clock)
+        try! await air.share()
+        try! await mini.take()
+        clock += 3600
+        mini.keychain = false
+        try! await air.back(everywhere: true)
+        await mini.keys.settle()
+        let list = await states(air)
+        precondition(list == ["Air gone here", "Mini waits"], "\(list)")
+        precondition(!mini.hz.contains { $0.contains("remove") }, "hz would have removed another key")
+    }
+
+    @MainActor static func aTypedKeyIsTheSameOnEachMac() async {
+        let cloud = Cloud(), air = Mac("Air", cloud), mini = Mac("Mini", cloud)
+        air.login.put(first, at: clock)
+        try! await air.share(" \(first.prefix(9))\n  \(first.dropFirst(9))\t")
+        try! await mini.take()
+        precondition(mini.login.key == first)
     }
 
     @MainActor static func aFailureLeavesNothingBehind() async {
@@ -345,6 +409,7 @@ struct SharedKeysTests {
         precondition([none, made, other, elsewhere, late].allSatisfy { $0 == .press })
         precondition(air.login.questions == 0 && cloud.facts.isEmpty)
         let once = air.keys.pressed(.share, option: option)
+        precondition(air.keys.pressed(.everywhere, option: option) == nil, "one click is one press")
         try! await air.keys.share(option: option, typed: nil, press: once)
         let twice = await problem { try await air.keys.share(option: option, typed: nil, press: once) }
         precondition(twice == .press)

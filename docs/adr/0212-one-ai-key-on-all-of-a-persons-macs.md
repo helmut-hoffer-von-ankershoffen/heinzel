@@ -41,18 +41,22 @@ Chosen option: **iCloud Keychain, through the signed Mac app**. The app alone ho
    for the login password, because hz wrote the entry. A line above the press says so, and a no changes nothing.
 2. **The other Mac.** Settings, AI says from which Mac the key comes and since when, with "Use it here" and the four
    limits beside it. Nothing arrives before that press. The key is taken only if the limits in force are those shown.
+   A Mac whose hz keeps its keys outside the login keychain is offered none and shares none: there the app could not
+   tell a shared key from one typed later.
 3. **A new key.** It replaces the shared one. A Mac with the older key goes on with it, says "A newer key from ..." and
    needs the press again. A key typed later on that Mac is newer than the shared one, so nothing is offered over it.
 4. **Taking it back.** The person removes the key only here, takes it back from the other Macs, or removes it on all.
    Each Mac removes its own copy when its app next looks: at start, when it comes to the front, and every five minutes.
    No press is needed there, because it was made on the Mac that took the key back.
 5. **Who still has it.** Every Mac writes one line about its own copy: it uses the key, removed it, or has another one
-   since. The list shows a Mac as waiting until that Mac itself said that its copy is gone. It never says "everywhere",
-   because a Mac where somebody typed the key by hand isn't in it. The dialog says that deleting the key at the company
-   stops it at once.
+   since. The list shows a Mac as waiting until that Mac itself said that its copy is gone. Whether a key arrived is read
+   from the keychain, not from how hz ended. It never says "everywhere", because two kinds of Mac are not in it: one
+   where somebody typed the key by hand, and one that was set up from another Mac and got its keychain. The dialog says
+   that deleting the key at the company stops it at once.
 6. **Another key is never removed from another Mac.** The app notes when the keychain entry was written. If that time
    changed, or the entry is older than the press that took the shared key, the Mac has a key of its own. It stays
-   whatever becomes of the shared one.
+   whatever becomes of the shared one. The Mac that shared a key first is no exception to taking back: it loses the key
+   when another Mac takes it back.
 7. **What it costs.** Each Mac counts its limits for itself. The dialog names the sum in dollars from the month's limit in
    its own field and the number of Macs, since the limits of the others are not known here.
 
@@ -67,6 +71,7 @@ value. A module that declares several is refused. So Core and the app know no pl
 
 **Whose press.** Only the main page of this Mac's own hz reaches the app's handler. For each act the app takes a click or
 key press that it saw itself within the last second. It then allows this one act, for this one AI, once, within a minute.
+One click gives one act.
 The answer is a fact or a word for what went wrong.
 
 ### Consequences
@@ -77,7 +82,9 @@ The answer is a fact or a word for what went wrong.
 - Bad: a Mac that is off keeps its copy until its app runs again. The list says so.
 - Bad: the app can't tell whether iCloud Keychain is on, so the dialog says where to look.
 - Bad: a script in hz's page could use a press the person meant for something else. It could then share or take back a key
-  among the person's own Macs. It gets no key by that.
+  among the person's own Macs, or offer them another key than the person's. It gets no key by that, and another Mac takes
+  one only by a press there.
+- Bad: a key typed on a Mac in the very moment its app removes a shared one there can be removed with it.
 - Bad: a Mac that was given away stays in the list as waiting.
 
 ### Confirmation

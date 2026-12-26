@@ -87,8 +87,10 @@ enum SharedKeyProblem: String, Error, Equatable, Sendable {
     case cloud
     /// macOS's question was answered with no.
     case refused
-    /// There is no key on this Mac to hand on, or hz keeps it elsewhere: type it here once.
+    /// There is no key on this Mac to hand on: type it here once.
     case type
+    /// hz keeps this Mac's keys outside the login keychain: there the app can't tell whose key it is, nor remove it.
+    case elsewhere
     /// The other Mac's key hasn't arrived here yet.
     case arriving
     /// It was taken back, or replaced, before the press.
@@ -103,10 +105,15 @@ enum SharedKeyProblem: String, Error, Equatable, Sendable {
 struct SharedKeyPress {
     enum Act: String { case share, take, back, everywhere }
     static let lasts: TimeInterval = 60
+    /// One click reaches the app twice, as it goes down and as it is done: the second is no press of its own.
+    static let apart: TimeInterval = 1
 
     private var open: [UUID: (act: Act, option: String, at: Date)] = [:]
+    private var last: Date?
 
-    mutating func pressed(_ act: Act, option: String, at now: Date) -> UUID {
+    mutating func pressed(_ act: Act, option: String, at now: Date) -> UUID? {
+        if let last, (0..<Self.apart).contains(now.timeIntervalSince(last)) { return nil }
+        last = now
         open = open.filter { now.timeIntervalSince($0.value.at) < Self.lasts }
         let id = UUID()
         open[id] = (act, option, now)
@@ -135,7 +142,7 @@ final class SharedKeys {
     private let machine: Machine
     private let run: Run
     private let now: () -> Date
-    private var places: [String: SharedKeyPlace] = [:]
+    private var places: [String: (place: SharedKeyPlace, at: Date)] = [:]
     private var press = SharedKeyPress()
     private var settling = false
 
@@ -180,7 +187,7 @@ final class SharedKeys {
 
         var offer: Offer?
         var copies: [Copy]
-        /// Whether hz keeps the key where this app can ask macOS for it.
+        /// Whether hz keeps the key in this Mac's login keychain; else no key is shared from here or taken.
         var readable: Bool
         /// Whether a key is in this Mac's keychain.
         var here: Bool
@@ -195,7 +202,8 @@ final class SharedKeys {
         let offer = shelf.current.map { offer in
             let used = mine?.key == offer.key && mine?.state == .uses
             let older = written.map { $0 < offer.at } ?? true
-            return Facts.Offer(from: offer.from, at: offer.at, mine: offer.mac == machine.id, used: used, newer: !used && older)
+            return Facts.Offer(from: offer.from, at: offer.at, mine: offer.mac == machine.id, used: used,
+                               newer: place.keychain && !used && older)
         }
         return Facts(
             offer: offer,
@@ -214,17 +222,19 @@ final class SharedKeys {
 
     // MARK: the person's presses
 
-    func pressed(_ act: SharedKeyPress.Act, option: String) -> UUID { press.pressed(act, option: option, at: now()) }
+    func pressed(_ act: SharedKeyPress.Act, option: String) -> UUID? { press.pressed(act, option: option, at: now()) }
 
     /// Offers this Mac's key to the others: the one just typed, else the kept one, for which macOS asks.
     func share(option: String, typed: String?, press id: UUID?) async throws {
         guard press.take(id, .share, option: option, at: now()) else { throw SharedKeyProblem.press }
         let place = try await place(option)
+        guard place.keychain else { throw SharedKeyProblem.elsewhere }
         var key: Data
         if let typed {
-            key = Data(typed.trimmingCharacters(in: .whitespacesAndNewlines).utf8)
+            // Copied from a page, it may have a break in it: hz takes that out too, and every Mac gets the same key.
+            key = Data(typed.filter { !$0.isWhitespace }.utf8)
         } else {
-            guard place.keychain, login.written(place) != nil else { throw SharedKeyProblem.type }
+            guard login.written(place) != nil else { throw SharedKeyProblem.type }
             let login = login
             key = try await Task.detached { try login.key(place) }.value
         }
@@ -252,20 +262,24 @@ final class SharedKeys {
     func take(option: String, press id: UUID?) async throws {
         guard press.take(id, .take, option: option, at: now()) else { throw SharedKeyProblem.press }
         let place = try await place(option)
+        guard place.keychain else { throw SharedKeyProblem.elsewhere }
         let shelf = try Shelf(store.all(.facts), option: option)
         guard let offer = shelf.current else { throw SharedKeyProblem.ended }
         guard var key = try store.read(Shelf.keyAccount(option, offer.key), .keys) else { throw SharedKeyProblem.arriving }
         defer { key.resetBytes(in: key.startIndex..<key.endIndex) }
         // The other Macs learn of the copy before it is there, so that none is ever missing on their list.
+        let before = login.written(place)
         try write(copy(of: offer.key, option: option, written: nil))
         let set = await run(["system", "credential", "set", place.name, "--service", place.service], key)
-        guard set?.status == 0 else {
+        let written = login.written(place)
+        // The keychain itself says whether the key is there: hz may keep it and then end badly, or too late.
+        guard set?.status == 0 || (written != nil && written != before) else {
             if let mine = shelf.copies[machine.id] { try? write(mine) } else {
                 try? store.remove(Shelf.copyAccount(option, machine.id), .facts)
             }
             throw SharedKeyProblem.hz
         }
-        try write(copy(of: offer.key, option: option, written: login.written(place)))
+        try write(copy(of: offer.key, option: option, written: written))
         await settle(option: option) // taken back while it was being taken
     }
 
@@ -309,14 +323,15 @@ final class SharedKeys {
     private func settle(option: String) async {
         guard let shelf = try? Shelf(store.all(.facts), option: option), var mine = shelf.copies[machine.id],
               mine.state == .uses, let place = try? await place(option) else { return }
-        let written = place.keychain ? login.written(place) : nil
-        if place.keychain, written == nil {
+        let written = login.written(place)
+        if written == nil {
             mine.state = .gone
         } else if let before = mine.written, written != before {
             mine.state = .own // not the shared key: it stays, whatever becomes of that one
         } else if mine.written == nil, let written, written.addingTimeInterval(2) < mine.at {
             mine.state = .own // the app ended before hz kept the shared key: this entry was there already
         } else if shelf.ends[mine.key] != nil {
+            guard place.keychain else { return } // hz looks elsewhere now and would remove another key: this one waits
             do { try await removeHere(option: option) } catch { return } // tried again at the next look
             mine.state = .gone
         } else { return }
@@ -334,15 +349,18 @@ final class SharedKeys {
 
     // MARK: helpers
 
+    /// For how long hz's answer holds: an update of a plugin may name another credential.
+    private static let placeLasts: TimeInterval = 300
+
     /// Which credential the option has, from this Mac's own hz.
     private func place(_ option: String) async throws -> SharedKeyPlace {
-        if let known = places[option] { return known }
+        if let known = places[option], (0..<Self.placeLasts).contains(now().timeIntervalSince(known.at)) { return known.place }
         guard option.wholeMatch(of: /[a-z0-9][a-z0-9-]{0,63}/) != nil,
               let answer = await run(["ai", "access", "key-place", option, "--json"], nil), answer.status == 0,
               let place = try? JSONDecoder().decode(SharedKeyPlace.self, from: answer.output), place.option == option,
               place.service.wholeMatch(of: /[a-z0-9][a-z0-9_.-]{0,127}/) != nil,
               place.name.wholeMatch(of: /[a-z0-9][a-z0-9_.-]{0,127}/) != nil else { throw SharedKeyProblem.hz }
-        places[option] = place
+        places[option] = (place, now())
         return place
     }
 

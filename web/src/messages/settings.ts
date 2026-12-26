@@ -220,7 +220,6 @@ export const settings = {
   "sharedKey.switch": "Use it on my other Macs too",
   "sharedKey.macosAsks":
     "macOS then asks once for this Mac's login password: hz put the key in your keychain, and the app has to ask before it reads it. If you say no, nothing changes.",
-  "sharedKey.typeAgain": "To share the key, type it here once more: the app can't read it where hz keeps it.",
   "sharedKey.needsApp": "To use it on your other Macs too, open Settings, AI in the Heinzelmännchen app on this Mac.",
   "sharedKey.offer": "{title} key from {from}, shared {day}.",
   "sharedKey.newer": "A newer {title} key from {from}, shared {day}.",
@@ -241,11 +240,12 @@ export const settings = {
   "sharedKey.waiting":
     "Not removed everywhere yet: a Mac removes its copy when the Heinzelmännchen app there next looks, a few minutes after it is on and online.",
   "sharedKey.left": "Every Mac in this list has removed its copy.",
-  "sharedKey.typedThere": "A Mac where you typed the key yourself keeps it, and is not in this list unless it shares.",
+  "sharedKey.typedThere":
+    "Two kinds of Mac keep the key and are not in this list: one where you typed it without sharing it, and one that was set up from another Mac.",
   "sharedKey.issuer": "the company it came from",
   "sharedKey.back": "Take it back from my other Macs",
   "sharedKey.backText":
-    "This Mac keeps the key. Each other Mac removes its copy when its app next looks. To stop it at once, delete the key at {who} too.",
+    "This Mac keeps the key. Each other Mac removes its copy when its app next looks, also the one where you first typed it. To stop it at once, delete the key at {who} too.",
   "sharedKey.removeText":
     "Your other Macs may use this key too. To stop it everywhere at once, delete the key at {who} too.",
   "sharedKey.here": "Remove only here",
@@ -257,6 +257,8 @@ export const settings = {
     "iCloud Keychain didn't answer. Look whether it is on: System Settings, your name, iCloud, Passwords.",
   "sharedKey.no.refused": "macOS didn't give the app the key. Nothing changed.",
   "sharedKey.no.type": "Type the key here once more to share it.",
+  "sharedKey.no.elsewhere":
+    "hz keeps this Mac's keys outside your login keychain, so none can go to your other Macs or come from them.",
   "sharedKey.no.arriving": "The key itself is still on its way through iCloud. Try again in a minute.",
   "sharedKey.no.ended": "That key was taken back or replaced. Nothing changed.",
   "sharedKey.no.hz": "hz on this Mac didn't take or remove the key. Doctor says more.",

@@ -110,8 +110,9 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
             switch action {
             case "facts": break
             case "press":
-                guard let act = (request["act"] as? String).flatMap(SharedKeyPress.Act.init(rawValue:)) else { throw SharedKeyProblem.press }
-                return (keys.pressed(act, option: option).uuidString, nil)
+                guard let act = (request["act"] as? String).flatMap(SharedKeyPress.Act.init(rawValue:)),
+                      let press = keys.pressed(act, option: option) else { throw SharedKeyProblem.press }
+                return (press.uuidString, nil)
             case "share": try await keys.share(option: option, typed: request["key"] as? String, press: press)
             case "take": try await keys.take(option: option, press: press)
             case "back": try await keys.takeBack(option: option, everywhere: false, press: press)

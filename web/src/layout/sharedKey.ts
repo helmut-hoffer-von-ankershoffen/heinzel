@@ -7,7 +7,7 @@ export type SharedKeyFacts = {
   /** The key the Macs may take now. `used` here, or `newer` than what this Mac has. */
   offer?: { from: string; at: string; mine: boolean; used: boolean; newer: boolean };
   copies: { name: string; here: boolean; state: "uses" | "older" | "waits" | "gone" | "own"; at: string }[];
-  /** Whether the app can ask macOS for the key hz keeps. */
+  /** Whether hz keeps keys in this Mac's login keychain; else none is shared from here or taken. */
   readable: boolean;
   here: boolean;
 };
@@ -26,6 +26,7 @@ const WORDS: Record<string, MessageKey> = {
   cloud: "sharedKey.no.cloud",
   refused: "sharedKey.no.refused",
   type: "sharedKey.no.type",
+  elsewhere: "sharedKey.no.elsewhere",
   arriving: "sharedKey.no.arriving",
   ended: "sharedKey.no.ended",
   hz: "sharedKey.no.hz",

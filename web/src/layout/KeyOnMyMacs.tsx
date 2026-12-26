@@ -145,6 +145,14 @@ export function KeyOnMyMacs({
   const facts = shared.data;
   if (!facts) return null;
   const on = facts.offer?.used === true;
+  // One that was shared before hz kept its keys elsewhere can still be taken back.
+  if (!facts.readable && !on)
+    return (
+      <div data-shared-key="elsewhere" className="flex flex-col gap-1.5">
+        <p className="text-ui-sm text-muted-foreground">{t("sharedKey.no.elsewhere")}</p>
+        <Copies facts={facts} />
+      </div>
+    );
   const later = typing || !kept;
   const checked = later ? wanted || on : on;
   const toggle = () => {
@@ -159,11 +167,7 @@ export function KeyOnMyMacs({
         <span id={label}>{t("sharedKey.switch")}</span>
         <Switch labelledBy={label} on={checked} disabled={busy || act.isPending} onToggle={toggle} />
       </div>
-      {!on && !later && (
-        <p className="text-ui-sm text-muted-foreground">
-          {t(facts.readable ? "sharedKey.macosAsks" : "sharedKey.typeAgain")}
-        </p>
-      )}
+      {!on && !later && <p className="text-ui-sm text-muted-foreground">{t("sharedKey.macosAsks")}</p>}
       {asking && on && (
         <TakeBack
           text={t("sharedKey.backText", { who: option.goes_to || t("sharedKey.issuer") })}
