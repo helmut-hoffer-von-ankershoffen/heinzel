@@ -1,0 +1,475 @@
+"""What hz does in its person's calendar for a Heinzel: put, change, cancel, and take that back (ADR 0239).
+
+hz finds the entry itself, by the words its person used, and tells the Heinzel no other title: so "move the dentist"
+brings nobody else's words into the turn. Each thing that was done is kept with how the entry stood before and after.
+Undo works from that, and never over a change somebody made since.
+
+A file of its own, which no published hz has loaded (ADR 0180).
+"""
+
+__lazy_modules__ = [
+    "heinzel.modules.org._agenda",
+    "heinzel.modules.org._free_time",
+    "heinzel.modules.org._models",
+    "heinzel.modules.org._selection",
+]
+
+import re
+import unicodedata
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, time, timedelta
+from typing import TYPE_CHECKING, Annotated, Any, Final, Literal, cast
+from zoneinfo import ZoneInfo
+
+from pydantic import AwareDatetime, ConfigDict, Field, ValidationError
+
+from heinzel import Calendar, Event, EventChange, EventDraft, HeinzelError, NotSupportedError, Window
+from heinzel.modules.org._agenda import CALENDAR, Bindings, Chosen, effective_selection, local_now, week_sources
+from heinzel.modules.org._free_time import takes_time
+from heinzel.modules.org._models import OrgSettings
+from heinzel.spec._model import BaseModel
+
+if TYPE_CHECKING:
+    from heinzel import CalendarSource
+    from heinzel.kernel import CalendarSources
+    from heinzel.modules.org._agenda import CalendarWeekEvent
+
+LOOKS_AHEAD: Final = 92
+"""Days from today in which hz looks for an entry its person names without a day."""
+GONE: Final = "The entry is not in the calendar any more"
+SINCE: Final = "The entry was changed since, so nothing was done. Change it in the calendar itself"
+THEIRS: Final = (
+    "Nothing was done: this entry belongs to somebody else, who alone can move or cancel it. Your person can answer "
+    "the invitation on its page in the calendar."
+)
+_REPEATS: Final = re.compile(
+    r"FREQ=(?:DAILY|WEEKLY|MONTHLY|YEARLY)(?:;(?:INTERVAL=\d{1,3}|COUNT=\d{1,3}|UNTIL=\d{8}(?:T\d{6}Z)?|BYDAY=[-+0-9A-Z,]+"
+    r"|BYMONTHDAY=[-0-9,]+|BYMONTH=[0-9,]+|WKST=[A-Z]{2}))*"
+)
+_WORD: Final = re.compile(r"[^\W_]+")
+
+Did = Literal["put", "change", "cancel"]
+
+
+class Kept(BaseModel):
+    """How an entry stands: all of it that hz can change, and so all it needs to put it back."""
+
+    model_config = ConfigDict(frozen=True)
+
+    title: str
+    start: AwareDatetime
+    end: AwareDatetime
+    all_day: bool = False
+    location: str = ""
+    description: str = ""
+    guests: tuple[str, ...] = ()
+    timezone: str | None = None
+    series: str | None = None
+
+    def same(self, other: "Kept") -> bool:
+        """Whether nobody changed it between the two."""
+        return self.model_dump(exclude={"timezone", "series"}) == other.model_dump(exclude={"timezone", "series"})
+
+
+class Done(BaseModel):
+    """One thing hz did in the calendar."""
+
+    did: Did
+    event: str = Field(description="The entry, in the calendar's own notation.")
+    before: Kept | None = None
+    after: Kept | None = None
+    whole_series: bool = False
+    told: int = Field(default=0, description="How many guests got a mail.")
+
+
+class Entry(BaseModel):
+    """What is to stand in the calendar; checked before anybody is asked for a yes."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    title: Annotated[str, Field(min_length=1, max_length=300)]
+    start: AwareDatetime
+    end: AwareDatetime
+    all_day: bool = False
+    place: Annotated[str, Field(max_length=300)] = ""
+    notes: Annotated[str, Field(max_length=4000)] = ""
+    guests: Annotated[tuple[str, ...], Field(max_length=50)] = ()
+    repeat: str = ""
+
+
+def kept(event: Event) -> Kept:
+    """`event` as hz keeps it; the person themselves is no guest."""
+    return Kept(
+        title=event.title,
+        start=event.start,
+        end=event.end,
+        all_day=event.all_day,
+        location=event.location or "",
+        description=event.description or "",
+        guests=tuple(sorted(each.email for each in event.attendees if each.email)),
+        timezone=event.timezone,
+        series=event.series,
+    )
+
+
+def guests_of(event: Event) -> int:
+    """How many others are in it: one who answers is the person themselves."""
+    return max(0, len(event.attendees) - (event.response is not None))
+
+
+# Times --------------------------------------------------------------------------------------------------------------
+
+
+def moment(said: str, zone: Any, *, last: bool = False) -> tuple[datetime, bool]:  # noqa: ANN401 - any tzinfo
+    """What `2027-01-05T10:00` or `2027-01-05` means in `zone`, and whether it is a whole day.
+
+    `last`: a day is the last one, so that it ends at the midnight after it.
+
+    Raises:
+        HeinzelError: If it is no time, or one the clocks skip.
+    """
+    said = said.strip()
+    try:
+        if re.fullmatch(r"\d{4}-\d\d-\d\d", said):
+            day = date.fromisoformat(said) + timedelta(days=last)
+            return datetime.combine(day, time(), tzinfo=zone), True
+        found = datetime.fromisoformat(said)
+    except ValueError:
+        msg = f"Nothing was done: “{said[:40]}” is no time. Write 2027-01-05T10:00, or 2027-01-05 for a whole day."
+        raise HeinzelError(msg) from None
+    if found.tzinfo is not None:
+        return found.astimezone(zone), False
+    found = found.replace(tzinfo=zone)
+    if found.astimezone(UTC).astimezone(zone).replace(tzinfo=None) != found.replace(tzinfo=None):
+        msg = f"Nothing was done: there is no {found:%H:%M} on {found:%Y-%m-%d}, for summer time begins. Take another."
+        raise HeinzelError(msg)
+    return found, False
+
+
+def span(start: str, end: str, zone: Any) -> tuple[datetime, datetime, bool]:  # noqa: ANN401 - any tzinfo
+    """The start and the end of an entry; without an end it lasts an hour, or that one day.
+
+    Raises:
+        HeinzelError: If one is a day and the other a time, or it ends before it starts.
+    """
+    first, whole = moment(start, zone)
+    if not end.strip():
+        last = moment(start, zone, last=True)[0] if whole else (first.astimezone(UTC) + timedelta(hours=1))
+        return first, last.astimezone(zone), whole
+    last, whole_end = moment(end, zone, last=True)
+    if whole != whole_end:
+        msg = "Nothing was done: write both `start` and `end` with a time, or both as days."
+        raise HeinzelError(msg)
+    if last <= first:
+        msg = "Nothing was done: it would end before it starts."
+        raise HeinzelError(msg)
+    return first, last, whole
+
+
+def when_said(start: datetime, end: datetime, *, all_day: bool) -> str:
+    """The time as hz says it, `Tue 5 January, 10:00 to 12:00`; its words can be put into another language."""
+    begins = f"{start:%a} {start.day} {start:%B}"
+    if all_day:
+        last = end - timedelta(days=1)
+        return begins if last.date() <= start.date() else f"{begins} to {last:%a} {last.day} {last:%B}"
+    if end.date() == start.date():
+        return f"{begins}, {start:%H:%M} to {end:%H:%M}"
+    return f"{begins}, {start:%H:%M} to {end:%a} {end.day} {end:%B}, {end:%H:%M}"
+
+
+def rule(said: str) -> str:
+    """The rule of a series as the calendar takes it.
+
+    Raises:
+        HeinzelError: If it is none.
+    """
+    plain = said.strip().upper().removeprefix("RRULE:")
+    if plain and not _REPEATS.fullmatch(plain):
+        msg = "Nothing was done: `repeat` is a rule such as FREQ=WEEKLY;COUNT=6 or FREQ=MONTHLY;UNTIL=20271231."
+        raise HeinzelError(msg)
+    return plain
+
+
+# The calendar -------------------------------------------------------------------------------------------------------
+
+
+def words_in(text: str) -> set[str]:
+    """The words of a text, without case and accents."""
+    flat = "".join(c for c in unicodedata.normalize("NFKD", text.casefold()) if not unicodedata.combining(c))
+    return set(_WORD.findall(flat))
+
+
+def named_by(wanted: str, title: str) -> bool:
+    """Whether somebody who says `wanted` may mean an entry called `title`: each word begins one of its words."""
+    has = words_in(title)
+    return bool(sought := words_in(wanted)) and all(any(word.startswith(each) for word in has) for each in sought)
+
+
+@dataclass(slots=True)
+class CalendarDesk:
+    """One person's calendar, with what hz knows of them."""
+
+    calendar: Calendar
+    bindings: Bindings
+    settings: OrgSettings
+    choice: Chosen
+    clock: Callable[[], datetime] | None = None
+
+    def now(self) -> datetime:
+        """Now, in the person's time zone."""
+        return self.clock() if self.clock is not None else local_now(self.settings.timezone)
+
+    def zone(self, name: str = "") -> Any:  # noqa: ANN401 - any tzinfo
+        """The zone `name`, or the person's own.
+
+        Raises:
+            HeinzelError: If there is no such zone.
+        """
+        if not name.strip():
+            return self.now().tzinfo
+        try:
+            return ZoneInfo(name.strip())
+        except (OSError, ValueError):
+            msg = f"Nothing was done: there is no time zone “{name[:40]}”. Write one such as Asia/Tokyo."
+            raise HeinzelError(msg) from None
+
+    # Looking --------------------------------------------------------------------------------------------------------
+
+    def _read(self, window: Window) -> "tuple[list[CalendarWeekEvent], list[CalendarSource] | None, list[str]]":
+        adapter, problem = self.bindings.serves(CALENDAR)
+        if adapter is None or problem is not None:
+            msg = f"Nothing was done: no calendar is connected. {self.bindings.fix(CALENDAR.capability)}"
+            raise HeinzelError(msg)
+        return week_sources(self.calendar, window, adapter, effective_selection(adapter, None, self.choice))
+
+    def named(self, which: str, day: str = "") -> Event:
+        """The one entry its person means by `which`, on `day` if they named one; of a series the next one.
+
+        Raises:
+            HeinzelError: If none fits or several do. It names their times and no title.
+        """
+        now = self.now()
+        since = datetime.combine(now.date(), time(), tzinfo=now.tzinfo)
+        until = since + timedelta(days=LOOKS_AHEAD)
+        if day.strip():
+            since = moment(day.strip()[:10], now.tzinfo)[0]
+            until = since + timedelta(days=1)
+        events, _, warnings = self._read(Window(since=since, until=until))
+        fits = [each for each in events if named_by(which, each.title) and (day.strip() or each.end > now)]
+        exact = [each for each in fits if words_in(each.title) == words_in(which)]
+        fits = exact or fits
+        missing = f" {len(warnings)} of the calendars could not be read." if warnings else ""
+        where = f"on {since:%Y-%m-%d}" if day.strip() else f"in the next {LOOKS_AHEAD} days"
+        if not fits:
+            msg = f"Nothing was done: no entry with these words is in the calendar {where}.{missing}"
+            raise HeinzelError(msg)
+        if len({each.series or each.id for each in fits}) > 1:
+            times = "; ".join(when_said(each.start, each.end, all_day=each.all_day) for each in fits[:6])
+            msg = (
+                f"Nothing was done: {len(fits)} entries fit these words: {times}. Ask your person which one they mean, "
+                "or call this again with its `day`."
+            )
+            raise HeinzelError(msg)
+        return min(fits, key=lambda each: each.start)
+
+    def beside(self, start: datetime, end: datetime, but: str = "") -> tuple[int, bool]:
+        """How many other entries take time then, and whether every calendar could be read."""
+        try:
+            events, sources, warnings = self._read(Window(since=start, until=end))
+        except HeinzelError:
+            return 0, False
+        there = [each for each in events if takes_time(each) and each.start < end and each.end > start]
+        return len([each for each in there if each.id != but]), sources is not None and not warnings
+
+    def standing(self, event: str) -> Event:
+        """The entry as it is now.
+
+        Raises:
+            HeinzelError: If it is gone, or the calendar can't say.
+        """
+        try:
+            found = cast("CalendarSources", self.calendar).event(event)
+        except NotSupportedError:
+            msg = "This calendar can't show one entry, so hz can't tell whether it was changed since"
+            raise HeinzelError(msg) from None
+        if found is None or found.status == "cancelled":
+            raise HeinzelError(GONE)
+        return found
+
+    # Doing ---------------------------------------------------------------------------------------------------------
+
+    def put(self, entry: Entry) -> Done:
+        """Put `entry` into the calendar; its guests get an invitation.
+
+        Raises:
+            HeinzelError: If the calendar refuses it.
+        """
+        draft = _made(
+            EventDraft,
+            title=entry.title,
+            start=entry.start,
+            end=entry.end,
+            all_day=entry.all_day,
+            attendees=list(entry.guests),
+            location=entry.place or None,
+            description=entry.notes or None,
+            notify=bool(entry.guests),
+        )
+        more: dict[str, Any] = {"repeat": rule(entry.repeat)} if entry.repeat else {}
+        made = self.calendar.create_event(draft, **more)
+        return Done(did="put", event=made.id, after=kept(made), whole_series=bool(more), told=len(entry.guests))
+
+    def change(  # noqa: PLR0913 - what of it is new
+        self,
+        event: str,
+        seen: Kept,
+        *,
+        title: str | None = None,
+        start: datetime | None = None,
+        end: datetime | None = None,
+        all_day: bool | None = None,
+        place: str | None = None,
+        notes: str | None = None,
+        guests: Iterable[str] | None = None,
+        series: bool = False,
+    ) -> Done:
+        """Change an entry that stands as `seen`; what is None stays.
+
+        Raises:
+            HeinzelError: If it is somebody else's, was changed since `seen`, or the calendar refuses.
+        """
+        now = self._mine(event, seen)
+        change = _made(
+            EventChange,
+            title=title,
+            start=start,
+            end=end,
+            location=place,
+            description=notes,
+            attendees=list(guests) if guests is not None else None,
+            notify=bool(told := max(guests_of(now), len(list(guests or ())))),
+        )
+        more: dict[str, Any] = {"series": True} if series else {}
+        if all_day is not None and all_day != now.all_day:
+            more["all_day"] = all_day
+        after = self.calendar.update_event(event, change, **more)
+        return Done(did="change", event=after.id, before=kept(now), after=kept(after), whole_series=series, told=told)
+
+    def cancel(self, event: str, seen: Kept, *, series: bool = False) -> Done:
+        """Cancel an entry that stands as `seen`; its guests are told.
+
+        Raises:
+            HeinzelError: As `change`.
+        """
+        now = self._mine(event, seen)
+        told = guests_of(now)
+        more: dict[str, Any] = {"series": True} if series else {}
+        gone = self.calendar.cancel_event(event, bool(told), **more)
+        return Done(did="cancel", event=gone.id, before=kept(now), whole_series=series, told=told)
+
+    def _mine(self, event: str, seen: Kept) -> Event:
+        now = self.standing(event)
+        if not now.organized_by_user:
+            raise HeinzelError(THEIRS)
+        if not kept(now).same(seen):
+            raise HeinzelError(SINCE)
+        return now
+
+    # Taking back ---------------------------------------------------------------------------------------------------
+
+    def undo(self, done: Done) -> None:
+        """Take one thing back.
+
+        Raises:
+            HeinzelError: If somebody changed the entry since, or the calendar refuses.
+        """
+        before, after = done.before, done.after
+        if done.did == "cancel" and before is not None:
+            self._bring_back(done.event, before, whole=done.whole_series)
+        elif after is not None and before is None:
+            self.cancel(done.event, after, series=done.whole_series)
+        elif after is not None and before is not None:
+            new: dict[str, Any] = {
+                "title": before.title if before.title != after.title else None,
+                "place": before.location if before.location != after.location else None,
+                "notes": before.description if before.description != after.description else None,
+                "guests": before.guests if before.guests != after.guests else None,
+            }
+            if (before.start, before.end, before.all_day) != (after.start, after.end, after.all_day):
+                new |= {"start": before.start, "end": before.end, "all_day": before.all_day}
+            self.change(done.event, after, series=done.whole_series, **new)
+
+    def _bring_back(self, event: str, before: Kept, *, whole: bool) -> None:
+        """The cancelled entry itself where the calendar can, else a new one with the same content.
+
+        Raises:
+            HeinzelError: If it was a whole series and the calendar can't bring it back.
+        """
+        try:
+            self.calendar.restore_event(event)
+        except (NotSupportedError, AttributeError):
+            if whole:
+                msg = "This calendar can't bring a cancelled series back; put it in again"
+                raise HeinzelError(msg) from None
+            entry = Entry(
+                title=before.title,
+                start=before.start,
+                end=before.end,
+                all_day=before.all_day,
+                place=before.location,
+                notes=before.description,
+                guests=before.guests,
+            )
+            self.put(entry)
+
+
+def _made[T: (EventDraft, EventChange)](kind: type[T], **fields: Any) -> T:  # noqa: ANN401 - the fields of `kind`
+    """A draft or a change, with a sentence instead of a report when it does not fit.
+
+    Raises:
+        HeinzelError: If it does not.
+    """
+    try:
+        return kind(**fields)
+    except ValidationError as exc:
+        why = "; ".join(str(each["msg"]).removeprefix("Value error, ") for each in exc.errors()[:3])
+        msg = f"Nothing was done: {why}"
+        raise HeinzelError(msg) from None
+
+
+def entry_of(  # noqa: PLR0913 - what a Heinzel says of an entry
+    title: str,
+    start: str,
+    end: str,
+    zone: Any,  # noqa: ANN401 - any tzinfo
+    *,
+    place: str = "",
+    notes: str = "",
+    guests: Iterable[str] = (),
+    repeat: str = "",
+) -> Entry:
+    """An entry from the words of a tool call.
+
+    Raises:
+        HeinzelError: If something in it is no time, no rule or too long.
+    """
+    first, last, whole = span(start, end, zone)
+    try:
+        return Entry(
+            title=title.strip(),
+            start=first,
+            end=last,
+            all_day=whole,
+            place=place.strip(),
+            notes=notes.strip(),
+            guests=tuple(guests),
+            repeat=rule(repeat),
+        )
+    except ValidationError as exc:
+        why = "; ".join(f"{each['loc'][0]}: {each['msg']}" for each in exc.errors()[:3])
+        msg = f"Nothing was done: {why}"
+        raise HeinzelError(msg) from None
+
+
+__all__ = ["CalendarDesk", "Done", "Entry", "Kept", "entry_of", "guests_of", "kept", "moment", "span", "when_said"]

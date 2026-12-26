@@ -111,8 +111,9 @@ def test_chat_meetings_and_calendar_read_in_windows_and_meetings_only_read():
         "cancel_event": "write",
         "respond": "write",
         "set_working_location": "write",
+        "restore_event": "write",
     }
-    assert CAPABILITIES["calendar"].optional == {"set_working_location"}
+    assert CAPABILITIES["calendar"].optional == {"set_working_location", "restore_event"}
     assert CAPABILITIES["chat"].protocol is Chat
     assert CAPABILITIES["meetings"].protocol is Meetings
     calendar = CAPABILITIES["calendar"]

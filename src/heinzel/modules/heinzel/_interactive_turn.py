@@ -12,6 +12,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._call_groups",
     "heinzel.modules.heinzel._claude_subscription_model",
     "heinzel.modules.heinzel._connected_heard",
+    "heinzel.modules.heinzel._calendar_tools",
     "heinzel.modules.heinzel._crew_tools",
     "heinzel.modules.heinzel._data_journal",
     "heinzel.modules.heinzel._deed_check",
@@ -72,6 +73,7 @@ from heinzel.modules.heinzel._deed_check import checks_of
 from heinzel.modules.heinzel._direct_tools import ENDING, TurnToolbox, before_it_answers, what_it_did
 from heinzel.modules.heinzel._engine import EngineCheckpoint, TurnAuthority, TurnDeps, TurnLimits, run_turn
 from heinzel.modules.heinzel._few_tools import as_wanted
+from heinzel.modules.heinzel._file_tools import FileTools
 from heinzel.modules.heinzel._go_on import GOES_ON, WENT_ON, begins, kept, know_again, waits_for_hz
 from heinzel.modules.heinzel._host_tools import HostToolCatalog
 from heinzel.modules.heinzel._job_turn import JobTurn
@@ -88,7 +90,7 @@ from heinzel.modules.heinzel._senses_at_work import SensesAtWork
 from heinzel.modules.heinzel._session_bodies import immutable_body
 from heinzel.modules.heinzel._session_crud import is_retired
 from heinzel.modules.heinzel._session_models import QUESTION_ASKED, BackendBinding, SessionMessage
-from heinzel.modules.heinzel._skill_tools import SkillTools, skills_line
+from heinzel.modules.heinzel._skill_tools import skills_line
 from heinzel.modules.heinzel._stop_now import message_in, reply_in
 from heinzel.modules.heinzel._tool_words import ToolWords, details_tool, through_use_tool
 from heinzel.modules.heinzel._turn_activity import (
@@ -383,7 +385,7 @@ class InteractiveTurn(TurnRecords):
             job_tools = (
                 job.tools
                 if job is not None
-                else SkillTools(
+                else FileTools(
                     things,
                     self._crud,
                     session_id,

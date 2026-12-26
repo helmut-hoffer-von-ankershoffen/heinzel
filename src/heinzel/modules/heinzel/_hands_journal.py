@@ -1,0 +1,152 @@
+"""What a Heinzel did for its person outside hz, and what it only suggested: kept in its own journal (ADR 0239).
+
+Each record holds how the thing stood before and after, so that one press takes it back. A suggestion is a record here
+and nothing in the calendar: only the person's yes makes an entry of it.
+
+A file of its own, which no published hz has loaded (ADR 0180).
+"""
+
+__lazy_modules__ = ["heinzel.modules.heinzel._session_bodies"]
+
+import secrets
+from typing import TYPE_CHECKING, Annotated, Any, Final, Literal
+
+from pydantic import AwareDatetime, Field, ValidationError
+
+from heinzel import HeinzelError
+from heinzel.modules.heinzel._calendar_hands import Done, Entry, Kept
+from heinzel.modules.heinzel._file_hands import FileDone
+from heinzel.modules.heinzel._session_bodies import immutable_body
+from heinzel.spec._model import BaseModel
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from heinzel import SessionEvent
+    from heinzel.modules.heinzel._session_crud import SessionCrud
+
+DID: Final = "hand.did"
+UNDONE: Final = "hand.undone"
+SUGGESTED: Final = "hand.suggested"
+ANSWERED: Final = "hand.answered"
+MOST_WAITING: Final = 20
+"""Suggestions of one Heinzel that may wait; more would hide the calendar."""
+NOT_THERE: Final = "There is nothing like this in the list any more; reload to see how it stands"
+
+HandId = Annotated[str, Field(pattern=r"^hand-[0-9a-f]{12}$", description="The record, as the list names it.")]
+
+
+class HandSuggestion(BaseModel):
+    """What a Heinzel would put into the calendar, or how it would change an entry there."""
+
+    entry: Entry
+    event: str | None = Field(default=None, description="The entry it would move; none for a new one.")
+    seen: Kept | None = None
+    why: str = Field(default="", max_length=300)
+
+
+class Hand(BaseModel):
+    """One record, as it stands now."""
+
+    hand_id: str
+    turn: str = ""
+    at: AwareDatetime
+    line: str = Field(description="What was done, in hz's words.")
+    done: Done | None = None
+    file: FileDone | None = None
+    suggested: HandSuggestion | None = None
+    state: Literal["done", "undone", "waits", "taken", "refused"] = "done"
+
+
+class HandsJournal:
+    """Reads and writes the records of the Heinzels of one person."""
+
+    def __init__(self, crud: "SessionCrud") -> None:
+        """Keep them in `crud`'s control journals."""
+        self._crud = crud
+
+    def of(self, session: str) -> list[Hand]:
+        """All records of one Heinzel, the newest first; one that can't be read is left out."""
+        events: Sequence[SessionEvent] = self._crud.repository.control_read(session).events
+        ends = {str(each.data.get("hand_id")): each for each in events if each.kind in {UNDONE, ANSWERED}}
+        found = list[Hand]()
+        for event in events:
+            if event.kind not in {DID, SUGGESTED}:
+                continue
+            hand_id = str(event.data.get("hand_id"))
+            state = "done" if event.kind == DID else "waits"
+            if (end := ends.get(hand_id)) is not None:
+                state = "undone" if end.kind == UNDONE else "taken" if end.data.get("take") else "refused"
+            try:
+                body = self._crud.read_body(session, event)
+                what = "file" if event.data.get("of") == "file" else "done" if event.kind == DID else "suggested"
+                line = str(event.data.get("line", ""))
+                found.append(
+                    Hand.model_validate(
+                        {"hand_id": hand_id, "turn": event.turn or "", "at": event.ts, "line": line, "state": state}
+                        | {what: body}
+                    )
+                )
+            except (HeinzelError, OSError, ValidationError):
+                continue
+        return found[::-1]
+
+    def one(self, session: str, hand_id: str, state: str) -> Hand:
+        """One record that stands as `state`.
+
+        Raises:
+            HeinzelError: If there is none.
+        """
+        found = next((each for each in self.of(session) if each.hand_id == hand_id and each.state == state), None)
+        if found is None:
+            raise HeinzelError(NOT_THERE)
+        return found
+
+    def did(self, session: str, turn: str, done: Done | FileDone, line: str) -> str:
+        """Keep what was done, and return the name of the record."""
+        return self._write(session, turn, DID, done, line)
+
+    def suggest(self, session: str, turn: str, suggested: HandSuggestion, line: str) -> str:
+        """Keep a suggestion; the same one is not kept twice.
+
+        Raises:
+            HeinzelError: If it waits already, was refused, or too many wait.
+        """
+        there = [each for each in self.of(session) if each.suggested is not None]
+        for each in there:
+            same = each.suggested is not None and each.suggested.entry == suggested.entry
+            if same and each.state in {"waits", "refused"}:
+                msg = (
+                    "Nothing was done: this suggestion stands in the calendar already"
+                    if each.state == "waits"
+                    else "Nothing was done: your person said no to exactly this suggestion; don't make it again"
+                )
+                raise HeinzelError(msg)
+        if len([each for each in there if each.state == "waits"]) >= MOST_WAITING:
+            msg = f"Nothing was done: {MOST_WAITING} of your suggestions wait already. Tell your person."
+            raise HeinzelError(msg)
+        return self._write(session, turn, SUGGESTED, suggested, line)
+
+    def end(self, session: str, hand_id: str, *, take: bool | None = None) -> None:
+        """Record that it was undone, or how a suggestion was answered.
+
+        Raises:
+            HeinzelError: If somebody was faster.
+        """
+        with self._crud.repository.control_writer(session) as writer:
+            self.one(session, hand_id, "done" if take is None else "waits")
+            answer: dict[str, Any] = {"hand_id": hand_id} | ({} if take is None else {"take": take})
+            writer.append(UNDONE if take is None else ANSWERED, data=answer)
+
+    def _write(self, session: str, turn: str, kind: str, what: Done | FileDone | HandSuggestion, line: str) -> str:
+        hand_id = f"hand-{secrets.token_hex(6)}"
+        with self._crud.repository.control_writer(session) as writer:
+            body = immutable_body(writer, "hand", what.model_dump(mode="json"), control=True)
+            data = {**body.model_dump(mode="json"), "hand_id": hand_id, "line": line}
+            if isinstance(what, FileDone):
+                data["of"] = "file"
+            writer.append(kind, turn=turn or None, data=data)
+        return hand_id
+
+
+__all__ = ["Hand", "HandId", "HandSuggestion", "HandsJournal"]

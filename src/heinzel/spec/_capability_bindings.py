@@ -145,6 +145,12 @@ class CapabilitySettings(ModuleSettings):
         ),
         json_schema_extra=_options("team-graph"),
     )
+    files: str | None = Field(
+        default=None,
+        title="Files",
+        description="Where a Heinzel finds, makes and changes your files, such as Google Drive.",
+        json_schema_extra=_options("files"),
+    )
     web_search: str | None = Field(
         default=None,
         title="Web search",

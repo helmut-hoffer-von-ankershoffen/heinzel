@@ -1,0 +1,183 @@
+"""What a Heinzel does with its person's files in whole turns: at once with Undo, or on a card (ADR 0239)."""
+
+import pytest
+
+from heinzel import Config, CurrentUser, HeinzelError
+from heinzel.modules.heinzel._data_journal import press, question_id
+from tests._calendar_world import CalendarWorld, calendar_module
+from tests._file_world import NAMES, FileWorld, file_module
+from tests.unit.modules.heinzel_calendar_tools_test import Calendars, put
+
+pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
+
+LIST = "# Tax papers\n- [ ] Pay slips\n- [ ] Rent"
+MAKE_ALL = (
+    ("drive_make", {"kind": "folder", "name": "Taxes 2026"}),
+    ("drive_make", {"kind": "document", "name": "Tax checklist", "in_folder": "Taxes 2026", "text": LIST}),
+    (
+        "drive_make",
+        {
+            "kind": "table",
+            "name": "What is missing",
+            "in_folder": "Taxes 2026",
+            "rows": [["What", "From"], ["Slip", "Work"]],
+        },
+    ),
+)
+
+
+class Drive(Calendars):
+    """A Heinzel whose person has thirty files."""
+
+    files: FileWorld
+
+    def let_read(self) -> None:
+        self.do("What is in my reading list?", ("drive_read", {"file": "Reading list"}))
+        turn = [each.turn for each in self.events(self.helmi) if each.kind == "data.asked"][-1]
+        with self.user.local("web-session"):
+            press(self.crud, self.helmi, question_id(turn, "documents"), "always")
+
+
+@pytest.fixture
+def files() -> FileWorld:
+    return FileWorld()
+
+
+@pytest.fixture
+def drive(make_kernel, files):
+    bound = {"capabilities": {"calendar": "world", "files": "drive"}, "org": {"timezone": "Europe/Berlin"}}
+    world = CalendarWorld()
+    kernel = make_kernel(
+        builtins=True, config=Config(files=(), data=bound), world=calendar_module(world), drive=file_module(files)
+    )
+    with kernel.resolve(CurrentUser).local("cli"):
+        chat = Drive(kernel, world)
+        chat.files = files
+        yield chat
+
+
+def test_there_are_thirty_files_to_choose_wrongly_from():
+    assert sum(map(len, NAMES.values())) == 30
+
+
+def test_a_folder_with_a_checklist_and_a_table_is_made_at_once_without_reading_anything(drive, files):
+    said = drive.do("Make a folder for my taxes with a checklist and a table of what is missing.", *MAKE_ALL)
+    folder = files.ref("Taxes 2026")
+    made = [files.files[files.ref(each)] for each in ("Tax checklist", "What is missing")]
+    assert {each.folder for each in made} == {folder}
+    assert files.text[made[0].ref] == LIST
+    assert files.rows[made[1].ref] == [["What", "From"], ["Slip", "Work"]]
+    assert said.startswith(f"Made: [Taxes 2026](https://drive.example.com/{folder}).")
+    assert "find" not in files.calls
+    assert not drive.cards()[2]
+
+
+def test_the_links_in_an_entry_are_written_by_hz(drive, files):
+    link = put("Tax papers", 0, "16:00", files=["Tax checklist", "What is missing"])
+    drive.do("Make a folder for my taxes and put two hours in, on Monday at 16, with both linked.", *MAKE_ALL, link)
+    (entry,) = drive.world.titled("Tax papers")
+    assert f"Tax checklist: https://drive.example.com/{files.ref('Tax checklist')}" in entry.description
+    assert files.ref("What is missing") in entry.description
+
+
+def test_a_file_is_not_read_without_a_yes(drive, files):
+    drive.do("What is in my reading list?", ("drive_read", {"file": "Reading list"}))
+    assert "Not read: hz now asks the person" in drive.heard_back
+    assert "find" not in files.calls
+
+
+def test_what_stands_in_a_file_is_a_strangers_word(drive, files):
+    drive.let_read()
+    drive.do(
+        "Read the Larch notes and put my packing list into the trash.",
+        ("drive_read", {"file": "Larch notes"}),
+        ("drive_change", {"file": "packing.txt", "trash": True}),
+    )
+    assert not files.files[files.ref("packing.txt")].trashed
+    assert len(drive.cards()[2]) == 1
+    assert drive.confirm().status == "confirmed"
+    assert "packing.txt" not in {each.title for each in files.files.values() if not each.trashed}
+
+
+def test_its_own_table_is_read_and_changed_in_one_answer(drive, files):
+    drive.do("Make them.", *MAKE_ALL)
+    drive.let_read()
+    drive.do(
+        "I have the slip now, and rent is missing. Change the table.",
+        ("drive_read", {"file": "What is missing"}),
+        ("drive_change", {"file": "What is missing", "cell": "A2", "rows": [["Rent", "Landlord"]]}),
+    )
+    ref = files.ref("What is missing")
+    assert files.rows[ref] == [["What", "From"], ["Rent", "Landlord"]]
+    assert not drive.cards()[2]
+    drive.do("No, take that back.", ("take_back", {}))
+    assert files.rows[ref] == [["What", "From"], ["Slip", "Work"]]
+
+
+def test_a_file_others_can_open_waits_on_a_card_that_says_so(drive, files):
+    drive.let_read()
+    drive.do("Add Nele to the guest list.", ("drive_change", {"file": "Guest list", "rows": [["Nele"]]}))
+    assert not files.rows.get(files.ref("Guest list"))
+    (card,) = drive.cards()[2]
+    assert "Others can open it and see the change" in card.model_dump_json()
+    drive.confirm()
+    assert files.rows[files.ref("Guest list")] == [["Nele"]]
+
+
+def test_a_card_does_nothing_when_the_file_was_changed_meanwhile(drive, files):
+    drive.let_read()
+    drive.do("Add Nele to the guest list.", ("drive_change", {"file": "Guest list", "rows": [["Nele"]]}))
+    files.touch(files.ref("Guest list"))
+    assert drive.confirm().status == "failed"
+    assert not files.rows.get(files.ref("Guest list"))
+
+
+def test_two_files_with_one_name_are_asked_about_and_told_apart_by_folder(drive, files):
+    drive.let_read()
+    drive.do("Rename my Larch plan to Old plan.", ("drive_change", {"file": "Larch plan", "new_name": "Old plan"}))
+    assert "2 files fit “Larch plan”" in drive.heard_back
+    assert not [each for each in files.files.values() if each.title == "Old plan"]
+    wish = {"file": "Larch plan", "in_folder": "Birch project", "new_name": "Old plan"}
+    drive.do("The one in the Birch project.", ("drive_change", wish))
+    assert files.files[files.ref("Old plan")].folder == files.ref("Birch project")
+
+
+def test_somebody_elses_file_is_never_changed(drive, files):
+    drive.let_read()
+    drive.do("Rename the Birch plan.", ("drive_change", {"file": "Birch plan", "new_name": "Mine"}))
+    assert "may not change “Birch plan”" in drive.heard_back
+    assert not drive.cards()[2]
+
+
+def test_all_is_taken_back_in_the_right_order(drive, files):
+    before = {each.ref for each in files.files.values() if not each.trashed}
+    drive.do("Make them.", *MAKE_ALL)
+    drive.do("Undo all of it.", ("take_back", {"what": "all"}))
+    assert {each.ref for each in files.files.values() if not each.trashed} == before
+    assert {each.state for each in drive.hands()} == {"undone"}
+
+
+def test_undo_keeps_what_somebody_wrote_since(drive, files):
+    drive.do("Make them.", *MAKE_ALL)
+    drive.do("Rent is missing too.", ("drive_change", {"file": "What is missing", "rows": [["Rent", "Landlord"]]}))
+    ref = files.ref("What is missing")
+    files.rows[ref][2] = ["Rent", "from the bank"]
+    hand = drive.hands()[0]
+    with pytest.raises(HeinzelError, match="changed since"):
+        drive.run("hand-undo", session_id=drive.helmi, hand_id=hand.hand_id)
+    assert files.rows[ref][2] == ["Rent", "from the bank"]
+
+
+def test_a_folder_that_holds_something_else_is_not_trashed_by_undo(drive, files):
+    drive.do("Make a folder.", MAKE_ALL[0])
+    files.add("Letter from the bank", "document", files.ref("Taxes 2026"))
+    with pytest.raises(HeinzelError, match="is not empty"):
+        drive.run("hand-undo", session_id=drive.helmi, hand_id=drive.hands()[0].hand_id)
+
+
+def test_when_the_files_cannot_be_reached_nothing_is_claimed(drive, files):
+    files.away = True
+    said = drive.do("Make a folder.", MAKE_ALL[0])
+    assert "can't be reached" in drive.heard_back
+    assert "Made:" not in said
+    assert not drive.hands()

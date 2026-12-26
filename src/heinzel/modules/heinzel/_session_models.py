@@ -371,6 +371,11 @@ class SessionMessage(BaseModel):
         default=False,
         description="Whether the Heinzel changed itself or its jobs in the turn of this answer; `changes` says what.",
     )
+    reached_out: bool | None = Field(
+        default=None,
+        description="Whether it did something in its person's calendar or files in that turn; `hands` says what.",
+        exclude_if=lambda value: value is None,
+    )
 
 
 class RecipientPreview(BaseModel):

@@ -17,13 +17,14 @@ import sys
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import Any, Literal, cast
+from typing import Any, Final, Literal, cast
 
 from heinzel.spec import _addresses, _calendar, _chat, _code_host, _contacts, _documents, _mail, _meetings, _team_graph
 from heinzel.spec._agent_models import AgentRunner
 from heinzel.spec._ai_access import AiAccess
 from heinzel.spec._ai_model_types import AiModels
 from heinzel.spec._calendar_sources import CalendarSources
+from heinzel.spec._files import Files
 from heinzel.spec._local_model import LocalModel
 from heinzel.spec._mail_files import MailFiles
 from heinzel.spec._mail_sources import SeveralMails
@@ -200,12 +201,23 @@ def _held_growth(protocol: object, grown: Mapping[str, frozenset[str]]) -> Mappi
     return MappingProxyType(held)
 
 
-def _calendar_location(protocol: object) -> dict[str, Mode]:
-    """`set_working_location` as a write, when the `Calendar` the process holds has it.
+def _calendar_later(protocol: object) -> dict[str, Mode]:
+    """The writes `Calendar` got later, those of them that the one the process holds has.
 
-    An older one held after a wheel swap doesn't. Optional (ADR 0160): an adapter without it keeps loading.
+    An older one held after a wheel swap has fewer. Optional (ADR 0160): an adapter without them keeps loading.
     """
-    return {"set_working_location": "write"} if callable(getattr(protocol, "set_working_location", None)) else {}
+    later = ("set_working_location", "restore_event")
+    return dict.fromkeys((name for name in later if callable(getattr(protocol, name, None))), "write")
+
+
+_CALENDAR_GROWN: Final[Mapping[str, frozenset[str]]] = MappingProxyType(
+    {
+        "create_event": frozenset({"repeat"}),
+        "update_event": frozenset({"series", "all_day"}),
+        "cancel_event": frozenset({"series"}),
+    }
+)
+"""What the writes of a calendar learned later (ADR 0239)."""
 
 
 def _later_reads(sources: object) -> dict[str, Callable[..., object]]:
@@ -273,7 +285,7 @@ def _capabilities(held: Mapping[str, Any]) -> Mapping[str, Capability]:
                             "update_event": "write",
                             "cancel_event": "write",
                             "respond": "write",
-                            **_calendar_location(held["Calendar"]),
+                            **_calendar_later(held["Calendar"]),
                         }
                     ),
                     optional_reads=MappingProxyType(
@@ -284,7 +296,8 @@ def _capabilities(held: Mapping[str, Any]) -> Mapping[str, Capability]:
                         }
                     ),
                     checks=MappingProxyType({("free_busy", "people"): held["free_busy_people"]}),
-                    optional=frozenset(_calendar_location(held["Calendar"])),
+                    optional=frozenset(_calendar_later(held["Calendar"])),
+                    grown=_held_growth(held["Calendar"], _CALENDAR_GROWN),
                 ),
                 Capability(
                     name="chat",
@@ -333,6 +346,25 @@ def _capabilities(held: Mapping[str, Any]) -> Mapping[str, Capability]:
                     routes=MappingProxyType({"read": "ref", "replace_section": "ref"}),
                     fan_out=frozenset({"search"}),
                     optional=frozenset({"search"}),
+                ),
+                Capability(
+                    name="files",
+                    title="Files",
+                    purpose="your files in the cloud, which a Heinzel finds, makes and changes for you",
+                    protocol=Files,
+                    summary="A person's files in the cloud: find, read, make, change, move, trash and bring back. "
+                    "Nothing is deleted for good or shared.",
+                    methods=MappingProxyType(
+                        {
+                            "find": "read",
+                            "look": "read",
+                            "content": "read",
+                            "make": "write",
+                            "change": "write",
+                            "trash": "write",
+                            "untrash": "write",
+                        }
+                    ),
                 ),
                 Capability(
                     name="mail",

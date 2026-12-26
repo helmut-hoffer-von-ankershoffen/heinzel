@@ -142,6 +142,7 @@ def test_capability_list_shows_bindings_adapters_and_the_matrix(kernel):
         "code-host": None,
         "directory": "one-on-ones",
         "documents": "notes",
+        "files": None,
         "local-model": None,
         "mail": None,
         "meetings": None,

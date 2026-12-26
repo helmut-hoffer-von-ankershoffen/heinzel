@@ -28,6 +28,7 @@ import {
   clock,
   type Day,
   type DayEvent,
+  dateLabel,
   groupWeek,
   nextEvent,
   nowIndex,
@@ -41,6 +42,8 @@ import { cn } from "@/lib/utils";
 import { AnswerMark, LOOK, lookOf, settled } from "./answer";
 import type { CardEvent } from "./meetings";
 import { httpsOnly, openUrl } from "./meetings";
+import { SuggestionRow } from "./SuggestionRow";
+import { dayOf, type Suggestion, useSuggestions, weeksAhead } from "./suggestions";
 import { ColorDot, dayPlaces, PlaceEditor, PlaceMarkers } from "./WorkingLocation";
 
 export type Event = CardEvent & {
@@ -207,8 +210,11 @@ export function DayWeek({
         tz: data.timezone,
       })
     : [];
+  const suggested = useSuggestions(act).data ?? [];
   const today = days.find((day) => day.relation === "today");
   const shown = view === "today" && offset === 0 && today ? [today] : days;
+  // One that stands on a day that is not on the screen would wait unseen.
+  const hidden = data && suggested.find((one) => !shown.some((day) => day.key === dayOf(one, data.timezone)));
   return (
     <section aria-label={t("calendar.agenda")} className="space-y-1">
       <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
@@ -277,6 +283,21 @@ export function DayWeek({
           {t("calendar.showDeclined", { count: refused })}
         </label>
       )}
+      {hidden && days[0] && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="h-auto min-h-8 justify-start text-left whitespace-normal pointer-coarse:min-h-11"
+          disabled={disabled || !paging}
+          onClick={() => {
+            setView("week");
+            setOffset(offset + weeksAhead(dayOf(hidden, data.timezone), days[0]?.key ?? ""));
+          }}
+        >
+          {t("calendar.suggestion.elsewhere", { title: hidden.title, date: dateLabel(dayOf(hidden, data.timezone)) })}
+        </Button>
+      )}
       {week.isPending ? (
         <p className="pt-2">{t("calendar.loading")}</p>
       ) : !read ? (
@@ -303,6 +324,7 @@ export function DayWeek({
                 editable={!!data.working_location_editable && act}
                 act={act}
                 unread={unread}
+                suggested={suggested.filter((one) => dayOf(one, data.timezone) === day.key)}
               />
             ))}
           </ol>
@@ -322,6 +344,7 @@ function DayGroup({
   editable = false,
   act = true,
   unread = false,
+  suggested = [],
 }: {
   day: Day<Event>;
   now: number;
@@ -333,6 +356,8 @@ function DayGroup({
   /** The week is fresh: a meeting can be joined from its row. */
   act?: boolean;
   unread?: boolean;
+  /** What Heinzels would put into this day. */
+  suggested?: Suggestion[];
 }) {
   const isToday = day.relation === "today";
   const id = `agenda-day-${day.key}`;
@@ -415,6 +440,13 @@ function DayGroup({
             {isToday && <NowLine now={now} tz={tz} />}
             {split !== -1 && rows(timed.slice(split))}
           </>
+        )}
+        {suggested.length > 0 && (
+          <ul aria-label={t("calendar.suggestion.list")} className="space-y-1 pt-1 pb-2">
+            {suggested.map((one) => (
+              <SuggestionRow key={one.hand_id} one={one} tz={tz} act={act} />
+            ))}
+          </ul>
         )}
       </section>
     </li>

@@ -24,6 +24,9 @@ FEATURES: dict[str, str] = {
     "working_location_edit": "Doctor also checks that your calendar connector may write, which setting a day's "
     "working location needs. Off, the edit is still offered whenever the connector can write; a read-only calendar is "
     "then no finding.",
+    "calendar_hands": "Doctor also checks that your calendar connector may write, which a Heinzel needs to put "
+    "something into your calendar for you (ADR 0239). Off, it still can whenever the connector can write; a read-only "
+    "calendar is then no finding.",
     "share_to_heinzel": "Send to Heinzel: the share extension writes a shared link or text into a Heinzel's inbox, "
     "signed by the device's action key (ADR 0183); a project's hz.toml can't switch it.",
     "cookie_handoff": "Hand one site's imported sign-in to a paired iPhone or iPad, signed by the Mac app and sealed "

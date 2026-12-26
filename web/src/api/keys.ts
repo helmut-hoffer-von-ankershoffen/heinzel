@@ -57,6 +57,9 @@ export const keys = {
     /** What Heinzels made: widgets on Today and in the top bar. */
     artifacts: ["heinzel", "artifacts"],
     artifactValue: (artifact: string, version: string) => ["heinzel", "artifacts", artifact, version] as const,
+    /** What it did in its person's calendar and files. */
+    hands: (session: string) => ["heinzel", "hands", session] as const,
+    calendarSuggestions: ["heinzel", "calendar-suggestions"],
     nights: (session: string) => ["heinzel", "nights", session] as const,
     ownSchedule: (session: string) => ["heinzel", "own-schedule", session] as const,
     /** What is on the alert screen now, and what each Heinzel may bring up on it. */

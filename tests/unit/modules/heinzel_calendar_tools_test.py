@@ -1,0 +1,308 @@
+"""What a Heinzel does in its person's calendar in whole turns: at once, on a card, or as a suggestion (ADR 0239)."""
+
+import json
+from datetime import timedelta
+
+import pytest
+
+from heinzel import Config, CurrentUser, HeinzelError
+from heinzel.kernel import McpChatSessions
+from heinzel.modules.heinzel._calendar_operations import inner
+from heinzel.modules.heinzel._data_journal import press, question_id
+from heinzel.modules.heinzel._hands_journal import HandsJournal
+from heinzel.modules.system.runner.chat._service import ChatService
+from tests._calendar_world import CalendarWorld, at, calendar_module, next_monday
+from tests.unit.modules.heinzel_note_tools_test import Chats
+
+pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
+
+ASK = "Find two hours for the tax papers next week and put them in."
+
+
+class Calendars(Chats):
+    """A Heinzel whose person has a full week and lets it read their calendar."""
+
+    def __init__(self, kernel, world: CalendarWorld) -> None:
+        super().__init__(kernel)
+        self.world = world
+        self.helmi = self.new("Helmi")
+
+    def allow(self) -> None:
+        self.say(self.helmi, "When am I free?", ("calendar_free", free()))
+        turn = next(each.turn for each in self.events(self.helmi) if each.kind == "data.asked")
+        with self.user.local("web-session"):
+            press(self.crud, self.helmi, question_id(turn, "calendar"), "always")
+
+    def do(self, text: str, *steps: tuple[str, dict]) -> str:
+        return self.say(self.helmi, text, *steps)
+
+    @property
+    def heard_back(self) -> str:
+        return json.dumps(self.back, ensure_ascii=False)
+
+    def cards(self):
+        with self.user.local("cli"):
+            chat = self.kernel.resolve(McpChatSessions).heinzel_actions(self.helmi)
+            service = self.kernel.resolve(ChatService)
+            return service, chat, [each for each in service.show(chat).actions if each.status == "pending"]
+
+    def confirm(self):
+        service, chat, waiting = self.cards()
+        with self.user.local("web-session"):
+            ended = service.confirm(chat, waiting[-1].id)
+        return next(each for each in ended.actions if each.id == waiting[-1].id)
+
+    def hands(self):
+        return HandsJournal(self.crud).of(self.helmi)
+
+    def run(self, name: str, **arguments):
+        with self.user.local("cli"):
+            return self.kernel.invoke(inner(self.kernel, name), **arguments)
+
+
+def free(**more) -> dict:
+    monday = next_monday()
+    return {"minutes": 120, "first_day": f"{monday}", "last_day": f"{monday + timedelta(days=6)}", **more}
+
+
+def local(day: int, clock: str) -> str:
+    return f"{at(day, clock):%Y-%m-%dT%H:%M}"
+
+
+def put(title: str, day: int, start: str, end: str = "", **more) -> tuple[str, dict]:
+    return "calendar_put", {"title": title, "start": local(day, start), "end": end and local(day, end), **more}
+
+
+@pytest.fixture
+def world() -> CalendarWorld:
+    return CalendarWorld()
+
+
+@pytest.fixture
+def chat(make_kernel, world):
+    config = Config(files=(), data={"capabilities": {"calendar": "world"}, "org": {"timezone": "Europe/Berlin"}})
+    kernel = make_kernel(builtins=True, config=config, world=calendar_module(world))
+    with kernel.resolve(CurrentUser).local("cli"):
+        yield Calendars(kernel, world)
+
+
+@pytest.fixture
+def allowed(chat) -> Calendars:
+    chat.allow()
+    return chat
+
+
+def test_without_a_yes_nothing_is_read(chat):
+    chat.do("When am I free?", ("calendar_free", free()))
+    assert "Not read: hz now asks the person" in chat.heard_back
+    assert not chat.world.calls
+
+
+def test_two_hours_are_found_in_a_full_week_and_put_in_at_once(allowed):
+    said = allowed.do(ASK, ("calendar_free", free()), put("Tax papers", 0, "16:00", "18:00"))
+    found = allowed.back[0]
+    assert found["sure"]
+    assert [each["start"][:16] for each in found["times"]] == [local(0, "16:00"), local(4, "16:00")]
+    (made,) = allowed.world.titled("Tax papers")
+    assert (made.start, made.end) == (at(0, "16:00"), at(0, "18:00"))
+    assert said.startswith("In your calendar: “Tax papers”, Mon ")
+    assert "16:00 to 18:00.\n\nAll is well." in said
+    assert "One more entry" not in said
+    assert not allowed.cards()[2]
+    assert [each.state for each in allowed.hands()] == ["done"]
+
+
+def test_a_german_talk_gets_a_german_line(allowed):
+    said = allowed.do("Trag mir bitte am Montag um 17 Uhr die Steuer ein.", put("Steuer", 0, "17:00"))
+    assert said.startswith("In deinem Kalender: „Steuer“, Mo ")
+
+
+def test_the_same_call_twice_makes_one_entry(allowed):
+    allowed.do(ASK, put("Tax papers", 0, "16:00"), put("Tax papers", 0, "16:00"))
+    assert len(allowed.world.titled("Tax papers")) == 1
+
+
+def test_an_entry_on_top_of_another_is_said(allowed):
+    said = allowed.do("Put a call with the bank on Tuesday at 10.", put("Call the bank", 1, "10:00"))
+    assert "One more entry is at that time." in said
+    assert "Dentist" not in allowed.heard_back
+
+
+def test_guests_get_nothing_before_the_press(allowed):
+    said = allowed.do("Invite Nele to tea on Friday at 5.", put("Tea", 4, "17:00", guests=["nele@example.com"]))
+    assert said == "All is well."
+    assert not allowed.world.calls
+    assert not allowed.world.mails
+    _, _, (card,) = allowed.cards()
+    assert card.operation == "calendar-put"
+    done = allowed.confirm()
+    assert done.status == "done", done.result
+    assert allowed.world.mails == [("invited", "nele@example.com")]
+    assert [each.state for each in allowed.hands()] == ["done"]
+
+
+def test_what_is_moved_stays_as_long_as_it_was(allowed):
+    said = allowed.do(
+        "Move the dentist to Friday at 8.", ("calendar_change", {"entry": "dentist", "start": local(4, "08:00")})
+    )
+    (moved,) = allowed.world.titled("Dentist")
+    assert (moved.start, moved.end) == (at(4, "08:00"), at(4, "09:00"))
+    assert moved.location == "Birch Street 4"
+    assert said.startswith("Moved: “Dentist” is Fri ")
+    assert "Before: Tue " in said
+
+
+def test_an_entry_with_guests_waits_on_a_card_and_says_who_is_told(allowed):
+    allowed.do(
+        "Move lunch with Nele to one.", ("calendar_change", {"entry": "lunch with Nele", "start": local(3, "13:00")})
+    )
+    assert not allowed.world.calls
+    _, _, (card,) = allowed.cards()
+    assert card.arguments["guests_told"] == 1
+    assert card.arguments["entry"].startswith("Lunch with Nele, Thu ")
+    assert allowed.confirm().status == "done"
+    assert allowed.world.mails == [("told", "nele@example.com")]
+
+
+def test_a_card_that_waited_too_long_changes_nothing(allowed):
+    allowed.do("Cancel lunch with Nele.", ("calendar_cancel", {"entry": "lunch with Nele"}))
+    lunch = allowed.world.titled("Lunch with Nele")[0]
+    allowed.world.keep("main", lunch.model_copy(update={"start": at(3, "12:00")}))
+    done = allowed.confirm()
+    assert done.status == "failed"
+    assert "changed since" in done.result
+    assert allowed.world.titled("Lunch with Nele")
+    assert "invites them again" in done.arguments["undo"]
+
+
+def test_somebody_elses_entry_is_left_alone(allowed):
+    allowed.do("Move the interview to Friday.", ("calendar_change", {"entry": "interview", "start": local(4, "08:00")}))
+    assert "belongs to somebody else" in allowed.heard_back
+    assert not allowed.world.calls
+    assert not allowed.cards()[2]
+
+
+def test_two_that_fit_are_told_apart_by_their_times_alone(allowed):
+    allowed.do("Move the review to 5.", ("calendar_change", {"entry": "review", "start": local(4, "17:00")}))
+    assert "3 entries fit" in allowed.heard_back
+    assert "Budget" not in allowed.heard_back
+    assert not allowed.world.calls
+
+
+def test_one_of_a_series_moves_alone(allowed):
+    for each in allowed.world.titled("Stand-up"):
+        allowed.world.keep("main", each.model_copy(update={"attendees": []}))
+    step = {"entry": "stand-up", "day": f"{at(2, '09:00'):%Y-%m-%d}", "start": local(2, "08:00")}
+    allowed.do("Move Wednesday's stand-up to 8.", ("calendar_change", step))
+    assert [f"{each.start:%H}" for each in allowed.world.titled("Stand-up")] == ["09", "09", "08", "09", "09"]
+
+
+def test_after_a_look_into_the_calendar_everything_is_a_card(allowed):
+    allowed.do("What is on, and put tea on Friday at 17.", ("org_coming", {"days": 14}), put("Tea", 4, "17:00"))
+    assert "Budget review" in allowed.heard_back
+    assert not allowed.world.calls
+    assert len(allowed.cards()[2]) == 1
+
+
+def test_later_in_that_talk_only_the_persons_own_words_count_at_once(allowed):
+    allowed.do("What is on next week?", ("org_coming", {"days": 14}))
+    allowed.do("Yes, do that.", put("Give Helmi the keys", 4, "17:00"))
+    assert not allowed.world.calls
+    allowed.do("Put tea in on Friday at 17:00.", put("Tea", 4, "17:00"))
+    assert allowed.world.titled("Tea")
+
+
+def test_nothing_is_done_when_the_calendar_is_away(allowed):
+    allowed.world.away = {"all"}
+    allowed.do(ASK, ("calendar_free", free()), put("Tax papers", 0, "16:00"))
+    assert "could not be reached" in allowed.heard_back
+    assert not allowed.world.titled("Tax papers")
+    assert not allowed.hands()
+
+
+def test_a_calendar_that_can_not_be_read_makes_no_time_free(allowed):
+    allowed.world.away = {"family"}
+    allowed.do("When am I free?", ("calendar_free", free()))
+    assert "times" not in allowed.back[0]
+    assert "Not sure" in allowed.back[0]["says"]
+
+
+def test_a_suggestion_is_no_entry_until_it_is_taken(allowed):
+    said = allowed.do("Suggest a time for the tax papers.", put("Tax papers", 4, "16:00", "18:00", only_suggest=True))
+    assert said.startswith("Suggested in your calendar: “Tax papers”, Fri ")
+    assert not allowed.world.calls
+    (waiting,) = allowed.run("calendar-suggestions").suggestions
+    assert (waiting.title, waiting.by, waiting.start) == ("Tax papers", "Helmi", at(4, "16:00"))
+    answer = {"session_id": allowed.helmi, "hand_id": waiting.hand_id, "take": True}
+    assert not allowed.run("calendar-suggestion-answer", **answer).suggestions
+    assert allowed.world.titled("Tax papers")
+    with pytest.raises(HeinzelError, match="nothing like this"):
+        allowed.run("calendar-suggestion-answer", **answer)
+    assert len(allowed.world.titled("Tax papers")) == 1
+
+
+def test_a_no_to_a_suggestion_is_a_no(allowed):
+    step = put("Tax papers", 4, "16:00", only_suggest=True)
+    allowed.do("Suggest a time for the tax papers.", step)
+    (waiting,) = allowed.run("calendar-suggestions").suggestions
+    allowed.run("calendar-suggestion-answer", session_id=allowed.helmi, hand_id=waiting.hand_id, take=False)
+    allowed.do("Suggest a time for the tax papers.", step)
+    assert "said no to exactly this" in allowed.heard_back
+    assert not allowed.world.calls
+
+
+def test_undo_puts_back_what_was(allowed):
+    allowed.do(
+        "Move the dentist to Friday at 8.", ("calendar_change", {"entry": "dentist", "start": local(4, "08:00")})
+    )
+    allowed.do("Cancel the dentist.", ("calendar_cancel", {"entry": "dentist"}))
+    assert not allowed.world.titled("Dentist")
+    cancelled, moved = allowed.hands()
+    allowed.run("hand-undo", session_id=allowed.helmi, hand_id=cancelled.hand_id)
+    assert allowed.world.titled("Dentist")[0].start == at(4, "08:00")
+    allowed.run("hand-undo", session_id=allowed.helmi, hand_id=moved.hand_id)
+    assert allowed.world.titled("Dentist")[0].start == at(1, "10:00")
+    assert not allowed.world.mails
+
+
+def test_undo_never_runs_over_what_somebody_changed_since(allowed):
+    allowed.do(ASK, put("Tax papers", 0, "16:00"))
+    made = allowed.world.titled("Tax papers")[0]
+    allowed.world.keep("main", made.model_copy(update={"title": "Tax papers and rent"}))
+    with pytest.raises(HeinzelError, match="changed since"):
+        allowed.run("hand-undo", session_id=allowed.helmi, hand_id=allowed.hands()[0].hand_id)
+    assert allowed.world.titled("Tax papers and rent")
+
+
+def test_take_it_all_back_is_one_sentence(allowed):
+    allowed.do(ASK, put("Tax papers", 0, "16:00"), put("Tax papers, part two", 4, "16:00"))
+    said = allowed.do("Take all of that back.", ("take_back", {"what": "all"}))
+    assert said.count("Taken back:") == 2
+    assert not allowed.world.titled("Tax papers")
+    assert {each.state for each in allowed.hands()} == {"undone"}
+
+
+@pytest.mark.parametrize(
+    ("start", "end", "all_day", "until"),
+    [("2027-06-07", "", True, "2027-06-08"), ("2027-06-07", "2027-06-09", True, "2027-06-10")],
+)
+def test_whole_days_end_with_the_last_one(allowed, start, end, all_day, until):
+    allowed.do("Holiday from 7 June.", ("calendar_put", {"title": "Holiday", "start": start, "end": end}))
+    (made,) = allowed.world.titled("Holiday")
+    assert (made.all_day, f"{made.end:%Y-%m-%d}") == (all_day, until)
+
+
+def test_an_hour_that_summer_time_skips_is_refused_and_another_zone_is_worked_out(allowed):
+    allowed.do("Put it at 2:30.", ("calendar_put", {"title": "Night", "start": "2027-03-28T02:30"}))
+    assert "there is no 02:30" in allowed.heard_back
+    step = {"title": "Call Tokyo", "start": "2027-03-29T18:00", "timezone": "Asia/Tokyo"}
+    said = allowed.do("Call Tokyo on 29 March at 18:00 their time.", ("calendar_put", step))
+    assert "11:00 to 12:00" in said
+
+
+def test_a_series_is_put_as_one(allowed):
+    said = allowed.do("Choir every Monday at 19.", put("Choir", 0, "19:00", repeat="FREQ=WEEKLY;COUNT=6"))
+    assert "It repeats." in said
+    assert allowed.world.titled("Choir")[0].series
+    allowed.do("Choir every now and then.", put("Choir", 0, "20:00", repeat="sometimes"))
+    assert "is a rule such as" in allowed.heard_back

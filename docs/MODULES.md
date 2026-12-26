@@ -180,6 +180,10 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Show one run with its report. | `hz heinzel job-run` | — | — | `GET /api/heinzel/job-run` |  |  |
 | Show what changed about a Heinzel and its jobs: when, who did it, why, before and after. | `hz heinzel changes` | — | — | `GET /api/heinzel/changes` |  |  |
 | Take one change back; the old words, times or look count again at once. | `hz heinzel undo-change` | — | — | `POST /api/heinzel/undo-change` | yes |  |
+| Show what a Heinzel did in your calendar and your files, and what of it you took back. | `hz heinzel hands` | — | — | `GET /api/heinzel/hands` |  |  |
+| Take back one thing a Heinzel did in your calendar or your files. | `hz heinzel hand-undo` | — | — | `POST /api/heinzel/hand-undo` | yes |  |
+| Show the entries your Heinzels suggest for your calendar. | `hz heinzel calendar-suggestions` | — | — | `GET /api/heinzel/calendar-suggestions` |  |  |
+| Take a suggestion into your calendar, or say no to it. | `hz heinzel calendar-suggestion-answer` | — | — | `POST /api/heinzel/calendar-suggestion-answer` | yes |  |
 | Show when a Heinzel wakes itself and with which words, each in one line. | `hz heinzel own-schedule` | `heinzel_own_schedule` | — | `GET /api/heinzel/own-schedule` |  |  |
 | Wake a Heinzel at times with your words, or write an entry of its schedule anew; it counts at once. | `hz heinzel save-own-entry` | — | — | `POST /api/heinzel/save-own-entry` | yes |  |
 | Pause one entry of a Heinzel's own schedule; it can't start that again itself. | `hz heinzel pause-own-entry` | — | — | `POST /api/heinzel/pause-own-entry` | yes |  |
@@ -360,6 +364,7 @@ Your profile, and the team, org and company you work with.
 | --- | --- | --- | --- | --- | --- | --- |
 | Show all of today and the next days in your calendars; never call a time empty that was not read. | `hz org coming` | `org_coming` | — | `GET /api/org/coming` |  | expert |
 | List the calendars hz reads for you, by name, and the ones you have switched off. | `hz org calendars` | — | — | `GET /api/org/calendars` |  | expert |
+| Work out when you are free, from every calendar you show, your working hours and the way to places. | `hz org free` | — | — | `GET /api/org/free` |  | expert |
 | Show your profile: who you are, your role, time zone and working hours, and what is still missing. | `hz org show` | `org_show` | — | `GET /api/org/show` |  |  |
 | Show the meeting you are in now and your next one, from your selected calendars (all by default). | `hz org agenda` | `org_agenda` | — | `GET /api/org/agenda` |  | expert |
 | Install a supervised worker; separately enable calendar reminders to consent to background reads. | `hz org calendar-reminders-install` | — | — | — | yes | expert |
