@@ -20,6 +20,7 @@ from heinzel.kernel.session import _session_store as published_store
 from heinzel.services.session import _index_kept, _session_io, _session_store, _spine_memory
 from heinzel.services.session._session_io import MAX_LINE
 from heinzel.spec import _session as session_records
+from heinzel.testing import scaled
 
 pytest_plugins = ("tests.fixtures.flushes",)
 
@@ -778,7 +779,7 @@ def test_readers_wait_for_no_other_reader(tmp_path):
         fcntl.flock(other, fcntl.LOCK_SH)
         asking = threading.Thread(target=ask, daemon=True)
         asking.start()
-        asking.join(3)
+        asking.join(scaled(3))
         assert done == [[event], [1], [event]]
 
 
@@ -860,7 +861,7 @@ def test_the_line_this_process_wrote_itself_is_known_and_that_of_another_is_pars
     assert len(parsed) == 1
     code = "import sys; from pathlib import Path; from heinzel.services.session._session_store import SessionStore\n"
     code += "with SessionStore(Path(sys.argv[1])).writer('one') as w: w.append('later', turn='t1')"
-    subprocess.run([sys.executable, "-c", code, str(sessions.root)], check=True, timeout=30)
+    subprocess.run([sys.executable, "-c", code, str(sessions.root)], check=True, timeout=scaled(30))
     assert [event.kind for event in sessions.read("one").events] == ["turn.started", "turn.finished", "later"]
     assert len(parsed) == 2
 
