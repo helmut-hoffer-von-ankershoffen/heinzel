@@ -458,6 +458,90 @@ def test_who_reads_while_a_whole_round_goes_reads_each_pack_once_for_all_files_t
     assert len(reads) <= 3 * len(packs(folder))
 
 
+def misses(monkeypatch, *looks: str | None) -> list[Path]:
+    """Each look at the folder misses the file named for it, as one can that is made while receipts are written."""
+    listings, real = list[Path](), ledger_module._entries
+
+    def missing_one(directory: Path) -> list[os.DirEntry[str]]:
+        late = looks[len(listings)] if len(listings) < len(looks) else None
+        listings.append(directory)
+        return [entry for entry in real(directory) if entry.name != late]
+
+    monkeypatch.setattr(ledger_module, "_entries", missing_one)
+    return listings
+
+
+@pytest.mark.parametrize("some_are_packed", [False, True])
+def test_a_look_that_misses_a_receipt_written_meanwhile_calls_nothing_damaged(
+    some_are_packed, folder, receipts, monkeypatch
+):
+    if some_are_packed:
+        pack_all(receipts)
+    whole = Ledger(folder)
+    assert whole.broken() == {}
+    listings = misses(monkeypatch, sorted(singles(folder, JOB))[-2])
+    look = Ledger(folder)
+    assert look.broken() == {}
+    assert len(listings) == 2
+    assert [one.id for one in look.chain(JOB)] == [one.id for one in whole.chain(JOB)]
+    assert (look.count, look.newest, look.files, look.unreadable) == (whole.count, whole.newest, whole.files, [])
+
+
+def test_a_second_look_that_misses_one_of_another_job_calls_that_job_not_damaged_either(folder, receipts, monkeypatch):
+    listings = misses(monkeypatch, sorted(singles(folder, JOB))[-2], sorted(singles(folder, OTHER))[-2])
+    look = Ledger(folder)
+    assert look.broken() == {}
+    assert len(listings) == 3
+    assert len(look.chain(JOB)) == len(look.chain(OTHER)) == COUNT
+
+
+@pytest.mark.parametrize("what", ["a lost file", "a changed file", "a damaged pack"])
+def test_what_is_damaged_is_named_after_two_looks(what, folder, receipts, monkeypatch):
+    pack_all(receipts)
+    name = sorted(singles(folder, JOB))[-2]
+    if what == "a lost file":
+        (folder / name).unlink()
+    elif what == "a changed file":
+        (folder / name).write_text(json.dumps(singles(folder)[name] | {"error": "by hand"}))
+    else:
+        packs(folder, JOB)[0].write_bytes(b"")
+    listings = misses(monkeypatch)
+    look = Ledger(folder)
+    assert look.broken().keys() == {JOB}
+    assert look.jobs() == [OTHER]
+    assert look.count == len(singles(folder))
+    assert len(listings) == 2
+
+
+def test_looks_that_never_agree_come_to_an_end_and_say_what_the_last_one_found(folder, receipts, monkeypatch):
+    late = [sorted(singles(folder, job))[-2] for job in (JOB, OTHER)]
+    listings = misses(monkeypatch, *late * 10)
+    assert len(Ledger(folder).broken()) == 1
+    assert len(listings) == ledger_module.LOOKS
+
+
+def test_the_first_receipt_of_all_is_known_after_it_was_written(tmp_path):
+    ledger = Ledger(tmp_path / "receipts")
+    assert ledger.jobs() == []
+    first = ledger.append(
+        job=JOB,
+        wake=Wake.SCHEDULE,
+        disposition=Disposition.RENDERED,
+        as_of=NOW,
+        idempotency_key=f"{JOB}@0",
+        error=None,
+        written_at=NOW,
+    )
+    assert ledger.last(JOB) == first
+    assert ledger.jobs() == [JOB]
+
+
+def test_whole_receipts_are_looked_at_once(folder, receipts, monkeypatch):
+    listings = misses(monkeypatch)
+    assert Ledger(folder).broken() == {}
+    assert len(listings) == 1
+
+
 def test_a_file_that_is_gone_or_leads_nowhere_and_is_in_no_pack_is_named(folder, receipts, monkeypatch):
     nowhere = folder / "20261230T000000000000-0123456789abcdef.json"
     nowhere.symlink_to(folder / "nothing here")

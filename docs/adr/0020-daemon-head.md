@@ -223,7 +223,8 @@ personal part.
   its chain. For that, the first run after each start of the background service checks every receipt of every job
   while the others wait, and so does the doctor at each look; a job found broken doesn't run until its receipts are
   whole again. If all are whole and end where the index says, the index stays. The tick, the job list and `status`
-  still look at all receipts.
+  still look at all receipts. A look can miss a receipt that is written meanwhile, so a job is called damaged only if
+  two looks in a row say so.
 - **Old receipts are packed, never deleted** (25 December 2026; before, each kept its own file for good: 25,800 files
   after 17 days on a busy Mac, which the doctor, the start of the service and `status` all walked). Receipts older than
   three days go into one file per job and month, `<data_dir>/receipts/packed/<job>/<month>-<first id>.jsonl`. With
