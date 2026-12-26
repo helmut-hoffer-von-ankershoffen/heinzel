@@ -90,8 +90,8 @@ def nearest_effort(offer: "ModelOffer", effort: "Effort | None") -> "Effort | No
     """The effort this model takes that comes closest without being above it; its least where all are above."""
     if effort is None or offer.thinking is None or not offer.efforts:
         return None
-    below = [each for each in offer.efforts if EFFORT_ORDER.index(each) <= EFFORT_ORDER.index(effort)]
-    return max(below, key=EFFORT_ORDER.index) if below else min(offer.efforts, key=EFFORT_ORDER.index)
+    takes, most = [EFFORT_ORDER.index(each) for each in offer.efforts], EFFORT_ORDER.index(effort)
+    return EFFORT_ORDER[max((each for each in takes if each <= most), default=min(takes))]
 
 
 def words_in(offer: "ModelOffer", offers: "Sequence[ModelOffer]") -> frozenset[str]:

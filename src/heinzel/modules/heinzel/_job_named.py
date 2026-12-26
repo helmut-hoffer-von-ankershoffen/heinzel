@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 
     from heinzel.kernel import Effort
 
-_EFFORTS: "Final[dict[Effort, str]]" = {
+_EFFORTS: Final[dict[str, str]] = {
     "low": r"low\w*|niedrig\w*|gering\w*|wenig\w*",
     "medium": r"medium|middle|mittel\w*|mittler\w*",
     "high": r"high|hoch|hohe\w*|harder|gründlich\w*",

@@ -1,5 +1,7 @@
 """One job runs on a model and an effort of its own, said in the chat or chosen on its page (ADR 0227)."""
 
+from datetime import timedelta
+
 import pytest
 
 from heinzel import HeinzelError
@@ -66,6 +68,20 @@ def test_what_the_person_names_counts_at_once_and_undo_takes_it_back(nele):  # n
     assert (change.line, change.by) == (f"“{BRIEF.title}”: runs on Opus, high", "heinzel")
     nele.undo(change)
     assert (chosen(nele), runs(nele)) == (None, ("haiku", None))
+
+
+@pytest.mark.parametrize("choice", [{"model": "opus"}, {"thinking": "thorough"}])
+def test_the_first_choice_for_a_new_job_has_an_undo(nele, choice):  # noqa: F811
+    nele("save-job", title="Good night", task="Say good night.", at=["23:55"])
+    [new] = [view.job for view in nele("jobs").jobs if view.job.title == "Good night"]
+    nele("save-job", job_id=new.job_id, title=new.title, task=new.task, at=["23:55"], tell="never")
+    nele.later += timedelta(minutes=6)
+    nele("save-job", job_id=new.job_id, title=new.title, task=new.task, at=["23:55"], tell="never", **choice)
+    change = nele.changes()[0]
+    assert change.undo is not None, change.no_undo
+    nele.undo(change)
+    [now] = [view.job for view in nele("jobs").jobs if view.job.title == "Good night"]
+    assert (now.runs_on, now.thinking, now.tell) == (None, None, "never")
 
 
 def test_the_talk_stays_on_what_it_has(nele):  # noqa: F811

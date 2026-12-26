@@ -659,7 +659,8 @@ class Changes:
             source = next((read for read in made if read.damaged or what in read.differs), None)
             if (words := source or self._read(first)).damaged:
                 return _GONE
-            if (value := (words.after if source else words.before).get(what)) is not None:
+            # Of a job that was made with nothing chosen, that stands in no change: it is how the job began.
+            if (value := (words.after if source or not words.before else words.before).get(what)) is not None:
                 old[what] = value
             if source:
                 last[what] = source.step
