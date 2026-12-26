@@ -43,6 +43,14 @@ def test_a_page_that_is_up_goes_to_the_chat_in_place_and_loads_anew_only_when_it
     assert '"action": "open-chat"' in place
 
 
+def test_leaving_the_app_asks_the_cards_to_read_again() -> None:
+    """The app writes their state every 45 seconds; who answers and goes Home sooner would see the old question."""
+    body = NAVIGATION.split("func setWidgetActivityEnabled(", 1)[1].split("\n    }\n", 1)[0]
+    leaving = body.split("guard enabled else {", 1)[1].split("\n        }\n", 1)[0]
+    assert "guard widgetActivity != nil else { return }" in leaving
+    assert leaving.index("widgetActivity?.cancel()") < leaving.index("ActivityWidgetData.reload()")
+
+
 def test_every_card_that_shows_a_heinzel_is_told_when_a_notice_arrives() -> None:
     """The notice extension does not compile the widgets' data, so it repeats their kinds."""
     root = APP.parent

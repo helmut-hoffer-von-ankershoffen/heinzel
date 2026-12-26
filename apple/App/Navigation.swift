@@ -253,8 +253,11 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         }
         #else
         guard enabled else {
+            guard widgetActivity != nil else { return }
             widgetActivity?.cancel()
             widgetActivity = nil
+            // What was answered since the last round shows at once: each card asks the workspace itself.
+            ActivityWidgetData.reload()
             return
         }
         guard widgetActivity == nil || widgetRefreshRevision != revision else { return }

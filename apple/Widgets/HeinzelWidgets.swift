@@ -474,7 +474,7 @@ private struct HeinzelLine: View {
         Group {
             if words, let wants = item.wants, !wants.isEmpty {
                 mark("bell.badge.fill", wants).calling()
-            } else if item.waits(at: now), item.activity != "stuck", item.activity != "overloaded" {
+            } else if item.waits(at: now), !item.troubled {
                 mark("bell.badge.fill", words ? item.says.flatMap { $0.isEmpty || item.saidBy == "you" ? nil : $0 } ?? "Waits for you" : "Waits for you").calling()
             } else if item.waits(at: now) {
                 mark("exclamationmark.triangle.fill", item.activity == "stuck" ? "Stuck. Tap to help." : "Has too much to do").calling()

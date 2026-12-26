@@ -165,6 +165,9 @@ struct WidgetHeinzel: Codable, Identifiable, Equatable, Sendable {
         return now.timeIntervalSince1970 - saidAt < 2 * 24 * 60 * 60
     }
 
+    /// It cannot go on, and has no open question that would say more.
+    var troubled: Bool { activity == "stuck" || activity == "overloaded" && question != true }
+
     var portraitImage: Image? {
         guard let portrait else { return nil }
         #if os(macOS)
