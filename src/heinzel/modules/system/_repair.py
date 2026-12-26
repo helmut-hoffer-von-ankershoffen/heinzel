@@ -192,7 +192,8 @@ class Continuity:
             return _not_inspectable(prefix, exc)
         problem = (
             f"The installed tool in {prefix} differs from the state hz last verified (it was changed outside "
-            "hz, for example by `uv tool` by hand), so hz refuses to change its services."
+            "hz, for example by `uv tool` by hand, or the computer started anew and hz has not looked since), so hz "
+            "refuses to change its services."
         )
         if self.adoption is not None and self.unproven is None:
             return RepairFinding(

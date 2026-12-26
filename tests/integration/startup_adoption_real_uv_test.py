@@ -14,6 +14,7 @@ import os
 import py_compile
 import shutil
 import subprocess
+import threading
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -27,10 +28,11 @@ from heinzel.kernel.install._installation import _run
 from heinzel.modules.system import _startup_adoption
 from heinzel.modules.system._repair import CONTINUITY, Continuity
 from heinzel.modules.system.updater import _recovery_staging
+from heinzel.modules.system.updater._adapter_state import FileInstallationState
 from heinzel.modules.system.updater._announced import Announcement, environment_versions
 from heinzel.modules.system.updater._update import UpdateService
+from heinzel.services.install import _continuity_restart, _trusted_profile
 from heinzel.services.install import _startup_adoption as proof
-from heinzel.services.install import _trusted_profile
 from heinzel.testing import scaled
 from tests.integration.auto_update_real_uv_test import needs_uv, original_python, release, wheel  # noqa: F401 - fixtures
 
@@ -885,3 +887,204 @@ def test_doctor_fix_falls_back_to_the_guided_reinstall_with_the_reason_when_the_
     assert second.person is not None
     assert "hz-install" in second.person.instructions
     assert "stray.py is a file no package lists" in second.problem
+
+
+def on_disk(prefix: Path, disk: int) -> str:
+    """The fingerprint the same tool had on a disk with the number `disk`."""
+    observation = _installation_continuity.Observation(prefix)
+    observation.hash.update(f"{disk}:{prefix.stat().st_ino}\0".encode("ascii"))
+    root = os.open(prefix, os.O_RDONLY)
+    try:
+        observation.visit(root, "")
+    finally:
+        os.close(root)
+    return observation.hash.hexdigest()
+
+
+def another_disk(prefix: Path) -> int:
+    return next(number for number in (0x1000011, 0x1000012) if number != prefix.stat().st_dev)
+
+
+@pytest.fixture
+def looks(monkeypatch):
+    """Each reading of the tool for a restart, on any system as if on macOS."""
+    monkeypatch.setitem(_continuity_restart.restarted.__kwdefaults__, "platform", "darwin")
+    read, seen = _continuity_restart._on_every_disk, []
+    monkeypatch.setattr(_continuity_restart, "_on_every_disk", lambda prefix: seen.append(1) or read(prefix))
+    return seen
+
+
+@pytest.fixture
+def restarted(stale, looks):
+    """The tool exactly as recorded, but its disk had another number then."""
+    stale.record.write_text(on_disk(stale.prefix, another_disk(stale.prefix)) + "\n")
+    assert not stale.installation.startup_state_matches()
+    return stale
+
+
+def test_an_unchanged_tool_is_recorded_again_after_a_restart_without_any_release(restarted):
+    """macOS renumbers its disks at a restart: a build no release names stayed "degraded" for good after one."""
+    restarted.forget_wheel()
+    before = restarted.record.read_text().strip()
+    result = restarted.adopt()  # `published` fails the test when a release is asked for
+    assert result.adopted
+    assert restarted.installation.startup_state_matches()
+    (receipt,) = restarted.receipts()
+    assert (receipt["status"], receipt["proven"], receipt["previous_record"]) == (
+        "adopted",
+        {"restarted": True},
+        before,
+    )
+    assert restarted.attempts() == []
+
+
+@pytest.mark.parametrize("mode", [0o600, 0o666])
+def test_a_changed_tool_is_never_adopted_as_restarted_whatever_its_record_says(restarted, mode):
+    """A record others may write could be made to fit any tool: it vouches for none."""
+    restarted.forget_wheel()
+    (restarted.site / "heinzel" / "__init__.py").write_text("VERSION = 'by hand'\n")
+    if mode == 0o666:  # made to fit, by whoever could write it
+        restarted.record.write_text(on_disk(restarted.prefix, another_disk(restarted.prefix)) + "\n")
+    restarted.record.chmod(mode)
+    before = restarted.record.read_bytes()
+    assert not restarted.adopt(lambda version: None).adopted
+    assert restarted.record.read_bytes() == before
+
+
+@pytest.mark.parametrize("when", ["before", "during"])
+@pytest.mark.parametrize("gate", ["state/daemon/mutation-pending.json", "tools/heinzel/.heinzel-startup-pending"])
+def test_a_change_under_way_keeps_the_record_after_a_restart(restarted, gate, when, monkeypatch):
+    path, before = restarted.root / gate, restarted.record.read_bytes()
+
+    def begin():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("{}")
+        path.chmod(0o600)
+
+    said = _continuity_restart.restarted
+
+    def meanwhile(*args, **kwargs):
+        answer = said(*args, **kwargs)
+        begin()
+        return answer
+
+    if when == "before":
+        begin()
+    else:
+        monkeypatch.setattr(_continuity_restart, "restarted", meanwhile)
+    result = restarted.adopt()
+    assert not result.adopted
+    assert result.undecided
+    assert restarted.record.read_bytes() == before
+
+
+def test_what_the_release_proved_stays_known_when_a_disk_number_comes_back(stale, looks, monkeypatch):
+    assert stale.adopt().adopted  # by the release's wheel
+    (first,) = stale.receipts()
+    stale.record.write_text(on_disk(stale.prefix, another_disk(stale.prefix)) + "\n")
+
+    def busy(*, expected: str) -> None:
+        raise BlockingIOError
+
+    with monkeypatch.context() as patched:  # also when the record lands only at the second try
+        patched.setattr(stale.installation, "record_startup_state", busy)
+        assert not stale.adopt().adopted
+    assert stale.adopt().adopted
+    (second,) = stale.receipts()
+    assert second["proven"] == first["proven"] | {"restarted": True}
+
+
+def test_a_changed_tool_is_read_for_a_restart_only_once(stale, looks):
+    (stale.site / "heinzel" / "__init__.py").write_text("VERSION = 'by hand'\n")
+    for _ in range(4):
+        assert not stale.adopt().adopted
+    assert len(looks) == 1
+
+
+@pytest.mark.parametrize("noted", [False, True])
+def test_a_file_that_passes_by_during_the_look_is_no_lasting_no(restarted, looks, monkeypatch, noted):
+    """Something wrote into the tool while it was read: that says nothing about the record, so hz looks again."""
+    restarted.forget_wheel()
+    read, stray = _continuity_restart._on_every_disk, restarted.site / "heinzel_clock" / ".lock"
+
+    def disturbed(prefix):
+        stray.write_text("")
+        try:
+            return read(prefix)
+        finally:
+            stray.unlink()
+
+    if noted:  # a note of this state from an hz that knew nothing of restarts
+        with monkeypatch.context() as patched:
+            patched.setattr(_startup_adoption, "_restarted", lambda *_args: (None, None))
+            assert not restarted.adopt(lambda version: None).adopted
+    with monkeypatch.context() as patched:
+        patched.setattr(_continuity_restart, "_on_every_disk", disturbed)
+        assert not _startup_adoption.adopt_restarted(restarted.installation, restarted.state).adopted
+        assert not restarted.adopt(lambda version: None).adopted
+    assert _startup_adoption.adopt_restarted(restarted.installation, restarted.state).adopted
+
+
+def test_a_record_made_private_again_speaks_again(restarted):
+    restarted.forget_wheel()
+    restarted.record.chmod(0o644)
+    assert not restarted.adopt(lambda version: None).adopted
+    restarted.record.chmod(0o600)
+    assert restarted.adopt(lambda version: None).adopted
+
+
+def test_a_record_that_cannot_be_written_is_tried_again_later(restarted, looks, monkeypatch):
+    def fails(_self, *, expected):
+        msg = f"The record of {expected[:4]} could not be written."
+        raise HeinzelError(msg)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(type(restarted.installation), "record_startup_state", fails)
+        assert [restarted.adopt().adopted for _ in range(4)] == [False] * 4
+        assert len(looks) == 1
+    restarted.hours = 24 * 40
+    assert restarted.adopt().adopted
+
+
+def test_the_look_at_the_start_of_the_service_records_only_what_a_restart_renumbered(restarted):
+    look = _startup_adoption.adopt_restarted
+    assert look(restarted.installation, restarted.state).adopted
+    assert restarted.installation.startup_state_matches()
+    assert not look(restarted.installation, restarted.state).adopted  # nothing differs any more
+    (restarted.site / "heinzel" / "__init__.py").write_text("VERSION = 'by hand'\n")
+    before = restarted.record.read_bytes()
+    assert not look(restarted.installation, restarted.state).adopted
+    assert restarted.record.read_bytes() == before
+
+
+def test_the_look_at_the_start_stands_back_while_another_change_holds_the_tool(restarted):
+    """It records nothing then and says that nobody can tell yet, so the service asks again."""
+    before = restarted.record.read_bytes()
+    service = updater(restarted)
+    with MaintenanceLocks((host_maintenance_lock(restarted.prefix), restarted.state / "ui/lifecycle.lock")):
+        answer = _startup_adoption.adopt_restarted(restarted.installation, restarted.state)
+        assert (answer.adopted, answer.undecided) == (False, True)
+        assert service.prove_left(datetime.now(UTC)) is False
+    assert restarted.record.read_bytes() == before
+    assert service.prove_left(datetime.now(UTC)) is True
+    assert restarted.installation.startup_state_matches()
+    assert service.prove_left(datetime.now(UTC)) is None
+
+
+def test_the_look_at_the_start_waits_for_a_running_update_and_sees_its_change(restarted):
+    before, answers = restarted.record.read_bytes(), []
+    one, other = updater(restarted), updater(restarted)
+    with other._across_processes("manual"):
+        look = threading.Thread(target=lambda: answers.append(one.prove_left(datetime.now(UTC))))
+        look.start()
+        look.join(0.5)
+        assert answers == []
+        (restarted.site / "heinzel" / "__init__.py").write_text("VERSION = 'the update'\n")
+    look.join(scaled(60))
+    assert answers == [None]
+    assert restarted.record.read_bytes() == before
+
+
+def updater(tool):
+    """The update service of this tool, as the background service asks it."""
+    return UpdateService(tool.installation, None, state=FileInstallationState(tool.state), data=tool.data)
