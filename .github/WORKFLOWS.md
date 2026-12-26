@@ -6,7 +6,7 @@ A reference: read the entry of the workflow you change. The rules for every chan
 
 Only on Apple silicon. Never add Intel macOS labels or runners; keep the bootstrap architecture check and
 `make ci-macos-arm`, so an unexpected architecture fails closed. Preserve the full ARM coverage (Python versions, native,
-browser, Electron, release acceptance) and its limits.
+browser, the native Mac app, release acceptance) and its limits.
 
 - Trusted events (push, schedule, `workflow_run`, a pull request of this repository, a dispatch by the owner or this
   repository's workflows) run on the owner's Macs, one ephemeral VM per job, and wait for a VM: never a hosted
@@ -30,7 +30,7 @@ browser, Electron, release acceptance) and its limits.
 - A run uses at most five Mac jobs: `macOS tests` (integration sessions 1 and 3, `macos_specific`; a pull request's
   selected tests), `macOS unit and integration tests` (unit, integration sessions 2 and 4; only when the whole Mac suite
   runs), `macOS web end-to-end` (`web-1`, `web-3`), `macOS supervised and web end-to-end` (`supervised`, `web-2`,
-  `web-4`) and `macOS apps and CLI end-to-end` (`cli`, Notifier, Apple build, Electron). A job's `if` is the union of
+  `web-4`) and `macOS apps and CLI end-to-end` (`cli`, Notifier, Apple build). A job's `if` is the union of
   its parts, each step tests its own part, and a failed part does not stop the next. The matrices `setup`, `test`, `e2e`
   and `electron` are Linux only.
 - The `macos_specific` tests are unit and integration tests too, so when the whole Mac suite runs its sessions run them,

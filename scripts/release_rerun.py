@@ -87,7 +87,7 @@ FETCH_STEPS = (
     "Run actions/download-artifact@",
     "Run actions/upload-artifact@",
     "Upload Heinzel Notifier",  # the Mac job's named artifact uploads
-    "Upload the release candidate's desktop apps",
+    "Upload the release candidate's Mac app",
 )
 
 

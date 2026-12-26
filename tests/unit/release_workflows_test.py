@@ -19,8 +19,6 @@ ALLOWED = {
     "macos-developer-id": {
         ("publish.yml", "swift-developer-id"),
         ("publish.yml", "swift-notary-resume"),
-        ("publish.yml", "electron-developer-id"),
-        ("publish.yml", "electron-notary-resume"),
     },
     "app-store-connect": {("release-ios.yml", "testflight")},
 }
@@ -30,8 +28,6 @@ GATED = {
     ("release-tag.yml", "tail"): "tail",
     ("publish.yml", "swift-developer-id"): "sign-swift",
     ("publish.yml", "swift-notary-resume"): "sign-swift",
-    ("publish.yml", "electron-developer-id"): "sign-electron",
-    ("publish.yml", "electron-notary-resume"): "sign-electron",
     ("publish.yml", "publish"): "github",
     ("release-tail.yml", "publish"): "tail",
     ("release-tail.yml", "gate-acceptance"): "acceptance",
@@ -74,31 +70,16 @@ def test_every_writing_job_holds_before_its_first_write(workflow, job, stage):
     assert gate < first_write
 
 
-def test_ios_starts_on_the_published_release_beside_the_tail_with_no_edge_to_or_from_it():
-    """ADR 0172: the internal TestFlight build starts at publish; it waits for no tail job and no tail job for it."""
-    tail = yaml.safe_load((WORKFLOWS / "release-tail.yml").read_text(encoding="utf-8"))["jobs"]
-    ios = tail["ios"]
-    assert "needs" not in ios  # not PyPI, compose or acceptance: v0.9.90 waited 38.5 minutes for them
-    assert "acceptance" not in ios["if"]
-    assert "needs." not in ios["if"]
-    assert all("ios" not in job.get("needs", []) for job in tail.values())  # a failed TestFlight run withholds nothing
-    # The switch and the tail's own guard stay: only when the owner turned TestFlight on, only a dispatch on main.
-    main_dispatch = "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'"
-    assert main_dispatch in tail["publish"]["if"]
-    # A release candidate's iOS build is `sm release ios` on the Mini (9z155).
-    assert ios["if"] == f"{main_dispatch} && vars.HEINZEL_IOS_TESTFLIGHT == 'true' && !contains(inputs.version, 'rc')"
-    checkout, *steps = ios["steps"]
-    assert checkout["with"] == {"persist-credentials": False}
-    guard, dispatch = (str(step["run"]) for step in steps)
-    publish_guard = next(str(s["run"]) for s in tail["publish"]["steps"] if s.get("name") == steps[0]["name"])
-    assert guard == publish_guard  # the published release, checked before the dispatch
-    assert "artifact-manifest.json" in guard
-    assert "select(.isDraft == false) | .assets[].name" in guard  # a draft is not a published release
-    stage, only_a_release, start = dispatch.splitlines()
-    assert stage == 'stage="$(python3 -I scripts/release_stage.py github "v$VERSION")"'
-    assert only_a_release.startswith('if [ "$stage" != release ]; then ')
-    assert only_a_release.endswith("exit 0; fi")
-    assert start == 'gh workflow run release-ios.yml -R "$GITHUB_REPOSITORY" --ref main -f version="$VERSION"'
+def test_no_job_starts_the_ios_build():
+    """ADR 0172: TestFlight is `sm release ios` on the Mini; a build here too would give out build numbers twice."""
+    ios = yaml.load((WORKFLOWS / "release-ios.yml").read_text(encoding="utf-8"), yaml.BaseLoader)
+    assert list(ios["on"]) == ["workflow_dispatch"]
+    starters = []
+    for workflow, name, job in _jobs():
+        calls = [str(job.get("uses", "")), *(str(step.get("run", "")) for step in job.get("steps", []))]
+        if any("release-ios.yml" in call for call in calls):
+            starters.append(f"{workflow} {name}")
+    assert starters == []
 
 
 @pytest.mark.parametrize(
@@ -155,11 +136,10 @@ def test_the_tail_is_reachable_and_compose_never_falls_back_silently():
     assert release_tag["tail"]["needs"] == ["tag", "publish"]
 
 
-def test_publish_ships_the_notarized_electron_archive():
+def test_publish_ships_the_notarized_mac_app_and_no_other():
     steps = yaml.safe_load((WORKFLOWS / "publish.yml").read_text(encoding="utf-8"))["jobs"]["publish"]["steps"]
     names = [str((step.get("with") or {}).get("name", "")) for step in steps]
-    assert "electron-developer-id-macos-arm64" in names
-    assert not any("desktop-macos-arm64" in name and "developer-id" not in name for name in names)
+    assert [name for name in names if "macos-arm64" in name] == ["swift-developer-id-macos-arm64"]
 
 
 def test_publish_attests_once_more_after_a_transparency_log_error_and_never_without_an_attestation():
@@ -229,11 +209,8 @@ RUN_COMMIT = 'test "$(git rev-parse HEAD)" = "$GITHUB_SHA"'
 RELEASE_JOBS = [
     ("publish.yml", "promote"),
     ("publish.yml", "notifier"),
-    ("publish.yml", "desktop"),
     ("publish.yml", "swift-developer-id"),
     ("publish.yml", "swift-notary-resume"),
-    ("publish.yml", "electron-developer-id"),
-    ("publish.yml", "electron-notary-resume"),
     ("publish.yml", "publish"),
     ("publish.yml", "tail"),
     ("pypi.yml", "verify"),
@@ -488,13 +465,12 @@ def test_a_plain_candidate_stays_off_pypi_and_its_app_is_asked_for_as_a_pre_rele
     assert '${PRERELEASE:+"$PRERELEASE"}' in compose["run"]
 
 
-def test_plugins_and_testflight_never_hear_of_an_rc_and_an_rc_is_proved_as_a_candidate():
+def test_plugins_never_hear_of_an_rc_and_an_rc_is_proved_as_a_candidate():
     tail = _tail()
     (tell,) = [step for step in tail["verdict"]["steps"] if "notify-plugins" in str(step.get("run", ""))]
     assert tell["if"].endswith(
         "&& needs.publish.outputs.candidate == 'false' }}"
     )  # fail closed: only an explicit final
-    assert tail["ios"]["if"].endswith("&& !contains(inputs.version, 'rc')")
     given = tail["acceptance"]["with"]
     for key in ("candidate_wheel_url", "candidate_wheel_sha256", "candidate_profile_url"):
         assert given[key].startswith("${{ needs.publish.outputs.candidate == 'true' && "), key

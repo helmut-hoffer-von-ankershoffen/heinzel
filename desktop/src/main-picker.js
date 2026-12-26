@@ -1,14 +1,8 @@
-// The Connection window (the workspace picker) and the single-instance desktop gate.
+// The Connection window (the workspace picker).
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { BrowserWindow, app } from "electron";
 import { ctx, pickerURL } from "./main-state.js";
-
-export function keepDesktopGate(gate) {
-  ctx.desktopGate = gate;
-  gate.once("close", () => { if (!ctx.quitting && !ctx.gateReleasing) app.quit(); });
-  gate.once("error", () => { if (!ctx.quitting && !ctx.gateReleasing) app.quit(); });
-}
 
 export function showConnection(full = false) {
   if (ctx.stopping || ctx.quitting) return;
