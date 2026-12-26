@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 
@@ -388,17 +389,19 @@ def test_inbox_preserves_request_id_content_and_order_across_profile_gaps(servic
     assert service.accept(first.session_id, MessageRequest(request_id="m1", text="One")) == one
     with pytest.raises(HeinzelError, match="different accepted"):
         service.accept(first.session_id, MessageRequest(request_id="m1", text="Changed"))
-    page = service.snapshot(first.session_id, limit=1)
-    assert page.has_more
-    assert page.next_cursor
-    assert [(message.id, message.text, message.seq) for message in page.messages] == [("m1", "One", one.inbox_position)]
-    later = service.snapshot(first.session_id, cursor=page.next_cursor, limit=1)
-    assert [(message.id, message.text, message.seq) for message in later.messages] == [
+    newest = service.snapshot(first.session_id, limit=1)
+    assert [(message.id, message.text, message.seq) for message in newest.messages] == [
         ("m2", "Two", two.inbox_position)
     ]
     assert two.inbox_position == one.inbox_position + 2
-    assert not later.has_more
-    assert later.last_seq == repository.control_read(first.session_id).events[-1].seq
+    assert not newest.has_more
+    assert newest.next_cursor is None
+    assert newest.last_seq == repository.control_read(first.session_id).events[-1].seq
+    page = service.snapshot(first.session_id, cursor=newest.earlier_cursor, limit=1)
+    assert page.has_more
+    assert page.earlier_cursor is None
+    assert [(message.id, message.text, message.seq) for message in page.messages] == [("m1", "One", one.inbox_position)]
+    assert service.snapshot(first.session_id, cursor=page.next_cursor, limit=1).messages == newest.messages
     other = service.new_chat("create-2")
     with pytest.raises(HeinzelError, match="cursor belongs"):
         service.snapshot(other.session_id, cursor=page.next_cursor)
@@ -1005,3 +1008,22 @@ def test_listing_projects_counts_and_activity_from_the_journal_alone(services):
     assert (summaries[proud.session_id].activity, summaries[proud.session_id].last_approved_at) == ("proud", AT)
     assert summaries[stuck.session_id].activity == "stuck"
     assert summaries[stuck.session_id].last_run_failed
+
+
+def test_a_list_looks_into_each_heinzels_folders_a_few_times_however_many_there_are(services, monkeypatch):
+    service, _repository, _current = services
+    looked, real = [], os.open
+
+    def opened(path, flags, *args, **kwargs):
+        if flags & os.O_DIRECTORY and str(path).startswith("hz-"):
+            looked.append(path)
+        return real(path, flags, *args, **kwargs)
+
+    for number in range(12):
+        service.new_chat(f"create-{number}", f"Helper {number}")
+    monkeypatch.setattr(os, "open", opened)
+    listed = [each.session_id for each in service.listing().sessions]
+    assert len(listed) == 12
+    # Its place among all once, then its journal and its name: what the others are is no question of this one.
+    assert {looked.count(session) for session in listed} == {len(looked) // 12}
+    assert len(looked) <= 12 * 5

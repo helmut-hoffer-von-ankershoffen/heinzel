@@ -335,19 +335,19 @@ def test_old_search_jump_uses_owner_session_and_verified_prefix(make_kernel, tmp
         session = crud.new_chat("long").session_id
         other = crud.new_chat("other").session_id
         for index in range(160):
-            text = "Ancient distinctive needle" if index == 123 else f"Ordinary message {index}"
+            text = "Ancient distinctive needle" if index == 23 else f"Ordinary message {index}"
             crud.accept(session, MessageRequest(request_id=f"message-{index}", text=text))
-        first_page = crud.snapshot(session)
-        assert len(first_page.messages) == 50
-        assert all(item.id != "message-123" for item in first_page.messages)
+        newest = crud.snapshot(session)
+        assert len(newest.messages) == 50
+        assert all(item.id != "message-23" for item in newest.messages)
         page = indexed_search(crud, HistorySearchRequest(session_id=session, query="distinctive needle"))
-        assert [item.id for item in page.items] == ["message-123"]
+        assert [item.id for item in page.items] == ["message-23"]
         cursor = page.jump_cursors[0]
         landed = crud.snapshot(session, cursor=cursor)
         assert len(landed.messages) <= 50
-        assert landed.messages[0].id == "message-123"
+        assert landed.messages[0].id == "message-23"
         crud.accept(session, MessageRequest(request_id="later", text="New message"))
-        assert crud.snapshot(session, cursor=cursor).messages[0].id == "message-123"
+        assert crud.snapshot(session, cursor=cursor).messages[0].id == "message-23"
         with pytest.raises(HeinzelError):
             crud.snapshot(other, cursor=cursor)
         decoded = json.loads(base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4)))
@@ -359,7 +359,7 @@ def test_old_search_jump_uses_owner_session_and_verified_prefix(make_kernel, tmp
         target = next(
             event
             for event in crud.repository.control_read(session).events
-            if event.kind == "message.accepted" and event.data.get("message_id") == "message-123"
+            if event.kind == "message.accepted" and event.data.get("message_id") == "message-23"
         )
         body = (
             current.directory.parent
@@ -406,4 +406,7 @@ def test_recent_model_context_reads_only_tail_without_deleting_history(make_kern
             len([event for event in crud.repository.control_read(session).events if event.kind == "message.accepted"])
             == 160
         )
-        assert crud.snapshot(session).messages[0].id == "entry-0"
+        page = crud.snapshot(session)
+        while page.earlier_cursor:
+            page = crud.snapshot(session, cursor=page.earlier_cursor)
+        assert page.messages[0].id == "entry-0"

@@ -17,12 +17,14 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._key_limit",
     "heinzel.modules.heinzel._left_turns",
     "heinzel.modules.heinzel._models",
+    "heinzel.modules.heinzel._newer_message",
     "heinzel.modules.heinzel._plugin_choice",
     "heinzel.modules.heinzel._scheduled_notifications",
     "heinzel.modules.heinzel._session_crud",
     "heinzel.modules.heinzel._session_models",
     "heinzel.modules.heinzel._subscription_slots",
     "heinzel.modules.heinzel._turn_activity",
+    "heinzel.modules.heinzel._turn_ahead",
     "heinzel.modules.heinzel._turn_at_rest",
     "heinzel.modules.heinzel._turn_pace",
     "heinzel.modules.heinzel._turn_progress",
@@ -31,8 +33,8 @@ __lazy_modules__ = [
 ]
 
 import asyncio
+import logging
 import shutil
-import time
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
@@ -58,6 +60,7 @@ from heinzel.modules.heinzel._job_turn import JobTurn, intelligence_of
 from heinzel.modules.heinzel._key_limit import key_limit_of
 from heinzel.modules.heinzel._left_turns import leaving, tools_called
 from heinzel.modules.heinzel._models import HeinzelSettings
+from heinzel.modules.heinzel._newer_message import go_past, set_aside
 from heinzel.modules.heinzel._plugin_choice import (  # noqa: TC001 - a published hz finds them here
     PluginModels,
     PluginTurnChoice,
@@ -71,6 +74,7 @@ from heinzel.modules.heinzel._session_models import (
 from heinzel.modules.heinzel._subscription_slots import SubscriptionSlots
 from heinzel.modules.heinzel._turn_access import TurnAccess
 from heinzel.modules.heinzel._turn_activity import TurnActivityProjection, interactive_turn_id
+from heinzel.modules.heinzel._turn_ahead import ASKED, load_engine, turn_begins
 from heinzel.modules.heinzel._turn_at_rest import record_and_running
 from heinzel.modules.heinzel._turn_pace import SPARE_REQUESTS, TurnPace, chat_pace
 from heinzel.modules.heinzel._turn_progress import (
@@ -90,6 +94,7 @@ from heinzel.modules.heinzel._user_chat_models import (
     UserTurnState,
     UserTurnStop,
 )
+from heinzel.services.core._logging import log_event
 
 if TYPE_CHECKING:
     from pydantic_ai.capabilities import AbstractCapability
@@ -99,6 +104,8 @@ if TYPE_CHECKING:
     from heinzel.modules.heinzel._engine import TurnDeps
     from heinzel.modules.heinzel._plugin_turn import PluginTurnGuard
     from heinzel.modules.heinzel._self_chat_questions import QuestionRelay
+
+logger = logging.getLogger(__name__)
 
 _HEADS = frozenset({"cli", "api-bearer", "web-session", "web-device"})
 _ANSWERED = _HEADS | {"self-chat"}
@@ -243,7 +250,7 @@ class UserChatService(TurnAccess):
         raise HeinzelError(msg)
 
     async def answer(self, session: str, request: str) -> UserChatAnswer:
-        """Run or recover this exact request; an interrupted turn is never launched again.
+        """Run or recover this exact request; an interrupted turn is never launched again, and holds up no later one.
 
         Raises:
             HeinzelError: If user origin, configured access, bounds, or the stored turn cannot be verified.
@@ -256,6 +263,7 @@ class UserChatService(TurnAccess):
             pace.requests,
             pace.seconds,
             user_proposals=True,
+            prepare=lambda: go_past(self._crud, session, request, self.current.context().authentication),
             attended=_person_watches(),
             pace=pace,
             reads_data=True,
@@ -296,7 +304,7 @@ class UserChatService(TurnAccess):
         Raises:
             HeinzelError: If the turn may not run, or a recorded state forbids running it again.
         """
-        started = time.monotonic()
+        started = turn_begins()
         verify()
         turn = interactive_turn_id(request)
         events = read_for_attempt(self._crud.repository, session, turn)
@@ -311,6 +319,7 @@ class UserChatService(TurnAccess):
         if any(event.kind == "interactive.started" and event.key == turn for event in events):
             msg = "This interrupted turn has an uncertain outcome and cannot be retried automatically"
             raise HeinzelError(msg)
+        load_engine()
         from heinzel.modules.heinzel._chat_diagnostics import prepare_toolbox  # noqa: PLC0415 - model execution only
         from heinzel.modules.heinzel._data_rights import TurnDataRights  # noqa: PLC0415 - model execution only
         from heinzel.modules.heinzel._engine import TurnLimits  # noqa: PLC0415 - model execution only during a turn
@@ -566,6 +575,23 @@ class UserChatService(TurnAccess):
         )
         return model, unchanged, binding, hook
 
+    def build_ahead(self, session: str | None) -> None:
+        """Build the model a turn of this Heinzel would run on, without calling it; then rehearse a turn beside it."""
+        plugin, model = self.plugin_selected(session), None
+        if plugin is not None:
+            model = build_model(plugin.source, plugin.offer)
+        else:
+            from heinzel.modules.heinzel import (  # noqa: F401, PLC0415 - model runtime only for a chat
+                _claude_subscription_model,  # pyright: ignore[reportUnusedImport]
+            )
+        from heinzel.modules.heinzel import _rehearsal  # noqa: PLC0415 - once, before the first turn
+
+        try:
+            if _rehearsal.nobody_works(self._crud.repository, ASKED):
+                _rehearsal.rehearse(self._tools_kernel, model, ASKED)
+        except Exception as exc:  # noqa: BLE001 - the first turn does all of it by itself, only later
+            log_event(logger, "chat.rehearsal.failed", error=type(exc).__name__)
+
     def turn_state(self, session: str, request: str) -> UserTurnState:
         """Read the exact turn state without retrying or claiming an unresolved process has stopped.
 
@@ -674,18 +700,8 @@ class UserChatService(TurnAccess):
                         msg = "This turn has an invalid resolution record"
                         raise HeinzelError(msg)
                     return UserTurnResolution(session_id=session, request_id=request)
-                writer.append(
-                    "interactive.abandoned",
-                    key=turn,
-                    turn=turn,
-                    data={
-                        "message_id": request,
-                        "owner": repo.principal_id,
-                        "origin": self.current.context().authentication,
-                        "acknowledged": True,
-                        **facts,
-                    },
-                )
+                origin = self.current.context().authentication
+                set_aside(writer, request, owner=repo.principal_id, origin=origin, facts=facts)
         return UserTurnResolution(session_id=session, request_id=request)
 
     def activity(self, session: str, limit: int = 30) -> UserToolActivity:

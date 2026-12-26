@@ -154,7 +154,7 @@ export function HeinzelHeader({
   const [moreOpen, setMoreOpen] = useState(false);
   const switchTrigger = useRef<HTMLButtonElement>(null);
   const moreTrigger = useRef<HTMLButtonElement>(null);
-  // The state word follows the backend while the chat stays open: asked again every 20 s and when a turn starts or ends.
+  // The state word follows the backend while the chat stays open: asked again every 20 s and when a turn ends.
   const sessions = useHeinzelSessions(true, ACTIVITY_POLL_MS);
   const { refetch } = sessions;
   // Opening the list asks again: a Heinzel made elsewhere (the Heinzels page, the CLI) shows at once.
@@ -166,11 +166,12 @@ export function HeinzelHeader({
   const heinzels = (sessions.data?.sessions ?? []).filter(
     (item) => item.state !== "retired" || item.session_id === sessionId,
   );
-  const wasBusy = useRef(busy);
+  const [turn, setTurn] = useState({ busy, endedAt: 0 });
+  if (turn.busy !== busy) setTurn({ busy, endedAt: busy ? turn.endedAt : Date.now() });
+  const { endedAt } = turn;
   useEffect(() => {
-    if (wasBusy.current !== busy) void refetch();
-    wasBusy.current = busy;
-  }, [busy, refetch]);
+    if (endedAt) void refetch();
+  }, [endedAt, refetch]);
   // A yes or a no here settles what waits for the person: the word goes with it, not at the next round.
   const { data: schedule } = useQuery({
     queryKey: keys.heinzel.session(sessionId),
@@ -182,7 +183,10 @@ export function HeinzelHeader({
     if (lastSchedule.current && lastSchedule.current !== schedule) void refetch();
     lastSchedule.current = schedule;
   }, [schedule, refetch]);
-  const current = (sessions.data?.sessions ?? []).find((item) => item.session_id === sessionId);
+  const listed = (sessions.data?.sessions ?? []).find((item) => item.session_id === sessionId);
+  // A list read while the answer was written still says "Working": the answer is there, so that is over.
+  const past = listed?.activity === "working" && !busy && sessions.dataUpdatedAt <= endedAt;
+  const current = listed && past ? { ...listed, activity: "idle" as const } : listed;
   // A turn on its way is work: face and word say so together, whatever the list last said about a quiet Heinzel.
   const quiet = !current || ["idle", "asleep", "proud"].includes(current.activity);
   // A message without an answer waits for a word from the person: nobody works on it, whatever the list still says.

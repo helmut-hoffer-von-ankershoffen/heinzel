@@ -6,6 +6,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_records",
     "heinzel.modules.heinzel._key_limit",
     "heinzel.modules.heinzel._left_turns",
+    "heinzel.modules.heinzel._message_page",
     "heinzel.modules.heinzel._session_bodies",
     "heinzel.modules.heinzel._session_check_in",
     "heinzel.modules.heinzel._session_protocol",
@@ -13,7 +14,6 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._unanswered",
 ]
 
-import base64
 import hashlib
 import json
 import secrets
@@ -41,6 +41,15 @@ from heinzel.modules.heinzel._job_records import open_asks
 from heinzel.modules.heinzel._key_limit import costs_so_far
 from heinzel.modules.heinzel._left_turns import left_messages, queue_head
 from heinzel.modules.heinzel._levels import HeinzelIntelligence, LevelChange
+from heinzel.modules.heinzel._message_page import (
+    INVALID_CURSOR,
+    EarlierCursor,
+    LaterCursor,
+    SearchJumpCursor,
+    decoded,
+    encoded,
+    message_page,
+)
 from heinzel.modules.heinzel._personal_profile import PersonalProfile
 from heinzel.modules.heinzel._session_bodies import BodyRef, immutable_body
 from heinzel.modules.heinzel._session_check_in import (
@@ -90,7 +99,6 @@ _ORIGIN = TypeAdapter(MessageOrigin)
 _REQUEST = TypeAdapter(RequestId)
 _SESSION_ID = TypeAdapter(SessionId)
 _REVISION = TypeAdapter(int)
-MAX_CURSOR = 1024
 MAX_PAGE = 200
 MAX_RECENT_HISTORY = 50
 HASH_LENGTH = 64
@@ -238,24 +246,6 @@ def _reconcile_stale_check_in(
     return checkpoint
 
 
-class _Cursor(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-    v: int = Field(ge=1, le=1)
-    session_id: str
-    after: int = Field(ge=0)
-
-
-class _SearchJumpCursor(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
-    v: Literal[2] = 2
-    session_id: str
-    owner: str
-    storage: str
-    target: int = Field(gt=0)
-    high: int = Field(gt=0)
-    high_hash: str
-
-
 def history_cursor_before(service: "SessionCrud", session_id: str, seq: int, high: int, high_hash: str | None) -> str:
     """Bind a search navigation hint to the owner, storage, session and observed journal prefix.
 
@@ -265,8 +255,8 @@ def history_cursor_before(service: "SessionCrud", session_id: str, seq: int, hig
     if type(seq) is not int or seq < 1 or seq > high or not high_hash:
         msg = "The search message position is invalid"
         raise HeinzelError(msg)
-    payload = (
-        _SearchJumpCursor(
+    return encoded(
+        SearchJumpCursor(
             session_id=session_id,
             owner=service.repository.principal_id,
             storage=hashlib.sha256(service.repository.search_storage_id.encode()).hexdigest(),
@@ -274,10 +264,7 @@ def history_cursor_before(service: "SessionCrud", session_id: str, seq: int, hig
             high=high,
             high_hash=high_hash,
         )
-        .model_dump_json()
-        .encode()
     )
-    return base64.urlsafe_b64encode(payload).decode().rstrip("=")
 
 
 class _CheckInIntent(BaseModel):
@@ -1601,37 +1588,36 @@ class SessionCrud(ApprovalIssuer):
                 ),
             )
 
-    def _after(
+    def _position(
         self, session_id: str, cursor: str | None, events: list[SessionEvent], hashes: list[str]
-    ) -> tuple[int, bool]:
+    ) -> LaterCursor | EarlierCursor | SearchJumpCursor | None:
+        """Where a page is read from, if the cursor is one of this conversation; None: at its end.
+
+        Raises:
+            HeinzelError: If the cursor is another conversation's, stands behind the end or no longer fits the journal.
+        """
         if cursor is None:
-            return 0, False
-        msg = "This message cursor belongs to a different conversation or is invalid; reopen the session"
-        if len(cursor) > MAX_CURSOR:
-            raise HeinzelError(msg)
-        try:
-            raw = base64.b64decode(cursor + "=" * (-len(cursor) % 4), altchars=b"-_", validate=True)
-            parsed = TypeAdapter(_Cursor | _SearchJumpCursor).validate_json(raw)
-        except (ValueError, ValidationError):
-            raise HeinzelError(msg) from None
-        if isinstance(parsed, _SearchJumpCursor):
+            return None
+        place = decoded(cursor)
+        if place.session_id != session_id:
+            raise HeinzelError(INVALID_CURSOR)
+        if isinstance(place, SearchJumpCursor):
             storage = hashlib.sha256(self.repository.search_storage_id.encode()).hexdigest()
             if (
-                parsed.session_id != session_id
-                or parsed.owner != self.repository.principal_id
-                or parsed.storage != storage
-                or parsed.target > parsed.high
-                or parsed.high > len(events)
+                place.owner != self.repository.principal_id
+                or place.storage != storage
+                or place.target > place.high
+                or place.high > len(events)
                 or len(hashes) != len(events)
-                or hashes[parsed.high - 1] != parsed.high_hash
-                or events[parsed.target - 1].seq != parsed.target
-                or events[parsed.target - 1].kind not in {"message.accepted", "message.replied"}
+                or hashes[place.high - 1] != place.high_hash
+                or events[place.target - 1].seq != place.target
+                or events[place.target - 1].kind not in {"message.accepted", "message.replied"}
             ):
-                raise HeinzelError(msg)
-            return parsed.target - 1, True
-        if parsed.session_id != session_id:
+                raise HeinzelError(INVALID_CURSOR)
+        elif (place.before if isinstance(place, EarlierCursor) else place.after) > (events[-1].seq if events else 0):
+            msg = "This message cursor is ahead of the committed conversation; reopen the session"
             raise HeinzelError(msg)
-        return parsed.after, False
+        return place
 
     def read_message(self, session_id: str, event: SessionEvent) -> SessionMessage:
         """Project an authoritative message event, including its verified private body and origin.
@@ -1703,6 +1689,8 @@ class SessionCrud(ApprovalIssuer):
     def snapshot(self, session_id: str, *, cursor: str | None = None, limit: int = 50) -> SessionSnapshot:
         """Read profile and an ordered inbox page while a long main turn owns its separate writer lock.
 
+        Without a cursor the page holds the newest messages: a conversation is opened at its end.
+
         Raises:
             HeinzelError: If the page size, cursor or authoritative profile is invalid.
         """
@@ -1711,23 +1699,15 @@ class SessionCrud(ApprovalIssuer):
             raise HeinzelError(msg)
         journal = self.repository.control_read(session_id)
         events = journal.events
-        after, search_jump = self._after(session_id, cursor, events, journal.hashes)
-        if after > (events[-1].seq if events else 0):
-            msg = "This message cursor is ahead of the committed conversation; reopen the session"
-            raise HeinzelError(msg)
+        place = self._position(session_id, cursor, events, journal.hashes)
         profile, revision = self._profile(session_id, events)
         contracts = self._contracts(session_id, events)
         schedule = self._schedule_view(session_id, events)
         approved = next((item.version for item in reversed(contracts) if item.status == "approved"), None)
-        messages = [event for event in events if event.seq > after and event.kind in _VISIBLE_KINDS]
-        page, more = messages[:limit], len(messages) > limit
-        next_cursor = None
-        if more:
-            encoded = _Cursor(v=1, session_id=session_id, after=page[-1].seq).model_dump_json().encode()
-            next_cursor = base64.urlsafe_b64encode(encoded).decode().rstrip("=")
-        projected = for_its_reader(self, session_id, events, page)
+        page = message_page(session_id, [event for event in events if event.kind in _VISIBLE_KINDS], place, limit)
+        projected = for_its_reader(self, session_id, events, page.events)
         head = queue_head(events, self.repository.principal_id)
-        if search_jump and (not projected or projected[0].status == "expired"):
+        if isinstance(place, SearchJumpCursor) and (not projected or projected[0].status == "expired"):
             msg = "This search result is no longer retained; run the search again"
             raise HeinzelError(msg)
         costs = self.costs()
@@ -1746,9 +1726,10 @@ class SessionCrud(ApprovalIssuer):
             queue_head=self.read_message(session_id, head) if head else None,
             set_aside=left_messages(events, projected),
             costs=costs_so_far(costs, events, self.clock()),
-            has_more=more,
-            next_cursor=next_cursor,
-            next_after_seq=page[-1].seq if more else None,
+            has_more=page.later is not None,
+            next_cursor=page.later,
+            next_after_seq=page.events[-1].seq if page.later is not None else None,
+            earlier_cursor=page.earlier,
         )
 
     def recent_history(self, session_id: str, limit: int = 20) -> list[SessionMessage]:

@@ -1,6 +1,5 @@
 """Session CRUD refuses impossible inputs and ambiguous history with a named error, never a silent guess."""
 
-import base64
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -9,6 +8,7 @@ from pydantic import ValidationError
 from heinzel import CurrentUser, HeinzelError
 from heinzel.modules.heinzel import _session_check_in as check_in
 from heinzel.modules.heinzel import _session_crud as crud
+from heinzel.modules.heinzel._message_page import EarlierCursor, LaterCursor, encoded
 from heinzel.modules.heinzel._session_bodies import immutable_body
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import ContractVersion, HeinzelAppearance, MessageRequest, SessionCosts
@@ -90,9 +90,9 @@ def test_public_inputs_out_of_range_are_refused(services):
         service.snapshot(session, limit=0)
     with pytest.raises(HeinzelError, match="Choose between 1 and"):
         service.recent_history(session, limit=0)
-    ahead = crud._Cursor(v=1, session_id=session, after=999).model_dump_json().encode()
-    with pytest.raises(HeinzelError, match="cursor is ahead"):
-        service.snapshot(session, cursor=base64.urlsafe_b64encode(ahead).decode().rstrip("="))
+    for ahead in (LaterCursor(session_id=session, after=999), EarlierCursor(session_id=session, before=999)):
+        with pytest.raises(HeinzelError, match="cursor is ahead"):
+            service.snapshot(session, cursor=encoded(ahead))
     with pytest.raises(HeinzelError, match="Choose an IANA time zone"):
         service.propose_check_in(session, "check-in-1", " ")
     with pytest.raises(HeinzelError, match="search message position"):

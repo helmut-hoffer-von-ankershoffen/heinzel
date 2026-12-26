@@ -274,57 +274,86 @@ describe("personal conversation links", () => {
     expect(screen.getAllByText(/^Queued/)).toHaveLength(1);
   });
 
-  it("pages to newer queued messages and back without presenting the first page as complete", async () => {
-    const { calls } = mockApi({
-      ...shell,
-      "/api/heinzel/session": (request: Request) =>
-        new URL(request.url).searchParams.get("cursor") === "opaque-page-51"
-          ? {
-              ...snapshot,
-              messages: [{ id: "new", seq: 52, role: "user", text: "A newer queued message", status: "pending" }],
-              has_more: false,
-              next_cursor: null,
-            }
-          : { ...snapshot, has_more: true, next_cursor: "opaque-page-51" },
+  describe("a chat of more messages than one page", () => {
+    const said = (seq: number) => ({
+      id: `m${seq}`,
+      seq,
+      role: seq % 2 ? "user" : "assistant",
+      text: seq % 2 ? `Question ${(seq + 1) / 2}` : `Answer ${seq / 2}`,
+      status: seq % 2 ? "pending" : "completed",
     });
-    renderAt(`/heinzel?chat=${sessionId}`);
-    const panel = within(await screen.findByRole("complementary", { name: "Chat" }));
-    expect(await panel.findByText("Hello")).toBeInTheDocument();
-    expect(panel.getByRole("navigation", { name: "Conversation history" })).toHaveTextContent("More messages follow");
-    fireEvent.click(panel.getByRole("button", { name: "Newer messages" }));
-    expect(await panel.findByText("A newer queued message")).toBeInTheDocument();
-    expect(panel.queryByText("Hello")).not.toBeInTheDocument();
-    fireEvent.click(panel.getByRole("button", { name: "Earlier messages" }));
-    expect(await panel.findByText("Hello")).toBeInTheDocument();
-    expect(calls.some((request) => new URL(request.url).searchParams.get("cursor") === "opaque-page-51")).toBe(true);
-  });
+    const span = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, at) => said(from + at));
+    /** hz as it is: the newest messages without a cursor, and the ones before them with it. */
+    const hz = (page: (cursor: string | null) => object) => ({
+      ...shell,
+      "/api/heinzel/session": (request: Request) => page(new URL(request.url).searchParams.get("cursor")),
+    });
+    const shownIn = (panel: HTMLElement) =>
+      [...panel.querySelectorAll("[data-message-speaker]")].map((row) => Number(row.id.replace("message-", "")));
 
-  it("does not label a failed history page as the latest and retries its exact cursor", async () => {
-    let attempts = 0;
-    const { calls } = mockApi({
-      ...shell,
-      "/api/heinzel/session": (request: Request) => {
-        if (new URL(request.url).searchParams.get("cursor") !== "next-page")
-          return { ...snapshot, has_more: true, next_cursor: "next-page" };
-        attempts += 1;
-        return attempts === 1
-          ? { status: 503, body: { error: "History unavailable" } }
-          : {
-              ...snapshot,
-              messages: [{ id: "new", seq: 52, role: "user", text: "Recovered later message" }],
-              has_more: false,
-            };
-      },
+    it("opens at its end and reads back above it, and what was read back stays when an answer comes", async () => {
+      const client = queryClient();
+      let last = 10;
+      const { calls } = mockApi(
+        hz((cursor) =>
+          cursor === "before-7"
+            ? { ...snapshot, messages: span(3, 6), earlier_cursor: "before-3", has_more: true, next_cursor: "after-6" }
+            : cursor === "before-3"
+              ? { ...snapshot, messages: span(1, 2), earlier_cursor: null, has_more: true, next_cursor: "after-2" }
+              : { ...snapshot, messages: span(last - 3, last), earlier_cursor: `before-${last - 3}` },
+        ),
+      );
+      sessionStorage.setItem("hz.token", "test-token");
+      const router = createMemoryRouter(routes, { initialEntries: [`/heinzel?chat=${sessionId}`] });
+      render(
+        <Providers client={client}>
+          <RouterProvider router={router} />
+        </Providers>,
+      );
+      const chat = await screen.findByRole("complementary", { name: "Chat" });
+      const panel = within(chat);
+      expect(await panel.findByText("Answer 5")).toBeInTheDocument();
+      expect(shownIn(chat)).toEqual([7, 8, 9, 10]);
+      fireEvent.click(panel.getByRole("button", { name: "Older messages" }));
+      expect(await panel.findByText("Question 2")).toBeInTheDocument();
+      expect(shownIn(chat)).toEqual([3, 4, 5, 6, 7, 8, 9, 10]);
+      // A question and its answer come: hz's newest page has moved on, and nothing that was read is lost.
+      last = 12;
+      await act(async () => {
+        await client.invalidateQueries({ queryKey: ["heinzel", "session"] });
+      });
+      await waitFor(() => expect(shownIn(chat)).toEqual([3, 4, 5, 6, 7, 8, 9, 10, 11, 12]));
+      fireEvent.click(panel.getByRole("button", { name: "Older messages" }));
+      await waitFor(() => expect(shownIn(chat)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]));
+      expect(panel.queryByRole("button", { name: "Older messages" })).not.toBeInTheDocument();
+      await expectAccessible(chat);
+      expect(calls.filter((request) => new URL(request.url).searchParams.get("cursor") === "before-7")).toHaveLength(1);
     });
-    renderAt(`/heinzel?chat=${sessionId}`);
-    const panel = within(await screen.findByRole("complementary", { name: "Chat" }));
-    fireEvent.click(await panel.findByRole("button", { name: "Newer messages" }));
-    expect(await panel.findByText(/This message page could not be loaded/)).toBeInTheDocument();
-    expect(panel.queryByText("You are viewing the latest message page.")).not.toBeInTheDocument();
-    expect(panel.getByRole("button", { name: "Earlier messages" })).toBeEnabled();
-    fireEvent.click(panel.getByRole("button", { name: "Retry message page" }));
-    expect(await panel.findByText("Recovered later message")).toBeInTheDocument();
-    expect(calls.filter((request) => new URL(request.url).searchParams.get("cursor") === "next-page")).toHaveLength(2);
+
+    it("says when older messages did not come, and asks for the same ones again", async () => {
+      let attempts = 0;
+      const { calls } = mockApi(
+        hz((cursor) => {
+          if (cursor !== "before-5") return { ...snapshot, messages: span(5, 6), earlier_cursor: "before-5" };
+          attempts += 1;
+          return attempts === 1
+            ? { status: 503, body: { error: "History unavailable" } }
+            : { ...snapshot, messages: span(3, 4), earlier_cursor: null };
+        }),
+      );
+      renderAt(`/heinzel?chat=${sessionId}`);
+      const chat = await screen.findByRole("complementary", { name: "Chat" });
+      const panel = within(chat);
+      fireEvent.click(await panel.findByRole("button", { name: "Older messages" }));
+      expect(await panel.findByText("These messages could not be loaded.")).toBeInTheDocument();
+      expect(shownIn(chat)).toEqual([5, 6]);
+      fireEvent.click(panel.getByRole("button", { name: "Try again" }));
+      expect(await panel.findByText("Question 2")).toBeInTheDocument();
+      expect(shownIn(chat)).toEqual([3, 4, 5, 6]);
+      expect(panel.queryByText("These messages could not be loaded.")).not.toBeInTheDocument();
+      expect(panel.queryByRole("button", { name: "Older messages" })).not.toBeInTheDocument();
+      expect(calls.filter((request) => new URL(request.url).searchParams.get("cursor") === "before-5")).toHaveLength(2);
+    });
   });
 
   it("keeps one artifact and skill section across repeated session refreshes", async () => {
@@ -2489,7 +2518,7 @@ it("opens and highlights a search match beyond the loaded conversation page", as
     "/api/heinzel/session": (request: Request) =>
       new URL(request.url).searchParams.get("cursor") === "anchored-jump"
         ? { ...snapshot, messages: [{ id: "old", seq: 154, role: "user", text: "Old matching message" }] }
-        : { ...snapshot, has_more: true, next_cursor: "next" },
+        : { ...snapshot, earlier_cursor: "earlier" },
     "/api/heinzel/indexed-conversation-search": () => ({
       session_id: sessionId,
       items: [{ id: "old", seq: 154, text: "Old matching message", at: "2026-05-04T12:00:00Z" }],
@@ -2514,6 +2543,12 @@ it("opens and highlights a search match beyond the loaded conversation page", as
   expect(anchor).toHaveFocus();
   expect(panel.queryByRole("search")).not.toBeInTheDocument();
   expect(calls.some((request) => new URL(request.url).searchParams.get("cursor") === "anchored-jump")).toBe(true);
+  // It is an older place, and one press leads back to the end.
+  expect(panel.getByText("You are reading older messages.")).toBeInTheDocument();
+  expect(panel.queryByText("Hello")).not.toBeInTheDocument();
+  fireEvent.click(panel.getByRole("button", { name: "Newest messages" }));
+  expect(await panel.findByText("Hello")).toBeInTheDocument();
+  expect(panel.queryByText("You are reading older messages.")).not.toBeInTheDocument();
 });
 
 it("focuses a jumped-to message once per jump, returns focus to More on Escape", async () => {

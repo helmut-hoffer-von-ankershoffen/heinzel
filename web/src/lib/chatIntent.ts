@@ -20,7 +20,8 @@ export function requestComposerFocus() {
 /**
  * Focus `ref` when New Chat asks for it: at once when it is mounted and `ready`, else when it mounts or becomes ready
  * within the request's window. A field that mounts takes the request; one already shown keeps it open for the chat
- * that replaces it (New Chat from a linked Heinzel's chat opens the default one).
+ * that replaces it (New Chat from a linked Heinzel's chat opens the default one), until the person writes in it: then
+ * the next chat takes no focus from where they are.
  */
 export function useComposerFocus(ref: RefObject<HTMLInputElement | HTMLTextAreaElement | null>, ready: boolean) {
   useEffect(() => {
@@ -31,9 +32,17 @@ export function useComposerFocus(ref: RefObject<HTMLInputElement | HTMLTextAreaE
       cursorToEnd(ref.current); // a kept draft, or what "Ask <Name>" put there: one writes on after it
       return true;
     };
+    const written = () => {
+      focusUntil = 0;
+    };
     if (focus()) focusUntil = 0;
+    const field = ref.current;
+    field?.addEventListener("input", written);
     window.addEventListener(FOCUS_COMPOSER, focus);
-    return () => window.removeEventListener(FOCUS_COMPOSER, focus);
+    return () => {
+      field?.removeEventListener("input", written);
+      window.removeEventListener(FOCUS_COMPOSER, focus);
+    };
   }, [ref, ready]);
 }
 

@@ -888,11 +888,11 @@ def register_session_operations(module: Module) -> None:  # noqa: C901 - operati
         service: SessionCrud,
         session_id: Identity,
         cursor: Annotated[
-            str | None, Field(description="The opaque next_cursor from this session's previous page.", max_length=1024)
+            str | None, Field(description="A page's earlier_cursor or next_cursor; none: the newest.", max_length=1024)
         ] = None,
         limit: Annotated[int, Field(description="The most messages returned in this page.", ge=1, le=200)] = 50,
     ) -> SessionSnapshot:
-        """Open one durable Heinzel and an ordered page of its accepted messages, even during an active turn."""
+        """Open one durable Heinzel at its newest messages, or at an older page, even during an active turn."""
         return service.snapshot(session_id, cursor=cursor, limit=limit)
 
     @module.operation(private=True, read_only=False, audience="everyday", agents="propose")
