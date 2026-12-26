@@ -5,7 +5,7 @@ import { ChatSearch } from "@/chat/ChatSearch";
 import type { DurableChat } from "@/chat/DurableSession";
 import { LeftMessage } from "@/chat/LeftMessage";
 import { MessageState } from "@/chat/MessageState";
-import { DayHeading, MessageTime } from "@/chat/MessageTime";
+import { DayHeading, MessageTime, TIME_ROOM } from "@/chat/MessageTime";
 import { PageButton, ReadingPlace } from "@/chat/ReadingPlace";
 import { CONVERSATION } from "@/chat/showInChat";
 import { ToolEvents } from "@/chat/ToolEvents";
@@ -64,7 +64,7 @@ function OnWayBubble({ id, text, at, zone }: { id?: string; text: string; at?: s
       <MessageText {...words} />
     </div>
   );
-  if (!at) return bubble;
+  if (!at) return <div className={TIME_ROOM}>{bubble}</div>;
   return (
     <MessageTime at={at} own tabbable={false} zone={zone}>
       {bubble}
@@ -392,14 +392,16 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
             <HeinzelAvatar view="bust" {...look} state="thinking" className="mt-1 size-6 shrink-0 overflow-hidden" />
             <div className="min-w-0 flex-1">
               {partial !== null && !replied(query.data?.messages, live?.turn ?? null) && (
-                <div
-                  data-message-speaker="heinzel"
-                  data-streaming=""
-                  aria-busy="true"
-                  className="break-words rounded-lg border border-border px-3 py-2"
-                >
-                  <p className="text-xs font-medium">{heinzelName}</p>
-                  <Prose state="writing">{partial.text}</Prose>
+                <div className={TIME_ROOM}>
+                  <div
+                    data-message-speaker="heinzel"
+                    data-streaming=""
+                    aria-busy="true"
+                    className="break-words rounded-lg border border-border px-3 py-2"
+                  >
+                    <p className="text-xs font-medium">{heinzelName}</p>
+                    <Prose state="writing">{partial.text}</Prose>
+                  </div>
                 </div>
               )}
               {working && <WorkingLine sessionId={sessionId} name={heinzelName} work={working} stopping={stopping} />}
