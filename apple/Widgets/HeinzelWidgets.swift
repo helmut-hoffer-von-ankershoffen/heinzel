@@ -677,11 +677,7 @@ private struct WaitingOnLockScreen: View {
     private var symbol: String { !waiting.isEmpty ? "bell.badge.fill" : known ? "checkmark.circle" : "arrow.up.right" }
     private var sentence: String {
         guard known else { return "Open Heinzel once" }
-        switch waiting.count {
-        case 0: return "Nobody waits for you"
-        case 1: return "\(waiting[0].name) waits for you"
-        default: return "\(waiting.count) wait for you"
-        }
+        return ActivityWidgetData.waitingSummary(waiting.map(\.name)) ?? "Nobody waits for you"
     }
 
     var body: some View {
@@ -1066,8 +1062,8 @@ private struct HeinzelRosterView: View {
     }
 
     private var summary: String {
-        let waiting = items.filter { $0.waits(at: entry.date) }
-        if let first = waiting.first { return waiting.count == 1 ? "\(first.name) waits for you" : "\(waiting.count) wait for you" }
+        let waiting = items.filter { $0.waits(at: entry.date) }.map(\.name)
+        if let summary = ActivityWidgetData.waitingSummary(waiting) { return summary }
         let working = items.filter { $0.activity == "working" }
         guard let first = working.first else { return "Your Heinzels" }
         return working.count == 1 ? "\(first.name) is at work" : "\(working.count) are at work"

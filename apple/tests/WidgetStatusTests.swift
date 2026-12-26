@@ -44,9 +44,10 @@ struct WidgetStatusTests {
     }
 
     static func testAttentionSummaryAgreesWithCount() {
-        precondition(ActivityWidgetData.attentionSummary(1) == "1 needs attention")
-        precondition(ActivityWidgetData.attentionSummary(2) == "2 need attention")
-        precondition(ActivityWidgetData.attentionSummary(12) == "12 need attention")
+        precondition(ActivityWidgetData.waitingSummary([]) == nil)
+        precondition(ActivityWidgetData.waitingSummary(["Mika"]) == "Mika waits for you")
+        precondition(ActivityWidgetData.waitingSummary(["Mika", "Lea"]) == "2 wait for you")
+        precondition(ActivityWidgetData.waitingSummary(Array(repeating: "Mika", count: 12)) == "12 wait for you")
     }
 
     #if os(macOS)

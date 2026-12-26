@@ -301,8 +301,10 @@ struct ActivityWidgetData: Codable, Equatable {
     }
 
     var roster: [WidgetHeinzel] { heinzels ?? [] }
-    static func attentionSummary(_ waiting: Int) -> String {
-        waiting == 1 ? "1 needs attention" : "\(waiting) need attention"
+    /// Who waits, as every card says it: one by name, several as a number; nil when nobody does.
+    static func waitingSummary(_ names: [String]) -> String? {
+        guard let first = names.first else { return nil }
+        return names.count == 1 ? "\(first) waits for you" : "\(names.count) wait for you"
     }
     var menuNeedsAttention: [WidgetHeinzel] { roster.filter { $0.widgetPriority == 0 } }
 
