@@ -180,15 +180,18 @@ export function useChatTime(chat: Chat) {
   // The jump --------------------------------------------------------------------------------------------------------
   /** How the page that is on its way is shown once it is there. */
   const landing = useRef<{ past: number; focus: boolean }>({ past: 0, focus: false });
+  /** Brings a message to the reading line; how far below it (or above, less than 0) it stays when the list ends. */
   const stand = useCallback(
     (place: number, past: number, focus: boolean) => {
       const box = list.current;
       const all = rowsNow();
       const row = all[lastUpTo(all.length, (at) => (all[at] ? seqOf(all[at]) : 0), place)];
-      if (!box || !row) return;
-      box.scrollTop += row.getBoundingClientRect().top - box.getBoundingClientRect().top - LINE + past;
+      if (!box || !row) return 0;
+      const off = () => row.getBoundingClientRect().top - box.getBoundingClientRect().top - LINE + past;
+      box.scrollTop += off();
       if (focus) row.querySelector<HTMLElement>("[data-message-time-row]")?.focus({ preventScroll: true });
       spotNow();
+      return box.clientHeight ? off() : 0;
     },
     [list, rowsNow, spotNow],
   );
@@ -200,7 +203,12 @@ export function useChatTime(chat: Chat) {
   }, []);
   const go = useCallback(
     (to: Place, { past = 0, focus = false } = {}) => {
-      if ("place" in to && isLoaded(to.place)) return stand(to.place, past, focus);
+      if ("place" in to && isLoaded(to.place)) {
+        const off = stand(to.place, past, focus);
+        const { hasNewer, hasOlder } = live.current.pages;
+        // Near the end of what is loaded it can't come up to the line: then a page of its own is read around it.
+        if (!(off > 1 && hasNewer) && !(off < -1 && hasOlder)) return;
+      }
       landing.current = { past, focus };
       live.current.pages.open(to);
     },

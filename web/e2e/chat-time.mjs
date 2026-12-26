@@ -30,8 +30,11 @@ async function journey(width, colorScheme) {
   const page = await context.newPage();
   page.on("pageerror", (error) => errors.push(error.message));
   const key = `${width}-${colorScheme}`;
-  const picture = (name) =>
-    shots ? page.screenshot({ path: `${shots}/${name}-${engine}-${key}.png` }) : Promise.resolve();
+  const picture = async (name) => {
+    if (!shots) return;
+    if (name !== "4-drag") await page.waitForTimeout(400); // the messages of another place fade in
+    await page.screenshot({ path: `${shots}/${name}-${engine}-${key}.png` });
+  };
   const chat = page.getByRole("complementary", { name: "Chat" });
   const date = chat.locator("[data-chat-date]");
   const rail = chat.getByRole("slider", { name: "Time in this chat" });
@@ -103,9 +106,12 @@ async function journey(width, colorScheme) {
 
   // Keys: a section up and down, and the rail as a slider.
   await rail.focus();
-  const here = await rail.getAttribute("aria-valuetext");
-  await rail.press("PageDown");
-  await until("another day is told", async () => (await rail.getAttribute("aria-valuetext")) !== here);
+  // Day after day, also over the ends of what is loaded, each one comes up to the reading line.
+  for (let days = 0; days < 8; days++) {
+    const here = await rail.getAttribute("aria-valuetext");
+    await rail.press("PageDown");
+    await until(`day ${days} after it`, async () => (await rail.getAttribute("aria-valuetext")) !== here);
+  }
   await rail.press("Home");
   await until("the first word", async () => (await reads()) <= 2);
   await rail.press("End");
