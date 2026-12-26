@@ -58,7 +58,7 @@ and stores its own credentials; hz only needs to start it, show the page and rea
   that a grant takes effect only on the vendor's consent page, from the person's click. Only the CLI waits for the
   sign-in; on the web head `connect` returns at once, and the page opens through `show` or `open`.
 
-### Amendment: one press, from any device
+**Amendment: one press, from any device.**
 
 A person in front of their calendar's "could not be read" was told to run a command, and on a tablet was only told to
 go to the computer. So the button stands wherever such a finding stands, on every paired device, and one press is all:

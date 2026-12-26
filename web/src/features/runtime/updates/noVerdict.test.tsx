@@ -23,7 +23,7 @@ const setting = (key: string, value: unknown) => ({
   json_schema: { type: typeof value, title: key, default: value, "x-live": true },
 });
 const now = new Date().toISOString();
-const SAID = "hz couldn't ask whether 0.9.99rc76 passed its tests";
+const SAID = "no answer on whether 0.9.99rc76 passed its tests";
 
 beforeEach(() => {
   mockApi({
@@ -80,6 +80,6 @@ it("says in the pane why nothing newer is offered when the tests could not be as
   const pane = await screen.findByRole("region", { name: /up to date|0\.9\.99rc74/i });
   await vi.waitFor(() => expect(readUpdatePlan).toHaveBeenCalled());
   await user.click(await within(pane).findByText("Review update details"));
-  await within(pane).findByText(/newest release unknown|couldn't ask whether/);
+  await within(pane).findByText(/newest release unknown|no answer on whether/);
   expect(pane).toHaveTextContent(SAID);
 });

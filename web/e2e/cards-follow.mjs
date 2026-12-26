@@ -287,7 +287,7 @@ async function walk(browser, engine, width, touch, still = false) {
   await shot("strip-at-its-end");
   await rests();
   await stands(weather, sky, 0, "and springs back");
-  // Who leafs or reads a table flicks until nothing moves: one flick too many throws nothing away.
+  // Who turns pages or reads a table flicks until nothing moves: one flick too many throws nothing away.
   await down(...from);
   for (const share of [0.1, 0.2, 0.28]) await to(from[0] + Math.sign(beyond) * wide * share, from[1]);
   await up();

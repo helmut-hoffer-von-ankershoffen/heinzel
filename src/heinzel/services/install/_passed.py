@@ -130,7 +130,7 @@ class NoVerdictError(ValueError):
 
     def __init__(self, version: str) -> None:
         """Name `version` in a sentence a person can read, without its full stop."""
-        super().__init__(f"hz couldn't ask whether {shown_version(version)} passed its tests")
+        super().__init__(f"no answer on whether {shown_version(version)} passed its tests")
 
 
 @dataclass(frozen=True, slots=True)

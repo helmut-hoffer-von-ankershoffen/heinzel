@@ -203,18 +203,18 @@ def test_without_an_answer_about_the_tests_nothing_newer_is_offered_and_it_is_sa
     service = hz("0.9.99rc73")
     plan = service.plan(current="0.9.99rc73", channel="dev")
     assert (plan.latest, plan.target) == (None, None)  # not even rc74: nobody knows what rc76 would have been
-    assert plan.core == "hz 0.9.99rc73 stays: hz couldn't ask whether 0.9.99rc76 passed its tests."
+    assert plan.core == "hz 0.9.99rc73 stays: no answer on whether 0.9.99rc76 passed its tests."
     reached = []
     service._with_plugins = lambda result, *_rest: reached.append("plugins") or result
     result = service.update(current="0.9.99rc73", channel="dev")
     assert (service.installed, result.updated, result.message) == ([], False, plan.core)
     assert reached == ["plugins"]  # the plan names what moves there, and that has nothing to do with hz's own tests
     assert system.render_update(result).plain.splitlines() == [
-        " ! hz 0.9.99rc73              stays: hz couldn't ask whether 0.9.99rc76 passed its tests",
+        " ! hz 0.9.99rc73              stays: no answer on whether 0.9.99rc76 passed its tests",
         "Finished with warnings: the lines marked ! or ✗ say what finishes the job.",
     ]
     assert service.channel_today("dev") == (None, False)
-    assert "couldn't ask whether 0.9.99rc76 passed its tests" in service.channel_summary("dev", "0.9.99rc73")
+    assert "no answer on whether 0.9.99rc76 passed its tests" in service.channel_summary("dev", "0.9.99rc73")
 
 
 def test_the_installed_version_needs_no_answer_to_stay(hz, server):
@@ -403,7 +403,7 @@ def test_no_answer_about_the_tests_keeps_what_was_known(server, tmp_path):
     server.publish(Release("0.9.99rc76", 50, verdict=503))
     cache.refresh(GitHubReleases(DEFAULT_REPOSITORY, "dev"), 5)
     assert cache.latest == "0.9.99rc74"
-    assert "couldn't ask whether 0.9.99rc76 passed its tests" in cache.error
+    assert "no answer on whether 0.9.99rc76 passed its tests" in cache.error
 
 
 @pytest.mark.parametrize(
@@ -442,7 +442,7 @@ def test_asking_for_the_latest_release_on_dev_names_and_keeps_what_passed(server
     assert ReleaseCache(tmp_path).newer_than("0.9.99rc73", "dev") == "0.9.99rc74"
     server.publish(Release("0.9.99rc76", 50, verdict=503))
     [warning] = SystemService(kernel).release(None).warnings
-    assert "couldn't ask whether 0.9.99rc76 passed its tests" in warning
+    assert "no answer on whether 0.9.99rc76 passed its tests" in warning
 
 
 # --- the automatic update keeps its own path and its reason ----------------------------------------------------------
