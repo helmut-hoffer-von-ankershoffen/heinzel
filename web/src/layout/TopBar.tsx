@@ -5,6 +5,7 @@ import { type KeyboardEvent as ReactKeyboardEvent, useEffect, useRef, useState }
 import { matchPath, useLocation } from "react-router";
 import { timedOut } from "@/api/deadline";
 import { useHeinzelSessions, usePlayful } from "@/api/queries";
+import { type About, AboutNumbers } from "@/components/AboutNumbers";
 import { AnchoredPopover } from "@/components/AnchoredPopover";
 import { HeaderActions, HeaderShortcut } from "@/components/Contributions";
 import { HeinzelAvatar } from "@/components/HeinzelAvatar";
@@ -37,7 +38,7 @@ const screens: { path: string; title: MessageKey; command: string }[] = [
 ];
 
 /** `page`: the plain name where the title is that of the one thing on it ("Suggest a change" says where one was). */
-function useScreen(): { title: string; command: string; page?: string } {
+function useScreen(): { title: string; command: string; page?: string; about?: About | null } {
   const { pathname } = useLocation();
   const views = useViews();
   const heinzel = matchPath("/heinzel/:id", pathname);
@@ -51,7 +52,7 @@ function useScreen(): { title: string; command: string; page?: string } {
   if (screen) return { title: t(screen.title), command: screen.command };
   // A plugin's page is named by its own declaration.
   const page = views.data?.find((view) => view.slot === "page" && view.route === pathname);
-  if (page) return { title: page.title, command: "hz --help" };
+  if (page) return { title: page.title, command: "hz --help", about: page.about };
   if (heinzel) {
     const name = heinzels.data?.sessions?.find((session) => session.session_id === heinzel.params.id)?.name;
     const page = t("nav.heinzelmaennchen");
@@ -115,7 +116,7 @@ export function TopBar({
   tight = false,
   audioSlot,
 }: Props) {
-  const { title, command, page = title } = useScreen();
+  const { title, command, page = title, about } = useScreen();
   const browserBase = browserOpen ? t("browser.close") : t("browser.open");
   const browserLabel =
     browserAgents === "none"
@@ -269,6 +270,7 @@ export function TopBar({
           </AnchoredPopover>
         )}
       </div>
+      <AboutNumbers key={title} about={about} />
       <div className="ml-auto flex items-center gap-0.5 text-icon max-sm:gap-0">
         {!compact && <HeaderActions />}
         <WorkspacesButton />

@@ -11,12 +11,13 @@ from collections.abc import Generator
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Literal
+from typing import Literal, cast
 
 from pydantic import TypeAdapter
 
 from heinzel.services.look._views import _bundle, _parts
 from heinzel.spec._basic_lets import Let
+from heinzel.spec._contributions import About
 from heinzel.spec._effects import Effect
 from heinzel.spec._lets import NAME_PATTERN
 from heinzel.spec._look_lets import published_at
@@ -66,6 +67,8 @@ class ViewLet(Let):
     actions: dict[str, Effect] = field(default_factory=dict[str, Effect])
     plugin_icon: str | None = None
     """An icon of the plugin's own (`<package>/icons/<name>.svg`) on the view's tab and page header."""
+    about: About | None = None
+    """Where the page's numbers come from, behind a small (i) in its corner; words that hold for every reading."""
     diagnostic: str | None = field(init=False, default=None)
     fingerprint: str = field(init=False)
     files: tuple[tuple[str, str], ...] = field(init=False, repr=False)
@@ -83,6 +86,13 @@ class ViewLet(Let):
             raise ValueError(msg)
         if self.plugin_icon is not None and not NAME_PATTERN.fullmatch(self.plugin_icon):
             msg = "A view's plugin_icon is the lowercase, dashed name of a file in icons/"
+            raise ValueError(msg)
+        about = cast("object", self.about)  # a dataclass checks no types: a plugin may pass anything
+        if about is not None and not isinstance(about, About):
+            msg = "A view's about is an `About`, e.g. About(where=\"The shop's own order list\")"
+            raise ValueError(msg)
+        if about is not None and self.slot not in {"page", "panel"}:
+            msg = f"Only a page or panel takes `about`; this view's slot is {self.slot!r}"
             raise ValueError(msg)
         self._validate_numbers()
         for text in (self.title, self.fallback):

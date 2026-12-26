@@ -11,6 +11,7 @@ import { readDeadline, timedOut } from "@/api/deadline";
 import { keys } from "@/api/keys";
 import { ReadError, standing } from "@/api/standing";
 import { token } from "@/api/token";
+import { type About, AboutNumbers } from "@/components/AboutNumbers";
 import { type Effect, useEffectRunner } from "@/components/Contributions";
 import { NotFresh } from "@/components/common";
 import { PaneAction, PaneActions, PaneTitle } from "@/components/PaneActions";
@@ -54,6 +55,8 @@ export type ViewEntry = {
   actions: Record<string, Effect>;
   source: { path: string; method: string; query: Record<string, string | number | boolean> } | null;
   problem: string | null;
+  /** Where the page's numbers come from: a small (i) beside its title. */
+  about?: About | null;
 };
 
 export type ViewProps = {
@@ -182,6 +185,7 @@ export const viewSDK = {
   // `save-retry`: `submit` settles as the toast's Retry ends, instead of failing before the person pressed it.
   // `key-press`: the key a button names in `aria-keyshortcuts` counts as a press of it while the focus is in the view.
   // `press-answer`: a view's `pressDoes(action)` says whether the person's press saves at once or asks first.
+  // `about-numbers`: `AboutNumbers`, the small (i) that says where the numbers of a chart or table come from.
   features: [
     "form-long-values",
     "settings-diagnostics",
@@ -191,6 +195,7 @@ export const viewSDK = {
     "save-retry",
     "key-press",
     "press-answer",
+    "about-numbers",
   ] as readonly string[],
   React,
   ReactDOM,
@@ -200,6 +205,7 @@ export const viewSDK = {
   PaneActions,
   PaneAction,
   PaneTitle,
+  AboutNumbers,
   openLink,
   /** "Suggest a change" for a button of the view's own; undefined while it can't be offered, so the view hides it. */
   get startPointing(): (() => void) | undefined {

@@ -3,6 +3,7 @@
 __lazy_modules__ = [
     "heinzel.modules.system._github",
     "heinzel.modules.system._models",
+    "heinzel.modules.system._plain_notes",
     "heinzel.modules.system._service",
 ]
 
@@ -23,8 +24,10 @@ from rich.text import Text
 from heinzel import HeinzelError, Kernel, Module, ModuleSettings, __version__
 from heinzel.kernel import Installation
 from heinzel.modules.system._github import RateLimitedError
-from heinzel.modules.system._models import ReleaseNotes, ReleaseTime
+from heinzel.modules.system._models import PlainNotes, ReleaseNotes, ReleaseTime
+from heinzel.modules.system._plain_notes import leads_to, plain_notes, sentences
 from heinzel.modules.system._service import RELEASE_TIMEOUT, GitHubReleases, clean, github_releases, release_time
+from heinzel.services.install._channels import shown_version
 
 FILENAME = "CHANGELOG.md"
 
@@ -132,13 +135,8 @@ def changelog(
     """
     if newer:
         return _newer(github_releases(installation, kernel), settings.github_token)
-    packaged = files("heinzel").joinpath(FILENAME)
-    if packaged.is_file():
-        return packaged.read_text(encoding="utf-8")
-    # Editable installs don't contain the force-included copy; read it from the repository root instead.
-    source_tree = Path(__file__).resolve().parents[5] / FILENAME
-    if source_tree.is_file():
-        return source_tree.read_text(encoding="utf-8")
+    if text := _read_changelog():
+        return text
     msg = f"{FILENAME} is not packaged with this installation of Heinzelmännchen."
     raise HeinzelError(msg)
 
@@ -147,8 +145,47 @@ def _read_changelog() -> str:
     packaged = files("heinzel").joinpath(FILENAME)
     if packaged.is_file():
         return packaged.read_text(encoding="utf-8")
+    # Editable installs don't contain the force-included copy; read it from the repository root instead.
     source_tree = Path(__file__).resolve().parents[5] / FILENAME
     return source_tree.read_text(encoding="utf-8") if source_tree.is_file() else ""
+
+
+def render_news(result: list[PlainNotes]) -> RenderableType:
+    """Each version with its day and its sentences; a test version says first what it is."""
+    if not result:
+        return Text(f"hz {__version__} is the latest release; nothing newer to show.")
+    parts: list[RenderableType] = []
+    if (test := leads_to(result[0].version)) is not None:
+        parts.append(Text(f"{result[0].version} is test version {test[1]} on the way to {test[0]}."))
+    for notes in result:
+        title = shown_version(f"hz {notes.version}") + (f" ({notes.day.isoformat()})" if notes.day else "")
+        parts.append(Rule(Text(title, style="bold"), align="left"))
+        parts += [Text(f"- {line}") for line in notes.sentences] or [Text("Small repairs, nothing you need to know.")]
+    parts.append(Text("Everything, for programmers: hz system changelog", style="dim"))
+    return Group(*parts)
+
+
+@module.operation(render=render_news)
+def news(
+    installation: Installation,
+    settings: ChangelogSettings,
+    kernel: Kernel,
+    newer: Annotated[
+        bool,
+        Field(description="Show what the newer releases of your update channel bring instead; asks PyPI and GitHub."),
+    ] = False,
+) -> list[PlainNotes]:
+    """Show what is new in your version and the ones before it, in at most eight plain sentences each.
+
+    They are the sentences the pull requests were merged with, not a summary: nothing is asked and nothing is made up.
+    What only a programmer needs, such as tests and builds, is left out; `hz system changelog` has every change.
+    """
+    if not newer:
+        return plain_notes(_read_changelog(), __version__)
+    return [
+        PlainNotes(version=release.version, day=release.date, sentences=sentences(release.notes))
+        for release in _newer(github_releases(installation, kernel), settings.github_token)
+    ]
 
 
 @module.operation(render=render_released)

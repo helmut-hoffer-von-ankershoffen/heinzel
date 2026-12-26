@@ -42,6 +42,15 @@ export function shownVersion(text: string): string {
   return text.replace(/^(\d+\.\d+\.\d+(?:rc\d+)?)\.dev(\d+)$/, "$1-dev.$2");
 }
 
+const ordinals = new Intl.PluralRules("en", { type: "ordinal" });
+const ORDINAL = { one: "ordinal.one", two: "ordinal.two", few: "ordinal.few", many: "ordinal.other" } as const;
+
+/** A place in a row as people write it: 75th, 71st. */
+export function ordinal(count: number): string {
+  const rule = ordinals.select(count);
+  return t(rule in ORDINAL ? ORDINAL[rule as keyof typeof ORDINAL] : "ordinal.other", { count });
+}
+
 const usd = new Intl.NumberFormat("en", {
   style: "currency",
   currency: "USD",

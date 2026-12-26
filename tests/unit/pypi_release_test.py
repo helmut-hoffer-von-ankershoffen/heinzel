@@ -717,39 +717,27 @@ def test_producer_build_guards_precede_any_tooling_or_attestation():
 
 def test_desktop_release_assets_share_the_official_core_attestation():
     jobs = yaml.safe_load((ROOT / ".github/workflows/publish.yml").read_text())["jobs"]
-    desktop = jobs["desktop"]
+    notifier = jobs["notifier"]
     publish = jobs["publish"]
-    assert f"github.repository == '{release.REPOSITORY}'" in desktop["if"]
-    assert "needs.promote.outputs.promoted != 'true'" in desktop["if"]  # built here only when not promoted
-    assert desktop["permissions"] == {"contents": "read"}
-    assert desktop["runs-on"] == RELEASE_HOSTED_OR_SELF_HOSTED
-    assert desktop["steps"][0]["with"] == {
+    assert f"github.repository == '{release.REPOSITORY}'" in notifier["if"]
+    assert "needs.promote.outputs.promoted != 'true'" in notifier["if"]  # built here only when not promoted
+    assert notifier["permissions"] == {"contents": "read"}
+    assert notifier["runs-on"] == RELEASE_HOSTED_OR_SELF_HOSTED
+    assert notifier["steps"][0]["with"] == {
         "ref": "refs/tags/${{ inputs.tag || github.ref_name }}",
         "fetch-depth": 0,
         "persist-credentials": False,
     }
-    guard = desktop["steps"][1]["run"].splitlines()
+    guard = notifier["steps"][1]["run"].splitlines()
     assert guard[0].startswith('test "$(git rev-parse HEAD)" = "$GITHUB_SHA"')
     assert guard[1].startswith('python3 -I scripts/pypi_release.py checkout "$TAG" > /dev/null')
-    assert desktop["steps"][2]["run"] == "make ci-macos-arm"
-    assert desktop["steps"][3]["with"] == {"node-version": "24.19.0", "package-manager-cache": False}
-    assert desktop["steps"][4]["with"] == {"version": "12.15.0", "run_install": False}
-    assert desktop["steps"][5]["run"] == "make desktop-electron-package"
-    assert not any(step.get("run") == "make desktop-swift-package" for step in desktop["steps"])
     swift = jobs["swift-developer-id"]
     assert "swift-developer-id" in publish["needs"]
     assert "needs.swift-developer-id.result == 'success'" in publish["if"]
-    assert "desktop" in publish["needs"]
-    assert "needs.desktop.result == 'success'" in publish["if"]
+    assert "needs.notifier.result == 'success'" in publish["if"]
     steps = publish["steps"]
     index = next(i for i, step in enumerate(steps) if step.get("id") == "attest-first")  # the first of two attempts
-    download, signed_download, bind, attest = steps[index - 3 : index + 1]
-    # ADR 0172: Publish binds the notarized Electron archive, signed from the promoted or the tag's built bytes.
-    electron = jobs["electron-developer-id"]
-    assert download["with"]["name"] == electron["steps"][-1]["with"]["name"] == "electron-developer-id-macos-arm64"
-    source = next(step for step in electron["steps"] if (step.get("with") or {}).get("path") == "electron-source")
-    assert desktop["steps"][-1]["with"]["name"] in source["with"]["name"]
-    assert "promoted-desktop-macos-arm64" in source["with"]["name"]
+    signed_download, bind, attest = steps[index - 2 : index + 1]
     assert signed_download["with"]["name"] == swift["steps"][-1]["with"]["name"]
     assert signed_download["with"]["path"] == "signed-desktop"
     assert bind["if"] == f"github.repository == '{release.REPOSITORY}'"
@@ -762,22 +750,21 @@ def test_desktop_release_assets_share_the_official_core_attestation():
         "$(MAKE) desktop-bind-release-assets"
     )
     recipe = (ROOT / "Makefile").read_text().split("\ndesktop-bind-release-assets:", 1)[1].split("\n\n", 1)[0]
-    assert 'for suffix in "" "-swift"' in recipe
     assert recipe.index("jq -e") < recipe.index('mv -- "$$manifest" "desktop-release/$$archive" dist/')
     assert attest["with"]["subject-path"] == "dist/*"
 
 
 def test_developer_id_signer_waits_for_reviewed_source_and_authorized_artifacts():
     jobs = yaml.safe_load((ROOT / ".github/workflows/publish.yml").read_text())["jobs"]
-    desktop = jobs["desktop"]
-    guard = desktop["steps"][1]["run"]
+    notifier = jobs["notifier"]
+    guard = notifier["steps"][1]["run"]
     swift = jobs["swift-developer-id"]
     assert f"github.repository == '{release.REPOSITORY}'" in swift["if"]
-    assert swift["needs"] == ["promote", "notifier", "desktop"]
+    assert swift["needs"] == ["promote", "notifier"]
     assert "needs.promote.result == 'success' && needs.promote.outputs.reviewed == github.sha" in swift["if"]
     assert "needs.promote.outputs.promoted == 'true'" in swift["if"]
     assert "needs.promote.outputs.promoted == 'false'" in swift["if"]
-    assert "needs.notifier.result == 'success' && needs.desktop.result == 'success'" in swift["if"]
+    assert "needs.promote.outputs.promoted == 'false' && needs.notifier.result == 'success'" in swift["if"]
     assert jobs["promote"]["outputs"]["reviewed"] == "${{ steps.signing-source.outputs.commit }}"
     assert swift["environment"] == "macos-developer-id"
     assert swift["runs-on"] == RELEASE_HOSTED_OR_SELF_HOSTED
@@ -787,7 +774,7 @@ def test_developer_id_signer_waits_for_reviewed_source_and_authorized_artifacts(
         "pull-requests": "read",
         "statuses": "write",  # the release/<stage> ledger (ADR 0172)
     }
-    assert swift["steps"][0]["with"] == desktop["steps"][0]["with"]
+    assert swift["steps"][0]["with"] == notifier["steps"][0]["with"]
     assert swift["steps"][1]["run"] == guard
     sign = next(step for step in swift["steps"] if step.get("id") == "sign")
     assert sign["env"]["HEINZEL_MAC_CERTIFICATE_B64"] == "${{ secrets.HEINZEL_MAC_CERTIFICATE_B64 }}"
@@ -802,30 +789,30 @@ def test_developer_id_signer_waits_for_reviewed_source_and_authorized_artifacts(
 @pytest.mark.skipif(sys.platform != "linux", reason="the release asset binding recipe runs on Linux")
 @pytest.mark.parametrize("corrupt", [None, "version", "commit", "name", "digest", "size"])
 @pytest.mark.parametrize("makelevel", ["0", "1"])
-def test_bind_release_assets_checks_swift_manifest_before_attestation(tmp_path, corrupt, makelevel):
+def test_bind_release_assets_checks_the_mac_apps_manifest_before_attestation(tmp_path, corrupt, makelevel):
     for command in ("make", "sha256sum", "jq"):
         assert shutil.which(command), f"release binding requires {command}"
-    staging = tmp_path / "desktop-release"
-    staging.mkdir()
+    signed = tmp_path / "signed-desktop"  # what the Developer ID job hands over
+    signed.mkdir()
     (tmp_path / "dist").mkdir()
-    for suffix in ("", "-swift"):
-        name = f"heinzel-desktop{suffix}-{VERSION}-darwin-arm64.tar.gz"
-        body = f"fictional {suffix} archive".encode()
-        (staging / name).write_bytes(body)
-        manifest = {
-            "schema": 1,
-            "version": VERSION,
-            "commit": COMMIT,
-            "platform": "darwin",
-            "arch": "arm64",
-            "archive": {"name": name, "sha256": hashlib.sha256(body).hexdigest(), "size": len(body)},
-        }
-        if suffix and corrupt:
-            field = manifest if corrupt in {"version", "commit"} else manifest["archive"]
-            field[corrupt if corrupt != "digest" else "sha256"] = 99 if corrupt == "size" else "wrong"
-        (staging / f"desktop{suffix}-artifact-manifest.json").write_text(json.dumps(manifest))
+    name = f"heinzel-desktop-swift-{VERSION}-darwin-arm64.tar.gz"
+    body = b"fictional archive"
+    (signed / name).write_bytes(body)
+    manifest = {
+        "schema": 1,
+        "version": VERSION,
+        "commit": COMMIT,
+        "platform": "darwin",
+        "arch": "arm64",
+        "archive": {"name": name, "sha256": hashlib.sha256(body).hexdigest(), "size": len(body)},
+    }
+    if corrupt:
+        field = manifest if corrupt in {"version", "commit"} else manifest["archive"]
+        field[corrupt if corrupt != "digest" else "sha256"] = 99 if corrupt == "size" else "wrong"
+    (signed / "desktop-swift-artifact-manifest.json").write_text(json.dumps(manifest))
+    (tmp_path / "Makefile").symlink_to(ROOT / "Makefile")  # the recipe calls the next one
     result = subprocess.run(
-        ["make", "--no-print-directory", "-f", str(ROOT / "Makefile"), "desktop-bind-release-assets"],
+        ["make", "--no-print-directory", "desktop-bind-signed-release-assets"],
         cwd=tmp_path,
         timeout=scaled(30),
         env={**os.environ, "TAG": f"v{VERSION}", "SOURCE_COMMIT": COMMIT, "MAKELEVEL": makelevel},
@@ -833,7 +820,7 @@ def test_bind_release_assets_checks_swift_manifest_before_attestation(tmp_path, 
         check=False,
     )
     assert (result.returncode == 0) == (corrupt is None), result.stderr.decode()
-    assert result.stdout.splitlines() == ([b"true", b"true"] if corrupt is None else [b"true", b"false"])
+    assert result.stdout.splitlines() == [b"true" if corrupt is None else b"false"]
     swift = tmp_path / "dist" / f"heinzel-desktop-swift-{VERSION}-darwin-arm64.tar.gz"
     assert swift.exists() == (corrupt is None)
 

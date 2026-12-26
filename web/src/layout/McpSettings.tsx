@@ -165,7 +165,7 @@ export function McpSettings() {
                     <select
                       value={scope}
                       onChange={(event) => setScope(event.target.value === "write" ? "write" : "read")}
-                      className="h-9 rounded-md border border-border bg-transparent px-2"
+                      className="rounded-md border border-border bg-transparent px-2"
                     >
                       <option value="read">{t("mcp.read")}</option>
                       <option value="write">{t("mcp.write")}</option>

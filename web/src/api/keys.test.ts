@@ -55,6 +55,7 @@ describe("query keys", () => {
     ["ui all", keys.ui.all, ["ui"]],
     ["ui status", keys.ui.status, ["ui", "status"]],
     ["changelog", keys.system.changelog(false), ["system", "changelog", false]],
+    ["news", keys.system.news(true), ["system", "changelog", "news", true]],
     ["notify list", keys.system.notify.list, ["system", "notify", "list"]],
     [
       "runner chat durable",

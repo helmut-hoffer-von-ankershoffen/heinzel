@@ -20,6 +20,10 @@ concurrency:
 env:
   UV_FROZEN: "1"
   FORCE_COLOR: "1"
+  # git ends a connection that stays silent for 30 seconds, and actions/checkout then fetches again, up to three times
+  # in all. Without this a dead fetch waits for the end of the job.
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000" # bytes a second
+  GIT_HTTP_LOW_SPEED_TIME: "30"
 
 jobs:
   dependency-review:

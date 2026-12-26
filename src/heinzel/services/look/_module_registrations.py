@@ -23,6 +23,7 @@ from heinzel.spec._contribution_items import NavSettings, View
 from heinzel.spec._contributions import (
     MAX_PER_MODULE,
     ORDER_DEFAULT,
+    About,
     Icon,
     Navigate,
     OpenUrl,
@@ -319,8 +320,11 @@ class LookRegistrations:
         route: str | None = None,
         actions: Mapping[str, Navigate | OpenUrl | RunOperation | RunCommand] | None = None,
         plugin_icon: str | None = None,
+        about: About | None = None,
     ) -> ViewLet:
         """Declare a checked local factory bundle using the shared view SDK (ADR 0094).
+
+        `about` says where the page's numbers come from; the app shows it behind a small (i) in the page's corner.
 
         Raises:
             ValueError: If its metadata, bundle or name is invalid.
@@ -339,6 +343,8 @@ class LookRegistrations:
             route=route,
             actions=dict(actions or {}),
             plugin_icon=plugin_icon,
+            # A process updating in place may still hold the previous generation's ViewLet.
+            **cast("dict[str, Any]", {"about": about} if hasattr(ViewLet, "about") else {}),
         )
         self.add(let)
         return let

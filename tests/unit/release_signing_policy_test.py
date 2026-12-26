@@ -603,7 +603,7 @@ def test_a_main_that_moved_is_read_again(policy, rules):
 def test_every_signing_job_has_the_wait_on_top_of_its_notarization(policy):
     jobs = yaml.safe_load((ROOT / ".github/workflows/publish.yml").read_text(encoding="utf-8"))["jobs"]
     signing = [job for job in jobs.values() if "release_signing_policy.py publish" in str(job)]
-    assert len(signing) == 4
+    assert len(signing) == 2
     for job in signing:
         budgets = [int(found) for found in re.findall(r"_NOTARY_BUDGET': '(\d+)'", str(job))]
         assert budgets
@@ -745,9 +745,7 @@ def test_main_reports_refusal(policy, monkeypatch, capsys):
     ("workflow", "job", "surface"),
     [
         ("publish.yml", "swift-developer-id", "publish"),
-        ("publish.yml", "electron-developer-id", "publish"),
         ("publish.yml", "swift-notary-resume", "publish"),
-        ("publish.yml", "electron-notary-resume", "publish"),
         ("release-ios.yml", "testflight", "testflight"),
     ],
 )

@@ -71,17 +71,19 @@ export function followPulls({ region, box, ready, onMove, onEnd }: Pulls): () =>
   let from: { x: number; y: number; at: number; target: HTMLElement } | null = null;
   let pulled: number | null = null;
   let seen: Event | null = null;
+  /** What the finger stands on, listened to while it pulls; never the page, whose own listeners stay. */
+  let held: HTMLElement | null = null;
   const passive = { passive: true } as const;
 
   const finish = (asked: boolean) => {
-    const target = from?.target;
     const pulling = pulled !== null;
     from = null;
     pulled = null;
     if (!pulling) return;
-    target?.removeEventListener("touchmove", move);
-    target?.removeEventListener("touchend", end);
-    target?.removeEventListener("touchcancel", cancel);
+    held?.removeEventListener("touchmove", move);
+    held?.removeEventListener("touchend", end);
+    held?.removeEventListener("touchcancel", cancel);
+    held = null;
     box.removeEventListener("scroll", scrolled);
     onEnd(asked);
   };
@@ -121,9 +123,10 @@ export function followPulls({ region, box, ready, onMove, onEnd }: Pulls): () =>
         return;
       }
       // What the finger stands on may be drawn anew while it pulls; its touches then come to the old element alone.
-      from.target.addEventListener("touchmove", move, passive);
-      from.target.addEventListener("touchend", end, passive);
-      from.target.addEventListener("touchcancel", cancel, passive);
+      held = from.target === region ? null : from.target;
+      held?.addEventListener("touchmove", move, passive);
+      held?.addEventListener("touchend", end, passive);
+      held?.addEventListener("touchcancel", cancel, passive);
       box.addEventListener("scroll", scrolled, passive);
     }
     pulled = Math.max(0, down - SLOP);

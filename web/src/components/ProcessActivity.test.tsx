@@ -78,6 +78,36 @@ describe("Doctor process activity", () => {
     await expectAccessible(container);
   });
 
+  it("says beside each chart where its figures come from, and what is estimated", async () => {
+    const about = {
+      work: { how: "Each look charges the time." },
+      work_estimated: { how: "The total is split evenly." },
+      heads: { how: "Charged by how it was asked for." },
+      process: { where: "The computer's own list of programs." },
+      compute: { missing: "Programs that have already ended." },
+    };
+    const said = async () => {
+      const signs = await screen.findAllByRole("button", { name: "About these numbers" });
+      const texts: string[] = [];
+      for (const sign of signs) {
+        await userEvent.click(sign);
+        texts.push(screen.getByRole("dialog", { name: "About these numbers" }).textContent ?? "");
+        await userEvent.keyboard("{Escape}");
+      }
+      return texts;
+    };
+    const { unmount } = open({ ...overview([process()]), about });
+    const [work, heads, facts] = await said();
+    expect(work).toContain(about.work.how);
+    expect(work).toContain("Last read");
+    expect(heads).toContain(about.heads.how);
+    expect(facts).toContain(about.process.where);
+    unmount();
+    const sampler = { state: "running", interval_ms: 100, overhead_percent: 0.4, precision: "estimated" };
+    open({ ...overview([process({ sampler })]), about });
+    expect((await said())[0]).toContain(about.work_estimated.how);
+  });
+
   it("switches the window by asking again, with the window in the request", async () => {
     const { calls } = open(overview([process()]));
     const group = await screen.findByRole("group", { name: "Time span" });

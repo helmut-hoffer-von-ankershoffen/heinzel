@@ -3,7 +3,7 @@ import { ExternalLink } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { api, authorityMiddleware, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
-import { signInFlowMissing, useConnectorAccess, useSignInFlow } from "@/api/queries";
+import { askDoctorAgain, signInFlowMissing, useConnectorAccess, useSignInFlow } from "@/api/queries";
 import { authorityEpoch, subscribeAuthority } from "@/api/token";
 import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { Button } from "@/components/ui/button";
@@ -83,6 +83,7 @@ function SignIn({ name, title, epoch }: Readonly<{ name: string; title: string; 
   const outcome = state && state !== "starting" && state !== "waiting" ? OUTCOME[state] : null;
   useEffect(() => {
     if (state === "succeeded") {
+      askDoctorAgain(client);
       void client.invalidateQueries({ queryKey: ["system", "connector", "list"] });
       void client.invalidateQueries({ queryKey: keys.system.connector.accesses });
       void client.invalidateQueries({ queryKey: ["org", "calendar"] });
