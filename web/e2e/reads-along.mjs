@@ -12,6 +12,9 @@ const token = /(?:^#|&)token=([^&]+)/.exec(url.hash)?.[1] ?? "";
 url.pathname = "/doctor";
 const pictures = process.env.HZ_READS_ALONG_PICTURES;
 
+/** The places on the screen of the line that is read, in the order it had them. */
+const places = (seen) => seen.frames.map((frame) => frame.read).filter((at, n, all) => at !== all[n - 1]);
+
 /** Notes every frame: where the message box is, how the page and the list are scrolled, and what a screen reader hears. */
 const watch = (page) =>
   page.evaluate(() => {
@@ -38,6 +41,9 @@ const watch = (page) =>
         const ends = [...list.querySelectorAll('[data-message-speaker="heinzel"] p')].filter(
           (line) => line.textContent === "That is all of it.",
         );
+        const read = [...list.querySelectorAll('[data-message-speaker="heinzel"] p')].findLast((line) =>
+          line.textContent.startsWith("Bed 4."),
+        );
         if (bubble && ends.length > seen.whole) seen.twice = true;
         seen.frames.push({
           growing: Boolean(bubble),
@@ -45,6 +51,7 @@ const watch = (page) =>
           top: Math.round(list.scrollTop),
           below: Math.round(end.getBoundingClientRect().bottom - list.getBoundingClientRect().bottom),
           last: Math.round(ends.at(-1)?.getBoundingClientRect().top ?? 0),
+          read: Math.round(read?.getBoundingClientRect().top ?? 0),
         });
       }
       requestAnimationFrame(look);
@@ -121,8 +128,25 @@ async function journey(page, width, spoken) {
   assert.ok(along.said.length <= 6, `a screen reader is not told each piece: ${along.said.join(" | ")}`);
   assert.ok(!along.said.some((said) => said.includes("Bed ")), along.said.join(" | "));
 
-  // Whoever scrolls up stays there, also when the final message takes the place of the growing one.
+  // Whoever scrolls up stays there, also when the final message takes the place of the growing one. The finished
+  // conversation is read late here, as on a busy computer: until then the question stands above its answer all the same.
   await anew(page);
+  let read = () => {};
+  const late = new Promise((done) => {
+    read = done;
+  });
+  let ended = () => {};
+  const written = new Promise((done) => {
+    ended = done;
+  });
+  const conversation = (at) => at.pathname === "/api/heinzel/session";
+  await page.route(conversation, async (route) => {
+    if (await growing.getByText("That is all of it.").count()) ended();
+    await late;
+    await route.continue();
+  });
+  const question = chat.locator('[data-message-speaker="you"]').getByText("The garden again, please.");
+  const asked = await question.count();
   const again = await ask("The garden again, please.", "That is all of it.");
   await growing.getByText("Bed 4.").waitFor(patient);
   const up = await chat.locator("[data-newest]").evaluate((end) => {
@@ -134,11 +158,18 @@ async function journey(page, width, spoken) {
   await page.evaluate(() => {
     window.seen.frames = [];
   });
+  await written;
+  await page.waitForTimeout(300);
+  assert.equal(await question.count(), asked + 1, "the question stays while the conversation is read");
+  read();
   await again();
   const stayed = await settled();
+  await page.unroute(conversation);
   await picture("above-whole");
   assert.ok(stayed.frames.some((frame) => frame.growing) && !stayed.frames.at(-1).growing);
-  assert.deepEqual([...new Set(stayed.frames.map((frame) => frame.top))], [Math.round(up)], "nothing pulls them down");
+  assert.equal(stayed.frames[0].top, Math.round(up));
+  // Where the line they read stands, not how far the list is scrolled: a list can move under a scroll that stays.
+  assert.equal(new Set(stayed.frames.map((frame) => frame.read)).size, 1, `nothing moves it: ${places(stayed)}`);
 
   // An answer that is refused leaves the screen while the next one is written.
   const second = await ask("Say it twice.", "The second try is the one that counts.");

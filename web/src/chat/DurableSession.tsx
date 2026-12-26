@@ -51,7 +51,7 @@ import { HeinzelHeader } from "@/chat/HeinzelHeader";
 import { LeftMessage } from "@/chat/LeftMessage";
 import { keepLeftReason } from "@/chat/leftTurns";
 import { MessageState } from "@/chat/MessageState";
-import { DayHeading, MessageTime } from "@/chat/MessageTime";
+import { DayHeading, MessageTime, TIME_ROOM } from "@/chat/MessageTime";
 import { ModelPolicyReviewCard, supportedPolicy } from "@/chat/ModelPolicyReviewCard";
 import { ReleaseDraftReviewDetails, releaseDraftReview } from "@/chat/ReleaseDraftActivity";
 import { CONVERSATION, showInChat } from "@/chat/showInChat";
@@ -910,9 +910,10 @@ function DurableSessionView({
         answered.message.role !== "assistant"
       )
         throw new Error("Invalid answer acknowledgement");
-      dropPending(message);
       await client.invalidateQueries({ queryKey: ["heinzel", "session", sessionId] });
-      setPartial(null); // the final message is in the list now
+      // Only now: the question and its answer are in the list. Dropped before, it left a gap that moved every line.
+      dropPending(message);
+      setPartial(null);
       setLive(null);
       await refreshConversation();
     } catch (reason) {
@@ -1592,7 +1593,7 @@ function DurableSessionView({
         })}
         {pending && !query.data?.messages?.some((message) => message.id === pending.request_id) ? (
           <div data-message-speaker="you" className="flex min-w-0 text-sm">
-            <div className={cn("min-w-0 space-y-1", OWN_COLUMN)}>
+            <div className={cn("min-w-0 space-y-1", TIME_ROOM, OWN_COLUMN)}>
               <div className="break-words rounded-lg bg-accent px-3 py-2 text-accent-foreground">
                 <p className="sr-only">{t("chat.you")}</p>
                 <p className="whitespace-pre-wrap">{pending.message}</p>
@@ -1608,14 +1609,16 @@ function DurableSessionView({
             <HeinzelAvatar view="bust" {...look} state="thinking" className="mt-1 size-6 shrink-0 overflow-hidden" />
             <div className="min-w-0 flex-1">
               {partial !== null && !replied(query.data?.messages, live?.turn ?? null) && (
-                <div
-                  data-message-speaker="heinzel"
-                  data-streaming=""
-                  aria-busy="true"
-                  className="break-words rounded-lg border border-border px-3 py-2"
-                >
-                  <p className="text-xs font-medium">{heinzelName}</p>
-                  <Prose state="writing">{partial.text}</Prose>
+                <div className={TIME_ROOM}>
+                  <div
+                    data-message-speaker="heinzel"
+                    data-streaming=""
+                    aria-busy="true"
+                    className="break-words rounded-lg border border-border px-3 py-2"
+                  >
+                    <p className="text-xs font-medium">{heinzelName}</p>
+                    <Prose state="writing">{partial.text}</Prose>
+                  </div>
                 </div>
               )}
               {working && <WorkingLine sessionId={sessionId} name={heinzelName} work={working} stopping={stopping} />}
