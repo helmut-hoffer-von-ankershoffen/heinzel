@@ -25,7 +25,7 @@ if TYPE_CHECKING:
 _EFFORTS: Final[dict[str, str]] = {
     "low": r"low(?:er|est)?|niedrig\w*|gering\w*|wenig\w*",
     "medium": r"medium|middle|mittel\w*|mittler\w*",
-    "high": r"high(?:er)?|hoch|hohe\w*",
+    "high": r"(?<!extra\s)(?<!very\s)(?<!sehr\s)(?:high(?:er)?|hoch|hohe\w*)",
     "xhigh": r"xhigh|x-high|(?:extra|very) high|(?:extra|sehr) ho(?:ch|he\w*)",
     "max": r"max|maximum|maximal\w*|highest|höchste\w*",
 }
@@ -43,22 +43,33 @@ _WISHES: Final = re.compile(
 )
 _TELLS: Final = re.compile(
     r"^\W*(?:(?:do|have) (?:you|they|we|i)|(?:did|does|has|had|are|is|was|were) \w+|hast|habt|hat|war)\b"
-    r"|\b(?:yesterday|last (?:time|week|night|month)|gestern|neulich|letzte\w*)\b",
+    r"|\b(?:went|wrote|lief|ging|schrieb|yesterday|last (?:time|week|night|month)|gestern|neulich|letzte\w*)\b",
     re.IGNORECASE,
 )
 """A question without its sign, or what was: neither wishes for anything."""
 _TAKES: Final = (
-    r"(?:with|on|onto|to|use|take|try|mit|auf|zu|nimm|nehme?|nutze?|benutze?|verwende?)\s+"
+    r"(?:(?:with|use|take|try|mit|nimm|nehme?|nutze?|benutze?|verwende?)"
+    r"|(?:switch|change|set|move|put|run|stell\w*|setz\w*|wechs\w+|soll\w*)\b[^,;]*\s(?:on|onto|to|auf|zu))\s+"
     r"(?:(?:dafür|hier|da|bitte)\s+)?(?:(?:the|das|dem) (?:model|modell)\s+)?(?:claude\s+)?"
 )
+"""“To” and “on” take a model only behind a word that changes something: a list is sent to somebody, too."""
 _NUMBER: Final = r"(?:\s+\d+(?:\.\d+)*)?"
 _GOES_ON: Final = (
     r"(?=\s*(?:$|[,;.!?)]|(?:for|and|with|at|on|from|now|again|please|instead|here|today|every|each|in|high|low|medium|"
     r"max|extra|für|und|mit|ab|jetzt|wieder|bitte|hier|heute|jede\w*|im|laufen|machen|erledigen|nehmen|nutzen)\b))"
 )
 """What may follow the name of a model: “use fable style” is about something else."""
+_AND_MORE: Final = rf"(?!\s+(?:and|und)\s+(?!(?:with|at|mit|auf)\b|(?:{'|'.join(_EFFORTS.values())})\b))"
+"""Behind the dearest, “and” leads only to an effort: “take fable and song from the library” is about books."""
 _ENOUGH: Final = r"\s+(?:is enough|is fine|will do|does it|reicht|genügt)\b"
 _EFFORT: Final = r"(?:effort|thinking|(?:denk)?aufwand)"
+_OF_A_JOB: Final = (
+    r"\b(?:jobs?|auftr[aä]g\w*|aufgaben?|think\w*|denk\w*|nachdenk\w*)\b"
+    r"|\b(?:run|do|make|mach\w*|erledig\w*)\s+(?:this|that|it|das|dies\w*|es)\b"
+    r"|\b(?:use|take|set|nimm|nehme?|nutze?|benutze?|verwende?|setz\w*|stell\w*)\s+(?:(?:the|a|den|einen)\s+)?"
+    rf"(?:(?:{'|'.join(_EFFORTS.values())})\s+)?{_EFFORT}\b"
+)
+"""An effort is one of a job only where the piece says so: “bike tours with maximum effort” are something else."""
 _LONG: Final = 300
 """A message longer than this is read by hand for the dearest: hz can't tell whose words all of it are."""
 
@@ -67,28 +78,36 @@ def _theirs(message: str) -> str:
     return _PASSED_ON.sub(" ", _NOT_THEIRS.sub(" | ", message))
 
 
-def _wish(message: str, *forms: str) -> bool:
-    found = re.compile("|".join(forms), re.IGNORECASE)
-    pieces = [each for each in wishes(_theirs(message)) if not _TELLS.search(each)]
+def _wish(message: str, *forms: str, about: str = "") -> bool:
+    found, of_it = re.compile("|".join(forms), re.IGNORECASE), re.compile(about, re.IGNORECASE)
+    pieces = [each for each in wishes(_theirs(message)) if not _TELLS.search(each) and of_it.search(each)]
     return any(found.search(each) and (_WISHES.search(each) or re.search(_ENOUGH, each)) for each in pieces)
 
 
-def names_model(message: str, words: "Iterable[str]") -> bool:
+def _one_of(words: "Iterable[str]") -> str:
+    return f"(?:{'|'.join(map(re.escape, words)) or '(?!)'})"
+
+
+def _kept(message: str, name: str) -> str:
+    return re.sub(rf"\b{_WITHOUT}{name}\b", " ", message, flags=re.IGNORECASE)
+
+
+def names_model(message: str, words: "Iterable[str]", *, dearest: bool = False) -> bool:
     """Whether the person wishes for this model, by one of the `words` that tell it from the others."""
-    name = f"(?:{'|'.join(map(re.escape, words)) or '(?!)'})"
-    message = re.sub(rf"\b{_WITHOUT}{name}\b", " ", message, flags=re.IGNORECASE)
-    return _wish(message, rf"\b{_TAKES}{name}\b{_NUMBER}{_GOES_ON}", rf"\b{name}{_NUMBER}{_ENOUGH}")
+    name = _one_of(words)
+    ends = f"{_NUMBER}{_AND_MORE if dearest else ''}{_GOES_ON}"
+    return _wish(_kept(message, name), rf"\b{_TAKES}{name}\b{ends}", rf"\b{name}{_NUMBER}{_ENOUGH}")
 
 
 def names_effort(message: str, effort: "Effort", words: "Iterable[str]" = ()) -> bool:
     """Whether the person wishes for this effort; `words`: of the model that goes with it, as in “Opus, high”."""
-    much = f"(?:{_EFFORTS[effort]})"
-    name = f"(?:{'|'.join(map(re.escape, words)) or '(?!)'})"
+    much, name = f"(?:{_EFFORTS[effort]})", _one_of(words)
     return _wish(
-        message,
+        _kept(message, much),
         rf"\b{much}\s+{_EFFORT}\b(?!\s+(?:into|in)\b)",
         rf"\b{_EFFORT}\s+(?:(?:level|to|on|at|of|is|auf|von)\s+)*{much}\b",
         rf"\b{name}{_NUMBER}\s*,?\s*(?:(?:at|on|and|mit|auf|und)\s+)?{much}(?=\s*(?:$|[,;.!?]|please|bitte))",
+        about=rf"\b{name}\b|{_OF_A_JOB}",
     )
 
 

@@ -177,9 +177,17 @@ class JobModelTool:
 
     def _named(self, choices: JobChoices, chosen: JobModel) -> bool:
         """Whether the person wishes for all of the choice in their own message."""
-        words = self._words(choices, chosen)
-        model = chosen.model is None or names_model(self._message, words)
-        return model and (chosen.effort is None or names_effort(self._message, chosen.effort, words))
+        offers = [each for each in choices.offers if chosen.model in {None, each.id}]
+        wished = [words for each in offers if (words := self._wished(choices, JobModel(model=each.id)))]
+        if chosen.model is not None and not wished:
+            return False
+        return chosen.effort is None or names_effort(self._message, chosen.effort, frozenset[str]().union(*wished))
+
+    def _wished(self, choices: JobChoices, one: JobModel) -> frozenset[str]:
+        """The words of a model where the person wishes for it, else none."""
+        words = self._words(choices, one)
+        dearest = bool(choices.by_hand_only(one))
+        return words if names_model(self._message, words, dearest=dearest) else frozenset()
 
     def _spoken_of(self, choices: JobChoices, chosen: JobModel) -> bool:
         """Whether what only a person chooses stands in their message at all: then it may be asked for with a card."""

@@ -45,8 +45,9 @@ export const useJobModel = (sessionId: string, jobId: string, choice: RunsOnChoi
 export function JobCosts({ sessionId, job, was }: { sessionId: string; job: HeinzelJob; was: HeinzelJob | null }) {
   const choice = choiceOf(job);
   const other = !!was && !sameChoice(choice, choiceOf(was));
-  const { data, isError } = useJobModel(sessionId, job.job_id, choice, other);
+  const { data, isError, isPending } = useJobModel(sessionId, job.job_id, choice, other);
   if (!other) return null;
+  if (isPending) return <p className="text-muted-foreground">{t("jobs.costs.asking")}</p>;
   const says = isError || data?.problem ? t("jobs.costs.unknown") : data?.costs_more ? data.warning : null;
   return says && <p className="text-warn">{says}</p>;
 }

@@ -159,6 +159,7 @@ it.each([
   const card = await screen.findByRole("region", { name: CHANGE });
   const part = within(card).getByRole("region", { name: "What it runs on" });
   expect(part).toHaveTextContent("Opus 5.6 · HighUntil now: Auto");
+  expect(within(card).getByText("hz is looking at what this costs.")).toBeVisible();
   expect(within(card).queryByRole("region", { name: "What it does" })).toBeNull();
   expect(await within(card).findByText(says)).toBeVisible();
   await expectAccessible(card);

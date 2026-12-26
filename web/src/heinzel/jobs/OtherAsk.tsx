@@ -7,7 +7,6 @@ import { HeinzelAvatar } from "@/components/HeinzelAvatar";
 import type { HeinzelLook } from "@/components/heinzel";
 import { Button } from "@/components/ui/button";
 import { appearanceLook } from "@/heinzel/look";
-import { JobCosts } from "@/heinzel/page/JobModelPick";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { type HeinzelChange, useHeinzelChanges } from "./changes";

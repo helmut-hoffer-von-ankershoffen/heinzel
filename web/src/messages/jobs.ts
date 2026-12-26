@@ -91,6 +91,7 @@ export const jobs = {
   "jobs.other.tell": "Notification",
   "jobs.other.thinking": "What it runs on",
   "jobs.other.skill": "Skill it goes by",
+  "jobs.costs.asking": "hz is looking at what this costs.",
   "jobs.costs.unknown": "hz can't say now whether this costs more than before.",
   "jobs.effort.low": "Low",
   "jobs.effort.medium": "Medium",

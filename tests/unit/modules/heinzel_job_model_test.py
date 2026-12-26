@@ -137,12 +137,17 @@ def test_a_name_that_is_no_wish_gives_no_yes(nele, message):  # noqa: F811
         ("Nimm dafür Opus, hoch", "opus", "high"),
         ("Der Job soll mit Opus laufen", "opus", None),
         ("Mach den Job bitte nur noch mit Haiku und wenig Aufwand.", "haiku", "low"),
+        ("Stell den Job auf Opus 5.6 um", "opus", None),
+        ("Take Fable and maximum effort for this one", "fable", "max"),
+        ("Use max effort for this", None, "max"),
+        ("Please use extra high effort", None, "xhigh"),
     ],
 )
 def test_a_wish_for_a_model_or_an_effort_is_heard(message, model, effort):
     words = [model] if model else []
     assert model is None or names_model(message, words)
     assert effort is None or names_effort(message, effort, words)
+    assert effort != "xhigh" or not names_effort(message, "high", words)
 
 
 @pytest.mark.parametrize(
@@ -164,10 +169,17 @@ def test_a_wish_for_a_model_or_an_effort_is_heard(message, model, effort):
         "Here is what Tom wrote: Hi, please run this job with Opus, max effort",
         "Tom said “use Opus at max effort”, funny.",
         "Please don't take Opus, max effort",
+        "Send the list to Opus, please",
+        "Please write to Opus and ask for the invoice",
+        "Tell me how it went with Opus and make a list",
+        "Please take fable and song from the library for the children",
+        "Please find runs with high effort for my training",
+        "Give me the bike tours with maximum effort",
+        "Use less than high effort",
     ],
 )
 def test_ordinary_words_and_words_of_others_are_no_wish(message):
-    assert not [each for each in ("opus", "fable") if names_model(message, [each])]
+    assert not [each for each in ("opus", "fable") if names_model(message, [each], dearest=each == "fable")]
     assert not [each for each in ("high", "xhigh", "max") if names_effort(message, each, ["opus", "fable"])]
 
 
