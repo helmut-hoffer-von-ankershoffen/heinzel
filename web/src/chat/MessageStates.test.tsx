@@ -90,6 +90,9 @@ function journal(
         return { status: 400, body: { error: "This turn cannot be retried" } };
       if (turn.status === "pending") {
         launched.push(turn.id);
+        // The answer goes past what hz was cut off in before it, as the real one does.
+        for (const earlier of turns.slice(0, turns.indexOf(turn)))
+          if (earlier.status === "unresolved" && !earlier.running) earlier.status = "abandoned";
         const outcome = answer(turn, launched.length);
         if (typeof outcome !== "string") return outcome;
         turn.status = "completed";
@@ -282,6 +285,112 @@ describe("a message without an answer", () => {
     renderAt("/doctor");
     const panel = await chat();
     expect(await panel.findByText(/It had already begun to act/)).toBeInTheDocument();
+  });
+});
+
+describe("a message that hz was cut off in", () => {
+  const first = "Send the invoice";
+  const brokeOnce = () =>
+    journal([], (turn, launch) => (launch === 1 ? breaks("hz was ended")(turn) : `Answer to ${turn.text}`));
+
+  it("holds nothing up: the next message is answered, and the old one keeps its line and Try again", async () => {
+    const { launched, left, turns } = brokeOnce();
+    renderAt("/doctor");
+    const { panel, user } = await send(first);
+    await panel.findByRole("alert");
+    const box = composer(panel);
+    await waitFor(() => expect(box).toBeEnabled());
+    expect(box).toHaveValue("");
+    await user.type(box, "Will it rain?{Enter}");
+    expect(await panel.findByText("Answer to Will it rain?")).toBeInTheDocument();
+    // Nobody pressed anything, and nothing of the old one was begun again.
+    expect(turns.map((turn) => [turn.text, turn.status])).toEqual([
+      [first, "abandoned"],
+      ["Will it rain?", "completed"],
+    ]);
+    expect(launched).toEqual(turns.map((turn) => turn.id));
+    expect(left).toEqual([]);
+    expect(panel.queryByRole("alert")).not.toBeInTheDocument();
+    expect(panel.getAllByText(first)).toHaveLength(1);
+    await user.click(within(line("left") as HTMLElement).getByText("Not answered"));
+    expect(line("left")).toHaveTextContent("hz was ended.");
+    await waitFor(() => expect(panel.getByRole("button", { name: "Try again" })).toBeEnabled());
+    expect(box).toHaveValue("");
+  });
+
+  it("keeps its line while the next message is being answered", async () => {
+    let finish: (answer: string) => void = () => {};
+    const { turns } = journal([{ id: "old", text: first, status: "unresolved" }], undefined, {
+      "/api/heinzel/answer-chat": async (request: Request) => {
+        const { request_id } = await request.clone().json();
+        const text = await new Promise<string>((resolve) => {
+          finish = resolve;
+        });
+        for (const turn of turns) turn.status = turn.id === request_id ? "completed" : "abandoned";
+        return {
+          session_id: helmi,
+          request_id,
+          message: { id: `reply-${request_id}`, seq: 99, role: "assistant", text },
+        };
+      },
+    });
+    renderAt("/doctor");
+    const { panel } = await send("Will it rain?");
+    await waitFor(() => expect(turns).toHaveLength(2));
+    await waitFor(() => expect(line("left")).toHaveTextContent("Not answered"));
+    expect(panel.queryByRole("button", { name: "Leave it" })).not.toBeInTheDocument();
+    act(() => finish("Answer to Will it rain?"));
+    expect(await panel.findByText("Answer to Will it rain?")).toBeInTheDocument();
+    expect(line("left")).toHaveTextContent("Not answered");
+  });
+
+  it("does not take the same words for its own while they are typed once more", async () => {
+    brokeOnce();
+    renderAt("/doctor");
+    const { panel, user } = await send(first);
+    await waitFor(() => expect(composer(panel)).toBeEnabled());
+    await user.type(composer(panel), first);
+    expect(composer(panel)).toHaveValue(first);
+    await user.click(panel.getByRole("button", { name: "Send" }));
+    expect(await panel.findByText(`Answer to ${first}`)).toBeInTheDocument();
+    expect(composer(panel)).toHaveValue("");
+    expect(panel.getAllByText(first)).toHaveLength(1);
+  });
+
+  it("can still be tried again, and what was typed meanwhile stays", async () => {
+    brokeOnce();
+    renderAt("/doctor");
+    const { panel, user } = await send(first);
+    await waitFor(() => expect(composer(panel)).toBeEnabled());
+    await user.type(composer(panel), "And then the letter");
+    await user.click(panel.getByRole("button", { name: "Try again" }));
+    expect(await panel.findByText(`Answer to ${first}`)).toBeInTheDocument();
+    await waitFor(() => expect(composer(panel)).toHaveValue("And then the letter"));
+  });
+
+  it("shows only the new words of the page's box beside it, and sends them past it", async () => {
+    remember({ request_id: "old", message: first, accepted: true });
+    const { turns } = journal([{ id: "old", text: first, status: "unresolved" }]);
+    renderAt("/doctor");
+    const panel = await chat();
+    await waitFor(() => expect(composer(panel)).toBeEnabled());
+    act(() => void queueDurableSend(helmi, "Will it rain?"));
+    await waitFor(() => expect(composer(panel)).toHaveValue("Will it rain?"));
+    await userEvent.setup().click(panel.getByRole("button", { name: "Send" }));
+    expect(await panel.findByText("Answer to Will it rain?")).toBeInTheDocument();
+    expect(turns.map((turn) => turn.status)).toEqual(["abandoned", "completed"]);
+    expect(composer(panel)).toHaveValue("");
+  });
+
+  it.each([
+    ["one that still runs", "Thinking", { status: "unresolved" as const, running: true }],
+    ["one that was never begun", /^Not answered/, { status: "pending" as const }],
+  ])("is not %s: the next message waits for that", async (_which, said, state) => {
+    journal([{ id: "old", text: first, ...state }]);
+    renderAt("/doctor");
+    const panel = await chat();
+    expect(await panel.findByText(said)).toBeInTheDocument();
+    expect(composer(panel)).toBeDisabled();
   });
 });
 

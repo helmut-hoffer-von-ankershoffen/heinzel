@@ -199,7 +199,7 @@ def test_full_current_message_is_retained(tmp_path):
         assert text in payload
 
 
-def test_earlier_started_uncertain_turn_blocks_later_without_launch(tmp_path):
+def test_a_later_message_goes_past_an_uncertain_turn_which_is_never_launched(tmp_path):
     from heinzel.modules.heinzel._interactive_turn import interactive_turn_id
 
     current = CurrentUser(tmp_path / "identity")
@@ -211,9 +211,10 @@ def test_earlier_started_uncertain_turn_blocks_later_without_launch(tmp_path):
         crud.accept(session, MessageRequest(request_id="later", text="Hello again"))
         executable = fake_claude(tmp_path)
         service = UserChatService(crud, current, RunnerSnapshotService(), load=lambda: FixtureConfig(executable))
-        with pytest.raises(HeinzelError, match="uncertain"):
-            asyncio.run(service.answer(session, "later"))
-        assert not (tmp_path / "model-calls").exists()
+        assert asyncio.run(service.answer(session, "later")).message.text == "A real recorded reply"
+        assert service.turn_state(session, "hello").status == "abandoned"
+        starts = [e for e in crud.repository.control_read(session).events if e.kind == "interactive.started"]
+        assert [e.data["message_id"] for e in starts] == ["hello", "later"]
 
 
 async def assert_answer_rejected(service: UserChatService, session: str, request: str, *, match: str) -> None:

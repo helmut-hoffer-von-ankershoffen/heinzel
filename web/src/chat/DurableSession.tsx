@@ -36,6 +36,7 @@ import { DataQuestions } from "@/chat/DataQuestions";
 import { rememberHeinzel } from "@/chat/defaultHeinzel";
 import {
   anewId,
+  behindWords,
   COMPOSER_LENGTH,
   type DurableRequest,
   SEND_REQUESTED,
@@ -49,7 +50,7 @@ import { aboutAccess, type Ended, leaveTurn, reasonOf } from "@/chat/failedTurn"
 import { HeinzelActions } from "@/chat/HeinzelActions";
 import { HeinzelHeader } from "@/chat/HeinzelHeader";
 import { LeftMessage } from "@/chat/LeftMessage";
-import { keepLeftReason } from "@/chat/leftTurns";
+import { keepLeftReason, leftReason } from "@/chat/leftTurns";
 import { MessageState } from "@/chat/MessageState";
 import { DayHeading, MessageTime } from "@/chat/MessageTime";
 import { ModelPolicyReviewCard, supportedPolicy } from "@/chat/ModelPolicyReviewCard";
@@ -272,6 +273,10 @@ function waitsFor(
   if ((data.status === "unresolved" && data.running) || (data.status === "pending" && justSent)) return "answering";
   return "failed";
 }
+
+/** Whether hz was cut off in this turn: it began, there is no answer, and nobody works on it any more. */
+const cutOff = (turn: { data?: { status: string; running?: boolean } }): boolean =>
+  turn.data?.status === "unresolved" && !turn.data.running;
 
 /** The poll interval while a queue head this tab did not send is recent enough to still be answering. */
 export function answeringElsewhere(
@@ -589,6 +594,12 @@ function DurableSessionView({
         ? waitsFor(turnState, error, ownHead !== null && justSent(ownHead, turnState.dataUpdatedAt))
         : "failed";
   const headWaits = !foreignWaits || busy ? null : waitsFor(headState, false, justSent(foreignWaits));
+  // A message that hz was cut off in holds nothing up: the next one goes past it and leaves it, as "Leave it" does. hz
+  // records that when it answers the next one, so the composer is free, and the old message keeps its line.
+  const ownCutOff = !busy && !!pending?.accepted && queued?.id === pending.request_id && cutOff(turnState);
+  const headCutOff = !busy && foreignHead !== null && cutOff(headState);
+  // What stands in the composer. A message on its way is shown in the conversation, not twice; it returns if it fails.
+  const draft = !pending ? text : ownCutOff ? withoutWords(text, pending.message) : "";
   const headShown = !!foreignHead && !!query.data?.messages?.some((message) => message.id === foreignHead.id);
   const approvalQuery = useQuery({
     queryKey: scopedChatKey(approvalChatId ?? ""),
@@ -936,6 +947,14 @@ function DurableSessionView({
     }
   };
 
+  /** Sends what stands in the composer. Words that wait under their own bubble are not part of it. */
+  const sendDraft = (from: "link-" | "" = "") => {
+    if (!pending || !ownCutOff) return void send(undefined, from);
+    if (running.current || !draft.trim()) return;
+    keepLeftReason(sessionId, pending.request_id, pending.reason);
+    updateComposer({ text: draft });
+    void send(anew(draft, from));
+  };
   /** The message is settled: its words leave the composer's memory, and everything else in there stays. */
   function dropPending(message: string) {
     updateComposer((now) => ({ pending: null, text: withoutWords(now.text, message) }));
@@ -1248,7 +1267,13 @@ function DurableSessionView({
 
   const heinzelName = query.data?.name ?? t("durable.title");
   const sendBlocked =
-    busy || settling || storageError || recoveryBlocked || agentChatUnavailable || !query.data || foreignHead !== null;
+    busy ||
+    settling ||
+    storageError ||
+    recoveryBlocked ||
+    agentChatUnavailable ||
+    !query.data ||
+    (foreignHead !== null && !headCutOff);
   const aiSettings = `?${new URLSearchParams([...[...params.entries()].filter(([key]) => key !== "settings"), ["settings", "ai"]])}`;
   const wrongAi = useWrongAi(sessionId);
   /** The line under a message that waits: this tab's own one, or the earliest one sent elsewhere. */
@@ -1263,7 +1288,13 @@ function DurableSessionView({
     // Only the words can be sent anew. A message with files, or without its words, can only be left.
     const wordless = expired || (which === "head" && !!foreignHead?.attachment_ids?.length);
     const why =
-      which === "own" ? pending?.reason : service ? t("oneChat.service") : expired ? t("oneChat.expired") : "";
+      which === "own"
+        ? pending?.reason
+        : service
+          ? t("oneChat.service")
+          : expired
+            ? t("oneChat.expired")
+            : leftReason(sessionId, id);
     const reason = notice?.id === id ? notice.text : why || undefined;
     return (
       <FailureLine
@@ -1293,7 +1324,12 @@ function DurableSessionView({
   }, [sessionId, conversationBusy]);
   const look = appearanceLook(query.data?.appearance);
   const composerDisabled =
-    busy || pending !== null || agentPending !== null || !query.data || recoveryBlocked || !!query.data.queue_head;
+    busy ||
+    (pending !== null && !ownCutOff) ||
+    agentPending !== null ||
+    !query.data ||
+    recoveryBlocked ||
+    (foreignHead !== null && !headCutOff);
   useComposerFocus(composerInput, !composerDisabled);
   // "Ask <Name>" or a Shortcut put words into the box that is shown: one writes on after them.
   useLayoutEffect(() => {
@@ -1305,7 +1341,7 @@ function DurableSessionView({
     if (composerDisabled) return;
     const take = () => {
       const from = takeDurableSend(sessionId, text);
-      if (from) void send(undefined, from === "link" ? "link-" : "");
+      if (from) sendDraft(from === "link" ? "link-" : "");
     };
     take();
     window.addEventListener(SEND_REQUESTED, take);
@@ -1439,8 +1475,10 @@ function DurableSessionView({
           // Who speaks decides the side and the label: the person on the right, everyone else on the left.
           const speaker = speakerOf(message);
           const own = speaker === "you";
-          const isHead = message.id === foreignHead?.id;
-          const isLeft = left.has(message.id) && message.id !== pending?.request_id;
+          // While the next message is being answered, the one it went past is left already.
+          const passed = sending && message.id === foreignHead?.id;
+          const isHead = message.id === foreignHead?.id && !passed;
+          const isLeft = (left.has(message.id) || passed) && message.id !== pending?.request_id;
           // Tried again: the same words follow, so the attempt that was set aside is not shown as a second message.
           const follows = query.data?.messages?.slice(index + 1).find((next) => next.role === "user");
           if (isLeft && own && !found && follows?.text === message.text) return null;
@@ -2011,7 +2049,7 @@ function DurableSessionView({
             className="chat-panel-composer min-h-0 space-y-2 overflow-y-auto p-3"
             onSubmit={(event) => {
               event.preventDefault();
-              void send();
+              sendDraft();
             }}
           >
             {wrongAi && <WrongAiLine wrong={wrongAi} settings={aiSettings} page={`/heinzel/${sessionId}`} />}
@@ -2049,22 +2087,21 @@ function DurableSessionView({
                 rows={2}
                 grows
                 className="min-h-9 min-w-0 flex-1 resize-none rounded-lg border border-border bg-input px-2 py-1 text-sm"
-                // A message on its way is shown in the conversation, not twice; it returns here if the turn fails.
                 // A message that did not go through waits in its bubble, not here as well.
-                value={sending || pending !== null ? "" : text}
+                value={draft}
                 // Two texts put together may be longer than one that is typed; they can still be edited.
-                maxLength={Math.max(COMPOSER_LENGTH, text.length)}
+                maxLength={Math.max(COMPOSER_LENGTH, draft.length)}
                 placeholder={t("durable.placeholder", { name: heinzelName })}
                 disabled={composerDisabled}
                 onValue={(typedText) => {
-                  updateComposer({ text: typedText });
+                  updateComposer({ text: pending ? behindWords(pending.message, typedText) : typedText });
                   typed(); // a soundscape plays softer while you type (ADR 0058)
                 }}
                 onKeyDown={(event) => {
                   // Enter sends, as in every chat of the app; Shift+Enter starts a new line.
                   if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
                     event.preventDefault();
-                    if (text.trim()) void send();
+                    if (draft.trim()) sendDraft();
                   }
                 }}
               />
@@ -2089,8 +2126,8 @@ function DurableSessionView({
                   disabled={
                     sendBlocked ||
                     // A message that did not go through is retried under its bubble.
-                    pending !== null ||
-                    (!pending && !agentPending && !text.trim())
+                    (pending !== null && !ownCutOff) ||
+                    (!agentPending && !draft.trim())
                   }
                 >
                   {busy && !sending

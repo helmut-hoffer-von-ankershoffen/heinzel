@@ -134,6 +134,9 @@ export function withoutWords(draft: string, message: string): string {
   return draft === message ? "" : draft.startsWith(sent) ? draft.slice(sent.length) : draft;
 }
 
+/** The draft while `message` still waits under its bubble: `typed` stands behind it, so neither takes the other's place. */
+export const behindWords = (message: string, typed: string): string => (typed ? joined(message, typed) : message);
+
 /**
  * Put `text` in a Heinzel's composer without sending it ("Ask <Name>" on a card): after a draft already typed there,
  * never over a message on its way. False when the tab can't keep it or the saved draft is unreadable.

@@ -17,6 +17,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._key_limit",
     "heinzel.modules.heinzel._left_turns",
     "heinzel.modules.heinzel._models",
+    "heinzel.modules.heinzel._newer_message",
     "heinzel.modules.heinzel._plugin_choice",
     "heinzel.modules.heinzel._scheduled_notifications",
     "heinzel.modules.heinzel._session_crud",
@@ -57,6 +58,7 @@ from heinzel.modules.heinzel._job_turn import JobTurn, intelligence_of
 from heinzel.modules.heinzel._key_limit import key_limit_of
 from heinzel.modules.heinzel._left_turns import leaving, tools_called
 from heinzel.modules.heinzel._models import HeinzelSettings
+from heinzel.modules.heinzel._newer_message import go_past, set_aside
 from heinzel.modules.heinzel._plugin_choice import (  # noqa: TC001 - a published hz finds them here
     PluginModels,
     PluginTurnChoice,
@@ -241,7 +243,7 @@ class UserChatService(TurnAccess):
         raise HeinzelError(msg)
 
     async def answer(self, session: str, request: str) -> UserChatAnswer:
-        """Run or recover this exact request; an interrupted turn is never launched again.
+        """Run or recover this exact request; an interrupted turn is never launched again, and holds up no later one.
 
         Raises:
             HeinzelError: If user origin, configured access, bounds, or the stored turn cannot be verified.
@@ -254,6 +256,7 @@ class UserChatService(TurnAccess):
             pace.requests,
             pace.seconds,
             user_proposals=True,
+            prepare=lambda: go_past(self._crud, session, request, self.current.context().authentication),
             attended=_person_watches(),
             pace=pace,
             reads_data=True,
@@ -682,18 +685,8 @@ class UserChatService(TurnAccess):
                         msg = "This turn has an invalid resolution record"
                         raise HeinzelError(msg)
                     return UserTurnResolution(session_id=session, request_id=request)
-                writer.append(
-                    "interactive.abandoned",
-                    key=turn,
-                    turn=turn,
-                    data={
-                        "message_id": request,
-                        "owner": repo.principal_id,
-                        "origin": self.current.context().authentication,
-                        "acknowledged": True,
-                        **facts,
-                    },
-                )
+                origin = self.current.context().authentication
+                set_aside(writer, request, owner=repo.principal_id, origin=origin, facts=facts)
         return UserTurnResolution(session_id=session, request_id=request)
 
     def activity(self, session: str, limit: int = 30) -> UserToolActivity:
