@@ -7,6 +7,7 @@ its tests run, or after they failed. Left to itself uv takes 1.2.0.
 import hashlib
 import json
 import tomllib
+from importlib.metadata import distributions
 
 import pytest
 
@@ -14,6 +15,7 @@ from heinzel.kernel import ReleaseSource
 from heinzel.modules.system.updater._adapter_state import FileInstallationState
 from heinzel.modules.system.updater._announced import environment_versions
 from heinzel.modules.system.updater._update import UpdateService
+from tests._git import git
 from tests.integration.auto_update_real_uv_test import (  # noqa: F401 - the fixtures are used by name
     constraints,
     needs_uv,
@@ -22,6 +24,7 @@ from tests.integration.auto_update_real_uv_test import (  # noqa: F401 - the fix
     uv_tool,
     wheel,
 )
+from tests.integration.kept_plugin_real_uv_test import BACKEND, repository
 from tests.integration.release_wheel_real_uv_test import announce, installed, releases  # noqa: F401 - the same
 
 pytestmark = [pytest.mark.integration, pytest.mark.timeout(120)]
@@ -145,3 +148,59 @@ def test_back_from_beta_uv_takes_latest_too(installed, tmp_path, releases, monke
     assert installed.core_pin().requirement == "heinzel>=2.1.0"
     receipt = tomllib.loads((installed.prefix / "uv-receipt.toml").read_text())
     assert not [item for item in receipt["tool"].get("constraints", []) if item["name"] == "heinzel"]
+
+
+# --- a plugin on a branch whose newest commit can't go in beside Latest, though the installed one can ----------------
+
+
+def inventory(installation):
+    """What a fresh `hz system plugin list --json` says: with the commit a plugin from git was installed at."""
+    [site] = installation.prefix.glob("lib/python*/site-packages")
+    found = {}
+    for one in distributions(path=[str(site)]):
+        source = json.loads(one.read_text("direct_url.json") or "{}")
+        found[one.metadata["Name"]] = (one.version, source.get("vcs_info", {}).get("commit_id"))
+    return found
+
+
+@pytest.mark.parametrize("keep_pins", [False, True], ids=["pins move", "pins kept"])
+@pytest.mark.parametrize("needs", ["heinzel>=1.2", "fakedep>=9"])
+@pytest.mark.parametrize("asked", ["heinzel", "heinzel>=1.0.0"])
+def test_a_branch_whose_newest_commit_does_not_fit_does_not_hold_hz_back(  # noqa: PLR0913, PLR0917
+    tmp_path,
+    monkeypatch,
+    original_python,  # noqa: F811 - the imported fixture
+    needs,
+    asked,
+    keep_pins,
+):
+    wheels = tmp_path / "wheels"
+    wheels.mkdir()
+    publish(wheels, "1.0.0")
+    wheel(wheels, "fakedep", "1.0.0")
+    (tmp_path / "backend.py").write_text(BACKEND)
+    source = tmp_path / "clock"
+    repository(source, "heinzel>=1", name="heinzel-clock")
+    spec = f"heinzel-clock @ git+{source.as_uri()}@main"
+    command = ["uv", "tool", "install", "--python", original_python, asked, "--with", spec]
+    installation = uv_tool(tmp_path, monkeypatch, wheels, command)
+    publish(wheels, "1.1.0")
+    project = source / "pyproject.toml"
+    project.write_text(project.read_text().replace('"heinzel>=1"', f'"{needs}"').replace("1.0.0", "1.1.0"))
+    git(source, "commit", "--quiet", "-am", "feat: needs more")
+
+    def hz(*args):
+        found = inventory(installation)
+        if args == ("--version",):
+            return f"hz {found['heinzel'][0]}"
+        plugins = {n: v for n, v in found.items() if n.startswith("heinzel-")}
+        return json.dumps([{"distribution": n, "version": v, "revision": r} for n, (v, r) in plugins.items()])
+
+    monkeypatch.setattr(installation, "hz", hz)
+    state = FileInstallationState(tmp_path / "person")
+    service = UpdateService(installation, Stable("1.1.0"), home=tmp_path / "home", state=state, probe=lambda _url: None)
+    plan = service.plan(current="1.0.0")
+    result = service.update(current="1.0.0", agreed=None if keep_pins else plan, shown=plan, daemon=False)
+    found = {name: version for name, (version, _commit) in inventory(installation).items()}
+    assert (found["heinzel"], found.get("heinzel-clock")) == ("1.1.0", "1.0.0"), result.message
+    assert constraints(installation) == []
