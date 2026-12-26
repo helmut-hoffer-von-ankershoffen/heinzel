@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { chromium, webkit } from "playwright-core";
-import { reportJourneyFailure } from "./chat-ready.mjs";
+import { openAppWithSetupClosed, reportJourneyFailure } from "./chat-ready.mjs";
 import { scaled } from "./timing.mjs";
 import { until } from "./until.mjs";
 
@@ -38,8 +38,7 @@ const open = async () => {
   page.on("response", (answer) => {
     if (answer.request().isNavigationRequest() && answer.url().startsWith(url.origin)) answers.push(answer.status());
   });
-  await page.goto(address);
-  await appears();
+  await openAppWithSetupClosed(page, url);
 };
 const appears = () =>
   page
