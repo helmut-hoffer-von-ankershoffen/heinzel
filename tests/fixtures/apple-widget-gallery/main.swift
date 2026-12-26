@@ -1,0 +1,102 @@
+/// Every chat widget in every size and state, drawn to one PNG each. Fictional Heinzels and words.
+@main @MainActor private struct Gallery {
+    typealias Said = (name: String, long: String, activity: String, says: String, by: String, minutes: Double, question: Bool, wants: String)
+    static let people: [Said] = [
+        ("Mika", "Reise nach Kopenhagen im Februar", "idle", "Shall I book the train at 9:12, or do you want to sleep in?", "heinzel", 4, true, ""),
+        ("Nora", "Vereinskasse und Mitgliederliste", "working", "Which three gifts fit a six-year-old who likes dinosaurs?", "you", 1, false, ""),
+        ("Sam", "Donaudampfschifffahrtsgesellschaft", "proud", "Dinner for eight is planned. The shopping list is in your notes, with the shop for each thing.", "heinzel", 0.5, false, ""),
+        ("Lea", "The one that reads the school mails", "waiting_for_you", "I can look every morning at seven.", "heinzel", 62, false, "May it use more of your data?"),
+        ("Kai", "Garten", "working", "Sort the photos of the summer", "you", 12, false, ""),
+        ("Otto", "Otto", "asleep", "A report is ready.", "heinzel", 190, false, ""),
+        ("Ida", "Ida", "idle", "The bill is right: 42 euros for eleven months.", "heinzel", 300, false, ""),
+        ("Bruno", "Bruno", "stuck", "Read the long contract", "you", 1500, false, ""),
+        ("Greta", "Greta", "idle", "That was all, thank you", "you", 1700, false, ""),
+        ("Emil", "Emil", "idle", "", "heinzel", 0, false, ""),
+        ("Frieda", "Frieda", "paused", "The next match is on Sunday at three.", "heinzel", 4400, false, ""),
+        ("Jonas", "Jonas", "idle", "Seven words in Danish: tak, hej, ja, nej, vand, brød, smør.", "heinzel", 9000, false, ""),
+        ("Marlene", "Marlene", "asleep", "Good night.", "heinzel", 9900, false, ""),
+        ("Paul", "Paul", "waiting_on_others", "I wait for the reply of the hotel.", "heinzel", 12000, false, ""),
+        ("Wilma", "Wilma", "idle", "It rains until four.", "heinzel", 20000, false, ""),
+    ]
+
+    static func snapshot(_ count: Int, now: Date, age: TimeInterval, long: Bool, faces: Bool, calm: Bool) -> ActivityWidgetData {
+        let list = people.prefix(count).enumerated().map { index, one in
+            WidgetHeinzel(id: "hz-" + String(repeating: "0", count: 24) + String(format: "%02d", index),
+                          name: long ? one.long : one.name, state: "awake", activity: calm && ["waiting_for_you", "stuck"].contains(one.activity) ? "idle" : one.activity,
+                          asks: one.wants.isEmpty || calm ? 0 : 1, lastApproved: nil, nextWake: nil,
+                          portrait: faces ? try? Data(contentsOf: URL(fileURLWithPath: facesDirectory + "/\(index).png")) : nil,
+                          says: one.says, saidBy: one.by, saidAt: now.addingTimeInterval(-one.minutes * 60 - age).timeIntervalSince1970,
+                          wants: calm ? "" : one.wants, question: calm ? false : one.question,
+                          wroteAt: now.addingTimeInterval(-Double(index) * 600 - age).timeIntervalSince1970)
+        }
+        var data = ActivityWidgetData(awake: count, waiting: 1, updatedAt: now.addingTimeInterval(-age), heinzels: list)
+        data.workspaceScope = String(repeating: "a", count: 64)
+        data.rosterCount = count
+        return data
+    }
+
+    /// Points on an iPhone of 6.3 inches and an iPad of 11.
+    static func size(_ family: WidgetFamily) -> CGSize {
+        switch family {
+        case .systemMedium: CGSize(width: 364, height: 170)
+        case .systemLarge: CGSize(width: 364, height: 382)
+        case .systemExtraLarge: CGSize(width: 716, height: 344)
+        case .systemSmall: CGSize(width: 170, height: 170)
+        default: CGSize(width: 76, height: 76)
+        }
+    }
+
+    static func main() {
+        let arguments = CommandLine.arguments
+        facesDirectory = arguments[1]
+        let now = Date.now
+        func entry(_ count: Int, age: TimeInterval = 40, long: Bool = false, faces: Bool = true, calm: Bool = false) -> ActivityEntry {
+            ActivityEntry(date: now, activity: snapshot(count, now: now, age: age, long: long, faces: faces, calm: calm), fresh: age < 300)
+        }
+        let states: [(String, ActivityEntry)] = [
+            ("a-nobody", entry(0)), ("b-one", entry(1)), ("c-five", entry(5)), ("d-fifteen", entry(15)),
+            ("e-long-names", entry(5, long: true)), ("f-nobody-waits", entry(4, calm: true)), ("g-hour-old", entry(5, age: 3600)),
+            ("h-no-faces-yet", entry(5, faces: false)),
+            ("i-never-set-up", ActivityEntry(date: now, activity: nil, fresh: false, signedOut: true)),
+            ("j-loading", ActivityEntry(date: now, activity: nil, fresh: false, loading: true)),
+        ]
+        var shots: [Shot] = []
+        func add(_ name: String, _ family: WidgetFamily, _ view: some View, mode: WidgetRenderingMode = .fullColor,
+                 container: Bool = true, size other: CGSize? = nil) {
+            shots.append(Shot(name: name, family: family, size: other ?? size(family), view: AnyView(view), mode: mode, container: container))
+        }
+        let letters: [(String, WidgetFamily)] = [("S", .systemSmall), ("M", .systemMedium), ("L", .systemLarge), ("XL", .systemExtraLarge)]
+        for (state, one) in states {
+            for (letter, family) in letters {
+                add("list-\(letter)-\(state)", family, HeinzelRosterView(entry: one).paperWidget())
+            }
+            for (letter, family) in letters.prefix(2) {
+                add("write-\(letter)-\(state)", family, WritePromptWidgetView(entry: one))
+                let chosen = one.activity?.roster.dropFirst(state == "c-five" ? 2 : 0).first
+                let pinned = PinnedHeinzelEntry(date: now, heinzel: chosen, fresh: one.fresh, workspaceScope: one.activity?.workspaceScope,
+                                                updatedAt: one.activity?.updatedAt, configured: state == "c-five", loading: one.loading,
+                                                nobody: chosen == nil ? one.activity : nil)
+                add("one-\(letter)-\(state)", family, PinnedHeinzelView(entry: pinned).paperWidget())
+            }
+            add("picker-S-\(state)", .systemSmall, HeinzelChooserView(entry: one).paperWidget())
+            for (letter, family) in letters.suffix(2) {
+                let music = MusicChatEntry(date: now, chat: one, music: nil)
+                add("music-\(letter)-\(state)", family, MusicChatView(entry: music, family: family).paperWidget())
+            }
+            #if os(iOS)
+            let wide = CGSize(width: 172, height: 76)
+            add("lock-circle-\(state)", .accessoryCircular, ActivityWidgetView(entry: one), mode: .vibrant)
+            add("lock-wide-\(state)", .accessoryRectangular, ActivityWidgetView(entry: one), mode: .vibrant, size: wide)
+            add("lock-line-\(state)", .accessoryInline, ActivityWidgetView(entry: one), mode: .vibrant, size: CGSize(width: 240, height: 26))
+            add("lock-write-\(state)", .accessoryRectangular, WritePromptWidgetView(entry: one), mode: .vibrant, size: wide)
+            add("standby-\(state)", .systemSmall, ActivityWidgetView(entry: one), container: false)
+            #endif
+        }
+        for (letter, family) in letters {
+            add("tinted-list-\(letter)", family, HeinzelRosterView(entry: entry(15)).paperWidget(), mode: .accented)
+        }
+        add("tinted-write-M", .systemMedium, WritePromptWidgetView(entry: entry(5)), mode: .accented)
+        add("tinted-one-S", .systemSmall, HeinzelRosterView(entry: entry(5)).paperWidget(), mode: .accented)
+        draw(shots, out: URL(fileURLWithPath: arguments[2]))
+    }
+}
