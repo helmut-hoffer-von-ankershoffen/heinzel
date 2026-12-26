@@ -109,7 +109,9 @@ it("keeps the question above its answer while the finished conversation is read"
   await waitFor(() => expect(reads()).toBeGreaterThan(before));
   expect(asked()).toHaveLength(1);
   expect(asked()[0]).toHaveTextContent("Hi");
-  expect(document.querySelector("[data-streaming]")).toHaveTextContent("It will rain at");
+  // The answer hz recorded stands there before the list is read, once, in the place of the growing one.
+  expect(screen.getAllByText("It will rain at noon.")).toHaveLength(1);
+  expect(document.querySelector("[data-streaming]")).toBeNull();
   await read();
   expect(await screen.findByText("It will rain at noon.")).toBeInTheDocument();
   expect(asked()).toHaveLength(1);

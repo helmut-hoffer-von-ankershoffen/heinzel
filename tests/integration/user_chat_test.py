@@ -1,5 +1,9 @@
 """Owner-private real chat operations with a fake Claude executable and no external calls."""
 
+import json
+import subprocess
+import sys
+
 import pytest
 
 from heinzel import CurrentUser
@@ -8,6 +12,7 @@ from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 from heinzel.modules.heinzel._user_chat import UserChatService
 from heinzel.modules.system.runner._snapshot import RunnerSnapshotService
+from heinzel.testing import scaled
 from tests.integration.chat_test import AUTH, web_client
 from tests.unit.modules.user_chat_test import FixtureConfig, fake_claude
 
@@ -175,6 +180,32 @@ def test_a_subscription_at_its_usage_limit_is_a_safe_answer_and_is_not_asked_aga
     assert calls == [1]
 
 
+def test_a_new_message_is_answered_although_hz_was_cut_off_in_the_one_before(make_kernel, tmp_path):
+    kernel = make_kernel(builtins=True)
+    current = kernel.resolve(CurrentUser)
+    crud = kernel.resolve(SessionCrud)
+    executable = fake_claude(tmp_path)
+    kernel.bind(
+        UserChatService,
+        UserChatService(crud, current, RunnerSnapshotService(), load=lambda: FixtureConfig(executable)),
+    )
+    client = web_client(kernel, tmp_path)
+    session = client.post("/api/heinzel/new-chat", headers=AUTH, json={"request_id": "restart"}).json()["session_id"]
+    first = {"session_id": session, "request_id": "first"}
+    client.post("/api/heinzel/chat", headers=AUTH, json={**first, "message": "First request"})
+    turn = interactive_turn_id("first")
+    with current.local("cli"), crud.repository.control_writer(session) as writer:  # its process ended in the middle
+        writer.append("interactive.started", key=turn, turn=turn, data={"message_id": "first"})
+    second = {"session_id": session, "request_id": "second"}
+    client.post("/api/heinzel/chat", headers=AUTH, json={**second, "message": "Second request"})
+    result = client.post("/api/heinzel/answer-chat", headers=AUTH, json=second)
+    assert result.status_code == 200, result.text
+    assert result.json()["message"]["text"] == "A real recorded reply"
+    snapshot = client.get("/api/heinzel/session", headers=AUTH, params={"session_id": session}).json()
+    assert (snapshot["queue_head"], snapshot["set_aside"]) == (None, ["first"])
+    assert client.post("/api/heinzel/answer-chat", headers=AUTH, json=first).status_code == 400
+
+
 def test_owner_explicitly_sets_aside_uncertain_turn_and_can_continue(make_kernel, tmp_path):
     from heinzel.heads._exposure import exposed
 
@@ -195,9 +226,6 @@ def test_owner_explicitly_sets_aside_uncertain_turn_and_can_continue(make_kernel
         writer.append("interactive.started", key=turn, turn=turn, data={"message_id": "first"})
     second = {"session_id": session, "request_id": "second"}
     client.post("/api/heinzel/chat", headers=AUTH, json={**second, "message": "Second request"})
-    blocked = client.post("/api/heinzel/answer-chat", headers=AUTH, json=second)
-    assert blocked.status_code == 400
-    assert "uncertain" in blocked.json()["error"]
     state_path = "/api/heinzel/chat-turn-state"
     assert client.get(state_path, headers=AUTH, params=first).json()["status"] == "unresolved"
     path = "/api/heinzel/abandon-chat-turn"
@@ -442,3 +470,26 @@ def test_chat_source_suggestion_private_inert_and_replays_without_provider(make_
     replay = client.post("/api/heinzel/answer-chat", headers=AUTH, json={"session_id": session, "request_id": "hello"})
     assert replay.status_code == 200
     assert replay.json() == answer.json()
+
+
+MODEL_ALONE = """
+import json, sys
+from heinzel._light_imports import load_lightly
+load_lightly()
+from pydantic_ai import Agent
+from pydantic_ai.models.anthropic import AnthropicModel
+from pydantic_ai.providers.anthropic import AnthropicProvider
+Agent(AnthropicModel("claude-sonnet-5-6", provider=AnthropicProvider(api_key="none")))
+types = [name for name in sys.modules if name.startswith("anthropic.types")]
+print(json.dumps([len(types), len(sys.modules)]))
+"""
+
+
+def test_a_model_is_built_with_a_part_of_its_packages():
+    """In a process of its own, with the real packages; the rules are in tests/unit/light_imports_test.py."""
+    done = subprocess.run(
+        [sys.executable, "-c", MODEL_ALONE], capture_output=True, text=True, check=True, timeout=scaled(60)
+    )
+    types, everything = json.loads(done.stdout)
+    assert types < 600, "of 2,200; 420 with the versions tried"
+    assert everything < 2000, "of 3,400"

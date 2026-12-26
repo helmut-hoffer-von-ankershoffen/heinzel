@@ -262,13 +262,18 @@ export async function revealChat(page) {
 // only once the app has read the answer, after any single look (beads uidpx, z6h47). So the journey must start as a
 // known person (tests/e2e/_person.py): fail at once and say so instead of waiting 30 s on a disabled button.
 export async function openAppWithSetupClosed(page, url) {
-  const profileAnswered = page.waitForResponse(
-    (response) => new URL(response.url()).pathname === "/api/org/show" && response.ok(),
-    { timeout: scaled(30000) },
-  );
+  // An older document can still be answered while the next one loads, and the browser drops that body with the
+  // document. So leave it before listening, and read the body the moment its response arrives.
+  if (page.url() !== "about:blank") await page.goto("about:blank");
+  const profileAnswered = page
+    .waitForResponse((response) => new URL(response.url()).pathname === "/api/org/show" && response.ok(), {
+      timeout: scaled(30000),
+    })
+    .then((response) => response.json());
+  profileAnswered.catch(() => null); // a load that fails first reports its own error
   await page.goto(url.href);
   await page.locator("#splash").waitFor({ state: "hidden", timeout: scaled(30000) });
-  const profile = await (await profileAnswered).json();
+  const profile = await profileAnswered;
   if (profile.complete === false)
     throw new Error(
       `The profile is incomplete (missing ${profile.missing?.join(", ")}), so setup can't be closed: start the test ` +

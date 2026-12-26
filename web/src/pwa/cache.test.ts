@@ -41,10 +41,11 @@ function worker(match: (...args: unknown[]) => unknown, fetcher: () => Promise<u
   };
   const cache = { open: async () => ({ put: vi.fn(), match }), match };
   new Function("self", "caches", "fetch", "Response", source)(self, cache, fetcher, { error: () => "network-error" });
-  return (url: string, mode = "same-origin") => {
+  return (url: string, mode = "same-origin", preloadResponse?: Promise<unknown>) => {
     let responded: Promise<unknown> | undefined;
     onFetch?.({
       request: { method: "GET", url, mode },
+      preloadResponse,
       respondWith: (pending: Promise<unknown>) => {
         responded = pending;
       },
@@ -56,14 +57,14 @@ function worker(match: (...args: unknown[]) => unknown, fetcher: () => Promise<u
 
 it("serves the page from the network, and the offline page (never an old app page) when hz is down", async () => {
   const match = vi.fn(async (key: unknown) => (key === "/offline.html" ? "offline-page" : "old-app-page"));
-  const down = worker(match, async () => {
-    throw new TypeError("Failed to fetch");
-  });
-  expect(await down("http://localhost/", "navigate")).toBe("offline-page");
+  const fetcher = vi.fn();
+  const dispatch = worker(match, fetcher);
+  const down = Promise.reject(new TypeError("Failed to fetch"));
+  expect(await dispatch("http://localhost/", "navigate", down)).toBe("offline-page");
   expect(match).toHaveBeenCalledWith("/offline.html");
   const page = { ok: true };
-  const up = worker(match, async () => page);
-  expect(await up("http://localhost/", "navigate")).toBe(page);
+  expect(await dispatch("http://localhost/", "navigate", Promise.resolve(page))).toBe(page);
+  expect(fetcher).not.toHaveBeenCalled(); // the browser's own request is answered, none made here
 });
 
 it("finds the cached icon whatever version query the page asks with, and never answers the readiness probe itself", async () => {
@@ -170,6 +171,7 @@ it("installs this build's shell past the HTTP cache under the build's own cache,
     const requests = addAll.mock.calls[0]?.[0] ?? [];
     expect(requests.map((request) => new URL(request.url).pathname)).toEqual([
       "/offline.html",
+      "/again.html",
       "/manifest.webmanifest",
       "/favicon.svg",
       "/icons/icon-192.png",
@@ -180,7 +182,7 @@ it("installs this build's shell past the HTTP cache under the build's own cache,
     expect(self.skipWaiting).toHaveBeenCalledTimes(1);
     const [start, end] = events();
     expect(start).toEqual({ event: "web.shell.install", version: "dev", operation: "web.shell", phase: "start" });
-    expect(end).toMatchObject({ event: "web.shell.install", version: "dev", phase: "end", outcome: "ok", count: 5 });
+    expect(end).toMatchObject({ event: "web.shell.install", version: "dev", phase: "end", outcome: "ok", count: 6 });
     expect(typeof end?.duration_ms).toBe("number");
   } finally {
     restore();
@@ -223,17 +225,13 @@ it("answers a dead hz with this build's offline page only, never another build's
   const open = vi.fn(async () => ({ match: own }));
   const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
   try {
-    new Function("self", "caches", "fetch", "Response", source)(
-      self,
-      { open, match: everywhere },
-      async () => {
-        throw new TypeError("Load failed");
-      },
-      { error: () => "network-error" },
-    );
+    new Function("self", "caches", "fetch", "Response", source)(self, { open, match: everywhere }, vi.fn(), {
+      error: () => "network-error",
+    });
     let responded: Promise<unknown> | undefined;
     onFetch?.({
       request: { method: "GET", url: "http://localhost/", mode: "navigate" },
+      preloadResponse: Promise.reject(new TypeError("Load failed")),
       respondWith: (pending: Promise<unknown>) => {
         responded = pending;
       },

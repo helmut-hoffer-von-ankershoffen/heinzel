@@ -23819,9 +23819,22 @@
             "$ref": "#/components/schemas/SessionCosts",
             "description": "The shared usage accounting and current policy limits."
           },
+          "earlier_cursor": {
+            "anyOf": [
+              {
+                "maxLength": 1024,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Opaque cursor for the page before this one; absent at the start.",
+            "title": "Earlier Cursor"
+          },
           "has_more": {
             "default": false,
-            "description": "Whether another message page remains.",
+            "description": "Whether newer messages follow this page.",
             "title": "Has More",
             "type": "boolean"
           },
@@ -23868,7 +23881,7 @@
                 "type": "null"
               }
             ],
-            "description": "The last returned control sequence when another page remains.",
+            "description": "The last returned control sequence when newer messages follow.",
             "title": "Next After Seq"
           },
           "next_cursor": {
@@ -23881,7 +23894,7 @@
                 "type": "null"
               }
             ],
-            "description": "Opaque cursor for the next message page; absent at the end.",
+            "description": "Opaque cursor for the page of newer messages; absent at the end.",
             "title": "Next Cursor"
           },
           "pending_actions": {
@@ -39295,7 +39308,7 @@
     },
     "/heinzel/session": {
       "get": {
-        "description": "Open one durable Heinzel and an ordered page of its accepted messages, even during an active turn.",
+        "description": "Open one durable Heinzel at its newest messages, or at an older page, even during an active turn.",
         "operationId": "heinzel_session",
         "parameters": [
           {
@@ -39308,7 +39321,7 @@
             }
           },
           {
-            "description": "The opaque next_cursor from this session's previous page.",
+            "description": "A page's earlier_cursor or next_cursor; none: the newest.",
             "in": "query",
             "name": "cursor",
             "required": false,
@@ -39321,7 +39334,7 @@
                   "type": "null"
                 }
               ],
-              "description": "The opaque next_cursor from this session's previous page.",
+              "description": "A page's earlier_cursor or next_cursor; none: the newest.",
               "title": "Cursor"
             }
           },
@@ -39360,7 +39373,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Open one durable Heinzel and an ordered page of its accepted messages, even during an active turn.",
+        "summary": "Open one durable Heinzel at its newest messages, or at an older page, even during an active turn.",
         "tags": [
           "heinzel"
         ]

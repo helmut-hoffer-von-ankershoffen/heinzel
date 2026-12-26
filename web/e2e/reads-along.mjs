@@ -140,8 +140,11 @@ async function journey(page, width, spoken) {
     ended = done;
   });
   const conversation = (at) => at.pathname === "/api/heinzel/session";
+  // The end of the answer, in the growing message or already in the recorded one that takes its place.
+  const last = chat.getByText("That is all of it.");
+  const lasts = await last.count();
   await page.route(conversation, async (route) => {
-    if (await growing.getByText("That is all of it.").count()) ended();
+    if ((await last.count()) > lasts) ended();
     await late;
     await route.continue();
   });

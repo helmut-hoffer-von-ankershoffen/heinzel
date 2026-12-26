@@ -12,7 +12,7 @@ from typing import Annotated, Any, cast
 import pytest
 from pydantic import Field
 
-from heinzel.spec._signatures import annotation_texts, parameter_signature
+from heinzel.spec._signatures import annotation_texts, parameter_signature, whole_signature
 from heinzel.testing import scaled
 
 pytestmark = pytest.mark.unit
@@ -127,3 +127,19 @@ def test_the_return_type_s_lazy_import_stays_unresolved(tmp_path: Path) -> None:
     )
     assert result.returncode == 0, result.stderr[-2000:]
     assert result.stdout.split() == ["['probe_pkg',", "'probe_pkg.ops',", "'probe_pkg.services']"]
+
+
+def test_the_whole_signature_is_read_once_and_is_what_python_reads() -> None:
+    known = whole_signature(operation)
+    assert known == inspect.signature(operation, eval_str=True)
+    assert known.return_annotation is Result
+    assert whole_signature(operation) is known
+
+
+def test_the_whole_signature_of_a_wrapper_is_that_of_what_it_wraps() -> None:
+    @functools.wraps(operation)
+    def wrapper(*args: Any, **kwargs: Any) -> Any:
+        return operation(*args, **kwargs)
+
+    assert whole_signature(wrapper) == inspect.signature(wrapper, eval_str=True) == whole_signature(operation)
+    assert whole_signature(functools.partial(operation, deep=True)).parameters["deep"].default is True
