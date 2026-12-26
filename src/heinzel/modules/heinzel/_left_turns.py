@@ -47,7 +47,10 @@ def heard(event: SessionEvent, events: list[SessionEvent]) -> str:
         return "The prior message was left unanswered by the person; nothing was done for it."
     tools = sorted(set(tools_called(events, event.key or "")))
     done = f" It had already asked for these tools, which may have taken effect: {', '.join(tools)}." if tools else ""
-    return f"The prior turn was set aside with an uncertain outcome; it was not retried.{done}"
+    return (
+        "The prior message got no answer: its turn was set aside with an uncertain outcome, so nobody knows what of it "
+        f"was done; it was not retried.{done} Do nothing of it again unless the person asks for it now."
+    )
 
 
 def leaving(

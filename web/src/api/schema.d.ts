@@ -2100,8 +2100,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Open one durable Heinzel and an ordered page of its accepted messages, even during an active turn.
-         * @description Open one durable Heinzel and an ordered page of its accepted messages, even during an active turn.
+         * Open one durable Heinzel at its newest messages, or at an older page, even during an active turn.
+         * @description Open one durable Heinzel at its newest messages, or at an older page, even during an active turn.
          */
         get: operations["heinzel_session"];
         put?: never;
@@ -19533,8 +19533,13 @@ export interface components {
             /** @description The shared usage accounting and current policy limits. */
             costs: components["schemas"]["SessionCosts"];
             /**
+             * Earlier Cursor
+             * @description Opaque cursor for the page before this one; absent at the start.
+             */
+            earlier_cursor?: string | null;
+            /**
              * Has More
-             * @description Whether another message page remains.
+             * @description Whether newer messages follow this page.
              * @default false
              */
             has_more: boolean;
@@ -19568,12 +19573,12 @@ export interface components {
             name: string;
             /**
              * Next After Seq
-             * @description The last returned control sequence when another page remains.
+             * @description The last returned control sequence when newer messages follow.
              */
             next_after_seq?: number | null;
             /**
              * Next Cursor
-             * @description Opaque cursor for the next message page; absent at the end.
+             * @description Opaque cursor for the page of newer messages; absent at the end.
              */
             next_cursor?: string | null;
             /**
@@ -29319,7 +29324,7 @@ export interface operations {
         parameters: {
             query: {
                 session_id: string;
-                /** @description The opaque next_cursor from this session's previous page. */
+                /** @description A page's earlier_cursor or next_cursor; none: the newest. */
                 cursor?: string | null;
                 /** @description The most messages returned in this page. */
                 limit?: number;

@@ -562,12 +562,15 @@ class SessionSnapshot(BaseModel):
         default=None, description="The authoritative schedule and effective eligibility, when available."
     )
     next_cursor: str | None = Field(
-        description="Opaque cursor for the next message page; absent at the end.", default=None, max_length=1024
+        description="Opaque cursor for the page of newer messages; absent at the end.", default=None, max_length=1024
     )
     next_after_seq: int | None = Field(
-        description="The last returned control sequence when another page remains.", default=None, ge=0
+        description="The last returned control sequence when newer messages follow.", default=None, ge=0
     )
-    has_more: bool = Field(default=False, description="Whether another message page remains.")
+    has_more: bool = Field(default=False, description="Whether newer messages follow this page.")
+    earlier_cursor: str | None = Field(
+        description="Opaque cursor for the page before this one; absent at the start.", default=None, max_length=1024
+    )
 
     @model_validator(mode="after")
     def one_identity(self) -> "SessionSnapshot":

@@ -110,6 +110,10 @@ happened, in one sentence, with "Try again" and "Leave it". The chat goes on eit
 - "Leave it" sets the turn aside. A message that hz never received goes back into the composer. This also holds for a
   person's own message that was never begun, which only an expired one allowed before; the journal records it as an
   expired one with `withdrawn`, so that an older version still reads it.
+- A turn that hz was cut off in holds nothing up. The person's next message goes past it, which counts as "Leave it":
+  the old message keeps "Not answered" and "Try again", the next answer hears that nobody knows what of it was done, and
+  nothing of it is run again. What waited behind it is left with it. Only a message of the person does that, and only
+  the turn that answers it, which holds the conversation, so an answer that still runs is never passed.
 - A turn that still runs can be neither tried again nor left. hz tells (`running` in `chat-turn-state`) because the turn
   holds the conversation, and the chat says "Still answering…" until its answer is there.
 - A message of the background service, or one whose words are no longer kept, can only be left.
