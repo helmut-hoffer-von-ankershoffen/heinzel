@@ -183,7 +183,13 @@ async function journey(size, session) {
     check(alive && alive.n - press.n <= frames, `a sign of life in frame ${frames}: ${JSON.stringify(told)}`);
     check(gone.length === 0, `the words never leave: ${JSON.stringify([told, gone.slice(0, 2)])}`);
     check(bare.length === 0, `never nothing below them: ${JSON.stringify([told, bare.slice(0, 2)])}`);
-    check(free && free.n - result.n <= 1, `field, button and head are ready with the answer: ${JSON.stringify(told)}`);
+    // Ready with the answer: the page asks hz for nothing more first, for that would take LATE, nor waits for the end of
+    // the stream, which comes after LATE * 4. How many pictures a busy machine paints until then says nothing (hosted
+    // Linux, 26 Dec: 1 to 4 pictures, 0 to 212 ms). That nothing stands half ready is what the next check holds.
+    check(
+      free && free.at - result.at < LATE,
+      `field, button and head are ready with the answer: ${JSON.stringify(told)}`,
+    );
     check(whole && free && whole.n === free.n, `the answer is whole in that very frame: ${JSON.stringify(told)}`);
     return from;
   };
