@@ -17,7 +17,7 @@ const snapshot = (id: string) => ({ session_id: id, heinzel_id: id, name: nameOf
 function fresh(answers: (() => object | null)[] = [], there: string[] = []) {
   const listed = [...there];
   const wanted: { request_id: string; name: string }[] = [];
-  const sent: { session_id: string; message: string }[] = [];
+  const sent: { session_id: string; request_id: string; message: string }[] = [];
   mockApi({
     ...base,
     "/api/heinzel/list": { heinzelmaennchen: [], next: [] },
@@ -46,6 +46,8 @@ beforeEach(() => {
   sessionStorage.clear();
 });
 
+/** hz counts what comes under the id of a link as somebody else's words (ADR 0198): this was typed here. */
+const TYPED = expect.not.stringMatching(/^link-/);
 const box = () => screen.findByRole("textbox", { name: /Say what you want done\.$/ });
 
 it("makes the first Heinzel and gives it the words", async () => {
@@ -57,7 +59,7 @@ it("makes the first Heinzel and gives it the words", async () => {
   const chat = within(await screen.findByRole("complementary", { name: "Chat" }));
   expect(await chat.findByRole("textbox", { name: "Message Helmi" })).toBeInTheDocument();
   await waitFor(() => expect(sent).toHaveLength(1));
-  expect(sent[0]).toMatchObject({ session_id: helmi, message: WISH });
+  expect(sent[0]).toMatchObject({ session_id: helmi, message: WISH, request_id: TYPED });
   expect(wanted).toHaveLength(1);
   expect(wanted[0]).toMatchObject({ name: "Helmi" });
   // From now on the box writes to it, and it is empty.
@@ -79,7 +81,7 @@ it("stands in the chat on every other page, and only once on the page of the Hei
   await user.type(await box(), `${WISH}{Enter}`);
   expect(await chat.findByRole("textbox", { name: "Message Helmi" })).toBeInTheDocument();
   await waitFor(() => expect(sent).toHaveLength(1));
-  expect(sent[0]).toMatchObject({ session_id: helmi, message: WISH });
+  expect(sent[0]).toMatchObject({ session_id: helmi, message: WISH, request_id: TYPED });
 });
 
 it("keeps the words when hz doesn't answer, and never makes a second one", async () => {
@@ -106,6 +108,6 @@ it("sends to the Heinzel you talked to last", async () => {
   await user.type(await box(), WISH);
   await user.click(screen.getByRole("button", { name: "Send to Fritz" }));
   await waitFor(() => expect(sent).toHaveLength(1));
-  expect(sent[0]).toMatchObject({ session_id: fritz, message: WISH });
+  expect(sent[0]).toMatchObject({ session_id: fritz, message: WISH, request_id: TYPED });
   expect(wanted).toHaveLength(0);
 });

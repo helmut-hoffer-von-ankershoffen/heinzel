@@ -41,6 +41,7 @@ from heinzel import (
 from heinzel.kernel import CompiledJobs, PlaybookLet, PlaybookSetup, TeamPromises
 from heinzel.modules.heinzel._autonomous_schedule import AutonomousSchedules
 from heinzel.modules.heinzel._calendar_heinzel import ChosenCalendarHeinzel
+from heinzel.modules.heinzel._change_operations import register_change_operations
 from heinzel.modules.heinzel._data_operations import register_data_operations
 from heinzel.modules.heinzel._job_operations import register_job_operations
 from heinzel.modules.heinzel._measure import Measurements, Sent
@@ -166,6 +167,7 @@ module.service(CalendarHeinzel, ChosenCalendarHeinzel)
 register_session_operations(module)
 register_data_operations(module)
 register_job_operations(module)
+register_change_operations(module)
 
 
 @module.operation(name="calendar-heinzel-choose", private=True, read_only=False, heads={"cli", "web"}, agents="never")

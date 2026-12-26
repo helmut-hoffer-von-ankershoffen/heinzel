@@ -483,7 +483,10 @@ def test_an_ordinary_pr_selects_upgrade_and_macos_cells(ci_selection, path):
     assert _mac_runs("macos-units", "pull_request", outputs) is selected
     matrix = jobs["test"]["strategy"]["matrix"]
     assert matrix["os"] == ["ubuntu-24.04"]
-    assert matrix["levels"] == ["unit-1", "unit-2", "integration-1", "integration-2", "integration-3", "integration-4"]
+    assert matrix["levels"] == [
+        *(f"unit-{lane}" for lane in (1, 2, 3)),
+        *(f"integration-{lane}" for lane in (1, 2, 3, 4)),
+    ]
 
 
 @pytest.mark.parametrize(

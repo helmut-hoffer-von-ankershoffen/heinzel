@@ -156,6 +156,7 @@ class GatewayAccess:
             installed=False,
             models=list(settings.gateway_models),
             runner=settings.gateway_runner,
+            goes_to=settings.gateway_title,
         )
         return base.model_copy(update=update)
 

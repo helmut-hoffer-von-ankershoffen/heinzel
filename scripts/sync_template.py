@@ -325,8 +325,7 @@ def _without_release_candidate(text: str) -> str:
         text,
     )
     text = text.replace(
-        "    timeout-minutes: 10 # setup (1 min), then one session of at most 420 s: one unit half or one integration "
-        "lane",
+        "    timeout-minutes: 10 # setup (1 min), then one session of at most 420 s: one unit or integration lane",
         "    timeout-minutes: 10",
     )
     # Core's measured macOS e2e budget (tests/fixtures/ci/macos_sessions.toml); a plugin's suite keeps 15 minutes.

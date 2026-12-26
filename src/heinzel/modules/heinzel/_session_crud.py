@@ -4,11 +4,13 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._activity",
     "heinzel.modules.heinzel._job_reader",
     "heinzel.modules.heinzel._job_records",
+    "heinzel.modules.heinzel._key_limit",
     "heinzel.modules.heinzel._left_turns",
     "heinzel.modules.heinzel._session_bodies",
     "heinzel.modules.heinzel._session_check_in",
     "heinzel.modules.heinzel._session_protocol",
     "heinzel.modules.heinzel._unanswered",
+    "heinzel.modules.heinzel._session_state",
 ]
 
 import base64
@@ -36,6 +38,7 @@ from heinzel.kernel._approval import (
 from heinzel.modules.heinzel._activity import OVERLOAD_QUEUE, ActivityFacts, activity, recently, run_counts
 from heinzel.modules.heinzel._job_reader import for_an_agent, for_its_reader
 from heinzel.modules.heinzel._job_records import open_asks
+from heinzel.modules.heinzel._key_limit import costs_so_far
 from heinzel.modules.heinzel._left_turns import left_messages, queue_head
 from heinzel.modules.heinzel._levels import HeinzelIntelligence, LevelChange
 from heinzel.modules.heinzel._personal_profile import PersonalProfile
@@ -77,6 +80,7 @@ from heinzel.modules.heinzel._session_models import (
     WakeScheduleView,
 )
 from heinzel.modules.heinzel._session_protocol import SessionRepository
+from heinzel.modules.heinzel._session_state import session_state
 from heinzel.modules.heinzel._unanswered import require_somebody_answers
 from heinzel.spec._model import BaseModel
 
@@ -340,17 +344,6 @@ def retired_after(events: list[SessionEvent], seq: int) -> bool:
     restore brings the Heinzel back with them paused, so only a new approval through its own proof path resumes one.
     """
     return any(event.kind == "heinzel.retired" and event.seq > seq for event in events)
-
-
-def _session_state(
-    schedule: WakeScheduleView | None, *, retired: bool = False
-) -> Literal["proposed", "awake", "paused", "retired"]:
-    """Project a retired Heinzel as retired, and an unapproved schedule as proposed, not as one the person paused."""
-    if retired:
-        return "retired"
-    if schedule is None or schedule.status == "proposed":
-        return "proposed"
-    return "awake" if schedule.status == "active" else "paused"
 
 
 class SessionCrud(ApprovalIssuer):
@@ -1745,22 +1738,14 @@ class SessionCrud(ApprovalIssuer):
             appearance=profile.appearance,
             profile_revision=revision,
             contract_version=approved,
-            state=_session_state(schedule, retired=is_retired(events)),
+            state=session_state(schedule, retired=is_retired(events)),
             contracts=contracts,
             schedule=schedule,
             last_seq=events[-1].seq if events else 0,
             messages=projected,
             queue_head=self.read_message(session_id, head) if head else None,
             set_aside=left_messages(events, projected),
-            costs=costs.model_copy(
-                update={
-                    "unknown_turns": costs.unknown_turns
-                    + sum(
-                        event.kind == "interactive.started" and event.data.get("billing") in {"plan", "api"}
-                        for event in events
-                    ),
-                }
-            ),
+            costs=costs_so_far(costs, events, self.clock()),
             has_more=more,
             next_cursor=next_cursor,
             next_after_seq=page[-1].seq if more else None,
@@ -1796,7 +1781,7 @@ class SessionCrud(ApprovalIssuer):
             contracts = self._contracts(head.session, events)
             schedule = self._schedule_view(head.session, events)
             approved = next((item.version for item in reversed(contracts) if item.status == "approved"), None)
-            state = _session_state(schedule, retired=is_retired(events))
+            state = session_state(schedule, retired=is_retired(events))
             runs = run_counts(events, now)
             # Reuses the schedule view already read. Drafts of the deleted captured-write preview stay unread.
             waiting = int(schedule is not None and schedule.status == "proposed") + open_asks(events)

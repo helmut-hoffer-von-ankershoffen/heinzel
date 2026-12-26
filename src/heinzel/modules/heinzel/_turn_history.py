@@ -146,9 +146,10 @@ class Summary:
     @classmethod
     def within(cls, room: int, text: str, older: Older) -> Self:
         """A summary of `older` that takes at most `room` bytes; one written longer is cut at its end and says so."""
-        cut = _size(text) > room
-        while _size(text) > room:
-            text = text[: len(text) * 9 // 10].rstrip() + "…"
+        cut, kept = _size(text) > room, text
+        while kept and _size(text) > room:  # with no room at all it ends at nothing
+            kept = kept[: len(kept) * 9 // 10]
+            text = f"{kept.rstrip()}…" if kept else ""
         return cls(text, older.through, older.messages, older.incomplete or cut)
 
     def entry(self) -> dict[str, Any]:
@@ -304,7 +305,7 @@ def _entry(
     role = (
         {"user": RUN_BEGAN, "assistant": RUN_WROTE}.get(item.role, item.role) if _of_a_run(event, events) else item.role
     )
-    return {"role": role, "text": item.text, **_steps_before_the_end(item, events)}
+    return {"role": role, "text": item.text, **_how_it_ended(item, events)}
 
 
 def _of_a_run(event: SessionEvent, events: list[SessionEvent]) -> bool:
@@ -327,19 +328,20 @@ def _size(value: object) -> int:
     return len(json.dumps(value, ensure_ascii=True).encode()) + 2
 
 
-def _steps_before_the_end(reply: "SessionMessage", events: list[SessionEvent]) -> dict[str, Any]:
-    """What an unfinished answer had already done, so that "Go on" need not begin anew.
+def _how_it_ended(reply: "SessionMessage", events: list[SessionEvent]) -> dict[str, Any]:
+    """That an answer ended early, and what it had already done.
 
+    So half a sentence is not taken for the Heinzel's word, and "Go on" need not begin anew.
     It is data of its own beside the answer's text, never a sentence to the model: hz's names of the tools and how each
     ended. What a tool answered is not repeated here.
     """
     # An hz that updated itself may still hold the message class from before an answer could end early (ADR 0180).
     ending = getattr(reply, "ending", None)
-    if ending is None or reply.turn_id is None:
+    if ending is None:
         return {}
-    counted = Counter(steps_of(events, reply.turn_id))
+    counted = Counter(steps_of(events, reply.turn_id) if reply.turn_id is not None else [])
     steps = [{"tool": name, "result": status, "times": times} for (name, status), times in counted.items()]
-    return {"ended_early": ending, "steps_already_made": steps[:_MOST_TOOLS]} if steps else {}
+    return {"ended_early": ending, **({"steps_already_made": steps[:_MOST_TOOLS]} if steps else {})}
 
 
 _KEPT = TypeAdapter(Summary)

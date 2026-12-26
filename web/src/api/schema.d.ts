@@ -89,6 +89,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/ai/access/remove-plugin-key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Remove the key a plugin's option keeps in your keychain.
+         * @description Remove the key a plugin's option keeps in your keychain.
+         *
+         *     Raises:
+         *         HeinzelError: If nothing takes a key by that name, or the keychain can't remove it.
+         */
+        post: operations["ai_access_remove_plugin_key"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/ai/access/set-key": {
         parameters: {
             query?: never;
@@ -106,6 +129,29 @@ export interface paths {
          *         HeinzelError: If the key is empty or the keychain can't keep it; never with the key in the message.
          */
         post: operations["ai_access_set_key"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ai/access/set-plugin-key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Give a plugin's option the key you typed; it is kept in your keychain and never shown again.
+         * @description Give a plugin's option the key you typed; it is kept in your keychain and never shown again.
+         *
+         *     Raises:
+         *         HeinzelError: If nothing takes a key by that name, or it can't be kept; never with the key in the message.
+         */
+        post: operations["ai_access_set_plugin_key"];
         delete?: never;
         options?: never;
         head?: never;
@@ -184,8 +230,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Show the tokens and cost of AI runs today and this week, by access, model, Heinzelmännchen or cause.
-         * @description Show the tokens and cost of AI runs today and this week, by access, model, Heinzelmännchen or cause.
+         * Show what AI runs used and cost today, this week and this month, by model, Heinzel, job or cause.
+         * @description Show what AI runs used and cost today, this week and this month, by model, Heinzel, job or cause.
          */
         get: operations["ai_usage"];
         put?: never;
@@ -588,6 +634,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/heinzel/changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show what changed about a Heinzel and its jobs: when, who did it, why, before and after.
+         * @description Show what changed about a Heinzel and its jobs: when, who did it, why, before and after.
+         *
+         *     Raises:
+         *         HeinzelError: If an agent asks.
+         */
+        get: operations["heinzel_changes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/heinzel/chat": {
         parameters: {
             query?: never;
@@ -842,6 +911,26 @@ export interface paths {
         get: operations["heinzel_discover"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/heinzel/go-on": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Let jobs that have used up their day go on today, for as much once more.
+         * @description Let jobs that have used up their day go on today, for as much once more.
+         */
+        post: operations["heinzel_go_on"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1105,6 +1194,29 @@ export interface paths {
         get: operations["heinzel_level"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/heinzel/limit-jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Say how much a Heinzel's jobs may use in a day; then they pause until tomorrow.
+         * @description Say how much a Heinzel's jobs may use in a day; then they pause until tomorrow.
+         *
+         *     Raises:
+         *         HeinzelError: If it isn't you, or the amount is less than a cent.
+         */
+        post: operations["heinzel_limit_jobs"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2254,6 +2366,26 @@ export interface paths {
         get: operations["heinzel_tool_activity"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/heinzel/undo-change": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take one change back; the old words, times or look count again at once.
+         * @description Take one change back; the old words, times or look count again at once.
+         */
+        post: operations["heinzel_undo_change"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6023,6 +6155,18 @@ export interface components {
              */
             fix: string;
             /**
+             * Goes To
+             * @description Who gets what you write and what your Heinzels read, e.g. `Anthropic`; empty when it doesn't say.
+             * @default
+             */
+            goes_to: string;
+            /**
+             * Heinzels
+             * @description Whether Heinzels can chat, use hz's tools and do their jobs through it.
+             * @default false
+             */
+            heinzels: boolean;
+            /**
              * Hosts
              * @description Hosts it passes prompts to, when known.
              */
@@ -6032,13 +6176,31 @@ export interface components {
              * @description Whether it is the AI access in use.
              */
             in_use: boolean;
+            /**
+             * Key
+             * @description Whether the API key a plugin's option takes is kept; none when it takes none.
+             */
+            key?: ("kept" | "missing") | null;
             /** @description The last `hz ai access test` of it, if any. */
             last_test?: components["schemas"]["LastTest"] | null;
+            /**
+             * Limits
+             * @description Whether each answer is billed and hz knows its price, so your limits in dollars hold.
+             * @default false
+             */
+            limits: boolean;
             /**
              * Model
              * @description The model it runs now, when it says.
              */
             model?: string | null;
+            /**
+             * Model Titles
+             * @description What a person reads for a model it lists, e.g. `Claude Sonnet 5.6`; its id where it has none.
+             */
+            model_titles?: {
+                [key: string]: string;
+            };
             /**
              * Models
              * @description Models it offers or is configured with.
@@ -6891,7 +7053,7 @@ export interface components {
         };
         /**
          * Answered
-         * @description How the Heinzel stands after an answer, and which one was made by it.
+         * @description How the Heinzel stands after an answer, and which one was made or changed by it.
          */
         Answered: {
             /** @description What it may use, as the person approved it. */
@@ -6901,6 +7063,8 @@ export interface components {
              * @description Its open questions, oldest first.
              */
             asks?: components["schemas"]["HeinzelAsk"][];
+            /** @description The other Heinzel a yes has changed, or null. */
+            changed?: components["schemas"]["ChangedHeinzel"] | null;
             /**
              * Created
              * @description The Heinzel a yes has made; null otherwise.
@@ -6916,6 +7080,8 @@ export interface components {
              * @description Its jobs, oldest first.
              */
             jobs?: components["schemas"]["JobView"][];
+            /** @description What its jobs may use in a day, and what they used today. */
+            limit: components["schemas"]["DayLimit"];
             /**
              * Problem
              * @description Why this Heinzel can't work now, such as the chosen AI; its jobs wait until then.
@@ -7198,6 +7364,11 @@ export interface components {
              * @description The selected installed AI backend.
              */
             backend: string;
+            /**
+             * Billing
+             * @description Who pays for the turn, when the plugin's models run on a subscription plan.
+             */
+            billing?: ("plan" | "api") | null;
             /**
              * Capabilities
              * @description Capabilities the selected adapter has proved it supports.
@@ -8096,6 +8267,44 @@ export interface components {
             until: number;
         };
         /**
+         * ChangePart
+         * @description One thing that is different.
+         */
+        ChangePart: {
+            /**
+             * Now
+             * @description After, in full; empty when there is nothing.
+             */
+            now: string;
+            /**
+             * Was
+             * @description Before, in full; empty when there was nothing.
+             */
+            was: string;
+            /**
+             * What
+             * @description What it is.
+             * @enum {string}
+             */
+            what: "role" | "name" | "look" | "title" | "task" | "when" | "tell" | "thinking" | "today" | "state";
+        };
+        /**
+         * ChangeRef
+         * @description Another change, in one line.
+         */
+        ChangeRef: {
+            /**
+             * Change Id
+             * @description That change.
+             */
+            change_id: string;
+            /**
+             * Line
+             * @description What it changed.
+             */
+            line: string;
+        };
+        /**
          * Changed
          * @description The meeting shown a moment ago changed: said once, quietly.
          */
@@ -8126,6 +8335,33 @@ export interface components {
              * @description When it was to start, in epoch seconds.
              */
             was: number;
+        };
+        /**
+         * ChangedHeinzel
+         * @description Another Heinzel that a yes has changed.
+         */
+        ChangedHeinzel: {
+            /**
+             * Changes
+             * @description What changed about it, as `changes` names it, each with an Undo.
+             */
+            changes?: string[];
+            /**
+             * Name
+             * @description Its name.
+             */
+            name: string;
+            /**
+             * Retired
+             * @description Whether it is retired now; `restore` brings it back.
+             * @default false
+             */
+            retired: boolean;
+            /**
+             * Session Id
+             * @description The one that changed.
+             */
+            session_id: string;
         };
         /**
          * Channel
@@ -10685,6 +10921,68 @@ export interface components {
             session_id: string;
         };
         /**
+         * DayAsk
+         * @description What a Heinzel asks about the limit of its jobs' day.
+         */
+        DayAsk: {
+            /**
+             * Go On
+             * @description Let the jobs go on today, for as much once more.
+             * @default false
+             */
+            go_on: boolean;
+            /**
+             * No Limit
+             * @description No limit from then on.
+             * @default false
+             */
+            no_limit: boolean;
+            /**
+             * Usd
+             * @description So many US dollars a day; null: that stays as it is.
+             */
+            usd?: number | null;
+        };
+        /**
+         * DayLimit
+         * @description How much the jobs of a Heinzel may use in one day, and how today stands.
+         */
+        DayLimit: {
+            /**
+             * Counted Usd
+             * @description The part of it that counts against the limit: what they used since the person let them go on.
+             * @default 0
+             */
+            counted_usd: number;
+            /**
+             * Unpriced
+             * @description Whether hz knows no price for the AI that did the latest run: then the limit can't hold the jobs.
+             * @default false
+             */
+            unpriced: boolean;
+            /**
+             * Until
+             * @description When the jobs go on by themselves, if they have used up their day; null otherwise.
+             */
+            until?: string | null;
+            /**
+             * Usd
+             * @description In US dollars, on a plan at list prices; null: no limit.
+             */
+            usd: number | null;
+            /**
+             * Used Usd
+             * @description What today's runs have used so far.
+             */
+            used_usd: number;
+            /**
+             * Went On
+             * @description How often the person let them go on today all the same.
+             * @default 0
+             */
+            went_on: number;
+        };
+        /**
          * DayLine
          * @description One fact about your day at that time; the client words it.
          */
@@ -12367,7 +12665,7 @@ export interface components {
             access?: components["schemas"]["heinzel__modules__heinzel___job_models__Access"] | null;
             /**
              * After Reading
-             * @description Whether the Heinzel had read or heard private data when it wrote this: a mail or a calendar entry may hold a stranger's words, so say that beside the question. `why` is empty then.
+             * @description Whether the Heinzel had read or heard private data or something from outside when it wrote this: a mail, a page or a tool's answer may hold a stranger's words, so say that beside the question. `why` is empty then.
              * @default false
              */
             after_reading: boolean;
@@ -12388,6 +12686,8 @@ export interface components {
              * @enum {string}
              */
             by: "heinzel" | "person";
+            /** @description What its jobs may use in a day (ADR 0203). */
+            day?: components["schemas"]["DayAsk"] | null;
             /**
              * Digest
              * @description What the press must name.
@@ -12399,11 +12699,17 @@ export interface components {
             heinzel?: components["schemas"]["NewHeinzel"] | null;
             /** @description One of its own jobs as it would be after a yes. A Heinzel asks for that once it has read private data; before, it changes the words and times of its job at once. */
             job?: components["schemas"]["HeinzelJob"] | null;
+            /** @description How that other Heinzel looks. */
+            look?: components["schemas"]["HeinzelAppearance"] | null;
+            /** @description A change of another Heinzel: said in its own chat it counts at once, said here it takes a yes. `was` is that job as it stands today. */
+            other?: components["schemas"]["OtherHeinzel"] | null;
             /**
              * Problem
-             * @description Why the other Heinzel could not work now, such as the chosen AI; null when it can.
+             * @description Why a yes would not do it now, such as the chosen AI, or another Heinzel that is retired by now; null when it would.
              */
             problem?: string | null;
+            /** @description What it would be there for after a yes. It asks for that, as for a job, once it has heard words somebody else may have written. */
+            role?: components["schemas"]["HeinzelRole"] | null;
             /**
              * Session Id
              * @description The Heinzel that asks, or that the person changes.
@@ -12416,14 +12722,139 @@ export interface components {
              * @enum {string}
              */
             state: "open" | "yes" | "no";
+            /**
+             * Touches
+             * @description The jobs of the other Heinzel it is about, as they stand today.
+             */
+            touches?: components["schemas"]["HeinzelJob"][];
             /** @description That job as it stands today, to show what is new. */
             was?: components["schemas"]["HeinzelJob"] | null;
+            /**
+             * Was Role
+             * @description What it is there for today, to show what is new.
+             * @default
+             */
+            was_role: string;
             /**
              * Why
              * @description The reason, in the Heinzel's own words.
              * @default
              */
             why: string;
+        };
+        /**
+         * HeinzelChange
+         * @description One change of what a Heinzel is there for, its name, its look or one of its jobs.
+         */
+        HeinzelChange: {
+            /**
+             * After Reading
+             * @description Whether the Heinzel had read or heard private data or something from outside when it wrote this: a mail, a page or a tool's answer may hold a stranger's words.
+             * @default false
+             */
+            after_reading: boolean;
+            /**
+             * Asked
+             * @description Whether the person said yes to it on a card.
+             * @default false
+             */
+            asked: boolean;
+            /**
+             * At
+             * Format: date-time
+             * @description When it happened.
+             */
+            at: string;
+            /**
+             * By
+             * @description Who did it.
+             * @enum {string}
+             */
+            by: "person" | "heinzel";
+            /**
+             * Change Id
+             * @description This change.
+             */
+            change_id: string;
+            /**
+             * Job Id
+             * @description The job; null for the Heinzel itself.
+             */
+            job_id?: string | null;
+            /**
+             * Kind
+             * @description Whether a job came or went, or was changed.
+             * @enum {string}
+             */
+            kind: "changed" | "made" | "removed";
+            /**
+             * Line
+             * @description What changed, in one line.
+             */
+            line: string;
+            /**
+             * No Undo
+             * @description Why there is no Undo, when that is not plain.
+             * @default
+             */
+            no_undo: string;
+            /**
+             * Parts
+             * @description Each thing, before and after.
+             */
+            parts?: components["schemas"]["ChangePart"][];
+            /**
+             * Title
+             * @description The job's name then.
+             * @default
+             */
+            title: string;
+            /**
+             * Turn Id
+             * @description The turn of its chat in which it happened.
+             */
+            turn_id?: string | null;
+            /** @description What Undo would do; null when there is none. */
+            undo?: components["schemas"]["UndoOffer"] | null;
+            /**
+             * Undoes
+             * @description The changes this one took back.
+             */
+            undoes?: string[];
+            /**
+             * Undone
+             * @description Whether it was taken back.
+             * @default false
+             */
+            undone: boolean;
+            /**
+             * Why
+             * @description Why, in the Heinzel's own words; empty when nobody said.
+             * @default
+             */
+            why: string;
+        };
+        /**
+         * HeinzelChanges
+         * @description What changed about a Heinzel, the newest first. What it may use is not among it, and no Undo gives that back.
+         */
+        HeinzelChanges: {
+            /**
+             * Changes
+             * @description Each change.
+             */
+            changes?: components["schemas"]["HeinzelChange"][];
+            /**
+             * More
+             * @description Whether there are older ones.
+             * @default false
+             */
+            more: boolean;
+            /**
+             * Session Id
+             * @description The Heinzel.
+             */
+            session_id: string;
         };
         /**
          * HeinzelJob
@@ -12447,6 +12878,11 @@ export interface components {
              * @enum {string}
              */
             tell: "needs-you" | "every-time" | "never";
+            /**
+             * Thinking
+             * @description How hard it thinks in each run, as the person said it; null: hz chooses by what the job needs.
+             */
+            thinking?: ("quick" | "normal" | "thorough") | null;
             /**
              * Title
              * @description A short name for the job.
@@ -12483,6 +12919,8 @@ export interface components {
              * @description Its jobs, oldest first.
              */
             jobs?: components["schemas"]["JobView"][];
+            /** @description What its jobs may use in a day, and what they used today. */
+            limit: components["schemas"]["DayLimit"];
             /**
              * Problem
              * @description Why this Heinzel can't work now, such as the chosen AI; its jobs wait until then.
@@ -12586,6 +13024,17 @@ export interface components {
              * @description The colour of its shirt; none leaves it to the theme.
              */
             shirt?: ("green" | "blue" | "purple" | "red-brown" | "ochre" | "teal" | "slate" | "rose") | null;
+        };
+        /**
+         * HeinzelRole
+         * @description What a Heinzel is there for: the words it works by, in its chat and in each of its runs.
+         */
+        HeinzelRole: {
+            /**
+             * Words
+             * @description In plain words.
+             */
+            words: string;
         };
         /**
          * HeinzelSummary
@@ -13282,10 +13731,20 @@ export interface components {
          */
         JobRun: {
             /**
+             * Cost Usd
+             * @description What it cost in US dollars, on a plan what it is worth at list prices; null when not known.
+             */
+            cost_usd?: number | null;
+            /**
              * Job Id
              * @description The job.
              */
             job_id: string;
+            /**
+             * Limit
+             * @description The setting whose limit in dollars ended it, e.g. `heinzel.message_max_usd`.
+             */
+            limit?: string | null;
             /**
              * Meant For
              * @description The time it was due; null for the first one after a yes and for Try it now.
@@ -13379,6 +13838,12 @@ export interface components {
              */
             next_run?: string | null;
             /**
+             * Saved
+             * @description Which writing of it this is; save-job takes it as `saw`.
+             * @default 0
+             */
+            saved: number;
+            /**
              * State
              * @description Whether its times count.
              * @enum {string}
@@ -13400,6 +13865,16 @@ export interface components {
              * @description Instead of clock times: every so many minutes.
              */
             every_minutes?: number | null;
+            /**
+             * First
+             * @description With every so many minutes: the first time of the day, e.g. 08:00; null means day and night.
+             */
+            first?: string | null;
+            /**
+             * Last
+             * @description With `first`: no run after this time, one exactly then counts; before `first` it is the next day.
+             */
+            last?: string | null;
             /**
              * Times
              * @description Clock times, HH:MM.
@@ -13469,12 +13944,12 @@ export interface components {
         };
         /**
          * KeyState
-         * @description Whether the Model API's key is stored in the credentials store; never the key itself.
+         * @description Whether a key is stored in the credentials store; never the key itself.
          */
         KeyState: {
             /**
              * Stored
-             * @description Whether a key is kept for the Model API (`ai.access api-key`).
+             * @description Whether a key is kept for the Model API or a plugin's option.
              */
             stored: boolean;
         };
@@ -13707,6 +14182,11 @@ export interface components {
              * @enum {string}
              */
             level: "auto" | "low" | "medium" | "high";
+            /**
+             * Limit
+             * @description The setting whose limit in dollars is that reason, e.g. `heinzel.session_max_usd`.
+             */
+            limit?: string | null;
             /**
              * Model
              * @description Its exact model, an advanced choice that wins over the level; none for none.
@@ -15519,6 +15999,40 @@ export interface components {
              * @description Why it stands first: a hint only. Null on the others, or when nothing speaks for it.
              */
             why?: ("organise" | "required" | "smaller") | null;
+        };
+        /**
+         * OtherHeinzel
+         * @description A change of another Heinzel that its person said to this one.
+         */
+        OtherHeinzel: {
+            /** @description Its job as it would be after a yes; null when only its state changes. */
+            job?: components["schemas"]["HeinzelJob"] | null;
+            /**
+             * Job Id
+             * @description The one job it is about; null for all of them.
+             */
+            job_id?: string | null;
+            /**
+             * Name
+             * @description Its name.
+             */
+            name: string;
+            /**
+             * Session Id
+             * @description The Heinzel that would change.
+             */
+            session_id: string;
+            /**
+             * Several
+             * @description Whether it has other jobs too, so the card says which one it is.
+             * @default false
+             */
+            several: boolean;
+            /**
+             * State
+             * @description Whether it pauses, goes on or is retired; null when that stays as it is.
+             */
+            state?: ("pause" | "resume" | "retire") | null;
         };
         /**
          * Overlap
@@ -18858,18 +19372,30 @@ export interface components {
          */
         SessionCosts: {
             /**
+             * All Month Max Usd
+             * @description The most all Heinzels together may cost in a month when a key pays, in US dollars.
+             * @default 20
+             */
+            all_month_max_usd: number;
+            /**
+             * Jobs Day Max Usd
+             * @description The most its jobs may use in a day, in US dollars at list prices, on a plan too.
+             * @default 1
+             */
+            jobs_day_max_usd: number;
+            /**
              * Message Max Usd
-             * @description The current allowed cap for the next model turn.
+             * @description The most the next answer may cost when a key pays, in US dollars.
              */
             message_max_usd: number;
             /**
              * Session Max Usd
-             * @description The current policy cap for the whole conversation.
+             * @description The most it may cost in a month when a key pays, in US dollars.
              */
             session_max_usd: number;
             /**
              * Spent Usd
-             * @description Accounted usage in US dollars across this conversation.
+             * @description What a key paid for this Heinzel this month, in US dollars at list prices.
              * @default 0
              */
             spent_usd: number;
@@ -18920,8 +19446,14 @@ export interface components {
              */
             blocks?: (components["schemas"]["TextBlock"] | components["schemas"]["RendererBlock"] | components["schemas"]["ReferenceBlock"])[];
             /**
+             * Changed
+             * @description Whether the Heinzel changed itself or its jobs in the turn of this answer; `changes` says what.
+             * @default false
+             */
+            changed: boolean;
+            /**
              * Cost Usd
-             * @description Reported or priced cost in US dollars; absent when unknown.
+             * @description What it cost in US dollars, on a plan what it is worth at list prices; absent when unknown.
              */
             cost_usd?: number | null;
             /**
@@ -18937,12 +19469,23 @@ export interface components {
             /** @description The job's run this message belongs to; null for everything else. */
             job_run?: components["schemas"]["MessageJobRun"] | null;
             /**
+             * Limit
+             * @description The setting whose limit in dollars ended it, e.g. `heinzel.message_max_usd`.
+             */
+            limit?: string | null;
+            /**
              * Origin
              * @description Authenticated acceptance channel if recorded; not proof of human authorship or permission.
              * @default unknown
              * @enum {string}
              */
             origin: "unknown" | "cli" | "mcp-stdio" | "daemon" | "api-bearer" | "web-session" | "web-device" | "self-chat";
+            /**
+             * Problem
+             * @description What was wrong when the AI ended it, as the end of a sentence.
+             * @default
+             */
+            problem: string;
             /**
              * Role
              * @description Who produced this visible message.
@@ -18982,6 +19525,8 @@ export interface components {
              * @description The owning turn id, when one has been assigned.
              */
             turn_id?: string | null;
+            /** @description What the AI read and wrote for this reply, if recorded. */
+            used?: components["schemas"]["TurnUse"] | null;
         };
         /**
          * SessionSnapshot
@@ -22115,6 +22660,62 @@ export interface components {
             title: string;
         };
         /**
+         * TurnUse
+         * @description What the AI read and wrote for one answer, all its requests together.
+         */
+        TurnUse: {
+            /**
+             * Cache Read Tokens
+             * @description Tokens it read again from its cache, at a tenth.
+             * @default 0
+             */
+            cache_read_tokens: number;
+            /**
+             * Cache Write Tokens
+             * @description Tokens it read and kept in its cache.
+             * @default 0
+             */
+            cache_write_tokens: number;
+            /**
+             * Input Tokens
+             * @description Tokens it read anew.
+             * @default 0
+             */
+            input_tokens: number;
+            /**
+             * Model
+             * @description The model that wrote most of it, when reported.
+             */
+            model?: string | null;
+            /**
+             * Output Tokens
+             * @description Tokens it wrote.
+             * @default 0
+             */
+            output_tokens: number;
+            /**
+             * Requests
+             * @description How often the AI was asked.
+             */
+            requests: number;
+        };
+        /**
+         * UndoOffer
+         * @description What one press on Undo would do.
+         */
+        UndoOffer: {
+            /**
+             * Also
+             * @description Later changes of the same thing that go too, newest first; the press must name exactly these.
+             */
+            also?: components["schemas"]["ChangeRef"][];
+            /**
+             * Result
+             * @description What will be different then: as it is today, and as it will be. Empty when a job comes or goes.
+             */
+            result?: components["schemas"]["ChangePart"][];
+        };
+        /**
          * Uninstalled
          * @description What `uninstall` removed.
          */
@@ -22294,12 +22895,12 @@ export interface components {
         };
         /**
          * UsageReport
-         * @description Today's and this week's tokens and cost, and one period broken down by access, model, Heinzelmännchen, cause.
+         * @description Tokens and cost of today, the week and the month, and one period broken down by each dimension.
          */
         UsageReport: {
             /**
              * Breakdowns
-             * @description The period's rows by access, model, Heinzelmännchen and cause, most tokens first.
+             * @description The period's rows by access, model, Heinzel, cause and job, most tokens first.
              */
             breakdowns: {
                 [key: string]: components["schemas"]["UsageRow"][];
@@ -22311,10 +22912,10 @@ export interface components {
             budget_usd: number;
             /**
              * By
-             * @description The breakdown the CLI shows; all four are in `breakdowns`.
+             * @description The breakdown the CLI shows; all of them are in `breakdowns`.
              * @enum {string}
              */
-            by: "access" | "model" | "heinzel" | "cause";
+            by: "access" | "model" | "heinzel" | "cause" | "job";
             /**
              * Label
              * @description A short label for a status item, e.g. `182k tok`.
@@ -22322,15 +22923,17 @@ export interface components {
             label: string;
             /**
              * Level
-             * @description Today's cost against the daily budget, 0 to 1 (capped), for a meter.
+             * @description What today is billed, without what a plan covers, against the daily budget, 0 to 1, for a meter.
              */
             level: number;
+            /** @description Since the first of this month. */
+            month: components["schemas"]["UsageTotal"];
             /**
              * Period
-             * @description The period the breakdowns cover: `today` or `week` (the last seven days).
+             * @description The period the breakdowns cover: `today`, `week` (the last seven days) or `month` (since the 1st).
              * @enum {string}
              */
-            period: "today" | "week";
+            period: "today" | "week" | "month";
             /** @description Since local midnight. */
             today: components["schemas"]["UsageTotal"];
             /**
@@ -22344,14 +22947,19 @@ export interface components {
         };
         /**
          * UsageRow
-         * @description What one access option, model, Heinzelmännchen or cause spent in the period.
+         * @description What one access option, model, Heinzel, cause or job spent in the period.
          */
         UsageRow: {
             /**
              * Cost Usd
-             * @description What the runs that report a cost cost, in US dollars.
+             * @description What the runs that report a cost cost, or are worth on a plan, in US dollars.
              */
             cost_usd: number;
+            /**
+             * Covered Usd
+             * @description The part of `cost_usd` that a subscription covers: nobody is billed for it.
+             */
+            covered_usd: number;
             /**
              * Input Tokens
              * @description Tokens sent, without cache reads.
@@ -22359,9 +22967,19 @@ export interface components {
             input_tokens: number;
             /**
              * Key
-             * @description The access option, model, Heinzelmännchen or cause; `unknown` when not reported.
+             * @description The access option, model or cause; for a Heinzel the id of its chat, for a job that id, `/` and the job's; `unknown` when not reported.
              */
             key: string;
+            /**
+             * Name
+             * @description What people call it: the latest name of the Heinzel or job, else the key.
+             */
+            name: string;
+            /**
+             * Of
+             * @description For a job, the name of its Heinzel.
+             */
+            of?: string | null;
             /**
              * Output Tokens
              * @description Tokens produced.
@@ -22369,7 +22987,7 @@ export interface components {
             output_tokens: number;
             /**
              * Runs
-             * @description Runs counted.
+             * @description Runs counted; all requests for one answer are one run.
              */
             runs: number;
             /**
@@ -22379,7 +22997,7 @@ export interface components {
             tokens: number;
             /**
              * Unpriced
-             * @description Runs that reported no cost, so the cost is at least `cost_usd`.
+             * @description Requests that reported no cost, so the cost is at least `cost_usd`.
              */
             unpriced: number;
         };
@@ -22390,18 +23008,23 @@ export interface components {
         UsageTotal: {
             /**
              * Cost Usd
-             * @description What the priced runs cost, in US dollars.
+             * @description What the priced runs cost, or are worth on a plan, in US dollars.
              */
             cost_usd: number;
             /**
+             * Covered Usd
+             * @description The part of `cost_usd` that a subscription covers: nobody is billed for it.
+             */
+            covered_usd: number;
+            /**
              * Runs
-             * @description Runs counted.
+             * @description Runs counted; all requests for one answer are one run.
              */
             runs: number;
             /**
              * Since
              * Format: date-time
-             * @description The start of the period, in UTC: local midnight today, or seven days ago.
+             * @description The start of the period, in UTC: local midnight today, seven days ago, or the first of the month.
              */
             since: string;
             /**
@@ -22411,7 +23034,7 @@ export interface components {
             tokens: number;
             /**
              * Unpriced
-             * @description Runs that reported no cost.
+             * @description Requests that reported no cost.
              */
             unpriced: number;
         };
@@ -23253,8 +23876,30 @@ export interface components {
         };
         /** ai_access_remove_key_Input */
         ai_access_remove_key_Input: Record<string, never>;
+        /** ai_access_remove_plugin_key_Input */
+        ai_access_remove_plugin_key_Input: {
+            /**
+             * Option
+             * @description The plugin's option the key is for.
+             */
+            option: string;
+        };
         /** ai_access_set_key_Input */
         ai_access_set_key_Input: {
+            /**
+             * Value
+             * Format: password
+             * @description The API key, as the vendor shows it.
+             */
+            value: string;
+        };
+        /** ai_access_set_plugin_key_Input */
+        ai_access_set_plugin_key_Input: {
+            /**
+             * Option
+             * @description The plugin's option the key is for.
+             */
+            option: string;
             /**
              * Value
              * Format: password
@@ -23677,9 +24322,30 @@ export interface components {
              */
             when_busy: "follow_up" | "steer";
         };
+        /** heinzel_go_on_Input */
+        heinzel_go_on_Input: {
+            /**
+             * Session Id
+             * @description The stable personal session id returned by new-chat or sessions.
+             */
+            session_id: string;
+        };
         /** heinzel_indexed_conversation_search_Input */
         heinzel_indexed_conversation_search_Input: {
             request: components["schemas"]["HistorySearchRequest"];
+        };
+        /** heinzel_limit_jobs_Input */
+        heinzel_limit_jobs_Input: {
+            /**
+             * Session Id
+             * @description The stable personal session id returned by new-chat or sessions.
+             */
+            session_id: string;
+            /**
+             * Usd
+             * @description US dollars a day at list prices, like 2.50; none: no limit.
+             */
+            usd: string;
         };
         /** heinzel_new_chat_Input */
         heinzel_new_chat_Input: {
@@ -24234,11 +24900,29 @@ export interface components {
              */
             every_minutes?: number | null;
             /**
+             * First
+             * @description With every so many minutes: not before this time, like 08:00.
+             * @default
+             */
+            first: string;
+            /**
              * Job Id
              * @description The job this replaces; empty: a new one.
              * @default
              */
             job_id: string;
+            /**
+             * Last
+             * @description And not after this one, like 22:00.
+             * @default
+             */
+            last: string;
+            /**
+             * Saw
+             * @description Its `saved` as you saw it: only what you changed since counts. 0: all of it.
+             * @default 0
+             */
+            saw: number;
             /**
              * Session Id
              * @description The stable personal session id returned by new-chat or sessions.
@@ -24256,6 +24940,11 @@ export interface components {
              * @enum {string}
              */
             tell: "needs-you" | "every-time" | "never";
+            /**
+             * Thinking
+             * @description How hard it thinks in each run; empty: hz chooses by the job.
+             */
+            thinking?: ("quick" | "normal" | "thorough") | null;
             /**
              * Title
              * @description Its name; empty: the first words of the task.
@@ -24358,6 +25047,11 @@ export interface components {
              */
             role: string;
             /**
+             * Saw
+             * @description The words you write this over; others by now: refused.
+             */
+            saw?: string | null;
+            /**
              * Session Id
              * @description The stable personal session id returned by new-chat or sessions.
              */
@@ -24417,6 +25111,30 @@ export interface components {
              * @enum {string}
              */
             kind: "work-items" | "mail" | "calendar" | "documents";
+            /**
+             * Session Id
+             * @description The stable personal session id returned by new-chat or sessions.
+             */
+            session_id: string;
+        };
+        /** heinzel_undo_change_Input */
+        heinzel_undo_change_Input: {
+            /**
+             * Also
+             * @description Every later change that goes with it, as `changes` names them.
+             */
+            also?: string[] | null;
+            /**
+             * Change Id
+             * @description The change, as `changes` names it.
+             */
+            change_id: string;
+            /**
+             * Newest
+             * @description The newest change you saw; refused when the same thing changed since.
+             * @default
+             */
+            newest: string;
             /**
              * Session Id
              * @description The stable personal session id returned by new-chat or sessions.
@@ -24869,7 +25587,10 @@ export type SchemaCapabilityUse = components['schemas']['CapabilityUse'];
 export type SchemaCardWidget = components['schemas']['CardWidget'];
 export type SchemaCatchUp = components['schemas']['CatchUp'];
 export type SchemaChain = components['schemas']['Chain'];
+export type SchemaChangePart = components['schemas']['ChangePart'];
+export type SchemaChangeRef = components['schemas']['ChangeRef'];
 export type SchemaChanged = components['schemas']['Changed'];
+export type SchemaChangedHeinzel = components['schemas']['ChangedHeinzel'];
 export type SchemaChannel = components['schemas']['Channel'];
 export type SchemaChannelReport = components['schemas']['ChannelReport'];
 export type SchemaChannelTarget = components['schemas']['ChannelTarget'];
@@ -24936,6 +25657,8 @@ export type SchemaDataMissed = components['schemas']['DataMissed'];
 export type SchemaDataQuestion = components['schemas']['DataQuestion'];
 export type SchemaDataRight = components['schemas']['DataRight'];
 export type SchemaDataRights = components['schemas']['DataRights'];
+export type SchemaDayAsk = components['schemas']['DayAsk'];
+export type SchemaDayLimit = components['schemas']['DayLimit'];
 export type SchemaDayLine = components['schemas']['DayLine'];
 export type SchemaDefaultView = components['schemas']['DefaultView'];
 export type SchemaDelivered = components['schemas']['Delivered'];
@@ -24983,10 +25706,13 @@ export type SchemaHeadline = components['schemas']['Headline'];
 export type SchemaHealthReport = components['schemas']['HealthReport'];
 export type SchemaHeinzelAppearance = components['schemas']['HeinzelAppearance'];
 export type SchemaHeinzelAsk = components['schemas']['HeinzelAsk'];
+export type SchemaHeinzelChange = components['schemas']['HeinzelChange'];
+export type SchemaHeinzelChanges = components['schemas']['HeinzelChanges'];
 export type SchemaHeinzelJob = components['schemas']['HeinzelJob'];
 export type SchemaHeinzelJobs = components['schemas']['HeinzelJobs'];
 export type SchemaHeinzelList = components['schemas']['HeinzelList'];
 export type SchemaHeinzelLook = components['schemas']['HeinzelLook'];
+export type SchemaHeinzelRole = components['schemas']['HeinzelRole'];
 export type SchemaHeinzelSummary = components['schemas']['HeinzelSummary'];
 export type SchemaHintProblem = components['schemas']['HintProblem'];
 export type SchemaHintView = components['schemas']['HintView'];
@@ -25074,6 +25800,7 @@ export type SchemaOperationAudience = components['schemas']['OperationAudience']
 export type SchemaOperationCall = components['schemas']['OperationCall'];
 export type SchemaOperationDoc = components['schemas']['OperationDoc'];
 export type SchemaOption = components['schemas']['Option'];
+export type SchemaOtherHeinzel = components['schemas']['OtherHeinzel'];
 export type SchemaOverlap = components['schemas']['Overlap'];
 export type SchemaOwnerNoticeTarget = components['schemas']['OwnerNoticeTarget'];
 export type SchemaParameterDoc = components['schemas']['ParameterDoc'];
@@ -25252,6 +25979,8 @@ export type SchemaToolActivity = components['schemas']['ToolActivity'];
 export type SchemaToolReference = components['schemas']['ToolReference'];
 export type SchemaTurnLevel = components['schemas']['TurnLevel'];
 export type SchemaTurnStep = components['schemas']['TurnStep'];
+export type SchemaTurnUse = components['schemas']['TurnUse'];
+export type SchemaUndoOffer = components['schemas']['UndoOffer'];
 export type SchemaUninstalled = components['schemas']['Uninstalled'];
 export type SchemaUnmaintained = components['schemas']['Unmaintained'];
 export type SchemaUpdatePlan = components['schemas']['UpdatePlan'];
@@ -25283,7 +26012,9 @@ export type SchemaWorkspaceMachine = components['schemas']['WorkspaceMachine'];
 export type SchemaWorkspaceVersion = components['schemas']['WorkspaceVersion'];
 export type SchemaWorkspaceWebVersion = components['schemas']['WorkspaceWebVersion'];
 export type SchemaAiAccessRemoveKeyInput = components['schemas']['ai_access_remove_key_Input'];
+export type SchemaAiAccessRemovePluginKeyInput = components['schemas']['ai_access_remove_plugin_key_Input'];
 export type SchemaAiAccessSetKeyInput = components['schemas']['ai_access_set_key_Input'];
+export type SchemaAiAccessSetPluginKeyInput = components['schemas']['ai_access_set_plugin_key_Input'];
 export type SchemaHeinzelModulesGraphModelsWaiting = components['schemas']['heinzel__modules__graph___models__Waiting'];
 export type SchemaHeinzelModulesHeinzelJobModelsAccess = components['schemas']['heinzel__modules__heinzel___job_models__Access'];
 export type SchemaHeinzelModulesSystemConnectorModelsAccess = components['schemas']['heinzel__modules__system__connector___models__Access'];
@@ -25304,7 +26035,9 @@ export type SchemaHeinzelAskAccessInput = components['schemas']['heinzel_ask_acc
 export type SchemaHeinzelAssociateArtifactInput = components['schemas']['heinzel_associate_artifact_Input'];
 export type SchemaHeinzelCalendarHeinzelChooseInput = components['schemas']['heinzel_calendar_heinzel_choose_Input'];
 export type SchemaHeinzelChatInput = components['schemas']['heinzel_chat_Input'];
+export type SchemaHeinzelGoOnInput = components['schemas']['heinzel_go_on_Input'];
 export type SchemaHeinzelIndexedConversationSearchInput = components['schemas']['heinzel_indexed_conversation_search_Input'];
+export type SchemaHeinzelLimitJobsInput = components['schemas']['heinzel_limit_jobs_Input'];
 export type SchemaHeinzelNewChatInput = components['schemas']['heinzel_new_chat_Input'];
 export type SchemaHeinzelPauseAgentScheduleInput = components['schemas']['heinzel_pause_agent_schedule_Input'];
 export type SchemaHeinzelPauseJobInput = components['schemas']['heinzel_pause_job_Input'];
@@ -25343,6 +26076,7 @@ export type SchemaHeinzelShareDraftLinkInput = components['schemas']['heinzel_sh
 export type SchemaHeinzelStopChatTurnInput = components['schemas']['heinzel_stop_chat_turn_Input'];
 export type SchemaHeinzelTakeAccessInput = components['schemas']['heinzel_take_access_Input'];
 export type SchemaHeinzelTakeBackDataInput = components['schemas']['heinzel_take_back_data_Input'];
+export type SchemaHeinzelUndoChangeInput = components['schemas']['heinzel_undo_change_Input'];
 export type SchemaOrgAttentionWebActInput = components['schemas']['org_attention_web_act_Input'];
 export type SchemaOrgCalendarAnswerInput = components['schemas']['org_calendar_answer_Input'];
 export type SchemaOrgCalendarChooseInput = components['schemas']['org_calendar_choose_Input'];
@@ -25462,6 +26196,39 @@ export interface operations {
             };
         };
     };
+    ai_access_remove_plugin_key: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ai_access_remove_plugin_key_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeyState"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     ai_access_set_key: {
         parameters: {
             query?: never;
@@ -25472,6 +26239,39 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ai_access_set_key_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeyState"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ai_access_set_plugin_key: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ai_access_set_plugin_key_Input"];
             };
         };
         responses: {
@@ -25584,10 +26384,10 @@ export interface operations {
     ai_usage: {
         parameters: {
             query?: {
-                /** @description `today` (since local midnight) or `week` (the last seven days). */
-                period?: "today" | "week";
-                /** @description Break down by `access`, `model`, `heinzel` or `cause`. */
-                by?: "access" | "model" | "heinzel" | "cause";
+                /** @description `today` (since local midnight), `week` (the last seven days) or `month` (since the 1st). */
+                period?: "today" | "week" | "month";
+                /** @description Break down by `access`, `model`, `heinzel`, `cause` or `job`. */
+                by?: "access" | "model" | "heinzel" | "cause" | "job";
             };
             header?: never;
             path?: never;
@@ -26245,6 +27045,39 @@ export interface operations {
             };
         };
     };
+    heinzel_changes: {
+        parameters: {
+            query: {
+                session_id: string;
+                /** @description How many, newest first. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HeinzelChanges"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     heinzel_chat: {
         parameters: {
             query?: never;
@@ -26668,6 +27501,39 @@ export interface operations {
             };
         };
     };
+    heinzel_go_on: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["heinzel_go_on_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HeinzelJobs"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     heinzel_graph: {
         parameters: {
             query?: {
@@ -27056,6 +27922,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LevelView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_limit_jobs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["heinzel_limit_jobs_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HeinzelJobs"];
                 };
             };
             /** @description Validation Error */
@@ -28915,6 +29814,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UserToolActivity"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_undo_change: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["heinzel_undo_change_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HeinzelChanges"];
                 };
             };
             /** @description Validation Error */

@@ -60,7 +60,11 @@ def models(options: Adapters[AiAccess], view: CapabilityView) -> ModelList:
         title=status.title,
         billing=status.billing,
         models=[
-            ModelChoice(name=m, title=m.replace("-", " ").title(), available=m not in status.unavailable_models)
+            ModelChoice(
+                name=m,
+                title=status.model_titles.get(m) or m.replace("-", " ").title(),
+                available=m not in status.unavailable_models,
+            )
             for m in status.models
         ],
         efforts=[

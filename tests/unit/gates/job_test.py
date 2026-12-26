@@ -2,17 +2,19 @@
 
 from datetime import UTC, datetime
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import pytest
 
 from heinzel import SessionEvent
 from heinzel.kernel import HeinzelError
-from heinzel.modules.heinzel import _direct_tools, _job_operations, _job_reader
+from heinzel.modules.heinzel import _direct_tools, _job_operations, _job_reader, _older_in_memory
 from heinzel.modules.heinzel._job_journal import JobJournal, digest_of
 from heinzel.modules.heinzel._job_models import Access, HeinzelAsk, HeinzelJob, JobWhen, MayRead
 from heinzel.modules.heinzel._job_reads import reading_tools, refuse_unable
 from heinzel.modules.heinzel._job_records import ANSWERED, ASKED, PAUSED, REMOVED, RETIRED, SAVED, TAKEN
 from heinzel.modules.heinzel._job_runs import JobRuns
+from heinzel.modules.heinzel._job_tools import JobTools
 from heinzel.modules.heinzel._job_turn import JobRights
 from tests._fail_closed import Case, Gate, assert_fails_closed, give, ids, inner
 
@@ -76,6 +78,13 @@ def ask_unable(evidence, _world):
     return "passed"
 
 
+def ask_held(evidence, _world):
+    """What this process loaded before its files were replaced."""
+    with patch.multiple(_older_in_memory, JobJournal=evidence["journal"], JobWhen=evidence["times"]):
+        _older_in_memory.refuse_until_restarted()
+    return "passed"
+
+
 def ask_tool(evidence, world):
     """Whether one operation of hz is among the tools of a run that may read the calendar alone."""
     operation = SimpleNamespace(
@@ -95,10 +104,15 @@ def ask_right(evidence, _world):
     return JobRights(None, None, PIP, "turn", kinds=evidence["kinds"]).refusal("calendar")
 
 
+def ask_own_words(evidence, _world):
+    """Whether a time the person wrote still counts in a chat that has heard a stranger."""
+    rights = SimpleNamespace(reads_now=lambda: give(evidence["said"])) if evidence["knows"] else SimpleNamespace()
+    return JobTools._may_ask(SimpleNamespace(_reads_now=evidence["read"], _rights=rights))
+
+
 def ask_as(evidence, world, gate):
     caller = evidence["caller"]
-    for file in (_job_operations, _job_reader):
-        world.patch.setattr(file, "caller_or_none", lambda: caller and SimpleNamespace(kind=caller))
+    world.patch.setattr(_job_reader, "caller_or_none", lambda: caller and SimpleNamespace(kind=caller))
     owner = SimpleNamespace(id="owner")
     context = SimpleNamespace(
         authentication=evidence["way"],
@@ -184,6 +198,18 @@ GATES = [
         crash="the kind is a word of an installed module, checked when the module is loaded",
     ),
     Gate(
+        function=_older_in_memory.refuse_until_restarted,
+        ask=ask_held,
+        good=lambda: Case(journal=JobJournal, times=JobWhen),
+        parts=[],
+        also={
+            "an older journal saves whole jobs only": (("journal",), SimpleNamespace(save=None)),
+            "older times know no first and no last one": (("times",), SimpleNamespace(model_fields={"times": None})),
+        },
+        refusal=HeinzelError,
+        crash="both are classes this process has loaded",
+    ),
+    Gate(
         function=reading_tools,
         ask=ask_tool,
         good=lambda: Case(data="calendar", read_only=True, contained=True, ours=True, kinds={"calendar"}),
@@ -205,6 +231,17 @@ GATES = [
         good=lambda: Case(kinds=frozenset({"calendar"})),
         also={"another kind": (("kinds",), frozenset({"mail"})), "no kind": (("kinds",), frozenset())},
         refused=lambda said: isinstance(said, str) and said.startswith("Not read"),
+    ),
+    Gate(
+        function=JobTools._may_ask,
+        ask=ask_own_words,
+        good=lambda: Case(read=False, said=False, knows=True),
+        parts=[("read",), ("said",)],
+        also={
+            "a page or a server's answer came in just now": (("read",), True),
+            "the person's data came in just now": (("said",), True),
+            "an hz in memory that can't tell": (("knows",), False),
+        },
     ),
     Gate(
         function=_job_operations._pressed,

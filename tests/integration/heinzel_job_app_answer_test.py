@@ -22,6 +22,8 @@ TOKEN = "s3ssion-token-for-tests"
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
 RECORDED = Path(__file__).parents[2] / "web/src/test/heinzelJobsAnswer.json"
 PIP = "hz-01ARZ3NDEKTSV4RRFFQ69G5FAV"
+_WIDE = 120
+"""Where Biome breaks a line (`lineWidth` in web/biome.json), so that a list and the comma after it still fit."""
 FIXED = {"zone": "Europe/Berlin", "home": "/Users/ada", "readable": ["calendar", "work-items"], "service": False}
 """What is another one on each machine."""
 CLOCK = {
@@ -48,6 +50,17 @@ def _settled(text: str, session: str) -> str:
     return re.sub(r"\d{4}-\d\d-\d\dT[\d:.]+(?:Z|[+-]\d\d:\d\d)", "2026-03-04T12:00:00Z", text)
 
 
+def _as_the_linter_wants_it(answer: object) -> str:
+    """Biome puts a list of plain values on one line when it fits; `json.dumps` gives each a line of its own."""
+
+    def on_one_line(found: re.Match[str]) -> str:
+        line = f"{found[1]}[{re.sub(r',\n *', ', ', found[2])}]"
+        return line if len(line) < _WIDE else found[0]
+
+    text = json.dumps(answer, indent=2, ensure_ascii=False)
+    return re.sub(r"(?m)^(.*)\[\n *([^\[\]{}]*?)\n *\]", on_one_line, text) + "\n"
+
+
 def test_the_app_is_tested_with_the_answer_of_this_hz(kernel):
     app = WebHarness(kernel, token=TOKEN, port=8962).client()
 
@@ -67,7 +80,15 @@ def test_the_app_is_tested_with_the_answer_of_this_hz(kernel):
     assert answer.status_code == 200, answer.text
     now = json.loads(_settled(answer.text, pip))
     assert set(now) >= set(FIXED)
-    text = json.dumps(now | FIXED, indent=2, ensure_ascii=False) + "\n"
-    if not RECORDED.is_file() or json.loads(RECORDED.read_text(encoding="utf-8")) != json.loads(text):
-        RECORDED.write_text(text, encoding="utf-8")
-        pytest.fail(f"hz answers something else now; look at {RECORDED.name}, then run the app's tests and this again")
+    now |= FIXED
+    if not RECORDED.is_file() or json.loads(RECORDED.read_text(encoding="utf-8")) != now:
+        RECORDED.write_text(_as_the_linter_wants_it(now), encoding="utf-8")
+        pytest.fail(
+            f"hz answers something else now; look at {RECORDED.name}, run `npx biome format --write "
+            f"src/test/{RECORDED.name}` in web, then the app's tests and this again"
+        )
+
+
+def test_the_record_is_written_as_the_linter_wants_it():
+    recorded = RECORDED.read_text(encoding="utf-8")
+    assert _as_the_linter_wants_it(json.loads(recorded)) == recorded

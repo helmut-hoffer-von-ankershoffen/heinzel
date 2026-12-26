@@ -4,10 +4,12 @@ date: 2026-10-24
 implementation: built
 decision-makers: maintainer (direction), architect (evaluation and shape)
 amends: 0029, 0050
+amended-by: 0202
 amends-0029: an AI access option names the agent runner that serves it
 amends-0050: the heinzel model setting gives way to the ai routing
 related: 0018, 0028, 0030, 0037, 0039, 0041, 0044, 0045, 0049
 implemented-by: 92
+amended-by: 0203
 ---
 
 # 0057: AI access is a module: one choice like the theme, options are adapters of `ai-access`
@@ -213,3 +215,6 @@ status, tests one on request, and keeps `agent-runner` as the runner an option n
 - Open: whether `ai.access` options should also offer the endpoint (`endpoint()`) as a third protocol method or a
   separate capability once Pydantic AI consumes it; the recommendation is a method returning `None` for options
   without one.
+
+Amended 2026-12-25: an option says whether Heinzels can work through it, who gets the texts and who pays
+([ADR 0202](0202-a-heinzel-works-through-any-ai-that-can-run-it.md)).

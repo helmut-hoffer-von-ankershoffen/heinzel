@@ -75,11 +75,14 @@ def hz(kernel, *args: str):
 
 def test_tick_runs_due_jobs_writes_receipts_and_logs(kernel, calls, settings):
     report = json.loads(hz(kernel, "system", "daemon", "tick", "--json").output)
-    assert [(run["job"], run["disposition"]) for run in report["runs"]] == [("example:minutely", "rendered")]
+    ran = {run["job"]: run["disposition"] for run in report["runs"]}
+    # Packing is due every three hours, so a test run at that minute sees it too; it has nothing to pack here.
+    assert ran.pop(PACKING, "skipped") == "skipped"
+    assert ran == {"example:minutely": "rendered"}
     assert calls == ["minutely"]
     assert len(list((settings.data_dir / "receipts").glob("*.json"))) == 1
     logs = json.loads(hz(kernel, "system", "daemon", "logs", "--lines", "5", "--json").output)
-    assert logs[-1]["message"] == "tick done: 1 run(s)"
+    assert logs[-1]["message"] == f"tick done: {len(report['runs'])} run(s)"
     assert "tick done" in hz(kernel, "system", "daemon", "logs").output
 
 

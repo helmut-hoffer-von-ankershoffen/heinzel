@@ -44,7 +44,7 @@ export function MessageBox({
     try {
       const sessionId = to?.session_id ?? (await makeFirstHeinzel(client, SUGGESTED_NAMES[0], START_LOOK));
       // The first one's request stays open until its chat has the words, so sending again never makes a second.
-      if (queueDurableSend(sessionId, message) === "failed") throw new Error("The message could not be kept.");
+      if (queueDurableSend(sessionId, message, "typed") === "failed") throw new Error("The message could not be kept.");
       settleFirstHeinzel();
       rememberHeinzel(sessionId);
       setText("");

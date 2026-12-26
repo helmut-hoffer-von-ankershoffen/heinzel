@@ -17,7 +17,7 @@ import pydantic_ai
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, TypeAdapter, model_validator
 from pydantic_ai import Agent, Conversation, ConversationTypeAdapter, ModelRequestContext, RunContext, Tool
 from pydantic_ai.capabilities import AbstractCapability
-from pydantic_ai.exceptions import RunCancelled, RunTimedOut, UnexpectedModelBehavior, UsageLimitExceeded
+from pydantic_ai.exceptions import ModelRetry, RunCancelled, RunTimedOut, UnexpectedModelBehavior, UsageLimitExceeded
 from pydantic_ai.messages import ModelMessage, ModelResponse
 from pydantic_ai.models import Model
 from pydantic_ai.run import AgentRun
@@ -312,7 +312,20 @@ def build_agent(
             return dispatch(name, arguments)
 
         agent.tool_plain(use_tool)
+    agent.output_validator(_in_words)
     return agent
+
+
+def _in_words(outcome: Outcome) -> Outcome:
+    """The answer itself, when its report has words in it; people read nothing else of it.
+
+    Raises:
+        ModelRetry: If it holds nothing but blanks. The model is asked again; its schema can't say this.
+    """
+    if not outcome.report.strip():
+        msg = "Your report has no words in it. Write in it what your person should read."
+        raise ModelRetry(msg)
+    return outcome
 
 
 def new_conversation_turn(previous: Conversation) -> Conversation:

@@ -542,6 +542,13 @@ def test_owner_declines_initial_publication_and_no_daemon_job_or_external_effect
 SECRET = "Payroll: Ada leaves in March"
 
 
+class Scripted(FunctionModel):
+    """Stands for Claude Code's model, which can show its words while it writes them."""
+
+    def show_to(self, pieces):
+        self.pieces = pieces
+
+
 def reads_documents(workflow, monkeypatch, scripted):
     """The Heinzel may always read documents, and one of them holds the secret; `scripted` is its model."""
     host, session, _request, _state = workflow
@@ -552,7 +559,7 @@ def reads_documents(workflow, monkeypatch, scripted):
 
     async def model(*_args):
         binding = BackendBinding(backend="claude-code", mode="cli-model", revision=1)
-        return FunctionModel(scripted), lambda: True, binding
+        return Scripted(scripted), lambda: True, binding
 
     monkeypatch.setattr(host.chat, "_claude_model", model)
 

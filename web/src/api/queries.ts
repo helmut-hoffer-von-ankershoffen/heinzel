@@ -225,6 +225,8 @@ export const useSetSetting = () => {
         ...(variables.key.startsWith("suggest.")
           ? [keys.suggest.ready, keys.suggest.list].map((queryKey) => client.invalidateQueries({ queryKey }))
           : []),
+        // A limit raised: the Heinzel that had reached it can be spoken to at once.
+        ...(variables.key.startsWith("heinzel.") ? [client.invalidateQueries({ queryKey: keys.heinzel.levels })] : []),
       ]);
     },
   });
@@ -354,11 +356,16 @@ export const useTestAllAiModels = (onStep: (step: string) => void) => {
 export const useAiKey = () =>
   useQuery({ queryKey: keys.ai.access.key, queryFn: () => unwrap(api.GET("/ai/access/key")) });
 
-/** Keep the typed Model API key in the credentials store: a strict JSON body, never a query or URL. */
-export const useSetAiKey = () => {
+/** Keep the typed key of the Model API, or of a plugin's `option`: a strict JSON body, never a query or URL. */
+export const useSetAiKey = (option?: string) => {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (value: string) => unwrap(api.POST("/ai/access/set-key", { body: { value } })),
+    mutationFn: (value: string) =>
+      unwrap(
+        option
+          ? api.POST("/ai/access/set-plugin-key", { body: { option, value } })
+          : api.POST("/ai/access/set-key", { body: { value } }),
+      ),
     onSettled: () => {
       askDoctorAgain(client);
       return client.invalidateQueries({ queryKey: keys.ai.access.all });
@@ -366,11 +373,14 @@ export const useSetAiKey = () => {
   });
 };
 
-/** Remove the Model API key from the credentials store. */
-export const useRemoveAiKey = () => {
+/** Remove the key of the Model API, or of a plugin's `option`, from the credentials store. */
+export const useRemoveAiKey = (option?: string) => {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: () => unwrap(api.POST("/ai/access/remove-key")),
+    mutationFn: () =>
+      unwrap(
+        option ? api.POST("/ai/access/remove-plugin-key", { body: { option } }) : api.POST("/ai/access/remove-key"),
+      ),
     onSettled: () => {
       askDoctorAgain(client);
       return client.invalidateQueries({ queryKey: keys.ai.access.all });

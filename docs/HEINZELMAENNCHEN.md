@@ -260,9 +260,24 @@ A card shows the new Heinzel: its name and look, what it is there for, when it w
 use. Whatever you did not say, the Heinzel chose, and says so. One press creates it, and its first run starts at once.
 
 A job is words and a time, so you change it by saying so in its chat, "make it every two hours", or on its page. That
-counts at once. After it has read your mail or calendar in that chat, or told you there what it read, the change is a
-card with the job as it is and as it would be: a mail may hold a stranger's words. While you are not there, a Heinzel
-changes nothing, not even its own job.
+counts at once. So does what it is there for: "from now on answer me in German" holds for every answer and every run.
+
+You can say it to any other Heinzel too: "Anton should only come every two hours, and never at night". A card shows how
+Anton's job would be and how it is, and one press changes it. Pausing Anton, starting him again and retiring him are
+such cards as well. If nobody or more than one is called so, you are asked whom you mean.
+
+A mail, a web page or an answer of another service may hold a stranger's words. Once such words are in the chat, also in
+what the Heinzel told you there, a change is a card with the old words beside the new. Only a time that you name yourself
+counts at once: "make it 06:30". A link that opens a chat with a text counts as a stranger's words, for anybody can write
+one. While you are not there, a Heinzel changes nothing, not even its own job.
+
+**Every change can be undone.** "Changes" on its page lists what you or the Heinzel changed about its jobs, what it is
+there for, its name and its look: when, who, why, before and after. Undo stands beside each one, and below the answer in
+its chat. It brings back only what that change made different. If later changes of the same thing would go too, hz names
+them first and says how it is then. Undo never gives back what a Heinzel may use.
+
+If you and the Heinzel write the same words at the same time, the later text is not saved. hz shows both, and one more
+press puts yours in place.
 
 **What it may use** is a list of its own, and empty at first. A Heinzel asks when it needs more, and only your press in
 the app is a yes. It can be given your calendars, your new mail and your work items to read. Documents and a folder to
@@ -295,6 +310,8 @@ hz heinzel run-job-now <session-id> <job-id>    # and wait for the report
 hz heinzel job-runs <session-id> <job-id>       # the latest runs
 hz heinzel pause-job <session-id> <job-id>      # resume-job lets it go on, remove-job ends it
 hz heinzel take-access <session-id>             # take back all it may use
+hz heinzel changes <session-id>                 # what changed, and the command that takes each change back
+hz heinzel undo-change <session-id> <change-id>
 ```
 
 Jobs need the background service (`hz system daemon install`). A new one counts within half a minute. Heinzels work

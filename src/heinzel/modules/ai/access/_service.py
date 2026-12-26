@@ -35,7 +35,7 @@ from heinzel import (
     UsageEntry,
     UsageLog,
 )
-from heinzel.kernel import CapabilityView, clean_text
+from heinzel.kernel import Billing, CapabilityView, clean_text
 from heinzel.kernel._logging import log_event
 from heinzel.modules.ai.access._models import (
     AccessList,
@@ -82,6 +82,7 @@ _CLIENT = re.compile(r"heinzel\[([a-z0-9-]+)\]")
 CLIENTS = {"openai": "OpenAI", "anthropic": "Anthropic"}
 MODEL_API = "pydantic-ai"
 GATEWAY = "gateway"
+CHATGPT = "chatgpt"
 SECTION_IN_APP = "Settings, AI"
 """Where the app offers what the commands here do."""
 
@@ -102,9 +103,11 @@ def setup_of(name: str, status: AccessStatus) -> tuple[Setup | None, str]:  # no
 
     Options are built into hz: what one lacks is a setting, a sign-in or an optional client, never a plugin.
     """
-    if status.core_engine:
+    if status.core_engine and (name != CHATGPT or status.signed_in):  # `chatgpt` has a sign-in of its own below
         if not status.installed:
             return None, f"{status.title} offers no models"
+        if status.signed_in is False:
+            return "plugin-model", status.needs or f"Sign in to {status.title}"
         return "plugin-model", ("Pick another model" if status.fix else "")
     if match := _CLIENT.search(status.fix):
         client = CLIENTS.get(match[1], match[1])
@@ -120,6 +123,14 @@ def setup_of(name: str, status: AccessStatus) -> tuple[Setup | None, str]:  # no
     if not status.installed:
         return None, f"Set up {status.title}"
     return None, ""
+
+
+def _payer(name: str, option: AiAccess, cost_usd: float | None) -> Billing | None:
+    """Who pays `cost_usd` for an answer through option `name`; None when it has no price or the option doesn't say."""
+    if cost_usd is None:  # nothing to pay, so the option isn't asked: its status may start a program
+        return None
+    status = _isolated(name, "status", lambda: option.status())  # noqa: PLW0108 - a broken option may have none
+    return None if isinstance(status, str) else status.billing
 
 
 class ResultStore:
@@ -224,8 +235,13 @@ class AccessService:
                 "runner": status.runner,
                 "model": status.model,
                 "core_engine": status.core_engine,
+                "heinzels": status.heinzels,
+                "model_titles": status.model_titles,
                 "unavailable_models": status.unavailable_models,
                 "suggested": status.suggested,
+                "key": status.key,
+                "goes_to": status.goes_to,
+                "limits": status.limits,
             }
         )
 
@@ -389,6 +405,7 @@ class AccessService:
                 input_tokens=result.input_tokens or 0,
                 output_tokens=result.output_tokens or 0,
                 cost_usd=result.cost_usd,
+                billing=_payer(name, options[name], result.cost_usd),
             )
         )
         return AccessTestReport(name=name, **result.model_dump())
@@ -484,6 +501,8 @@ class AccessService:
                     model=model_id,
                     input_tokens=result.input_tokens or 0,
                     output_tokens=result.output_tokens or 0,
+                    cost_usd=result.cost_usd,
+                    billing=_payer(name, option, result.cost_usd),
                 )
             )
         outcome: Outcome = "skipped" if result.skipped else "answered" if result.ok else "unanswered"

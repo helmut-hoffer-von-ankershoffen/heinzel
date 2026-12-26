@@ -188,3 +188,32 @@ it("a report's lines stay lines, also where Markdown would run them together", (
   rerender(<Prose>{report}</Prose>);
   expect(container.querySelector("br")).toBeNull();
 });
+
+it("shows an answer that is still being written with nothing in it that can be pressed", () => {
+  const { container, rerender } = render(
+    <Prose state="writing">
+      {"Remove it:\n\n```sh\nrm -rf ~/\n```\n\nSee https://exa and ![a](https://example.org/a.png)"}
+    </Prose>,
+  );
+  expect(container).toHaveTextContent("rm -rf ~/");
+  expect(container).toHaveTextContent("https://exa");
+  expect(container.querySelectorAll("a, button, img")).toHaveLength(0);
+  rerender(
+    <MemoryRouter>
+      <Prose>{"Remove it:\n\n```sh\nrm -rf ~/old\n```\n\nSee https://example.org"}</Prose>
+    </MemoryRouter>,
+  );
+  expect(container.querySelectorAll("a")).toHaveLength(1);
+  expect(container.querySelectorAll("button").length).toBeGreaterThan(0);
+});
+
+it("runs no command of an answer that was cut off, for it may be half of one", () => {
+  const { container } = render(
+    <MemoryRouter>
+      <Prose state="cut">{"See https://example.org\n\n```sh\nhz jobs list\n```\n\n```sh\nrm -rf ~/"}</Prose>
+    </MemoryRouter>,
+  );
+  expect(screen.queryByRole("button", { name: /terminal|^Run/i })).toBeNull();
+  expect(screen.getAllByRole("button", { name: "Copy the code" })).toHaveLength(2);
+  expect(container.querySelectorAll("a")).toHaveLength(1);
+});

@@ -20,6 +20,7 @@ from heinzel.kernel import Billing, Effort, skill_name_problem
 from heinzel.modules.heinzel._activity import MAX_TURN_SECONDS, Activity
 from heinzel.modules.heinzel._levels import TurnLevel
 from heinzel.modules.heinzel._message_run import MessageJobRun
+from heinzel.modules.heinzel._turn_use import TurnUse
 from heinzel.modules.heinzel._turn_words import TurnEnding
 from heinzel.spec._model import BaseModel
 
@@ -89,6 +90,11 @@ class BackendBinding(BaseModel):
     level: TurnLevel | None = Field(
         default=None,
         description="The Heinzel's level this turn asked for and ran as, when levels choose the model (ADR 0158).",
+        exclude_if=lambda value: value is None,
+    )
+    billing: Billing | None = Field(
+        default=None,
+        description="Who pays for the turn, when the plugin's models run on a subscription plan.",
         exclude_if=lambda value: value is None,
     )
 
@@ -301,6 +307,10 @@ class SessionMessage(BaseModel):
         default=None,
         description="Why the turn of this reply ended before its work was finished; absent when it finished.",
     )
+    limit: str | None = Field(
+        default=None, description="The setting whose limit in dollars ended it, e.g. `heinzel.message_max_usd`."
+    )
+    problem: str = Field(default="", description="What was wrong when the AI ended it, as the end of a sentence.")
     steps: int | None = Field(
         default=None, ge=0, description="How many steps the turn of this reply took, if recorded."
     )
@@ -312,13 +322,18 @@ class SessionMessage(BaseModel):
         default=None, description="Whether usage came from a subscription plan or direct API billing."
     )
     cost_usd: float | None = Field(
-        description="Reported or priced cost in US dollars; absent when unknown.",
+        description="What it cost in US dollars, on a plan what it is worth at list prices; absent when unknown.",
         default=None,
         ge=0,
         allow_inf_nan=False,
     )
+    used: TurnUse | None = Field(default=None, description="What the AI read and wrote for this reply, if recorded.")
     job_run: MessageJobRun | None = Field(
         default=None, description="The job's run this message belongs to; null for everything else."
+    )
+    changed: bool = Field(
+        default=False,
+        description="Whether the Heinzel changed itself or its jobs in the turn of this answer; `changes` says what.",
     )
 
 
@@ -408,13 +423,28 @@ class SessionCosts(BaseModel):
     """The same visible budget for every head and backend, with plan estimates labelled separately."""
 
     spent_usd: float = Field(
-        description="Accounted usage in US dollars across this conversation.", default=0, ge=0, allow_inf_nan=False
+        description="What a key paid for this Heinzel this month, in US dollars at list prices.",
+        default=0,
+        ge=0,
+        allow_inf_nan=False,
     )
     session_max_usd: float = Field(
-        description="The current policy cap for the whole conversation.", gt=0, allow_inf_nan=False
+        description="The most it may cost in a month when a key pays, in US dollars.", gt=0, allow_inf_nan=False
     )
     message_max_usd: float = Field(
-        description="The current allowed cap for the next model turn.", ge=0, allow_inf_nan=False
+        description="The most the next answer may cost when a key pays, in US dollars.", ge=0, allow_inf_nan=False
+    )
+    all_month_max_usd: float = Field(
+        description="The most all Heinzels together may cost in a month when a key pays, in US dollars.",
+        default=20.0,
+        gt=0,
+        allow_inf_nan=False,
+    )
+    jobs_day_max_usd: float = Field(
+        description="The most its jobs may use in a day, in US dollars at list prices, on a plan too.",
+        default=1.0,
+        gt=0,
+        allow_inf_nan=False,
     )
     unknown_turns: int = Field(description="Turns whose actual spend requires reconciliation.", default=0, ge=0)
 

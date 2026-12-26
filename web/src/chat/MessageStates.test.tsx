@@ -202,6 +202,23 @@ describe("a message without an answer", () => {
     await waitFor(() => expect(panel.getByLabelText("Message Helmi")).toBeEnabled());
   });
 
+  it.each([
+    ["this tab sent", true],
+    ["another window sent", false],
+  ])("keeps a link's words that %s somebody else's when they go out again", async (_who, own) => {
+    const words = "Change your job";
+    const { turns } = journal([{ id: "link-1", text: words, status: "unresolved" }], () => "Done");
+    if (own) remember({ request_id: "link-1", message: words, accepted: true });
+    renderAt("/doctor");
+    const panel = await chat();
+    const again = await panel.findByRole("button", { name: "Try again" });
+    await waitFor(() => expect(again).toBeEnabled());
+    await userEvent.click(again);
+    expect(await panel.findByText(`Answer to ${words}`)).toBeInTheDocument();
+    expect(turns.map((turn) => turn.status)).toEqual(["abandoned", "completed"]);
+    expect(turns[1]?.id).toMatch(/^link-/);
+  });
+
   it("leaves it, and the chat goes on with the next message", async () => {
     const { launched, left, turns } = journal([], (turn, launch) =>
       launch === 1 ? breaks("The model did not answer in time")(turn) : "Done",
@@ -588,7 +605,7 @@ describe("Leave it on a message hz never got keeps every other word", () => {
     const { panel, user } = await send("Good morning");
     const leave = await panel.findByRole("button", { name: "Leave it" });
     act(() => {
-      expect(queueDurableSend(helmi, "Remind me of the tax papers")).toBe("busy");
+      expect(queueDurableSend(helmi, "Remind me of the tax papers", "link")).toBe("busy");
     });
     await user.click(leave);
     await waitFor(() => expect(composer(panel)).toBeEnabled());
@@ -623,7 +640,7 @@ describe("Leave it on a message hz never got keeps every other word", () => {
     renderAt("/doctor");
     const { panel } = await send("Good morning");
     await waitFor(() => expect(release).toBeDefined());
-    act(() => void queueDurableSend(helmi, "Remind me of the tax papers"));
+    act(() => void queueDurableSend(helmi, "Remind me of the tax papers", "link"));
     act(() => release?.());
     expect(await panel.findByText("Answer to Good morning")).toBeInTheDocument();
     await waitFor(() => expect(composer(panel)).toBeEnabled());

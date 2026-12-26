@@ -224,7 +224,9 @@ class ChatGptAccess(AiAccessWebSignIn):
     def status(self) -> AccessStatus:
         """Whether OpenAI's client is installed, a sign-in with plan usage is kept and a model is set; offline."""
         model = self._settings.chatgpt_model
-        status = AccessStatus(title=TITLE, summary=SUMMARY, installed=True, models=[model] if model else [])
+        status = AccessStatus(
+            title=TITLE, summary=SUMMARY, installed=True, models=[model] if model else [], goes_to="OpenAI"
+        )
         if not self._installed("openai"):
             fix = "uv tool install --reinstall 'heinzel[openai]'"
             return status.model_copy(
