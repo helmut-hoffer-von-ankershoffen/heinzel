@@ -22,6 +22,7 @@ MODEL = [
 VIEWS = [f"apple/Widgets/HeinzelCardView{name}.swift" for name in ("", "Parts", "Chart", "Page")]
 FLOW = [
     *(f"apple/Shared/HeinzelCard{name}.swift" for name in ("Store", "Client", "Press", "Picker")),
+    "apple/Shared/WidgetRenewal.swift",
     *(
         f"apple/Shared/{name}.swift"
         for name in (
