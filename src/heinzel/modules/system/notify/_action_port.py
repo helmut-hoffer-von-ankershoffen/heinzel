@@ -18,7 +18,10 @@ from heinzel.modules.system.notify._device_action import PUSH_OFF, DeviceActions
 from heinzel.modules.system.notify._notice_actions import NoticeActions, NoticeDecider, kernel_replier
 from heinzel.modules.system.notify._push import PushDevice, Pusher
 from heinzel.modules.system.notify._push_payload import GrantOffer
+from heinzel.modules.system.notify._push_widgets import FEATURE as WIDGET_FEATURE
+from heinzel.modules.system.notify._push_widgets import CardsNow, WidgetPushes
 from heinzel.services.core._paired_devices import StillPaired, paired_in
+from heinzel.services.core._user_features import users_feature_enabled
 
 if TYPE_CHECKING:
     from heinzel.modules.system.notify._models import NotifySettings
@@ -36,6 +39,8 @@ class DeviceActionPort(Notifications):
     """Reply and decide from a notice, with the grants its pushes carry (ADR 0176 as amended by 0181)."""
     pusher: Pusher
     push_feature: Callable[[], bool]
+    widgets: WidgetPushes
+    """Asks a device's widgets to look again (ADR 0249)."""
     push_in_background: bool
     _clock: Callable[[], datetime]
 
@@ -77,6 +82,7 @@ class DeviceActionPort(Notifications):
     def start_actions(self, notices: Callable[[], list[Notice]], clock: Callable[[], datetime]) -> None:
         """Make the notice actions and the check in front of every action; nothing is bound to a caller yet."""
         self.pusher.paired = paired_in(self.pusher.directory.parent.parent, clock)
+        self.widgets = WidgetPushes(self.pusher, clock, lambda: self.widget_feature())  # noqa: PLW0108
         self.notice_actions = NoticeActions(self.pusher.directory, notices, clock, self._acted)
         actions = {**self.notice_actions.actions(), PUSH_OFF: signed_out(self.pusher)}
         self.actions = DeviceActions(self.pusher, lambda: self.push_feature(), clock, actions)  # noqa: PLW0108
@@ -105,6 +111,22 @@ class DeviceActionPort(Notifications):
     def trust_paired(self, paired: StillPaired) -> None:
         """Learn whether a paired device still stands, from the web head (ADR 0181)."""
         self.actions.paired = self.pusher.paired = paired
+
+    def widget_feature(self) -> bool:
+        """Whether the preview feature `widget_push` is on, in the person's own files."""
+        return users_feature_enabled(WIDGET_FEATURE)
+
+    def register_widgets(self, device: str, token: str, environment: str, topic: str) -> None:
+        """Keep the token by which the widgets of a paired device are asked to look again."""
+        self.widgets.register(device, token, environment, topic)
+
+    def forget_widgets(self, device: str) -> bool:
+        """Drop that token; whether there was one."""
+        return self.widgets.forget(device)
+
+    def widgets_look(self, cards: Callable[[], tuple[str, str]]) -> int:
+        """Ask the devices whose cards changed to look again; how many."""
+        return self.widgets.look(lambda: CardsNow(*cards()))
 
     def sync_push(self) -> None:
         """Bring the relay in line, and say so when a device's pushes ended because it isn't paired any more."""

@@ -94,6 +94,15 @@ def _operation(kernel: "_head_view.HeadKernel", name: str) -> OperationLet:
     raise HeinzelError(msg)
 
 
+def card_operation(kernel: "_head_view.HeadKernel") -> OperationLet:
+    """The list of the cards on the devices.
+
+    Raises:
+        HeinzelError: If it isn't there.
+    """
+    return _operation(kernel, "device-cards")
+
+
 def _no(error: str, status: int) -> JSONResponse:
     return JSONResponse({"error": error}, status_code=status, headers=NO_STORE)
 
