@@ -10,6 +10,8 @@ service and the Mac app cannot be made private, so on any other computer it refu
 2. **There**: chooses the channel Beta and runs `hz system update`, nothing else. The candidate has to come by itself.
 3. **Back**: hz never downgrades in place. The way back is what a person can do: take off the app and hz (the data
    stays), then install exactly the app of Stable again.
+4. **From Electron**, while Stable's release still has the Electron app for the Mac: Stable's hz installs that one, and
+   the same `hz system update` has to put the native app in its place (ADR 0147).
 
 After each step it proves the version of the command line, the background service as its live process reports it, the
 Mac app as its bundle says, and the plugin; and that the settings and the bookmark are still there. After step 2 the
@@ -20,6 +22,7 @@ installed files are also compared with the candidate's wheel, byte by byte. The 
 
 import argparse
 import hashlib
+import http
 import json
 import os
 import plistlib
@@ -28,6 +31,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -36,6 +40,8 @@ CORE = "https://github.com/helmut-hoffer-von-ankershoffen/heinzel/releases/downl
 APPS = "https://github.com/helmut-hoffer-von-ankershoffen/heinzel-plugins/releases/download"
 SERVICE = "io.github.helmut-hoffer-von-ankershoffen.heinzel.daemon"
 APPLICATION = Path("/Applications/Heinzelmaennchen.app")
+NATIVE, ELECTRON = "team.heinzel.apple", "org.heinzelmaennchen.desktop"
+"""The bundle ids of the two Mac apps, as in src/heinzel/services/core/_desktop_app.py (a unit test keeps them equal)."""
 VM_RUNNER = re.compile(r"ghr-(mini|mini-pro|air)-\d+-\d{8}-\d{6}")
 """The owner's one-job VMs, as in scripts/release_signing_policy.py (a unit test keeps them equal)."""
 VERSION = re.compile(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)", re.ASCII)
@@ -136,13 +142,32 @@ class Mac:
         check(len(data) <= MAX_DOWNLOAD, f"{url} is too large")
         return data
 
+    def published(self, url):
+        """Whether a release has this file."""
+        check(url.startswith((CORE, APPS)), f"{url} is no release file")
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, method="HEAD"), timeout=120):
+                return True
+        except urllib.error.HTTPError as error:
+            if error.code == http.HTTPStatus.NOT_FOUND:
+                return False
+            raise
+
     def app_version(self):
         """The version in the installed bundle, None without an app."""
+        return self.bundle().get("CFBundleShortVersionString")
+
+    def app_id(self):
+        """The id of the installed bundle, None without an app."""
+        return self.bundle().get("CFBundleIdentifier")
+
+    def bundle(self):
+        """What the installed app says about itself; nothing without an app."""
         try:
             with (APPLICATION / "Contents/Info.plist").open("rb") as stream:
-                return plistlib.load(stream).get("CFBundleShortVersionString")
+                return plistlib.load(stream)
         except FileNotFoundError:
-            return None
+            return {}
 
     def alive(self, pid):
         """Whether the process runs."""
@@ -244,7 +269,7 @@ def install(mac, version):
     mac.app("install", "--yes")
 
 
-# ------------------------------------------------------------------------------------------------ the three steps
+# ------------------------------------------------------------------------------------------------ the steps
 def start_on_stable(mac, stable):
     """Step 1: Stable as a person has it."""
     plugin = app_plugin(mac, stable)
@@ -264,17 +289,32 @@ def go_to_candidate(mac, args, mine):
     plugin = app_plugin(mac, args.version, args.wheel_sha256)
     wheel = mac.download(f"{CORE}/v{args.version}/heinzel-{args.version}-py3-none-any.whl")
     check(hashlib.sha256(wheel).hexdigest() == args.wheel_sha256, "the published wheel is not the candidate's")
-    chosen = mac.hz("system", "channel", "--to", "beta", "--yes")
-    check(chosen["channel"] == "beta", f"hz {args.stable} did not choose Beta: {chosen.get('statement')}")
-    result = mac.hz("system", "update", seconds=INSTALL_SECONDS)
-    moved = result["updated"] is True and (result["before"], result["after"]) == (args.stable, args.version)
-    check(moved, f"the updater went from {result['before']} to {result['after']}: {result['message']}")
+    update(mac, args)
     different = mac.differing(wheel)
     check(not different, f"{len(different)} installed files differ from the candidate's wheel: {different[:3]}")
     found = versions(mac, args.version, plugin, exact=False)
     after = data(mac)
     check(after == mine, f"the update changed the person's data: {after}")
     return found
+
+
+def update(mac, args):
+    """Choose Beta and let the updater find the candidate; the Mac app is the native one afterwards."""
+    chosen = mac.hz("system", "channel", "--to", "beta", "--yes")
+    check(chosen["channel"] == "beta", f"hz {args.stable} did not choose Beta: {chosen.get('statement')}")
+    result = mac.hz("system", "update", seconds=INSTALL_SECONDS)
+    moved = result["updated"] is True and (result["before"], result["after"]) == (args.stable, args.version)
+    check(moved, f"the updater went from {result['before']} to {result['after']}: {result['message']}")
+    check(mac.app_id() == NATIVE, f"the Mac app is {mac.app_id()}, not the native one")
+
+
+def replace_electron(mac, args):
+    """Step 4: Stable with the Electron app, then the same update; hz must put the native app in its place."""
+    mac.app("install", "--yes", "--flavor", "electron")
+    before = (mac.app_id(), mac.app_version())
+    check(before == (ELECTRON, args.stable), f"hz {args.stable} installed {before}, not its Electron app")
+    update(mac, args)
+    return versions(mac, args.version, app_plugin(mac, args.version, args.wheel_sha256), exact=False)
 
 
 def go_back(mac, args, mine, plugin):
@@ -320,6 +360,9 @@ def prove(mac, args):
         step = f"go back to {args.stable}"
         result["versions"]["back"] = go_back(mac, args, mine, plugin)
         result["returned"] = True
+        step = f"update to {args.version} from the Electron app"
+        if mac.published(f"{CORE}/v{args.stable}/desktop-artifact-manifest.json"):
+            result["versions"]["from_electron"] = replace_electron(mac, args)
     except (NotProvenError, OSError, KeyError, TypeError, ValueError) as error:
         result["failed"] = {"step": step, "why": f"{type(error).__name__}: {error}"[:900]}
     return result
@@ -329,7 +372,10 @@ def summary(result):
     """The result in Markdown for the run's page."""
     lines = [f"## Stable update {result['from']} to {result['version']} and back", ""]
     lines += ["| | Command line | Service | Mac app | Plugin |", "|---|---|---|---|---|"]
-    for name, title in (("stable", "Stable"), ("candidate", "Candidate"), ("back", "Back on Stable")):
+    rows = [("stable", "Stable"), ("candidate", "Candidate"), ("back", "Back on Stable")]
+    if "from_electron" in result["versions"]:
+        rows.append(("from_electron", "Candidate, from the Electron app"))
+    for name, title in rows:
         found = result["versions"].get(name)
         cells = [found[part] for part in ("cli", "service", "app", "plugin")] if found else ["not proven"] * 4
         lines.append(f"| {title} | {' | '.join(cells)} |")
@@ -354,7 +400,7 @@ def main(argv=None, mac=None):
     if page := os.environ.get("GITHUB_STEP_SUMMARY"):
         with Path(page).open("a", encoding="utf-8") as stream:
             stream.write(text)
-    return 0 if result["updated"] and result["returned"] else 1
+    return 0 if result["updated"] and result["returned"] and "failed" not in result else 1
 
 
 if __name__ == "__main__":

@@ -252,7 +252,7 @@ def _plan(control, action, stage="", facts=None, hold=""):
 
 
 def test_retry_reruns_the_failed_release_tag_run_or_dispatches_the_stage(control):
-    assert _plan(control, "retry", "sign-electron") == [("rerun", 9)]
+    assert _plan(control, "retry", "sign-swift") == [("rerun", 9)]
     assert _plan(control, "retry", "acceptance") == [("dispatch", "release-tail.yml", {"version": "0.9.59"})]
     assert _plan(control, "retry", "ios") == [("dispatch", "release-ios.yml", {"version": "0.9.59"})]
 

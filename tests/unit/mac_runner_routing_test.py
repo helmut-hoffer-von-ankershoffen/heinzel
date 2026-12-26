@@ -96,7 +96,7 @@ def test_no_macos_job_names_a_hosted_or_self_hosted_label_outside_the_routing():
 
 def test_every_known_macos_job_without_release_secrets_is_routed():
     routed = {(w, j) for w, j, r in _runs_on() if isinstance(r, str) and (TRUSTED in r or TRUSTED_FAST in r)}
-    assert len(routed) == 20
+    assert len(routed) == 19
     assert {("ci.yml", "macos-tests"), ("ci.yml", "macos-smoke"), ("dev-build.yml", "notifier")} <= routed
     assert {("ci.yml", "macos-web"), ("ci.yml", "macos-supervised"), ("ci.yml", "macos-apps")} <= routed
     assert ("ci.yml", "macos-units") in routed
@@ -107,7 +107,7 @@ def test_jobs_with_signing_or_publishing_secrets_use_only_the_release_routing():
     """Owner rule 2026-12-10: signing, notarization and TestFlight run on the VMs too, only on main or a release tag."""
     release = {(w, j) for w, j, r in _runs_on() if isinstance(r, str) and RELEASE in r} - {RELEASE_PROOF}
     assert {w for w, _ in release} == set(RELEASE_SECRETS)
-    assert len(release) == 7
+    assert len(release) == 4
     assert {("publish.yml", "swift-developer-id"), ("release-ios.yml", "testflight")} <= release
     for path in sorted(WORKFLOWS.glob("*.yml")):
         for name, job in (yaml.safe_load(path.read_text(encoding="utf-8")).get("jobs") or {}).items():
@@ -122,7 +122,10 @@ def test_jobs_with_signing_or_publishing_secrets_use_only_the_release_routing():
         ({"event": "push"}, SELF_HOSTED),  # release-tag.yml on main calls publish.yml
         ({"event": "push", "ref": "refs/tags/v1.2.3"}, SELF_HOSTED),
         ({"event": "workflow_dispatch", "actor": OWNER}, SELF_HOSTED),
-        ({"event": "workflow_dispatch", "actor": "github-actions[bot]"}, SELF_HOSTED),  # release-tail dispatches iOS
+        (
+            {"event": "workflow_dispatch", "actor": "github-actions[bot]"},
+            SELF_HOSTED,
+        ),  # this repository's own workflows
         ({"event": "workflow_dispatch", "actor": "a-collaborator"}, "macos-latest"),
         ({"event": "push", "ref": "refs/heads/feature"}, "macos-latest"),
         ({"event": "workflow_dispatch", "actor": OWNER, "ref": "refs/heads/feature"}, "macos-latest"),

@@ -346,7 +346,7 @@ def test_mains_history_is_read_by_the_exact_branch_and_only_while_it_is_protecte
 KEPT = {
     ".github/workflows/pypi.yml": 1,  # an rc uploads as before; a plain number built at its own tag, its wheel alone
     ".github/workflows/publish.yml": 1,  # `*rc*` errs toward pre-release for the plugins, which have no admission
-    ".github/workflows/release-tail.yml": 2,  # PyPI takes an rc; an rc never starts TestFlight from the tail
+    ".github/workflows/release-tail.yml": 1,  # PyPI takes an rc
     "scripts/changelog_news.py": 2,  # the order of two versions; the news of a plain number skip the rc tags
     "scripts/pypi_release.py": 2,  # is_candidate names the shape; exact_tag writes a tag again
     "scripts/release_chain.py": 2,  # bump_kind reads the number before the rc; the word `rc` in RELEASE_CHANNELS
