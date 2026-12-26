@@ -56,10 +56,7 @@ export type AlbumAction =
 
 export type AlbumWatchGeometry = { width: number; viewportWidth: number };
 export type AlbumOptions =
-  | AlbumWatchGeometry
-  | { trackID: string; seconds?: number }
-  | { albumID: string }
-  | { gain: number };
+  AlbumWatchGeometry | { trackID: string; seconds?: number } | { albumID: string } | { gain: number };
 type AlbumBridge = {
   album?: (action: AlbumAction, geometry?: AlbumOptions) => Promise<AlbumSnapshot>;
   /** The ids of the albums this app can play; an app from before there were two says nothing. */

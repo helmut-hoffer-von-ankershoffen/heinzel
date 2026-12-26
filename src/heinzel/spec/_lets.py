@@ -375,7 +375,8 @@ class JobLet(Let):
         if self.max_parallel < 1:
             msg = f"Job {self.name!r}: max_parallel must be 1 or more, not {self.max_parallel}"
             raise ValueError(msg)
-        if self.overlap not in {"skip", "queue"}:
+        overlap: object = self.overlap  # a Python caller can pass anything
+        if overlap not in {"skip", "queue"}:
             msg = f"Job {self.name!r}: overlap must be skip or queue, not {self.overlap!r}"
             raise ValueError(msg)
 
