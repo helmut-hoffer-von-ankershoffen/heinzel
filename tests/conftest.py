@@ -21,6 +21,7 @@ import pytest
 
 import heinzel.modules.system
 from heinzel import Config, Kernel, Module, ModuleRecord, Settings
+from heinzel._light_imports import load_lightly
 from heinzel.kernel import Origin, _desktop_app, discover
 from heinzel.modules.org import _discovery as discovery
 from heinzel.modules.system import _github, _release_index
@@ -29,6 +30,7 @@ from heinzel.modules.system.prerequisite._host import ToolHost
 from heinzel.modules.system.updater import _adapter_tags
 from heinzel.testing import CATEGORIES, OWN_DIRECTORIES, account_home, isolate_home, reaching_home, scaled
 
+load_lightly()  # as hz does at its start, so the tests run with the packages as it loads them
 TEST_ORIGIN = Origin(distribution="heinzel-test", version="9.9.9", builtin=False)
 
 

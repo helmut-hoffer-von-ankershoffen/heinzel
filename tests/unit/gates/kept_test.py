@@ -316,6 +316,7 @@ def test_the_next_try_after_one_failure_succeeds(kept):
 
 
 WHOLE_PROCESS = {
+    "_light_imports.py:_loads_lightly": "a package is loaded once; an unreadable record loads it as Python always does",
     "modules/ui/browser/cookie/_sites.py:_rules": "reads a list that ships with hz; a failed read is not kept",
     "modules/system/notify/_push_seal.py:_suite": "builds a cipher; a failed import raises and is not kept",
     "modules/system/client/_workspace_version.py:_fixed_machine": "what this computer is, shown only",
