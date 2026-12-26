@@ -14,6 +14,8 @@ GROUPS = "com.apple.security.application-groups"
 KEYCHAIN = "keychain-access-groups"
 APS = "com.apple.developer.aps-environment"
 PUSH_GROUP = "team.heinzel.push"
+KEY_GROUP = "team.heinzel.ai-key"
+"""The AI keys the person's Macs share: the Mac app alone may read them, no extension and no iPhone app (ADR 0212)."""
 OPEN = (
     "com.apple.security.get-task-allow",
     "com.apple.security.cs.debugger",
@@ -83,9 +85,9 @@ def verify_metadata(  # noqa: PLR0913 - independent release and bundle inputs
         require(info.get("HeinzelCloudSignIn") == expected, f"iCloud sign-in is not {expected}")
         identifier = signed.get("com.apple.application-identifier")
         prefix = identifier.partition(".")[0] if isinstance(identifier, str) else ""
-        # The profiled app also keeps the device's push key in its own group (ADR 0176).
+        # The profiled app also keeps the device's push key (ADR 0176) and the shared AI keys in groups of their own.
         own = (
-            [identifier, f"{prefix}.{PUSH_GROUP}"]
+            [identifier, f"{prefix}.{PUSH_GROUP}", f"{prefix}.{KEY_GROUP}"]
             if isinstance(identifier, str) and identifier.endswith(f".{APP}")
             else None
         )

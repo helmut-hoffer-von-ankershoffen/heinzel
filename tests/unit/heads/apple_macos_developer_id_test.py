@@ -99,10 +99,11 @@ def test_icloud_release_requires_the_apps_own_keychain_group():
     }
     own = f"1234567890.{guard.APP}"
     push = "1234567890.team.heinzel.push"
+    keys = "1234567890.team.heinzel.ai-key"
     signed = {
         guard.GROUPS: [GROUP],
         "com.apple.application-identifier": own,
-        guard.KEYCHAIN: [own, push],
+        guard.KEYCHAIN: [own, push, keys],
         guard.APS: "production",
     }
     assert (
@@ -110,7 +111,7 @@ def test_icloud_release_requires_the_apps_own_keychain_group():
     )
     with pytest.raises(ValueError, match="iCloud sign-in is not NO"):
         guard.verify_metadata(guard.APP, TEAM, VERSION, REVISION, info=info, signed=signed)
-    for groups in ([], [own], [own, "1234567890.team.heinzel.widget"], ["1234567890.*"]):
+    for groups in ([], [own], [own, push], [own, push, "1234567890.team.heinzel.widget"], ["1234567890.*"]):
         with pytest.raises(ValueError, match="Keychain group"):
             guard.verify_metadata(
                 guard.APP,
@@ -153,7 +154,8 @@ def test_share_extension_metadata(cloud):
     signed = {guard.GROUPS: [GROUP], "com.apple.security.app-sandbox": True, "com.apple.security.network.client": True}
     if cloud:
         signed["com.apple.application-identifier"] = f"1234567890.{guard.SHARE}"
-        signed[guard.KEYCHAIN] = ["1234567890.team.heinzel.push"]
+        push, keys = "1234567890.team.heinzel.push", "1234567890.team.heinzel.ai-key"
+        signed[guard.KEYCHAIN] = [push]
 
     def verify(changed):
         return guard.verify_metadata(
@@ -163,5 +165,8 @@ def test_share_extension_metadata(cloud):
     assert verify(signed) == "1"
     with pytest.raises(ValueError, match="Keychain group"):
         verify({**signed, guard.KEYCHAIN: ["1234567890.*"]})
+    if cloud:  # the keys the Macs share are the app's alone (ADR 0212)
+        with pytest.raises(ValueError, match="Keychain group"):
+            verify({**signed, guard.KEYCHAIN: [push, keys]})
     with pytest.raises(ValueError, match="network access"):
         verify({k: v for k, v in signed.items() if k != "com.apple.security.network.client"})

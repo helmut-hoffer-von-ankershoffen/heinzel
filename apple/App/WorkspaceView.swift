@@ -133,6 +133,9 @@ struct WorkspaceView: WebRepresentable {
             context.coordinator, contentWorld: .page, name: "heinzelAttention"
         )
         configuration.userContentController.addScriptMessageHandler(
+            context.coordinator, contentWorld: .page, name: "heinzelKeys"
+        )
+        configuration.userContentController.addScriptMessageHandler(
             context.coordinator, contentWorld: .defaultClient, name: "heinzelDrag"
         )
         configuration.userContentController.addUserScript(WKUserScript(
@@ -145,7 +148,9 @@ struct WorkspaceView: WebRepresentable {
                 about: () => window.webkit.messageHandlers.heinzelWindow.postMessage('about'),
                 lifecycle: () => window.webkit.messageHandlers.heinzelWindow.postMessage('lifecycle'),
                 inUse: () => window.webkit.messageHandlers.heinzelWindow.postMessage('in-use'),
-                """
+                """ + (Navigation.sharedKeys == nil ? "" : """
+                keys: request => window.webkit.messageHandlers.heinzelKeys.postMessage(request),
+                """)
             : ""
         let chrome = """
             titlebar: Object.freeze({ height: \(Int(WindowButtons.rowHeight)), left: \(Int(WindowButtons.insetLeft)), right: 0 }), onFullscreen, browserPlayerCutout: true,

@@ -75,11 +75,10 @@ def _cloud_app(environment: str, authorized_environment: str | None = None):
     now = datetime.now(UTC)
     team = "ABCDEFGHIJ"
     identity = f"{team}.{guard.APP}"
-    push = f"{team}.{guard.PUSH_GROUP}"
     signed = {
         guard.APP_ID: identity,
         guard.GROUPS: [f"{team}.team.heinzel.apple.activity"],
-        guard.KEYCHAIN: [identity, push],
+        guard.KEYCHAIN: [identity, f"{team}.{guard.PUSH_GROUP}", f"{team}.{guard.KEY_GROUP}"],
         guard.APS: environment,
         "com.apple.security.device.audio-input": True,
     }
@@ -117,6 +116,19 @@ def test_push_environment_matches_the_distribution(distribution, environment, ac
     else:
         with pytest.raises(guard.ConfigurationError, match="push environment"):
             guard.verify_metadata(guard.APP, team, distribution=distribution, **arguments)
+
+
+@pytest.mark.parametrize("side", ["signed", "authorized"])
+def test_the_mac_app_needs_the_group_of_the_shared_keys(side):
+    """Without it the app can't reach the keys the person's Macs share, and would offer it all the same (ADR 0212)."""
+    team, arguments = _cloud_app("production")
+    own = [f"{team}.{guard.APP}", f"{team}.{guard.PUSH_GROUP}"]
+    if side == "signed":
+        arguments["signed"][guard.KEYCHAIN] = own
+    else:
+        arguments["profile"]["Entitlements"][guard.KEYCHAIN] = own
+    with pytest.raises(guard.ConfigurationError, match="Keychain group"):
+        guard.verify_metadata(guard.APP, team, **arguments)
 
 
 def test_the_release_check_defaults_to_production_and_profile_must_agree():
