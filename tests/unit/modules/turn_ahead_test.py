@@ -12,6 +12,7 @@ from heinzel.kernel import OperationLet
 from heinzel.modules import heinzel
 from heinzel.modules.heinzel import _level_operations, _turn_ahead, _user_chat
 from heinzel.services.session._first_answer import FirstAnswer
+from heinzel.testing import scaled
 from tests.unit.modules.heinzel_job_runs_test import house
 
 __all__ = ["house"]
@@ -50,7 +51,7 @@ def current(tmp_path):
 
 
 def _done(thread):
-    thread.join(5)
+    thread.join(scaled(5))
     assert not thread.is_alive()
 
 

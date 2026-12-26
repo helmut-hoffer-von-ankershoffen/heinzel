@@ -293,7 +293,7 @@ def test_an_import_that_fails_inside_a_turn_ends_it_with_the_usual_words(tmp_pat
         current, crud, session = setup_chat(current)
         plugin = Plugin(model_factory=lambda mid: FunctionModel(broken, model_name=mid))
         chat = service(crud, current, plugin, Settings(), [])
-        said = asyncio.run(asyncio.wait_for(chat.answer(session, "hello"), timeout=3)).message
+        said = asyncio.run(asyncio.wait_for(chat.answer(session, "hello"), timeout=scaled(3))).message
         assert (said.status, said.ending) == ("failed", "provider")
         assert "The plugin's model failed (ImportError)." in said.text
         assert 'Say "Go on" to carry on from here.' in said.text
