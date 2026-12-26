@@ -20,7 +20,7 @@ import secrets
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Literal
+from typing import Literal, cast
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import ConfigDict, Field, JsonValue, TypeAdapter, ValidationError, model_validator
@@ -1167,7 +1167,7 @@ class SessionCrud(ApprovalIssuer):
             HeinzelError: The action is invalid, stale, or not allowed in the current state.
         """
         _REQUEST.validate_python(request_id)
-        if action not in {"activate", "pause", "resume"}:
+        if cast("object", action) not in {"activate", "pause", "resume"}:  # a Python caller can pass anything
             msg = "Choose activate, pause or resume"
             raise HeinzelError(msg)
         if type(expected_contract_version) is not int or expected_contract_version < 1:
