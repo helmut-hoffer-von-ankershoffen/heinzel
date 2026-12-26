@@ -7,6 +7,7 @@ modules, and these names are in none of those (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel._session_models",
     "heinzel.modules.heinzel._turn_activity",
+    "heinzel.modules.heinzel._unanswered",
 ]
 
 from collections import defaultdict
@@ -17,6 +18,7 @@ from pydantic import JsonValue
 from heinzel import HeinzelError, SessionEvent
 from heinzel.modules.heinzel._session_models import SessionMessage
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
+from heinzel.modules.heinzel._unanswered import never_answered
 
 HEADS = frozenset({"cli", "api-bearer", "web-session", "web-device"})
 """Where a person speaks for themselves; only from there a turn is set aside."""
@@ -69,6 +71,8 @@ def leaving(
         return {}, False
     if origin == "daemon":
         return {"unstarted": True}, True
+    if never_answered(accepted):
+        return {"unstarted": True, "withdrawn": True}, True
     if origin not in HEADS:
         msg = "Only a stopped turn, or an unanswered message of your own or of the background service, can be left"
         raise HeinzelError(msg)
@@ -77,7 +81,18 @@ def leaving(
 
 def left_messages(events: Iterable[SessionEvent], messages: Iterable[SessionMessage]) -> list[str]:
     """Those of a page's accepted messages that were left without an answer."""
-    resolved = [event.data.get("message_id") for event in events if event.kind == "interactive.abandoned"]
+    records = list(events)
+    replied = {event.key for event in records if event.kind == "message.replied"}
+    resolved = [
+        event.data.get("message_id")
+        for event in records
+        if event.kind == "interactive.abandoned"
+        or (
+            event.kind == "message.accepted"
+            and never_answered(event)
+            and interactive_turn_id(str(event.data.get("message_id"))) not in replied
+        )
+    ]
     return [item.id for item in messages if item.role == "user" and item.id in resolved]
 
 
@@ -95,7 +110,7 @@ def queue_head(events: list[SessionEvent], owner: str) -> SessionEvent | None:
             starts[event.key].append(event)
         elif event.kind == "interactive.abandoned":
             resolutions[event.key].append(event)
-    for accepted in (e for e in events if e.kind == "message.accepted"):
+    for accepted in (e for e in events if e.kind == "message.accepted" and not never_answered(e)):
         message_id = accepted.data.get("message_id")
         if not isinstance(message_id, str):
             msg = "An accepted message has an invalid identity"
