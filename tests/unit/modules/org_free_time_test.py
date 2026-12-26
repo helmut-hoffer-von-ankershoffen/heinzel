@@ -1,6 +1,6 @@
 """When a person is free: from every calendar they show, in their hours, with the way to a place (ADR 0248)."""
 
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -67,6 +67,15 @@ def test_a_whole_day_away_is_a_whole_day_and_a_pending_invitation_counts():
     off = Event(id="off", title="Holiday", start=at(MONDAY, "00:00"), end=at(tuesday, "00:00"), all_day=True)
     pending = entry(tuesday, "09:00", "17:30", response="pending")
     assert stretches([off, pending], until=tuesday) == []
+
+
+def test_a_whole_day_is_a_day_of_the_person_whatever_zone_its_dates_came_in():
+    """A calendar gives a day without times as midnights of UTC, which in New York begin on the evening before."""
+    here, day = ZoneInfo("America/New_York"), timedelta(days=1)
+    midnight = datetime(2027, 1, 5, tzinfo=UTC)
+    off = Event(id="off", title="Holiday", start=midnight, end=midnight + day, all_day=True)
+    found = stretches([off], NOW.astimezone(here), until=MONDAY + day, between="18:00-22:00")
+    assert found == [("Mon 18:00", "22:00")]
 
 
 def test_the_past_and_the_weekend_are_not_offered_and_a_time_starts_on_a_quarter():

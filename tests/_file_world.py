@@ -107,14 +107,14 @@ class FileWorld:
             msg = "There is no such file"
             raise HeinzelError(msg)
 
-    def find(self, query: str, limit: int, folder: str | None) -> list[StoredFile]:
+    def find(self, query: str, limit: int, folder: str) -> list[StoredFile]:
         self._seen("find")
         words = query.casefold().split()
         found = [
             each
             for each in reversed(self.files.values())
             if not each.trashed
-            and (folder is None or each.folder == folder)
+            and (not folder or each.folder == folder)
             and all(word in f"{each.title} {self.text.get(each.ref, '')}".casefold() for word in words)
         ]
         return found[:limit]

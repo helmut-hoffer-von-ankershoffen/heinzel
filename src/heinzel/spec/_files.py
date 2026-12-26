@@ -103,8 +103,8 @@ class Files(Protocol):
     `StoredFile.ref`, or the address a person sees.
     """
 
-    def find(self, query: str, limit: int, folder: str | None) -> list[StoredFile]:
-        """Files whose name or text has `query`, newest first; with `folder`, only those in it. Mode: read.
+    def find(self, query: str, limit: int, folder: str) -> list[StoredFile]:
+        """Files whose name or text has `query`, newest first; with a `folder`, only those in it. Mode: read.
 
         An empty `query` lists the folder, or the files that changed last.
         """

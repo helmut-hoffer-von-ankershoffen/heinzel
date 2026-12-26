@@ -76,7 +76,7 @@ def register_file_operations(module: Module) -> None:
         folder: Annotated[str, Field(max_length=300, description="The folder's id.")] = "",
     ) -> FilesFound:
         """Search the person's files."""
-        return FilesFound(files=files.find(query, 25, folder or None))
+        return FilesFound(files=files.find(query, 25, folder))
 
     @module.operation(**_READS)
     def files_named(  # noqa: PLR0913, PLR0917 - what is injected, and what is asked

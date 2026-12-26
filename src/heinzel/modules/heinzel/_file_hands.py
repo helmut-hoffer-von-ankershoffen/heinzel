@@ -70,7 +70,7 @@ class FileDesk:
             except HeinzelError:
                 continue  # gone, or not to be seen any more
             found[file.ref] = file
-        for file in self._files.find(which, _MOST, inside.ref if inside else None) if search else ():
+        for file in self._files.find(which, _MOST, inside.ref if inside else "") if search else ():
             found.setdefault(file.ref, file)
         fit = [
             each

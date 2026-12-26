@@ -80,8 +80,8 @@ whole.
 
 **Files are a capability of their own,** `files`, beside `documents`: find, read, make, change, move, and into the
 trash. The rules are the same: at once with Undo when only this person can open the file, a card when others can, and a
-file somebody else owns is not changed. What a file says is a stranger's words, also in one this Heinzel made. A run may
-find and read, and changes no file.
+file somebody else owns is not changed. What a file says is a stranger's words, except in a file this Heinzel made, that
+only its person can open and that is still as the Heinzel left it. A run may find and read, and changes no file.
 
 **A change says what must stand there now,** the passage or the cells, and is refused when that is gone. Undo works the
 same way, because a provider's own revision numbers may last only a day. A cell is written as plain text, never as a
@@ -102,9 +102,9 @@ The wide right to search all files is asked for when the person wants that, and 
 
 Whole-turn tests run the tools against a calendar with a full week, guests, a series and a stranger's entry, and against
 thirty files, two of them with one name; they fail when a mail would go out without a card, when a run changes the
-calendar or when Undo does not restore what was there. An invitation and a file whose names give orders show that such a
-name never reaches the Heinzel from a tool that changes something, and gets nothing done after a look.
+calendar or when Undo does not restore what was there.
 
 ## More Information
 
-The files' tools are not built yet; this record says how they will behave.
+How a Heinzel wakes at a time and tells its person is
+[ADR 0206](0206-a-heinzel-wakes-itself-at-times-it-sets-and-its-person-sees-them.md).

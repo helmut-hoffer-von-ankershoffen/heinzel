@@ -151,7 +151,10 @@ def free_stretches(
     busy = list[Stretch]()
     for event in filter(takes_time, events):
         way = timedelta(minutes=travel if ask.away or has_a_way(event) else 0)
-        busy.append((event.start.astimezone(UTC) - way, event.end.astimezone(UTC) + way))
+        start, end = event.start, event.end
+        if event.all_day:  # its dates count, for a calendar may give them as midnights of another zone
+            start, end = (datetime.combine(each.date(), time(), now.tzinfo) for each in (start, end))
+        busy.append((start.astimezone(UTC) - way, end.astimezone(UTC) + way))
     busy.sort()
     found, long = list[Stretch](), timedelta(minutes=ask.minutes)
     days = [ask.since + timedelta(days=ahead) for ahead in range((ask.until - ask.since).days + 1)]
