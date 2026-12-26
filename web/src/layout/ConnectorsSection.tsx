@@ -18,7 +18,7 @@ import { BINDINGS, group, type SettingsNav } from "./settingsSections";
 type Connector = SettingsNav["connectors"][number];
 
 /** `github:tracker` → `tracker`: what an adapter connects. */
-const connects = (connector: Connector) => [
+export const connects = (connector: Connector) => [
   ...new Set((connector.plugin.capabilities ?? []).map((capability) => capability.split(":").at(-1) ?? capability)),
 ];
 
