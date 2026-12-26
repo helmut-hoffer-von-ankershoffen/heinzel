@@ -7,9 +7,11 @@ import pytest
 from heinzel import CurrentUser, HeinzelError
 from heinzel.kernel._claude_code import COMMAND_FLAGS, CONTRACT_OPTIONS, LEVEL_MODELS, MODEL_FLAG, command_flags
 from heinzel.modules.heinzel._levels import LevelChange
+from heinzel.modules.heinzel._turn_use import TurnMeter
 from heinzel.modules.heinzel._user_chat import UserChatService
 from heinzel.modules.system.runner._process import run_bounded
 from heinzel.modules.system.runner._snapshot import RunnerSnapshotService
+from heinzel.services.core._claude_wire import answering
 from tests.unit.modules.user_chat_test import FixtureConfig, fake_claude, setup_chat
 
 pytestmark = pytest.mark.integration
@@ -40,7 +42,11 @@ def test_a_claude_code_turn_passes_the_levels_alias_and_records_it(tmp_path, lev
     assert (binding.level.asked, binding.level.source) == (level, "declared")
     turns = [command for command in commands if "--json-schema" in command]
     assert turns
-    assert all(command[1:] == [*COMMAND_FLAGS, MODEL_FLAG, alias] for command in turns)
+    # After them only the unchanging words of the turn, for the model's cache.
+    assert all(command[1:-1] == [*COMMAND_FLAGS, MODEL_FLAG, alias, "--system-prompt"] for command in turns)
+    [words] = {command[-1] for command in turns}
+    assert words.endswith(answering(allow_text=True)) or "The listed outputs:" in words
+    assert "hello" not in words
 
 
 def test_only_a_level_alias_passes_through_the_flags():
@@ -60,7 +66,8 @@ def test_a_level_change_ends_a_claude_code_turn_and_changes_what_a_schedule_bind
         executable = fake_claude(tmp_path)
         service = UserChatService(crud, current, RunnerSnapshotService(), load=lambda: FixtureConfig(executable))
         before = service.binding_terms(session)
-        _model, unchanged, binding = asyncio.run(service._claude_model(session, "turn-1", lambda: None, 1, 30))
+        meter = TurnMeter(session, "turn-1", "chat")
+        _model, unchanged, binding = asyncio.run(service._claude_model(meter, lambda: None, 1, 30, None))
         assert unchanged()
         crud.profile(session, "lvl-1", 1, level=LevelChange(level="high"))
         assert not unchanged()

@@ -12,6 +12,8 @@ export const together = (items: readonly string[]): string => list.format(items)
 /** "07:00" before "19:00": times of the day are written with two digits each. */
 const byClock = (one: string, other: string): number => one.localeCompare(other);
 
+const DAY = 24 * 60;
+
 const isSet = (days: readonly Weekday[], wanted: readonly Weekday[]) =>
   days.length === wanted.length && wanted.every((day) => days.includes(day));
 
@@ -34,13 +36,23 @@ function hourly(times: readonly string[]): { from: string; to: string } | null {
   return { from: `${hours[0]}:00`, to: `${hours.at(-1)}:00` };
 }
 
-/** "Every day at 00:25 and 07:25", "Mondays at 08:00", "Every hour, on the hour, day and night". */
-export function whenWords({ times, days, every_minutes: every }: JobWhen): string {
-  if (every !== null) {
-    if (every === 60) return t("jobs.when.everyHour");
-    return every % 60 === 0
+/** "Every 2 hours", as a choice and as the beginning of a line. */
+export const often = (every: number): string =>
+  every === 60
+    ? t("jobs.when.everyHour")
+    : every % 60 === 0
       ? t("jobs.when.everyHours", { count: every / 60 })
       : t("jobs.when.everyMinutes", { count: every });
+
+/** "Every day at 00:25 and 07:25", "Every hour, on the hour, day and night", "Every 2 hours from 08:00 to 22:00". */
+export function whenWords({ times, days, every_minutes: every, first, last }: JobWhen): string {
+  if (every !== null) {
+    if (first && last) {
+      const words = t("jobs.when.between", { often: often(every), from: first, to: last });
+      return everyDay(days) ? words : `${dayWords(days)}, ${inSentence(words)}`;
+    }
+    if (every === DAY) return t("jobs.when.at", { days: t("jobs.when.everyDay"), times: "00:00" });
+    return t(every % 60 === 0 ? "jobs.when.onTheHour" : "jobs.when.dayAndNight", { often: often(every) });
   }
   if (times.length === 0) return t("jobs.when.asked");
   const sorted = [...times].sort(byClock);
@@ -56,8 +68,8 @@ export const inSentence = (words: string): string =>
 
 /** "Every hour, on the hour, day and night" says enough of an only job; a time of the day comes with the job's name. */
 export function timeWords({ title, when }: HeinzelJob, only: boolean): string {
-  const often = when.every_minutes !== null || hourly([...when.times].sort(byClock)) !== null;
-  return only && often ? whenWords(when) : t("jobs.new.jobAt", { title, when: inSentence(whenWords(when)) });
+  const oftenADay = when.every_minutes !== null || hourly([...when.times].sort(byClock)) !== null;
+  return only && oftenADay ? whenWords(when) : t("jobs.new.jobAt", { title, when: inSentence(whenWords(when)) });
 }
 
 const longDay = new Intl.DateTimeFormat("en-GB", { weekday: "long", timeZone: "UTC" });

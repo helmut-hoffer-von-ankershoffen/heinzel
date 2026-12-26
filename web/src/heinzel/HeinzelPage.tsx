@@ -13,12 +13,14 @@ import { HeinzelAvatar } from "@/components/HeinzelAvatar";
 import { sessionWord } from "@/heinzel/activity";
 import { IntelligenceSection } from "@/heinzel/IntelligenceSection";
 import { AccessSection } from "@/heinzel/jobs/AccessSection";
+import { ChangesSection } from "@/heinzel/jobs/ChangesSection";
 import { JobsSection } from "@/heinzel/jobs/JobsSection";
 import { appearanceLook, stateLabel } from "@/heinzel/look";
 import { t } from "@/i18n";
 import { isDurableSession } from "@/lib/chatIntent";
 import { focusInPane } from "@/lib/paneFocus";
 import { LifecycleSection } from "../features/runtime/LifecycleSection";
+import { CostSection } from "./page/CostSection";
 import { DoingSection } from "./page/DoingSection";
 import { LookSection } from "./page/LookSection";
 import { OlderSection } from "./page/OlderSection";
@@ -90,8 +92,10 @@ export function HeinzelPage() {
         look={appearanceLook(data.appearance)}
         retired={data.state === "retired"}
       />
+      <ChangesSection key={`changes:${id}`} sessionId={id} name={data.name} revision={data.profile_revision} />
       <IntelligenceSection sessionId={id} />
       <DoingSection summary={summary} />
+      <CostSection sessionId={id} retired={data.state === "retired"} />
       <LookSection key={`look:${id}`} snapshot={data} />
       <LifecycleSection key={`lifecycle:${id}`} snapshot={data} />
       <OlderSection snapshot={data} />

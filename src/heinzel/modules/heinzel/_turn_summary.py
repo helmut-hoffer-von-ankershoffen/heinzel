@@ -8,7 +8,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
-    "heinzel.modules.heinzel._reply_stream",
+    "heinzel.modules.heinzel._reply_shown",
     "heinzel.modules.heinzel._session_bodies",
     "heinzel.modules.heinzel._turn_bounds",
     "heinzel.modules.heinzel._turn_history",
@@ -27,7 +27,7 @@ from pydantic_ai.models import Model
 
 from heinzel import SessionEvent
 from heinzel.modules.heinzel._engine import EngineResult, TurnDeps, TurnLimits, run_turn
-from heinzel.modules.heinzel._reply_stream import ReplyStream
+from heinzel.modules.heinzel._reply_shown import ReplyShown
 from heinzel.modules.heinzel._session_bodies import immutable_body
 from heinzel.modules.heinzel._turn_bounds import TurnBounds, reopen
 from heinzel.modules.heinzel._turn_history import SUMMARY, Summary, Told, characters_in, newest_that_fit, older_part
@@ -137,7 +137,7 @@ async def _asked(  # noqa: PLR0913, PLR0917 - one private request
             instructions=_INSTRUCTIONS.format(most=most),
             limits=limits.model_copy(update={"requests": 1, "tool_calls": 1, "timeout_seconds": SECONDS}),
             checkpoint=lambda _item: None,
-            capabilities=[TurnBounds(SECONDS), *(hook for hook in capabilities if not isinstance(hook, ReplyStream))],
+            capabilities=[TurnBounds(SECONDS), *(hook for hook in capabilities if not isinstance(hook, ReplyShown))],
         )
     )
     try:

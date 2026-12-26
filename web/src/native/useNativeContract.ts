@@ -52,7 +52,7 @@ export function useNativeContract() {
       compose: async ({ text, ...target }) => {
         const id = resolveHeinzel(current.current, target);
         if (!id.startsWith("hz-")) return id as Reason;
-        const queued = queueDurableSend(id, text);
+        const queued = queueDurableSend(id, text, "link");
         if (queued === "failed") return "refused";
         open.current(id);
         return queued === "queued" ? true : "busy";
@@ -78,7 +78,7 @@ export function useNativeContract() {
     const id = resolveHeinzel(sessions, link);
     if (!id.startsWith("hz-")) return;
     // Within the chat's limits: an over-long text is not sent, the chat only opens.
-    if (link.text?.trim() && link.text.length <= MAX_TEXT) queueDurableSend(id, link.text);
+    if (link.text?.trim() && link.text.length <= MAX_TEXT) queueDurableSend(id, link.text, "link");
     open.current(id);
   }, [sessions]);
 }

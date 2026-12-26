@@ -61,7 +61,6 @@ export function useUsage(): string | null {
   const used = useChosenAi();
   if (!used?.access) return null;
   if (used.billing === "api") return t("jobs.uses.api", { title: used.title });
-  return used.access === CLAUDE_CODE && used.billing === "plan"
-    ? t("jobs.uses.plan")
-    : t("jobs.uses.other", { title: used.title });
+  if (used.billing !== "plan") return t("jobs.uses.other", { title: used.title });
+  return used.access === CLAUDE_CODE ? t("jobs.uses.plan") : t("jobs.uses.planOf", { title: used.title });
 }

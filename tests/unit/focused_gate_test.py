@@ -1084,7 +1084,7 @@ def test_selected_inventory_follows_each_selector(focused_gate):
     assert ordinary["Upgrade in place (published to candidate, Linux)"] == "success"
     assert {name: result for name, result in ordinary.items() if name.startswith("Test (")} == {
         f"Test (ubuntu-24.04, Python 3.15, {level})": "success"
-        for level in ("unit-1", "unit-2", "integration-1", "integration-2", "integration-3", "integration-4")
+        for level in ("unit-1", "unit-2", "unit-3", "integration-1", "integration-2", "integration-3", "integration-4")
     }
     release = focused_gate.selected_pr_inventory({**SELECTED, "release": True, "upgrade": False})
     assert release == {**focused_gate.expected_jobs("pull_request"), "Release candidate source": "skipped"}
@@ -1104,6 +1104,7 @@ def test_selected_inventory_follows_each_selector(focused_gate):
         "skipped",
         "unselected",
         "skipped-upgrade",
+        "missing-linux-unit",
         "missing-macos-unit",
         "missing-macos-tests",
         "missing-macos-integration",
@@ -1121,6 +1122,7 @@ def test_full_pr_inventory_binds_existing_checkout_without_a_focused_plan(focuse
     ]
     omissions = {
         "missing": jobs[-1]["name"],
+        "missing-linux-unit": "Test (ubuntu-24.04, Python 3.15, unit-3)",
         "missing-macos-unit": "macOS unit and integration tests",
         "missing-macos-tests": "macOS tests",
         "missing-macos-integration": "macOS apps and CLI end-to-end",

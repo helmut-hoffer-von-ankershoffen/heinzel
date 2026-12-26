@@ -4,10 +4,12 @@ date: 2026-12-25
 implementation: partial
 decision-makers: owner (behaviour), architect (shape)
 amends: 0043, 0049, 0193
+amended-by: 0198
 amends-0043: a notice its person ordered with a time comes at that time, outside working hours and beside the rate limit, takes the place of the one before it, and ends when the next one is due; quiet mode still holds it
 amends-0049: a Heinzel's recurring work is a job, a prompt and a time, not a contract and a schedule with one approval each
 amends-0193: a Heinzel may be given kinds of data for its jobs; that yes holds for the runs of its jobs only, beside the rights of its chat
 related: 0021, 0045, 0046, 0099, 0115, 0146, 0160, 0186, 0192
+amended-by: 0203
 ---
 
 # 0194: A Heinzel has jobs, and you approve what it may use
@@ -82,8 +84,9 @@ list is short, and the list is short enough to be read.
 8. **Three things always wait for the person**: any spending, from the first cent; deleting for good, while the Trash
    and an archive are fine; and every email, also one to a single person. No access gives them. An exception would be a
    line of its own on the card of one Heinzel, never a general setting.
-9. **A run ends in the chat**, as one line with its time and the report, or what went wrong, in hz's words. A notice
-   goes out only as the job says, at most one for each run. One the person ordered from every run comes at its time,
+9. **A run ends in the chat**, as one line with its time and the report, or what went wrong, in hz's words. The report
+   is in the language its job asks for, else in the one the job is written in; a mail never decides it. A notice goes
+   out only as the job says, at most one for each run. One the person ordered from every run comes at its time,
    also at night, takes the place of the one before it in the list, and is gone once the next is due; quiet mode holds
    it, and 13 in an hour are the most for all jobs together. Any other waits for working hours, and the same one is not
    sent twice in a row. A Heinzel that may use private data keeps its words off the lock screen: the notice has the
@@ -105,7 +108,8 @@ list is short, and the list is short enough to be read.
 - Good, because the person decides once about something that can be read, and never about a word or a time.
 - Good, because the limit is held by hz and not by the model.
 - Bad, because a Heinzel in a chat may be talked into other words for its own job by a web page or another server's
-  answer it reads there. It can't widen its access that way, and hz's line in the chat says what changed.
+  answer it reads there. It can't widen its access that way, and hz's line in the chat says what changed. Narrowed by
+  [ADR 0198](0198-a-heinzel-changes-itself-and-every-change-can-be-undone.md): such a change waits on a card.
 - Bad, because a person who asked about their day presses once more for a changed job in that chat.
 - Bad, because schedules of ADR 0049 stay beside jobs until each is moved over. New ones are made as jobs only.
 - Not yet: a folder, documents, a choice among mailboxes and calendars for one Heinzel, an amount for a run and for a

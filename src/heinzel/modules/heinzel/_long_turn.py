@@ -9,8 +9,9 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._answer_said",
     "heinzel.modules.heinzel._plugin_turn",
-    "heinzel.modules.heinzel._reply_stream",
+    "heinzel.modules.heinzel._reply_shown",
 ]
 
 import asyncio
@@ -28,13 +29,15 @@ from heinzel import HeinzelError
 from heinzel.kernel import ModelUnavailableError, SubscriptionUsageLimitError
 from heinzel.kernel._claude_code import Denial, SubscriptionDeniedError
 from heinzel.kernel.ai._ai_models import PluginModelError
+from heinzel.modules.heinzel._answer_said import answer_of
 from heinzel.modules.heinzel._engine import EngineCheckpoint, EngineResult, Outcome, TurnDeps, TurnLimits, run_turn
+from heinzel.modules.heinzel._key_limit import LimitReachedError
 from heinzel.modules.heinzel._plugin_turn import TurnNoLongerHoldsError
-from heinzel.modules.heinzel._reply_stream import ReplyStream
+from heinzel.modules.heinzel._reply_shown import ReplyShown
 from heinzel.modules.heinzel._turn_bounds import Did, RequestTimedOutError, TurnBounds, reopen
 from heinzel.modules.heinzel._turn_pace import TurnPace
 from heinzel.modules.heinzel._turn_stop import HALTS, TurnWork
-from heinzel.modules.heinzel._turn_words import Step, TurnEnding, closing_text, reason_of, unknown_text
+from heinzel.modules.heinzel._turn_words import STATUS, Step, TurnEnding, closing_text, reason_of, unknown_text
 
 _PROVIDER = frozenset(
     {
@@ -53,7 +56,7 @@ _UNANSWERED: frozenset[TurnEnding | None] = HALTS.union(("tokens", "provider"))
 _LET_GO = 1.0
 """How long a stopped model request may take to end before the turn closes without it, in seconds."""
 _CLOSING = (
-    "This turn ends now because {reason}. No tool can be called any more. Answer the person in `summary`, in plain "
+    "This turn ends now because {reason}. No tool can be called any more. Answer the person in `report`, in plain "
     "words and in the language of the conversation: what is done, what is still open and what you would do next. "
     "Claim nothing that the results above do not show. The person can tell you to go on."
 )
@@ -68,11 +71,20 @@ class LongTurn:
     problem: str = ""
     written: str = ""
     """What the person had already read of an answer that was stopped in the middle."""
+    limit: LimitReachedError | None = None
+    """The person's limit in dollars that ended it."""
 
     @property
     def outcome(self) -> Outcome | None:
         """The answer the model gave, if it gave a valid one."""
         return self.result.outcome if self.result is not None else None
+
+    def said(self) -> dict[str, Any]:
+        """What the reply keeps of its end: `status`, and when the work was not finished `ending` and what was wrong."""
+        if self.ending is None:
+            return {"status": "completed"}
+        limit = self.limit.setting if self.limit is not None else None
+        return {"status": STATUS[self.ending], "ending": self.ending, "limit": limit, "problem": self.problem}
 
 
 def _provider_failed(error: HeinzelError) -> bool:
@@ -228,6 +240,8 @@ async def run_long_turn(  # noqa: PLR0913 - the engine's own inputs, the pace an
             raise
         if work.ending is not None:  # only its closing answer failed
             return LongTurn(None, work.ending)
+        if isinstance(exc, LimitReachedError):
+            return LongTurn(None, "tokens", str(exc), _written(capabilities), exc)
         return LongTurn(None, "provider", _said(exc))
     finally:
         saved.closed = True
@@ -237,7 +251,7 @@ async def run_long_turn(  # noqa: PLR0913 - the engine's own inputs, the pace an
 
 def _written(capabilities: Sequence[AbstractCapability[TurnDeps]]) -> str:
     """What the person has already seen of an answer that was cut off."""
-    return next((hook.text for hook in capabilities if isinstance(hook, ReplyStream)), "")
+    return next((hook.text for hook in capabilities if isinstance(hook, ReplyShown)), "")
 
 
 def answer_text(turn: LongTurn, pace: TurnPace, work: TurnWork, steps: Sequence[Step]) -> str:
@@ -247,7 +261,10 @@ def answer_text(turn: LongTurn, pace: TurnPace, work: TurnWork, steps: Sequence[
     """
     unknown = unknown_text(work.writing())
     outcome = turn.outcome
-    text = turn.written if outcome is None else outcome.summary or outcome.question or outcome.report
+    text = turn.written if outcome is None else answer_of(dict(outcome))
+    if turn.limit is not None:  # why it stopped is said in any case: what it had written may look complete
+        closing = closing_text("tokens", pace, steps, turn.problem, unknown, turn.limit.then)
+        return f"{text}\n\n{closing}" if text else closing
     if not text:
         return closing_text(turn.ending or "provider", pace, steps, turn.problem, unknown)
     return f"{text}\n\n{unknown}" if unknown else text

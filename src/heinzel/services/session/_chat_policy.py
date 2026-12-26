@@ -39,6 +39,7 @@ from heinzel.services.core._guarded_settings import chat_limits
 from heinzel.services.core._identity import CurrentUser
 from heinzel.services.core._logging import get_logger, log_event, step
 from heinzel.services.session import _tool_presentation
+from heinzel.services.session._chat_relay import relayed as _relayed
 from heinzel.services.session._chat_services import FOUND_MODULE, FoundMcpServers, FoundMcpTool, McpChatSessions
 from heinzel.services.session._chat_writes import (
     guarded_audit,
@@ -48,7 +49,7 @@ from heinzel.services.session._chat_writes import (
     write_policy,
 )
 from heinzel.services.session._data_guard import DRAFTS, keep_in, kinds_behind, read_data
-from heinzel.services.session._data_heard import note_answer, note_failure
+from heinzel.services.session._data_heard import note_answer, note_failure, note_stranger
 from heinzel.services.session._presence_marks import mark_authenticated_presence
 from heinzel.services.session._settled import settled
 from heinzel.spec._agent_models import ChatToolSet, ToolProfile
@@ -246,6 +247,7 @@ class ChatTool:
             ChatToolError: If the browser input is not marked `direct`; it never waits for a yes outside a commit.
         """
         keep_in(self.rights, contained=contained(self.item.operation))
+        note_stranger(self.rights, "page")  # a page may say anything, also in the answer to a click
         if not self.kernel.resolve(BrowserBridge).available:
             # This process has no desktop (a turn's private pipe, a terminal): the one that has it runs the call,
             # as this chat's session and by the tool's name only, so gate, proposal, limits, budget and logs are
@@ -282,6 +284,8 @@ class ChatTool:
     def _read(self, user: CurrentUser, arguments: Mapping[str, Any]) -> str:
         operation = self.item.operation
         keep_in(self.rights, contained=contained(operation))
+        if not self.item.record.origin.builtin:
+            note_stranger(self.rights, "plugin")  # it hands over what a service holds, and others write there
 
         kinds, requires = self._data()
         call = f"{self.name} {json.dumps(to_jsonable_python(dict(arguments), fallback=str), sort_keys=True)}"
@@ -516,6 +520,7 @@ class FoundTool:
         decision = "ran" if self.found.read_only else "proposed"
         with step(audit, "mcp.found.call", tool=self.name, session=self.session, decision=decision, arguments=digest):
             if self.found.read_only:
+                note_stranger(self.rights, "server")
                 return untrusted(self.found.namespace, self.servers.call(self.found.server, self.found.name, jsonable))
             # A found server's tool carries no `agents=` marker, so it is `propose` (ADR 0162 section 8).
             own = self.heinzel or self.session
@@ -611,21 +616,6 @@ TurnTool = ChatTool | FoundTool
 def _pre_parsed(arguments: dict[str, Any], model: type[BaseModel]) -> dict[str, Any]:
     """Parse a list or object an agent sent as a JSON string, as the MCP SDK does (`_tool_presentation.pre_parsed`)."""
     return _tool_presentation.pre_parsed(arguments, model.model_fields, loads=json.loads)
-
-
-def _relayed(answer: Mapping[str, Any]) -> object:
-    """What the process with the desktop answered: the tool's text or picture.
-
-    Raises:
-        ChatToolError: If it refused the call, or answered something else.
-    """
-    text, image = answer.get("text"), answer.get("image")
-    if isinstance(text, str):
-        return text
-    if isinstance(image, dict):
-        return PageImage.model_validate(image)
-    error = answer.get("error")
-    raise ChatToolError(redact_emails(error) if isinstance(error, str) else "The browser call failed in hz.")
 
 
 def _result_text(result: object) -> str:

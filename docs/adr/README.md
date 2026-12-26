@@ -179,6 +179,9 @@ Status says whether we agreed. The second line of the Status column says whether
 | [0192](0192-a-heinzel-works-in-a-folder-you-give-it-as-a-hosted-coding-session.md) A Heinzel works in a folder you give it, as a hosted coding session | proposed · 24 Dec<br>partial |  |
 | [0193](0193-a-heinzel-reads-a-kind-of-your-data-once-you-pressed-yes.md) A Heinzel reads a kind of your data once you pressed yes | proposed · 24 Dec<br>built |  |
 | [0194](0194-a-heinzel-has-jobs-and-you-approve-what-it-may-use.md) A Heinzel has jobs, and you approve what it may use | proposed · 25 Dec<br>partial |  |
+| [0198](0198-a-heinzel-changes-itself-and-every-change-can-be-undone.md) A Heinzel changes itself, and every change can be undone | proposed · 25 Dec<br>partial |  |
+| [0202](0202-a-heinzel-works-through-any-ai-that-can-run-it.md) A Heinzel works through any AI that can run it | proposed · 25 Dec<br>partial |  |
+| [0203](0203-what-a-heinzel-costs-is-seen-kept-small-and-limited.md) What a Heinzel costs is seen, kept small and limited | proposed · 25 Dec<br>built |  |
 | [0209](0209-dev-offers-only-what-passed-its-tests.md) Dev offers only what passed its tests, and says what it left out | proposed · 25 Dec<br>built |  |
 
 </div>

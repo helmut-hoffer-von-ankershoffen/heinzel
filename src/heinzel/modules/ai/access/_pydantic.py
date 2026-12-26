@@ -222,6 +222,19 @@ VENDOR_HOSTS = {
 }
 
 
+VENDOR_NAMES = {
+    "anthropic": "Anthropic",
+    "bedrock": "Amazon",
+    "cohere": "Cohere",
+    "google-gla": "Google",
+    "google-vertex": "Google",
+    "groq": "Groq",
+    "mistral": "Mistral",
+    "openai": "OpenAI",
+}
+"""Who a vendor is, as people know it."""
+
+
 def vendor_of(settings: AccessSettings) -> str:
     """`openai-compatible` with a `base_url`, else the model's known vendor prefix, e.g. `anthropic`; else empty.
 
@@ -408,7 +421,14 @@ class PydanticAiAccess:
         model, base, vendor = settings.model, settings.base_url, vendor_of(settings)
         listed = self._cache.load(self._source) if model else []
         models: list[str] = list(dict.fromkeys([*([model] if model else []), *listed]))
-        status = AccessStatus(title=TITLE, summary=SUMMARY, installed=False, models=models, suggested=self._suggested())
+        status = AccessStatus(
+            title=TITLE,
+            summary=SUMMARY,
+            installed=False,
+            models=models,
+            suggested=self._suggested(),
+            goes_to=base or VENDOR_NAMES.get(vendor, ""),
+        )
         if model is None:
             return status.model_copy(update={"detail": "no model is configured", "fix": SET_MODEL})
         if not vendor:

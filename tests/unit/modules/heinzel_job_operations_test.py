@@ -5,11 +5,12 @@ from datetime import UTC, datetime, timedelta
 from unittest.mock import Mock
 
 import pytest
-from pydantic import ValidationError
+from pydantic import ValidationError, create_model
 
 from heinzel import CallIdentity, CurrentUser, HeinzelError
 from heinzel.kernel._lets import OperationLet
 from heinzel.kernel.ai._agent_writes import Caller, calling
+from heinzel.modules.heinzel import _job_journal
 from heinzel.modules.heinzel._job_journal import JobJournal, digest_of
 from heinzel.modules.heinzel._job_models import (
     Access,
@@ -21,7 +22,7 @@ from heinzel.modules.heinzel._job_models import (
     NewHeinzel,
 )
 from heinzel.modules.heinzel._job_records import ANSWERED, ASKED
-from heinzel.modules.heinzel._job_tools import job_id_for, look_for
+from heinzel.modules.heinzel._job_tools import JobTools, job_id_for, look_for
 from heinzel.modules.heinzel._session_bodies import immutable_body
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import MessageRequest
@@ -215,14 +216,17 @@ def test_one_press_makes_the_heinzel_and_starts_its_first_run_at_once(through, p
 
 @pytest.mark.parametrize(
     ("chosen", "says"),
-    [(("codex", "codex"), "uses Codex"), (("claude-code", "codex"), "uses Codex"), (("", ""), "has no AI chosen")],
+    [
+        (("codex", "codex"), "Heinzels can't work through Codex yet. Choose another AI in Settings, AI."),
+        (("claude-code", "codex"), "Heinzels can't work through Codex yet. Choose another AI in Settings, AI."),
+        (("", ""), "No AI is chosen yet. Choose one in Settings, AI."),
+    ],
 )
 def test_a_heinzel_that_can_not_work_says_so_before_anybody_types(through, proposed, monkeypatch, chosen, says):
     monkeypatch.setenv("HZ_CAPABILITIES__AI_ACCESS", chosen[0])
     monkeypatch.setenv("HZ_CAPABILITIES__AGENT_RUNNER", chosen[1])
     now = through("jobs")
-    assert says in now.problem
-    assert "Choose Claude Code in Settings, AI." in now.problem
+    assert now.problem == says
     assert [ask.problem for ask in now.asks] == [now.problem]
     assert through("level").problem == now.problem
     made = through("jobs", session=answer(through, proposed).created)
@@ -443,3 +447,68 @@ def test_what_somebody_approved_before_it_had_a_new_field_stays_approved(kernel,
         else:
             with pytest.raises(HeinzelError, match="not what was asked"):
                 JobJournal(crud).access(session)
+
+
+def test_the_limit_of_a_day_is_an_amount_or_the_word_none(through, saved):
+    del saved
+    assert through("limit-jobs", usd="2.50").limit.usd == 2.5
+    with pytest.raises((HeinzelError, ValidationError, TypeError)):
+        through("limit-jobs")  # else a look at the command's name would take the limit away
+    for wrong in ("0", "0.00", "-1", "", "1e3", "nan", "many"):  # to use nothing is a pause, not "no limit"
+        with pytest.raises((HeinzelError, ValidationError)):
+            through("limit-jobs", usd=wrong)
+    assert through("jobs").limit.usd == 2.5
+    for who in ({"way": "mcp-stdio", "caller": "agent"}, {"caller": "local-agent"}):
+        with pytest.raises(HeinzelError):
+            through("limit-jobs", usd="5", **who)
+        with pytest.raises(HeinzelError):
+            through("go-on", **who)
+    assert through("limit-jobs", usd="none").limit.usd is None
+
+
+def test_more_for_a_day_waits_for_a_press_in_the_app(through, saved, kernel, user, session):
+    del saved
+    with user.local("cli"):
+        JobTools(kernel.resolve(SessionCrud), session, None).dispatch("day_limit", {"usd": 5})
+    [ask] = through("jobs").asks
+    assert (ask.day.usd, ask.state, ask.by) == (5, "open", "heinzel")
+    for who in ({"way": "cli"}, {"way": "api-bearer", "caller": "token"}, {"caller": "heinzel"}):
+        with pytest.raises(HeinzelError):
+            answer(through, ask, **who)
+    assert through("jobs").limit.usd == 1
+    after = answer(through, ask)
+    assert (after.limit.usd, after.asks, after.created) == (5, [], None)
+
+
+@pytest.mark.parametrize("level", [None, "thorough"])
+def test_an_hz_of_before_there_were_levels_reads_a_job_all_the_same(kernel, user, session, through, level):
+    """It forbids fields it doesn't know, and one job it can't read stops them all; so the level stands beside."""
+    known = {"job_id", "title", "task", "when", "tell", "today"}
+    [view] = through("save-job", task=TASK, title=TITLE, thinking=level).jobs
+    assert view.job.thinking == level
+    with user.local("cli"):
+        crud = kernel.resolve(SessionCrud)
+        [kept] = [event for event in crud.repository.control_read(session).events if event.kind == "job.saved"]
+        assert crud.read_body(session, kept).keys() == known
+        assert kept.data.get("thinking") == level
+        ask = JobJournal(crud).ask(session, CLOCK, by="heinzel")
+        [asked] = [event for event in crud.repository.control_read(session).events if event.kind == ASKED]
+        body = crud.read_body(session, asked)
+    assert body["heinzel"]["jobs"][0].keys() == known
+    assert digest_of(body["heinzel"]) == body["digest"] == ask.digest
+    assert "day" not in body
+
+
+def test_a_process_from_before_there_were_levels_saves_and_reads_jobs(kernel, user, session, through, monkeypatch):
+    """Its files were replaced: it holds the old record of a job, and loads the new journal (ADR 0180)."""
+    fields = {name: (each.annotation, each) for name, each in HeinzelJob.model_fields.items() if name != "thinking"}
+    old = create_model("HeinzelJob", __base__=HeinzelJob.__base__, **fields)
+    through("save-job", task=TASK, title=TITLE, thinking="thorough")
+    monkeypatch.setattr(_job_journal, "HeinzelJob", old)
+    with user.local("cli"):
+        journal = JobJournal(kernel.resolve(SessionCrud))
+        [before] = journal.standing(session).jobs
+        journal.save(session, before.job.model_copy(update={"task": "Say it in one line."}))
+        [after] = journal.standing(session).jobs
+        digest_of(after.job)
+    assert (after.job.job_id, after.job.task) == (before.job.job_id, "Say it in one line.")

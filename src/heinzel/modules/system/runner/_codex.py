@@ -272,7 +272,7 @@ class CodexAccess:
 
     def _status(self) -> AccessStatus:
         models = [self._settings.codex_model] if self._settings.codex_model else []
-        base = AccessStatus(title=TITLE, summary=SUMMARY, installed=False, models=models, runner=NAME)
+        base = AccessStatus(title=TITLE, summary=SUMMARY, installed=False, models=models, runner=NAME, goes_to="OpenAI")
         found = self._which(self._settings.codex_executable)
         if found is None:
             detail = f"{self._settings.codex_executable} is not on PATH"

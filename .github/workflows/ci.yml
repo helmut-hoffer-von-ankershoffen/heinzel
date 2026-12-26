@@ -571,7 +571,7 @@ jobs:
     if: needs.changes.outputs.full_ci == 'true' && (needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true') && needs.changes.outputs.lane != 'macos' # Core candidate-only
     name: Test (${{ matrix.os }}, Python ${{ matrix.python }}${{ matrix.levels && format(', {0}', matrix.levels) || '' }})
     runs-on: ${{ matrix.os == 'macos-latest' && vars.SELF_HOSTED_MAC != 'off' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_run' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && fromJSON(format('["self-hosted","heinzel-mac-ci"{0}]', vars.MAC_ORDER_LABELS == 'on' && (github.event_name == 'schedule' && ',"heinzel-mac-later"' || startsWith(github.head_ref, 'batch/') && ',"heinzel-mac-batch"' || (github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release/') || github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main') && ',"heinzel-mac-pr"') || '')) || matrix.os }} # heinzel-mac: trusted events only, fork PRs stay hosted
-    timeout-minutes: 10 # setup (1 min), then one session of at most 420 s: one unit half or one integration lane
+    timeout-minutes: 10 # setup (1 min), then one session of at most 420 s: one unit or integration lane
     strategy:
       fail-fast: false # every red cell shows in one run, so one fix covers them all
       matrix:
@@ -581,10 +581,11 @@ jobs:
         python: ${{ fromJSON('["3.15"]') }}
         # One shard per level on Linux too: the whole suite ran 4m42-6m50 against the 420 s cap on 4 vCPU and hit it
         # under runner contention with every test passing (#585). The unit level alone then took 4 to 6.5 minutes and was
-        # cut off on a slow runner, so it is two halves. The integration level is four lanes of equal measured
-        # cost (tests/integration_lanes.py), side by side: in one job they took 8 to 15 minutes and were cut off at 15
-        # with every test passing. Each shard keeps that same cap; CI OK needs all of them.
-        levels: [unit-1, unit-2, integration-1, integration-2, integration-3, integration-4]
+        # cut off on a slow runner, later one of its two halves too: it is three lanes. The integration level is four
+        # lanes. A level's lanes have equal measured cost (tests/integration_lanes.py) and run side by side: in one job
+        # the integration level took 8 to 15 minutes and was cut off at 15 with every test passing. Each shard keeps
+        # that same cap; CI OK needs all of them.
+        levels: [unit-1, unit-2, unit-3, integration-1, integration-2, integration-3, integration-4]
     env:
       HZ_TEST_TIMEOUT_SCALE: "${{ contains(matrix.os, 'macos') && '3' || '1' }}" # hosted macOS runners are slower; Linux stays at 1
       # Unit-bearing cells need locked Node; integration-only dependency groups stay unchanged.

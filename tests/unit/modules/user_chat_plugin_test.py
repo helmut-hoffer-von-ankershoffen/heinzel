@@ -5,6 +5,7 @@ command and talks to a fake transport: what a company proxy speaking Anthropic's
 """
 
 import asyncio
+import contextvars
 import json
 from dataclasses import dataclass, field
 
@@ -15,12 +16,14 @@ from pydantic_ai.models import Model
 from pydantic_ai.models.anthropic import AnthropicModel
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.providers.anthropic import AnthropicProvider
+from pydantic_ai.usage import RequestUsage
 
 from heinzel import CurrentUser, HeinzelError, ModelOffer, ModelUnavailableError, UsageEntry
 from heinzel.kernel import AiModelsSource
 from heinzel.kernel._bindings import CapabilitySettings
 from heinzel.kernel.ai._ai_models import PluginModelChoice
 from heinzel.modules.heinzel._autonomous_schedule import model_binding_fingerprint
+from heinzel.modules.heinzel._levels import LevelChange
 from heinzel.modules.heinzel._models import HeinzelSettings
 from heinzel.modules.heinzel._user_chat import UserChatService
 from heinzel.modules.system.runner._models import RunnerSettings
@@ -182,15 +185,109 @@ def test_an_unavailable_model_is_refused_before_the_turn_and_names_others(tmp_pa
     assert plugin.built == []
 
 
-def test_dollar_caps_refuse_a_plugin_model_before_it_is_built(tmp_path):
+def test_a_heinzel_on_its_own_way_is_not_held_to_the_model_pinned_for_another(tmp_path):
+    """The pinned model and effort belong to the way chosen in Settings; "acme" has never heard of either."""
     current = CurrentUser(tmp_path / "identity")
     with current.local("cli"):
         current, crud, session = setup_chat(current)
+        crud.profile(session, "own-way", 1, level=LevelChange(provider="acme"))
         plugin = Plugin()
+        chat = service(crud, current, plugin, Settings(access="claude-code", model="opus", effort="high"), [])
+        chosen = chat.plugin_selected(session)
+        replied = asyncio.run(chat.answer(session, "hello"))
+    assert (chosen.offer.id, chosen.effort) == ("fast", None)
+    assert replied.message.text == REPLY
+    assert plugin.built == ["fast"]
+
+
+@pytest.mark.parametrize(
+    ("billing", "prices", "why"),
+    [("api", None, "doesn't say what an answer costs"), ("plan", "anthropic", "is paid by a plan")],
+)
+def test_an_ai_without_a_price_is_refused_when_every_answer_has_a_dollar_limit(tmp_path, billing, prices, why):
+    """The person hears it before the first message, and nothing is built or asked."""
+    current = CurrentUser(tmp_path / "identity")
+    with current.local("cli"):
+        current, crud, session = setup_chat(current)
+        plugin = Paid(billing=billing, prices=prices)
         chat = service(crud, current, plugin, Settings(mode="usd-cap"), [])
-        with pytest.raises(HeinzelError, match="cannot enforce the configured USD caps"):
+        said = chat.access_problem(session)
+        with pytest.raises(HeinzelError) as refused:
             asyncio.run(chat.answer(session, "hello"))
+    assert why in said
+    assert "Settings" in said
+    assert str(refused.value) == said
     assert plugin.built == []
+
+
+@dataclass
+class Paid(Plugin):
+    """A plugin that says who pays, and whose list prices hold."""
+
+    billing: str = "api"
+    prices: str | None = "anthropic"
+
+    def models(self) -> list[ModelOffer]:
+        return [ModelOffer(id="claude-haiku-4-5")]
+
+
+def test_a_dollar_limit_for_every_answer_lets_an_ai_with_prices_work(tmp_path):
+    current = CurrentUser(tmp_path / "identity")
+    with current.local("cli"):
+        current, crud, session = setup_chat(current)
+        chat = service(crud, current, Paid(), Settings(mode="usd-cap"), usage := [])
+        assert chat.access_problem(session) is None
+        replied = asyncio.run(chat.answer(session, "hello"))
+    assert replied.message.text == REPLY
+    assert usage[0].cost_usd > 0
+
+
+def test_an_answer_that_came_and_is_not_used_is_counted(tmp_path):
+    """A safety check stopped it, or it never matched the schema: the plugin refuses it, and it was paid for."""
+
+    class DeclinedError(ModelUnavailableError):
+        response = ModelResponse(
+            parts=[], usage=RequestUsage(input_tokens=1000, output_tokens=100), model_name="claude-haiku-4-5"
+        )
+
+    def decline(_messages: list[ModelMessage], _info: AgentInfo) -> ModelResponse:
+        model = "claude-haiku-4-5"
+        raise DeclinedError(model)
+
+    current = CurrentUser(tmp_path / "identity")
+    with current.local("cli"):
+        current, crud, session = setup_chat(current)
+        plugin = Paid(model_factory=lambda model_id: FunctionModel(decline, model_name=model_id))
+        chat = service(crud, current, plugin, Settings(), usage := [])
+        asyncio.run(chat.answer(session, "hello"))
+    assert [(entry.input_tokens, entry.output_tokens) for entry in usage] == [(1000, 100)]
+    assert usage[0].cost_usd > 0
+
+
+def test_a_stopped_request_is_in_the_record_with_a_cost_nobody_knows(tmp_path):
+    current = CurrentUser(tmp_path / "identity")
+    with current.local("cli"):
+        current, crud, session = setup_chat(current)
+        here = contextvars.copy_context()
+
+        async def works(_messages: list[ModelMessage], _info: AgentInfo) -> ModelResponse:
+            here.run(chat.stop, session, "hello")
+            await asyncio.sleep(30)
+            return ModelResponse(parts=[])
+
+        plugin = Paid(model_factory=lambda model_id: FunctionModel(works, model_name=model_id))
+        chat = service(crud, current, plugin, Settings(), usage := [])
+        replied = asyncio.run(chat.answer(session, "hello"))
+    assert replied.message.ending == "stopped"
+    assert [(entry.model, entry.cost_usd) for entry in usage] == [("claude-haiku-4-5", None)]
+
+
+def test_a_plugin_that_is_gone_is_called_gone(tmp_path):
+    current = CurrentUser(tmp_path / "identity")
+    with current.local("cli"):
+        current, crud, session = setup_chat(current)
+        said = service(crud, current, Plugin(), Settings(access="house"), []).access_problem(session)
+    assert said.startswith("The plugin that brings the AI house is not installed or is off.")
 
 
 def test_changing_the_model_mid_turn_stops_it_before_the_next_request(tmp_path):
@@ -263,7 +360,12 @@ def anthropic_reply(body: dict[str, object]) -> dict[str, object]:
         "model": body["model"],
         "content": content,
         "stop_reason": "tool_use" if "final_result" in tools else "end_turn",
-        "usage": {"input_tokens": 120, "output_tokens": 30},
+        "usage": {
+            "input_tokens": 120,
+            "output_tokens": 30,
+            "cache_read_input_tokens": 1000,
+            "cache_creation_input_tokens": 200,
+        },
     }
 
 
@@ -334,6 +436,52 @@ def test_an_anthropic_proxy_answers_a_chat_turn_with_the_effort_and_output_cap(t
     assert body["thinking"] == {"type": "enabled", "budget_tokens": 63999}
     assert body["max_tokens"] > 63999
     assert [(u.input_tokens, u.output_tokens, u.cost_usd, u.model) for u in usage] == [(120, 30, None, "slow")]
+    assert usage[0].tokens == 120 + 30 + 1000 + 200, "what came from the cache is counted once"
+
+
+@dataclass
+class Offers(Plugin):
+    """A plugin with one Claude model by its real name, which says what an answer costs."""
+
+    name: str = "claude-sonnet-5-6"
+    billing: object = "api"
+    prices: object = "anthropic"
+
+    def models(self) -> list[ModelOffer]:
+        return [ModelOffer(id=self.name, thinking="adaptive")]
+
+
+@pytest.mark.parametrize(
+    ("says", "billing", "dollars"),
+    [
+        ({}, "api", 0.00114),  # 120 at $2, 1000 read at $0.10, 200 written at $2.50, 30 written out at $10, per million
+        ({"billing": "plan"}, "plan", 0.00114),
+        ({"prices": 7, "billing": "gift"}, "api", None),  # not what hz knows: as if it said nothing
+    ],
+)
+def test_an_answer_says_who_pays_and_what_it_costs(tmp_path, monkeypatch, says, billing, dollars):
+    monkeypatch.setattr("pydantic_ai.models.ALLOW_MODEL_REQUESTS", True)  # the transport is fake, nothing leaves
+    plugin = Offers(model_factory=anthropic_model(lambda request: answer_from(json.loads(request.content))), **says)
+    current, usage = CurrentUser(tmp_path / "identity"), list[UsageEntry]()
+    with current.local("cli"):
+        current, crud, session = setup_chat(current)
+        replied = asyncio.run(service(crud, current, plugin, Settings(), usage).answer(session, "hello"))
+    assert replied.message.billing == billing
+    assert usage[0].billing == billing
+    assert usage[0].cost_usd == (None if dollars is None else pytest.approx(dollars))
+
+
+@pytest.mark.parametrize("says", [{"prices": None}, {"name": "claude-made-up-9"}])
+def test_a_key_whose_answers_have_no_price_is_not_used(tmp_path, says):
+    """The plugin says that a key pays, and nobody knows how much: no limit in dollars could hold it."""
+    current = CurrentUser(tmp_path / "identity")
+    plugin = Offers(model_factory=lambda _name: pytest.fail("the model was built"), **says)
+    with current.local("cli"):
+        current, crud, session = setup_chat(current)
+        chat = service(crud, current, plugin, Settings(), [])
+        with pytest.raises(HeinzelError, match=f"hz doesn't know what {plugin.name} costs"):
+            asyncio.run(chat.answer(session, "hello"))
+        assert "Choose another model in Settings, AI." in chat.access_problem(session)
 
 
 @pytest.mark.parametrize(

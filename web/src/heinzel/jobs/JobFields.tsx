@@ -4,7 +4,7 @@ import { type ReactNode, useId } from "react";
 import { StableInput, StableSelect, StableTextarea } from "@/components/StableInput";
 import { t } from "@/i18n";
 import { Switch } from "@/layout/SettingControls";
-import type { HeinzelJob, JobWhen, Tell } from "./types";
+import type { HeinzelJob, JobWhen, Tell, Thinking } from "./types";
 import { everyDay, onWorkdays, WORKDAYS, whenWords } from "./when";
 
 /** As long as a job's text and its name may be: `MAX_TASK` and `title` in `_job_models.py`. */
@@ -16,8 +16,10 @@ const FIELD = "min-h-11 rounded-lg border border-border bg-input px-3 py-2 text-
 type Rhythm = "hour" | "day" | "weekdays" | "other";
 const RHYTHMS = ["hour", "day", "weekdays"] as const;
 
-export function rhythmOf({ times, days, every_minutes: every }: JobWhen): Rhythm {
-  if (every === 60) return "hour";
+const ALWAYS = { first: null, last: null };
+
+export function rhythmOf({ times, days, every_minutes: every, first }: JobWhen): Rhythm {
+  if (every === 60 && first === null) return "hour";
   if (every !== null || times.length !== 1) return "other";
   return everyDay(days) ? "day" : onWorkdays(days) ? "weekdays" : "other";
 }
@@ -25,11 +27,12 @@ export function rhythmOf({ times, days, every_minutes: every }: JobWhen): Rhythm
 /** The job's times after another choice; the time of the day stays where there is one. */
 function whenFor(rhythm: Rhythm, before: JobWhen, time = before.times[0] ?? MORNING): JobWhen {
   if (rhythm === "other") return before;
-  if (rhythm === "hour") return { times: [], days: [], every_minutes: 60 };
-  return { times: [time], days: rhythm === "weekdays" ? WORKDAYS : [], every_minutes: null };
+  if (rhythm === "hour") return { ...ALWAYS, times: [], days: [], every_minutes: 60 };
+  return { ...ALWAYS, times: [time], days: rhythm === "weekdays" ? WORKDAYS : [], every_minutes: null };
 }
 
 const TELLS: readonly Tell[] = ["every-time", "needs-you", "never"];
+const THINKING: readonly Thinking[] = ["quick", "normal", "thorough"];
 
 function Field({ label, children }: { label: string; children: (id: string) => ReactNode }) {
   const id = useId();
@@ -129,6 +132,23 @@ export function JobFields({
               {TELLS.map((tell) => (
                 <option key={tell} value={tell}>
                   {t(`jobs.field.tell.${tell}`)}
+                </option>
+              ))}
+            </StableSelect>
+          )}
+        </Field>
+        <Field label={t("jobs.field.thinking")}>
+          {(id) => (
+            <StableSelect
+              id={id}
+              value={job.thinking ?? ""}
+              onValue={(value) => onChange({ thinking: (value || null) as Thinking | null }, false)}
+              className={FIELD}
+            >
+              <option value="">{t("jobs.field.thinking.auto")}</option>
+              {THINKING.map((one) => (
+                <option key={one} value={one}>
+                  {t(`jobs.field.thinking.${one}`)}
                 </option>
               ))}
             </StableSelect>

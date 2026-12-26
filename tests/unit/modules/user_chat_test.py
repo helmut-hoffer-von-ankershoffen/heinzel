@@ -43,14 +43,14 @@ assert '--safe-mode' in sys.argv and '--restricted' in sys.argv and '--strict-mc
 assert sys.argv[sys.argv.index('--tools')+1] == '' and sys.argv[sys.argv.index('--allowed-tools')+1] == ''
 open({str(marker)!r},'a').write('x')
 time.sleep({10.0 if pause is True else float(pause)!r})
-payload=json.load(sys.stdin)
+payload=request_of(sys.argv[1:], sys.stdin.read())
 open({str(directory / "prompt-input")!r},'w').write(json.dumps(payload))
-if len(payload['messages']) == 1 and ({itself!r} or any(t['name'] == {tool!r} for t in payload['tools'])):
+if len(payload['messages']) == 1 and ({itself!r} or {tool!r} in payload['tools']):
  wire={{'kind':'tool','name':{tool!r},'arguments':{arguments!r},'text':None}}
-elif len(payload['messages']) == 1 and any(t['name'] == 'use_tool' for t in payload['tools']):
+elif len(payload['messages']) == 1 and 'use_tool' in payload['tools']:
  wire={{'kind':'tool','name':'use_tool','arguments':{{'name':{tool!r},'arguments':{arguments!r}}},'text':None}}
 else:
- name=[t['name'] for t in payload['tools'] if t['name'] != 'use_tool'][-1]
+ name=payload['outputs'][-1]
  wire={{'kind':'tool','name':name,'arguments':{final or {"report": "A real recorded reply"}!r},'text':None}}
 print(json.dumps({{'type':'result','subtype':'success','is_error':False,
  'permission_denials':[], 'structured_output':wire}}))
@@ -95,7 +95,7 @@ def test_chat_refuses_unavailable_connections_and_unknown_provider(tmp_path):
         with pytest.raises(HeinzelError, match="Connected reads are unavailable"):
             service.connected_grants()
         assert service._plugin_held() is None
-        with pytest.raises(HeinzelError, match="neither the configured AI access"):
+        with pytest.raises(HeinzelError, match="brings the AI missing is not installed"):
             service._access(config, SimpleNamespace(provider="missing"))
         service._models = SimpleNamespace(offers=lambda name: name == "installed")
         assert service._access(config, SimpleNamespace(provider="installed")) == "installed"
@@ -707,7 +707,7 @@ def test_a_turn_that_asks_the_owner_is_marked_and_handed_to_the_chat_relay(tmp_p
         questions = Questions()
         service.questions = questions  # type: ignore[assignment]
         answer = asyncio.run(service.answer(session, "hello"))
-        assert answer.message.text == "Which calendar?"
+        assert answer.message.text == "Needs a detail\n\nWhich calendar?"
         events = crud.repository.control_read(session).events
         marked = [e for e in events if e.kind == QUESTION_ASKED]
         assert [e.data["message_id"] for e in marked] == [answer.message.id]

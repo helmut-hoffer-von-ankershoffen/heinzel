@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
 /** What is known of a running answer: from its stream in the window that waits for it, else from the turn's state. */
 export type Work = {
   requestId: string;
-  /** The turn its steps are read by; null until its first step, or its state, told it. */
+  /** The turn its steps are read by, and its answer known by; null until its stream, or its state, told it. */
   turn: string | null;
   step: number;
   title: string;
@@ -28,6 +28,7 @@ export type Work = {
 export function workAfter(work: Work, event: StreamEvent): Work | null {
   if (event.event === "text") return work.writing ? null : { ...work, writing: true };
   const { turn, step, title } = event.data;
+  if (event.event === "turn") return typeof turn === "string" ? { ...work, turn } : null;
   if (event.event !== "step" || typeof step !== "number" || typeof title !== "string") return null;
   return { ...work, turn: typeof turn === "string" ? turn : work.turn, step, title, writing: false };
 }
