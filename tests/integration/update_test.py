@@ -316,6 +316,9 @@ def test_a_branch_pin_is_left_alone_with_the_command_that_moves_it(app, env, mon
     receipt = env / "uv-receipt.toml"
     receipt.write_text(receipt.read_text().replace(f"rev=v{__version__}", "rev=feature"))
     github_releases(monkeypatch, "v99.0.0")
+    plan = json.loads(runner.invoke(app, ["system", "update", "--preview", "--json"]).stdout)["plan"]
+    assert (plan["latest"], plan["target"]) == ("99.0.0", None)  # the preview promises no move either
+    assert plan["core"].startswith(f"hz {__version__} stays. Pinned to feature; to get its newest commit run: ")
     result = runner.invoke(app, ["system", "update"], env={"COLUMNS": "200"})
     assert result.exit_code == 0, result.output
     assert (
