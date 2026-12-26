@@ -163,44 +163,64 @@ def inventory(installation):
     return found
 
 
-@pytest.mark.parametrize("keep_pins", [False, True], ids=["pins move", "pins kept"])
-@pytest.mark.parametrize("needs", ["heinzel>=1.2", "fakedep>=9"])
-@pytest.mark.parametrize("asked", ["heinzel", "heinzel>=1.0.0"])
-def test_a_branch_whose_newest_commit_does_not_fit_does_not_hold_hz_back(  # noqa: PLR0913, PLR0917
-    tmp_path,
-    monkeypatch,
-    original_python,  # noqa: F811 - the imported fixture
-    needs,
-    asked,
-    keep_pins,
-):
-    wheels = tmp_path / "wheels"
-    wheels.mkdir()
-    publish(wheels, "1.0.0")
-    wheel(wheels, "fakedep", "1.0.0")
-    (tmp_path / "backend.py").write_text(BACKEND)
-    source = tmp_path / "clock"
-    repository(source, "heinzel>=1", name="heinzel-clock")
-    spec = f"heinzel-clock @ git+{source.as_uri()}@main"
-    command = ["uv", "tool", "install", "--python", original_python, asked, "--with", spec]
-    installation = uv_tool(tmp_path, monkeypatch, wheels, command)
-    publish(wheels, "1.1.0")
-    project = source / "pyproject.toml"
-    project.write_text(project.read_text().replace('"heinzel>=1"', f'"{needs}"').replace("1.0.0", "1.1.0"))
-    git(source, "commit", "--quiet", "-am", "feat: needs more")
+@pytest.fixture
+def clock(tmp_path, monkeypatch, original_python):  # noqa: F811 - the imported fixture
+    """`clock(first, then, asked)`: hz 1.0.0, installed as `asked`, with a plugin that follows its branch and needs
+    `first`; then hz 1.1.0 appears, and a commit 1.1.0 on the branch that needs `then`."""
 
-    def hz(*args):
-        found = inventory(installation)
-        if args == ("--version",):
-            return f"hz {found['heinzel'][0]}"
-        plugins = {n: v for n, v in found.items() if n.startswith("heinzel-")}
-        return json.dumps([{"distribution": n, "version": v, "revision": r} for n, (v, r) in plugins.items()])
+    def made(first, then, asked):
+        wheels = tmp_path / "wheels"
+        wheels.mkdir()
+        publish(wheels, "1.0.0")
+        wheel(wheels, "fakedep", "1.0.0")
+        (tmp_path / "backend.py").write_text(BACKEND)
+        source = tmp_path / "clock"
+        repository(source, first, name="heinzel-clock")
+        spec = f"heinzel-clock @ git+{source.as_uri()}@main"
+        command = ["uv", "tool", "install", "--python", original_python, asked, "--with", spec]
+        installation = uv_tool(tmp_path, monkeypatch, wheels, command)
+        publish(wheels, "1.1.0")
+        project = source / "pyproject.toml"
+        changed = project.read_text().replace(f'"{first}"', f'"{then}"')
+        project.write_text(changed.replace('version = "1.0.0"', 'version = "1.1.0"'))
+        git(source, "commit", "--quiet", "-am", "feat: needs more")
 
-    monkeypatch.setattr(installation, "hz", hz)
+        def hz(*args):
+            found = inventory(installation)
+            if args == ("--version",):
+                return f"hz {found['heinzel'][0]}"
+            plugins = {n: v for n, v in found.items() if n.startswith("heinzel-")}
+            return json.dumps([{"distribution": n, "version": v, "revision": r} for n, (v, r) in plugins.items()])
+
+        monkeypatch.setattr(installation, "hz", hz)
+        return installation
+
+    return made
+
+
+def ends_with(installation, tmp_path, *, keep_pins):
+    """hz and the plugin after `hz system update` by hand with 1.1.0 as Latest, and what the plugin follows then."""
     state = FileInstallationState(tmp_path / "person")
     service = UpdateService(installation, Stable("1.1.0"), home=tmp_path / "home", state=state, probe=lambda _url: None)
     plan = service.plan(current="1.0.0")
-    result = service.update(current="1.0.0", agreed=None if keep_pins else plan, shown=plan, daemon=False)
+    service.update(current="1.0.0", agreed=None if keep_pins else plan, shown=plan, daemon=False)
+    receipt = tomllib.loads((installation.prefix / "uv-receipt.toml").read_text())["tool"]["requirements"]
+    follows = next((one["git"].rpartition("?rev=")[2] for one in receipt if one["name"] == "heinzel-clock"), None)
     found = {name: version for name, (version, _commit) in inventory(installation).items()}
-    assert (found["heinzel"], found.get("heinzel-clock")) == ("1.1.0", "1.0.0"), result.message
     assert constraints(installation) == []
+    return found["heinzel"], found.get("heinzel-clock"), follows
+
+
+@pytest.mark.parametrize("keep_pins", [False, True], ids=["pins move", "pins kept"])
+@pytest.mark.parametrize("needs", ["heinzel>=1.2", "fakedep>=9"])
+@pytest.mark.parametrize("asked", ["heinzel", "heinzel>=1.0.0"])
+def test_a_branch_whose_newest_commit_does_not_fit_does_not_hold_hz_back(clock, tmp_path, needs, asked, keep_pins):
+    installation = clock("heinzel>=1", needs, asked)
+    assert ends_with(installation, tmp_path, keep_pins=keep_pins)[:2] == ("1.1.0", "1.0.0")
+
+
+@pytest.mark.parametrize("asked", ["heinzel", "heinzel>=1.0.0"])
+def test_a_branch_that_forbids_latest_keeps_hz_and_goes_on_following(clock, tmp_path, asked):
+    """hz stays, so the plugin moves on as before: to its newest commit, and it still follows its branch."""
+    installation = clock("heinzel<1.1", "heinzel<1.1,>=1", asked)
+    assert ends_with(installation, tmp_path, keep_pins=True) == ("1.0.0", "1.1.0", "main")

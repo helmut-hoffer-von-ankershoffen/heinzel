@@ -647,7 +647,7 @@ class UpdateInstall(UpdateWayBack):
         plugin is tried as it is. Returns the mode of each plugin, why those stepped down did, and the last failure
         (the modes are None if nothing worked), and the preferred minimum if the resolver used it. Each attempt holds
         what `held` names exactly for hz and for each plugin it installs at its new version (`_update_agreed`). Before
-        any plugin is taken out, `held` gives way: with the pins kept hz stays instead.
+        any plugin is taken out, `held` gives way: with the pins kept hz stays, and each plugin goes in new again.
         """
         names = [self.plugin_name(plugin) for plugin in plugins]
         untouchable = self.held_names(plugins)  # skipped or kept: never stepped down, never taken out
@@ -656,7 +656,9 @@ class UpdateInstall(UpdateWayBack):
         output, blocking = "", list[str]()
         graph = self._requirers()
         with tempfile.TemporaryDirectory(prefix="heinzel-agreed-") as scratch:
-            for _ in range(2 * len(plugins) + 2 + int(preferred is not None)):
+            for _ in range(
+                3 * len(plugins) + 3 + int(preferred is not None)
+            ):  # new, keep, new again when hz stays, drop
                 specs = [
                     self._spec(p, modes[n], core, before.get(n))
                     for p, n in zip(plugins, names, strict=True)
@@ -675,9 +677,9 @@ class UpdateInstall(UpdateWayBack):
                     return None, reasons, output, None
                 blocking = [n for n in blocking_plugins(specs, output) if n in modes and modes[n] != "drop"]
                 suspects = [n for n in blocking or _next_down(modes, may_drop=may_drop) if n not in untouchable]
-                if preferred is not None or held.spares(suspects, modes):
+                if preferred is not None or held.spares(suspects, modes, untouchable):
                     # Neither a preference for the newest release nor, with the pins kept, Latest costs a plugin.
-                    preferred = None
+                    preferred, reasons = None, {}
                     continue
                 if not suspects:
                     break

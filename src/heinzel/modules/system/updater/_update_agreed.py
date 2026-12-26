@@ -12,7 +12,7 @@ __lazy_modules__ = [
     "heinzel.modules.system.updater._update_rules",
 ]
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from pathlib import Path
 
 from packaging.requirements import Requirement
@@ -59,9 +59,16 @@ class Held:
         self.exact, self.instead = {**self.exact, **self.instead}, {}
         return True
 
-    def spares(self, suspects: Sequence[str], modes: Mapping[str, Mode]) -> bool:
-        """Give way before a plugin is taken out: each was tried at the version it has, or none is left to step down."""
-        return (not suspects or any(modes[name] == "keep" for name in suspects)) and self.give_way()
+    def spares(self, suspects: Sequence[str], modes: dict[str, Mode], untouchable: Collection[str]) -> bool:
+        """Give way before a plugin is taken out: each was tried at the version it has, or none is left to step down.
+
+        hz then stays, so every plugin is tried at its new version again: one that stepped down for hz's new version
+        would be installed at one commit and follow its branch no more.
+        """
+        if (suspects and all(modes[name] == "new" for name in suspects)) or not self.give_way():
+            return False
+        modes.update(dict.fromkeys(modes.keys() - set(untouchable), "new"))
+        return True
 
     def settle_guards(self, installation: Installation, modes: Mapping[str, Mode], selected: list[str]) -> list[str]:
         """Remove the guards used to install the agreed versions, or return the versions uv installed instead."""
