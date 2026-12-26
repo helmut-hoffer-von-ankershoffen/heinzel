@@ -15,7 +15,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     private let endpoint: Endpoint
     // This context is fixed for the lifetime of the WKWebView. Never replace it
     // in response to a later callback from the same view.
-    private let widgetActivation: ActivityCatalog.Activation?
+    private var widgetActivation: ActivityCatalog.Activation?
     private let requiresVerification: () -> Bool
     private let isSelected: () -> Bool
     private let ready: () -> Void
@@ -485,14 +485,24 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     }
 
     private var widgetContextCurrent: Bool {
-        ActivityWidgetData.currentActivation() == widgetActivation
+        let current = ActivityWidgetData.currentActivation()
+        // The widget renewed it meanwhile: still this page's pairing, so the page goes on without being loaded again.
+        if let before = widgetActivation, let current, current != before,
+           HeinzelCardStore.renewed(before, into: current, root: HeinzelCardStore.sharedRoot) { widgetActivation = current }
+        return current == widgetActivation
     }
 
-    /// Takes up a renewal that got no answer: the same recorded operation goes on, as it would after a reload.
+    /// Takes up a renewal that got no answer: the same recorded operation goes on, as it would after a reload. An app
+    /// that comes back after more than an hour gives the widgets a new credential.
     @objc private func resumeWidgetRenewal() {
         guard let workspace, !enrolling, hasCommittedWorkspace, case .idle = provisionalLoad,
-              let store = WidgetCredentialStore.configured(),
-              ActivityCatalog.pendingEnrollment(url: store.catalogURL) != nil else { return }
+              let store = WidgetCredentialStore.configured() else { return }
+        #if os(iOS)
+        let due = HeinzelCardHost.pageIsDue(ActivityCatalog.activation(url: store.catalogURL), after: 3600)
+        #else
+        let due = false
+        #endif
+        guard due || ActivityCatalog.pendingEnrollment(url: store.catalogURL) != nil else { return }
         attemptedEnrollment = false
         scheduleWidgetEnrollment(in: workspace, revision: documentRevision)
     }
@@ -513,7 +523,20 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
             guard current() else { return }
             let fingerprint = await WidgetEnrollmentTransport.pairedDeviceFingerprint(in: view, endpoint: endpoint.origin, isCurrent: current)
             guard current() else { return }
+            #if os(iOS)
+            // Whatever comes of it below: from here on the widget keeps its credential up without the page.
+            var issued = false
+            let before = ActivityCatalog.activation(url: store.catalogURL) ?? ActivityCatalog.pendingEnrollment(url: store.catalogURL)?.previous
+            defer {
+                if let fingerprint, current() {
+                    HeinzelCardHost.opened(endpoint: endpoint.origin.absoluteString, fingerprint: fingerprint,
+                                           before: before?.credentialGeneration == nil ? nil : before, issued: issued)
+                }
+            }
+            let enrollment = WidgetFencedEnrollment(store: store, follows: before.map { $0.credentialGeneration != nil && $0 == widgetActivation } ?? false)
+            #else
             let enrollment = WidgetFencedEnrollment(store: store)
+            #endif
             let coordinator = WidgetEnrollmentCoordinator(enrollment: enrollment)
             let result: WidgetEnrollmentOutcome
             if let pending = ActivityCatalog.pendingEnrollment(url: store.catalogURL) {
@@ -549,13 +572,24 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
                 if let active, active.endpoint != endpoint.origin.absoluteString { return }
                 if let active, active.credentialGeneration != nil {
                     guard let existing = store.renewalCredential(expected: active) else { return }
-                    if existing.expiresAt.timeIntervalSinceNow > 3600 { return }
+                    #if os(iOS)
+                    let due = HeinzelCardHost.pageIsDue(active, after: 600)
+                    #else
+                    let due = false
+                    #endif
+                    if existing.expiresAt.timeIntervalSinceNow > 3600, !due { return }
                 }
                 guard store.keychain.preflight(), current() else { return }
                 guard let expected = active ?? ActivityCatalog.activate(url: store.catalogURL, endpoint: endpoint.origin.absoluteString) else { return }
                 result = await coordinator.begin(expected: expected, in: view, endpoint: endpoint.origin, fingerprint: fingerprint, isCurrent: current)
             }
             guard current() else { return }
+            #if os(iOS)
+            if case .installed(let new) = result {
+                issued = true
+                if enrollment.follows { widgetActivation = new }
+            }
+            #endif
             if case .backendUnsupported = result { reportWidgetBackendUnsupported(true) }
             if case .installed = result { reportWidgetBackendUnsupported(false) }
             if case .identityMismatch(let clear) = result {

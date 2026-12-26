@@ -23,14 +23,7 @@ private struct FenceReceipt: Decodable {
     let revision: String
     let expiresAt: String
     enum CodingKeys: String, CodingKey { case epoch, workspaceID = "workspace_id", attempt, operation, revision, expiresAt = "expires_at" }
-    var expiry: Date? {
-        guard expiresAt.hasSuffix("Z") || expiresAt.hasSuffix("+00:00") else { return nil }
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let result = formatter.date(from: expiresAt) { return result }
-        formatter.formatOptions = [.withInternetDateTime]
-        return formatter.date(from: expiresAt)
-    }
+    var expiry: Date? { WidgetFencedEnrollment.moment(expiresAt) }
 }
 
 private struct FenceMutation: Codable, Equatable {
@@ -76,6 +69,27 @@ enum WidgetFenceBinding {
 /// Local half of Core's fenced issuance. No raw bearer is sent through WebKit.
 struct WidgetFencedEnrollment {
     let store: WidgetCredentialStore
+    /// The new credential follows one of the same pairing: whoever shows a page goes on with it, nothing is loaded again.
+    var follows = false
+
+    /// A moment as hz writes it, in UTC.
+    static func moment(_ text: String) -> Date? {
+        guard text.hasSuffix("Z") || text.hasSuffix("+00:00") else { return nil }
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let result = formatter.date(from: text) { return result }
+        formatter.formatOptions = [.withInternetDateTime]
+        return formatter.date(from: text)
+    }
+
+    /// The credential of a begun operation, to ask whether hz already knows it. It is not in use before `complete`.
+    func candidate(_ reservation: ActivityCatalog.Enrollment, until: Date) -> WidgetCredential? {
+        let attempt = reservation.id.replacingOccurrences(of: "-", with: "").lowercased()
+        guard let data = store.keychain.readPending(attempt), let pending = try? JSONDecoder().decode(PendingFence.self, from: data),
+              pending.valid, pending.reservation == reservation, pending.request != nil, let workspaceID = pending.workspaceID else { return nil }
+        return WidgetCredential(endpoint: reservation.previous.endpoint, workspaceID: workspaceID, generation: pending.generation,
+                                token: pending.secret, expiresAt: until)
+    }
 
     func canResume(_ reservation: ActivityCatalog.Enrollment) -> Bool {
         let attempt = reservation.id.replacingOccurrences(of: "-", with: "").lowercased()
@@ -282,7 +296,7 @@ struct WidgetFencedEnrollment {
         if !cleaned {
             ActivityWidgetData.reportClearFailure("an earlier widget sign-in on this device could not be deleted")
         }
-        NotificationCenter.default.post(name: WidgetCredentialStore.activationChanged, object: installed.id)
+        if !follows { NotificationCenter.default.post(name: WidgetCredentialStore.activationChanged, object: installed.id) }
         return .installed(installed)
     }
 }
