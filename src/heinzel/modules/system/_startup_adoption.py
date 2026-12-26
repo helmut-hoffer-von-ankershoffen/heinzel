@@ -15,6 +15,9 @@ and again right before the record. One exception, for `hz system doctor fix` onl
 whose owner provably ended, which the repair holds the daemon lifecycle lock over; only a proven tool lets the repair
 archive it (otherwise the marker and the tool fence each other's repair for good).
 
+A tool that only the computer's restart made differ (macOS numbers its disks anew) is recorded again from its own old
+record, without any release: see `_restarted`.
+
 One tool state that is definitely not proven is walked once: it leaves
 `daemon/startup-state-attempt-<fingerprint>.json` with the reason and is not walked again. Nothing else is
 remembered for good: a missing profile or release wheel is asked for again after a day, a walk that could not finish
@@ -383,6 +386,8 @@ def _adopt(  # noqa: PLR0913 - what `adopt` takes
     recorded: bool = False,
 ) -> Adoption:
     blocked = _blocked(installation, state, tolerated, recorded=recorded)
+    if blocked is None:
+        blocked = _restarted(installation, state, now(), tolerated)
     if blocked is not None:
         return blocked
     fingerprint = installation.startup_fingerprint()
@@ -404,6 +409,38 @@ def _adopt(  # noqa: PLR0913 - what `adopt` takes
             return _refused(f"no verified release wheel is available for heinzel {version}")
         return _refused("the installed heinzel is no release whose wheel a verified profile names")
     return _walk(installation, state, trusted, facts, tolerated)
+
+
+def _restarted(
+    installation: Installation, state: Path, moment: datetime, tolerated: frozenset[Path]
+) -> Adoption | None:
+    """Record an unchanged tool again after a restart of the computer; None when it is not that.
+
+    macOS gives its disks new numbers at every start, and the record counts the disk's. Nothing needs to be proven
+    from a release then: the old record itself comes out of today's bytes with another disk number. This holds for
+    every tool hz verified, also one from a build that no release names.
+    """
+    stored, restarted = _old_record(installation.prefix), getattr(installation, "startup_state_restarted", None)
+    if stored is None or not callable(restarted):  # a published release's updater has its own, older installation
+        return None
+    try:
+        fingerprint = installation.startup_fingerprint()
+        if not restarted(stored=stored, expected=fingerprint):
+            return None
+    except HeinzelError:  # the ordinary proof looks too, and says what is wrong
+        return None
+    receipt = receipt_path(state, fingerprint)
+    facts = _facts(installation, fingerprint, {}, moment) | {"proven": {"restarted": True}}
+    _write(receipt, facts, "proven")
+    failure = _record(installation, state, fingerprint, tolerated)
+    if failure is not None:
+        _write(receipt, facts | {"reason": failure[0]}, "not-recorded")
+        return _refused(f"the unchanged tool could not be recorded now ({failure[0]})", undecided=True)
+    _write(receipt, facts, "adopted")
+    with suppress(OSError):
+        attempt_path(state, fingerprint).unlink()
+    log_event(logger, "install.startup.restarted", fingerprint=fingerprint, receipt=receipt.name)
+    return Adoption(adopted=True, receipt=receipt)
 
 
 def _walk(

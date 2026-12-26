@@ -37,13 +37,13 @@ class _Digest(Protocol):
     def update(self, data: bytes, /) -> None: ...
 
 
-class _Both:  # one walk's bytes into both digests: the startup and content fingerprints differ only before it
-    def __init__(self, startup: _Digest, content: _Digest) -> None:
-        self.startup, self.content = startup, content
+class Each:  # one walk's bytes into several digests that differ only in what they were given before it
+    def __init__(self, *digests: _Digest) -> None:
+        self.digests = digests
 
     def update(self, data: bytes, /) -> None:
-        self.startup.update(data)
-        self.content.update(data)
+        for digest in self.digests:
+            digest.update(data)
 
 
 _MAX_FILES = 100_000
@@ -307,7 +307,7 @@ def _snapshot_both(prefix: Path) -> tuple[str, str]:
     try:
         info = os.fstat(root)
         observation.hash.update(f"{info.st_dev}:{info.st_ino}\0".encode("ascii"))
-        observation.digest = _Both(observation.hash, content)
+        observation.digest = Each(observation.hash, content)
         observation.visit(root, "")
     finally:
         os.close(root)
@@ -330,15 +330,15 @@ def _stable(  # noqa: PLR0913 - one walk, its three observation modes
     folder_identity: bool = True,
 ) -> str:
     if not folder_identity:
-        return _agreed(authority, target, lambda: _snapshot(prefix, folder_identity=False))
+        return agreed(authority, target, lambda: _snapshot(prefix, folder_identity=False))
     if receipt is not None:
-        return _agreed(authority, target, lambda: _snapshot(prefix, strict_identity=strict_identity, receipt=receipt))
-    return _agreed(
+        return agreed(authority, target, lambda: _snapshot(prefix, strict_identity=strict_identity, receipt=receipt))
+    return agreed(
         authority, target, lambda: _snapshot(prefix, strict_identity=True) if strict_identity else _snapshot(prefix)
     )
 
 
-def _agreed[T](authority: Callable[[], object], target: object, read: Callable[[], T]) -> T:
+def agreed[T](authority: Callable[[], object], target: object, read: Callable[[], T]) -> T:
     previous: T | None = None
     changed: _ChangedError | None = None
     completed = 0
@@ -363,7 +363,7 @@ def _agreed[T](authority: Callable[[], object], target: object, read: Callable[[
     raise _ChangedError(msg)
 
 
-def _physical(prefix: Path, *, private: bool) -> None:
+def physical_prefix(prefix: Path, *, private: bool) -> None:
     if prefix.resolve(strict=True) != prefix:
         msg = "The installation prefix must be a physical path."
         raise HeinzelError(msg)
@@ -391,7 +391,7 @@ def fingerprint(
     """
     try:
         target = authority()
-        _physical(prefix, private=True)
+        physical_prefix(prefix, private=True)
         if strict_identity or receipt is not None:
             return _stable(prefix, authority, target, strict_identity=strict_identity, receipt=receipt)
         metadata = _metadata(prefix) if prefix in _seen else None
@@ -418,9 +418,9 @@ def fingerprints(prefix: Path, authority: Callable[[], object]) -> tuple[str, st
     """
     try:
         target = authority()
-        _physical(prefix, private=True)
+        physical_prefix(prefix, private=True)
         metadata = _metadata(prefix) if prefix in _seen else None
-        value = _agreed(authority, target, lambda: _snapshot_both(prefix))
+        value = agreed(authority, target, lambda: _snapshot_both(prefix))
     except (OSError, ValueError) as exc:
         msg = "Cannot inspect the owned installation safely."
         raise HeinzelError(msg) from exc
@@ -440,7 +440,7 @@ def content_fingerprint(prefix: Path, authority: Callable[[], object]) -> str:
     """
     try:
         target = authority()
-        _physical(prefix, private=False)
+        physical_prefix(prefix, private=False)
         return _stable(prefix, authority, target, folder_identity=False)
     except (OSError, ValueError) as exc:
         msg = "Cannot inspect the owned installation safely."
@@ -776,7 +776,7 @@ def tool_python(prefix: Path) -> tuple[str, str, tuple[int, ...]]:
 
 
 regular, identity, FLAGS, DIRECTORY = _regular, _identity, _FLAGS, _DIRECTORY  # for `_startup_adoption`
-metadata, physical, seen, settled = _metadata, _physical, _seen, _settled  # for `_polled`
+metadata, physical, seen, settled = _metadata, physical_prefix, _seen, _settled  # for `_polled`
 # Both import paths retain the historical serialization identity.
 _published = "heinzel.kernel.install._installation_continuity"
 _contract = {name for name, value in tuple(globals().items()) if getattr(value, "__module__", None) == __name__} | {

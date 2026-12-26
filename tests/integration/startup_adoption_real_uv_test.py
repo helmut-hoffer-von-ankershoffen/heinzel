@@ -29,8 +29,8 @@ from heinzel.modules.system._repair import CONTINUITY, Continuity
 from heinzel.modules.system.updater import _recovery_staging
 from heinzel.modules.system.updater._announced import Announcement, environment_versions
 from heinzel.modules.system.updater._update import UpdateService
+from heinzel.services.install import _continuity_restart, _trusted_profile
 from heinzel.services.install import _startup_adoption as proof
-from heinzel.services.install import _trusted_profile
 from heinzel.testing import scaled
 from tests.integration.auto_update_real_uv_test import needs_uv, original_python, release, wheel  # noqa: F401 - fixtures
 
@@ -885,3 +885,28 @@ def test_doctor_fix_falls_back_to_the_guided_reinstall_with_the_reason_when_the_
     assert second.person is not None
     assert "hz-install" in second.person.instructions
     assert "stray.py is a file no package lists" in second.problem
+
+
+def test_an_unchanged_tool_is_recorded_again_after_a_restart_without_any_release(stale, monkeypatch):
+    """macOS renumbers its disks at a restart: a build no release names stayed "degraded" for good after one."""
+    monkeypatch.setitem(_continuity_restart.restarted.__kwdefaults__, "platform", "darwin")
+    stale.forget_wheel()
+    disk = next(number for number in (0x1000011, 0x1000012) if number != stale.prefix.stat().st_dev)
+    observation = _installation_continuity.Observation(stale.prefix)
+    observation.hash.update(f"{disk}:{stale.prefix.stat().st_ino}\0".encode("ascii"))
+    root = os.open(stale.prefix, os.O_RDONLY)
+    observation.visit(root, "")
+    os.close(root)
+    before = observation.hash.hexdigest()
+    stale.record.write_text(before + "\n")
+    assert not stale.installation.startup_state_matches()
+    result = stale.adopt()  # `published` fails the test when a release is asked for
+    assert result.adopted
+    assert stale.installation.startup_state_matches()
+    (receipt,) = stale.receipts()
+    assert (receipt["status"], receipt["proven"], receipt["previous_record"]) == (
+        "adopted",
+        {"restarted": True},
+        before,
+    )
+    assert stale.attempts() == []
