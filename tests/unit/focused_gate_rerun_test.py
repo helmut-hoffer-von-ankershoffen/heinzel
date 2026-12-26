@@ -23,7 +23,7 @@ TOTALS = f"actions/runs/{RUN}/artifacts?name=coverage-total"
 ARTIFACTS = f"actions/runs/{RUN}/artifacts?per_page=100"
 OTHER = "f" * 40
 SPLIT = {
-    "Test (ubuntu-24.04, Python 3.15, unit)": 2,
+    "Test (ubuntu-24.04, Python 3.15, unit)": 3,
     "Test (ubuntu-24.04, Python 3.15, integration)": 4,
 }
 """One job each in the recorded run; so many side by side since then."""
