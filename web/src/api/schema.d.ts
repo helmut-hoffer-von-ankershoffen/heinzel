@@ -19782,6 +19782,12 @@ export interface components {
              */
             session_id: string;
             /**
+             * Talk
+             * @description What was said before that, up to three messages, oldest first.
+             * @default []
+             */
+            talk: components["schemas"]["TalkLine"][];
+            /**
              * Words
              * @description The beginning of the latest message, as plain text in one line.
              * @default
@@ -30059,6 +30065,23 @@ export interface components {
             tokens: number;
         };
         /**
+         * TalkLine
+         * @description One message of the talk, as a line.
+         */
+        TalkLine: {
+            /**
+             * By
+             * @description Who said it.
+             * @enum {string}
+             */
+            by: "heinzel" | "you";
+            /**
+             * Words
+             * @description Its beginning, as plain text in one line.
+             */
+            words: string;
+        };
+        /**
          * TalkOffer
          * @description One model of the Heinzel's AI.
          */
@@ -37008,6 +37031,7 @@ export type SchemaTagJoin = components['schemas']['TagJoin'];
 export type SchemaTalkAsk = components['schemas']['TalkAsk'];
 export type SchemaTalkChosen = components['schemas']['TalkChosen'];
 export type SchemaTalkLength = components['schemas']['TalkLength'];
+export type SchemaTalkLine = components['schemas']['TalkLine'];
 export type SchemaTalkOffer = components['schemas']['TalkOffer'];
 export type SchemaTaskInfo = components['schemas']['TaskInfo'];
 export type SchemaTeamGraphDocument = components['schemas']['TeamGraphDocument'];

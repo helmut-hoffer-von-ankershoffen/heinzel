@@ -210,15 +210,16 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     private func openInPlace(_ request: HeinzelChatRequest, in view: WKWebView) async -> Bool {
         let envelope: [String: Any] = ["v": 1, "id": request.request.uuidString.lowercased(), "action": "open-chat",
                                        "args": ["heinzel": request.id]]
-        for _ in 0..<10 {
+        for _ in 0..<15 {
             let answer = try? await view.callAsyncJavaScript("""
                 const contract = window.heinzelNativeContract;
-                if (!contract || !contract.versions.includes(1)) return "none";
+                if (!contract) return "not-ready";
+                if (!contract.versions.includes(1)) return "none";
                 const ack = await contract.deliver(envelope);
                 return ack && ack.ok === false ? ack.reason : "ok";
                 """, arguments: ["envelope": envelope], contentWorld: .page) as? String
             if answer == "ok" { return true }
-            // Its list of Heinzels is still on the way.
+            // Right after the first load it has not published itself yet, or its list of Heinzels is still on the way.
             guard answer == "not-ready" else { return false }
             try? await Task.sleep(for: .milliseconds(200))
         }
@@ -373,7 +374,8 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
                     portrait, calm,
                     ...(last ? {
                         says: last.words, said_by: last.by, said_at: seconds(last.at), wants: last.asks,
-                        question: last.question === true, wrote_at: seconds(last.wrote_at)
+                        question: last.question === true, wrote_at: seconds(last.wrote_at),
+                        ...(eligible.length === 1 ? { talk: last.talk } : {})
                     } : {})
                 };
             }));

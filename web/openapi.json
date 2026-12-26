@@ -19335,6 +19335,15 @@
             "title": "Session Id",
             "type": "string"
           },
+          "talk": {
+            "default": [],
+            "description": "What was said before that, up to three messages, oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/TalkLine"
+            },
+            "title": "Talk",
+            "type": "array"
+          },
           "words": {
             "default": "",
             "description": "The beginning of the latest message, as plain text in one line.",
@@ -36556,6 +36565,31 @@
           "tokens"
         ],
         "title": "TalkLength",
+        "type": "object"
+      },
+      "TalkLine": {
+        "description": "One message of the talk, as a line.",
+        "properties": {
+          "by": {
+            "description": "Who said it.",
+            "enum": [
+              "heinzel",
+              "you"
+            ],
+            "title": "By",
+            "type": "string"
+          },
+          "words": {
+            "description": "Its beginning, as plain text in one line.",
+            "title": "Words",
+            "type": "string"
+          }
+        },
+        "required": [
+          "by",
+          "words"
+        ],
+        "title": "TalkLine",
         "type": "object"
       },
       "TalkOffer": {

@@ -95,6 +95,9 @@ def _add_words(kernel: "_head_view.HeadKernel", roster: list[dict[str, object]])
                 question=item.question,
                 wrote_at=item.wrote_at.timestamp() if item.wrote_at else None,
             )
+            # Only a card with a single Heinzel has room for more of the talk.
+            if len(roster) == 1:
+                row["talk"] = [line.model_dump() for line in item.talk]
 
 
 def conditional_tag(token: str, representation: str) -> str:

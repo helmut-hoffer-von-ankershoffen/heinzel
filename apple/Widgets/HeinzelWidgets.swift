@@ -567,9 +567,17 @@ private struct HeinzelCard: View {
                 }
                 Spacer(minLength: 0)
             }
-            HeinzelLine(item: item, now: entry.date, lines: small ? 4 : large ? 9 : 3)
-                .font(small ? .footnote : large ? .title3 : .subheadline)
+            if large {
+                // As in the chat: what was said before stands above, quieter, and the latest nearest to "Write".
+                ViewThatFits(in: .vertical) {
+                    ForEach([3, 2, 1, 0], id: \.self) { count in talk(count) }
+                }
                 .frame(maxHeight: .infinity, alignment: .topLeading)
+            } else {
+                HeinzelLine(item: item, now: entry.date, lines: small ? 4 : 3)
+                    .font(small ? .footnote : .subheadline)
+                    .frame(maxHeight: .infinity, alignment: .topLeading)
+            }
             HStack(alignment: .lastTextBaseline, spacing: 8) {
                 if others > 0 { Text("+\(others) more").font(.caption.weight(.semibold)).quiet() }
                 if let wake { Text(WidgetHeinzel.scheduleText(wake, now: entry.date)).font(.caption).quiet().lineLimit(1) }
@@ -589,6 +597,17 @@ private struct HeinzelCard: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .privacySensitive()
         .widgetURL(destination ?? NativeRoute.chooseHeinzel.url)
+    }
+
+    private func talk(_ count: Int) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(Array((item.talk ?? []).suffix(count).enumerated()), id: \.offset) { _, said in
+                Text(said.by == "you" ? "You: \(said.words)" : said.words).font(.subheadline).lineLimit(3).quiet()
+            }
+            HeinzelLine(item: item, now: entry.date, lines: 6).font(.title3).padding(.top, 4)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.top, 6)
     }
 
     private var bare: some View {
@@ -1000,7 +1019,8 @@ private struct HeinzelRosterView: View {
         switch family {
         case .systemMedium:
             ViewThatFits(in: .vertical) {
-                if all == 3 { rows(3, lines: 1, spacing: 4) }
+                rows(3, lines: 2, spacing: 4)
+                rows(3, lines: 1, spacing: 4)
                 rows(2, lines: 2, spacing: 4)
                 rows(2, lines: 1, spacing: 6)
                 rows(1, lines: 1, spacing: 6)
@@ -1010,6 +1030,7 @@ private struct HeinzelRosterView: View {
                 headline
                 ViewThatFits(in: .vertical) {
                     columns(5, lines: 2)
+                    columns(6, lines: 1)
                     columns(5, lines: 1)
                     columns(4, lines: 1)
                     columns(3, lines: 1)
@@ -1783,6 +1804,7 @@ private struct ChatColumn: View {
                     content(limit: WidgetChatPanel.rowLimit(wide: wide))
                     content(limit: WidgetChatPanel.rowLimit(wide: wide) - 1)
                     content(limit: WidgetChatPanel.rowLimit(wide: wide) - 2)
+                    content(limit: 2)
                     content(limit: 1)
                     Link(destination: NativeRoute.chooseHeinzel.url) {
                         Text(LocalizedStringKey(WidgetChatPanel.Copy.openChats)).font(.subheadline.weight(.semibold))

@@ -53,6 +53,14 @@ private let fixtureEndpoint = "https://example.test"
                 """).replacingOccurrences(of: good, with: bad) }
             precondition(!broken.valid(now: now), bad)
         }
+        let said = #"{"by":"you","words":"Which train?"}"#
+        for (talk, good) in [([said, said, said], true), ([said, said, said, said], false),
+                             ([said.replacingOccurrences(of: "you", with: "stranger")], false),
+                             ([said.replacingOccurrences(of: "train?", with: "\\u0007")], false),
+                             ([said.replacingOccurrences(of: "Which train?", with: "")], false)] {
+            let told = try decode { $0.replacingOccurrences(of: "\"asks\":1", with: "\"asks\":1,\"talk\":[\(talk.joined(separator: ","))]") }
+            precondition(told.valid(now: now) == good && told.roster[0].talk?.count == talk.count, "\(talk)")
+        }
         let drawn = WidgetHeinzel(id: id, name: "Old name", state: "awake", activity: "idle", asks: 0, lastApproved: nil,
                                   nextWake: nil, portrait: Data([1]), calm: Data([2]))
         precondition(valid.roster[0].drawn(like: drawn).portrait == Data([2]), "another state takes the face at rest")

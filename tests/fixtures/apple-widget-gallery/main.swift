@@ -20,7 +20,7 @@
     ]
 
     static func snapshot(_ count: Int, now: Date, age: TimeInterval, long: Bool, faces: Bool, calm: Bool) -> ActivityWidgetData {
-        let list = people.prefix(count).enumerated().map { index, one in
+        var list = people.prefix(count).enumerated().map { index, one in
             WidgetHeinzel(id: "hz-" + String(repeating: "0", count: 24) + String(format: "%02d", index),
                           name: long ? one.long : one.name, state: "awake", activity: calm && ["waiting_for_you", "stuck"].contains(one.activity) ? "idle" : one.activity,
                           asks: one.wants.isEmpty || calm ? 0 : 1, lastApproved: nil, nextWake: nil,
@@ -28,6 +28,13 @@
                           says: one.says, saidBy: one.by, saidAt: now.addingTimeInterval(-one.minutes * 60 - age).timeIntervalSince1970,
                           wants: calm ? "" : one.wants, question: calm ? false : one.question,
                           wroteAt: now.addingTimeInterval(-Double(index) * 600 - age).timeIntervalSince1970)
+        }
+        if count == 1 {
+            list[0].talk = [
+                .init(by: "you", words: "I want to be in Hamburg by noon on Tuesday. Which train is best?"),
+                .init(by: "heinzel", words: "Three fit: 8:12, 9:12 and 10:06. The one at 9:12 needs no change and has a quiet car."),
+                .init(by: "you", words: "Good, not the early one."),
+            ]
         }
         var data = ActivityWidgetData(awake: count, waiting: 1, updatedAt: now.addingTimeInterval(-age), heinzels: list)
         data.workspaceScope = String(repeating: "a", count: 64)

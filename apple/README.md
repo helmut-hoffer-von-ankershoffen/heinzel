@@ -267,7 +267,8 @@ out of the page request.
 The **Write to a Heinzel** widget opens a native composer with the keyboard up. The message goes to the Heinzel you
 wrote to last; a tap on another face in the medium card, or on the name in the composer, picks another. A widget cannot
 contain a text editor. Sending uses the signed-in workspace and the existing durable chat API, and waits for the
-workspace's page when you were faster. Once the message is in the Heinzel's inbox the app goes to its chat. Unconfirmed sends keep a private copy on this device and retry with the same request ID,
+workspace's page when you were faster. Once the message is in the Heinzel's inbox the app goes to its chat.
+Unconfirmed sends keep a private copy on this device and retry with the same request ID,
 so a lost acknowledgement does not duplicate the prompt. **Discard** removes that retry copy but does not cancel
 work the host may already have accepted. Prompt text is never saved in shared widget storage or widget links.
 

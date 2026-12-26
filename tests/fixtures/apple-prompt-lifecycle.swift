@@ -123,7 +123,7 @@ enum NativeRoute {
         composer.address(nil)
         composer.addressIfOpen("heinzel")
         precondition(composer.mustChoose && composer.recipientID.isEmpty && !composer.canSend && composer.text == "Half a sentence")
-        composer.address("heinzel")
+        composer.recipientID = "heinzel"
         precondition(composer.canSend)
         // Written before the page is up: nothing left the app, so it goes once the page can take it, under one identity.
         composer.navigation = nil
@@ -142,7 +142,8 @@ enum NativeRoute {
         precondition(composer.delivered)
         composer.handOver()
         precondition(!composer.sending && !composer.delivered && composer.pending == nil && composer.text.isEmpty)
-        composer.address("heinzel")
+        composer.addressIfOpen("heinzel")
+        precondition(composer.recipientID == "heinzel", "The next message has the last Heinzel again")
         composer.text = "And one more"
         precondition(composer.canSend)
         navigation.continuation!.resume(returning: .accepted)

@@ -60,7 +60,7 @@ struct WidgetChatPanel: Equatable {
     }
 
     /// Rows that fit beside the player (extra large) or below it (large).
-    static func rowLimit(wide: Bool) -> Int { wide ? 5 : 3 }
+    static func rowLimit(wide: Bool) -> Int { wide ? 6 : 4 }
 
     /// Waiting Heinzels first; the server's order is kept within each priority so rows do not shuffle.
     static func prioritized(_ roster: [WidgetHeinzel], now: Date = .now) -> [WidgetHeinzel] {
@@ -120,16 +120,25 @@ struct WidgetHeinzel: Codable, Identifiable, Equatable, Sendable {
     var question: Bool? = nil
     /// When the person last wrote to it.
     var wroteAt: Double? = nil
+    /// What was said before that, oldest first; only when it is the only Heinzel.
+    var talk: [Said]? = nil
+
+    struct Said: Codable, Equatable, Sendable {
+        let by: String
+        let words: String
+    }
 
     enum CodingKeys: String, CodingKey {
-        case id, name, state, activity, asks, lastApproved, nextWake, portrait, calm, says, wants, question
+        case id, name, state, activity, asks, lastApproved, nextWake, portrait, calm, says, wants, question, talk
         case saidBy = "said_by", saidAt = "said_at", wroteAt = "wrote_at"
     }
 
     /// The words and times of a card are bounded and printable, wherever they come from.
     func wordsAreValid(now: Date) -> Bool {
         let latest = now.addingTimeInterval(ActivityWidgetData.freshness).timeIntervalSince1970
-        return [says, wants].allSatisfy { ($0?.count ?? 0) <= 200 && $0?.rangeOfCharacter(from: .controlCharacters) == nil }
+        let talk = talk ?? []
+        return talk.count <= 3 && talk.allSatisfy { ["heinzel", "you"].contains($0.by) && !$0.words.isEmpty }
+            && ([says, wants] + talk.map(\.words)).allSatisfy { ($0?.count ?? 0) <= 200 && $0?.rangeOfCharacter(from: .controlCharacters) == nil }
             && [nil, "heinzel", "you"].contains(saidBy)
             && [saidAt, wroteAt].allSatisfy { $0.map { $0.isFinite && $0 > 0 && $0 <= latest } ?? true }
     }

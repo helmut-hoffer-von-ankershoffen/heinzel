@@ -1,6 +1,8 @@
 """One line of each Heinzel for a card of the Home Screen: what it said last and what it asks."""
 
+import hashlib
 import time
+from datetime import UTC, datetime
 
 import pytest
 from fastapi.testclient import TestClient
@@ -9,8 +11,9 @@ from heinzel import Config, CurrentUser
 from heinzel.heads import web
 from heinzel.modules.heinzel._job_tools import JobTools
 from heinzel.modules.heinzel._last_words import ROOM, first_words, question_in
+from heinzel.modules.heinzel._session_bodies import immutable_body
 from heinzel.modules.heinzel._session_crud import SessionCrud
-from heinzel.modules.heinzel._session_models import MessageRequest
+from heinzel.modules.heinzel._session_models import QUESTION_ASKED, MessageRequest, SessionMessage
 from heinzel.modules.system.client._devices import Devices
 from heinzel.testing import scaled
 
@@ -133,3 +136,43 @@ def test_the_line_is_the_latest_message_and_a_report_stays_in_the_chat(phone, ke
     assert (row["says"], row["said_by"]) == ("A report is ready.", "heinzel")
     assert rows()[tick]["wrote_at"] is None, "a job that ran is nobody's message"
     assert rows()[pip]["wants"] == ""
+
+
+def _reply(crud, session, turn, text, status="completed"):
+    """Record what a Heinzel answered, as a finished turn does; one that ends with a question mark asks."""
+    name = "reply-" + hashlib.sha256(turn.encode()).hexdigest()
+    now = datetime.now(UTC)
+    reply = SessionMessage(id=name, seq=1, turn_id=turn, role="assistant", text=text, at=now, status=status)
+    with crud.repository.control_writer(session) as writer:
+        body = immutable_body(writer, "reply", reply.model_dump(mode="json"), control=True)
+        data = {"message_id": reply.id, **body.model_dump(mode="json")}
+        writer.append("message.replied", key=turn, turn=turn, data=data)
+        if text.endswith("?"):
+            writer.append(QUESTION_ASKED, key=f"question-{turn}", turn=turn, data={"message_id": reply.id})
+
+
+def test_a_single_heinzels_card_also_hears_what_was_said_before(phone, kernel):
+    client, device, widget = phone
+    mika, crud = _new(client, device), kernel.resolve(SessionCrud)
+
+    def said(number, text, answer, status="completed"):
+        with kernel.resolve(CurrentUser).local("cli"):
+            crud.accept(mika, MessageRequest(request_id=f"said-{number}", text=text))
+            _reply(crud, mika, f"turn-{number}", answer, status)
+
+    said(1, "Hello", "Good morning.")
+    said(2, "Which train to Hamburg?", "Half an ans", "failed")
+    said(3, "Again, please.", "**Three** fit. Shall I book the one at 9:12?")
+    path = "/api/_web/widget-snapshot?version=2&words=1"
+    [row] = client.get(path, headers=widget).json()["roster"]
+    assert (row["says"], row["question"], row["said_by"]) == ("Shall I book the one at 9:12?", True, "heinzel")
+    # Oldest first, three at most, and nothing of an answer that failed.
+    assert row["talk"] == [
+        {"by": "heinzel", "words": "Good morning."},
+        {"by": "you", "words": "Which train to Hamburg?"},
+        {"by": "you", "words": "Again, please."},
+    ]
+    _new(client, device, name="words-two")
+    rows = client.get(path, headers=widget).json()["roster"]
+    assert len(rows) == 2
+    assert not [row for row in rows if "talk" in row], "no card shows the talk of one among several"

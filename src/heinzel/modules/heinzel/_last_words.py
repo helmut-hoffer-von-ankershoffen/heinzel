@@ -33,10 +33,13 @@ if TYPE_CHECKING:
 
     from heinzel import SessionEvent
     from heinzel.modules.heinzel._job_models import HeinzelAsk
+    from heinzel.modules.heinzel._session_models import SessionMessage
 
 ROOM: Final = 180
 """Characters that fit four lines of the largest card."""
 MOST: Final = 40
+EARLIER: Final = 3
+"""Lines of the talk before the latest message."""
 _SPOKEN: Final = frozenset({"message.accepted", "message.replied"})
 _FENCE: Final = re.compile(r"(?ms)^[ \t]*(`{3,}|~{3,}).*?(?:^[ \t]*\1[ \t]*$|\Z)")
 _LINK: Final = re.compile(r"!?\[([^\]\n]*)\]\([^)\n]*\)")
@@ -44,6 +47,13 @@ _LINE_MARK: Final = re.compile(r"(?m)^[ \t]*(?:#{1,6}[ \t]+|>[ \t]?|[-*+][ \t]+|
 _RULE: Final = re.compile(r"(?m)^[ \t|:*_-]{3,}$")
 _SENTENCE: Final = re.compile(r"[.!?:]\s+")
 _EMPHASIS: Final = re.compile(r"(\*\*|__|~~|`|(?<!\w)[*_](?=\S)|(?<=\S)[*_](?!\w))")
+
+
+class TalkLine(BaseModel):
+    """One message of the talk, as a line."""
+
+    by: Literal["heinzel", "you"] = Field(description="Who said it.")
+    words: str = Field(description="Its beginning, as plain text in one line.")
 
 
 class LastWords(BaseModel):
@@ -58,6 +68,9 @@ class LastWords(BaseModel):
     )
     wrote_at: datetime | None = Field(default=None, description="When you last wrote to this Heinzel.")
     asks: str = Field(default="", description="What waits for your answer, in hz's words; empty when nothing does.")
+    talk: list[TalkLine] = Field(
+        default=[], description="What was said before that, up to three messages, oldest first."
+    )
 
 
 def first_words(text: str, room: int = ROOM) -> str:
@@ -101,28 +114,40 @@ def _of_one(crud: SessionCrud, session: str) -> LastWords:
     asks = [*standing.asks, *filter(None, [open_day_ask(crud, session)])]
     waits = _asked(asks[-1]) if asks and not standing.retired else ""
     found = LastWords(session_id=session, asks=waits)
-    spoken = [event for event in events if event.kind in _SPOKEN][-4:]
+    spoken = [event for event in events if event.kind in _SPOKEN][-2 * EARLIER - 2 :]
     # A job's start is a line of hz's own: the words before it stand until its report is there.
-    message = next(
-        (m for m in reversed(for_an_agent(crud, session, events, spoken)) if m.job_run is None or m.text == KEPT), None
-    )
-    if message is None:
+    messages = [m for m in for_an_agent(crud, session, events, spoken) if m.job_run is None or m.text == KEPT]
+    if not messages:
         return found
+    *before, message = messages
     asked = any(e.kind == QUESTION_ASKED and e.data.get("message_id") == message.id for e in events[-8:])
-    said = ""
-    if message.text == KEPT:
-        said = "A report is ready."
-    elif message.status in {"completed", "pending"}:
-        said = question_in(message.text) if asked else first_words(message.text)
+    said = question_in(message.text) if asked and message.text != KEPT and _stands(message) else _line(message)
+    lines = [TalkLine(by=_by(m), words=line) for m in before if (line := _line(m))]
     return found.model_copy(
         update={
             "words": said,
-            "by": "you" if message.role == "user" else "heinzel",
+            "by": _by(message),
             "at": message.at,
             "question": asked,
             "wrote_at": _wrote_at(crud, session, events),
+            "talk": lines[-EARLIER:],
         }
     )
+
+
+def _stands(message: "SessionMessage") -> bool:
+    return message.status in {"completed", "pending"}
+
+
+def _line(message: "SessionMessage") -> str:
+    """A message as a line; nothing for one that failed or was taken back, and of a report only that there is one."""
+    if message.text == KEPT:
+        return "A report is ready."
+    return first_words(message.text) if _stands(message) else ""
+
+
+def _by(message: "SessionMessage") -> Literal["heinzel", "you"]:
+    return "you" if message.role == "user" else "heinzel"
 
 
 def _wrote_at(crud: SessionCrud, session: str, events: "Sequence[SessionEvent]") -> datetime | None:

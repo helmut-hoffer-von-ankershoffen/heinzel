@@ -118,6 +118,7 @@ final class NativePromptComposer {
         scope = newScope
         pending = nil
         recipientID = ""
+        mustChoose = false
         text = ""
         message = nil
         accepted = false
