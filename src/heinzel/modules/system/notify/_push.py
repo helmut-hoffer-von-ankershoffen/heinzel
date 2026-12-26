@@ -27,6 +27,7 @@ record, so forgetting the device forgets the key.
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.system.notify",
     "heinzel.modules.system.notify._push_seal",
     "heinzel.modules.system.notify._text",
 ]
