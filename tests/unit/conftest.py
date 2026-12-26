@@ -9,6 +9,7 @@ import os
 import shutil
 import sqlite3
 import tempfile
+import time
 from collections.abc import Iterator
 from contextlib import AbstractContextManager, contextmanager
 from importlib import import_module
@@ -100,6 +101,16 @@ class _UnsyncedConnection(sqlite3.Connection):
 
     def execute(self, sql: str, *parameters: Any) -> sqlite3.Cursor:
         return super().execute("PRAGMA synchronous = OFF" if sql == "PRAGMA synchronous = FULL" else sql, *parameters)
+
+
+@pytest.fixture
+def berlin_clock(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """The computer's clock is Berlin's, as a person there has it; a machine of the CI has UTC."""
+    monkeypatch.setenv("TZ", "Europe/Berlin")
+    time.tzset()  # Linux takes a new zone only when it is told to
+    yield
+    monkeypatch.undo()
+    time.tzset()
 
 
 @pytest.fixture

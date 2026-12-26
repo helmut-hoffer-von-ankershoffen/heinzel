@@ -245,6 +245,7 @@ def test_job_list_never_holds_more_than_a_turn_can(two):  # noqa: F811
 # 5. From when to when -------------------------------------------------------------------------------------------------
 
 
+@pytest.mark.usefixtures("berlin_clock")
 def test_friday_night_goes_on_after_midnight():
     """“No run after this time …; before `first` it is the next day”: Friday from 22 to 2 is not Friday at 01:00."""
     when = JobWhen(every_minutes=60, first="22:00", last="02:00", days=["fri"])

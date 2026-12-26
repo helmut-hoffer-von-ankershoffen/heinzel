@@ -156,6 +156,7 @@ def test_a_time_that_is_a_wish_counts(message, time):
 # 4. From when to when, over midnight ----------------------------------------------------------------------------------
 
 
+@pytest.mark.usefixtures("berlin_clock")
 @pytest.mark.parametrize("days", [[], ["fri"], ["sun"], ["mon", "wed"], ["sat", "sun"]])
 @pytest.mark.parametrize(
     ("first", "last", "every"),
