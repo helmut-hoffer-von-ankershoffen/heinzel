@@ -4,6 +4,8 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._session_crud",
+    "heinzel.modules.heinzel._turn_ahead",
     "heinzel.modules.heinzel._turn_progress",
     "heinzel.modules.heinzel._user_chat",
     "heinzel.modules.heinzel._user_chat_models",
@@ -14,18 +16,22 @@ from typing import Annotated, Literal
 
 from pydantic import Field
 
-from heinzel import HeinzelError, Module
+from heinzel import CurrentUser, HeinzelError, Module
+from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import RequestId, SessionId
+from heinzel.modules.heinzel._turn_ahead import FirstAnswerOfTheLastChat
 from heinzel.modules.heinzel._turn_progress import UserTurnSteps
 from heinzel.modules.heinzel._user_chat import UserChatService
 from heinzel.modules.heinzel._user_chat_models import UserChatAnswer, UserTurnResolution, UserTurnState, UserTurnStop
+from heinzel.services.session._first_answer import FirstAnswer
 
 Request = Annotated[RequestId, Field(description="A stable client request id; reuse it only for an exact retry.")]
 Identity = Annotated[SessionId, Field(description="The stable personal session id returned by new-chat or sessions.")]
 
 
 def register_turn_operations(module: Module) -> None:
-    """Register what a person does with one turn of their own conversation."""
+    """Register what a person does with one turn of their own conversation, and what gets the first one ready."""
+    module.service(FirstAnswer, _first_answer)
 
     @module.operation(private=True, read_only=False, heads={"cli", "web", "api-private"}, audience="everyday")
     def answer_chat(service: UserChatService, session_id: Identity, request_id: Request) -> UserChatAnswer:
@@ -74,3 +80,7 @@ def register_turn_operations(module: Module) -> None:
             msg = "Acknowledge the uncertain outcome before setting this turn aside"
             raise HeinzelError(msg)
         return service.abandon(session_id, request_id, expected_status=expected_status)
+
+
+def _first_answer(chat: UserChatService, crud: SessionCrud, current: CurrentUser) -> FirstAnswer:
+    return FirstAnswerOfTheLastChat(chat, crud, current)

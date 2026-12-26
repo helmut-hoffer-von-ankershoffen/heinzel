@@ -51,7 +51,7 @@ def test_it_builds_every_tool_and_writes_nothing_and_calls_none(built_ins, home,
     assert _rehearsal.rehearse(built_ins, model, threading.Event())
     [tools] = model.tools
     assert len(tools) > 80
-    assert "system_doctor" in tools
+    assert "mcp__hz__system_doctor" in tools
     assert [path for path in home.rglob("*") if path.is_file()] == []
     monkeypatch.setattr(_tool_schemas, "_Built", lambda *_: pytest.fail("the first turn would build it again"))
     for item in _rehearsal.exposed(built_ins, _rehearsal.HEAD):

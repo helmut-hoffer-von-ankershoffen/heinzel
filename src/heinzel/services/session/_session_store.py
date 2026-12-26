@@ -18,7 +18,7 @@ import os
 import re
 import sqlite3
 import stat
-from collections.abc import Callable, Generator, Iterable
+from collections.abc import Callable, Generator
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Final, cast
@@ -26,11 +26,19 @@ from typing import Final, cast
 from pydantic import JsonValue, TypeAdapter, ValidationError
 
 from heinzel.services.session import _index_kept
+from heinzel.services.session._indexed_page import page_anchor, page_events, raw_lines
+from heinzel.services.session._session_folders import (
+    Rows,
+    describes,
+    folder_names,
+    is_of,
+    is_unchanged,
+    open_spine,
+    rows_of,
+)
 from heinzel.services.session._session_io import (
-    ID,
     JSON_VALUE,
     MAX_LINE,
-    PRIVATE_DIR,
     PRIVATE_FILE,
     append_line,
     child,
@@ -50,7 +58,6 @@ from heinzel.spec._session import SessionEvent, SessionHead, SessionProjector, S
 _MAX_INDEXED_PAGE = 200
 _PUBLISHED_MODULE = "heinzel.kernel.session._session_store"
 _EXACT_LINES: Final = "exact-lines-v2"
-_NOT_PRIVATE: Final = "Session directory is not private or not owned by you"
 _CHANGED: Final = "Session differs from its previously indexed checkpoint"
 
 _BEGIN_SCHEMA = """
@@ -103,102 +110,6 @@ def _remembered(root: int, store: Path, session: str) -> Spine:
             return Spine(SessionRead(problem=problem), None, confirmed=False)
 
 
-def _names(root: int, session: str | None) -> list[str]:
-    """The folders to look into: the one of `session` if there is one, or with None all of them in order."""
-    if session is not None:
-        with contextlib.suppress(FileNotFoundError):
-            if stat.S_ISDIR(os.stat(session, dir_fd=root, follow_symlinks=False).st_mode):
-                return [session]
-        return []
-    with os.scandir(root) as entries:
-        return sorted(each.name for each in entries if ID.fullmatch(each.name) and each.is_dir(follow_symlinks=False))
-
-
-@contextlib.contextmanager
-def _spine(root: int, session: str) -> Generator[tuple[int, os.stat_result] | str | None]:
-    """One session's open folder and the stat of its spine; else what is wrong with the folder, or None without a spine.
-
-    Ownership and permissions are validated on the O_NOFOLLOW descriptor itself, without a separate pathname stat.
-
-    Yields:
-        The descriptor, closed when the context exits, with the stat; or the words; or None.
-
-    Raises:
-        PermissionError: If a private folder of this user cannot be read.
-        OSError: If the storage cannot be read.
-    """
-    try:
-        folder = os.open(session, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=root)
-    except PermissionError:
-        # Unreadable unsafe directories used to be isolated before open. Keep the ordinary path stat-free;
-        # only classify this failure by no-follow metadata, never conceal a private directory IO failure.
-        info = os.stat(session, dir_fd=root, follow_symlinks=False)
-        if not stat.S_ISDIR(info.st_mode) or (info.st_uid == os.getuid() and stat.S_IMODE(info.st_mode) == PRIVATE_DIR):
-            raise
-        yield _NOT_PRIVATE
-        return
-    try:
-        info = os.fstat(folder)
-        if info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != PRIVATE_DIR:
-            yield _NOT_PRIVATE
-            return
-        try:
-            info = os.stat("session.jsonl", dir_fd=folder, follow_symlinks=False)
-        except FileNotFoundError:
-            yield None
-            return
-        yield folder, info
-    finally:
-        os.close(folder)
-
-
-def _unchanged(row: sqlite3.Row, info: os.stat_result) -> bool:
-    return not row["problem"] and (row["size"], row["mtime"], row["inode"]) == (
-        info.st_size,
-        info.st_mtime_ns,
-        info.st_ino,
-    )
-
-
-type _Rows = dict[str, sqlite3.Row]
-
-
-def _rows(index: sqlite3.Connection, session: str | None) -> _Rows:
-    if session is None:
-        found = index.execute("SELECT * FROM sessions")
-    else:
-        found = index.execute("SELECT * FROM sessions WHERE session = ?", (session,))
-    return {str(row["session"]): row for row in found}
-
-
-def _describes(root: int, rows: _Rows, names: Iterable[str]) -> bool:
-    """Whether the index's `rows` are what stands on disk under these `names`, neither more nor less."""
-    left = dict(rows)
-    for name in names:
-        row = left.pop(name, None)
-        with _spine(root, name) as spine:
-            if spine is None and row is None:
-                continue
-            if row is None or not isinstance(spine, tuple) or not _unchanged(row, spine[1]):
-                return False
-    return not left
-
-
-def _is_of(row: sqlite3.Row | None, spine: Spine | None) -> bool:
-    """Whether the index speaks of the very file that was read, up to its last line."""
-    if row is None or row["problem"] or spine is None or spine.stamp is None or spine.read.problem:
-        return False
-    _device, inode, size, mtime, _changed = spine.stamp
-    last = spine.read.hashes[-1] if spine.read.hashes else None
-    return (row["inode"], row["size"], row["mtime"], row["seq"], row["hash"]) == (
-        inode,
-        size,
-        mtime,
-        len(spine.read.events),
-        last,
-    )
-
-
 def _as_indexed(result: SessionRead, row: sqlite3.Row | None) -> SessionRead:
     """The spine up to the confirmed line the index knows; one written meanwhile shows at the next read."""
     if row is not None and row["problem"]:
@@ -210,108 +121,6 @@ def _as_indexed(result: SessionRead, row: sqlite3.Row | None) -> SessionRead:
         return result
     del result.events[seq:], result.hashes[seq:]
     result.problem = None
-    return result
-
-
-def _line_digest(raw: object, digest: object) -> str:
-    if not isinstance(raw, bytes) or not isinstance(digest, str) or hashlib.sha256(raw).hexdigest() != digest:
-        msg = "The indexed session event differs from its checkpoint; rebuild or repair it"
-        raise HeinzelError(msg)
-    return digest
-
-
-def _raw_lines(folder: int, result: SessionRead) -> list[bytes]:
-    if not result.events:
-        return []
-    descriptor = open_file(folder, "session.jsonl", os.O_RDONLY)
-    with os.fdopen(descriptor, "rb") as handle:
-        lines: list[bytes] = []
-        for digest in result.hashes:
-            line = handle.readline(MAX_LINE + 1)
-            if hashlib.sha256(line).hexdigest() != digest:
-                msg = "The session changed during index rebuild; retry after it settles"
-                raise HeinzelError(msg)
-            lines.append(line)
-        return lines
-
-
-def _indexed_event(raw: str | bytes) -> SessionEvent:
-    try:
-        return SessionEvent.model_validate_json(raw)
-    except (ValueError, ValidationError):
-        msg = "The indexed session contains an invalid event; rebuild or repair it"
-        raise HeinzelError(msg) from None
-
-
-def _page_anchor(
-    index: sqlite3.Connection, session: str, position: tuple[int, str | None], anchor: tuple[int, str | None] | None
-) -> tuple[int, str | None]:
-    row = index.execute("SELECT seq, hash, problem FROM sessions WHERE session = ?", (session,)).fetchone()
-    if row is None or row["problem"]:
-        msg = "The session index is unavailable or needs repair"
-        raise HeinzelError(msg)
-    after, previous = position
-    high, high_hash = anchor if anchor is not None else (int(row["seq"]), row["hash"])
-    if type(high) is not int or not 0 <= after <= high <= int(row["seq"]):
-        msg = "Invalid indexed session page"
-        raise HeinzelError(msg)
-    if (after == 0) != (previous is None) or (high == 0) != (high_hash is None):
-        msg = "Invalid indexed session page"
-        raise HeinzelError(msg)
-    if high:
-        found = index.execute(
-            "SELECT digest, raw FROM event_lines WHERE session = ? AND seq = ?", (session, high)
-        ).fetchone()
-        if found is None or _line_digest(found["raw"], found["digest"]) != high_hash:
-            msg = "The indexed session checkpoint differs; rebuild or repair the session"
-            raise HeinzelError(msg)
-    return high, high_hash
-
-
-def _page_events(
-    index: sqlite3.Connection,
-    session: str,
-    position: tuple[int, str | None],
-    anchor: tuple[int, str | None],
-    limit: int,
-) -> SessionRead:
-    after, previous = position
-    high, high_hash = anchor
-    rows = index.execute(
-        "SELECT event_lines.raw, event_lines.digest FROM events LEFT JOIN event_lines "
-        "ON events.session = event_lines.session AND events.seq = event_lines.seq "
-        "WHERE events.session = ? AND events.seq > ? AND events.seq <= ? ORDER BY events.seq LIMIT ?",
-        (session, after, high, limit),
-    ).fetchall()
-    result = SessionRead()
-    for item in rows:
-        digest = _line_digest(item["raw"], item["digest"])
-        event = _indexed_event(item["raw"])
-        if event.seq != after + 1 or event.prev != previous:
-            msg = "The indexed session chain differs; rebuild or repair the session"
-            raise HeinzelError(msg)
-        previous = digest
-        after = event.seq
-        result.events.append(event)
-        result.hashes.append(previous)
-    if after < high and len(rows) < limit:
-        msg = "The indexed session is incomplete; rebuild or repair the session"
-        raise HeinzelError(msg)
-    if after == high and previous != high_hash:
-        msg = "The indexed session checkpoint differs; rebuild or repair the session"
-        raise HeinzelError(msg)
-    if after < high:
-        following = index.execute(
-            "SELECT raw, digest FROM event_lines WHERE session = ? AND seq = ?", (session, after + 1)
-        ).fetchone()
-        if following is None:
-            msg = "The indexed session is incomplete; rebuild or repair the session"
-            raise HeinzelError(msg)
-        _line_digest(following["raw"], following["digest"])
-        next_event = _indexed_event(following["raw"])
-        if next_event.seq != after + 1 or next_event.prev != previous:
-            msg = "The indexed session chain differs; rebuild or repair the session"
-            raise HeinzelError(msg)
     return result
 
 
@@ -457,9 +266,9 @@ class SessionStore:
             if spine.confirmed:
                 return spine.read
         row = self._asked(root, session, lambda _index, rows: rows.get(session))
-        if spine is None or not _is_of(row, spine):  # it went on meanwhile, or something is wrong with it
+        if spine is None or not is_of(row, spine):  # it went on meanwhile, or something is wrong with it
             spine = _remembered(root, self.root, session)
-        if _is_of(row, spine):
+        if is_of(row, spine):
             _REMEMBERED.confirm(self.root, session, spine)
         return _as_indexed(spine.read, row)
 
@@ -482,9 +291,9 @@ class SessionStore:
             msg = "Invalid indexed session page"
             raise HeinzelError(msg)
 
-        def page(index: sqlite3.Connection, _rows: _Rows) -> tuple[SessionRead, tuple[int, str | None]]:
-            chosen = _page_anchor(index, session, position, anchor)
-            return _page_events(index, session, position, chosen, limit), chosen
+        def page(index: sqlite3.Connection, _rows: Rows) -> tuple[SessionRead, tuple[int, str | None]]:
+            chosen = page_anchor(index, session, position, anchor)
+            return page_events(index, session, position, chosen, limit), chosen
 
         with directory(self.root) as root:
             return self._asked(root, session, page)
@@ -499,7 +308,7 @@ class SessionStore:
         with directory(self.root) as root, self._index(root) as index:
             self._sync(root, index, force=True)
             index.commit()
-            return self._heads(index, _rows(index, None))
+            return self._heads(index, rows_of(index, None))
 
     def body_inventory(
         self, session: str, *, known: tuple[int, int, int, int] | None
@@ -566,20 +375,20 @@ class SessionStore:
         return [JSON_VALUE.validate_json(line) for line in lines]
 
     def _asked[Answer](
-        self, root: int, session: str | None, question: Callable[[sqlite3.Connection, _Rows], Answer]
+        self, root: int, session: str | None, question: Callable[[sqlite3.Connection, Rows], Answer]
     ) -> Answer:
         """The index's answer about one session, or with None about all, as it stands on disk at this moment."""
         with contextlib.suppress(FileNotFoundError, sqlite3.DatabaseError, HeinzelError):
             with _lock(root, "index.lock", wait=True, shared=True), contextlib.ExitStack() as opened:
                 index = self._open(root, opened, os.O_RDWR)
                 known = self._is_current(index)
-                rows = _rows(index, session)
+                rows = rows_of(index, session)
                 answer = question(index, rows)
             # Rows first, then the disk: a spine that still matches has not changed since they were read.
-            if known and _describes(root, rows, _names(root, session)):
+            if known and describes(root, rows, folder_names(root, session)):
                 return answer
         with self._index(root, session) as index:
-            return question(index, _rows(index, session))
+            return question(index, rows_of(index, session))
 
     @contextlib.contextmanager
     def _index(self, root: int, session: str | None = None) -> Generator[sqlite3.Connection]:
@@ -677,10 +486,10 @@ class SessionStore:
         raise HeinzelError(msg)
 
     def _sync(self, root: int, index: sqlite3.Connection, *, session: str | None = None, force: bool = False) -> None:
-        known = _rows(index, session)
+        known = rows_of(index, session)
         found: set[str] = set()
-        for name in _names(root, session):
-            with _spine(root, name) as spine:
+        for name in folder_names(root, session):
+            with open_spine(root, name) as spine:
                 if isinstance(spine, str):
                     if name in known:
                         found.add(name)
@@ -701,18 +510,18 @@ class SessionStore:
         *,
         force: bool,
     ) -> None:
-        if not force and previous and _unchanged(previous, info):
+        if not force and previous and is_unchanged(previous, info):
             return
         result = _read_spine(folder)
         if previous and int(previous["seq"]) > 0:
             watermark = int(previous["seq"])
             if len(result.events) < watermark or result.hashes[watermark - 1] != previous["hash"]:
                 result.problem = _CHANGED
-        raw_lines = _raw_lines(folder, result)
+        lines = raw_lines(folder, result)
         projection: dict[str, JsonValue] = {}
         index.execute("DELETE FROM events WHERE session = ?", (session,))
         index.execute("DELETE FROM event_lines WHERE session = ?", (session,))
-        for event, digest, raw in zip(result.events, result.hashes, raw_lines, strict=True):
+        for event, digest, raw in zip(result.events, result.hashes, lines, strict=True):
             projection = PROJECTION.validate_python(self.project(projection, event))
             self._insert(index, session, event)
             self._insert_line(index, session, event.seq, digest, raw)
@@ -725,7 +534,7 @@ class SessionStore:
         else:
             self._save_head(index, session, result, projection, info)
 
-    def _heads(self, _index: sqlite3.Connection, rows: _Rows) -> list[SessionHead]:
+    def _heads(self, _index: sqlite3.Connection, rows: Rows) -> list[SessionHead]:
         return [self._head(rows[session]) for session in sorted(rows)]
 
     @staticmethod

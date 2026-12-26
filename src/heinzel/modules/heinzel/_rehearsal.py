@@ -9,6 +9,13 @@ It waits while any Heinzel works, and gives way as soon as a turn begins in this
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel",
+    "heinzel.modules.heinzel._activity",
+    "heinzel.modules.heinzel._engine",
+    "heinzel.modules.heinzel._reply_stream",
+]
+
 import asyncio
 import contextlib
 import threading
