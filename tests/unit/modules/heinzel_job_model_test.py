@@ -179,9 +179,9 @@ def test_the_page_says_what_each_choice_means_and_what_costs_clearly_more(nele):
         ("normal", "sonnet"),
         ("thorough", "opus"),
     ]
-    assert (view.now, view.costs_more, view.warning) == (view.then, False, "")
+    assert (view.now, view.costs_more, view.warning) == (view.would, False, "")
     view = nele("job-model", job_id=BRIEF.job_id, model="fable", effort="max")
-    assert (view.then.title, view.then.effort, view.costs_more) == ("Fable", "max", True)
+    assert (view.would.title, view.would.effort, view.costs_more) == ("Fable", "max", True)
     assert view.warning == (
         "This job will cost clearly more than now. Fable costs clearly more than Haiku for the same work. "
         "At “Max” it thinks longer in each run, and that costs more."

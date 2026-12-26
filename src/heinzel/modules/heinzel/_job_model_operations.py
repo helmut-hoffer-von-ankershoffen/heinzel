@@ -60,7 +60,7 @@ class JobModelView(BaseModel):
     models: list[TalkOffer] = Field(description="The models to choose from, in the order to show them.")
     simple: list[SimpleRuns] = Field(description="What quick, normal, thorough and hz's own choice mean here.")
     now: RanOn | None = Field(description="What it runs on as it is saved; for a new job what hz chooses.")
-    then: RanOn | None = Field(description="What it would run on with this choice.")
+    would: RanOn | None = Field(description="What it would run on with this choice.")
     costs_more: bool = Field(description="Whether it will clearly cost more than now, or hz can't tell.")
     warning: str = Field(description="That in a sentence or two, to read before saving; empty when it does not.")
     instead: str = Field(description="Why it runs on something else than was chosen for it; empty when it does not.")
@@ -118,21 +118,21 @@ def job_model_view(  # noqa: PLR0913, PLR0917 - a job, and what somebody would c
         now = choices.runs(saved)
     except HeinzelError as exc:
         return JobModelView(
-            models=[], simple=[], now=None, then=None, costs_more=False, warning="", instead="", problem=str(exc)
+            models=[], simple=[], now=None, would=None, costs_more=False, warning="", instead="", problem=str(exc)
         )
     if model is None and effort is None and thinking is None:
         asked = saved
     else:
         runs_on = chosen_for(chat, crud, session, model, effort, saved, thinking)
         asked = saved.model_copy(update={"thinking": None if runs_on is not None else thinking, "runs_on": runs_on})
-    then = choices.runs(asked)
-    weighed = choices.weigh(now, then)
+    would = choices.runs(asked)
+    weighed = choices.weigh(now, would)
     plain = [saved.model_copy(update={"thinking": each, "runs_on": None}) for each in (None, *get_args(Thinking))]
     return JobModelView(
         models=talk_offers(choices.offers, asked_as(crud.intelligence(session)[0].level)[0]),
         simple=[SimpleRuns(thinking=each.thinking, runs_on=choices.runs(each)) for each in plain],
         now=now,
-        then=then,
+        would=would,
         costs_more=weighed.clearly,
         warning=weighed.line,
         instead=choices.instead(saved),

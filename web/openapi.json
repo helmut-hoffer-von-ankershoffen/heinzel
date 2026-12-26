@@ -18710,7 +18710,12 @@
             "title": "Simple",
             "type": "array"
           },
-          "then": {
+          "warning": {
+            "description": "That in a sentence or two, to read before saving; empty when it does not.",
+            "title": "Warning",
+            "type": "string"
+          },
+          "would": {
             "anyOf": [
               {
                 "$ref": "#/components/schemas/RanOn"
@@ -18720,18 +18725,13 @@
               }
             ],
             "description": "What it would run on with this choice."
-          },
-          "warning": {
-            "description": "That in a sentence or two, to read before saving; empty when it does not.",
-            "title": "Warning",
-            "type": "string"
           }
         },
         "required": [
           "models",
           "simple",
           "now",
-          "then",
+          "would",
           "costs_more",
           "warning",
           "instead",

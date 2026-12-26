@@ -19411,13 +19411,13 @@ export interface components {
              * @description What quick, normal, thorough and hz's own choice mean here.
              */
             simple: components["schemas"]["SimpleRuns"][];
-            /** @description What it would run on with this choice. */
-            then: components["schemas"]["RanOn"] | null;
             /**
              * Warning
              * @description That in a sentence or two, to read before saving; empty when it does not.
              */
             warning: string;
+            /** @description What it would run on with this choice. */
+            would: components["schemas"]["RanOn"] | null;
         };
         /**
          * JobPlace
