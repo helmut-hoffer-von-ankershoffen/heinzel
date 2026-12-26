@@ -209,6 +209,8 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | List the topics a Heinzel follows and those it writes to. | `hz heinzel topics-of` | — | — | `GET /api/heinzel/topics-of` |  |  |
 | Show what a chat has cost so far, and what the next answer would cost at each level. | `hz heinzel chat-inside` | — | — | `GET /api/heinzel/chat-inside` |  |  |
 | List the places a Heinzel can use in its chat, and what it can do at one of them. | `hz heinzel chat-tools` | — | — | `GET /api/heinzel/chat-tools` |  |  |
+| Show on which days and in which sections something was said in a chat, without its messages. | `hz heinzel chat-times` | — | — | `GET /api/heinzel/chat-times` |  |  |
+| Give a section of a chat a heading of your own, or take yours away. | `hz heinzel chat-heading` | — | — | `POST /api/heinzel/chat-heading` | yes |  |
 | List or search the notes your Heinzels keep, the best match or the newest first. | `hz heinzel notes` | — | — | `GET /api/heinzel/notes` |  |  |
 | Show one note: its text, its links both ways, and its versions. | `hz heinzel note` | — | — | `GET /api/heinzel/note` |  |  |
 | Show the notes and the links between them, for a picture. | `hz heinzel note-graph` | — | — | `GET /api/heinzel/note-graph` |  |  |
@@ -308,6 +310,7 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Take a file, photo or folder away: hz deletes what it kept, and your Heinzel can't open it any more. | — | — | — | `POST /api/heinzel/file-drop` | yes |  |
 | List the files, photos and folders of this chat, the newest first. | — | — | — | `GET /api/heinzel/files` |  |  |
 | Show one page of a file of this chat, as a picture hz drew anew, or as text. | — | — | — | `GET /api/heinzel/file-view` |  |  |
+| Find where words stand in one chat or in all; by POST, so no word stands in an address. Changes nothing. | — | — | — | `POST /api/heinzel/chat-find` | yes |  |
 | List the folders in one folder of this computer; it names no file. | — | — | — | `GET /api/heinzel/folders` |  |  |
 | Give this Heinzel a folder and add it to the next message; it may use it until you take it back. | — | — | — | `POST /api/heinzel/folder-add` | yes |  |
 | List the folders you gave this Heinzel, and what it may do in each. | — | — | — | `GET /api/heinzel/given-folders` |  |  |

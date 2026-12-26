@@ -994,6 +994,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/heinzel/chat-find": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Find where words stand in one chat or in all; by POST, so no word stands in an address. Changes nothing.
+         * @description Find where words stand in one chat or in all; by POST, so no word stands in an address. Changes nothing.
+         */
+        post: operations["heinzel_chat_find"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/heinzel/chat-heading": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Give a section of a chat a heading of your own, or take yours away.
+         * @description Give a section of a chat a heading of your own, or take yours away.
+         */
+        post: operations["heinzel_chat_heading"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/heinzel/chat-inside": {
         parameters: {
             query?: never;
@@ -1046,6 +1086,26 @@ export interface paths {
          * @description Show what a Heinzel still knows of the older part of a chat, and what you added to it.
          */
         get: operations["heinzel_chat_summary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/heinzel/chat-times": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show on which days and in which sections something was said in a chat, without its messages.
+         * @description Show on which days and in which sections something was said in a chat, without its messages.
+         */
+        get: operations["heinzel_chat_times"];
         put?: never;
         post?: never;
         delete?: never;
@@ -11840,6 +11900,63 @@ export interface components {
             spent_usd: number;
         };
         /**
+         * ChatDay
+         * @description A day on which something was said.
+         */
+        ChatDay: {
+            /**
+             * Day
+             * @description The day in the zone that was asked for, as 2026-12-26.
+             */
+            day: string;
+            /**
+             * Place
+             * @description The number of the first message of that day.
+             */
+            place: number;
+            /**
+             * Runs
+             * @description How many runs of jobs began on it.
+             */
+            runs: number;
+            /**
+             * Said
+             * @description How many messages the person wrote on it.
+             */
+            said: number;
+        };
+        /**
+         * ChatFound
+         * @description What a look through one chat, or through all, has found.
+         */
+        ChatFound: {
+            /**
+             * Gone
+             * @description How many are no longer kept, so nobody finds anything in them.
+             */
+            gone: number;
+            /**
+             * Hits
+             * @description The newest of them, at most fifty.
+             */
+            hits: components["schemas"]["ChatHit"][];
+            /**
+             * Looked
+             * @description How many messages hz looked through.
+             */
+            looked: number;
+            /**
+             * Places
+             * @description All places in the one chat, the newest first, at most 2,000.
+             */
+            places: number[];
+            /**
+             * Total
+             * @description In how many messages it stands.
+             */
+            total: number;
+        };
+        /**
          * ChatGptSignInResult
          * @description Only the outcome of this sign-in. OAuth data stays on the host.
          */
@@ -11849,6 +11966,53 @@ export interface components {
              * @enum {string}
              */
             outcome: "connected" | "declined" | "failed" | "cancelled" | "expired" | "browser-unavailable";
+        };
+        /**
+         * ChatHit
+         * @description A message in which it stands.
+         */
+        ChatHit: {
+            /**
+             * At
+             * Format: date-time
+             * @description When it was said.
+             */
+            at: string;
+            /**
+             * Marks
+             * @description Where in `text` the words stand: from which letter, up to which.
+             */
+            marks?: [
+                number,
+                number
+            ][];
+            /**
+             * Place
+             * @description Its number there, which never changes.
+             */
+            place: number;
+            /**
+             * Run
+             * @description The job in whose run it was said.
+             * @default
+             */
+            run: string;
+            /**
+             * Session Id
+             * @description The conversation it stands in.
+             */
+            session_id: string;
+            /**
+             * Text
+             * @description What was said around the first word that was found.
+             */
+            text: string;
+            /**
+             * Who
+             * @description Who said it.
+             * @enum {string}
+             */
+            who: "person" | "heinzel" | "hz";
         };
         /**
          * ChatInside
@@ -12035,6 +12199,125 @@ export interface components {
             usual: components["schemas"]["RanOn"] | null;
         };
         /**
+         * ChatQuestion
+         * @description What is looked for.
+         */
+        ChatQuestion: {
+            /**
+             * Files
+             * @description Only messages that files, photos or folders went along with.
+             * @default false
+             */
+            files: boolean;
+            /**
+             * Older Than
+             * @description Only places before this one, to read on.
+             */
+            older_than?: number | null;
+            /**
+             * Session Id
+             * @description The one conversation to look through; none: all.
+             */
+            session_id?: string | null;
+            /**
+             * Since
+             * @description From this day on.
+             */
+            since?: string | null;
+            /**
+             * Until
+             * @description Up to and with this day.
+             */
+            until?: string | null;
+            /**
+             * Who
+             * @description Only what one of the two said.
+             */
+            who?: ("person" | "heinzel") | null;
+            /**
+             * Words
+             * @description Every one of these words must stand in a message.
+             * @default
+             */
+            words: string;
+            /**
+             * Zone
+             * @description The time zone the days are meant in.
+             * @default UTC
+             */
+            zone: string;
+        };
+        /**
+         * ChatSection
+         * @description One stretch of a chat.
+         */
+        ChatSection: {
+            /**
+             * At
+             * Format: date-time
+             * @description When it began.
+             */
+            at: string;
+            /**
+             * By
+             * @description Who gave it the heading.
+             * @default
+             * @enum {string}
+             */
+            by: "" | "person" | "model";
+            /**
+             * Count
+             * @description How many messages it has.
+             */
+            count: number;
+            /**
+             * End
+             * @description The number of its last message so far.
+             */
+            end: number;
+            /**
+             * First
+             * @description The first words of the person in it, or whoever spoke first.
+             * @default
+             */
+            first: string;
+            /**
+             * Jobs
+             * @description The jobs that spoke, the first three of them; only for `runs`.
+             */
+            jobs?: string[];
+            /**
+             * Kind
+             * @description Whether the person and the Heinzel talked, or only its jobs spoke.
+             * @default talk
+             * @enum {string}
+             */
+            kind: "talk" | "runs";
+            /**
+             * Place
+             * @description The number of its first message, which never changes.
+             */
+            place: number;
+            /**
+             * Runs
+             * @description How many runs it holds; only for `runs`.
+             * @default 0
+             */
+            runs: number;
+            /**
+             * Title
+             * @description Its heading, if somebody gave it one.
+             * @default
+             */
+            title: string;
+            /**
+             * Until
+             * Format: date-time
+             * @description When its last message so far was said.
+             */
+            until: string;
+        };
+        /**
          * ChatSession
          * @description A chat: its context, messages and actions, kept locally in the state directory.
          */
@@ -12136,6 +12419,37 @@ export interface components {
              * @description How many answers name no price.
              */
             unpriced: number;
+        };
+        /**
+         * ChatTimes
+         * @description The whole chat by its times, without its messages.
+         */
+        ChatTimes: {
+            /**
+             * Days
+             * @description The days on which something was said, the oldest first.
+             */
+            days: components["schemas"]["ChatDay"][];
+            /**
+             * Last
+             * @description The number of its newest message; 0 when nothing was said yet.
+             */
+            last: number;
+            /**
+             * Sections
+             * @description Its sections, the oldest first.
+             */
+            sections: components["schemas"]["ChatSection"][];
+            /**
+             * Session Id
+             * @description The conversation.
+             */
+            session_id: string;
+            /**
+             * Zone
+             * @description The time zone its days are counted in.
+             */
+            zone: string;
         };
         /**
          * ChatToolPlace
@@ -26879,6 +27193,11 @@ export interface components {
              */
             pending_actions?: components["schemas"]["ActionProposal"][];
             /**
+             * Place
+             * @description The number of the message this page was opened around, when it was asked for one.
+             */
+            place?: number | null;
+            /**
              * Profile Revision
              * @description The exact name and appearance revision for optimistic updates.
              * @default 1
@@ -33439,6 +33758,35 @@ export interface components {
              */
             when_busy: "follow_up" | "steer";
         };
+        /** heinzel_chat_find_Input */
+        heinzel_chat_find_Input: {
+            question: components["schemas"]["ChatQuestion"];
+        };
+        /** heinzel_chat_heading_Input */
+        heinzel_chat_heading_Input: {
+            /**
+             * Place
+             * @description The number of the section's first message.
+             */
+            place: number;
+            /**
+             * Session Id
+             * @description The stable personal session id returned by new-chat or sessions.
+             */
+            session_id: string;
+            /**
+             * Title
+             * @description What the section shall be called; empty: as hz called it.
+             * @default
+             */
+            title: string;
+            /**
+             * Zone
+             * @description The time zone the days are counted in, e.g. Europe/Berlin.
+             * @default UTC
+             */
+            zone: string;
+        };
         /** heinzel_command_stop_Input */
         heinzel_command_stop_Input: {
             /**
@@ -35644,12 +35992,18 @@ export type SchemaChartStrip = components['schemas']['ChartStrip'];
 export type SchemaChartWidget = components['schemas']['ChartWidget'];
 export type SchemaChatAction = components['schemas']['ChatAction'];
 export type SchemaChatCosts = components['schemas']['ChatCosts'];
+export type SchemaChatDay = components['schemas']['ChatDay'];
+export type SchemaChatFound = components['schemas']['ChatFound'];
 export type SchemaChatGptSignInResult = components['schemas']['ChatGptSignInResult'];
+export type SchemaChatHit = components['schemas']['ChatHit'];
 export type SchemaChatInside = components['schemas']['ChatInside'];
 export type SchemaChatMessage = components['schemas']['ChatMessage'];
 export type SchemaChatModel = components['schemas']['ChatModel'];
+export type SchemaChatQuestion = components['schemas']['ChatQuestion'];
+export type SchemaChatSection = components['schemas']['ChatSection'];
 export type SchemaChatSession = components['schemas']['ChatSession'];
 export type SchemaChatSoFar = components['schemas']['ChatSoFar'];
+export type SchemaChatTimes = components['schemas']['ChatTimes'];
 export type SchemaChatToolPlace = components['schemas']['ChatToolPlace'];
 export type SchemaChatToolPlaces = components['schemas']['ChatToolPlaces'];
 export type SchemaCheck = components['schemas']['Check'];
@@ -36255,6 +36609,8 @@ export type SchemaHeinzelAssociateArtifactInput = components['schemas']['heinzel
 export type SchemaHeinzelCalendarHeinzelChooseInput = components['schemas']['heinzel_calendar_heinzel_choose_Input'];
 export type SchemaHeinzelChangeArtifactInput = components['schemas']['heinzel_change_artifact_Input'];
 export type SchemaHeinzelChatInput = components['schemas']['heinzel_chat_Input'];
+export type SchemaHeinzelChatFindInput = components['schemas']['heinzel_chat_find_Input'];
+export type SchemaHeinzelChatHeadingInput = components['schemas']['heinzel_chat_heading_Input'];
 export type SchemaHeinzelCommandStopInput = components['schemas']['heinzel_command_stop_Input'];
 export type SchemaHeinzelDreamNowInput = components['schemas']['heinzel_dream_now_Input'];
 export type SchemaHeinzelDropOwnEntryInput = components['schemas']['heinzel_drop_own_entry_Input'];
@@ -37823,6 +38179,72 @@ export interface operations {
             };
         };
     };
+    heinzel_chat_find: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["heinzel_chat_find_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatFound"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_chat_heading: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["heinzel_chat_heading_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatSection"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     heinzel_chat_inside: {
         parameters: {
             query: {
@@ -37903,6 +38325,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["heinzel__modules__heinzel___context_models__ChatSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_chat_times: {
+        parameters: {
+            query: {
+                session_id: string;
+                /** @description The time zone the days are counted in, e.g. Europe/Berlin. */
+                zone?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatTimes"];
                 };
             };
             /** @description Validation Error */
@@ -41936,6 +42391,10 @@ export interface operations {
                 cursor?: string | null;
                 /** @description The most messages returned in this page. */
                 limit?: number;
+                /** @description Open around the message of this number instead. */
+                place?: number | null;
+                /** @description Open around the first message said from this moment on instead. */
+                at?: string | null;
             };
             header?: never;
             path?: never;

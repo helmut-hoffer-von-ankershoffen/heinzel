@@ -15,6 +15,8 @@ const OWN: Record<string, string> = {
     "keeps its keys from what it covers; the hook closes it when the focus is outside",
   "../bookmarks/BookmarkNavigation.tsx": "cancels a drag",
   "../chat/MessageTime.tsx": "hides a message's time; the message holds the focus",
+  "../chat/time/Contents.tsx": "a field: the heading as it was",
+  "../chat/time/Rail.tsx": "cancels a drag",
   "../chat/ChatSearch.tsx": "leaves the search form, whose field has the focus",
   "../layout/Combobox.tsx": "a field with a list: the field has the focus",
   "../layout/SchemaValue.tsx": "a field: its value as it was",

@@ -5925,6 +5925,90 @@
         "title": "ChatCosts",
         "type": "object"
       },
+      "ChatDay": {
+        "description": "A day on which something was said.",
+        "properties": {
+          "day": {
+            "description": "The day in the zone that was asked for, as 2026-12-26.",
+            "title": "Day",
+            "type": "string"
+          },
+          "place": {
+            "description": "The number of the first message of that day.",
+            "minimum": 1.0,
+            "title": "Place",
+            "type": "integer"
+          },
+          "runs": {
+            "description": "How many runs of jobs began on it.",
+            "minimum": 0.0,
+            "title": "Runs",
+            "type": "integer"
+          },
+          "said": {
+            "description": "How many messages the person wrote on it.",
+            "minimum": 0.0,
+            "title": "Said",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "day",
+          "place",
+          "said",
+          "runs"
+        ],
+        "title": "ChatDay",
+        "type": "object"
+      },
+      "ChatFound": {
+        "description": "What a look through one chat, or through all, has found.",
+        "properties": {
+          "gone": {
+            "description": "How many are no longer kept, so nobody finds anything in them.",
+            "minimum": 0.0,
+            "title": "Gone",
+            "type": "integer"
+          },
+          "hits": {
+            "description": "The newest of them, at most fifty.",
+            "items": {
+              "$ref": "#/components/schemas/ChatHit"
+            },
+            "title": "Hits",
+            "type": "array"
+          },
+          "looked": {
+            "description": "How many messages hz looked through.",
+            "minimum": 0.0,
+            "title": "Looked",
+            "type": "integer"
+          },
+          "places": {
+            "description": "All places in the one chat, the newest first, at most 2,000.",
+            "items": {
+              "type": "integer"
+            },
+            "title": "Places",
+            "type": "array"
+          },
+          "total": {
+            "description": "In how many messages it stands.",
+            "minimum": 0.0,
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "hits",
+          "places",
+          "looked",
+          "gone"
+        ],
+        "title": "ChatFound",
+        "type": "object"
+      },
       "ChatGptSignInResult": {
         "description": "Only the outcome of this sign-in. OAuth data stays on the host.",
         "properties": {
@@ -5945,6 +6029,76 @@
           "outcome"
         ],
         "title": "ChatGptSignInResult",
+        "type": "object"
+      },
+      "ChatHit": {
+        "description": "A message in which it stands.",
+        "properties": {
+          "at": {
+            "description": "When it was said.",
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "marks": {
+            "description": "Where in `text` the words stand: from which letter, up to which.",
+            "items": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "integer"
+                }
+              ],
+              "type": "array"
+            },
+            "title": "Marks",
+            "type": "array"
+          },
+          "place": {
+            "description": "Its number there, which never changes.",
+            "minimum": 1.0,
+            "title": "Place",
+            "type": "integer"
+          },
+          "run": {
+            "default": "",
+            "description": "The job in whose run it was said.",
+            "title": "Run",
+            "type": "string"
+          },
+          "session_id": {
+            "description": "The conversation it stands in.",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "text": {
+            "description": "What was said around the first word that was found.",
+            "title": "Text",
+            "type": "string"
+          },
+          "who": {
+            "description": "Who said it.",
+            "enum": [
+              "person",
+              "heinzel",
+              "hz"
+            ],
+            "title": "Who",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "place",
+          "at",
+          "who",
+          "text"
+        ],
+        "title": "ChatHit",
         "type": "object"
       },
       "ChatInside": {
@@ -6319,6 +6473,192 @@
         "title": "ChatModel",
         "type": "object"
       },
+      "ChatQuestion": {
+        "description": "What is looked for.",
+        "properties": {
+          "files": {
+            "default": false,
+            "description": "Only messages that files, photos or folders went along with.",
+            "title": "Files",
+            "type": "boolean"
+          },
+          "older_than": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only places before this one, to read on.",
+            "title": "Older Than"
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The one conversation to look through; none: all.",
+            "title": "Session Id"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "From this day on.",
+            "title": "Since"
+          },
+          "until": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Up to and with this day.",
+            "title": "Until"
+          },
+          "who": {
+            "anyOf": [
+              {
+                "enum": [
+                  "person",
+                  "heinzel"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only what one of the two said.",
+            "title": "Who"
+          },
+          "words": {
+            "default": "",
+            "description": "Every one of these words must stand in a message.",
+            "maxLength": 200,
+            "title": "Words",
+            "type": "string"
+          },
+          "zone": {
+            "default": "UTC",
+            "description": "The time zone the days are meant in.",
+            "maxLength": 128,
+            "title": "Zone",
+            "type": "string"
+          }
+        },
+        "title": "ChatQuestion",
+        "type": "object"
+      },
+      "ChatSection": {
+        "description": "One stretch of a chat.",
+        "properties": {
+          "at": {
+            "description": "When it began.",
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "by": {
+            "default": "",
+            "description": "Who gave it the heading.",
+            "enum": [
+              "",
+              "person",
+              "model"
+            ],
+            "title": "By",
+            "type": "string"
+          },
+          "count": {
+            "description": "How many messages it has.",
+            "minimum": 1.0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "end": {
+            "description": "The number of its last message so far.",
+            "minimum": 1.0,
+            "title": "End",
+            "type": "integer"
+          },
+          "first": {
+            "default": "",
+            "description": "The first words of the person in it, or whoever spoke first.",
+            "title": "First",
+            "type": "string"
+          },
+          "jobs": {
+            "description": "The jobs that spoke, the first three of them; only for `runs`.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Jobs",
+            "type": "array"
+          },
+          "kind": {
+            "default": "talk",
+            "description": "Whether the person and the Heinzel talked, or only its jobs spoke.",
+            "enum": [
+              "talk",
+              "runs"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "place": {
+            "description": "The number of its first message, which never changes.",
+            "minimum": 1.0,
+            "title": "Place",
+            "type": "integer"
+          },
+          "runs": {
+            "default": 0,
+            "description": "How many runs it holds; only for `runs`.",
+            "minimum": 0.0,
+            "title": "Runs",
+            "type": "integer"
+          },
+          "title": {
+            "default": "",
+            "description": "Its heading, if somebody gave it one.",
+            "title": "Title",
+            "type": "string"
+          },
+          "until": {
+            "description": "When its last message so far was said.",
+            "format": "date-time",
+            "title": "Until",
+            "type": "string"
+          }
+        },
+        "required": [
+          "place",
+          "end",
+          "at",
+          "until",
+          "count"
+        ],
+        "title": "ChatSection",
+        "type": "object"
+      },
       "ChatSession": {
         "description": "A chat: its context, messages and actions, kept locally in the state directory.",
         "properties": {
@@ -6505,6 +6845,52 @@
           "unpriced"
         ],
         "title": "ChatSoFar",
+        "type": "object"
+      },
+      "ChatTimes": {
+        "description": "The whole chat by its times, without its messages.",
+        "properties": {
+          "days": {
+            "description": "The days on which something was said, the oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/ChatDay"
+            },
+            "title": "Days",
+            "type": "array"
+          },
+          "last": {
+            "description": "The number of its newest message; 0 when nothing was said yet.",
+            "minimum": 0.0,
+            "title": "Last",
+            "type": "integer"
+          },
+          "sections": {
+            "description": "Its sections, the oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/ChatSection"
+            },
+            "title": "Sections",
+            "type": "array"
+          },
+          "session_id": {
+            "description": "The conversation.",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "zone": {
+            "description": "The time zone its days are counted in.",
+            "title": "Zone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "last",
+          "zone",
+          "sections",
+          "days"
+        ],
+        "title": "ChatTimes",
         "type": "object"
       },
       "ChatToolPlace": {
@@ -31759,6 +32145,19 @@
             "title": "Pending Actions",
             "type": "array"
           },
+          "place": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The number of the message this page was opened around, when it was asked for one.",
+            "title": "Place"
+          },
           "profile_revision": {
             "default": 1,
             "description": "The exact name and appearance revision for optimistic updates.",
@@ -43050,6 +43449,56 @@
         "title": "heinzel_chat_Input",
         "type": "object"
       },
+      "heinzel_chat_find_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "question": {
+            "$ref": "#/components/schemas/ChatQuestion"
+          }
+        },
+        "required": [
+          "question"
+        ],
+        "title": "heinzel_chat_find_Input",
+        "type": "object"
+      },
+      "heinzel_chat_heading_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "place": {
+            "description": "The number of the section's first message.",
+            "minimum": 1.0,
+            "title": "Place",
+            "type": "integer"
+          },
+          "session_id": {
+            "description": "The stable personal session id returned by new-chat or sessions.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "title": {
+            "default": "",
+            "description": "What the section shall be called; empty: as hz called it.",
+            "maxLength": 60,
+            "title": "Title",
+            "type": "string"
+          },
+          "zone": {
+            "default": "UTC",
+            "description": "The time zone the days are counted in, e.g. Europe/Berlin.",
+            "maxLength": 128,
+            "title": "Zone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "place"
+        ],
+        "title": "heinzel_chat_heading_Input",
+        "type": "object"
+      },
       "heinzel_command_stop_Input": {
         "additionalProperties": false,
         "properties": {
@@ -49141,6 +49590,90 @@
         ]
       }
     },
+    "/heinzel/chat-find": {
+      "post": {
+        "description": "Find where words stand in one chat or in all; by POST, so no word stands in an address. Changes nothing.",
+        "operationId": "heinzel_chat_find",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_chat_find_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatFound"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Find where words stand in one chat or in all; by POST, so no word stands in an address. Changes nothing.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/chat-heading": {
+      "post": {
+        "description": "Give a section of a chat a heading of your own, or take yours away.",
+        "operationId": "heinzel_chat_heading",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_chat_heading_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatSection"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Give a section of a chat a heading of your own, or take yours away.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
     "/heinzel/chat-inside": {
       "get": {
         "description": "Show what a chat has cost so far, and what the next answer would cost at each level.",
@@ -49265,6 +49798,61 @@
           }
         },
         "summary": "Show what a Heinzel still knows of the older part of a chat, and what you added to it.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/chat-times": {
+      "get": {
+        "description": "Show on which days and in which sections something was said in a chat, without its messages.",
+        "operationId": "heinzel_chat_times",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The time zone the days are counted in, e.g. Europe/Berlin.",
+            "in": "query",
+            "name": "zone",
+            "required": false,
+            "schema": {
+              "default": "UTC",
+              "description": "The time zone the days are counted in, e.g. Europe/Berlin.",
+              "title": "Zone",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatTimes"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Show on which days and in which sections something was said in a chat, without its messages.",
         "tags": [
           "heinzel"
         ]
@@ -55436,6 +56024,43 @@
               "description": "The most messages returned in this page.",
               "title": "Limit",
               "type": "integer"
+            }
+          },
+          {
+            "description": "Open around the message of this number instead.",
+            "in": "query",
+            "name": "place",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Open around the message of this number instead.",
+              "title": "Place"
+            }
+          },
+          {
+            "description": "Open around the first message said from this moment on instead.",
+            "in": "query",
+            "name": "at",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Open around the first message said from this moment on instead.",
+              "title": "At"
             }
           }
         ],

@@ -205,6 +205,7 @@ Status says whether we agreed. The second line of the Status column says whether
 | [0231](0231-a-topic-is-a-tag-that-heinzels-follow-and-write-to.md) A topic is a tag that Heinzels follow and write to | proposed · 26 Dec<br>built |  |
 | [0232](0232-a-person-points-with-an-at-and-a-heinzel-works-on-a-copy.md) A person points with an @, and a Heinzel works on a copy | proposed · 26 Dec<br>built |  |
 | [0233](0233-a-screenshot-goes-into-the-message-by-one-press.md) A screenshot goes into the message by one press | proposed · 26 Dec<br>built |  |
+| [0234](0234-a-chat-is-walked-by-its-time-and-its-sections.md) A chat is walked by its time and its sections | proposed · 26 Dec<br>partial |  |
 | [0235](0235-a-small-model-on-this-mac-names-and-sorts.md) A small model on this Mac names and sorts | proposed · 26 Dec<br>partial |  |
 | [0236](0236-a-heinzel-works-on-pictures-and-makes-files.md) A Heinzel works on pictures and makes files | proposed · 26 Dec<br>partial |  |
 | [0237](0237-a-heinzel-has-skills-makes-them-and-changes-them.md) A Heinzel has skills, makes them and changes them | proposed · 26 Dec<br>partial |  |

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { renewed, type Stretch } from "./pages";
+import { followed, MOST, renewed, type Stretch, shortened } from "./pages";
 
 const row = (seq: number, status = "completed") => ({
   id: `m${seq}`,
@@ -43,5 +43,45 @@ describe("the newest messages, told again", () => {
       "completed",
       "failed",
     ]);
+  });
+});
+
+describe("a long way back", () => {
+  const long = (from: number, to: number) =>
+    ({
+      ...renewed(null, { ...page(from, to), next_cursor: `after-${to}` }),
+      messages: rows(from, to) as never,
+    }) as Stretch;
+  /** Read back page by page from message 1000, as somebody who scrolls up. */
+  const readBack = (pages: number) => {
+    let shown = renewed(null, page(951, 1000));
+    for (let at = 1; at < pages; at++) {
+      const older = long(951 - 50 * at, 1000 - 50 * at);
+      shown = shortened({ ...followed(older, shown), earlier: older.earlier }, "earlier", () => true);
+    }
+    return shown;
+  };
+
+  it("keeps about 300 messages, and lets the newest go first", () => {
+    const shown = readBack(9);
+    expect([shown.messages.length, seqs(shown)[0], seqs(shown).at(-1)]).toEqual([MOST, 551, 850]);
+    expect(shown.later).toBe("after-850");
+    expect(shown.earlier).toBe("before-551");
+    expect(readBack(6).later).toBeNull();
+  });
+
+  it("lets the oldest go for whoever reads down again", () => {
+    const shown = shortened(followed(readBack(9), long(851, 900)), "later", () => true);
+    expect([seqs(shown)[0], seqs(shown).at(-1), shown.earlier, shown.later]).toEqual([
+      601,
+      900,
+      "before-601",
+      "after-900",
+    ]);
+  });
+
+  it("keeps everything while something there is marked or in sight", () => {
+    const all = followed(long(1, 200), long(201, 400));
+    expect(shortened(all, "earlier", () => false).messages).toHaveLength(400);
   });
 });

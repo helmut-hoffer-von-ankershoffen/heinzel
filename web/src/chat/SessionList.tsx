@@ -27,6 +27,9 @@ import { CONVERSATION } from "@/chat/showInChat";
 import { ToolEvents } from "@/chat/ToolEvents";
 import { inputComparison } from "@/chat/ToolLog";
 import { nothingBeforeStop, TurnEnding } from "@/chat/TurnEnding";
+import { SectionLine } from "@/chat/time/SectionLine";
+import { TimeLayer } from "@/chat/time/TimeLayer";
+import { useChatTime } from "@/chat/time/useChatTime";
 import { UncertainTurnRecovery } from "@/chat/UncertainTurnRecovery";
 import { WorkingLine } from "@/chat/WorkingLine";
 import { NotFresh } from "@/components/common";
@@ -213,7 +216,6 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
     sendBlocked,
     sending,
     sessionId,
-    showEnd,
     stopping,
     finishing,
     waitingLine,
@@ -226,6 +228,7 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
     cardsBelow,
   } = chat;
   const crew = useCrew(chat);
+  const time = useChatTime(chat);
   const keep = useSettledRows();
   // The person's newest words, for asking again and for changing them; what they shared is no text of theirs.
   const asked = pages.messages.findLast(
@@ -245,9 +248,18 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
   const summedLine = <SummedLine sessionId={sessionId} name={heinzelName} at={room?.summed_up_at ?? null} />;
   return (
     <>
-      <ReadingPlace pages={pages} onNewest={showEnd} />
+      <ReadingPlace pages={pages} />
+      <TimeLayer time={time} sessionId={sessionId} away={!pages.atEnd}>
       {/* `relative`: else each line only a screen reader hears lengthens the page around, and the chat slides up. */}
-      <div ref={list} {...{ [CONVERSATION]: "" }} className="relative min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
+      <div
+          ref={list}
+          {...{ [CONVERSATION]: "" }}
+          className={cn(
+            "relative min-h-0 flex-1 space-y-3 overflow-y-auto p-3",
+            // The browser's own bar tells of the loaded part only; with a mouse the rail stands in its place.
+            time.walks && "pointer-fine:[scrollbar-color:transparent_transparent]",
+          )}
+        >
         {query.isPending && !handedOver && <p role="status">{t("state.loading")}</p>}
         {query.isError &&
           (reading.since === null ? (
@@ -384,10 +396,11 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
               tabIndex={found ? -1 : undefined}
               data-message-speaker={speaker}
               className={cn(
-                "flex min-w-0 gap-2 text-sm",
+                "relative flex min-w-0 gap-2 text-sm",
                 found && "rounded border-2 border-primary p-2 outline-none ring-2 ring-primary/30",
               )}
             >
+              <SectionLine time={time} place={message.seq} firstOfDay={dayStartAt.has(index)} />
               {speaker === "heinzel" && (
                 <HeinzelAvatar
                   view="bust"
@@ -518,6 +531,9 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
                   dated,
                   index === newestTimed,
                   crew.words(message, index),
+                  time.walks,
+                  time.begins.get(message.seq)?.section.title,
+                  time.begins.get(message.seq)?.section.at,
                   ...Object.values(look),
                 ],
                 drawn,
@@ -609,6 +625,7 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
         <div ref={newest} data-newest="" aria-hidden="true" />
         {children}
       </div>
+      </TimeLayer>
       <CardsBelow {...cardsBelow} />
     </>
   );

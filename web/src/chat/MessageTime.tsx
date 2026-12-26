@@ -23,6 +23,7 @@ function walk(event: KeyboardEvent<HTMLElement>) {
   // A key pressed in a control inside the message (a link, a button) stays that control's.
   if (event.target !== event.currentTarget) return;
   if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+  if (event.altKey) return; // from section to section (useChatTime)
   const rows = [...(event.currentTarget.closest("[data-message-speaker]")?.parentElement?.querySelectorAll(ROW) ?? [])];
   const next = rows[rows.indexOf(event.currentTarget) + (event.key === "ArrowDown" ? 1 : -1)];
   if (next instanceof HTMLElement) {

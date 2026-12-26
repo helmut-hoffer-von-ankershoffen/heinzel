@@ -52,6 +52,8 @@ HELD: Final = 64 * 1024 * 1024
 """So many bytes of words are held for all Heinzels together; those of the one that is looked through always stay."""
 LONG: Final = 4
 """A word of so many letters is also found inside another one: “choir” in “choirs”, “Chor” in “Kirchenchor”."""
+BEGINS: Final = 80
+"""So many letters of how a message begins are held as they were written, for the headings of a chat (ADR 0234)."""
 _WIDE: Final = "\u2e80"
 """From here on a sign is a word or nearly one, as in Chinese or Japanese, and no blank stands between them."""
 
@@ -92,6 +94,7 @@ class _Body(BaseModel):
     """What of a message's body is looked through."""
 
     text: str | None = None
+    attachment_ids: list[str] = []
 
 
 _TEXT: Final = TypeAdapter(_Body)
@@ -172,6 +175,24 @@ class Term:
         begins += [found.start() for word in self.alone if (found := word.search(whole)) is not None]
         return at[min(begins)] if begins else 0
 
+    def spans_in(self, text: str) -> list[tuple[int, int]]:
+        """Where its words stand in `text` as it was written, from which letter up to which, none over another."""
+        low, at = list[str](), list[int]()
+        for index, each in enumerate(text):
+            for sign in folded(each):
+                low.append(sign)
+                at.append(index)
+        whole = "".join(low)
+        every = [re.compile(re.escape(word)) for word in self.words] + list(self.alone)
+        found = sorted((at[it.start()], at[it.end() - 1] + 1) for word in every for it in word.finditer(whole))
+        spans = list[tuple[int, int]]()
+        for begin, end in found:
+            if spans and begin <= spans[-1][1]:
+                spans[-1] = (spans[-1][0], max(end, spans[-1][1]))
+            else:
+                spans.append((begin, end))
+        return spans
+
 
 @dataclass(slots=True)
 class _Words:
@@ -180,6 +201,10 @@ class _Words:
     texts: dict[int, str] = field(default_factory=dict[int, str])
     bodies: dict[int, tuple[str, str]] = field(default_factory=dict[int, tuple[str, str]])
     """In which store and body each text stands."""
+    begins: dict[int, str] = field(default_factory=dict[int, str])
+    """How each message begins, as it was written."""
+    files: set[int] = field(default_factory=set[int])
+    """The messages that files, photos or folders went along with."""
     folders: dict[str, Any] = field(default_factory=dict[str, Any])
     """How the folder of the bodies of each store looked: another look means that some may be gone."""
     high: int = 0
@@ -187,8 +212,9 @@ class _Words:
     size: int = 0
 
     def drop(self, place: int) -> None:
-        self.size -= len(self.texts.pop(place, ""))
+        self.size -= len(self.texts.pop(place, "")) + len(self.begins.pop(place, ""))
         self.bodies.pop(place, None)
+        self.files.discard(place)
 
 
 _LOCK = RLock()
@@ -231,7 +257,7 @@ class Transcript:
 
     def with_words(self, lines: Iterable[Line], terms: Sequence[Term]) -> list[Line]:
         """Those of `lines` that hold one of the `terms`."""
-        words = self._words()
+        words = self._words().texts
 
         def said(line: Line) -> str | None:
             return folded(line.words) if line.words is not None else words.get(line.event.seq)
@@ -242,12 +268,21 @@ class Transcript:
 
     def gone(self) -> int:
         """How many messages are no longer kept, so nobody can find anything in them."""
-        words = self._words()
+        words = self._words().texts
         its = [line for line in self.lines if not line.message]
         return sum(line.event.seq not in words for line in its if "body_id" in line.event.data)
 
-    def _words(self) -> dict[int, str]:
-        """The words by their places, read from the journal as far as they are not held yet."""
+    def begins(self) -> dict[int, str]:
+        """How each message begins, by its number in the journal; one that is no longer kept is not in it."""
+        return self._words().begins
+
+    def with_files(self, lines: Iterable[Line]) -> list[Line]:
+        """Those of `lines` that files, photos or folders went along with."""
+        files = self._words().files
+        return [line for line in lines if not line.message and line.event.seq in files]
+
+    def _words(self) -> _Words:
+        """The words by their places, read from the journal as far as they are not held yet; a copy of its own."""
         repository = self._crud.repository
         key = (repository.search_storage_id, repository.principal_id, self._session)
         events, hashes = self._journal.events, self._journal.hashes
@@ -261,7 +296,7 @@ class Transcript:
             _HELD[key] = held
             while len(_HELD) > 1 and sum(each.size for each in _HELD.values()) > HELD:
                 _HELD.popitem(last=False)
-            return dict(held.texts)
+            return _Words(dict(held.texts), begins=dict(held.begins), files=set(held.files))
 
     def _drop_what_is_gone(self, held: _Words) -> None:
         for source in {source for source, _ in held.bodies.values()}:
@@ -280,9 +315,13 @@ class Transcript:
                 by_source.setdefault(str(source), []).append(event)
         for source, its in by_source.items():
             root = _root(self._crud, source)
-            for event, text in _texts(root, self._session, its):
+            for event, said in _texts(root, self._session, its):
+                text, begins = folded(said.text or ""), _begin(said.text or "")
                 held.texts[event.seq], held.bodies[event.seq] = text, (source, str(event.data["body_id"]))
-                held.size += len(text)
+                held.size += len(text) + len(begins)
+                held.begins[event.seq] = begins
+                if said.attachment_ids:
+                    held.files.add(event.seq)
 
 
 def _nothing(_before: "dict[str, JsonValue]", _event: SessionEvent) -> "dict[str, JsonValue]":
@@ -305,11 +344,11 @@ def _asks(event: SessionEvent, turn: str) -> bool:
     return event.kind == "message.accepted" and isinstance(asked, str) and interactive_turn_id(asked) == turn
 
 
-def _texts(root: "Path", session: str, events: Iterable[SessionEvent]) -> Generator[tuple[SessionEvent, str]]:
-    """The folded text of each message whose body is still there, and is the one its record names.
+def _texts(root: "Path", session: str, events: Iterable[SessionEvent]) -> Generator[tuple[SessionEvent, _Body]]:
+    """What is looked through of each message whose body is still there, and is the one its record names.
 
     Yields:
-        The record of the message, and the text.
+        The record of the message, and what it holds.
 
     Raises:
         HeinzelError: If the folder is not private to its owner.
@@ -321,9 +360,17 @@ def _texts(root: "Path", session: str, events: Iterable[SessionEvent]) -> Genera
                 if raw is None or hashlib.sha256(raw).hexdigest() != event.data.get("body_hash"):
                     continue
                 if (said := _TEXT.validate_json(raw)).text is not None:
-                    yield event, folded(said.text)
+                    yield event, said
     except FileNotFoundError:
         return
+
+
+def _begin(text: str) -> str:
+    """The first words of `text`, on one line and without a word cut in half."""
+    line = " ".join(text[: 4 * BEGINS].split())
+    if len(line) <= BEGINS:
+        return line
+    return line[: line.rfind(" ", BEGINS // 2, BEGINS) if " " in line[BEGINS // 2 : BEGINS] else BEGINS] + "…"
 
 
 def _raw(folder: int, body: str) -> bytes | None:

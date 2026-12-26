@@ -44,13 +44,12 @@ from heinzel.modules.heinzel._job_records import open_asks
 from heinzel.modules.heinzel._key_limit import costs_so_far
 from heinzel.modules.heinzel._levels import HeinzelIntelligence, LevelChange
 from heinzel.modules.heinzel._message_page import (
-    INVALID_CURSOR,
-    EarlierCursor,
-    LaterCursor,
+    Around,
     SearchJumpCursor,
-    decoded,
     encoded,
+    message_around,
     message_page,
+    position,
 )
 from heinzel.modules.heinzel._model_names import with_run
 from heinzel.modules.heinzel._mood_journal import mood_in
@@ -1585,37 +1584,6 @@ class SessionCrud(ApprovalIssuer):
                 ),
             )
 
-    def _position(
-        self, session_id: str, cursor: str | None, events: list[SessionEvent], hashes: list[str]
-    ) -> LaterCursor | EarlierCursor | SearchJumpCursor | None:
-        """Where a page is read from, if the cursor is one of this conversation; None: at its end.
-
-        Raises:
-            HeinzelError: If the cursor is another conversation's, stands behind the end or no longer fits the journal.
-        """
-        if cursor is None:
-            return None
-        place = decoded(cursor)
-        if place.session_id != session_id:
-            raise HeinzelError(INVALID_CURSOR)
-        if isinstance(place, SearchJumpCursor):
-            storage = hashlib.sha256(self.repository.search_storage_id.encode()).hexdigest()
-            if (
-                place.owner != self.repository.principal_id
-                or place.storage != storage
-                or place.target > place.high
-                or place.high > len(events)
-                or len(hashes) != len(events)
-                or hashes[place.high - 1] != place.high_hash
-                or events[place.target - 1].seq != place.target
-                or events[place.target - 1].kind not in {"message.accepted", "message.replied"}
-            ):
-                raise HeinzelError(INVALID_CURSOR)
-        elif (place.before if isinstance(place, EarlierCursor) else place.after) > (events[-1].seq if events else 0):
-            msg = "This message cursor is ahead of the committed conversation; reopen the session"
-            raise HeinzelError(msg)
-        return place
-
     def read_message(self, session_id: str, event: SessionEvent) -> SessionMessage:
         """Project an authoritative message event, including its verified private body and origin.
 
@@ -1674,10 +1642,13 @@ class SessionCrud(ApprovalIssuer):
             raise HeinzelError(msg)
         return with_run(message, event.seq)
 
-    def snapshot(self, session_id: str, *, cursor: str | None = None, limit: int = 50) -> SessionSnapshot:
+    def snapshot(
+        self, session_id: str, *, cursor: str | None = None, limit: int = 50, around: int | datetime | None = None
+    ) -> SessionSnapshot:
         """Read profile and an ordered inbox page while a long main turn owns its separate writer lock.
 
-        Without a cursor the page holds the newest messages: a conversation is opened at its end.
+        Without a cursor the page holds the newest messages: a conversation is opened at its end. `around`: the number
+        of a message, or a moment; then the page has that message with some before and behind it.
 
         Raises:
             HeinzelError: If the page size, cursor or authoritative profile is invalid.
@@ -1687,12 +1658,15 @@ class SessionCrud(ApprovalIssuer):
             raise HeinzelError(msg)
         journal = self.repository.control_read(session_id)
         events = journal.events
-        place = self._position(session_id, cursor, events, journal.hashes)
+        visible = [event for event in events if event.kind in _VISIBLE_KINDS]
+        meant = message_around(visible, around) if around is not None else None
+        place = position(session_id, cursor, self.repository, journal)
         profile, revision = self._profile(session_id, events)
         contracts = self._contracts(session_id, events)
         schedule = self._schedule_view(session_id, events)
         approved = next((item.version for item in reversed(contracts) if item.status == "approved"), None)
-        page = message_page(session_id, [event for event in events if event.kind in _VISIBLE_KINDS], place, limit)
+        where = Around(place=meant, before=limit * 3 // 10) if meant is not None else place
+        page = message_page(session_id, visible, where, limit)
         projected = for_its_reader(self, session_id, events, page.events)
         head = waiting_head(self, session_id, events)
         if isinstance(place, SearchJumpCursor) and (not projected or projected[0].status == "expired"):
@@ -1718,6 +1692,7 @@ class SessionCrud(ApprovalIssuer):
             next_cursor=page.later,
             next_after_seq=page.events[-1].seq if page.later is not None else None,
             earlier_cursor=page.earlier,
+            place=meant,
         )
 
     def recent_history(self, session_id: str, limit: int = 20) -> list[SessionMessage]:

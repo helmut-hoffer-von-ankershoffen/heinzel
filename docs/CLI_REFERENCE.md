@@ -940,9 +940,11 @@ $ hz heinzel [OPTIONS] COMMAND [ARGS]...
 * `changes`: Show what changed about a Heinzel and its...
 * `chat`: Durably queue a message for this Heinzel;...
 * `chat-context`: Show how full the AI&#x27;s memory of a chat...
+* `chat-heading`: Give a section of a chat a heading of your...
 * `chat-inside`: Show what a chat has cost so far, and what...
 * `chat-model`: Show the model and effort of the talk with...
 * `chat-summary`: Show what a Heinzel still knows of the...
+* `chat-times`: Show on which days and in which sections...
 * `chat-tools`: List the places a Heinzel can use in its...
 * `chat-turn-state`: Read the recorded turn state; unresolved...
 * `chat-turn-steps`: Show every step of one turn in plain...
@@ -1486,6 +1488,29 @@ $ hz heinzel chat-context [OPTIONS] {session_id}
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
 
+### `hz heinzel chat-heading`
+
+Give a section of a chat a heading of your own, or take yours away.
+
+**Usage**:
+
+```console
+$ hz heinzel chat-heading [OPTIONS] {session_id} {place}
+```
+
+**Arguments**:
+
+* `session_id <str>`: [required]
+* `place <int>`: The number of the section&#x27;s first message.  [required]
+
+**Options**:
+
+* `--title <str>`: What the section shall be called; empty: as hz called it.
+* `--zone <str>`: The time zone the days are counted in, e.g. Europe/Berlin.  [default: UTC]
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
 ### `hz heinzel chat-inside`
 
 Show what a chat has cost so far, and what the next answer would cost at each level.
@@ -1542,6 +1567,27 @@ $ hz heinzel chat-summary [OPTIONS] {session_id}
 
 **Options**:
 
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel chat-times`
+
+Show on which days and in which sections something was said in a chat, without its messages.
+
+**Usage**:
+
+```console
+$ hz heinzel chat-times [OPTIONS] {session_id}
+```
+
+**Arguments**:
+
+* `session_id <str>`: [required]
+
+**Options**:
+
+* `--zone <str>`: The time zone the days are counted in, e.g. Europe/Berlin.  [default: UTC]
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
@@ -3089,6 +3135,8 @@ $ hz heinzel session [OPTIONS] {session_id}
 
 * `--cursor <str>`: A page&#x27;s earlier_cursor or next_cursor; none: the newest.
 * `--limit <int>`: The most messages returned in this page.  [default: 50]
+* `--place <int>`: Open around the message of this number instead.
+* `--at <AwareDatetime>`: Open around the first message said from this moment on instead.
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
