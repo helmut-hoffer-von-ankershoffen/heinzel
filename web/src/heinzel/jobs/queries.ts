@@ -71,6 +71,7 @@ async function settle(client: QueryClient, sessionId: string, jobs?: HeinzelJobs
   void client.invalidateQueries({ queryKey: keys.heinzel.jobRuns.all(sessionId) });
   void client.invalidateQueries({ queryKey: keys.heinzel.changes(sessionId) });
   void client.invalidateQueries({ queryKey: keys.heinzel.ownSchedule(sessionId) });
+  void client.invalidateQueries({ queryKey: keys.heinzel.jobModels(sessionId) });
   if (!jobs) await client.invalidateQueries({ queryKey: keys.heinzel.jobs(sessionId) });
 }
 
@@ -103,8 +104,9 @@ export function useSetRole(sessionId: string) {
 /** The writing of a job that somebody saw when they began to change it. It moves on with their own saves. */
 export type Seen = { current: Pick<JobView, "job" | "saved"> };
 
-async function putJob(sessionId: string, job: HeinzelJob, saw = 0): Promise<HeinzelJobs> {
-  const { job_id, title, task, when, tell, today, thinking, skill } = job;
+/** What it runs on is said only when somebody chose it: without a word of it hz leaves that as it is. */
+async function putJob(sessionId: string, job: HeinzelJob, saw = 0, chose = false): Promise<HeinzelJobs> {
+  const { job_id, title, task, when, tell, today, thinking, runs_on, skill } = job;
   const { times, days, every_minutes, first, last } = when;
   const often = every_minutes === null ? { at: times } : { every_minutes };
   const body = {
@@ -120,6 +122,7 @@ async function putJob(sessionId: string, job: HeinzelJob, saw = 0): Promise<Hein
     first: first ?? "",
     last: last ?? "",
     ...often,
+    ...(chose && { model: runs_on?.model ?? "", effort: runs_on?.effort ?? null }),
     saw,
   };
   return mine(sessionId, await unwrap(api.POST("/heinzel/save-job", { body })));
@@ -157,7 +160,7 @@ export function useSaveJob(sessionId: string) {
       seen,
     }: { words: Partial<HeinzelJob>; seen: Seen } | { words: HeinzelJob; seen?: undefined }): Promise<HeinzelJobs> => {
       const job = { ...seen?.current.job, ...words } as HeinzelJob;
-      const now = await putJob(sessionId, job, seen?.current.saved);
+      const now = await putJob(sessionId, job, seen?.current.saved, "runs_on" in words && (!!seen || !!job.runs_on));
       const own = now.jobs.find((view) => view.job.job_id === job.job_id);
       if (seen && own) seen.current = own;
       return now;

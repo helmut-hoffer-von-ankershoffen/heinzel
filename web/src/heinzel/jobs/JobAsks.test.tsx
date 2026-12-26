@@ -148,7 +148,7 @@ it("names another level of a job, for the yes covers it too", async () => {
   hz(heinzelJobs({ asks: [change({ job: morning({ thinking: "thorough" }) })] }), () => heinzelJobs());
   show();
   const card = await screen.findByRole("region", { name: CHANGE });
-  expect(within(card).getByRole("region", { name: "How hard it thinks" })).toHaveTextContent("ThoroughUntil now: Auto");
+  expect(within(card).getByRole("region", { name: "What it runs on" })).toHaveTextContent("ThoroughUntil now: Auto");
 });
 
 const wish = (day: Partial<NonNullable<HeinzelAsk["day"]>>) =>
@@ -250,7 +250,7 @@ it("shows the whole job when there is nothing to compare it with, with every cha
     within(card)
       .getAllByRole("heading", { level: 4 })
       .map((item) => item.textContent),
-  ).toEqual(["What it does", "When", "Name", "Notification", "How hard it thinks", "Report"]);
+  ).toEqual(["What it does", "When", "Name", "Notification", "What it runs on", "Report"]);
   expect(card).not.toHaveTextContent(/Until now|stays as it is/);
 });
 

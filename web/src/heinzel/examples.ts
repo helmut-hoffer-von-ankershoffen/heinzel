@@ -18,6 +18,7 @@ export const EMPTY_JOB: HeinzelJob = {
   tell: "every-time",
   today: false,
   thinking: null,
+  runs_on: null,
   skill: null,
 };
 

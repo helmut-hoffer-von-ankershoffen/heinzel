@@ -402,6 +402,16 @@ function workspace({
       return state();
     },
     "/api/heinzel/job-runs": () => now.runs,
+    "/api/heinzel/job-model": () => ({
+      models: [],
+      simple: [],
+      now: null,
+      would: null,
+      costs_more: false,
+      warning: "",
+      instead: "",
+      problem: null,
+    }),
     "/api/heinzel/job-run": (_, query) => now.runs.find((one) => one.run_id === query.get("run_id")),
   };
   /** The run that was tried is over: the next read finds its report. */
@@ -591,7 +601,7 @@ async function day(options) {
   const task = form.getByRole("textbox", { name: "What should Pip do?" });
   await task.fill("Look at my calendar. Tell me what today brings, and remind me of one thing I would forget.");
   await form.getByRole("combobox", { name: "When" }).selectOption("weekdays");
-  await press(form.getByText("Short name, and how hard it thinks"));
+  await press(form.getByText("Short name, and what it runs on"));
   await form.getByRole("textbox", { name: "Short name" }).fill("Prepare my day");
   await sound("new", form);
   await press(form.getByRole("button", { name: "Switch it on" }));

@@ -329,7 +329,7 @@ function Editor({ sessionId, name, view }: { sessionId: string; name: string; vi
   const { job, change, leave, again, missing, state, error } = useDraft(sessionId, view);
   return (
     <div className="flex flex-col gap-1">
-      <JobWords job={job} name={name} missing={missing} onChange={change} onLeave={leave} />
+      <JobWords sessionId={sessionId} job={job} name={name} missing={missing} onChange={change} onLeave={leave} />
       <p role="status" className="min-h-5">
         {!missing && state === "saving" && t("jobs.save.saving")}
         {!missing && state === "saved" && <Saved />}
@@ -387,6 +387,7 @@ function NewRow({
       className="flex flex-col gap-3 rounded-xl border border-border bg-card p-3 text-sm"
     >
       <JobWords
+        sessionId={sessionId}
         job={job}
         name={name}
         missing={missing}
