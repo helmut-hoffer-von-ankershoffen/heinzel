@@ -171,7 +171,8 @@ def pack_some(receipts: "RunReceipts", now: datetime) -> int:
         with lock(receipts.directory / FOLDER / LOCK) as mine:
             if not mine:  # another hz packs
                 return 0
-            for left in (receipts.directory / FOLDER).glob(f"*/.*{SUFFIX}.*"):
+            packed = receipts.directory / FOLDER
+            for left in (*packed.glob(f"*/.*{SUFFIX}.*"), *packed.glob(f".{CHECKED}.*")):
                 left.unlink(missing_ok=True)  # half written when a packing was killed: only who holds the lock writes
             return _Round(receipts).pack(old, ahead)
 
