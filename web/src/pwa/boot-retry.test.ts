@@ -9,6 +9,9 @@ type Api = {
   probe: (fetcher: unknown, now?: () => number) => Promise<boolean>;
   mayReload: (storage: Pick<Storage, "getItem" | "setItem">, now?: number) => boolean;
   retry: (options: Record<string, unknown>) => { stop: () => void; now: () => void };
+  onlyOpens: (location: Location, history: History) => void;
+  again: (location: Location) => void;
+  tidy: (location: Location, history: History) => void;
   start: (mode: string) => { stop: () => void };
 };
 let api: Api;
@@ -144,6 +147,36 @@ describe("boot-retry", () => {
     const now = 1_000_000;
     expect([0, 1, 2, 3].map((i) => api.mayReload(storage, now + i))).toEqual([true, true, true, false]);
     expect(api.mayReload(storage, now + 10 * 60_000)).toBe(true);
+  });
+
+  it("loads the page once more without words to send, and keeps the rest of the address", () => {
+    const opened = (hash: string) => {
+      window.history.replaceState(null, "", `/heinzel?a=1${hash}`);
+      api.onlyOpens(window.location, window.history);
+      return window.location.search + window.location.hash;
+    };
+    expect(opened("#chat=helmi&text=Hello%20there")).toBe("?a=1#chat=helmi");
+    expect(opened("#text=Hello")).toBe("?a=1");
+    expect(opened("#token=abc")).toBe("?a=1#token=abc");
+    expect(opened("")).toBe("?a=1");
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("asks for the page once more past the worker, only once, and the app tidies the address", () => {
+    const asked: string[] = [];
+    const at = (href: string) => ({ href, replace: (next: string) => asked.push(next) }) as unknown as Location;
+    api.again(at("http://localhost/heinzel?a=1#chat=helmi"));
+    expect(asked.splice(0)).toEqual(["http://localhost/heinzel?a=1&hz-probe=1#chat=helmi"]);
+    api.again(at("http://localhost/heinzel?hz-probe=1"));
+    expect(asked).toEqual([]); // the page's own link is left
+    window.history.replaceState(null, "", "/heinzel?a=1&hz-probe=1#chat=helmi");
+    api.tidy(window.location, window.history);
+    expect(window.location.pathname + window.location.search + window.location.hash).toBe("/heinzel?a=1#chat=helmi");
+    window.history.replaceState(null, "", "/");
+    const page = readFileSync(resolve("public/again.html"), "utf8");
+    expect(page).toContain('src="/boot-retry.js" data-mode="again"');
+    expect(page).toContain('<a href="/?hz-probe=1">Open Heinzelmännchen</a>');
+    expect(page).not.toMatch(/<script>[^<]/);
   });
 
   it("ships an offline page with an accessible status line, no version and the current command", () => {
