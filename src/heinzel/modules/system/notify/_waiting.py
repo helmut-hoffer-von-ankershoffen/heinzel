@@ -22,6 +22,8 @@ from heinzel.modules.system.notify._at_once import ASK_AGAIN, AtOnce
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
+    from heinzel.modules.system.notify._push import Pusher
+
 logger = logging.getLogger(__name__)
 
 SEND_FOR = 60.0
@@ -42,6 +44,7 @@ class Waiting(AtOnce):
     pause: "Callable[[float], None]" = staticmethod(time.sleep)
     """How it waits for an app; tests replace it."""
 
+    pusher: "Pusher"
     watcher: "Callable[[], int] | None"
     """Looks for what no one asked about and records it; None where nobody looks."""
 
@@ -112,6 +115,8 @@ class Waiting(AtOnce):
             moments.append(refused + ASK_AGAIN)
         elif (looked := store.looked_at()) is not None:
             moments.append(looked + (LOOK_AGAIN if store.first_seen() else LOOK_EVERY))
+        if (again := self.pusher.again_at(now)) is not None:
+            moments.append(again)
         why = (
             "No notice waits." if refused is None else "The computer refuses Heinzel's notifications; doctor says why."
         )

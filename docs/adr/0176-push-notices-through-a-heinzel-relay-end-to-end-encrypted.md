@@ -174,6 +174,10 @@ shows it) or it was already shown. When the web app shows or acknowledges it, hz
 removes it from Notification Center. The Mac app takes the same pushes and posts them itself; it is the app, not the
 daemon's notifier, so a person with both sees the daemon's pop-up only when push is off.
 
+What the computer itself popped up less than five minutes ago is still pushed to the iPhone and iPad, however long ago
+it became due: a notice held for the night is popped up first, and so is one whose time passed while the computer slept.
+A push the relay did not take is tried again every five minutes, for an hour, unless the notice was read in an app.
+
 **Actions.** A notice in a Heinzel chat offers Reply (inline text); a notice that offers a decision offers Approve and
 Reject. Each action requires unlock (`authenticationRequired`) and opens the app (`foreground`), which hands it to the
 page: Reply sends the text into that chat at once, as `compose` does
