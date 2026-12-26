@@ -230,7 +230,9 @@ def anew(chat: ChatSession, card: str, text: str) -> ProposedCall:
         msg = f"A text has 1 to {LONGEST} characters; this one has {len(text)}"
         raise HeinzelError(msg)
     look = Look(found.look.tool, found.look.arguments, found.look.sign) if found.look is not None else None
-    made = FromRun(found.run, found.place, found.stamp, found.yes, found.read, look, found.note) if found.run else None
+    made = (
+        FromRun(found.run, found.place, found.stamp, found.yes, found.read, look, found.note) if found.place else None
+    )
     return ProposedCall(
         session=chat.id,
         module=found.module,

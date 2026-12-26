@@ -104,6 +104,66 @@ def how_the_mails_stand(kernel: Kernel, session: str, left: Sequence[str]) -> st
     return "\n".join([*lines, *([_ANSWERED.format(mails=", ".join(done))] if done else [])])
 
 
+def whole_text(text: object) -> str:
+    """The text of an answer as it goes out, without what nobody would see.
+
+    Raises:
+        ChatToolError: If it is none, or too long.
+    """
+    words = str(without_unseen(text)).strip() if isinstance(text, str) else ""
+    if not 0 < len(words) <= _LONGEST:
+        msg = f"Nothing was done: `text` is the whole answer, 1 to {_LONGEST} characters."
+        raise ChatToolError(msg)
+    return words
+
+
+def whom_for(kernel: Kernel, sign: str) -> _Whom:
+    """Whom hz answers for the mail with that sign; what it says of a failure holds no address.
+
+    Raises:
+        ChatToolError: If there is no such mail, or nobody to answer.
+    """
+    if (operation := _operation(kernel, _WHOM)) is None:
+        msg = "Nothing was done: hz can't answer mails here."
+        raise ChatToolError(msg)
+    try:
+        with kernel.resolve(CurrentUser).local_read(AUTHENTICATION):
+            return cast("_Whom", kernel.invoke(operation, which=sign))
+    except HeinzelError as exc:
+        msg = f"Nothing was done: {redact_emails(clean_text(str(exc)))}"
+        raise ChatToolError(msg) from None
+
+
+def on_a_card(kernel: Kernel, chat: str, whom: _Whom, words: str, made: FromRun) -> None:
+    """Put an answer on a card in `chat`, where it waits for a press.
+
+    Raises:
+        ChatToolError: If the chat takes no card.
+    """
+    call = ProposedCall(
+        session=chat,
+        module=MAIL,
+        operation=SEND,
+        tool="mail_post_answer",
+        arguments={
+            "message": whom.message,
+            "to": list(whom.to),
+            "subject": whom.subject,
+            "text": words,
+            "mailbox": whom.mailbox,
+            "account": whom.account,
+        },
+        command="hz mail post-answer",
+        run=made,
+    )
+    try:
+        with kernel.resolve(CurrentUser).local_read(AUTHENTICATION):
+            kernel.resolve(ActionGate).propose(call)
+    except HeinzelError as exc:
+        msg = f"Nothing was done: {exc}"
+        raise ChatToolError(msg) from None
+
+
 @dataclass(slots=True)
 class RunAnswers:
     """What one run writes to people who wrote to its person."""
@@ -164,15 +224,12 @@ class RunAnswers:
             self._note_left([mail, *cast("list[object]", left)] if isinstance(left, list) else None, self._answered())
             msg = f"Nothing was done: one run may prepare {CHANGES}. Say in the report what is left for the next one."
             raise ChatToolError(msg)
-        words = str(without_unseen(text)).strip() if isinstance(text, str) else ""
-        if not 0 < len(words) <= _LONGEST:
-            msg = f"Nothing was done: `text` is the whole answer, 1 to {_LONGEST} characters."
-            raise ChatToolError(msg)
+        words = whole_text(text)
         sign, answered = clean_text(str(mail)).strip()[:40], self._answered()
         self._note_left(left, answered)
         if sign in answered:
             raise ChatToolError(_HAS_ONE)
-        whom = self._whom(sign)
+        whom = whom_for(self.kernel, sign)
         with self._one_at_a_time:  # an AI may ask for two in one breath; the mailbox was asked before
             return self._proposed(sign, whom, words, yes)
 
@@ -191,49 +248,12 @@ class RunAnswers:
         if sign in self._answered():
             raise ChatToolError(_HAS_ONE)
         read = " and ".join(sorted(self.unread.knows))
-        call = ProposedCall(
-            session=self.actions,
-            module=MAIL,
-            operation=SEND,
-            tool="mail_post_answer",
-            arguments={
-                "message": whom.message,
-                "to": list(whom.to),
-                "subject": whom.subject,
-                "text": words,
-                "mailbox": whom.mailbox,
-                "account": whom.account,
-            },
-            command="hz mail post-answer",
-            run=FromRun(self.run, MAIL, "", yes, read, note=whom.note),
-        )
-        try:
-            with self.kernel.resolve(CurrentUser).local_read(AUTHENTICATION):
-                self.kernel.resolve(ActionGate).propose(call)
-        except HeinzelError as exc:
-            msg = f"Nothing was done: {exc}"
-            raise ChatToolError(msg) from None
+        on_a_card(self.kernel, self.actions, whom, words, FromRun(self.run, MAIL, "", yes, read, note=whom.note))
         self.unread.waits.append(ANSWER)
         self.unread.wrote.append(sign)
         log_event(log, "heinzel.answer.written", outcome="proposed")
         last = _LAST if len(self.unread.waits) >= CHANGES else ""
         return f"The answer stands on a card in your chat, with its whole text, and waits for your person.{last}"
-
-    def _whom(self, sign: str) -> _Whom:
-        """Whom hz answers for that mail; what it says of a failure holds no address.
-
-        Raises:
-            ChatToolError: If there is no such mail, or nobody to answer.
-        """
-        if (operation := _operation(self.kernel, _WHOM)) is None:
-            msg = "Nothing was done: hz can't answer mails here."
-            raise ChatToolError(msg)
-        try:
-            with self.kernel.resolve(CurrentUser).local_read(AUTHENTICATION):
-                return cast("_Whom", self.kernel.invoke(operation, which=sign))
-        except HeinzelError as exc:
-            msg = f"Nothing was done: {redact_emails(clean_text(str(exc)))}"
-            raise ChatToolError(msg) from None
 
 
 __all__ = ["MAIL", "MAIL_ANSWERS", "RunAnswers", "answered_mails", "answers_mail", "can_answer", "how_the_mails_stand"]
