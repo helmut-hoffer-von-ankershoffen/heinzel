@@ -30,10 +30,12 @@ from heinzel.modules.system.updater._update_rules import (
     DEFAULT_BRANCH,
     PLACEHOLDER_TAG,
     UpdateChannel,
+    core_line,
     is_newer,
     parse_version,
     rate_limited_lookup,
     stays_line,
+    stays_pinned,
 )
 from heinzel.modules.system.updater._update_steps import Steps
 from heinzel.services.core._durable_state import StateUnreadableError
@@ -106,6 +108,19 @@ class UpdateChannels(UpdateInstall):
                 "hz can't read which signed release list it used last. This update starts again from today's."
             )
         return found
+
+    def _core_plan(self, current: str, latest: str | None, channel: UpdateChannel) -> tuple[str | None, str]:
+        """The version the update would move hz to, if any, and what the plan says of hz.
+
+        An installation that is pinned on purpose stays, and the plan says so in the update's own words.
+        """
+        pin = self._installation.core_pin()
+        if pin is not None and stays_pinned(pin, channel):
+            why = self._pinned(pin, current).message.splitlines()[0]
+            return None, self._said_before(f"hz {shown_version(current)} stays. {why}", current, channel)
+        moves = latest is not None and channel != "main" and is_newer(latest, current)
+        line = core_line(current, latest, channel, self._lookup_failure)
+        return latest if moves else None, self._said_before(line, current, channel)
 
     def _said_before(self, line: str, current: str, channel: str) -> str:
         """The plan's `line` about hz, and what the update would say before it, also that it would be refused now."""
@@ -204,31 +219,31 @@ class UpdateChannels(UpdateInstall):
                 generation=generation,
             )
             return self._with_release_hint(pin, result)
+        if stays_pinned(pin, channel):
+            return self._with_plugins(self._pinned(pin, current), pin, plugins, generation)
         if channel in CANDIDATE_CHANNELS:
             return self._to_wheel(pin, plugins, current, generation, channel)
         return self._to_stable(pin, plugins, current, generation)
 
     def _to_stable(self, pin: CorePin, plugins: list[CorePin], current: str, generation: str | None) -> UpdateResult:
-        """Follow stable from wherever the installation is pinned."""
+        """Follow stable from a release, main, the default branch or the package index."""
         if pin.is_release_wheel:
             return self._from_wheel(pin, plugins, current, generation)
         if pin.kind == "release":
             return self._to_latest_release(pin, plugins, current, generation)
         if pin.kind == "ref" and pin.ref == DEFAULT_BRANCH:
             return self._switch_to_releases(pin, plugins, current, generation)
-        if pin.kind in ("default", "index"):
-            latest = self._asked_latest(current) if pin.git is None else None
-            return self._install(
-                pin.requirement,
-                pin,
-                plugins,
-                current=current,
-                latest=latest,
-                target=None,
-                generation=generation,
-                exact_core=self._exact_core(pin, current, latest),
-            )
-        return self._with_plugins(self._pinned(pin, current), pin, plugins, generation)
+        latest = self._asked_latest(current) if pin.git is None else None
+        return self._install(
+            pin.requirement,
+            pin,
+            plugins,
+            current=current,
+            latest=latest,
+            target=None,
+            generation=generation,
+            exact_core=self._exact_core(pin, current, latest),
+        )
 
     @staticmethod
     def _exact_core(pin: CorePin, current: str, latest: str | None) -> str | None:
@@ -259,13 +274,11 @@ class UpdateChannels(UpdateInstall):
     ) -> UpdateResult:
         """Install the newest release of Dev or Beta (a build, a candidate, or stable once newer) from its own wheel.
 
-        Nothing happens when that would move back or the installation is pinned on purpose.
+        Nothing happens when that would move back.
 
         Raises:
             HeinzelError: If the releases can't be asked for.
         """
-        if pin.kind in ("commit", "local", "url") and not pin.is_release_wheel:
-            return self._with_plugins(self._pinned(pin, current), pin, plugins, generation)
         try:
             newest = channel_release(self._releases, channel, RELEASE_TIMEOUT)
         # Isolation boundary: whatever the package source raises, the user gets one error with what to do.

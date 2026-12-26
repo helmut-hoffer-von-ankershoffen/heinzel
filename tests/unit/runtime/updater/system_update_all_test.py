@@ -31,7 +31,9 @@ from tests.unit.runtime.updater.system_update_test import (
     FakeChannels,
     FakeReleases,
     FakeUv,
+    RecordingProgress,
     _bind_target,
+    final_steps,
     installation,
     isolated_python,  # noqa: F401 - the autouse fixture that isolates the fake interpreter
 )
@@ -221,6 +223,56 @@ def test_the_plan_names_the_core_and_where_a_commit_pin_moves(tmp_path):
     [plugin] = plan.plugins
     assert (plugin.action, plugin.installed, plugin.target) == ("update", "1.0.0", "1.2.0")
     assert plugin.detail == "Pinned to aaaaaaaaaaaa; moves to release 1.2.0, to the commit of its release tag."
+
+
+@pytest.mark.parametrize("channel", ["stable", "beta", "dev", "main"])
+@pytest.mark.parametrize(
+    ("core", "names"),
+    [
+        ('path = "/somewhere/heinzel-0.2.0-py3-none-any.whl"', "/somewhere/heinzel-0.2.0-py3-none-any.whl"),
+        ('url = "https://example.com/heinzel-0.2.0-py3-none-any.whl"', "https://example.com/heinzel-0.2.0"),
+        (f'git = "{REPO}?rev={OLD}"', f"commit {OLD}"),
+        (f'git = "{REPO}?rev=a-branch"', "a-branch"),
+        (f'git = "{REPO}?rev=v0.2.0"', None),
+        ("", None),
+    ],
+)
+def test_the_plan_promises_hz_no_move_that_the_update_does_not_make(monkeypatch, tmp_path, core, names, channel):
+    target = installation(tmp_path, core, FakeUv("0.2.0"))
+    service = UpdateService(target, FakeChannels(highest="0.4.0", dev="0.4.0"), pinned=lambda timeout: PinnedPlugins())
+    installs: list[str] = []
+
+    def install(requirement, *_args, **_kwargs):
+        installs.append(requirement)
+        return result_of(before="0.2.0", after="0.4.0", updated=True, plugins=[])
+
+    monkeypatch.setattr(service, "_install", install)
+    monkeypatch.setattr(service, "_with_plugins", lambda result, *_args: result)
+    plan = service.plan(current="0.2.0", channel=channel)
+    assert installs == []  # a plan only asks
+    result = service.update(current="0.2.0", channel=channel)
+    if channel == "main":  # it names no release
+        assert (len(installs), plan.target) == (1, None)
+        assert "newest commit of main" in plan.core
+        return
+    assert (plan.target is not None) == bool(installs)
+    if installs:
+        assert plan.core == "hz 0.2.0 → 0.4.0"
+    else:
+        assert names in plan.core
+        assert plan.core == f"hz 0.2.0 stays. {result.message.splitlines()[0]}"  # both say the same
+
+
+def test_an_hz_from_a_file_says_so_and_never_that_it_is_the_newest(tmp_path):
+    """On Dev the newest stable release may be older: `stays, newer than 0.9.98` named neither the file nor a way."""
+    target = installation(tmp_path, 'path = "/somewhere/heinzel-0.4.0rc2-py3-none-any.whl"', FakeUv("0.4.0rc2"))
+    service = UpdateService(target, FakeChannels(highest="0.3.0", dev="0.4.0rc3"), pinned=lambda _: PinnedPlugins())
+    service._progress = progress = RecordingProgress()
+    shown = render_update(service.update(current="0.4.0rc2", channel="dev")).plain
+    assert "Installed from /somewhere/heinzel-0.4.0rc2-py3-none-any.whl; to update, run hz system update --s" in shown
+    assert final_steps(progress)["check"] == ("done", "stays where it was installed from")
+    assert "newer than" not in shown
+    assert "newest release" not in shown
 
 
 def test_the_plan_says_an_exact_pin_follows_the_index_afterwards(tmp_path):

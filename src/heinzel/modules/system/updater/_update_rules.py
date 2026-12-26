@@ -290,6 +290,17 @@ def stays_line(current: str, latest: str, channel: str) -> str:
     return f"You stay on hz {current} until {name} is newer; it has {latest} now. Nothing is downgraded."
 
 
+def stays_pinned(pin: CorePin, channel: str) -> bool:
+    """Whether an update on `channel` leaves an hz installed from `pin` where it is, because a person put it there.
+
+    Only main moves everything. A release's own wheel is no such pin: Dev and Beta install it themselves.
+    """
+    if channel == "main" or pin.is_release_wheel:
+        return False
+    other_ref = pin.kind == "ref" and pin.ref != DEFAULT_BRANCH and channel not in CANDIDATE_CHANNELS
+    return other_ref or pin.kind in ("commit", "local", "url")
+
+
 def core_line(current: str, latest: str | None, channel: str, failure: str | None = None) -> str:
     """What happens to hz itself, in one line of the plan; `failure` says why its newest release is not known."""
     if channel == "main":

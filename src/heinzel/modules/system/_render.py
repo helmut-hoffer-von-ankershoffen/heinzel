@@ -130,6 +130,8 @@ NOT_COMPARED, MADE_UP_FOR = "hz could not compare its files yet", "Its backgroun
 Kept here, not imported, and no field of its own: see `render_update`."""
 NO_WAY_BACK = "This update had no copy to go back to"
 """How it says that it went on without one (`updater/_update_back.WITHOUT_COPY`)."""
+PINNED = ("Installed from ", "Pinned to ")
+"""How the message about an hz that a person pinned begins (`updater/_update_steps.PINNED`)."""
 APP_STAYS = "The Mac app stays "
 """How `services.install._channels.app_stays` begins. Kept here too: an hz updated in place loads this file after the
 install, and still holds what its list of steps had loaded before (`updater/_update_steps`) as it was."""
@@ -141,7 +143,7 @@ def update_rows(result: UpdateResult) -> list[tuple[str, str, str]]:
     moved = result.updated and result.after != result.before
     rows: list[tuple[str, str, str]] = []
     heads = result.heads
-    if not result.updated and result.next:  # left pinned: the message says how to move it
+    if not result.updated and (result.next or result.message.startswith(PINNED)):  # the message says how to move it
         rows.append((WARN, f"hz {_channels.shown_version(result.after)}", result.message.splitlines()[0]))
     elif moved:
         rows.append((CHECK, "hz", f"{result.before} → {result.after}"))

@@ -87,8 +87,6 @@ from heinzel.modules.system.updater._update_rules import (
     Selection,
     UpdateChannel,
     added_options,
-    core_line,
-    is_newer,
     log,
     plan_token,
     plugin_plan,
@@ -664,11 +662,12 @@ class UpdateService(UpdateChannels):
             )
             if latest is None or found.unasked:
                 outcome.skip("a release source couldn't be asked")
+        target, core = self._core_plan(current, latest, channel)
         return UpdatePlan(
             current=current,
             latest=latest,
-            target=latest if latest is not None and channel != "main" and is_newer(latest, current) else None,
-            core=self._said_before(core_line(current, latest, channel, self._lookup_failure), current, channel),
+            target=target,
+            core=core,
             plugins=plans,
             desktop=self._app_comes_along(latest or current),
             desktop_running=self._app_comes_along(latest or current) and self._running(),
