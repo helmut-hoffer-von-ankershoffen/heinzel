@@ -23,7 +23,6 @@ Module `ai`. Read-only. Result: `UsageReport {period: 'today' \| 'week' \| 'mont
         "week",
         "month"
       ],
-      "title": "Period",
       "type": "string"
     },
     "by": {
@@ -36,11 +35,9 @@ Module `ai`. Read-only. Result: `UsageReport {period: 'today' \| 'week' \| 'mont
         "cause",
         "job"
       ],
-      "title": "By",
       "type": "string"
     }
   },
-  "title": "ai_usageArguments",
   "type": "object"
 }
 ```
@@ -54,7 +51,6 @@ Module `ai`. Read-only. Result: `ModelList {access: string \| null, title: strin
 ```json
 {
   "properties": {},
-  "title": "ai_modelsArguments",
   "type": "object"
 }
 ```
@@ -68,7 +64,6 @@ Module `ai.access`. Read-only. Result: `AccessList {selected: string \| null, op
 ```json
 {
   "properties": {},
-  "title": "ai_access_listArguments",
   "type": "object"
 }
 ```
@@ -84,14 +79,12 @@ Module `document`. Read-only. Result: `Document {ref: string, title: string, tex
   "properties": {
     "ref": {
       "description": "The document: its link, an id a search returned, or `<connector>:<id>`, e.g. `wiki:123456`.",
-      "title": "Ref",
       "type": "string"
     }
   },
   "required": [
     "ref"
   ],
-  "title": "document_readArguments",
   "type": "object"
 }
 ```
@@ -108,7 +101,6 @@ Module `document`. Read-only. Result: `DocumentSearch {query: string, hits: list
     "query": {
       "description": "What to look for in titles and text.",
       "minLength": 1,
-      "title": "Query",
       "type": "string"
     },
     "limit": {
@@ -116,14 +108,12 @@ Module `document`. Read-only. Result: `DocumentSearch {query: string, hits: list
       "description": "At most this many results.",
       "maximum": 50,
       "minimum": 1,
-      "title": "Limit",
       "type": "integer"
     }
   },
   "required": [
     "query"
   ],
-  "title": "document_searchArguments",
   "type": "object"
 }
 ```
@@ -147,8 +137,7 @@ Module `graph`. Read-only. Result: `TeamGraphDocument {graph: Graph}`.
         }
       ],
       "default": null,
-      "description": "Only this artifact, its parts and what reads or writes them, by node id.",
-      "title": "Artifact"
+      "description": "Only this artifact, its parts and what reads or writes them, by node id."
     },
     "heinzel": {
       "anyOf": [
@@ -160,8 +149,7 @@ Module `graph`. Read-only. Result: `TeamGraphDocument {graph: Graph}`.
         }
       ],
       "default": null,
-      "description": "Only this Heinzelmännchen and what it reads and writes, by its id; with --artifact, both.",
-      "title": "Heinzel"
+      "description": "Only this Heinzelmännchen and what it reads and writes, by its id; with --artifact, both."
     },
     "state": {
       "anyOf": [
@@ -180,8 +168,7 @@ Module `graph`. Read-only. Result: `TeamGraphDocument {graph: Graph}`.
         }
       ],
       "default": null,
-      "description": "Only nodes in this state: on_time, waiting_for_approval, late, fell_back or offline.",
-      "title": "State"
+      "description": "Only nodes in this state: on_time, waiting_for_approval, late, fell_back or offline."
     },
     "at": {
       "anyOf": [
@@ -194,11 +181,9 @@ Module `graph`. Read-only. Result: `TeamGraphDocument {graph: Graph}`.
         }
       ],
       "default": null,
-      "description": "The graph as of this time, ISO 8601 with offset; now by default.",
-      "title": "At"
+      "description": "The graph as of this time, ISO 8601 with offset; now by default."
     }
   },
-  "title": "graphArguments",
   "type": "object"
 }
 ```
@@ -215,20 +200,17 @@ Module `heinzel`. Changes state. Result: `SkillDraft {session_id: string, reques
     "session_id": {
       "description": "The stable personal session id returned by new-chat or sessions.",
       "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
-      "title": "Session Id",
       "type": "string"
     },
     "request_id": {
       "description": "A stable client request id; reuse it only for an exact retry.",
       "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
-      "title": "Request Id",
       "type": "string"
     },
     "name": {
       "description": "Proposed skill name.",
       "maxLength": 64,
       "minLength": 1,
-      "title": "Name",
       "type": "string"
     },
     "requested_scope": {
@@ -240,7 +222,6 @@ Module `heinzel`. Changes state. Result: `SkillDraft {session_id: string, reques
         "site",
         "company"
       ],
-      "title": "Requested Scope",
       "type": "string"
     },
     "files": {
@@ -248,7 +229,6 @@ Module `heinzel`. Changes state. Result: `SkillDraft {session_id: string, reques
         "type": "string"
       },
       "description": "Exact SKILL.md, supporting text and optional Python script drafts.",
-      "title": "Files",
       "type": "object"
     },
     "scope_ref": {
@@ -263,8 +243,7 @@ Module `heinzel`. Changes state. Result: `SkillDraft {session_id: string, reques
         }
       ],
       "default": null,
-      "description": "Opaque target for a requested shared scope; not verified.",
-      "title": "Scope Ref"
+      "description": "Opaque target for a requested shared scope; not verified."
     }
   },
   "required": [
@@ -274,7 +253,6 @@ Module `heinzel`. Changes state. Result: `SkillDraft {session_id: string, reques
     "requested_scope",
     "files"
   ],
-  "title": "heinzel_propose_skill_draftArguments",
   "type": "object"
 }
 ```
@@ -291,13 +269,11 @@ Module `heinzel`. Read-only. Result: `SkillDraft {session_id: string, request_id
     "session_id": {
       "description": "The stable personal session id returned by new-chat or sessions.",
       "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
-      "title": "Session Id",
       "type": "string"
     },
     "request_id": {
       "description": "A stable client request id; reuse it only for an exact retry.",
       "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
-      "title": "Request Id",
       "type": "string"
     }
   },
@@ -305,7 +281,6 @@ Module `heinzel`. Read-only. Result: `SkillDraft {session_id: string, request_id
     "session_id",
     "request_id"
   ],
-  "title": "heinzel_skill_draftArguments",
   "type": "object"
 }
 ```
@@ -322,14 +297,12 @@ Module `heinzel`. Read-only. Result: `SkillDraftPage {items: list[SkillDraftRefe
     "session_id": {
       "description": "The stable personal session id returned by new-chat or sessions.",
       "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
-      "title": "Session Id",
       "type": "string"
     },
     "cursor": {
       "default": 0,
       "description": "Resume after this session journal position.",
       "minimum": 0,
-      "title": "Cursor",
       "type": "integer"
     },
     "limit": {
@@ -337,14 +310,12 @@ Module `heinzel`. Read-only. Result: `SkillDraftPage {items: list[SkillDraftRefe
       "description": "The most private draft references returned in this page.",
       "maximum": 100,
       "minimum": 1,
-      "title": "Limit",
       "type": "integer"
     }
   },
   "required": [
     "session_id"
   ],
-  "title": "heinzel_skill_draftsArguments",
   "type": "object"
 }
 ```
@@ -371,7 +342,6 @@ Module `heinzel`. Changes state. Result: `SessionSnapshot {session_id: string, k
             "grown",
             "old"
           ],
-          "title": "Age",
           "type": "string"
         },
         "beard": {
@@ -390,8 +360,7 @@ Module `heinzel`. Changes state. Result: `SessionSnapshot {session_id: string, k
             }
           ],
           "default": null,
-          "description": "The explicit beard style; null inherits the age default.",
-          "title": "Beard"
+          "description": "The explicit beard style; null inherits the age default."
         },
         "hat": {
           "anyOf": [
@@ -413,8 +382,7 @@ Module `heinzel`. Changes state. Result: `SessionSnapshot {session_id: string, k
             }
           ],
           "default": null,
-          "description": "The personal hat colour; null inherits the installed theme.",
-          "title": "Hat"
+          "description": "The personal hat colour; null inherits the installed theme."
         },
         "shirt": {
           "anyOf": [
@@ -436,8 +404,7 @@ Module `heinzel`. Changes state. Result: `SessionSnapshot {session_id: string, k
             }
           ],
           "default": null,
-          "description": "The personal shirt colour; null inherits the installed theme.",
-          "title": "Shirt"
+          "description": "The personal shirt colour; null inherits the installed theme."
         },
         "build": {
           "default": "regular",
@@ -447,7 +414,6 @@ Module `heinzel`. Changes state. Result: `SessionSnapshot {session_id: string, k
             "regular",
             "round"
           ],
-          "title": "Build",
           "type": "string"
         },
         "accessories": {
@@ -460,7 +426,6 @@ Module `heinzel`. Changes state. Result: `SessionSnapshot {session_id: string, k
             ],
             "type": "string"
           },
-          "title": "Accessories",
           "type": "array"
         }
       },
@@ -472,7 +437,6 @@ Module `heinzel`. Changes state. Result: `SessionSnapshot {session_id: string, k
     "request_id": {
       "description": "A stable client request id; reuse it only for an exact retry.",
       "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
-      "title": "Request Id",
       "type": "string"
     },
     "name": {
@@ -480,7 +444,6 @@ Module `heinzel`. Changes state. Result: `SessionSnapshot {session_id: string, k
       "description": "Your personal display name for this Heinzel.",
       "maxLength": 100,
       "minLength": 1,
-      "title": "Name",
       "type": "string"
     },
     "appearance": {
@@ -499,7 +462,6 @@ Module `heinzel`. Changes state. Result: `SessionSnapshot {session_id: string, k
   "required": [
     "request_id"
   ],
-  "title": "heinzel_new_chatArguments",
   "type": "object"
 }
 ```
@@ -513,7 +475,6 @@ Module `heinzel`. Read-only. Result: `SessionList {sessions: list[SessionSummary
 ```json
 {
   "properties": {},
-  "title": "heinzel_sessionsArguments",
   "type": "object"
 }
 ```
@@ -530,7 +491,6 @@ Module `heinzel`. Read-only. Result: `SessionSnapshot {session_id: string, kind:
     "session_id": {
       "description": "The stable personal session id returned by new-chat or sessions.",
       "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
-      "title": "Session Id",
       "type": "string"
     },
     "cursor": {
@@ -544,22 +504,19 @@ Module `heinzel`. Read-only. Result: `SessionSnapshot {session_id: string, kind:
         }
       ],
       "default": null,
-      "description": "The opaque next_cursor from this session's previous page.",
-      "title": "Cursor"
+      "description": "The opaque next_cursor from this session's previous page."
     },
     "limit": {
       "default": 50,
       "description": "The most messages returned in this page.",
       "maximum": 200,
       "minimum": 1,
-      "title": "Limit",
       "type": "integer"
     }
   },
   "required": [
     "session_id"
   ],
-  "title": "heinzel_sessionArguments",
   "type": "object"
 }
 ```
@@ -586,7 +543,6 @@ Module `heinzel`. Changes state. Result: `SessionSnapshot {session_id: string, k
             "grown",
             "old"
           ],
-          "title": "Age",
           "type": "string"
         },
         "beard": {
@@ -605,8 +561,7 @@ Module `heinzel`. Changes state. Result: `SessionSnapshot {session_id: string, k
             }
           ],
           "default": null,
-          "description": "The explicit beard style; null inherits the age default.",
-          "title": "Beard"
+          "description": "The explicit beard style; null inherits the age default."
         },
         "hat": {
           "anyOf": [
@@ -628,8 +583,7 @@ Module `heinzel`. Changes state. Result: `SessionSnapshot {session_id: string, k
             }
           ],
           "default": null,
-          "description": "The personal hat colour; null inherits the installed theme.",
-          "title": "Hat"
+          "description": "The personal hat colour; null inherits the installed theme."
         },
         "shirt": {
           "anyOf": [
@@ -651,8 +605,7 @@ Module `heinzel`. Changes state. Result: `SessionSnapshot {session_id: string, k
             }
           ],
           "default": null,
-          "description": "The personal shirt colour; null inherits the installed theme.",
-          "title": "Shirt"
+          "description": "The personal shirt colour; null inherits the installed theme."
         },
         "build": {
           "default": "regular",
@@ -662,7 +615,6 @@ Module `heinzel`. Changes state. Result: `SessionSnapshot {session_id: string, k
             "regular",
             "round"
           ],
-          "title": "Build",
           "type": "string"
         },
         "accessories": {
@@ -675,7 +627,6 @@ Module `heinzel`. Changes state. Result: `SessionSnapshot {session_id: string, k
             ],
             "type": "string"
           },
-          "title": "Accessories",
           "type": "array"
         }
       },
@@ -687,19 +638,16 @@ Module `heinzel`. Changes state. Result: `SessionSnapshot {session_id: string, k
     "session_id": {
       "description": "The stable personal session id returned by new-chat or sessions.",
       "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
-      "title": "Session Id",
       "type": "string"
     },
     "request_id": {
       "description": "A stable client request id; reuse it only for an exact retry.",
       "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
-      "title": "Request Id",
       "type": "string"
     },
     "expected_revision": {
       "description": "The exact profile_revision you last read.",
       "minimum": 1,
-      "title": "Expected Revision",
       "type": "integer"
     },
     "name": {
@@ -714,8 +662,7 @@ Module `heinzel`. Changes state. Result: `SessionSnapshot {session_id: string, k
         }
       ],
       "default": null,
-      "description": "The new personal display name; null leaves it unchanged.",
-      "title": "Name"
+      "description": "The new personal display name; null leaves it unchanged."
     },
     "appearance": {
       "anyOf": [
@@ -735,7 +682,6 @@ Module `heinzel`. Changes state. Result: `SessionSnapshot {session_id: string, k
     "request_id",
     "expected_revision"
   ],
-  "title": "heinzel_profileArguments",
   "type": "object"
 }
 ```
@@ -752,13 +698,11 @@ Module `heinzel`. Changes state. Result: `SessionSnapshot {session_id: string, k
     "session_id": {
       "description": "The stable personal session id returned by new-chat or sessions.",
       "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
-      "title": "Session Id",
       "type": "string"
     },
     "request_id": {
       "description": "A stable client request id; reuse it only for an exact retry.",
       "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
-      "title": "Request Id",
       "type": "string"
     },
     "timezone": {
@@ -766,7 +710,6 @@ Module `heinzel`. Changes state. Result: `SessionSnapshot {session_id: string, k
       "description": "The IANA time zone for the schedule preview.",
       "maxLength": 128,
       "minLength": 1,
-      "title": "Timezone",
       "type": "string"
     }
   },
@@ -774,7 +717,6 @@ Module `heinzel`. Changes state. Result: `SessionSnapshot {session_id: string, k
     "session_id",
     "request_id"
   ],
-  "title": "heinzel_propose_check_inArguments",
   "type": "object"
 }
 ```
@@ -791,13 +733,11 @@ Module `heinzel`. Changes state. Result: `PersonalArtifact {session_id: string, 
     "session_id": {
       "description": "The stable personal session id returned by new-chat or sessions.",
       "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
-      "title": "Session Id",
       "type": "string"
     },
     "request_id": {
       "description": "A stable client request id; reuse it only for an exact retry.",
       "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
-      "title": "Request Id",
       "type": "string"
     },
     "kind": {
@@ -807,13 +747,11 @@ Module `heinzel`. Changes state. Result: `PersonalArtifact {session_id: string, 
         "spreadsheet",
         "presentation"
       ],
-      "title": "Kind",
       "type": "string"
     },
     "ref": {
       "description": "Canonical Google editor URL.",
       "maxLength": 256,
-      "title": "Ref",
       "type": "string"
     }
   },
@@ -823,7 +761,6 @@ Module `heinzel`. Changes state. Result: `PersonalArtifact {session_id: string, 
     "kind",
     "ref"
   ],
-  "title": "heinzel_associate_artifactArguments",
   "type": "object"
 }
 ```
@@ -840,14 +777,12 @@ Module `heinzel`. Read-only. Result: `PersonalArtifacts {session_id: string, art
     "session_id": {
       "description": "The stable personal session id returned by new-chat or sessions.",
       "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
-      "title": "Session Id",
       "type": "string"
     }
   },
   "required": [
     "session_id"
   ],
-  "title": "heinzel_personal_artifactsArguments",
   "type": "object"
 }
 ```
@@ -864,33 +799,28 @@ Module `heinzel`. Changes state. Result: `ScheduledAgentProposal {session_id: st
     "session_id": {
       "description": "The stable personal session id returned by new-chat or sessions.",
       "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
-      "title": "Session Id",
       "type": "string"
     },
     "request_id": {
       "description": "A stable client request id; reuse it only for an exact retry.",
       "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
-      "title": "Request Id",
       "type": "string"
     },
     "contract": {
       "description": "Exact instructions to preview for a future agent turn.",
       "maxLength": 4000,
       "minLength": 1,
-      "title": "Contract",
       "type": "string"
     },
     "max_usd": {
       "description": "Proposed per-turn USD limit; not yet enforced.",
       "exclusiveMinimum": 0,
-      "title": "Max Usd",
       "type": "number"
     },
     "timeout_seconds": {
       "description": "Proposed maximum seconds per turn.",
       "maximum": 300,
       "minimum": 1,
-      "title": "Timeout Seconds",
       "type": "integer"
     }
   },
@@ -901,7 +831,6 @@ Module `heinzel`. Changes state. Result: `ScheduledAgentProposal {session_id: st
     "max_usd",
     "timeout_seconds"
   ],
-  "title": "heinzel_propose_scheduled_agentArguments",
   "type": "object"
 }
 ```
@@ -918,39 +847,33 @@ Module `heinzel`. Changes state. Result: `ScheduledAgentProposal {session_id: st
     "session_id": {
       "description": "The stable personal session id returned by new-chat or sessions.",
       "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
-      "title": "Session Id",
       "type": "string"
     },
     "request_id": {
       "description": "A stable client request id; reuse it only for an exact retry.",
       "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
-      "title": "Request Id",
       "type": "string"
     },
     "expected_revision": {
       "description": "The exact proposal revision inspected.",
       "minimum": 1,
-      "title": "Expected Revision",
       "type": "integer"
     },
     "contract": {
       "description": "Complete replacement instructions.",
       "maxLength": 4000,
       "minLength": 1,
-      "title": "Contract",
       "type": "string"
     },
     "max_usd": {
       "description": "Proposed per-turn USD limit; not yet enforced.",
       "exclusiveMinimum": 0,
-      "title": "Max Usd",
       "type": "number"
     },
     "timeout_seconds": {
       "description": "Proposed maximum seconds per turn.",
       "maximum": 300,
       "minimum": 1,
-      "title": "Timeout Seconds",
       "type": "integer"
     }
   },
@@ -962,7 +885,6 @@ Module `heinzel`. Changes state. Result: `ScheduledAgentProposal {session_id: st
     "max_usd",
     "timeout_seconds"
   ],
-  "title": "heinzel_amend_scheduled_agentArguments",
   "type": "object"
 }
 ```
@@ -979,14 +901,12 @@ Module `heinzel`. Read-only. Result: `ScheduledAgentProposal \| null`.
     "session_id": {
       "description": "The stable personal session id returned by new-chat or sessions.",
       "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
-      "title": "Session Id",
       "type": "string"
     }
   },
   "required": [
     "session_id"
   ],
-  "title": "heinzel_latest_scheduled_agent_proposalArguments",
   "type": "object"
 }
 ```
@@ -1003,13 +923,11 @@ Module `heinzel`. Read-only. Result: `ScheduledAgentProposal {session_id: string
     "session_id": {
       "description": "The stable personal session id returned by new-chat or sessions.",
       "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
-      "title": "Session Id",
       "type": "string"
     },
     "request_id": {
       "description": "A stable client request id; reuse it only for an exact retry.",
       "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
-      "title": "Request Id",
       "type": "string"
     }
   },
@@ -1017,7 +935,6 @@ Module `heinzel`. Read-only. Result: `ScheduledAgentProposal {session_id: string
     "session_id",
     "request_id"
   ],
-  "title": "heinzel_scheduled_agent_proposalArguments",
   "type": "object"
 }
 ```
@@ -1034,19 +951,16 @@ Module `heinzel`. Changes state. Result: `SessionSnapshot {session_id: string, k
     "session_id": {
       "description": "The stable personal session id returned by new-chat or sessions.",
       "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
-      "title": "Session Id",
       "type": "string"
     },
     "request_id": {
       "description": "A stable client request id; reuse it only for an exact retry.",
       "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
-      "title": "Request Id",
       "type": "string"
     },
     "expected_revision": {
       "description": "The schedule revision you last inspected.",
       "minimum": 1,
-      "title": "Expected Revision",
       "type": "integer"
     },
     "action": {
@@ -1056,14 +970,12 @@ Module `heinzel`. Changes state. Result: `SessionSnapshot {session_id: string, k
         "pause",
         "resume"
       ],
-      "title": "Action",
       "type": "string"
     },
     "expected_contract_version": {
       "default": 1,
       "description": "The contract version in the schedule preview.",
       "minimum": 1,
-      "title": "Expected Contract Version",
       "type": "integer"
     },
     "expected_preview_hash": {
@@ -1078,8 +990,7 @@ Module `heinzel`. Changes state. Result: `SessionSnapshot {session_id: string, k
         }
       ],
       "default": null,
-      "description": "The preview hash shown for this exact schedule.",
-      "title": "Expected Preview Hash"
+      "description": "The preview hash shown for this exact schedule."
     }
   },
   "required": [
@@ -1088,7 +999,6 @@ Module `heinzel`. Changes state. Result: `SessionSnapshot {session_id: string, k
     "expected_revision",
     "action"
   ],
-  "title": "heinzel_schedule_controlArguments",
   "type": "object"
 }
 ```
@@ -1105,20 +1015,17 @@ Module `heinzel`. Changes state. Result: `MessageAccepted {request_id: string, s
     "session_id": {
       "description": "The stable personal session id returned by new-chat or sessions.",
       "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
-      "title": "Session Id",
       "type": "string"
     },
     "request_id": {
       "description": "A stable client request id; reuse it only for an exact retry.",
       "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
-      "title": "Request Id",
       "type": "string"
     },
     "message": {
       "description": "Your message to this Heinzel, retained privately.",
       "maxLength": 32000,
       "minLength": 1,
-      "title": "Message",
       "type": "string"
     },
     "when_busy": {
@@ -1128,7 +1035,6 @@ Module `heinzel`. Changes state. Result: `MessageAccepted {request_id: string, s
         "follow_up",
         "steer"
       ],
-      "title": "When Busy",
       "type": "string"
     }
   },
@@ -1137,7 +1043,6 @@ Module `heinzel`. Changes state. Result: `MessageAccepted {request_id: string, s
     "request_id",
     "message"
   ],
-  "title": "heinzel_chatArguments",
   "type": "object"
 }
 ```
@@ -1167,8 +1072,7 @@ Module `heinzel`. Read-only. Result: `HeinzelList {directories: list[Directory],
         }
       ],
       "default": null,
-      "description": "Only Heinzelmännchen in this state: scheduled, manual, blocked, broken.",
-      "title": "State"
+      "description": "Only Heinzelmännchen in this state: scheduled, manual, blocked, broken."
     },
     "contract": {
       "anyOf": [
@@ -1180,8 +1084,7 @@ Module `heinzel`. Read-only. Result: `HeinzelList {directories: list[Directory],
         }
       ],
       "default": null,
-      "description": "Only contracts whose name or `<namespace>:<name>` contains this, e.g. `team:` or `weekly`.",
-      "title": "Contract"
+      "description": "Only contracts whose name or `<namespace>:<name>` contains this, e.g. `team:` or `weekly`."
     },
     "artifact": {
       "anyOf": [
@@ -1193,11 +1096,9 @@ Module `heinzel`. Read-only. Result: `HeinzelList {directories: list[Directory],
         }
       ],
       "default": null,
-      "description": "Only those that maintain or read this artifact, e.g. `contract:team/weekly-report#report`.",
-      "title": "Artifact"
+      "description": "Only those that maintain or read this artifact, e.g. `contract:team/weekly-report#report`."
     }
   },
-  "title": "heinzel_listArguments",
   "type": "object"
 }
 ```
@@ -1213,13 +1114,11 @@ Module `heinzel`. Changes state. Result: `NewContract {file: string, namespace: 
   "properties": {
     "name": {
       "description": "The contract's name: lowercase words joined by dashes, e.g. weekly-digest.",
-      "title": "Name",
       "type": "string"
     },
     "team": {
       "default": false,
       "description": "Write it into the team repository's workflows/ instead of your own directory.",
-      "title": "Team",
       "type": "boolean"
     },
     "template": {
@@ -1232,8 +1131,7 @@ Module `heinzel`. Changes state. Result: `NewContract {file: string, namespace: 
         }
       ],
       "default": null,
-      "description": "Start from a playbook's template contract, `<module>:<name>` (`hz heinzel playbooks` lists them), instead of the blank starter.",
-      "title": "Template"
+      "description": "Start from a playbook's template contract, `<module>:<name>` (`hz heinzel playbooks` lists them), instead of the blank starter."
     },
     "asset": {
       "anyOf": [
@@ -1248,14 +1146,12 @@ Module `heinzel`. Changes state. Result: `NewContract {file: string, namespace: 
         }
       ],
       "default": null,
-      "description": "Fill a template's artifact placeholder as type=reference, e.g. weekly-report=doc-123 (`hz heinzel discover` finds candidates); repeat for each.",
-      "title": "Asset"
+      "description": "Fill a template's artifact placeholder as type=reference, e.g. weekly-report=doc-123 (`hz heinzel discover` finds candidates); repeat for each."
     }
   },
   "required": [
     "name"
   ],
-  "title": "heinzel_newArguments",
   "type": "object"
 }
 ```
@@ -1269,7 +1165,6 @@ Module `heinzel`. Read-only. Result: `PlaybookList {playbooks: list[PlaybookView
 ```json
 {
   "properties": {},
-  "title": "heinzel_playbooksArguments",
   "type": "object"
 }
 ```
@@ -1293,11 +1188,9 @@ Module `heinzel`. Read-only. Result: `Discovery {playbooks: list[string], candid
         }
       ],
       "default": null,
-      "description": "Only this module's playbook; every playbook's if omitted.",
-      "title": "Playbook"
+      "description": "Only this module's playbook; every playbook's if omitted."
     }
   },
-  "title": "heinzel_discoverArguments",
   "type": "object"
 }
 ```
@@ -1313,14 +1206,12 @@ Module `heinzel`. Read-only. Result: `CompiledContract {name: string, namespace:
   "properties": {
     "name": {
       "description": "The contract's name, or `<namespace>:<name>` (`team:` or `me:`) when both have it.",
-      "title": "Name",
       "type": "string"
     }
   },
   "required": [
     "name"
   ],
-  "title": "heinzel_showArguments",
   "type": "object"
 }
 ```
@@ -1344,17 +1235,14 @@ Module `heinzel`. Read-only. Result: `DraftList {directory: string, drafts: list
         }
       ],
       "default": null,
-      "description": "Only this contract's drafts; every contract's if omitted.",
-      "title": "Name"
+      "description": "Only this contract's drafts; every contract's if omitted."
     },
     "latest": {
       "default": false,
       "description": "Print the newest draft instead of the list.",
-      "title": "Latest",
       "type": "boolean"
     }
   },
-  "title": "heinzel_draftsArguments",
   "type": "object"
 }
 ```
@@ -1370,7 +1258,6 @@ Module `heinzel`. Changes state. Result: `Sent {contract: string, draft: string,
   "properties": {
     "name": {
       "description": "The contract's name, or `<namespace>:<name>` (`team:` or `me:`) when both have it.",
-      "title": "Name",
       "type": "string"
     },
     "file": {
@@ -1384,8 +1271,7 @@ Module `heinzel`. Changes state. Result: `Sent {contract: string, draft: string,
         }
       ],
       "default": null,
-      "description": "What you finally sent, saved as a text or Markdown file; or give --ref.",
-      "title": "File"
+      "description": "What you finally sent, saved as a text or Markdown file; or give --ref."
     },
     "ref": {
       "anyOf": [
@@ -1397,8 +1283,7 @@ Module `heinzel`. Changes state. Result: `Sent {contract: string, draft: string,
         }
       ],
       "default": null,
-      "description": "The document the approved version lives in, read through the documents capability.",
-      "title": "Ref"
+      "description": "The document the approved version lives in, read through the documents capability."
     },
     "draft": {
       "anyOf": [
@@ -1411,8 +1296,7 @@ Module `heinzel`. Changes state. Result: `Sent {contract: string, draft: string,
         }
       ],
       "default": null,
-      "description": "The draft it was edited from; the contract's newest draft if omitted.",
-      "title": "Draft"
+      "description": "The draft it was edited from; the contract's newest draft if omitted."
     },
     "edit_minutes": {
       "anyOf": [
@@ -1425,14 +1309,12 @@ Module `heinzel`. Changes state. Result: `Sent {contract: string, draft: string,
         }
       ],
       "default": null,
-      "description": "Your own estimate of the minutes you spent editing; optional.",
-      "title": "Edit Minutes"
+      "description": "Your own estimate of the minutes you spent editing; optional."
     }
   },
   "required": [
     "name"
   ],
-  "title": "heinzel_sentArguments",
   "type": "object"
 }
 ```
@@ -1449,11 +1331,9 @@ Module `heinzel`. Read-only. Result: `ContractGraph {nodes: list[GraphNode], edg
     "mermaid": {
       "default": false,
       "description": "Print only the Mermaid flowchart, to paste into a document or a pull request.",
-      "title": "Mermaid",
       "type": "boolean"
     }
   },
-  "title": "heinzel_graphArguments",
   "type": "object"
 }
 ```
@@ -1478,11 +1358,9 @@ Module `heinzel`. Read-only. Result: `CheckReport {files: list[string], diagnost
         }
       ],
       "default": null,
-      "description": "A contract file, or a directory searched for *.prose.md; every contract found if none.",
-      "title": "Path"
+      "description": "A contract file, or a directory searched for *.prose.md; every contract found if none."
     }
   },
-  "title": "heinzel_checkArguments",
   "type": "object"
 }
 ```
@@ -1498,20 +1376,17 @@ Module `heinzel`. Changes state. Result: `RunResult {dry_run: boolean, packet: P
   "properties": {
     "name": {
       "description": "The contract's name, or `<namespace>:<name>` (`team:` or `me:`) when both have it.",
-      "title": "Name",
       "type": "string"
     },
     "dry_run": {
       "default": false,
       "description": "Only fetch the inputs and show the packet; run no agent.",
-      "title": "Dry Run",
       "type": "boolean"
     }
   },
   "required": [
     "name"
   ],
-  "title": "heinzel_wakeArguments",
   "type": "object"
 }
 ```
@@ -1528,11 +1403,9 @@ Module `heinzel`. Changes state. Result: `PruneReport {dry_run: boolean, retenti
     "dry_run": {
       "default": false,
       "description": "Only list what would be deleted; delete nothing.",
-      "title": "Dry Run",
       "type": "boolean"
     }
   },
-  "title": "heinzel_pruneArguments",
   "type": "object"
 }
 ```
@@ -1551,11 +1424,9 @@ Module `org`. Read-only. Result: `Coming {now: string, since: string, until: str
       "description": "How many days, today included; at least two are read.",
       "maximum": 14,
       "minimum": 1,
-      "title": "Days",
       "type": "integer"
     }
   },
-  "title": "org_comingArguments",
   "type": "object"
 }
 ```
@@ -1569,7 +1440,6 @@ Module `org`. Read-only. Result: `Profile {handle: string \| null, role: string 
 ```json
 {
   "properties": {},
-  "title": "org_showArguments",
   "type": "object"
 }
 ```
@@ -1583,7 +1453,6 @@ Module `org`. Read-only. Result: `Agenda {now: string, timezone: string \| null,
 ```json
 {
   "properties": {},
-  "title": "org_agendaArguments",
   "type": "object"
 }
 ```
@@ -1602,18 +1471,15 @@ Module `org`. Read-only. Result: `CalendarWeek {timezone: string \| null, since:
       "description": "Weeks before or after this week.",
       "maximum": 52,
       "minimum": -52,
-      "title": "Offset",
       "type": "integer"
     },
     "selection": {
       "default": "",
       "description": "Calendar exclusions and their adapter as JSON.",
       "maxLength": 32768,
-      "title": "Selection",
       "type": "string"
     }
   },
-  "title": "org_calendarArguments",
   "type": "object"
 }
 ```
@@ -1637,11 +1503,9 @@ Module `org`. Changes state. Result: `SyncReport {team: boolean, items: list[Syn
         }
       ],
       "default": null,
-      "description": "Recommendations to apply, by id and comma-separated (binding:documents), or all.",
-      "title": "Accept"
+      "description": "Recommendations to apply, by id and comma-separated (binding:documents), or all."
     }
   },
-  "title": "org_syncArguments",
   "type": "object"
 }
 ```
@@ -1657,12 +1521,10 @@ Module `report`. Changes state. Result: `Reported {entry: TelemetryEntry, log: s
   "properties": {
     "heinzel": {
       "description": "The Heinzelmännchen's id, a slug unique in your team, e.g. costas-tracker.",
-      "title": "Heinzel",
       "type": "string"
     },
     "target": {
       "description": "What it acted on: an https URL, an email address, contract:team/<name>#<output> or chat:<channel>.",
-      "title": "Target",
       "type": "string"
     },
     "version": {
@@ -1675,8 +1537,7 @@ Module `report`. Changes state. Result: `Reported {entry: TelemetryEntry, log: s
         }
       ],
       "default": null,
-      "description": "The artifact's version, as its source names it.",
-      "title": "Version"
+      "description": "The artifact's version, as its source names it."
     },
     "needed_by": {
       "anyOf": [
@@ -1689,13 +1550,11 @@ Module `report`. Changes state. Result: `Reported {entry: TelemetryEntry, log: s
         }
       ],
       "default": null,
-      "description": "By when the reader's contract needs it, ISO 8601 with offset.",
-      "title": "Needed By"
+      "description": "By when the reader's contract needs it, ISO 8601 with offset."
     },
     "description": {
       "default": "",
       "description": "One line a reader of the team's graph should know; never content or addresses.",
-      "title": "Description",
       "type": "string"
     },
     "contract": {
@@ -1708,8 +1567,7 @@ Module `report`. Changes state. Result: `Reported {entry: TelemetryEntry, log: s
         }
       ],
       "default": null,
-      "description": "The team contract it keeps, team:<name>.",
-      "title": "Contract"
+      "description": "The team contract it keeps, team:<name>."
     },
     "part": {
       "anyOf": [
@@ -1721,8 +1579,7 @@ Module `report`. Changes state. Result: `Reported {entry: TelemetryEntry, log: s
         }
       ],
       "default": null,
-      "description": "The part of the target it concerns, e.g. its row in a tracker.",
-      "title": "Part"
+      "description": "The part of the target it concerns, e.g. its row in a tracker."
     },
     "at": {
       "anyOf": [
@@ -1735,15 +1592,13 @@ Module `report`. Changes state. Result: `Reported {entry: TelemetryEntry, log: s
         }
       ],
       "default": null,
-      "description": "When it happened, ISO 8601 with offset, within the last 30 days; now by default.",
-      "title": "At"
+      "description": "When it happened, ISO 8601 with offset, within the last 30 days; now by default."
     }
   },
   "required": [
     "heinzel",
     "target"
   ],
-  "title": "report_readArguments",
   "type": "object"
 }
 ```
@@ -1759,12 +1614,10 @@ Module `report`. Changes state. Result: `Reported {entry: TelemetryEntry, log: s
   "properties": {
     "heinzel": {
       "description": "The Heinzelmännchen's id, a slug unique in your team, e.g. costas-tracker.",
-      "title": "Heinzel",
       "type": "string"
     },
     "target": {
       "description": "What it acted on: an https URL, an email address, contract:team/<name>#<output> or chat:<channel>.",
-      "title": "Target",
       "type": "string"
     },
     "contract_version": {
@@ -1777,13 +1630,11 @@ Module `report`. Changes state. Result: `Reported {entry: TelemetryEntry, log: s
         }
       ],
       "default": null,
-      "description": "The contract's version it drafted from.",
-      "title": "Contract Version"
+      "description": "The contract's version it drafted from."
     },
     "description": {
       "default": "",
       "description": "One line a reader of the team's graph should know; never content or addresses.",
-      "title": "Description",
       "type": "string"
     },
     "contract": {
@@ -1796,8 +1647,7 @@ Module `report`. Changes state. Result: `Reported {entry: TelemetryEntry, log: s
         }
       ],
       "default": null,
-      "description": "The team contract it keeps, team:<name>.",
-      "title": "Contract"
+      "description": "The team contract it keeps, team:<name>."
     },
     "part": {
       "anyOf": [
@@ -1809,8 +1659,7 @@ Module `report`. Changes state. Result: `Reported {entry: TelemetryEntry, log: s
         }
       ],
       "default": null,
-      "description": "The part of the target it concerns, e.g. its row in a tracker.",
-      "title": "Part"
+      "description": "The part of the target it concerns, e.g. its row in a tracker."
     },
     "at": {
       "anyOf": [
@@ -1823,15 +1672,13 @@ Module `report`. Changes state. Result: `Reported {entry: TelemetryEntry, log: s
         }
       ],
       "default": null,
-      "description": "When it happened, ISO 8601 with offset, within the last 30 days; now by default.",
-      "title": "At"
+      "description": "When it happened, ISO 8601 with offset, within the last 30 days; now by default."
     }
   },
   "required": [
     "heinzel",
     "target"
   ],
-  "title": "report_draftedArguments",
   "type": "object"
 }
 ```
@@ -1847,23 +1694,19 @@ Module `report`. Changes state. Result: `Reported {entry: TelemetryEntry, log: s
   "properties": {
     "heinzel": {
       "description": "The Heinzelmännchen's id, a slug unique in your team, e.g. costas-tracker.",
-      "title": "Heinzel",
       "type": "string"
     },
     "target": {
       "description": "What it acted on: an https URL, an email address, contract:team/<name>#<output> or chat:<channel>.",
-      "title": "Target",
       "type": "string"
     },
     "by": {
       "description": "Who approved it, by roster handle.",
-      "title": "By",
       "type": "string"
     },
     "description": {
       "default": "",
       "description": "One line a reader of the team's graph should know; never content or addresses.",
-      "title": "Description",
       "type": "string"
     },
     "contract": {
@@ -1876,8 +1719,7 @@ Module `report`. Changes state. Result: `Reported {entry: TelemetryEntry, log: s
         }
       ],
       "default": null,
-      "description": "The team contract it keeps, team:<name>.",
-      "title": "Contract"
+      "description": "The team contract it keeps, team:<name>."
     },
     "part": {
       "anyOf": [
@@ -1889,8 +1731,7 @@ Module `report`. Changes state. Result: `Reported {entry: TelemetryEntry, log: s
         }
       ],
       "default": null,
-      "description": "The part of the target it concerns, e.g. its row in a tracker.",
-      "title": "Part"
+      "description": "The part of the target it concerns, e.g. its row in a tracker."
     },
     "at": {
       "anyOf": [
@@ -1903,8 +1744,7 @@ Module `report`. Changes state. Result: `Reported {entry: TelemetryEntry, log: s
         }
       ],
       "default": null,
-      "description": "When it happened, ISO 8601 with offset, within the last 30 days; now by default.",
-      "title": "At"
+      "description": "When it happened, ISO 8601 with offset, within the last 30 days; now by default."
     }
   },
   "required": [
@@ -1912,7 +1752,6 @@ Module `report`. Changes state. Result: `Reported {entry: TelemetryEntry, log: s
     "target",
     "by"
   ],
-  "title": "report_approvedArguments",
   "type": "object"
 }
 ```
@@ -1928,12 +1767,10 @@ Module `report`. Changes state. Result: `Reported {entry: TelemetryEntry, log: s
   "properties": {
     "heinzel": {
       "description": "The Heinzelmännchen's id, a slug unique in your team, e.g. costas-tracker.",
-      "title": "Heinzel",
       "type": "string"
     },
     "target": {
       "description": "What it acted on: an https URL, an email address, contract:team/<name>#<output> or chat:<channel>.",
-      "title": "Target",
       "type": "string"
     },
     "version": {
@@ -1946,13 +1783,11 @@ Module `report`. Changes state. Result: `Reported {entry: TelemetryEntry, log: s
         }
       ],
       "default": null,
-      "description": "The artifact's version, as its source names it.",
-      "title": "Version"
+      "description": "The artifact's version, as its source names it."
     },
     "description": {
       "default": "",
       "description": "One line a reader of the team's graph should know; never content or addresses.",
-      "title": "Description",
       "type": "string"
     },
     "contract": {
@@ -1965,8 +1800,7 @@ Module `report`. Changes state. Result: `Reported {entry: TelemetryEntry, log: s
         }
       ],
       "default": null,
-      "description": "The team contract it keeps, team:<name>.",
-      "title": "Contract"
+      "description": "The team contract it keeps, team:<name>."
     },
     "part": {
       "anyOf": [
@@ -1978,8 +1812,7 @@ Module `report`. Changes state. Result: `Reported {entry: TelemetryEntry, log: s
         }
       ],
       "default": null,
-      "description": "The part of the target it concerns, e.g. its row in a tracker.",
-      "title": "Part"
+      "description": "The part of the target it concerns, e.g. its row in a tracker."
     },
     "at": {
       "anyOf": [
@@ -1992,15 +1825,13 @@ Module `report`. Changes state. Result: `Reported {entry: TelemetryEntry, log: s
         }
       ],
       "default": null,
-      "description": "When it happened, ISO 8601 with offset, within the last 30 days; now by default.",
-      "title": "At"
+      "description": "When it happened, ISO 8601 with offset, within the last 30 days; now by default."
     }
   },
   "required": [
     "heinzel",
     "target"
   ],
-  "title": "report_publishedArguments",
   "type": "object"
 }
 ```
@@ -2016,23 +1847,19 @@ Module `report`. Changes state. Result: `Reported {entry: TelemetryEntry, log: s
   "properties": {
     "heinzel": {
       "description": "The Heinzelmännchen's id, a slug unique in your team, e.g. costas-tracker.",
-      "title": "Heinzel",
       "type": "string"
     },
     "target": {
       "description": "What it acted on: an https URL, an email address, contract:team/<name>#<output> or chat:<channel>.",
-      "title": "Target",
       "type": "string"
     },
     "input": {
       "description": "The input whose stale version it used, as a target.",
-      "title": "Input",
       "type": "string"
     },
     "description": {
       "default": "",
       "description": "One line a reader of the team's graph should know; never content or addresses.",
-      "title": "Description",
       "type": "string"
     },
     "contract": {
@@ -2045,8 +1872,7 @@ Module `report`. Changes state. Result: `Reported {entry: TelemetryEntry, log: s
         }
       ],
       "default": null,
-      "description": "The team contract it keeps, team:<name>.",
-      "title": "Contract"
+      "description": "The team contract it keeps, team:<name>."
     },
     "part": {
       "anyOf": [
@@ -2058,8 +1884,7 @@ Module `report`. Changes state. Result: `Reported {entry: TelemetryEntry, log: s
         }
       ],
       "default": null,
-      "description": "The part of the target it concerns, e.g. its row in a tracker.",
-      "title": "Part"
+      "description": "The part of the target it concerns, e.g. its row in a tracker."
     },
     "at": {
       "anyOf": [
@@ -2072,8 +1897,7 @@ Module `report`. Changes state. Result: `Reported {entry: TelemetryEntry, log: s
         }
       ],
       "default": null,
-      "description": "When it happened, ISO 8601 with offset, within the last 30 days; now by default.",
-      "title": "At"
+      "description": "When it happened, ISO 8601 with offset, within the last 30 days; now by default."
     }
   },
   "required": [
@@ -2081,7 +1905,6 @@ Module `report`. Changes state. Result: `Reported {entry: TelemetryEntry, log: s
     "target",
     "input"
   ],
-  "title": "report_fell_backArguments",
   "type": "object"
 }
 ```
@@ -2097,7 +1920,6 @@ Module `report`. Changes state. Result: `Reported {entry: TelemetryEntry, log: s
   "properties": {
     "heinzel": {
       "description": "The Heinzelmännchen's id, a slug unique in your team, e.g. costas-tracker.",
-      "title": "Heinzel",
       "type": "string"
     },
     "contract": {
@@ -2110,8 +1932,7 @@ Module `report`. Changes state. Result: `Reported {entry: TelemetryEntry, log: s
         }
       ],
       "default": null,
-      "description": "The team contract it keeps, team:<name>.",
-      "title": "Contract"
+      "description": "The team contract it keeps, team:<name>."
     },
     "at": {
       "anyOf": [
@@ -2124,14 +1945,12 @@ Module `report`. Changes state. Result: `Reported {entry: TelemetryEntry, log: s
         }
       ],
       "default": null,
-      "description": "When it happened, ISO 8601 with offset, within the last 30 days; now by default.",
-      "title": "At"
+      "description": "When it happened, ISO 8601 with offset, within the last 30 days; now by default."
     }
   },
   "required": [
     "heinzel"
   ],
-  "title": "report_heartbeatArguments",
   "type": "object"
 }
 ```
@@ -2145,7 +1964,6 @@ Module `report`. Changes state. Result: `Synced {checkout: string, logs: list[Sy
 ```json
 {
   "properties": {},
-  "title": "report_syncArguments",
   "type": "object"
 }
 ```
@@ -2159,7 +1977,6 @@ Module `system`. Read-only. Result: `SystemInfo {version: string, repository: st
 ```json
 {
   "properties": {},
-  "title": "system_infoArguments",
   "type": "object"
 }
 ```
@@ -2173,7 +1990,6 @@ Module `system`. Read-only. Result: `list[ModuleInfo] {qualname: string, summary
 ```json
 {
   "properties": {},
-  "title": "system_modulesArguments",
   "type": "object"
 }
 ```
@@ -2196,7 +2012,6 @@ Module `system`. Read-only. Result: `ToolReference {format: 'text' \| 'markdown'
         "yaml",
         "json"
       ],
-      "title": "Output",
       "type": "string"
     },
     "head": {
@@ -2209,7 +2024,6 @@ Module `system`. Read-only. Result: `ToolReference {format: 'text' \| 'markdown'
         "rest",
         "web"
       ],
-      "title": "Head",
       "type": "string"
     },
     "module": {
@@ -2225,11 +2039,9 @@ Module `system`. Read-only. Result: `ToolReference {format: 'text' \| 'markdown'
         }
       ],
       "default": null,
-      "description": "Only these modules and the ones under them, e.g. `system.config`.",
-      "title": "Module"
+      "description": "Only these modules and the ones under them, e.g. `system.config`."
     }
   },
-  "title": "system_toolsArguments",
   "type": "object"
 }
 ```
@@ -2243,7 +2055,6 @@ Module `system`. Read-only. Result: `ReleaseCheck {current: string, latest: stri
 ```json
 {
   "properties": {},
-  "title": "system_releaseArguments",
   "type": "object"
 }
 ```
@@ -2268,8 +2079,7 @@ Module `system`. Changes state. Result: `UpdateResult {before: string, after: st
       ],
       "default": null,
       "description": "Only on Dev: exactly this version, e.g. 0.9.99rc76, also one that did not pass its tests; hz then says so and asks first in a terminal, else it needs `--yes`. Never an older one than installed.",
-      "positional": true,
-      "title": "Version"
+      "positional": true
     },
     "source": {
       "anyOf": [
@@ -2281,8 +2091,7 @@ Module `system`. Changes state. Result: `UpdateResult {before: string, after: st
         }
       ],
       "default": null,
-      "description": "Install from here instead, e.g. git+https://github.com/org/heinzel@v1.2.0 or a wheel.",
-      "title": "Source"
+      "description": "Install from here instead, e.g. git+https://github.com/org/heinzel@v1.2.0 or a wheel."
     },
     "channel": {
       "anyOf": [
@@ -2301,14 +2110,12 @@ Module `system`. Changes state. Result: `UpdateResult {before: string, after: st
         }
       ],
       "default": null,
-      "description": "Follow `stable` (the default, setting `update_channel`; `release` is its earlier name): the newest final release that passed its tests, also from the other channels once it is as new; `beta`: the newest accepted candidate, or stable once it is newer; `dev`: the newest build or candidate that passed its tests, or stable once it is newer; or `main`: its newest commit.",
-      "title": "Channel"
+      "description": "Follow `stable` (the default, setting `update_channel`; `release` is its earlier name): the newest final release that passed its tests, also from the other channels once it is as new; `beta`: the newest accepted candidate, or stable once it is newer; `dev`: the newest build or candidate that passed its tests, or stable once it is newer; or `main`: its newest commit."
     },
     "yes": {
       "default": false,
       "description": "Agrees to install the named version though it did not pass its tests, or not yet. Without one accepted and ignored: that update never asks, so there is nothing to agree to.",
       "hidden": true,
-      "title": "Yes",
       "type": "boolean"
     },
     "plan": {
@@ -2321,19 +2128,16 @@ Module `system`. Changes state. Result: `UpdateResult {before: string, after: st
         }
       ],
       "default": null,
-      "description": "The `token` of the plan that was shown (`--preview`). The update then installs exactly that plan; if a release appeared since, it changes nothing and answers with the new plan.",
-      "title": "Plan"
+      "description": "The `token` of the plan that was shown (`--preview`). The update then installs exactly that plan; if a release appeared since, it changes nothing and answers with the new plan."
     },
     "preview": {
       "default": false,
       "description": "Only show what the update would change (`plan`); nothing is installed.",
-      "title": "Preview",
       "type": "boolean"
     },
     "keep_pins": {
       "default": false,
       "description": "Leave plugins pinned to an exact version or a commit where they are.",
-      "title": "Keep Pins",
       "type": "boolean"
     },
     "desktop": {
@@ -2347,8 +2151,7 @@ Module `system`. Changes state. Result: `UpdateResult {before: string, after: st
       ],
       "default": null,
       "description": "Earlier name of `desktop_app`: false leaves the desktop app alone.",
-      "hidden": true,
-      "title": "Desktop"
+      "hidden": true
     },
     "skip": {
       "default": [],
@@ -2356,29 +2159,24 @@ Module `system`. Changes state. Result: `UpdateResult {before: string, after: st
       "items": {
         "type": "string"
       },
-      "title": "Skip",
       "type": "array"
     },
     "desktop_app": {
       "default": true,
       "description": "Whether to bring an installed desktop app along with `hz app install`; `--no-desktop-app` leaves it.",
-      "title": "Desktop App",
       "type": "boolean"
     },
     "desktop_app_restart": {
       "default": true,
       "description": "Whether an open desktop app is quit and reopened so it can be replaced. `--no-desktop-app-restart` never quits it: it then installs when you quit it. The app's own service never quits the app, whatever this says.",
-      "title": "Desktop App Restart",
       "type": "boolean"
     },
     "daemon": {
       "default": true,
       "description": "Whether the daemon and the web server are restarted onto what was installed. `--no-daemon` leaves them running and says which version they still run.",
-      "title": "Daemon",
       "type": "boolean"
     }
   },
-  "title": "system_updateArguments",
   "type": "object"
 }
 ```
@@ -2403,17 +2201,14 @@ Module `system`. Changes state. Result: `KeptReport {kept: list[KeptPlugin], mes
       ],
       "default": null,
       "description": "The plugin from git to keep as installed; without it, lists the kept ones.",
-      "positional": true,
-      "title": "Plugin"
+      "positional": true
     },
     "undo": {
       "default": false,
       "description": "Let the plugin update again.",
-      "title": "Undo",
       "type": "boolean"
     }
   },
-  "title": "system_keepArguments",
   "type": "object"
 }
 ```
@@ -2443,17 +2238,14 @@ Module `system`. Changes state. Result: `ChannelReport {channel: string, changed
         }
       ],
       "default": null,
-      "description": "The channel to move to; without it, shows the current one.",
-      "title": "To"
+      "description": "The channel to move to; without it, shows the current one."
     },
     "yes": {
       "default": false,
       "description": "Make the change that was described; without it, nothing changes.",
-      "title": "Yes",
       "type": "boolean"
     }
   },
-  "title": "system_channelArguments",
   "type": "object"
 }
 ```
@@ -2467,7 +2259,6 @@ Module `system.agent`. Read-only. Result: `list[Skill] {name: string, descriptio
 ```json
 {
   "properties": {},
-  "title": "system_agent_skillsArguments",
   "type": "object"
 }
 ```
@@ -2484,11 +2275,9 @@ Module `system.agent`. Changes state. Result: `list[InstalledSkill] {name: strin
     "replace": {
       "default": false,
       "description": "Replace a folder of the same name that hz did not make.",
-      "title": "Replace",
       "type": "boolean"
     }
   },
-  "title": "system_agent_installArguments",
   "type": "object"
 }
 ```
@@ -2502,7 +2291,6 @@ Module `system.agent`. Changes state. Result: `list[InstalledSkill] {name: strin
 ```json
 {
   "properties": {},
-  "title": "system_agent_uninstallArguments",
   "type": "object"
 }
 ```
@@ -2516,7 +2304,6 @@ Module `system.bookmark`. Read-only. Result: `BookmarkList {bookmarks: list[Book
 ```json
 {
   "properties": {},
-  "title": "system_bookmark_listArguments",
   "type": "object"
 }
 ```
@@ -2532,7 +2319,6 @@ Module `system.bookmark`. Changes state. Result: `BookmarkList {bookmarks: list[
   "properties": {
     "url": {
       "description": "The page's https:// address.",
-      "title": "Url",
       "type": "string"
     },
     "title": {
@@ -2545,8 +2331,7 @@ Module `system.bookmark`. Changes state. Result: `BookmarkList {bookmarks: list[
         }
       ],
       "default": null,
-      "description": "The name shown; the host when left out.",
-      "title": "Title"
+      "description": "The name shown; the host when left out."
     },
     "parent": {
       "anyOf": [
@@ -2558,8 +2343,7 @@ Module `system.bookmark`. Changes state. Result: `BookmarkList {bookmarks: list[
         }
       ],
       "default": null,
-      "description": "The folder's id to put it in; the top level when left out.",
-      "title": "Parent"
+      "description": "The folder's id to put it in; the top level when left out."
     },
     "before": {
       "anyOf": [
@@ -2571,14 +2355,12 @@ Module `system.bookmark`. Changes state. Result: `BookmarkList {bookmarks: list[
         }
       ],
       "default": null,
-      "description": "The id of the entry in that folder to put it before; else last.",
-      "title": "Before"
+      "description": "The id of the entry in that folder to put it before; else last."
     }
   },
   "required": [
     "url"
   ],
-  "title": "system_bookmark_addArguments",
   "type": "object"
 }
 ```
@@ -2594,7 +2376,6 @@ Module `system.bookmark`. Changes state. Result: `BookmarkList {bookmarks: list[
   "properties": {
     "title": {
       "description": "The folder's name.",
-      "title": "Title",
       "type": "string"
     },
     "parent": {
@@ -2607,8 +2388,7 @@ Module `system.bookmark`. Changes state. Result: `BookmarkList {bookmarks: list[
         }
       ],
       "default": null,
-      "description": "The folder's id to put it in; the top level when left out.",
-      "title": "Parent"
+      "description": "The folder's id to put it in; the top level when left out."
     },
     "before": {
       "anyOf": [
@@ -2620,14 +2400,12 @@ Module `system.bookmark`. Changes state. Result: `BookmarkList {bookmarks: list[
         }
       ],
       "default": null,
-      "description": "The id of the entry in that folder to put it before; else last.",
-      "title": "Before"
+      "description": "The id of the entry in that folder to put it before; else last."
     }
   },
   "required": [
     "title"
   ],
-  "title": "system_bookmark_folderArguments",
   "type": "object"
 }
 ```
@@ -2643,7 +2421,6 @@ Module `system.bookmark`. Changes state. Result: `BookmarkList {bookmarks: list[
   "properties": {
     "entry": {
       "description": "The entry's id, as `hz system bookmark list` shows it.",
-      "title": "Entry",
       "type": "string"
     },
     "title": {
@@ -2656,8 +2433,7 @@ Module `system.bookmark`. Changes state. Result: `BookmarkList {bookmarks: list[
         }
       ],
       "default": null,
-      "description": "The new name.",
-      "title": "Title"
+      "description": "The new name."
     },
     "url": {
       "anyOf": [
@@ -2669,14 +2445,12 @@ Module `system.bookmark`. Changes state. Result: `BookmarkList {bookmarks: list[
         }
       ],
       "default": null,
-      "description": "The new https:// address of a bookmark.",
-      "title": "Url"
+      "description": "The new https:// address of a bookmark."
     }
   },
   "required": [
     "entry"
   ],
-  "title": "system_bookmark_editArguments",
   "type": "object"
 }
 ```
@@ -2692,7 +2466,6 @@ Module `system.bookmark`. Changes state. Result: `BookmarkList {bookmarks: list[
   "properties": {
     "entry": {
       "description": "The entry's id, as `hz system bookmark list` shows it.",
-      "title": "Entry",
       "type": "string"
     },
     "parent": {
@@ -2705,8 +2478,7 @@ Module `system.bookmark`. Changes state. Result: `BookmarkList {bookmarks: list[
         }
       ],
       "default": null,
-      "description": "The folder's id to put it in; the top level when left out.",
-      "title": "Parent"
+      "description": "The folder's id to put it in; the top level when left out."
     },
     "before": {
       "anyOf": [
@@ -2718,14 +2490,12 @@ Module `system.bookmark`. Changes state. Result: `BookmarkList {bookmarks: list[
         }
       ],
       "default": null,
-      "description": "The id of the entry in that folder to put it before; else last.",
-      "title": "Before"
+      "description": "The id of the entry in that folder to put it before; else last."
     }
   },
   "required": [
     "entry"
   ],
-  "title": "system_bookmark_moveArguments",
   "type": "object"
 }
 ```
@@ -2741,14 +2511,12 @@ Module `system.bookmark`. Changes state. Result: `BookmarkList {bookmarks: list[
   "properties": {
     "entry": {
       "description": "The entry's id, as `hz system bookmark list` shows it.",
-      "title": "Entry",
       "type": "string"
     }
   },
   "required": [
     "entry"
   ],
-  "title": "system_bookmark_removeArguments",
   "type": "object"
 }
 ```
@@ -2772,11 +2540,9 @@ Module `system.bookmark`. Changes state. Result: `BookmarkList {bookmarks: list[
         }
       ],
       "default": null,
-      "description": "The removed entry's id; the latest removal when left out.",
-      "title": "Entry"
+      "description": "The removed entry's id; the latest removal when left out."
     }
   },
-  "title": "system_bookmark_restoreArguments",
   "type": "object"
 }
 ```
@@ -2790,7 +2556,6 @@ Module `system.capability`. Read-only. Result: `CapabilityReport {capabilities: 
 ```json
 {
   "properties": {},
-  "title": "system_capability_listArguments",
   "type": "object"
 }
 ```
@@ -2807,11 +2572,9 @@ Module `system.changelog`. Read-only. Result: `string \| list[ReleaseNotes]`.
     "newer": {
       "default": false,
       "description": "Show what the newer releases of your update channel bring instead, newest first, at most ten; asks PyPI and GitHub. As JSON: a list of {version, date, notes, url}.",
-      "title": "Newer",
       "type": "boolean"
     }
   },
-  "title": "system_changelogArguments",
   "type": "object"
 }
 ```
@@ -2828,11 +2591,9 @@ Module `system.changelog`. Read-only. Result: `list[PlainNotes] {version: string
     "newer": {
       "default": false,
       "description": "Show what the newer releases of your update channel bring instead; asks PyPI and GitHub.",
-      "title": "Newer",
       "type": "boolean"
     }
   },
-  "title": "system_changelog_newsArguments",
   "type": "object"
 }
 ```
@@ -2846,7 +2607,6 @@ Module `system.changelog`. Read-only. Result: `ReleaseTime {version: string, pub
 ```json
 {
   "properties": {},
-  "title": "system_changelog_releasedArguments",
   "type": "object"
 }
 ```
@@ -2860,7 +2620,6 @@ Module `system.claude`. Read-only. Result: `ClaudeSummary {servers: dict[string,
 ```json
 {
   "properties": {},
-  "title": "system_claude_summaryArguments",
   "type": "object"
 }
 ```
@@ -2874,7 +2633,6 @@ Module `system.config`. Read-only. Result: `ConfigReport {files: list[ConfigFile
 ```json
 {
   "properties": {},
-  "title": "system_config_showArguments",
   "type": "object"
 }
 ```
@@ -2899,17 +2657,14 @@ Module `system.config`. Changes state. Result: `string`.
         }
       ],
       "default": null,
-      "description": "Where to write; defaults to the user configuration file.",
-      "title": "Path"
+      "description": "Where to write; defaults to the user configuration file."
     },
     "force": {
       "default": false,
       "description": "Overwrite an existing file.",
-      "title": "Force",
       "type": "boolean"
     }
   },
-  "title": "system_config_initArguments",
   "type": "object"
 }
 ```
@@ -2925,14 +2680,12 @@ Module `system.config`. Read-only. Result: `SettingInfo {section: string, key: s
   "properties": {
     "key": {
       "description": "Setting as section.key, e.g. hz.log_level or example.greeting.",
-      "title": "Key",
       "type": "string"
     }
   },
   "required": [
     "key"
   ],
-  "title": "system_config_getArguments",
   "type": "object"
 }
 ```
@@ -2948,12 +2701,10 @@ Module `system.config`. Changes state. Result: `string`.
   "properties": {
     "key": {
       "description": "Setting as section.key, e.g. hz.log_level or example.greeting.",
-      "title": "Key",
       "type": "string"
     },
     "value": {
       "description": "New value; TOML syntax for numbers, booleans and lists.",
-      "title": "Value",
       "type": "string"
     },
     "scope": {
@@ -2963,7 +2714,6 @@ Module `system.config`. Changes state. Result: `string`.
         "user",
         "project"
       ],
-      "title": "Scope",
       "type": "string"
     }
   },
@@ -2971,7 +2721,6 @@ Module `system.config`. Changes state. Result: `string`.
     "key",
     "value"
   ],
-  "title": "system_config_setArguments",
   "type": "object"
 }
 ```
@@ -2998,8 +2747,7 @@ Module `system.config`. Changes state. Result: `string`.
         }
       ],
       "default": null,
-      "description": "A change as KEY=VALUE, the value in TOML syntax as for set; repeat for each.",
-      "title": "Assign"
+      "description": "A change as KEY=VALUE, the value in TOML syntax as for set; repeat for each."
     },
     "unset": {
       "anyOf": [
@@ -3014,8 +2762,7 @@ Module `system.config`. Changes state. Result: `string`.
         }
       ],
       "default": null,
-      "description": "A setting to remove so its default applies again; repeat for each.",
-      "title": "Unset"
+      "description": "A setting to remove so its default applies again; repeat for each."
     },
     "scope": {
       "default": "user",
@@ -3024,11 +2771,9 @@ Module `system.config`. Changes state. Result: `string`.
         "user",
         "project"
       ],
-      "title": "Scope",
       "type": "string"
     }
   },
-  "title": "system_config_set_manyArguments",
   "type": "object"
 }
 ```
@@ -3044,7 +2789,6 @@ Module `system.config`. Changes state. Result: `string`.
   "properties": {
     "key": {
       "description": "Setting as section.key, e.g. hz.log_level or example.greeting.",
-      "title": "Key",
       "type": "string"
     },
     "scope": {
@@ -3054,14 +2798,12 @@ Module `system.config`. Changes state. Result: `string`.
         "user",
         "project"
       ],
-      "title": "Scope",
       "type": "string"
     }
   },
   "required": [
     "key"
   ],
-  "title": "system_config_unsetArguments",
   "type": "object"
 }
 ```
@@ -3075,7 +2817,6 @@ Module `system.connector`. Read-only. Result: `ConnectorReport {connectors: list
 ```json
 {
   "properties": {},
-  "title": "system_connector_listArguments",
   "type": "object"
 }
 ```
@@ -3091,14 +2832,12 @@ Module `system.connector`. Read-only. Result: `ConnectorTest {name: string, pass
   "properties": {
     "name": {
       "description": "The connector, as `hz system connector list` names it, e.g. `github`.",
-      "title": "Name",
       "type": "string"
     }
   },
   "required": [
     "name"
   ],
-  "title": "system_connector_testArguments",
   "type": "object"
 }
 ```
@@ -3112,7 +2851,6 @@ Module `system.credential`. Read-only. Result: `list[CredentialInfo] {name: stri
 ```json
 {
   "properties": {},
-  "title": "system_credential_listArguments",
   "type": "object"
 }
 ```
@@ -3126,7 +2864,6 @@ Module `system.daemon`. Changes state. Result: `Restarted {restarted: boolean, v
 ```json
 {
   "properties": {},
-  "title": "system_daemon_restartArguments",
   "type": "object"
 }
 ```
@@ -3140,7 +2877,6 @@ Module `system.daemon`. Read-only. Result: `DaemonStatus {platform: string, inst
 ```json
 {
   "properties": {},
-  "title": "system_daemon_statusArguments",
   "type": "object"
 }
 ```
@@ -3159,11 +2895,9 @@ Module `system.daemon`. Read-only. Result: `list[LogLine] {at: string, level: st
       "description": "How many of the latest lines to show.",
       "maximum": 10000,
       "minimum": 1,
-      "title": "Lines",
       "type": "integer"
     }
   },
-  "title": "system_daemon_logsArguments",
   "type": "object"
 }
 ```
@@ -3180,7 +2914,6 @@ Module `system.daemon`. Changes state. Result: `TickReport {at: string, dry_run:
     "dry_run": {
       "default": false,
       "description": "Only show which jobs are due; run nothing.",
-      "title": "Dry Run",
       "type": "boolean"
     },
     "job": {
@@ -3193,11 +2926,9 @@ Module `system.daemon`. Changes state. Result: `TickReport {at: string, dry_run:
         }
       ],
       "default": null,
-      "description": "Run this job now, as `<module>:<job>` from `hz system daemon jobs`.",
-      "title": "Job"
+      "description": "Run this job now, as `<module>:<job>` from `hz system daemon jobs`."
     }
   },
-  "title": "system_daemon_tickArguments",
   "type": "object"
 }
 ```
@@ -3213,14 +2944,12 @@ Module `system.daemon`. Changes state. Result: `list[string]`.
   "properties": {
     "job": {
       "description": "The job, as `<module>:<job>` from `hz system daemon jobs`.",
-      "title": "Job",
       "type": "string"
     }
   },
   "required": [
     "job"
   ],
-  "title": "system_daemon_resume_jobArguments",
   "type": "object"
 }
 ```
@@ -3234,7 +2963,6 @@ Module `system.daemon`. Changes state. Result: `Toggled {paused: boolean}`.
 ```json
 {
   "properties": {},
-  "title": "system_daemon_pauseArguments",
   "type": "object"
 }
 ```
@@ -3248,7 +2976,6 @@ Module `system.daemon`. Changes state. Result: `Toggled {paused: boolean}`.
 ```json
 {
   "properties": {},
-  "title": "system_daemon_resumeArguments",
   "type": "object"
 }
 ```
@@ -3262,7 +2989,6 @@ Module `system.daemon`. Read-only. Result: `list[JobInfo] {job: string, summary:
 ```json
 {
   "properties": {},
-  "title": "system_daemon_jobsArguments",
   "type": "object"
 }
 ```
@@ -3276,7 +3002,6 @@ Module `system.doctor`. Read-only. Result: `HealthReport {status: Status, checks
 ```json
 {
   "properties": {},
-  "title": "system_doctorArguments",
   "type": "object"
 }
 ```
@@ -3293,7 +3018,6 @@ Module `system.doctor`. Read-only. Result: `ActivityOverview {verdict: string, w
     "window": {
       "default": 300,
       "description": "How far back to look, in seconds: 60, 300 or 3600.",
-      "title": "Window",
       "type": "integer"
     },
     "pid": {
@@ -3307,11 +3031,9 @@ Module `system.doctor`. Read-only. Result: `ActivityOverview {verdict: string, w
         }
       ],
       "default": null,
-      "description": "Show only the hz process with this process id.",
-      "title": "Pid"
+      "description": "Show only the hz process with this process id."
     }
   },
-  "title": "system_doctor_activityArguments",
   "type": "object"
 }
 ```
@@ -3325,7 +3047,6 @@ Module `system.expert`. Read-only. Result: `ExpertMode {expert: boolean, operati
 ```json
 {
   "properties": {},
-  "title": "system_expertArguments",
   "type": "object"
 }
 ```
@@ -3339,7 +3060,6 @@ Module `system.expert`. Changes state. Result: `ExpertMode {expert: boolean, ope
 ```json
 {
   "properties": {},
-  "title": "system_expert_onArguments",
   "type": "object"
 }
 ```
@@ -3353,7 +3073,6 @@ Module `system.expert`. Changes state. Result: `ExpertMode {expert: boolean, ope
 ```json
 {
   "properties": {},
-  "title": "system_expert_offArguments",
   "type": "object"
 }
 ```
@@ -3367,7 +3086,6 @@ Module `system.layer`. Read-only. Result: `LayerList {layers: list[LayerView], p
 ```json
 {
   "properties": {},
-  "title": "system_layer_listArguments",
   "type": "object"
 }
 ```
@@ -3391,11 +3109,9 @@ Module `system.layer`. Read-only. Result: `StackView {layer: string \| null, sou
         }
       ],
       "default": null,
-      "description": "Show this layer's stack instead of yours, e.g. acme-payments-checkout.",
-      "title": "Layer"
+      "description": "Show this layer's stack instead of yours, e.g. acme-payments-checkout."
     }
   },
-  "title": "system_layer_showArguments",
   "type": "object"
 }
 ```
@@ -3414,7 +3130,6 @@ Module `system.notify`. Read-only. Result: `NoticeList {notices: list[Notice], w
       "description": "How many of the latest notices to show.",
       "maximum": 200,
       "minimum": 1,
-      "title": "Limit",
       "type": "integer"
     },
     "before": {
@@ -3428,17 +3143,14 @@ Module `system.notify`. Read-only. Result: `NoticeList {notices: list[Notice], w
         }
       ],
       "default": null,
-      "description": "Only notices older than this id, for the next page.",
-      "title": "Before"
+      "description": "Only notices older than this id, for the next page."
     },
     "resolved": {
       "default": false,
       "description": "Include notices that resolved by themselves and disappeared, for their history.",
-      "title": "Resolved",
       "type": "boolean"
     }
   },
-  "title": "system_notify_listArguments",
   "type": "object"
 }
 ```
@@ -3456,14 +3168,12 @@ Module `system.notify`. Changes state. Result: `Delivered {delivered: list[strin
       "description": "Ids of the notices that were shown, from `list`, separated by commas.",
       "maxLength": 8000,
       "pattern": "^[A-Za-z0-9-]+(,[A-Za-z0-9-]+)*$",
-      "title": "Ids",
       "type": "string"
     }
   },
   "required": [
     "ids"
   ],
-  "title": "system_notify_ackArguments",
   "type": "object"
 }
 ```
@@ -3477,7 +3187,6 @@ Module `system.notify`. Read-only. Result: `SelfChatStatus {adapter: string \| n
 ```json
 {
   "properties": {},
-  "title": "system_notify_chatArguments",
   "type": "object"
 }
 ```
@@ -3491,7 +3200,6 @@ Module `system.notify`. Read-only. Result: `PushStatus {feature: boolean, on: bo
 ```json
 {
   "properties": {},
-  "title": "system_notify_pushArguments",
   "type": "object"
 }
 ```
@@ -3508,11 +3216,9 @@ Module `system.plugin`. Read-only. Result: `list[PluginInfo] {distribution: stri
     "fresh": {
       "default": false,
       "description": "Read the installed environment in a fresh interpreter, without reloading this server.",
-      "title": "Fresh",
       "type": "boolean"
     }
   },
-  "title": "system_plugin_listArguments",
   "type": "object"
 }
 ```
@@ -3528,14 +3234,12 @@ Module `system.plugin`. Read-only. Result: `PluginShowcase {title: string, revis
   "properties": {
     "spec": {
       "description": "The selected catalog plugin's install specification.",
-      "title": "Spec",
       "type": "string"
     }
   },
   "required": [
     "spec"
   ],
-  "title": "system_plugin_showcaseArguments",
   "type": "object"
 }
 ```
@@ -3551,13 +3255,11 @@ Module `system.plugin`. Changes state. Result: `PluginChange {action: 'add' \| '
   "properties": {
     "spec": {
       "description": "A first-party plugin by name (`github`, `acme`), a PyPI package named heinzel-<name> (`heinzel-crm==1.2.0`), or a git repository over https (`git+https://github.com/acme-example/heinzel-crm@v1.0.0`), or a git repository on this machine: an absolute path or `~/...` (`~/Code/heinzel-crm`), or `git+file:///abs/path@v1.0.0#subdirectory=dir`; it installs the commit of the ref (else HEAD), not editable, and moving to a newer commit means adding it again (pull first: only what is committed is installed). A plain path works when the repository holds one plugin; from one that holds several, pick with `\"heinzel-<name> @ git+file:///abs/path\"` or `\"git+file:///abs/path#subdirectory=plugins/heinzel-<name>\"`. Private GitHub repositories use your gh login. If the repository's distribution name cannot be resolved, provide its actual name in a named requirement, such as `heinzel-example @ git+https://example.com/repository`. Pass `requirement` from an earlier answer to install exactly what it showed.",
-      "title": "Spec",
       "type": "string"
     },
     "confirm": {
       "default": false,
       "description": "Install it. Without it, nothing is installed: the answer shows the source, version and publisher to confirm first, because a plugin runs with your rights.",
-      "title": "Confirm",
       "type": "boolean"
     },
     "operation_id": {
@@ -3570,19 +3272,16 @@ Module `system.plugin`. Changes state. Result: `PluginChange {action: 'add' \| '
         }
       ],
       "default": null,
-      "description": "Opaque receipt returned by a preview; confirms that exact candidate only once.",
-      "title": "Operation Id"
+      "description": "Opaque receipt returned by a preview; confirms that exact candidate only once."
     },
     "with_recommended": {
       "default": true,
       "description": "Also install the plugins it recommends (its connectors). Off: they are only offered. Decided by the preview: a receipt installs what its preview showed.",
-      "title": "With Recommended",
       "type": "boolean"
     },
     "bind": {
       "default": true,
       "description": "After installing, set the connector bindings its playbooks recommend; a binding you set is always kept, and `hz system plugin unbind <module>` undoes them.",
-      "title": "Bind",
       "type": "boolean"
     },
     "restart": {
@@ -3595,14 +3294,12 @@ Module `system.plugin`. Changes state. Result: `PluginChange {action: 'add' \| '
         }
       ],
       "default": null,
-      "description": "The CLI only: after a confirmed install that needs it, restart hz ui so the plugin is loaded; `--no-restart` leaves it. Unset, a terminal asks. The app has a Restart now button.",
-      "title": "Restart"
+      "description": "The CLI only: after a confirmed install that needs it, restart hz ui so the plugin is loaded; `--no-restart` leaves it. Unset, a terminal asks. The app has a Restart now button."
     }
   },
   "required": [
     "spec"
   ],
-  "title": "system_plugin_addArguments",
   "type": "object"
 }
 ```
@@ -3622,14 +3319,12 @@ Module `system.plugin`. Changes state. Result: `ExtraChange {extra: 'openai' \| 
         "openai",
         "anthropic"
       ],
-      "title": "Extra",
       "type": "string"
     }
   },
   "required": [
     "extra"
   ],
-  "title": "system_plugin_add_extraArguments",
   "type": "object"
 }
 ```
@@ -3646,11 +3341,9 @@ Module `system.plugin`. Changes state. Result: `PluginRepair {needs: list[Plugin
     "automatic": {
       "default": false,
       "description": "As the automatic updater asks: try each missing plugin once per version of the plugin that requires it, so a failure isn't retried every half hour.",
-      "title": "Automatic",
       "type": "boolean"
     }
   },
-  "title": "system_plugin_repairArguments",
   "type": "object"
 }
 ```
@@ -3667,11 +3360,9 @@ Module `system.plugin`. Changes state. Result: `PluginRestore {missing: list[Rec
     "confirm": {
       "default": false,
       "description": "Add them back. Without it, only show which recorded plugins are missing.",
-      "title": "Confirm",
       "type": "boolean"
     }
   },
-  "title": "system_plugin_restoreArguments",
   "type": "object"
 }
 ```
@@ -3687,20 +3378,17 @@ Module `system.plugin`. Changes state. Result: `PluginRefresh {distribution: str
   "properties": {
     "distribution": {
       "description": "Distribution name, as `hz system plugin list` shows it.",
-      "title": "Distribution",
       "type": "string"
     },
     "preview": {
       "default": false,
       "description": "Only say whether the update would work; change nothing.",
-      "title": "Preview",
       "type": "boolean"
     }
   },
   "required": [
     "distribution"
   ],
-  "title": "system_plugin_refreshArguments",
   "type": "object"
 }
 ```
@@ -3714,7 +3402,6 @@ Module `system.plugin`. Read-only. Result: `PluginPending {changes: list[PluginP
 ```json
 {
   "properties": {},
-  "title": "system_plugin_pendingArguments",
   "type": "object"
 }
 ```
@@ -3730,14 +3417,12 @@ Module `system.plugin`. Read-only. Result: `PluginOperation {operation_id: strin
   "properties": {
     "operation_id": {
       "description": "Receipt id from a plugin preview.",
-      "title": "Operation Id",
       "type": "string"
     }
   },
   "required": [
     "operation_id"
   ],
-  "title": "system_plugin_operationArguments",
   "type": "object"
 }
 ```
@@ -3753,14 +3438,12 @@ Module `system.plugin`. Changes state. Result: `PluginChange {action: 'add' \| '
   "properties": {
     "distribution": {
       "description": "Distribution name, as `hz system plugin list` shows it.",
-      "title": "Distribution",
       "type": "string"
     }
   },
   "required": [
     "distribution"
   ],
-  "title": "system_plugin_removeArguments",
   "type": "object"
 }
 ```
@@ -3776,14 +3459,12 @@ Module `system.plugin`. Changes state. Result: `PluginChange {action: 'add' \| '
   "properties": {
     "distribution": {
       "description": "Distribution name, as `hz system plugin list` shows it.",
-      "title": "Distribution",
       "type": "string"
     }
   },
   "required": [
     "distribution"
   ],
-  "title": "system_plugin_disableArguments",
   "type": "object"
 }
 ```
@@ -3799,14 +3480,12 @@ Module `system.plugin`. Changes state. Result: `PluginChange {action: 'add' \| '
   "properties": {
     "distribution": {
       "description": "Distribution name, as `hz system plugin list` shows it.",
-      "title": "Distribution",
       "type": "string"
     }
   },
   "required": [
     "distribution"
   ],
-  "title": "system_plugin_enableArguments",
   "type": "object"
 }
 ```
@@ -3820,7 +3499,6 @@ Module `system.plugin`. Read-only. Result: `list[PluginEvent] {at: string, actio
 ```json
 {
   "properties": {},
-  "title": "system_plugin_historyArguments",
   "type": "object"
 }
 ```
@@ -3838,17 +3516,14 @@ Module `system.plugin`. Read-only. Result: `PluginSearch {plugins: list[Availabl
       "default": "",
       "description": "Words that name or describe the plugin, e.g. `calendar`; sent to GitHub's search. All plugins if omitted.",
       "positional": true,
-      "title": "Text",
       "type": "string"
     },
     "refresh": {
       "default": false,
       "description": "Ask GitHub again instead of using the answer kept for the last minute.",
-      "title": "Refresh",
       "type": "boolean"
     }
   },
-  "title": "system_plugin_searchArguments",
   "type": "object"
 }
 ```
@@ -3872,11 +3547,9 @@ Module `system.plugin`. Read-only. Result: `Checklist {module: string \| null, r
         }
       ],
       "default": null,
-      "description": "The module whose playbook it is; every installed playbook's if omitted.",
-      "title": "Module"
+      "description": "The module whose playbook it is; every installed playbook's if omitted."
     }
   },
-  "title": "system_plugin_checklistArguments",
   "type": "object"
 }
 ```
@@ -3903,8 +3576,7 @@ Module `system.plugin`. Changes state. Result: `SetupBind {bindings: list[Bindin
         }
       ],
       "default": null,
-      "description": "Only the playbooks of this plugin distribution; repeat for each. Every plugin's if omitted.",
-      "title": "Plugin"
+      "description": "Only the playbooks of this plugin distribution; repeat for each. Every plugin's if omitted."
     },
     "module": {
       "anyOf": [
@@ -3916,8 +3588,7 @@ Module `system.plugin`. Changes state. Result: `SetupBind {bindings: list[Bindin
         }
       ],
       "default": null,
-      "description": "Only this module's playbook.",
-      "title": "Module"
+      "description": "Only this module's playbook."
     },
     "operation_id": {
       "anyOf": [
@@ -3929,35 +3600,29 @@ Module `system.plugin`. Changes state. Result: `SetupBind {bindings: list[Bindin
         }
       ],
       "default": null,
-      "description": "The plugin operation that installed it, remembered with each binding.",
-      "title": "Operation Id"
+      "description": "The plugin operation that installed it, remembered with each binding."
     },
     "once": {
       "default": false,
       "description": "Consider each playbook once per version of its plugin, as an automatic repair does.",
-      "title": "Once",
       "type": "boolean"
     },
     "decline": {
       "default": false,
       "description": "Write nothing; remember the playbooks as considered, so a repair leaves them.",
-      "title": "Decline",
       "type": "boolean"
     },
     "dry_run": {
       "default": false,
       "description": "Say what it would write; write nothing.",
-      "title": "Dry Run",
       "type": "boolean"
     },
     "automatic": {
       "default": false,
       "description": "As an install or a repair asks: only company, org, site or team plugins bind, and never a binding you undid.",
-      "title": "Automatic",
       "type": "boolean"
     }
   },
-  "title": "system_plugin_bindArguments",
   "type": "object"
 }
 ```
@@ -3973,14 +3638,12 @@ Module `system.plugin`. Changes state. Result: `SetupBind {bindings: list[Bindin
   "properties": {
     "by": {
       "description": "The module whose recommended bindings to remove, e.g. `acme`.",
-      "title": "By",
       "type": "string"
     }
   },
   "required": [
     "by"
   ],
-  "title": "system_plugin_unbindArguments",
   "type": "object"
 }
 ```
@@ -4004,24 +3667,20 @@ Module `system.plugin.docs`. Read-only. Result: `Documentation {pages: list[Plug
         }
       ],
       "default": null,
-      "description": "One plugin, by its short name (`clock`) or distribution (`heinzel-clock`); every one if absent.",
-      "title": "Plugin"
+      "description": "One plugin, by its short name (`clock`) or distribution (`heinzel-clock`); every one if absent."
     },
     "scenes": {
       "default": "docs/scenes.toml",
       "description": "The `docs/scenes.toml` declaring what to record for the plugin (ADR 0082); when the default doesn't exist, a CLI scene is derived from the operations.",
       "format": "path",
-      "title": "Scenes",
       "type": "string"
     },
     "builtin": {
       "default": false,
       "description": "Include Heinzelmännchen's own modules as the page `heinzel`.",
-      "title": "Builtin",
       "type": "boolean"
     }
   },
-  "title": "system_plugin_docs_showArguments",
   "type": "object"
 }
 ```
@@ -4039,7 +3698,6 @@ Module `system.plugin.docs`. Changes state. Result: `BuildResult {directory: str
       "default": "docs/plugins",
       "description": "Where the pages go: one `<distribution>/index.md` each, with an `assets/` beside it.",
       "format": "path",
-      "title": "Directory",
       "type": "string"
     },
     "plugin": {
@@ -4052,36 +3710,30 @@ Module `system.plugin.docs`. Changes state. Result: `BuildResult {directory: str
         }
       ],
       "default": null,
-      "description": "One plugin, by its short name (`clock`) or distribution (`heinzel-clock`); every one if absent.",
-      "title": "Plugin"
+      "description": "One plugin, by its short name (`clock`) or distribution (`heinzel-clock`); every one if absent."
     },
     "scenes": {
       "default": "docs/scenes.toml",
       "description": "The `docs/scenes.toml` declaring what to record for the plugin (ADR 0082); when the default doesn't exist, a CLI scene is derived from the operations.",
       "format": "path",
-      "title": "Scenes",
       "type": "string"
     },
     "builtin": {
       "default": false,
       "description": "Include Heinzelmännchen's own modules as the page `heinzel`.",
-      "title": "Builtin",
       "type": "boolean"
     },
     "index": {
       "default": true,
       "description": "Also write `README.md`, a gallery of the pages built.",
-      "title": "Index",
       "type": "boolean"
     },
     "check": {
       "default": false,
       "description": "Write nothing; report the pages that differ from what would be written, for CI.",
-      "title": "Check",
       "type": "boolean"
     }
   },
-  "title": "system_plugin_docs_buildArguments",
   "type": "object"
 }
 ```
@@ -4105,11 +3757,9 @@ Module `system.prerequisite`. Read-only. Result: `list[PrerequisiteDefinition] {
         }
       ],
       "default": null,
-      "description": "Qualified module that declares the tool; every enabled module if left out.",
-      "title": "Owner"
+      "description": "Qualified module that declares the tool; every enabled module if left out."
     }
   },
-  "title": "system_prerequisite_listArguments",
   "type": "object"
 }
 ```
@@ -4133,8 +3783,7 @@ Module `system.prerequisite`. Read-only. Result: `PrerequisiteReport {ready: boo
         }
       ],
       "default": null,
-      "description": "Qualified module that declares the tool; every enabled module if left out.",
-      "title": "Owner"
+      "description": "Qualified module that declares the tool; every enabled module if left out."
     },
     "context": {
       "default": "setup",
@@ -4144,11 +3793,9 @@ Module `system.prerequisite`. Read-only. Result: `PrerequisiteReport {ready: boo
         "setup",
         "feature"
       ],
-      "title": "Context",
       "type": "string"
     }
   },
-  "title": "system_prerequisite_checkArguments",
   "type": "object"
 }
 ```
@@ -4166,7 +3813,6 @@ Module `system.runner`. Changes state. Result: `AgentResult {runner: string, mod
       "description": "What to ask: a question, or the conversation so far ending with one; nothing is kept between calls.",
       "maxLength": 6000,
       "minLength": 1,
-      "title": "Prompt",
       "type": "string"
     },
     "budget_usd": {
@@ -4180,14 +3826,12 @@ Module `system.runner`. Changes state. Result: `AgentResult {runner: string, mod
         }
       ],
       "default": null,
-      "description": "Most this answer may cost in US dollars, at most the setting system.runner.ask_max_usd.",
-      "title": "Budget Usd"
+      "description": "Most this answer may cost in US dollars, at most the setting system.runner.ask_max_usd."
     }
   },
   "required": [
     "prompt"
   ],
-  "title": "system_runner_askArguments",
   "type": "object"
 }
 ```
@@ -4201,7 +3845,6 @@ Module `system.sound`. Read-only. Result: `SoundList {selected: string, effectiv
 ```json
 {
   "properties": {},
-  "title": "system_sound_listArguments",
   "type": "object"
 }
 ```
@@ -4217,14 +3860,12 @@ Module `system.sound`. Changes state. Result: `SoundList {selected: string, effe
   "properties": {
     "name": {
       "description": "The soundscape to play, one `hz system sound list` shows, or `off`.",
-      "title": "Name",
       "type": "string"
     }
   },
   "required": [
     "name"
   ],
-  "title": "system_sound_useArguments",
   "type": "object"
 }
 ```
@@ -4238,7 +3879,6 @@ Module `system.state`. Read-only. Result: `StateStatus {repository: string \| nu
 ```json
 {
   "properties": {},
-  "title": "system_state_statusArguments",
   "type": "object"
 }
 ```
@@ -4252,7 +3892,6 @@ Module `system.state`. Changes state. Result: `Pushed {repository: string, branc
 ```json
 {
   "properties": {},
-  "title": "system_state_pushArguments",
   "type": "object"
 }
 ```
@@ -4266,7 +3905,6 @@ Module `system.state`. Changes state. Result: `StateStatus {repository: string \
 ```json
 {
   "properties": {},
-  "title": "system_state_resetArguments",
   "type": "object"
 }
 ```
@@ -4280,7 +3918,6 @@ Module `system.theme`. Read-only. Result: `ThemeList {selected: string, themes: 
 ```json
 {
   "properties": {},
-  "title": "system_theme_listArguments",
   "type": "object"
 }
 ```
@@ -4294,7 +3931,6 @@ Module `system.theme`. Read-only. Result: `ThemeSignalsView {daypart: 'dawn' \| 
 ```json
 {
   "properties": {},
-  "title": "system_theme_signalsArguments",
   "type": "object"
 }
 ```
@@ -4310,14 +3946,12 @@ Module `system.theme`. Changes state. Result: `ThemeList {selected: string, them
   "properties": {
     "name": {
       "description": "The theme to use, one `hz system theme list` shows, e.g. `default`.",
-      "title": "Name",
       "type": "string"
     }
   },
   "required": [
     "name"
   ],
-  "title": "system_theme_useArguments",
   "type": "object"
 }
 ```
@@ -4341,11 +3975,9 @@ Module `system.ui`. Read-only. Result: `list[StatusEntry] {id: string, module: s
         }
       ],
       "default": null,
-      "description": "Only this one, by id (`<module>:<name>`), e.g. `clock:primary-zone`.",
-      "title": "Item"
+      "description": "Only this one, by id (`<module>:<name>`), e.g. `clock:primary-zone`."
     }
   },
-  "title": "system_ui_statusArguments",
   "type": "object"
 }
 ```
@@ -4369,11 +4001,9 @@ Module `system.ui`. Read-only. Result: `list[ActionEntry] {id: string, module: s
         }
       ],
       "default": null,
-      "description": "Only this one, by id (`<module>:<name>`), e.g. `clock:primary-zone`.",
-      "title": "Item"
+      "description": "Only this one, by id (`<module>:<name>`), e.g. `clock:primary-zone`."
     }
   },
-  "title": "system_ui_actionsArguments",
   "type": "object"
 }
 ```
@@ -4397,11 +4027,9 @@ Module `system.ui`. Read-only. Result: `list[WidgetEntry] {id: string, module: s
         }
       ],
       "default": null,
-      "description": "Only this one, by id (`<module>:<name>`), e.g. `clock:primary-zone`.",
-      "title": "Item"
+      "description": "Only this one, by id (`<module>:<name>`), e.g. `clock:primary-zone`."
     }
   },
-  "title": "system_ui_widgetsArguments",
   "type": "object"
 }
 ```
@@ -4415,7 +4043,6 @@ Module `system.ui`. Read-only. Result: `list[ViewEntry] {id: string, module: str
 ```json
 {
   "properties": {},
-  "title": "system_ui_viewsArguments",
   "type": "object"
 }
 ```
@@ -4429,7 +4056,6 @@ Module `system.ui`. Read-only. Result: `list[NavEntry] {id: string, module: stri
 ```json
 {
   "properties": {},
-  "title": "system_ui_navigationArguments",
   "type": "object"
 }
 ```
@@ -4443,7 +4069,6 @@ Module `system.ui`. Read-only. Result: `list[Waiting] {id: string, count: intege
 ```json
 {
   "properties": {},
-  "title": "system_ui_waitingArguments",
   "type": "object"
 }
 ```
@@ -4457,7 +4082,6 @@ Module `system.ui`. Read-only. Result: `list[ContributionInfo] {id: string, modu
 ```json
 {
   "properties": {},
-  "title": "system_ui_listArguments",
   "type": "object"
 }
 ```
@@ -4473,7 +4097,6 @@ Module `system.ui`. Changes state. Result: `list[ContributionInfo] {id: string, 
   "properties": {
     "item": {
       "description": "The contribution, by id (`<module>:<name>`), e.g. `clock:primary-zone`.",
-      "title": "Item",
       "type": "string"
     },
     "slot": {
@@ -4486,14 +4109,12 @@ Module `system.ui`. Changes state. Result: `list[ContributionInfo] {id: string, 
         }
       ],
       "default": null,
-      "description": "Where: `footer`, `sidebar`, `header` or `today`; needed when it may show in several.",
-      "title": "Slot"
+      "description": "Where: `footer`, `sidebar`, `header` or `today`; needed when it may show in several."
     }
   },
   "required": [
     "item"
   ],
-  "title": "system_ui_showArguments",
   "type": "object"
 }
 ```
@@ -4509,7 +4130,6 @@ Module `system.ui`. Changes state. Result: `list[ContributionInfo] {id: string, 
   "properties": {
     "item": {
       "description": "The contribution, by id (`<module>:<name>`), e.g. `clock:primary-zone`.",
-      "title": "Item",
       "type": "string"
     },
     "slot": {
@@ -4522,14 +4142,12 @@ Module `system.ui`. Changes state. Result: `list[ContributionInfo] {id: string, 
         }
       ],
       "default": null,
-      "description": "Where: `footer`, `sidebar`, `header` or `today`; needed when it may show in several.",
-      "title": "Slot"
+      "description": "Where: `footer`, `sidebar`, `header` or `today`; needed when it may show in several."
     }
   },
   "required": [
     "item"
   ],
-  "title": "system_ui_hideArguments",
   "type": "object"
 }
 ```
@@ -4545,12 +4163,10 @@ Module `system.ui`. Changes state. Result: `list[ContributionInfo] {id: string, 
   "properties": {
     "item": {
       "description": "The contribution, by id (`<module>:<name>`), e.g. `clock:primary-zone`.",
-      "title": "Item",
       "type": "string"
     },
     "view": {
       "description": "The view, by its `id` in `hz system ui widgets`, e.g. `cores`.",
-      "title": "View",
       "type": "string"
     }
   },
@@ -4558,7 +4174,6 @@ Module `system.ui`. Changes state. Result: `list[ContributionInfo] {id: string, 
     "item",
     "view"
   ],
-  "title": "system_ui_selectArguments",
   "type": "object"
 }
 ```
@@ -4581,11 +4196,9 @@ Module `system.ui`. Changes state. Result: `list[ContributionInfo] {id: string, 
         "header",
         "today"
       ],
-      "title": "Slot",
       "type": "string"
     }
   },
-  "title": "system_ui_restoreArguments",
   "type": "object"
 }
 ```
@@ -4599,7 +4212,6 @@ Module `system.ui`. Read-only. Result: `list[ClickSaving] {plugin: string, on: b
 ```json
 {
   "properties": {},
-  "title": "system_ui_saves_on_clickArguments",
   "type": "object"
 }
 ```
@@ -4615,7 +4227,6 @@ Module `system.ui`. Changes state. Result: `list[ClickSaving] {plugin: string, o
   "properties": {
     "plugin": {
       "description": "The plugin, e.g. `heinzel-example`; `hz` for a built-in module.",
-      "title": "Plugin",
       "type": "string"
     },
     "state": {
@@ -4624,7 +4235,6 @@ Module `system.ui`. Changes state. Result: `list[ClickSaving] {plugin: string, o
         "on",
         "off"
       ],
-      "title": "State",
       "type": "string"
     },
     "operation": {
@@ -4637,15 +4247,13 @@ Module `system.ui`. Changes state. Result: `list[ClickSaving] {plugin: string, o
         }
       ],
       "default": null,
-      "description": "Allow only this action, as `<module>:<operation>` from `hz system ui saves-on-click`.",
-      "title": "Operation"
+      "description": "Allow only this action, as `<module>:<operation>` from `hz system ui saves-on-click`."
     }
   },
   "required": [
     "plugin",
     "state"
   ],
-  "title": "system_ui_save_on_clickArguments",
   "type": "object"
 }
 ```
@@ -4661,7 +4269,6 @@ Module `team`. Changes state. Result: `TeamPlan {operation: 'new' \| 'join' \| '
   "properties": {
     "name": {
       "description": "The team's name: lowercase words joined by dashes, e.g. payments.",
-      "title": "Name",
       "type": "string"
     },
     "github": {
@@ -4674,8 +4281,7 @@ Module `team`. Changes state. Result: `TeamPlan {operation: 'new' \| 'join' \| '
         }
       ],
       "default": null,
-      "description": "Create it on GitHub as this private repository, owner/name; only on this machine if none.",
-      "title": "Github"
+      "description": "Create it on GitHub as this private repository, owner/name; only on this machine if none."
     },
     "roster": {
       "anyOf": [
@@ -4687,13 +4293,11 @@ Module `team`. Changes state. Result: `TeamPlan {operation: 'new' \| 'join' \| '
         }
       ],
       "default": null,
-      "description": "Draft the roster from a GitHub team you can read: github:<org>/<team>, or github:<org>.",
-      "title": "Roster"
+      "description": "Draft the roster from a GitHub team you can read: github:<org>/<team>, or github:<org>."
     },
     "role": {
       "default": "engineering-manager",
       "description": "Your role: one of engineer, engineering-manager, product-manager, program-manager.",
-      "title": "Role",
       "type": "string"
     },
     "handle": {
@@ -4706,8 +4310,7 @@ Module `team`. Changes state. Result: `TeamPlan {operation: 'new' \| 'join' \| '
         }
       ],
       "default": null,
-      "description": "Your handle in the team; defaults to your GitHub login.",
-      "title": "Handle"
+      "description": "Your handle in the team; defaults to your GitHub login."
     },
     "login": {
       "anyOf": [
@@ -4719,20 +4322,17 @@ Module `team`. Changes state. Result: `TeamPlan {operation: 'new' \| 'join' \| '
         }
       ],
       "default": null,
-      "description": "Your GitHub login, when `gh` isn't signed in; asked of `gh api user` otherwise.",
-      "title": "Login"
+      "description": "Your GitHub login, when `gh` isn't signed in; asked of `gh api user` otherwise."
     },
     "yes": {
       "default": false,
       "description": "Carry out the steps that wait for you: remote changes, and making the team yours.",
-      "title": "Yes",
       "type": "boolean"
     }
   },
   "required": [
     "name"
   ],
-  "title": "team_newArguments",
   "type": "object"
 }
 ```
@@ -4748,13 +4348,11 @@ Module `team`. Changes state. Result: `TeamPlan {operation: 'new' \| 'join' \| '
   "properties": {
     "url": {
       "description": "The team repository's URL, the invite: https, ssh or a local path.",
-      "title": "Url",
       "type": "string"
     },
     "propose": {
       "default": false,
       "description": "When the roster doesn't list you, open a pull request adding you; owners merge it.",
-      "title": "Propose",
       "type": "boolean"
     },
     "handle": {
@@ -4767,13 +4365,11 @@ Module `team`. Changes state. Result: `TeamPlan {operation: 'new' \| 'join' \| '
         }
       ],
       "default": null,
-      "description": "Your handle: the roster entry that is you when it has no login yet, or the one to propose.",
-      "title": "Handle"
+      "description": "Your handle: the roster entry that is you when it has no login yet, or the one to propose."
     },
     "role": {
       "default": "engineer",
       "description": "Your role when you propose to be added: one of engineer, engineering-manager, product-manager, program-manager.",
-      "title": "Role",
       "type": "string"
     },
     "login": {
@@ -4786,20 +4382,17 @@ Module `team`. Changes state. Result: `TeamPlan {operation: 'new' \| 'join' \| '
         }
       ],
       "default": null,
-      "description": "Your GitHub login, when `gh` isn't signed in; asked of `gh api user` otherwise.",
-      "title": "Login"
+      "description": "Your GitHub login, when `gh` isn't signed in; asked of `gh api user` otherwise."
     },
     "yes": {
       "default": false,
       "description": "Carry out the steps that wait for you: remote changes, and making the team yours.",
-      "title": "Yes",
       "type": "boolean"
     }
   },
   "required": [
     "url"
   ],
-  "title": "team_joinArguments",
   "type": "object"
 }
 ```
@@ -4815,7 +4408,6 @@ Module `team`. Changes state. Result: `TeamPlan {operation: 'new' \| 'join' \| '
   "properties": {
     "handle": {
       "description": "Their handle: lowercase letters, digits, dashes.",
-      "title": "Handle",
       "type": "string"
     },
     "login": {
@@ -4828,19 +4420,16 @@ Module `team`. Changes state. Result: `TeamPlan {operation: 'new' \| 'join' \| '
         }
       ],
       "default": null,
-      "description": "Their GitHub login; an owner needs one.",
-      "title": "Login"
+      "description": "Their GitHub login; an owner needs one."
     },
     "role": {
       "default": "engineer",
       "description": "Their role: one of engineer, engineering-manager, product-manager, program-manager.",
-      "title": "Role",
       "type": "string"
     },
     "owner": {
       "default": false,
       "description": "Make them an owner: they approve roster changes.",
-      "title": "Owner",
       "type": "boolean"
     },
     "by": {
@@ -4853,20 +4442,17 @@ Module `team`. Changes state. Result: `TeamPlan {operation: 'new' \| 'join' \| '
         }
       ],
       "default": null,
-      "description": "Your own GitHub login, when `gh` isn't signed in as you.",
-      "title": "By"
+      "description": "Your own GitHub login, when `gh` isn't signed in as you."
     },
     "yes": {
       "default": false,
       "description": "Carry out the steps that wait for you: remote changes, and making the team yours.",
-      "title": "Yes",
       "type": "boolean"
     }
   },
   "required": [
     "handle"
   ],
-  "title": "team_addArguments",
   "type": "object"
 }
 ```
@@ -4880,7 +4466,6 @@ Module `team`. Read-only. Result: `TeamShow {repository: string \| null, checkou
 ```json
 {
   "properties": {},
-  "title": "team_showArguments",
   "type": "object"
 }
 ```
@@ -4897,14 +4482,12 @@ Module `team`. Changes state. Result: `Adopted {repository: string \| null, chec
     "path": {
       "description": "A checkout of your team repository you already have.",
       "format": "path",
-      "title": "Path",
       "type": "string"
     }
   },
   "required": [
     "path"
   ],
-  "title": "team_adoptArguments",
   "type": "object"
 }
 ```
@@ -4926,7 +4509,6 @@ Module `tracker`. Read-only. Result: `WorkItems {items: list[WorkItem], since: s
         "closed",
         "all"
       ],
-      "title": "Which",
       "type": "string"
     },
     "project": {
@@ -4940,15 +4522,13 @@ Module `tracker`. Read-only. Result: `WorkItems {items: list[WorkItem], since: s
         }
       ],
       "default": null,
-      "description": "One of the projects in your settings; left out, a read looks in all of them.",
-      "title": "Project"
+      "description": "One of the projects in your settings; left out, a read looks in all of them."
     },
     "days": {
       "default": 90,
       "description": "Only what changed within this many days.",
       "maximum": 3650,
       "minimum": 1,
-      "title": "Days",
       "type": "integer"
     },
     "limit": {
@@ -4956,11 +4536,9 @@ Module `tracker`. Read-only. Result: `WorkItems {items: list[WorkItem], since: s
       "description": "At most this many, the one that changed last first.",
       "maximum": 200,
       "minimum": 1,
-      "title": "Limit",
       "type": "integer"
     }
   },
-  "title": "tracker_listArguments",
   "type": "object"
 }
 ```
@@ -4978,14 +4556,12 @@ Module `tracker`. Read-only. Result: `WorkItem {key: string, title: string, proj
       "description": "The work item's key, e.g. `APP-123`.",
       "maxLength": 200,
       "minLength": 1,
-      "title": "Key",
       "type": "string"
     }
   },
   "required": [
     "key"
   ],
-  "title": "tracker_showArguments",
   "type": "object"
 }
 ```
@@ -5003,14 +4579,12 @@ Module `tracker`. Changes state. Result: `WorkItem {key: string, title: string, 
       "description": "What it is about, in one line.",
       "maxLength": 200,
       "minLength": 1,
-      "title": "Title",
       "type": "string"
     },
     "text": {
       "default": "",
       "description": "What should happen, or what is broken and how to see it.",
       "maxLength": 20000,
-      "title": "Text",
       "type": "string"
     },
     "kind": {
@@ -5021,7 +4595,6 @@ Module `tracker`. Changes state. Result: `WorkItem {key: string, title: string, 
         "wish",
         "bug"
       ],
-      "title": "Kind",
       "type": "string"
     },
     "project": {
@@ -5036,14 +4609,12 @@ Module `tracker`. Changes state. Result: `WorkItem {key: string, title: string, 
       ],
       "default": null,
       "description": "One of the projects in your settings; the first one if left out.",
-      "title": "Project",
       "x-from-setting": "projects"
     }
   },
   "required": [
     "title"
   ],
-  "title": "tracker_fileArguments",
   "type": "object"
 }
 ```
@@ -5061,14 +4632,12 @@ Module `tracker`. Changes state. Result: `WorkItem {key: string, title: string, 
       "description": "The work item's key, e.g. `APP-123`.",
       "maxLength": 200,
       "minLength": 1,
-      "title": "Key",
       "type": "string"
     },
     "text": {
       "description": "What the note says.",
       "maxLength": 20000,
       "minLength": 1,
-      "title": "Text",
       "type": "string"
     }
   },
@@ -5076,7 +4645,6 @@ Module `tracker`. Changes state. Result: `WorkItem {key: string, title: string, 
     "key",
     "text"
   ],
-  "title": "tracker_noteArguments",
   "type": "object"
 }
 ```
@@ -5090,7 +4658,6 @@ Module `ui.browser`. Read-only. Result: `BrowserTabs {notice: string, available:
 ```json
 {
   "properties": {},
-  "title": "ui_browser_tabsArguments",
   "type": "object"
 }
 ```
@@ -5114,11 +4681,9 @@ Module `ui.browser`. Changes state. Result: `BrowserTab {notice: string, id: str
         }
       ],
       "default": null,
-      "description": "A public https:// address to open; empty for a blank tab.",
-      "title": "Url"
+      "description": "A public https:// address to open; empty for a blank tab."
     }
   },
-  "title": "ui_browser_openArguments",
   "type": "object"
 }
 ```
@@ -5135,14 +4700,12 @@ Module `ui.browser`. Changes state. Result: `TabClosed {tab: string, closed: Tru
     "tab": {
       "description": "The tab's id from ui_browser_tabs or ui_browser_open.",
       "pattern": "^t-[0-9a-f]{8}$",
-      "title": "Tab",
       "type": "string"
     }
   },
   "required": [
     "tab"
   ],
-  "title": "ui_browser_closeArguments",
   "type": "object"
 }
 ```
@@ -5159,7 +4722,6 @@ Module `ui.browser`. Changes state. Result: `BrowserTab {notice: string, id: str
     "tab": {
       "description": "The tab's id from ui_browser_tabs or ui_browser_open.",
       "pattern": "^t-[0-9a-f]{8}$",
-      "title": "Tab",
       "type": "string"
     },
     "url": {
@@ -5172,8 +4734,7 @@ Module `ui.browser`. Changes state. Result: `BrowserTab {notice: string, id: str
         }
       ],
       "default": null,
-      "description": "A public https:// address to go to.",
-      "title": "Url"
+      "description": "A public https:// address to go to."
     },
     "to": {
       "anyOf": [
@@ -5190,14 +4751,12 @@ Module `ui.browser`. Changes state. Result: `BrowserTab {notice: string, id: str
         }
       ],
       "default": null,
-      "description": "Instead of a url: back, forward or reload.",
-      "title": "To"
+      "description": "Instead of a url: back, forward or reload."
     }
   },
   "required": [
     "tab"
   ],
-  "title": "ui_browser_navigateArguments",
   "type": "object"
 }
 ```
@@ -5214,7 +4773,6 @@ Module `ui.browser`. Read-only. Result: `PageContent {notice: string, tab: strin
     "tab": {
       "description": "The tab's id from ui_browser_tabs or ui_browser_open.",
       "pattern": "^t-[0-9a-f]{8}$",
-      "title": "Tab",
       "type": "string"
     },
     "filter": {
@@ -5224,7 +4782,6 @@ Module `ui.browser`. Read-only. Result: `PageContent {notice: string, tab: strin
         "all",
         "interactive"
       ],
-      "title": "Filter",
       "type": "string"
     },
     "ref": {
@@ -5238,22 +4795,19 @@ Module `ui.browser`. Read-only. Result: `PageContent {notice: string, tab: strin
         }
       ],
       "default": null,
-      "description": "An element's ref from ui_browser_read, such as ref_12.",
-      "title": "Ref"
+      "description": "An element's ref from ui_browser_read, such as ref_12."
     },
     "max_chars": {
       "default": 12000,
       "description": "Cut the content after this many characters.",
       "maximum": 18000,
       "minimum": 200,
-      "title": "Max Chars",
       "type": "integer"
     }
   },
   "required": [
     "tab"
   ],
-  "title": "ui_browser_readArguments",
   "type": "object"
 }
 ```
@@ -5270,7 +4824,6 @@ Module `ui.browser`. Read-only. Result: `PageContent {notice: string, tab: strin
     "tab": {
       "description": "The tab's id from ui_browser_tabs or ui_browser_open.",
       "pattern": "^t-[0-9a-f]{8}$",
-      "title": "Tab",
       "type": "string"
     },
     "max_chars": {
@@ -5278,14 +4831,12 @@ Module `ui.browser`. Read-only. Result: `PageContent {notice: string, tab: strin
       "description": "Cut the content after this many characters.",
       "maximum": 18000,
       "minimum": 200,
-      "title": "Max Chars",
       "type": "integer"
     }
   },
   "required": [
     "tab"
   ],
-  "title": "ui_browser_textArguments",
   "type": "object"
 }
 ```
@@ -5302,7 +4853,6 @@ Module `ui.browser`. Read-only. Result: `PageImage {notice: string, tab: string,
     "tab": {
       "description": "The tab's id from ui_browser_tabs or ui_browser_open.",
       "pattern": "^t-[0-9a-f]{8}$",
-      "title": "Tab",
       "type": "string"
     },
     "scale": {
@@ -5310,14 +4860,12 @@ Module `ui.browser`. Read-only. Result: `PageImage {notice: string, tab: string,
       "description": "Size of the picture, 0.1 to 1.",
       "maximum": 1.0,
       "minimum": 0.1,
-      "title": "Scale",
       "type": "number"
     }
   },
   "required": [
     "tab"
   ],
-  "title": "ui_browser_screenshotArguments",
   "type": "object"
 }
 ```
@@ -5334,7 +4882,6 @@ Module `ui.browser`. Read-only. Result: `InputDone {notice: string, tab: string,
     "tab": {
       "description": "The tab's id from ui_browser_tabs or ui_browser_open.",
       "pattern": "^t-[0-9a-f]{8}$",
-      "title": "Tab",
       "type": "string"
     },
     "direction": {
@@ -5346,7 +4893,6 @@ Module `ui.browser`. Read-only. Result: `InputDone {notice: string, tab: string,
         "left",
         "right"
       ],
-      "title": "Direction",
       "type": "string"
     },
     "amount": {
@@ -5354,7 +4900,6 @@ Module `ui.browser`. Read-only. Result: `InputDone {notice: string, tab: string,
       "description": "How far, in steps of about 100 pixels.",
       "maximum": 20,
       "minimum": 1,
-      "title": "Amount",
       "type": "integer"
     },
     "ref": {
@@ -5368,8 +4913,7 @@ Module `ui.browser`. Read-only. Result: `InputDone {notice: string, tab: string,
         }
       ],
       "default": null,
-      "description": "An element's ref from ui_browser_read, such as ref_12.",
-      "title": "Ref"
+      "description": "An element's ref from ui_browser_read, such as ref_12."
     },
     "x": {
       "anyOf": [
@@ -5383,8 +4927,7 @@ Module `ui.browser`. Read-only. Result: `InputDone {notice: string, tab: string,
         }
       ],
       "default": null,
-      "description": "Pixels from the tab's left or top edge.",
-      "title": "X"
+      "description": "Pixels from the tab's left or top edge."
     },
     "y": {
       "anyOf": [
@@ -5398,14 +4941,12 @@ Module `ui.browser`. Read-only. Result: `InputDone {notice: string, tab: string,
         }
       ],
       "default": null,
-      "description": "Pixels from the tab's left or top edge.",
-      "title": "Y"
+      "description": "Pixels from the tab's left or top edge."
     }
   },
   "required": [
     "tab"
   ],
-  "title": "ui_browser_scrollArguments",
   "type": "object"
 }
 ```
@@ -5422,7 +4963,6 @@ Module `ui.browser`. Changes state. Result: `InputDone {notice: string, tab: str
     "tab": {
       "description": "The tab's id from ui_browser_tabs or ui_browser_open.",
       "pattern": "^t-[0-9a-f]{8}$",
-      "title": "Tab",
       "type": "string"
     },
     "ref": {
@@ -5436,8 +4976,7 @@ Module `ui.browser`. Changes state. Result: `InputDone {notice: string, tab: str
         }
       ],
       "default": null,
-      "description": "An element's ref from ui_browser_read, such as ref_12.",
-      "title": "Ref"
+      "description": "An element's ref from ui_browser_read, such as ref_12."
     },
     "x": {
       "anyOf": [
@@ -5451,8 +4990,7 @@ Module `ui.browser`. Changes state. Result: `InputDone {notice: string, tab: str
         }
       ],
       "default": null,
-      "description": "Pixels from the tab's left or top edge.",
-      "title": "X"
+      "description": "Pixels from the tab's left or top edge."
     },
     "y": {
       "anyOf": [
@@ -5466,8 +5004,7 @@ Module `ui.browser`. Changes state. Result: `InputDone {notice: string, tab: str
         }
       ],
       "default": null,
-      "description": "Pixels from the tab's left or top edge.",
-      "title": "Y"
+      "description": "Pixels from the tab's left or top edge."
     },
     "button": {
       "default": "left",
@@ -5477,7 +5014,6 @@ Module `ui.browser`. Changes state. Result: `InputDone {notice: string, tab: str
         "right",
         "middle"
       ],
-      "title": "Button",
       "type": "string"
     },
     "count": {
@@ -5485,7 +5021,6 @@ Module `ui.browser`. Changes state. Result: `InputDone {notice: string, tab: str
       "description": "1 for a click, 2 for a double click.",
       "maximum": 3,
       "minimum": 1,
-      "title": "Count",
       "type": "integer"
     },
     "modifiers": {
@@ -5507,8 +5042,7 @@ Module `ui.browser`. Changes state. Result: `InputDone {notice: string, tab: str
         }
       ],
       "default": null,
-      "description": "Keys held during the click.",
-      "title": "Modifiers"
+      "description": "Keys held during the click."
     },
     "expected": {
       "anyOf": [
@@ -5521,14 +5055,12 @@ Module `ui.browser`. Changes state. Result: `InputDone {notice: string, tab: str
         }
       ],
       "default": null,
-      "description": "Leave empty. hz sets it on a confirmed action, so it runs on exactly the target shown.",
-      "title": "Expected"
+      "description": "Leave empty. hz sets it on a confirmed action, so it runs on exactly the target shown."
     }
   },
   "required": [
     "tab"
   ],
-  "title": "ui_browser_clickArguments",
   "type": "object"
 }
 ```
@@ -5545,14 +5077,12 @@ Module `ui.browser`. Changes state. Result: `InputDone {notice: string, tab: str
     "tab": {
       "description": "The tab's id from ui_browser_tabs or ui_browser_open.",
       "pattern": "^t-[0-9a-f]{8}$",
-      "title": "Tab",
       "type": "string"
     },
     "text": {
       "description": "The text to type.",
       "maxLength": 10000,
       "minLength": 1,
-      "title": "Text",
       "type": "string"
     },
     "ref": {
@@ -5566,8 +5096,7 @@ Module `ui.browser`. Changes state. Result: `InputDone {notice: string, tab: str
         }
       ],
       "default": null,
-      "description": "An element's ref from ui_browser_read, such as ref_12.",
-      "title": "Ref"
+      "description": "An element's ref from ui_browser_read, such as ref_12."
     },
     "expected": {
       "anyOf": [
@@ -5580,15 +5109,13 @@ Module `ui.browser`. Changes state. Result: `InputDone {notice: string, tab: str
         }
       ],
       "default": null,
-      "description": "Leave empty. hz sets it on a confirmed action, so it runs on exactly the target shown.",
-      "title": "Expected"
+      "description": "Leave empty. hz sets it on a confirmed action, so it runs on exactly the target shown."
     }
   },
   "required": [
     "tab",
     "text"
   ],
-  "title": "ui_browser_typeArguments",
   "type": "object"
 }
 ```
@@ -5605,13 +5132,11 @@ Module `ui.browser`. Changes state. Result: `InputDone {notice: string, tab: str
     "tab": {
       "description": "The tab's id from ui_browser_tabs or ui_browser_open.",
       "pattern": "^t-[0-9a-f]{8}$",
-      "title": "Tab",
       "type": "string"
     },
     "keys": {
       "description": "One key or chord, such as Enter, Tab, ArrowDown or ctrl+a.",
       "pattern": "^((ctrl|control|alt|option|shift|meta|cmd|command)\\+){0,4}[A-Za-z0-9]{1,20}$",
-      "title": "Keys",
       "type": "string"
     },
     "expected": {
@@ -5625,15 +5150,13 @@ Module `ui.browser`. Changes state. Result: `InputDone {notice: string, tab: str
         }
       ],
       "default": null,
-      "description": "Leave empty. hz sets it on a confirmed action, so it runs on exactly the target shown.",
-      "title": "Expected"
+      "description": "Leave empty. hz sets it on a confirmed action, so it runs on exactly the target shown."
     }
   },
   "required": [
     "tab",
     "keys"
   ],
-  "title": "ui_browser_keyArguments",
   "type": "object"
 }
 ```

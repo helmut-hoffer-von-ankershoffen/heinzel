@@ -23,9 +23,9 @@ Installed with `hz`: the runtime dependencies of the core and of every first-par
 | [attrs](#attrs-2610) | 26.1.0 | MIT |
 | [cffi](#cffi-211) | 2.1.1 | MIT-0 |
 | [click](#click-850) | 8.5.0 | BSD-3-Clause |
-| [croniter](#croniter-700) | 7.0.0 | MIT |
+| [croniter](#croniter-800) | 8.0.0 | MIT |
 | [cryptography](#cryptography-5101) | 51.0.1 | Apache-2.0 OR BSD-3-Clause |
-| [fastapi](#fastapi-01680) | 0.168.0 | MIT |
+| [fastapi](#fastapi-01683) | 0.168.3 | MIT |
 | [genai-prices](#genai-prices-041) | 0.4.1 | MIT |
 | [griffelib](#griffelib-241) | 2.4.1 | ISC |
 | [h11](#h11-0160) | 0.16.0 | MIT |
@@ -41,13 +41,13 @@ Installed with `hz`: the runtime dependencies of the core and of every first-par
 | [keyring](#keyring-2570) | 25.7.0 | MIT |
 | [logfire-api](#logfire-api-530) | 5.3.0 | MIT |
 | [markdown-it-py](#markdown-it-py-420) | 4.2.0 | MIT |
-| [mcp](#mcp-230) | 2.3.0 | MIT |
-| [mcp-types](#mcp-types-230) | 2.3.0 | MIT |
+| [mcp](#mcp-240) | 2.4.0 | MIT |
+| [mcp-types](#mcp-types-240) | 2.4.0 | MIT |
 | [mdurl](#mdurl-012) | 0.1.2 | MIT |
 | [more-itertools](#more-itertools-1121) | 11.2.1 | MIT |
 | [opentelemetry-api](#opentelemetry-api-1452) | 1.45.2 | Apache-2.0 |
 | [packaging](#packaging-263) | 26.3 | Apache-2.0 OR BSD-2-Clause |
-| [platformdirs](#platformdirs-41410) | 4.14.10 | MIT |
+| [platformdirs](#platformdirs-4160) | 4.16.0 | MIT |
 | [pluggy](#pluggy-170) | 1.7.0 | MIT |
 | [psutil](#psutil-722) | 7.2.2 | BSD-3-Clause |
 | [pycparser](#pycparser-312) | 3.12 | BSD-3-Clause |
@@ -61,7 +61,7 @@ Installed with `hz`: the runtime dependencies of the core and of every first-par
 | [python-dateutil](#python-dateutil-300) | 3.0.0 | Apache-2.0 OR BSD |
 | [python-dotenv](#python-dotenv-124) | 1.2.4 | BSD-3-Clause |
 | [python-multipart](#python-multipart-0032) | 0.0.32 | Apache-2.0 |
-| [pyyaml](#pyyaml-604) | 6.0.4 | MIT |
+| [pyyaml](#pyyaml-605) | 6.0.5 | MIT |
 | [referencing](#referencing-0370) | 0.37.0 | MIT |
 | [rich](#rich-1500) | 15.0.0 | MIT |
 | [rpds-py](#rpds-py-202691) | 2026.9.1 | MIT |
@@ -72,12 +72,12 @@ Installed with `hz`: the runtime dependencies of the core and of every first-par
 | [starlette](#starlette-190) | 1.9.0 | BSD-3-Clause |
 | [tomlkit](#tomlkit-0153) | 0.15.3 | MIT |
 | [truststore](#truststore-0105) | 0.10.5 | MIT |
-| [typer](#typer-0293) | 0.29.3 | MIT |
+| [typer](#typer-0295) | 0.29.5 | MIT |
 | [typing-extensions](#typing-extensions-4160) | 4.16.0 | PSF-2.0 |
 | [typing-inspection](#typing-inspection-044) | 0.4.4 | MIT |
 | [tzdata](#tzdata-20265) | 2026.5 | Apache-2.0 |
 | [uv](#uv-0137) | 0.13.7 | MIT OR Apache-2.0 |
-| [uvicorn](#uvicorn-0560) | 0.56.0 | BSD-3-Clause |
+| [uvicorn](#uvicorn-0580) | 0.58.0 | BSD-3-Clause |
 | [wsproto](#wsproto-132) | 1.3.2 | MIT |
 
 ### annotated-doc 0.0.5
@@ -290,7 +290,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 </details>
 
-### croniter 7.0.0
+### croniter 8.0.0
 
 - License: MIT
 - Homepage: <https://github.com/pallets-eco/croniter>
@@ -566,7 +566,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 </details>
 
-### fastapi 0.168.0
+### fastapi 0.168.3
 
 - License: MIT
 - Homepage: <https://github.com/fastapi/fastapi>
@@ -1099,7 +1099,7 @@ OTHER DEALINGS IN THE SOFTWARE.
 
 </details>
 
-### mcp 2.3.0
+### mcp 2.4.0
 
 - License: MIT
 - Homepage: <https://github.com/modelcontextprotocol/python-sdk>
@@ -1133,7 +1133,7 @@ SOFTWARE.
 
 </details>
 
-### mcp-types 2.3.0
+### mcp-types 2.4.0
 
 - License: MIT
 - Homepage: <https://github.com/modelcontextprotocol/python-sdk>
@@ -1699,7 +1699,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 </details>
 
-### platformdirs 4.14.10
+### platformdirs 4.16.0
 
 - License: MIT
 - Homepage: <https://github.com/tox-dev/platformdirs>
@@ -2412,7 +2412,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 </details>
 
-### pyyaml 6.0.4
+### pyyaml 6.0.5
 
 - License: MIT
 - Homepage: <https://github.com/yaml/pyyaml>
@@ -2783,7 +2783,7 @@ THE SOFTWARE.
 
 </details>
 
-### typer 0.29.3
+### typer 0.29.5
 
 - License: MIT
 - Homepage: <https://github.com/fastapi/typer>
@@ -3622,7 +3622,7 @@ SOFTWARE.
 
 </details>
 
-### uvicorn 0.56.0
+### uvicorn 0.58.0
 
 - License: BSD-3-Clause
 - Homepage: <https://github.com/Kludex/uvicorn>
