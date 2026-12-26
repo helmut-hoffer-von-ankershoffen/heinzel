@@ -131,8 +131,9 @@ describe("the line of what it does", () => {
     const panel = await chat();
     await user.type(await panel.findByLabelText("Message Helmi"), "Read my letters");
     await user.click(panel.getByRole("button", { name: "Send" }));
+    // With the press already, and once: the line says that it is being sent.
     expect(await panel.findByText("Sending…")).toBeInTheDocument();
-    expect(line()).toBeNull();
+    expect(line()).toHaveTextContent("Sending…");
     expect(panel.getByRole("button", { name: "Send" })).toBeDisabled(); // nothing to stop yet
     accept();
     expect(await panel.findByText("Thinking")).toBeInTheDocument();
