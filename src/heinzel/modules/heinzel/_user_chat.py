@@ -26,6 +26,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._turn_pace",
     "heinzel.modules.heinzel._turn_progress",
     "heinzel.modules.heinzel._turn_stop",
+    "heinzel.modules.heinzel._unanswered",
 ]
 
 import asyncio
@@ -77,6 +78,7 @@ from heinzel.modules.heinzel._turn_progress import (
     where_it_stands,
 )
 from heinzel.modules.heinzel._turn_stop import TurnWork, ask_to_stop, read_for_attempt
+from heinzel.modules.heinzel._unanswered import NEVER_ANSWERED, left_unstarted
 from heinzel.modules.heinzel._user_chat_models import (
     UserChatAnswer,
     UserToolActivity,
@@ -320,7 +322,7 @@ class UserChatService:
         matches = [event for event in events if event.kind == "message.accepted" and event.key == f"message-{request}"]
         allowed_origins = _HEADS
         if allow_daemon_origin:
-            allowed_origins = _ANSWERED | frozenset(["daemon"])
+            allowed_origins = _ANSWERED | frozenset(["daemon", NEVER_ANSWERED])
         elif allow_chat_origin:
             allowed_origins = _ANSWERED
         if (
@@ -682,17 +684,7 @@ class UserChatService:
             unstarted = event.data.get("unstarted") is True
             accepted = next(e for e in events if e.kind == "message.accepted" and e.key == f"message-{request}")
             if (
-                (
-                    unstarted
-                    and (
-                        starts
-                        or event.seq <= accepted.seq
-                        or not (
-                            accepted.data.get("origin") == "daemon"
-                            or (accepted.data.get("origin") in _HEADS and event.data.get("expired_input") is True)
-                        )
-                    )
-                )
+                (unstarted and (starts or event.seq <= accepted.seq or not left_unstarted(accepted, event, _HEADS)))
                 or (
                     not unstarted
                     and (len(starts) != 1 or event.seq <= starts[0].seq or starts[0].data.get("message_id") != request)

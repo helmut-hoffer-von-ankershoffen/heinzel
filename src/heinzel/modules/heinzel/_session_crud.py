@@ -8,6 +8,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._session_bodies",
     "heinzel.modules.heinzel._session_check_in",
     "heinzel.modules.heinzel._session_protocol",
+    "heinzel.modules.heinzel._unanswered",
 ]
 
 import base64
@@ -76,6 +77,7 @@ from heinzel.modules.heinzel._session_models import (
     WakeScheduleView,
 )
 from heinzel.modules.heinzel._session_protocol import SessionRepository
+from heinzel.modules.heinzel._unanswered import require_somebody_answers
 from heinzel.spec._model import BaseModel
 
 _VISIBLE_KINDS = {"message.accepted", "message.replied", "agent.schedule-failed", "draft.workflow-message"}
@@ -570,7 +572,7 @@ class SessionCrud(ApprovalIssuer):
         """Accept under the control lock the caller holds, retaining a creation prompt's first inbox position.
 
         Raises:
-            HeinzelError: If an initial prompt is pending or exact request terms changed.
+            HeinzelError: If an initial prompt is pending, exact request terms changed, or nobody would ever answer.
         """
         digest = _digest(request.model_dump(mode="json"))
         events = self.repository.control_read(session_id).events
@@ -594,17 +596,12 @@ class SessionCrud(ApprovalIssuer):
                 raise HeinzelError(msg)
             event = prior
         else:
+            origin = _ORIGIN.validate_python(self.repository.authentication, strict=True)
+            require_somebody_answers(origin)
+            kept: dict[str, JsonValue] = {"message_id": request.request_id, "request_hash": digest, "origin": origin}
             body = immutable_body(writer, "inbox", request.model_dump(mode="json"), control=True)
-            event = writer.append(
-                "message.accepted",
-                key=f"message-{request.request_id}",
-                data={
-                    "message_id": request.request_id,
-                    "request_hash": digest,
-                    "origin": _ORIGIN.validate_python(self.repository.authentication, strict=True),
-                    **body.model_dump(mode="json"),
-                },
-            )
+            kept |= body.model_dump(mode="json")
+            event = writer.append("message.accepted", key=f"message-{request.request_id}", data=kept)
         return MessageAccepted(
             request_id=request.request_id, session_id=session_id, disposition="queued", inbox_position=event.seq
         )

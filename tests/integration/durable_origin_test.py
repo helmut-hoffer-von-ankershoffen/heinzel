@@ -31,16 +31,19 @@ def test_actual_web_mcp_daemon_origin_and_exact_cross_head_replay(make_kernel, t
         "mcp", kernel, "heinzel.chat", session_id=session, request_id="web-message", message="private text"
     )
     assert replay.error_kind is None, replay.detail
-    result = operate("mcp", kernel, "heinzel.chat", session_id=session, request_id="mcp-message", message="mcp private")
-    assert result.error_kind is None, result.detail
+    refused = operate(
+        "mcp", kernel, "heinzel.chat", session_id=session, request_id="mcp-message", message="mcp private"
+    )
+    assert refused.error_kind is not None
+    assert "Nothing was sent" in str(refused.detail)
     current = kernel.resolve(CurrentUser)
     with current.local("daemon"):
         repo = PersonalSessionRepository(current)
         service = kernel.resolve(SessionCrud)
         service.accept(session, MessageRequest(request_id="daemon-message", text="daemon private"))
         events = [event for event in repo.control_read(session).events if event.kind == "message.accepted"]
-        assert [event.data["origin"] for event in events] == ["web-session", "mcp-stdio", "daemon"]
-        assert len(events) == 3
+        assert [event.data["origin"] for event in events] == ["web-session", "daemon"]
+        assert len(events) == 2
         encoded = json.dumps([event.data for event in events])
         assert "private text" not in encoded
         assert "mcp private" not in encoded
@@ -48,7 +51,7 @@ def test_actual_web_mcp_daemon_origin_and_exact_cross_head_replay(make_kernel, t
         assert "credential_id" not in encoded
         assert "audience" not in encoded
         messages = service.snapshot(session).messages
-        assert [message.origin for message in messages] == ["web-session", "mcp-stdio", "daemon"]
+        assert [message.origin for message in messages] == ["web-session", "daemon"]
         with pytest.raises(HeinzelError):
             service.accept(session, MessageRequest(request_id="web-message", text="changed payload"))
         stranger = CallIdentity(Principal("u-" + "a" * 32), "api-bearer", "private-secret-id", "private", frozenset())
