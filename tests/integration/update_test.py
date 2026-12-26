@@ -12,6 +12,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from packaging.version import Version
 from typer.testing import CliRunner
 
 from heinzel import __version__
@@ -165,9 +166,16 @@ def env(tmp_path, monkeypatch):
 
 
 def github_releases(monkeypatch, *tags):
+    """GitHub with the releases `tags`; its Latest, which Stable takes (ADR 0209), is the highest final one."""
+    releases = "https://api.github.com/repos/example-org/heinzel/releases"
+
     def get_json(url, token, timeout):
-        assert url == "https://api.github.com/repos/example-org/heinzel/releases?per_page=32&page=1"
         assert token is None
+        if url == f"{releases}/latest":
+            newest = max((tag for tag in tags if not Version(tag).is_prerelease), key=Version)
+            page = f"https://github.com/example-org/heinzel/releases/tag/{newest}"
+            return {"tag_name": newest, "html_url": page, "draft": False, "prerelease": False}
+        assert url == f"{releases}?per_page=32&page=1"
         return [{"tag_name": tag, "draft": False, "prerelease": False} for tag in tags]
 
     monkeypatch.setattr(_github, "get_json", get_json)
