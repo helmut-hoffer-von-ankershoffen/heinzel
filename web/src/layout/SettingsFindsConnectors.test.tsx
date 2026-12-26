@@ -61,7 +61,7 @@ const server = {
   status: "ready",
   enabled: true,
   scope: "user",
-  source: "code",
+  source: "code-user",
   origin: null,
   transport: "http",
   auth: "env",
@@ -70,9 +70,9 @@ const server = {
 function open() {
   mockApi({
     ...shell,
-    "GET /system/config/show": report,
-    "GET /system/plugin/list": [brave],
-    "GET /system/claude/list": { servers: [server], skills: [], skipped: [], connectors: 0, notice: null },
+    "/api/system/config/show": report,
+    "/api/system/plugin/list": [brave],
+    "/api/system/claude/list": { servers: [server], skills: [], skipped: [], connectors: 0, notice: null },
   });
   return renderAt("/?settings=appearance");
 }
