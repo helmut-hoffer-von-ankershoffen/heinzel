@@ -1302,6 +1302,13 @@ def test_calendar_expired_sign_in_pane_never_covers_the_panel_buttons(environmen
 
 
 @pytest.mark.timeout(600)
+def test_one_press_signs_a_calendar_in_again_from_any_device(environment, tmp_path):
+    """The button stands on Today's card at 390, 820 and 1280 px; what opens where is said, and the day comes back."""
+    env, _recorded = environment
+    run_calendar_journey(env, tmp_path, "e2e/sign-in.mjs", "sign-in", ("chromium",))
+
+
+@pytest.mark.timeout(600)
 def test_desktop_title_bar_row_in_mounted_chromium_and_unchanged_browser(environment, tmp_path):
     """The macOS desktop bridge makes one draggable 44 px row with clickable controls, its icons level with the traffic
     lights open, collapsed and in full screen; a browser keeps 48 px. On a phone's width a plugin page's title is the

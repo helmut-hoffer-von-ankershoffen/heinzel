@@ -18,7 +18,12 @@ describe("The Today cards from the doctor's report", () => {
         { name: "ok", status: "up" },
       ],
     };
-    const headline = { title: "The web service isn't ready", detail: "Doctor shows how to fix it.", calm: false };
+    const headline = {
+      title: "The web service isn't ready",
+      detail: "Doctor shows how to fix it.",
+      calm: false,
+      fresh: false,
+    };
     const [down] = doctorCards({ ...report("down", checks), headline });
     const [degraded] = doctorCards({ ...report("degraded", checks), headline });
     expect(down).toMatchObject({ tone: "bad", title: headline.title, detail: headline.detail, route: "/doctor" });
@@ -27,7 +32,7 @@ describe("The Today cards from the doctor's report", () => {
 
   it("is one card for four checks, whose id names them all", () => {
     const checks = { m: ["a", "b", "c", "d"].map((name) => ({ name, status: "down" })) };
-    const headline = { title: "A is off", detail: "Sign in. 3 more in Doctor.", calm: false };
+    const headline = { title: "A is off", detail: "Sign in. 3 more in Doctor.", calm: false, fresh: false };
     const cards = doctorCards({ ...report("down", checks), headline });
     expect(cards).toHaveLength(1);
     expect(cards[0]).toMatchObject({
@@ -40,18 +45,38 @@ describe("The Today cards from the doctor's report", () => {
   it("keeps its id when only the words change, so a dismissed card stays away after an update", () => {
     const checks = { m: [{ name: "a", status: "down" }] };
     const said = (title: string) =>
-      doctorCards({ ...report("down", checks), headline: { title, detail: "", calm: false } })[0];
+      doctorCards({ ...report("down", checks), headline: { title, detail: "", calm: false, fresh: false } })[0];
     expect(said("one")?.id).toBe(said("two")?.id);
   });
 
   it("only says what Heinzel mends by itself, and comes back as a warning when that fails", () => {
     const checks = { m: [{ name: "a", status: "degraded" }] };
     const headline = { title: "A stopped", detail: "Heinzel tries again by itself." };
-    const [calm] = doctorCards({ ...report("degraded", checks), headline: { ...headline, calm: true } });
-    const [failed] = doctorCards({ ...report("degraded", checks), headline: { ...headline, calm: false } });
+    const [calm] = doctorCards({ ...report("degraded", checks), headline: { ...headline, calm: true, fresh: false } });
+    const [failed] = doctorCards({
+      ...report("degraded", checks),
+      headline: { ...headline, calm: false, fresh: false },
+    });
     expect([calm?.tone, failed?.tone]).toEqual(["info", "warn"]);
     expect(calm?.id).not.toBe(failed?.id); // dismissing the calm card says nothing about the warning
-    expect(doctorCards({ ...report("down", checks), headline: { ...headline, calm: true } })[0]?.tone).toBe("bad");
+    expect(
+      doctorCards({ ...report("down", checks), headline: { ...headline, calm: true, fresh: false } })[0]?.tone,
+    ).toBe("bad");
+  });
+
+  it("waits with what was found less than a minute ago: a restart after an update passes by itself", () => {
+    const checks = { "system.daemon": [{ name: "checks", status: "degraded" }] };
+    const headline = { title: "Heinzel is being updated", detail: "It starts again by itself.", calm: true };
+    expect(doctorCards({ ...report("degraded", checks), headline: { ...headline, fresh: true } })).toEqual([]);
+    expect(doctorCards({ ...report("degraded", checks), headline: { ...headline, fresh: false } })).toHaveLength(1);
+  });
+
+  it("names the connector whose sign-in mends it, so the card has the button", () => {
+    const checks = { fictional: [{ name: "tool", status: "degraded" }] };
+    const headline = { title: "Example asks you to sign in", detail: "Right here.", calm: false, fresh: false };
+    const [card] = doctorCards({ ...report("degraded", checks), headline: { ...headline, sign_in: "fictional" } });
+    expect(card?.signIn).toBe("fictional");
+    expect(doctorCards({ ...report("degraded", checks), headline })[0]).not.toHaveProperty("signIn");
   });
 
   it("counts the checks when the server does not word them yet", () => {

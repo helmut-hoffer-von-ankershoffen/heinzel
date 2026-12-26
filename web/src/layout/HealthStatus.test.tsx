@@ -28,6 +28,59 @@ describe("footer system health", () => {
     expectReadmeRow(screen.getByRole("region"), "Open Doctor", ["Refresh health checks"]);
   });
 
+  it("signs in with one press where the finding stands, and says so once the checks were read again", async () => {
+    sessionStorage.setItem("hz.token", "fictional-session"); // a sign-in belongs to a signed-in browser
+    const signIn = { signed_in: false, account: "", site: "", command: "hz setup google" };
+    const report = (status: string) => ({
+      status,
+      checks: {
+        google: [{ name: "gws", status, detail: "Google no longer accepts it", fix: "hz setup google", login: signIn }],
+      },
+    });
+    const grants = ["docs-read", "calendar-read", "mail-read", "calendar-write", "docs-write", "mail-write"];
+    const access = {
+      name: "google",
+      title: "Google",
+      computer: "Kitchen Mac",
+      status: {
+        signed_in: false,
+        grants: grants.map((id) => ({ grant: { id, title: id, explanation: id }, state: "unknown", needed: false })),
+        tool: "ready",
+      },
+    };
+    const health = vi.fn(() => report("degraded"));
+    const { calls } = mockApi({
+      "/api/system/doctor": () => health(),
+      "/api/system/connector/list": {
+        connectors: [{ name: "google", title: "Google", sign_in: true, capabilities: [] }],
+      },
+      "/api/system/connector/access": access,
+      "/api/system/connector/connect": { id: "from-the-bar", state: "starting" },
+      "/api/system/connector/flow": () => {
+        health.mockReturnValue(report("up"));
+        return { id: "from-the-bar", state: "succeeded", message: "Signed in to Google." };
+      },
+    });
+    render(
+      <Providers client={queryClient()}>
+        <MemoryRouter>
+          <HealthStatus />
+        </MemoryRouter>
+      </Providers>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "System health, warning" }));
+    const pane = await screen.findByRole("region");
+    expect(pane).not.toHaveTextContent("gws");
+    expect(pane).toHaveTextContent("hz setup google"); // whoever wants the command still reads it
+    const button = await screen.findByRole("button", { name: "Sign in to Google" });
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
+    expect(await screen.findByText(/^Signed in to Google\. It is read again now\./)).toBeVisible();
+    expect(await screen.findByRole("button", { name: "System health, OK" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Sign in to Google" })).not.toBeInTheDocument();
+    expect(calls.filter((call) => call.method === "POST")).toHaveLength(1);
+  });
+
   it("clears resolved configuration warnings on the next successful refresh", async () => {
     const report = (configured: boolean) => ({
       status: configured ? "up" : "degraded",

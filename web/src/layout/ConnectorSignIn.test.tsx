@@ -14,13 +14,13 @@ const waiting = {
   progress: { url: "https://example.invalid/device", code },
 };
 
-function setup(first = "Example") {
-  vi.spyOn(browser, "isLocalServer").mockReturnValue(true);
+function setup(first = "Example", { local = true, brief = false } = {}) {
+  vi.spyOn(browser, "isLocalServer").mockReturnValue(local);
   sessionStorage.setItem("hz.token", "fictional-authority");
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const view = (name: string) => (
     <QueryClientProvider client={client}>
-      <ConnectorSignIn name={name} title={name === "google" ? "Google" : name} />
+      <ConnectorSignIn name={name} title={name === "google" ? "Google" : name} brief={brief} />
     </QueryClientProvider>
   );
   const rendered = render(view(first));
@@ -53,7 +53,7 @@ it.each(["succeeded", "failed", "cancelled", "timed-out", "starting", "missing"]
     expect(calls.filter((call) => call.method === "POST")).toHaveLength(1);
     await user.click(screen.getByRole("button", { name: "Open Example’s sign-in page" }));
     const writes = calls.filter((call) => call.method === "POST");
-    expect(await writes[0]?.json()).toEqual({ name: "Example", wait: false });
+    expect(await writes[0]?.json()).toEqual({ name: "Example", wait: false, show: true });
     expect(await writes[1]?.json()).toEqual({ flow: waiting.id });
     response = state === "missing" ? { status: 400, body: { error: "Unknown flow" } } : { ...waiting, state };
     await act(async () => {
@@ -161,6 +161,7 @@ it.each([false, true])(
       name: "google",
       allow: custom ? ["calendar-write"] : googleGrants.map(({ grant }) => grant.id),
       wait: false,
+      show: true,
     });
     client.clear();
   },
@@ -227,7 +228,7 @@ it("names the permission a feature needs and asks the vendor for exactly it in o
   await userEvent.setup().click(screen.getByRole("button", { name: "Allow in example" }));
   await screen.findByRole("button", { name: "Open example’s sign-in page" });
   const writes = calls.filter((call) => call.method === "POST");
-  expect(await writes[0]?.json()).toEqual({ name: "example", allow: ["people-email"], wait: false });
+  expect(await writes[0]?.json()).toEqual({ name: "example", allow: ["people-email"], wait: false, show: true });
   client.clear();
 });
 
@@ -257,5 +258,143 @@ it("says what only the vendor's settings can change, links there, and holds a si
   expect(link).toHaveAttribute("rel", "noopener noreferrer");
   expect(screen.getByRole("button", { name: "Sign in to example" })).toBeDisabled();
   expect(screen.getByRole("button", { name: "Allow in example" })).toBeDisabled();
+  client.clear();
+});
+
+const page = { url: "https://example.invalid/consent", finish_on: "host" };
+
+it("on a card one press asks Google for everything it is used for, as `hz setup google` does", async () => {
+  const { calls } = mockApi({
+    "/api/system/connector/access": { ...googleAccess(), computer: "Kitchen Mac" },
+    "/api/system/connector/connect": { id: "one-press", state: "starting" },
+    "/api/system/connector/flow": { id: "one-press", state: "waiting", opened: true, progress: page },
+  });
+  const { client } = setup("google", { brief: true });
+  expect(await screen.findByText(/Google asks for read and write access/)).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Customize permissions" })).not.toBeInTheDocument();
+  await userEvent.setup().click(screen.getByRole("button", { name: "Sign in to Google" }));
+  expect(await screen.findByText(/^Google’s page is open in your browser\./)).toBeVisible();
+  const writes = calls.filter((call) => call.method === "POST");
+  expect(writes).toHaveLength(1);
+  expect(await writes[0]?.json()).toEqual({
+    name: "google",
+    allow: googleGrants.map(({ grant }) => grant.id),
+    wait: false,
+    show: true,
+  });
+  client.clear();
+});
+
+it("takes over a sign-in another device started, and can cancel it", async () => {
+  const running = { id: "started-elsewhere", state: "waiting", opened: true, progress: page };
+  const { calls } = mockApi({
+    "/api/system/connector/access": { ...googleAccess(), computer: "Kitchen Mac", flow: running },
+    "/api/system/connector/flow": running,
+    "/api/system/connector/cancel": { ...running, state: "cancelled" },
+  });
+  const { client } = setup("google", { brief: true, local: false });
+  expect(await screen.findByText(/^Go to “Kitchen Mac”/)).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Sign in to Google" })).not.toBeInTheDocument();
+  await userEvent.setup().click(screen.getByRole("button", { name: "Cancel" }));
+  const writes = calls.filter((call) => call.method === "POST");
+  expect(writes.map((call) => new URL(call.url).pathname)).toEqual(["/api/system/connector/cancel"]);
+  expect(await writes[0]?.json()).toEqual({ flow: "started-elsewhere" });
+  client.clear();
+});
+
+it("follows one from another device also after its own has ended", async () => {
+  const running = { id: "started-elsewhere", state: "waiting", opened: true, progress: page };
+  let flow: unknown = null;
+  mockApi({
+    "/api/system/connector/access": () => ({ ...googleAccess(), computer: "Kitchen Mac", flow }),
+    "/api/system/connector/connect": { id: "mine", state: "starting" },
+    "/api/system/connector/flow": (request: Request) =>
+      request.url.includes("mine") ? { id: "mine", state: "cancelled" } : running,
+  });
+  const { client } = setup("google", { brief: true, local: false });
+  await userEvent.setup().click(await screen.findByRole("button", { name: "Sign in to Google" }));
+  expect(await screen.findByText(/cancelled/i)).toBeVisible();
+  flow = running;
+  await client.invalidateQueries({ queryKey: ["system", "connector", "access"] });
+  expect(await screen.findByText(/^Go to “Kitchen Mac”/)).toBeVisible();
+  client.clear();
+});
+
+it("says when no browser opened there, and offers to try again", async () => {
+  mockApi({
+    "/api/system/connector/access": { ...googleAccess(), computer: "Kitchen Mac" },
+    "/api/system/connector/connect": { id: "unseen", state: "starting" },
+    "/api/system/connector/flow": { id: "unseen", state: "waiting", opened: false, progress: page },
+  });
+  const { client } = setup("google", { brief: true, local: false });
+  await userEvent.setup().click(await screen.findByRole("button", { name: "Sign in to Google" }));
+  expect(await screen.findByText(/^No browser opened on “Kitchen Mac”/)).toBeVisible();
+  expect(screen.getByRole("button", { name: "Open Google’s sign-in page" })).toBeVisible();
+  client.clear();
+});
+
+it("opens a page that finishes anywhere right in the browser at hand", async () => {
+  mockApi({
+    "/api/system/connector/connect": { id: "device", state: "starting" },
+    "/api/system/connector/flow": {
+      id: "device",
+      state: "waiting",
+      progress: { url: "https://example.invalid/device", code, finish_on: "anywhere" },
+    },
+  });
+  const { client } = setup("Example", { local: false });
+  await userEvent.setup().click(await screen.findByRole("button", { name: "Sign in to Example" }));
+  const link = await screen.findByRole("link", { name: "Open Example’s sign-in page" });
+  expect(link).toHaveAttribute("href", "https://example.invalid/device");
+  expect(link).toHaveAttribute("rel", "noopener noreferrer");
+  expect(screen.getByText(code)).toBeVisible();
+  client.clear();
+});
+
+it("reads the calendar and the checks again by itself once it worked", async () => {
+  const { calls } = mockApi({
+    "/api/system/connector/access": { ...googleAccess(), computer: "Kitchen Mac" },
+    "/api/system/connector/connect": { id: "worked", state: "starting" },
+    "/api/system/connector/flow": { id: "worked", state: "succeeded", message: "Signed in to Google." },
+  });
+  const { client } = setup("google", { brief: true });
+  const again = vi.spyOn(client, "invalidateQueries");
+  await userEvent.setup().click(await screen.findByRole("button", { name: "Sign in to Google" }));
+  expect(await screen.findByText("Signed in to Google.")).toBeVisible();
+  await waitFor(() =>
+    expect(again.mock.calls.map(([filter]) => filter?.queryKey)).toEqual(
+      expect.arrayContaining([["org"], ["system", "doctor"], ["system", "connector", "list"]]),
+    ),
+  );
+  // hz keeps the calendar's last answer for half a minute: these reads ask for a new one.
+  const read = calls.filter((call) => call.method === "GET" && call.url.includes("/connector/access")).at(-1);
+  expect(read?.headers.get("X-Heinzel-Afresh")).toBe("1");
+  client.clear();
+});
+
+it("says on a card why the sign-in ends every week, and what to change at the vendor before the next one", async () => {
+  const access = googleAccess();
+  mockApi({
+    "/api/system/connector/access": {
+      ...access,
+      status: {
+        ...access.status,
+        problem: "Google ended this sign-in. It counts as a test there, and then it ends after 7 days.",
+        configure: "Open Google's settings and press Publish app there. You do this once.",
+        configure_url: "https://example.invalid/audience",
+      },
+    },
+  });
+  const { client } = setup("google", { brief: true });
+  const button = await screen.findByRole("button", { name: "Sign in to Google" });
+  await waitFor(() => expect(button).toBeEnabled());
+  expect(screen.getByText(/it ends after 7 days/)).toBeVisible();
+  // First there, then here: a sign-in made before keeps its end.
+  const advice = screen.getByText(/press Publish app there/);
+  expect(advice.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Open Google’s settings" })).toHaveAttribute(
+    "href",
+    "https://example.invalid/audience",
+  );
   client.clear();
 });
