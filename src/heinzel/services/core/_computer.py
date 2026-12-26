@@ -2,7 +2,6 @@
 
 import subprocess
 import sys
-from functools import lru_cache
 from socket import gethostname
 
 from heinzel.spec._text import clean_text
@@ -11,9 +10,12 @@ LONGEST = 64
 """Characters kept: a name on a card, never a paragraph."""
 
 
-@lru_cache(maxsize=1)
 def computer_name() -> str:
-    """The name its owner gave it (macOS: System Settings, General, About), else its host name; empty if it has none."""
+    """The name its owner gave it (macOS: System Settings, General, About), else its host name; empty if it has none.
+
+    Asked anew each time, a few milliseconds: a name kept after one failed look would stand until hz starts again, as
+    would the old one after somebody renamed the computer.
+    """
     return _clean(_given()) or _clean(_host().removesuffix(".local"))
 
 

@@ -10,13 +10,6 @@ from heinzel.services.core import _computer
 pytestmark = pytest.mark.unit
 
 
-@pytest.fixture(autouse=True)
-def fresh():
-    _computer.computer_name.cache_clear()
-    yield
-    _computer.computer_name.cache_clear()
-
-
 def answer(monkeypatch, platform: str, given: str | Exception, code: int = 0) -> list[list[str]]:
     asked: list[list[str]] = []
 
@@ -47,6 +40,13 @@ def answer(monkeypatch, platform: str, given: str | Exception, code: int = 0) ->
 def test_a_mac_goes_by_the_name_its_owner_gave_it(monkeypatch, given, code, name):
     answer(monkeypatch, "darwin", given, code)
     assert _computer.computer_name() == name
+
+
+def test_a_failed_look_is_not_kept(monkeypatch):
+    answer(monkeypatch, "darwin", FileNotFoundError("scutil"))
+    assert _computer.computer_name() == "kitchen-mac"
+    answer(monkeypatch, "darwin", "Kitchen Mac\n")
+    assert _computer.computer_name() == "Kitchen Mac"
 
 
 def test_elsewhere_the_host_name_counts_and_no_program_starts(monkeypatch):
