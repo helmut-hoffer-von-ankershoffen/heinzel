@@ -4,9 +4,7 @@
 import { useSyncExternalStore } from "react";
 
 export type OwnAudio =
-  | { mode: "none" }
-  | { mode: "analysed"; analyser: AnalyserNode; label: string }
-  | { mode: "frame"; label: string };
+  { mode: "none" } | { mode: "analysed"; analyser: AnalyserNode; label: string } | { mode: "frame"; label: string };
 
 const none: OwnAudio = { mode: "none" };
 let current: OwnAudio = none;

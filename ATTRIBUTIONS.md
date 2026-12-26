@@ -3743,7 +3743,7 @@ Bundled into the web app that `hz ui` serves: the production dependencies of [we
 | [is-hexadecimal](#is-hexadecimal-201) | 2.0.1 | MIT |
 | [is-plain-obj](#is-plain-obj-410) | 4.1.0 | MIT |
 | [longest-streak](#longest-streak-310) | 3.1.0 | MIT |
-| [lucide-react](#lucide-react-1910) | 1.91.0 | ISC |
+| [lucide-react](#lucide-react-1940) | 1.94.0 | ISC |
 | [markdown-table](#markdown-table-304) | 3.0.4 | MIT |
 | [mdast-util-find-and-replace](#mdast-util-find-and-replace-303) | 3.0.3 | MIT |
 | [mdast-util-from-markdown](#mdast-util-from-markdown-210) | 2.1.0 | MIT |
@@ -3795,13 +3795,13 @@ Bundled into the web app that `hz ui` serves: the production dependencies of [we
 | [parse-entities](#parse-entities-402) | 4.0.2 | MIT |
 | [property-information](#property-information-720) | 7.2.0 | MIT |
 | [@radix-ui/react-compose-refs](#radix-uireact-compose-refs-117) | 1.1.7 | MIT |
-| [@radix-ui/react-slot](#radix-uireact-slot-153) | 1.5.3 | MIT |
-| [@radix-ui/utils](#radix-uiutils-005) | 0.0.5 | MIT |
+| [@radix-ui/react-slot](#radix-uireact-slot-154) | 1.5.4 | MIT |
+| [@radix-ui/utils](#radix-uiutils-006) | 0.0.6 | MIT |
 | [react](#react-1931) | 19.3.1 | MIT |
 | [react-compiler-runtime](#react-compiler-runtime-100) | 1.0.0 | MIT |
 | [react-dom](#react-dom-1931) | 19.3.1 | MIT |
 | [react-markdown](#react-markdown-1010) | 10.1.0 | MIT |
-| [react-router](#react-router-854) | 8.5.4 | MIT |
+| [react-router](#react-router-855) | 8.5.5 | MIT |
 | [remark-gfm](#remark-gfm-401) | 4.0.1 | MIT |
 | [remark-parse](#remark-parse-1100) | 11.0.0 | MIT |
 | [remark-rehype](#remark-rehype-1112) | 11.1.2 | MIT |
@@ -3814,8 +3814,8 @@ Bundled into the web app that `hz ui` serves: the production dependencies of [we
 | [style-to-object](#style-to-object-1014) | 1.0.14 | MIT |
 | [supports-color](#supports-color-1022) | 10.2.2 | MIT |
 | [tailwind-merge](#tailwind-merge-373) | 3.7.3 | MIT |
-| [@tanstack/query-core](#tanstackquery-core-51087) | 5.108.7 | MIT |
-| [@tanstack/react-query](#tanstackreact-query-51087) | 5.108.7 | MIT |
+| [@tanstack/query-core](#tanstackquery-core-51089) | 5.108.9 | MIT |
+| [@tanstack/react-query](#tanstackreact-query-51089) | 5.108.9 | MIT |
 | [trim-lines](#trim-lines-301) | 3.0.1 | MIT |
 | [trough](#trough-220) | 2.2.0 | MIT |
 | [@types/d3-color](#typesd3-color-313) | 3.1.3 | MIT |
@@ -3830,7 +3830,7 @@ Bundled into the web app that `hz ui` serves: the production dependencies of [we
 | [@types/hast](#typeshast-305) | 3.0.5 | MIT |
 | [@types/mdast](#typesmdast-404) | 4.0.4 | MIT |
 | [@types/ms](#typesms-210) | 2.1.0 | MIT |
-| [@types/react](#typesreact-1933) | 19.3.3 | MIT |
+| [@types/react](#typesreact-1934) | 19.3.4 | MIT |
 | [@types/unist](#typesunist-2011) | 2.0.11 | MIT |
 | [@types/unist](#typesunist-303) | 3.0.3 | MIT |
 | [@ungap/structured-clone](#ungapstructured-clone-140) | 1.4.0 | ISC |
@@ -5553,7 +5553,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 </details>
 
-### lucide-react 1.91.0
+### lucide-react 1.94.0
 
 - License: ISC
 - Homepage: <https://lucide.dev>
@@ -7391,7 +7391,7 @@ SOFTWARE.
 
 </details>
 
-### @radix-ui/react-slot 1.5.3
+### @radix-ui/react-slot 1.5.4
 
 - License: MIT
 - Homepage: <https://radix-ui.com/primitives>
@@ -7425,7 +7425,7 @@ SOFTWARE.
 
 </details>
 
-### @radix-ui/utils 0.0.5
+### @radix-ui/utils 0.0.6
 
 - License: MIT
 - Homepage: <https://radix-ui.com/primitives>
@@ -7568,7 +7568,7 @@ SOFTWARE.
 
 </details>
 
-### react-router 8.5.4
+### react-router 8.5.5
 
 - License: MIT
 - Homepage: <https://github.com/remix-run/react-router#readme>
@@ -8006,7 +8006,7 @@ SOFTWARE.
 
 </details>
 
-### @tanstack/query-core 5.108.7
+### @tanstack/query-core 5.108.9
 
 - License: MIT
 - Homepage: <https://tanstack.com/query>
@@ -8040,7 +8040,7 @@ SOFTWARE.
 
 </details>
 
-### @tanstack/react-query 5.108.7
+### @tanstack/react-query 5.108.9
 
 - License: MIT
 - Homepage: <https://tanstack.com/query>
@@ -8551,7 +8551,7 @@ THE SOFTWARE.
 
 </details>
 
-### @types/react 19.3.3
+### @types/react 19.3.4
 
 - License: MIT
 - Homepage: <https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/react>
