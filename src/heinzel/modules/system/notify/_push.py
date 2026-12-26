@@ -48,6 +48,7 @@ from pydantic import Field, ValidationError
 from heinzel import HeinzelError, Notice, NoticeKind
 from heinzel.kernel._logging import get_logger, log_event
 from heinzel.kernel.session._self_chat import SelfChatLedger
+from heinzel.modules.system.notify import _push_claims as claims
 from heinzel.modules.system.notify._push_payload import (
     GrantOffer,
     clear_payload,
@@ -621,10 +622,10 @@ class Pusher:
         now: datetime,
         offer: Callable[[Notice, PushDevice], GrantOffer | None] | None = None,
     ) -> tuple[int, list[str]]:
-        """Push the due, recent notices not pushed yet to every device: how many pushes, and the ids a Mac took.
+        """Push the due notices to every device they did not reach yet: how many pushes, and the ids a Mac took.
 
         `offer` gives a device's copy its one-use grant (ADR 0181), so each device's payload is its own.
-        Never raises for the relay: a failure is logged and the rest wait for the next notice.
+        Never raises for the relay: a failure is logged, and tried again for an hour (`again_at`).
         """
         devices = self.pushable()
         if not devices or not self._can_seal():
@@ -633,32 +634,33 @@ class Pusher:
         pushed, to_mac = 0, list[str]()
         offers: Callable[[Notice, PushDevice], GrantOffer | None] = offer or no_offer
         for notice in notices:
-            if not (
-                notice.popup
-                and notice.delivered_by is None
-                and notice.resolved_at is None
-                and now - WINDOW <= notice.due <= now
-                and (notice.expires is None or now < notice.expires)
-                and wanted(notice.kind)
-                and not silent(notice)  # a phone would ring
-            ):
-                continue
+            if not claims.is_open(notice, now, WINDOW) or not wanted(notice.kind) or silent(notice):
+                continue  # a silent one would make a phone ring
             with self.ledger.locked() as state:
-                if notice.id in state["sent"]:
-                    continue
-                state["sent"][notice.id] = json.dumps({"at": now.isoformat(), "devices": [d.device for d in devices]})
-            collapse = self._collapse(notice.id)
-            for device in devices:
-                kind = "background" if device.platform == "macos" else "alert"
+                chosen = claims.claim(state["sent"], notice, {d.device: d.platform for d in devices}, now, WINDOW)
+            refused = list[str]()
+            for device in (each for each in devices if each.device in chosen):
                 plaintext = device_plaintext(notice, route(notice), now, offers(notice, device))
                 if plaintext is None:
                     continue
-                answer = self._push(relay, device, plaintext, collapse, kind)
-                if answer is RelayAnswer.SENT:
-                    pushed += 1
-                    if device.platform == "macos":
-                        to_mac.append(notice.id)
+                kind = "background" if device.platform == "macos" else "alert"
+                answer = self._push(relay, device, plaintext, self._collapse(notice.id), kind)
+                pushed += answer is RelayAnswer.SENT
+                if answer in {RelayAnswer.FAILED, RelayAnswer.LIMITED}:
+                    refused.append(device.device)
+                elif answer is RelayAnswer.SENT and device.platform == "macos":
+                    to_mac.append(notice.id)
+            if refused:
+                with self.ledger.locked() as state:
+                    claims.not_taken(state["sent"], notice.id, refused, now)
         return pushed, sorted(set(to_mac))
+
+    def again_at(self, now: datetime) -> datetime | None:
+        """When a push the relay did not take is tried again; None when none waits for that."""
+        if not self.ledger.path.exists():
+            return None
+        with self.ledger.locked() as state:
+            return claims.again_at(state["sent"], now, WINDOW)
 
     def forget_ahead(self, now: datetime) -> None:
         """Drop the countdown steps a clock that was ahead pushed: in truth their time has not come, and they go again.
