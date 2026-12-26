@@ -37,3 +37,15 @@ def test_another_fault_is_not_hidden(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(socket, "socket", Refusing)
     with pytest.raises(PermissionError):
         scene.one_port_twice()
+
+
+def test_it_gives_up_when_no_port_is_free_for_both(monkeypatch: pytest.MonkeyPatch) -> None:
+    class Taken(socket.socket):
+        def bind(self, address: object) -> None:
+            if self.type == socket.SOCK_DGRAM:
+                raise OSError(errno.EADDRINUSE, "taken")
+            super().bind(address)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(socket, "socket", Taken)
+    with pytest.raises(OSError, match="No port is free for both"):
+        scene.one_port_twice()
