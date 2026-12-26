@@ -51,7 +51,7 @@ def desk(make_kernel):
 
 
 def helps(info: AgentInfo) -> bool:
-    return (info.instructions or "").startswith("You are a helper of a Heinzel")
+    return (info.instructions or "").startswith("You are a sub-Heinzel")
 
 
 def task_of(messages: list[ModelMessage]) -> str:
@@ -260,14 +260,14 @@ def test_one_that_goes_on_is_heard_of_with_the_next_turn(desk: Desk, monkeypatch
 
 
 def test_stopping_an_unknown_helper_says_so(desk: Desk):
-    with pytest.raises(HeinzelError, match="no such helper"):
+    with pytest.raises(HeinzelError, match="no such sub-Heinzel"):
         stop(desk.chat._tools_kernel, desk.session, "h-nothing")
 
 
 def test_a_helper_works_on_claude_code_too(desk: Desk, tmp_path):
     def answer(payload):
         said = str(payload["system"])
-        if said.startswith("You are a helper"):
+        if said.startswith("You are a sub-Heinzel"):
             return finish("the birch is tall")
         if "the birch is tall" in str(payload["messages"]):
             return finish("Heard: the birch is tall")
