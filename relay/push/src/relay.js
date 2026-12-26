@@ -366,7 +366,9 @@ async function widgetPush(body, deps, id, now) {
   const route = await stored(store, `route:${routeId}`);
   if (!route || route.install !== id || route.topic !== topic + WIDGET_TOPIC) return refuse(404, "no such route");
   const known = `widget-known:${id}`;
-  const isKnown = Boolean(await store.get(known));
+  const today = Math.floor(now / 86400);
+  const knownSince = await store.get(known); // the day of its last writing
+  const isKnown = Boolean(knownSince);
   const limits = [
     ...(isKnown ? [WIDGET_ALL] : [["widget-new-all", LIMITS.widgetNewAllDay], [`widget-new:${id}`, LIMITS.widgetNewDay]]),
     [`widget-install:${id}`, LIMITS.widgetInstallDay],
@@ -377,7 +379,9 @@ async function widgetPush(body, deps, id, now) {
   if (full) return refuse(429, "too many pushes", { "retry-after": String(full.per) });
   for (const [scope, limit] of limits) await allowed(store, scope, limit, now);
   const sent = await deliver(store, apns, routeId, widgetRequest(route, now));
-  if (sent.status === 200 && !isKnown) await store.put(known, "1", { expirationTtl: ROUTE_TTL });
+  // Written again once a week, so an install in use never falls back among the new ones.
+  if (sent.status === 200 && !(today - Number(knownSince) < 7))
+    await store.put(known, String(today), { expirationTtl: ROUTE_TTL });
   return sent;
 }
 

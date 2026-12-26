@@ -531,6 +531,26 @@ test("many new installs share a small number of their own", async () => {
   assert.equal(sent.length, 1);
 });
 
+test("an install in use stays a known one, with one writing a week", async () => {
+  const { deps, who } = await withWidgets();
+  const start = 20 * 86400;
+  let now = start;
+  deps.now = () => now;
+  const key = `widget-known:${who.id}`;
+  const written = [];
+  const put = deps.store.put.bind(deps.store);
+  deps.store.put = async (name, value, options) => {
+    if (name === key) written.push([value, options.expirationTtl]);
+    return put(name, value, options);
+  };
+  for (let day = 0; day < 15; day++) {
+    now = start + day * 86400;
+    const asked = await signed(who, "POST", "/v1/widget-pushes", { route: WIDGETS }, { timestamp: now });
+    assert.equal((await handle(asked, deps)).status, 200, `day ${day}`);
+  }
+  assert.deepEqual(written, ["20", "27", "34"].map((day) => [day, 60 * 86400]));
+});
+
 test("widget routes have a cap of their own", async () => {
   const { deps } = relay();
   deps.widgets = true;
