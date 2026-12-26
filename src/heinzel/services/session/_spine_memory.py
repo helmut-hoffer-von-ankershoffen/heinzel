@@ -25,7 +25,7 @@ from heinzel.services.session._session_io import PRIVATE_DIR, PRIVATE_FILE, foll
 from heinzel.spec._session import SessionEvent, SessionRead
 
 if TYPE_CHECKING:
-    from hashlib import _Hash
+    from hashlib import _Hash  # pyright: ignore[reportPrivateUsage]
 
 type Key = tuple[str, str]
 """The root of a store and a session in it."""

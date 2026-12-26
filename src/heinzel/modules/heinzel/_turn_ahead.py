@@ -58,12 +58,12 @@ def load_engine() -> None:
     """Import what every answer of a chat runs on; whoever comes second waits for the rest of it only."""
     with _loading:
         from heinzel.modules.heinzel import (  # noqa: F401, PLC0415 - model execution only when a person is there
-            _chat_diagnostics,
-            _data_rights,
-            _direct_tools,
-            _engine,
-            _interactive_turn,
-            _reply_stream,
+            _chat_diagnostics,  # pyright: ignore[reportUnusedImport]
+            _data_rights,  # pyright: ignore[reportUnusedImport]
+            _direct_tools,  # pyright: ignore[reportUnusedImport]
+            _engine,  # pyright: ignore[reportUnusedImport]
+            _interactive_turn,  # pyright: ignore[reportUnusedImport]
+            _reply_stream,  # pyright: ignore[reportUnusedImport]
         )
 
 

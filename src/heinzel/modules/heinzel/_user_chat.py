@@ -579,7 +579,9 @@ class UserChatService(TurnAccess):
         if plugin is not None:
             model = build_model(plugin.source, plugin.offer)
         else:
-            from heinzel.modules.heinzel import _claude_subscription_model  # noqa: F401, PLC0415 - model runtime only for a chat
+            from heinzel.modules.heinzel import (  # noqa: F401, PLC0415 - model runtime only for a chat
+                _claude_subscription_model,  # pyright: ignore[reportUnusedImport]
+            )
         from heinzel.modules.heinzel import _rehearsal  # noqa: PLC0415 - once, before the first turn
 
         try:
