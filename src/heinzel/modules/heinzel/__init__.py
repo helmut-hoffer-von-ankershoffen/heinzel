@@ -18,6 +18,8 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._playbooks",
     "heinzel.modules.heinzel._results",
     "heinzel.modules.heinzel._session_crud",
+    "heinzel.modules.heinzel._turn_ahead",
+    "heinzel.modules.heinzel._user_chat",
 ]
 
 from collections.abc import Mapping
@@ -34,7 +36,9 @@ from heinzel import (
     Check,
     Config,
     ConfigEditor,
+    CurrentUser,
     HeinzelError,
+    Kernel,
     Module,
     Prompter,
 )
@@ -64,6 +68,8 @@ from heinzel.modules.heinzel._results import (
 from heinzel.modules.heinzel._service import HeinzelService
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_operations import register_session_operations
+from heinzel.modules.heinzel._turn_ahead import is_in_the_app, load_ahead
+from heinzel.modules.heinzel._user_chat import UserChatService
 
 
 def render_check(report: CheckReport) -> RenderableType:
@@ -211,6 +217,7 @@ def _prune_exit_code(report: PruneReport) -> int:
 @module.operation(render=render_list, heads={"cli", "mcp", "web"}, audience="everyday", contained=True)
 def list_(
     service: HeinzelService,
+    kernel: Kernel,
     state: Annotated[
         HeinzelState | None,
         Field(description="Only Heinzelmännchen in this state: scheduled, manual, blocked, broken."),
@@ -225,6 +232,8 @@ def list_(
     ] = None,
 ) -> HeinzelList:
     """List your Heinzelmännchen, one per contract: owner, schedule, state, last and next run."""
+    if is_in_the_app(kernel.resolve(CurrentUser)):  # the page asks this for its sidebar as a person opens it
+        load_ahead(kernel.resolve(UserChatService))
     return service.listing(state=state, contract=contract, artifact=artifact)
 
 

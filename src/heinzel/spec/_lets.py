@@ -29,6 +29,7 @@ from heinzel.spec._basic_lets import Let, published_let
 from heinzel.spec._capability_types import CAPABILITIES, MODES, NO_ADAPTER, Mode, Requirement
 from heinzel.spec._config import ModuleSettings
 from heinzel.spec._private_data import DataKind, data_problem
+from heinzel.spec._signatures import whole_signature
 
 _PUBLISHED_MODULE = "heinzel.kernel._lets"
 _HOOKS_MODULE = "heinzel.kernel._spec"
@@ -288,7 +289,7 @@ class OperationLet(Let):
 
     def signature(self) -> inspect.Signature:
         """The signature of `func`, with string annotations resolved."""
-        return inspect.signature(self.func, eval_str=True)
+        return whole_signature(self.func)
 
 
 @published_let

@@ -1987,10 +1987,13 @@ try {
     const accountChoice = recoveryPane.getByRole("button", { name: "Use YouTube sign-in" });
     await assertTouchTarget(accountChoice, "YouTube account player choice", "short-landscape");
     await accountChoice.tap();
-    assert.ok(
-      (await player.locator("iframe").getAttribute("src")).startsWith("https://www.youtube.com/embed/"),
-      "explicit sign-in choice must switch to the regular YouTube origin",
-    );
+    // The tap can return before the page has shown the other player: wait for that frame, never look once.
+    await player
+      .locator('iframe[src^="https://www.youtube.com/embed/"]')
+      .waitFor({ timeout: 10_000 })
+      .catch((error) => {
+        throw new Error("explicit sign-in choice must switch to the regular YouTube origin", { cause: error });
+      });
     const accountContent = await (await player.locator("iframe").elementHandle()).contentFrame();
     await accountContent.waitForURL(/youtube\.com\/embed\//);
     if (!useWebKit) {
@@ -2006,10 +2009,12 @@ try {
     assert.equal(await accountFrame.evaluate((frame) => frame.isConnected), false, "retry must replace the frame");
     await playbackHelp.tap();
     await recoveryPane.getByRole("button", { name: "Use private player" }).tap();
-    assert.ok(
-      (await player.locator("iframe").getAttribute("src")).startsWith("https://www.youtube-nocookie.com/embed/"),
-      "private player choice must restore the privacy-enhanced origin",
-    );
+    await player
+      .locator('iframe[src^="https://www.youtube-nocookie.com/embed/"]')
+      .waitFor({ timeout: 10_000 })
+      .catch((error) => {
+        throw new Error("private player choice must restore the privacy-enhanced origin", { cause: error });
+      });
     // The private-player switch remounts Help. Open it, then tap Help again before using the header link.
     await playbackHelp.tap();
     await recoveryPane.waitFor();

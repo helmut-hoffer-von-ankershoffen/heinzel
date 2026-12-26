@@ -13,6 +13,7 @@ import { t } from "@/i18n";
 import { useComposerFocus, useOpenChat } from "@/lib/chatIntent";
 import { rememberHeinzel } from "./defaultHeinzel";
 import { COMPOSER_LENGTH, queueDurableSend } from "./durableDraft";
+import { readSession } from "./sessionQuery";
 import { makeFirstHeinzel, settleFirstHeinzel } from "./startRequest";
 
 export function MessageBox({
@@ -34,6 +35,15 @@ export function MessageBox({
   useComposerFocus(input, focuses);
   // Words nobody has sent yet hold off the reload an automatic update needs.
   useEffect(() => registerReloadHold(() => text.trim() !== ""), [text]);
+
+  /** With the first letter its conversation is read, so that the words need not wait for that once they are sent. */
+  const type = (now: string) => {
+    if (to && !text && now) {
+      const { session_id } = to;
+      void client.prefetchQuery({ queryKey: keys.heinzel.session(session_id), queryFn: () => readSession(session_id) });
+    }
+    setText(now);
+  };
 
   const send = async () => {
     const message = text.trim();
@@ -79,7 +89,7 @@ export function MessageBox({
         rows={3}
         grows
         readOnly={busy}
-        onValue={setText}
+        onValue={type}
         onKeyDown={(event) => {
           // Enter sends, as in every chat of the app; Shift+Enter starts a new line.
           if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;

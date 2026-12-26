@@ -5,6 +5,7 @@ Every collaborator resolves through the `heinzel.heads.web` facade at call time,
 `web.sys` and the other names keep steering a server started through `web.serve`.
 """
 
+import contextlib
 import logging
 import socket
 import sys
@@ -23,6 +24,7 @@ from heinzel.kernel._logging import log_event
 from heinzel.services.core._activity import sampling
 from heinzel.services.core._error_kind import broke
 from heinzel.services.install import _replaced_files, _start_check
+from heinzel.services.session._first_answer import FirstAnswer
 
 if TYPE_CHECKING:
     from heinzel.heads.web._auto_update import AutoUpdater
@@ -78,11 +80,22 @@ def _publish(
     announce: Callable[[str], None],
     browser: bool,
 ) -> None:
-    """Publish the started server; the owned job's server then has a launcher the old code wrote migrated."""
+    """Publish the started server; the owned job's server then has a launcher the old code wrote migrated.
+
+    Then it prepares for the first message.
+    """
     publication.publish(announce, browser=browser)
     if supervised is not None and publication.control is not None:
         # An update restarted this server under the launcher the old code wrote: migrate it now.
         _head().migrate_own_launcher(kernel, supervised)
+    _prepare_first_answer(kernel)
+
+
+def _prepare_first_answer(kernel: "HeadKernel") -> None:
+    """Whoever writes right after a start or an update shouldn't wait for it; what fails is the answer's to say."""
+    with contextlib.suppress(Exception):
+        if kernel.provides(FirstAnswer):
+            kernel.resolve(FirstAnswer).prepare()
 
 
 def session_url(port: int, token: str, base: str | None) -> str:

@@ -1,8 +1,13 @@
 """Durable generic sessions, with a rebuildable SQLite metadata index (ADR 0049).
 
 Spines are authoritative. The index is committed only after a spine append is durable; stale watermarks are repaired
-on open. The private root is controlled by its owner: defending against that same user replacing directories while
-SQLite opens them is outside the boundary, just as an installed plugin already executes with that user's rights.
+when their session is next asked for. The private root is controlled by its owner: defending against that same user
+replacing directories while SQLite opens them is outside the boundary, just as an installed plugin already executes with
+that user's rights.
+
+A question about one session looks into that one folder, however many there are. Readers share the index lock, and hold
+it only while they ask the index; that its answer still describes the spine on disk is checked afterwards, by stat. In
+any doubt the reader takes the lock for itself, brings the index up to date and asks again.
 """
 
 import contextlib
@@ -20,11 +25,20 @@ from typing import Final, cast
 
 from pydantic import JsonValue, TypeAdapter, ValidationError
 
+from heinzel.services.session import _index_kept
+from heinzel.services.session._indexed_page import page_anchor, page_events, raw_lines
+from heinzel.services.session._session_folders import (
+    Rows,
+    describes,
+    folder_names,
+    is_of,
+    is_unchanged,
+    open_spine,
+    rows_of,
+)
 from heinzel.services.session._session_io import (
-    ID,
     JSON_VALUE,
     MAX_LINE,
-    PRIVATE_DIR,
     PRIVATE_FILE,
     append_line,
     child,
@@ -37,11 +51,14 @@ from heinzel.services.session._session_io import (
     scan,
     temporary_name,
 )
+from heinzel.services.session._spine_memory import BodyMemory, Spine, SpineMemory
 from heinzel.spec._errors import HeinzelError
 from heinzel.spec._session import SessionEvent, SessionHead, SessionProjector, SessionRead
 
 _MAX_INDEXED_PAGE = 200
 _PUBLISHED_MODULE = "heinzel.kernel.session._session_store"
+_EXACT_LINES: Final = "exact-lines-v2"
+_CHANGED: Final = "Session differs from its previously indexed checkpoint"
 
 _BEGIN_SCHEMA = """
 BEGIN;
@@ -80,109 +97,44 @@ def _read_spine(folder: int) -> SessionRead:
         return SessionRead(problem="Session spine is not a readable private regular file")
 
 
-def _line_digest(raw: object, digest: object) -> str:
-    if not isinstance(raw, bytes) or not isinstance(digest, str) or hashlib.sha256(raw).hexdigest() != digest:
-        msg = "The indexed session event differs from its checkpoint; rebuild or repair it"
-        raise HeinzelError(msg)
-    return digest
+_REMEMBERED: Final = SpineMemory()
+_WORDS: Final = BodyMemory()
 
 
-def _raw_lines(folder: int, result: SessionRead) -> list[bytes]:
-    if not result.events:
-        return []
-    descriptor = open_file(folder, "session.jsonl", os.O_RDONLY)
-    with os.fdopen(descriptor, "rb") as handle:
-        lines: list[bytes] = []
-        for digest in result.hashes:
-            line = handle.readline(MAX_LINE + 1)
-            if hashlib.sha256(line).hexdigest() != digest:
-                msg = "The session changed during index rebuild; retry after it settles"
-                raise HeinzelError(msg)
-            lines.append(line)
-        return lines
+def _remembered(root: int, store: Path, session: str) -> Spine:
+    with child(root, session) as folder:
+        try:
+            return _REMEMBERED.scan(store, session, folder)
+        except (OSError, HeinzelError):
+            problem = "Session spine is not a readable private regular file"
+            return Spine(SessionRead(problem=problem), None, confirmed=False)
 
 
-def _indexed_event(raw: str | bytes) -> SessionEvent:
-    try:
-        return SessionEvent.model_validate_json(raw)
-    except (ValueError, ValidationError):
-        msg = "The indexed session contains an invalid event; rebuild or repair it"
-        raise HeinzelError(msg) from None
-
-
-def _page_anchor(
-    index: sqlite3.Connection, session: str, position: tuple[int, str | None], anchor: tuple[int, str | None] | None
-) -> tuple[int, str | None]:
-    row = index.execute("SELECT seq, hash, problem FROM sessions WHERE session = ?", (session,)).fetchone()
-    if row is None or row["problem"]:
-        msg = "The session index is unavailable or needs repair"
-        raise HeinzelError(msg)
-    after, previous = position
-    high, high_hash = anchor if anchor is not None else (int(row["seq"]), row["hash"])
-    if type(high) is not int or not 0 <= after <= high <= int(row["seq"]):
-        msg = "Invalid indexed session page"
-        raise HeinzelError(msg)
-    if (after == 0) != (previous is None) or (high == 0) != (high_hash is None):
-        msg = "Invalid indexed session page"
-        raise HeinzelError(msg)
-    if high:
-        found = index.execute(
-            "SELECT digest, raw FROM event_lines WHERE session = ? AND seq = ?", (session, high)
-        ).fetchone()
-        if found is None or _line_digest(found["raw"], found["digest"]) != high_hash:
-            msg = "The indexed session checkpoint differs; rebuild or repair the session"
-            raise HeinzelError(msg)
-    return high, high_hash
-
-
-def _page_events(
-    index: sqlite3.Connection,
-    session: str,
-    position: tuple[int, str | None],
-    anchor: tuple[int, str | None],
-    limit: int,
-) -> SessionRead:
-    after, previous = position
-    high, high_hash = anchor
-    rows = index.execute(
-        "SELECT event_lines.raw, event_lines.digest FROM events LEFT JOIN event_lines "
-        "ON events.session = event_lines.session AND events.seq = event_lines.seq "
-        "WHERE events.session = ? AND events.seq > ? AND events.seq <= ? ORDER BY events.seq LIMIT ?",
-        (session, after, high, limit),
-    ).fetchall()
-    result = SessionRead()
-    for item in rows:
-        digest = _line_digest(item["raw"], item["digest"])
-        event = _indexed_event(item["raw"])
-        if event.seq != after + 1 or event.prev != previous:
-            msg = "The indexed session chain differs; rebuild or repair the session"
-            raise HeinzelError(msg)
-        previous = digest
-        after = event.seq
-        result.events.append(event)
-        result.hashes.append(previous)
-    if after < high and len(rows) < limit:
-        msg = "The indexed session is incomplete; rebuild or repair the session"
-        raise HeinzelError(msg)
-    if after == high and previous != high_hash:
-        msg = "The indexed session checkpoint differs; rebuild or repair the session"
-        raise HeinzelError(msg)
-    if after < high:
-        following = index.execute(
-            "SELECT raw, digest FROM event_lines WHERE session = ? AND seq = ?", (session, after + 1)
-        ).fetchone()
-        if following is None:
-            msg = "The indexed session is incomplete; rebuild or repair the session"
-            raise HeinzelError(msg)
-        _line_digest(following["raw"], following["digest"])
-        next_event = _indexed_event(following["raw"])
-        if next_event.seq != after + 1 or next_event.prev != previous:
-            msg = "The indexed session chain differs; rebuild or repair the session"
-            raise HeinzelError(msg)
+def _as_indexed(result: SessionRead, row: sqlite3.Row | None) -> SessionRead:
+    """The spine up to the confirmed line the index knows; one written meanwhile shows at the next read."""
+    if row is not None and row["problem"]:
+        result.problem = str(row["problem"])
+        return result
+    seq, digest = (int(row["seq"]), row["hash"]) if row is not None else (0, None)
+    if len(result.events) < seq or (seq and result.hashes[seq - 1] != digest):
+        result.problem = result.problem or _CHANGED
+        return result
+    del result.events[seq:], result.hashes[seq:]
+    result.problem = None
     return result
 
 
 def _read_body(parent: int, turn: str, expected_hash: str | None) -> list[JsonValue]:
+    return [JSON_VALUE.validate_json(line) for line in _body_lines(parent, turn, expected_hash)]
+
+
+def _body_lines(parent: int, turn: str, expected_hash: str | None) -> tuple[bytes, ...]:
+    """The records of a body, each of them valid JSON, all together with this hash.
+
+    Raises:
+        HeinzelError: If the reference or the body is malformed, truncated or fails its hash.
+        FileNotFoundError: If the body is no longer retained.
+    """
     identifier(turn)
     if expected_hash is not None and re.fullmatch(r"[0-9a-f]{64}", expected_hash) is None:
         msg = "A body checkpoint hash must be a SHA-256 hex digest"
@@ -190,7 +142,7 @@ def _read_body(parent: int, turn: str, expected_hash: str | None) -> list[JsonVa
     with child(parent, "turns") as folder:
         descriptor = open_file(folder, f"{turn}.jsonl", os.O_RDONLY)
         with os.fdopen(descriptor, "rb") as handle:
-            values: list[JsonValue] = []
+            lines: list[bytes] = []
             digest = hashlib.sha256()
             for line in handle:
                 digest.update(line)
@@ -198,14 +150,15 @@ def _read_body(parent: int, turn: str, expected_hash: str | None) -> list[JsonVa
                     msg = "The turn body ends with an incomplete record"
                     raise HeinzelError(msg)
                 try:
-                    values.append(JSON_VALUE.validate_json(line))
+                    JSON_VALUE.validate_json(line)
                 except ValidationError:
                     msg = "The turn body contains an invalid JSON record"
                     raise HeinzelError(msg) from None
+                lines.append(line)
             if expected_hash is not None and digest.hexdigest() != expected_hash:
                 msg = "The turn body differs from its saved checkpoint; restore the body before resuming"
                 raise HeinzelError(msg)
-            return values
+            return tuple(lines)
 
 
 class SessionBusyError(HeinzelError):
@@ -216,11 +169,11 @@ class SessionBusyError(HeinzelError):
 
 
 @contextlib.contextmanager
-def _lock(parent: int, name: str, *, wait: bool) -> Generator[None]:
+def _lock(parent: int, name: str, *, wait: bool, shared: bool = False) -> Generator[None]:
     descriptor = open_file(parent, name, os.O_RDWR | os.O_CREAT)
     try:
         try:
-            fcntl.flock(descriptor, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
+            fcntl.flock(descriptor, (fcntl.LOCK_SH if shared else fcntl.LOCK_EX) | (0 if wait else fcntl.LOCK_NB))
         except BlockingIOError:
             msg = "This session has another writer; retry after its current turn finishes"
             raise SessionBusyError(msg) from None
@@ -281,8 +234,8 @@ class SessionStore:
             HeinzelError: If storage is unsafe or the projection fails.
             OSError: If storage cannot be read.
         """
-        with directory(self.root) as root, self._index(root) as index:
-            return [self._head(row) for row in index.execute("SELECT * FROM sessions ORDER BY session")]
+        with directory(self.root) as root:
+            return self._asked(root, None, self._heads)
 
     def read(self, session: str, *, kinds: set[str] | None = None) -> SessionRead:
         """Read a verified prefix and damage report, filtering unknown kinds only after chain verification.
@@ -292,21 +245,32 @@ class SessionStore:
             OSError: If the private storage cannot be read.
         """
         identifier(session)
-        with directory(self.root) as root, self._index(root) as index:
-            row = index.execute("SELECT problem FROM sessions WHERE session = ?", (session,)).fetchone()
-            with child(root, session) as folder:
-                result = _read_spine(folder)
-            if row and row["problem"]:
-                result.problem = str(row["problem"])
-            if kinds is not None:
-                pairs = [
-                    (event, digest)
-                    for event, digest in zip(result.events, result.hashes, strict=True)
-                    if event.kind in kinds
-                ]
-                result.events = [event for event, _ in pairs]
-                result.hashes = [digest for _, digest in pairs]
-            return result
+        result = _REMEMBERED.unchanged(self.root, session)
+        if result is None:
+            with directory(self.root) as root:
+                result = self._read(root, session)
+        if kinds is not None:
+            pairs = [
+                (event, digest)
+                for event, digest in zip(result.events, result.hashes, strict=True)
+                if event.kind in kinds
+            ]
+            result.events = [event for event, _ in pairs]
+            result.hashes = [digest for _, digest in pairs]
+        return result
+
+    def _read(self, root: int, session: str) -> SessionRead:
+        spine: Spine | None = None
+        with contextlib.suppress(FileNotFoundError):
+            spine = _remembered(root, self.root, session)
+            if spine.confirmed:
+                return spine.read
+        row = self._asked(root, session, lambda _index, rows: rows.get(session))
+        if spine is None or not is_of(row, spine):  # it went on meanwhile, or something is wrong with it
+            spine = _remembered(root, self.root, session)
+        if is_of(row, spine):
+            _REMEMBERED.confirm(self.root, session, spine)
+        return _as_indexed(spine.read, row)
 
     def indexed_page(
         self, session: str, *, position: tuple[int, str | None], anchor: tuple[int, str | None] | None, limit: int
@@ -326,9 +290,13 @@ class SessionStore:
         ):
             msg = "Invalid indexed session page"
             raise HeinzelError(msg)
-        with directory(self.root) as root, self._index(root) as index:
-            chosen = _page_anchor(index, session, position, anchor)
-            return _page_events(index, session, position, chosen, limit), chosen
+
+        def page(index: sqlite3.Connection, _rows: Rows) -> tuple[SessionRead, tuple[int, str | None]]:
+            chosen = page_anchor(index, session, position, anchor)
+            return page_events(index, session, position, chosen, limit), chosen
+
+        with directory(self.root) as root:
+            return self._asked(root, session, page)
 
     def reindex(self) -> list[SessionHead]:
         """Rebuild metadata from all spines, preserving damage reports and the original files.
@@ -340,7 +308,7 @@ class SessionStore:
         with directory(self.root) as root, self._index(root) as index:
             self._sync(root, index, force=True)
             index.commit()
-            return [self._head(row) for row in index.execute("SELECT * FROM sessions ORDER BY session")]
+            return self._heads(index, rows_of(index, None))
 
     def body_inventory(
         self, session: str, *, known: tuple[int, int, int, int] | None
@@ -397,44 +365,99 @@ class SessionStore:
         if re.fullmatch(r"[0-9a-f]{64}", expected_hash) is None:
             msg = "A body checkpoint hash must be a SHA-256 hex digest"
             raise HeinzelError(msg)
-        with directory(self.root) as root, child(root, session) as folder:
-            return _read_body(folder, turn, expected_hash)
+        identifier(turn)
+        asked = str(self.root), session, turn, expected_hash
+        if (lines := _WORDS.unchanged(asked)) is None:
+            seal = _WORDS.seal(asked)
+            with directory(self.root) as root, child(root, session) as folder:
+                lines = _body_lines(folder, turn, expected_hash)
+            _WORDS.keep(asked, lines, seal)
+        return [JSON_VALUE.validate_json(line) for line in lines]
+
+    def _asked[Answer](
+        self, root: int, session: str | None, question: Callable[[sqlite3.Connection, Rows], Answer]
+    ) -> Answer:
+        """The index's answer about one session, or with None about all, as it stands on disk at this moment."""
+        with contextlib.suppress(FileNotFoundError, sqlite3.DatabaseError, HeinzelError):
+            with _lock(root, "index.lock", wait=True, shared=True), contextlib.ExitStack() as opened:
+                index = self._open(root, opened, os.O_RDWR)
+                known = self._is_current(index)
+                rows = rows_of(index, session)
+                answer = question(index, rows)
+            # Rows first, then the disk: a spine that still matches has not changed since they were read.
+            if known and describes(root, rows, folder_names(root, session)):
+                return answer
+        with self._index(root, session) as index:
+            return question(index, rows_of(index, session))
 
     @contextlib.contextmanager
-    def _index(self, root: int) -> Generator[sqlite3.Connection]:
+    def _index(self, root: int, session: str | None = None) -> Generator[sqlite3.Connection]:
         # Lock order: an optional session lock, then this short global index lock. Reindex takes no session locks.
+        # With a session only its spine is brought up to date: each of the others is when somebody asks for it.
         with _lock(root, "index.lock", wait=True), contextlib.ExitStack() as opened:
-            index = self._connect(root, opened)
-            self._sync(root, index)
-            marker = index.execute("SELECT version FROM digest_meta").fetchone()
-            if marker is None or marker["version"] != "exact-lines-v2":
-                index.execute("DELETE FROM digest_meta")
-                index.execute("INSERT INTO digest_meta VALUES ('exact-lines-v2')")
+            index = self._current(root, opened)
+            if index is not None:
+                self._sync(root, index, session=session)
+            else:
+                index = self._connect(root, opened)
+                self._sync(root, index, session=session)
+                marker = index.execute("SELECT version FROM digest_meta").fetchone()
+                if marker is None or marker["version"] != _EXACT_LINES:
+                    index.execute("DELETE FROM digest_meta")
+                    index.execute("INSERT INTO digest_meta VALUES (?)", (_EXACT_LINES,))
             # Publish schema, versions and synchronized checkpoints in one fully durable transaction.
             index.commit()
             yield index
             index.commit()
+            opened.pop_all()  # it did all it was asked: the next writer goes on with it
+            _index_kept.put(self.root, root, index)
+
+    def _is_current(self, index: sqlite3.Connection) -> bool:
+        found = index.execute(
+            "SELECT (SELECT version FROM meta), (SELECT version FROM digest_meta), (SELECT count(*) FROM sqlite_master"
+            " WHERE type = 'table' AND name IN ('sessions', 'events', 'event_lines'))"
+        )
+        return tuple(found.fetchone()) == (self.projection_version, _EXACT_LINES, 3)
+
+    def _current(self, root: int, opened: contextlib.ExitStack) -> sqlite3.Connection | None:
+        """An index that is there with this schema and these versions; None if it must be made, brought up or mended."""
+        with contextlib.suppress(FileNotFoundError, sqlite3.DatabaseError), contextlib.ExitStack() as mine:
+            index = _index_kept.take(self.root, root)
+            if index is not None:
+                mine.callback(index.close)
+            else:
+                index = self._open(root, mine, os.O_RDWR)
+                index.execute("PRAGMA synchronous = FULL")
+                index.execute("PRAGMA journal_mode = TRUNCATE")  # as durable as deleting it, for less work
+            if self._is_current(index):
+                opened.push(mine.pop_all())
+                return index
+        return None
+
+    def _open(self, root: int, opened: contextlib.ExitStack, flags: int) -> sqlite3.Connection:
+        descriptor = open_file(root, "index.sqlite", flags)
+        try:
+            before = os.fstat(descriptor)
+            root_before = os.fstat(root)
+            index = sqlite3.connect(self.root / "index.sqlite", timeout=30, check_same_thread=False)
+            opened.callback(index.close)
+            after = os.stat("index.sqlite", dir_fd=root, follow_symlinks=False)
+            root_after = self.root.stat(follow_symlinks=False)
+            if (before.st_dev, before.st_ino) != (after.st_dev, after.st_ino) or (
+                root_before.st_dev,
+                root_before.st_ino,
+            ) != (root_after.st_dev, root_after.st_ino):
+                msg = "The session index changed while it was being opened"
+                raise HeinzelError(msg)
+        finally:
+            os.close(descriptor)
+        index.row_factory = sqlite3.Row
+        return index
 
     def _connect(self, root: int, opened: contextlib.ExitStack) -> sqlite3.Connection:
         for _attempt in range(2):
-            descriptor = open_file(root, "index.sqlite", os.O_RDWR | os.O_CREAT)
+            index = self._open(root, opened, os.O_RDWR | os.O_CREAT)
             try:
-                before = os.fstat(descriptor)
-                root_before = os.fstat(root)
-                index = sqlite3.connect(self.root / "index.sqlite", timeout=30)
-                opened.callback(index.close)
-                after = os.stat("index.sqlite", dir_fd=root, follow_symlinks=False)
-                root_after = self.root.stat(follow_symlinks=False)
-                if (before.st_dev, before.st_ino) != (after.st_dev, after.st_ino) or (
-                    root_before.st_dev,
-                    root_before.st_ino,
-                ) != (root_after.st_dev, root_after.st_ino):
-                    msg = "The session index changed while it was being opened"
-                    raise HeinzelError(msg)
-            finally:
-                os.close(descriptor)
-            try:
-                index.row_factory = sqlite3.Row
                 index.execute("PRAGMA synchronous = FULL")
                 had_lines = (
                     index.execute(
@@ -444,7 +467,7 @@ class SessionStore:
                 )
                 index.executescript(_BEGIN_SCHEMA)
                 digest_revision = index.execute("SELECT version FROM digest_meta").fetchone()
-                if not had_lines or digest_revision is None or digest_revision["version"] != "exact-lines-v2":
+                if not had_lines or digest_revision is None or digest_revision["version"] != _EXACT_LINES:
                     index.execute("UPDATE sessions SET mtime = -1")
                 revision = index.execute("SELECT version FROM meta").fetchone()
                 if revision is None or revision["version"] != self.projection_version:
@@ -462,51 +485,18 @@ class SessionStore:
         msg = "The session index cannot be rebuilt; check free disk space and directory permissions"
         raise HeinzelError(msg)
 
-    def _sync(self, root: int, index: sqlite3.Connection, *, force: bool = False) -> None:
-        known = {str(row["session"]): row for row in index.execute("SELECT * FROM sessions")}
+    def _sync(self, root: int, index: sqlite3.Connection, *, session: str | None = None, force: bool = False) -> None:
+        known = rows_of(index, session)
         found: set[str] = set()
-        # Directory entries identify candidate folders without a separate pathname stat. Validate ownership and
-        # permissions on the O_NOFOLLOW descriptor itself, then still stat every spine for checkpoint freshness.
-        with os.scandir(root) as entries:
-            for entry in sorted(entries, key=lambda item: item.name):
-                session = entry.name
-                if not ID.fullmatch(session) or not entry.is_dir(follow_symlinks=False):
-                    continue
-                try:
-                    folder = os.open(session, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=root)
-                except PermissionError:
-                    # Unreadable unsafe directories used to be isolated before open. Keep the ordinary path stat-free;
-                    # only classify this failure by no-follow metadata, never conceal a private directory IO failure.
-                    info = os.stat(session, dir_fd=root, follow_symlinks=False)
-                    if not stat.S_ISDIR(info.st_mode) or (
-                        info.st_uid == os.getuid() and stat.S_IMODE(info.st_mode) == PRIVATE_DIR
-                    ):
-                        raise
-                    if session in known:
-                        found.add(session)
-                        index.execute(
-                            "UPDATE sessions SET problem = ?, mtime = -1 WHERE session = ?",
-                            ("Session directory is not private or not owned by you", session),
-                        )
-                    continue
-                try:
-                    info = os.fstat(folder)
-                    if info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != PRIVATE_DIR:
-                        if session in known:
-                            found.add(session)
-                            index.execute(
-                                "UPDATE sessions SET problem = ?, mtime = -1 WHERE session = ?",
-                                ("Session directory is not private or not owned by you", session),
-                            )
-                        continue
-                    try:
-                        info = os.stat("session.jsonl", dir_fd=folder, follow_symlinks=False)
-                    except FileNotFoundError:
-                        continue
-                    found.add(session)
-                    self._refresh(index, session, folder, info, known.get(session), force=force)
-                finally:
-                    os.close(folder)
+        for name in folder_names(root, session):
+            with open_spine(root, name) as spine:
+                if isinstance(spine, str):
+                    if name in known:
+                        found.add(name)
+                        index.execute("UPDATE sessions SET problem = ?, mtime = -1 WHERE session = ?", (spine, name))
+                elif spine is not None:
+                    found.add(name)
+                    self._refresh(index, name, *spine, known.get(name), force=force)
         for missing in known.keys() - found:
             index.execute("UPDATE sessions SET problem = ? WHERE session = ?", ("Session spine is missing", missing))
 
@@ -520,28 +510,18 @@ class SessionStore:
         *,
         force: bool,
     ) -> None:
-        if (
-            not force
-            and previous
-            and not previous["problem"]
-            and (previous["size"], previous["mtime"], previous["inode"])
-            == (
-                info.st_size,
-                info.st_mtime_ns,
-                info.st_ino,
-            )
-        ):
+        if not force and previous and is_unchanged(previous, info):
             return
         result = _read_spine(folder)
         if previous and int(previous["seq"]) > 0:
             watermark = int(previous["seq"])
             if len(result.events) < watermark or result.hashes[watermark - 1] != previous["hash"]:
-                result.problem = "Session differs from its previously indexed checkpoint"
-        raw_lines = _raw_lines(folder, result)
+                result.problem = _CHANGED
+        lines = raw_lines(folder, result)
         projection: dict[str, JsonValue] = {}
         index.execute("DELETE FROM events WHERE session = ?", (session,))
         index.execute("DELETE FROM event_lines WHERE session = ?", (session,))
-        for event, digest, raw in zip(result.events, result.hashes, raw_lines, strict=True):
+        for event, digest, raw in zip(result.events, result.hashes, lines, strict=True):
             projection = PROJECTION.validate_python(self.project(projection, event))
             self._insert(index, session, event)
             self._insert_line(index, session, event.seq, digest, raw)
@@ -553,6 +533,9 @@ class SessionStore:
             )
         else:
             self._save_head(index, session, result, projection, info)
+
+    def _heads(self, _index: sqlite3.Connection, rows: Rows) -> list[SessionHead]:
+        return [self._head(rows[session]) for session in sorted(rows)]
 
     @staticmethod
     def _head(row: sqlite3.Row) -> SessionHead:
@@ -650,7 +633,7 @@ class SessionWriter:
         """
         self._require_active()
         payload = PROJECTION.validate_python({} if data is None else data, strict=True)
-        with self.store._index(self.root) as index:  # pyright: ignore[reportPrivateUsage]  # noqa: SLF001 - scoped writer
+        with self.store._index(self.root, self.session) as index:  # pyright: ignore[reportPrivateUsage]  # noqa: SLF001 - scoped writer
             row = index.execute("SELECT * FROM sessions WHERE session = ?", (self.session,)).fetchone()
             if row and row["problem"]:
                 raise HeinzelError(str(row["problem"]))
@@ -695,7 +678,8 @@ class SessionWriter:
                 projection,
                 info,
             )
-            return event
+        _REMEMBERED.appended(self.store.root, self.session, line, info)  # only now does the index know it on disk
+        return event
 
     def append_body(self, turn: str, value: JsonValue) -> str:
         """Append opaque conversation JSON to a private turn body and return its complete content hash.
