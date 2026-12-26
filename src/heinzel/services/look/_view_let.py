@@ -115,8 +115,7 @@ class ViewLet(Let):
         if any(type(value) is not int for value in (self.abi, self.order, self.refresh)):
             msg = "View ABI, order and refresh must be strict integers"
             raise ValueError(msg)
-        slot: object = self.slot  # a Python caller can pass anything
-        if slot not in {"page", "panel", "sidebar", "settings", "background"} or self.abi < 1:
+        if self.slot not in {"page", "panel", "sidebar", "settings", "background"} or self.abi < 1:
             msg = "Unsupported view slot or SDK ABI"
             raise ValueError(msg)
         if not 0 <= self.order <= MAX_ORDER or not 1 <= self.refresh <= MAX_REFRESH:

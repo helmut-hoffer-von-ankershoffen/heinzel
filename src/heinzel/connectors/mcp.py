@@ -181,8 +181,7 @@ class McpTool:
         Raises:
             ValueError: If `mode` is neither.
         """
-        mode: object = self.mode  # a Python caller can pass anything
-        if mode not in {"read", "write"}:
+        if self.mode not in {"read", "write"}:
             msg = f"McpTool {self.name!r}: mode must be 'read' or 'write', not {self.mode!r}"
             raise ValueError(msg)
 
