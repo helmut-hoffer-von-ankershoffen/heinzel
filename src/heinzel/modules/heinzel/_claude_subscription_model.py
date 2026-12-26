@@ -100,7 +100,7 @@ _MAX_RESPONSE = 128 * 1024
 _MAX_REQUESTS = 100
 _TOOL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}")
 """What the name of a tool looks like, here or behind `use_tool`; anything else is no answer in the agreed form."""
-_FENCED = re.compile(r"```(?:json)?\s*\n(.*?)\s*```", re.DOTALL)
+_FENCE = "```"
 _OBJECT = re.compile(r'\{\s*"')
 _MAX_SECONDS = 7200
 __all__ = [
@@ -351,8 +351,10 @@ def _written_out(text: str) -> dict[str, Any] | None:
 
     An object with words behind it is an example in an answer.
     """
-    fenced = _FENCED.fullmatch(text.strip())
-    bare = fenced[1] if fenced is not None else text.strip()
+    bare = text.strip()
+    opening, _, inside = bare.partition("\n")
+    if opening.rstrip() in {_FENCE, f"{_FENCE}json"} and inside.endswith(_FENCE):
+        bare = inside.removesuffix(_FENCE).strip()
     if _OBJECT.match(bare) is None:
         return None
     try:

@@ -168,7 +168,8 @@ def test_one_press_brings_the_old_job_back_and_is_a_change_itself(helga):
 def test_the_same_press_twice_is_one(helga):
     helga.says("turn-1", at=["06:30"])
     [change] = helga.changes()
-    assert helga.undo(change) == helga.undo(change)
+    first = helga.undo(change)
+    assert helga.undo(change) == first
 
 
 def test_calls_of_one_turn_are_one_change_and_the_next_turn_is_another(helga):

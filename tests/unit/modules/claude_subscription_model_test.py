@@ -5,6 +5,7 @@ import inspect
 import json
 import sys
 import threading
+import time
 from dataclasses import replace
 from pathlib import Path
 
@@ -27,6 +28,7 @@ from pydantic_ai.usage import RequestUsage
 
 from heinzel import HeinzelError
 from heinzel.kernel import ProcessOutcome
+from heinzel.modules.heinzel import _claude_subscription_model
 from heinzel.modules.heinzel._claude_subscription_model import (
     CONTRACT_OPTIONS,
     SubscriptionAdmission,
@@ -608,6 +610,7 @@ def test_a_request_that_is_stopped_twice_is_counted_once():
     ("text", "report"),
     [
         ('```json\n{"report": "Two things need you."}\n```', "Two things need you."),
+        ('```  \n\n \n{"report": "Two things need you."}\n\n```\n', "Two things need you."),
         ('{"report": "Two things need you.", "title": "Your day"}', "Two things need you."),
         ('{"report": "She said "now" and left."}', None),
         ('{"answer": "Two things need you."}', None),
@@ -630,6 +633,13 @@ def test_a_report_written_as_json_is_taken_out_or_asked_for_once_more(tmp_path, 
     answer = asyncio.run(Agent(model, output_type=Report).run("What needs me?"))
     assert answer.output.report == (text if report == "the same" else report or "Two things need you.")
     assert len(sent) == (2 if report is None else 1)
+
+
+def test_an_answer_of_blank_lines_is_read_at_once():
+    """Looking for the end of a code fence took the longer, the more blank lines stood in it: each was tried anew."""
+    before = time.process_time()
+    assert _claude_subscription_model._written_out("```json\n" + "\n" * 120_000 + "no end") is None
+    assert time.process_time() - before < 1
 
 
 @pytest.mark.parametrize(
