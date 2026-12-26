@@ -295,14 +295,24 @@ async function walk(browser, engine, width, touch, still = false) {
   await stands(weather, sky, 0, "one flick too many leaves the card in its place");
   assert.deepEqual(await asked(), [], `${name}: turning pages hides nothing`);
 
-  // A question waits for a yes or a no: it comes along and springs back from anywhere.
+  // A question waits for a yes or a no: it comes along with a finger and springs back from anywhere. The mouse marks it.
   const question = page.getByRole("main").getByRole("region", { name: "Pip asks for more access" });
   await question.scrollIntoViewIfNeeded();
   const box = await question.boundingBox();
-  await pull([box.x + box.width * 0.6, box.y + 14], [-box.width * 0.55, 0]);
-  await stands(question, box.x, -box.width * 0.55, "a question comes along");
-  await shot("question-pulled");
-  await rests();
+  if (touch) {
+    await pull([box.x + box.width * 0.6, box.y + 14], [-box.width * 0.55, 0]);
+    await stands(question, box.x, -box.width * 0.55, "a question comes along");
+    await shot("question-pulled");
+    await rests();
+  } else {
+    const line = await question.getByText("Pip asks for more access").first().boundingBox();
+    await pull([line.x + 2, line.y + line.height / 2], [Math.min(line.width, 120), 0]);
+    await stands(question, box.x, 0, "a question leaves the mouse to its words");
+    assert.match(await marked(), /^Pip asks/, `${name}: the mouse marks a question's words`);
+    await shot("question-marked");
+    await rests();
+    await page.mouse.click(line.x + 2, line.y + line.height / 2);
+  }
   await stands(question, box.x, 0, "a question springs back");
   assert.deepEqual(await asked(), [], `${name}: a throw is no answer`);
 

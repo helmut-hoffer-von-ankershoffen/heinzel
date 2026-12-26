@@ -375,6 +375,29 @@ describe("a card on Today", () => {
     expect(shift()).toBe("");
   });
 
+  it("leaves the mouse to its words when it would only come back", () => {
+    setUp(null);
+    const stopStrips = grabStrips();
+    const strip = document.getElementById("strip") as HTMLElement;
+    const page = strip.querySelector("i") as HTMLElement;
+    strip.scrollTo = (() => {}) as typeof strip.scrollTo;
+    pointer("pointerdown", words(), 200, 100, "mouse");
+    const marks = new Event("selectstart", { bubbles: true, cancelable: true });
+    words().dispatchEvent(marks);
+    expect(marks.defaultPrevented).toBe(false);
+    pointer("pointermove", words(), 60, 100, "mouse");
+    expect(shift()).toBe("");
+    pointer("pointerup", words(), 60, 100, "mouse");
+    // Its pages turn as on any page, and at their end the mouse still has them, or it would mark what is on them.
+    strip.scrollLeft = 280;
+    pointer("pointerdown", page, 200, 100, "mouse");
+    pointer("pointermove", page, 60, 100, "mouse");
+    expect(shift()).toBe("");
+    expect(strip.style.cursor).toBe("grabbing");
+    pointer("pointerup", page, 60, 100, "mouse");
+    stopStrips();
+  });
+
   it("stays out of sight until it is gone, and comes back when it could not go", async () => {
     vi.useFakeTimers();
     let refuse = (_: Error) => {};

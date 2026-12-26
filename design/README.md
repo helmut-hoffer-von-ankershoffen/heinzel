@@ -103,11 +103,11 @@ follows from it:
   top row follow a finger and the mouse from 8 px on. Let go past a third of the way, or thrown, a card goes to that
   side exactly as its X does, with the same "Hidden. Undo" line; the menu closes or folds, the chat's row closes the
   chat, and below the page brings it up or down. Less springs back. What waits for a yes or a no, and a card without an
-  X, always springs back: an answer is a press. Buttons, links and fields are pressed, not pulled. A strip of pages
-  inside a card goes first and passes the pull on only at its end. The axis is decided once, so up and down stays a
-  scroll. A pull marks no text; a double click and a held finger do. With reduced motion there is no glide. The X, the
-  buttons and the keyboard stay: the pull is never the only way. `useFollows` on the card is all it takes; no component
-  tells a pull from a press itself (`web/src/lib/pull.ts`).
+  X, always springs back: an answer is a press. The mouse does not pull such a card, it marks its words. Buttons, links
+  and fields are pressed, not pulled. A strip of pages inside a card goes first and passes the pull on only at its end.
+  The axis is decided once, so up and down stays a scroll. A pull marks no text; a double click and a held finger do.
+  With reduced motion there is no glide. The X, the buttons and the keyboard stay: the pull is never the only way.
+  `useFollows` on the card is all it takes; no component tells a pull from a press itself (`web/src/lib/pull.ts`).
 
 ## Content in focus, no screen space wasted
 

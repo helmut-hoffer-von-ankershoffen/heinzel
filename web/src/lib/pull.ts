@@ -19,7 +19,7 @@ export type Way = -1 | 0 | 1;
 export type Pulled = {
   /** Sideways, or up and down. */
   axis?: "x" | "y";
-  /** What it is, for the styles: a sheet, or a card that goes away or only comes back. */
+  /** What it is: a sheet, or a card that goes away or only comes back. The mouse marks the words of the last and pulls none. */
   kind?: "sheet" | "away" | "back";
   /** Only what is pressed inside one of these takes hold; without it, everything does. */
   by?: string;
@@ -110,10 +110,11 @@ export function pulls(on: HTMLElement, what: Pulled): () => void {
     end(null); // the end of the last pull may not have been heard
     what.rest?.();
     if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const mouse = event.pointerType === "mouse";
+    if (mouse && kind === "back") return;
     const strips = under(event);
     if (!strips) return;
     const { pointerId: id, clientX: x, clientY: y } = event;
-    const mouse = event.pointerType === "mouse";
     quiet = mouse;
     const at = { x: axis === "x" ? x : y, at: event.timeStamp };
     const from = event.target as Element;

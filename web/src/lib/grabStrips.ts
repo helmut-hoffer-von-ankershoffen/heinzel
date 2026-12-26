@@ -25,6 +25,9 @@ export const OWN_PULL = `${FIELDS}, [draggable="true"]`;
 export const CONTROLS =
   'a[href], button, summary, label, [role="button"], [role="link"], [role="tab"], [role="checkbox"], [role="switch"], [role="option"], [role="menuitem"]';
 
+/** What the mouse pulls whole (lib/pull.ts): a card that would only come back leaves it to the words. */
+const MOUSE_PULLS = '[data-pulls]:not([data-pulls="back"])';
+
 /** What a pull sets on the strip, and gives back as it was: a plugin's strip may set its snapping itself. */
 const HELD = {
   "scroll-snap-type": "none",
@@ -44,7 +47,7 @@ type Pull = {
   /** Where the pointer has put the strip, within its ends. */
   to: number;
   taken: boolean;
-  /** It lies in a card that can be pulled itself (lib/pull.ts): at its end the strip passes the pull on. */
+  /** It lies in a card that the mouse pulls, too: at its end the strip passes the pull on. */
   passes: boolean;
   /** The strip's own values of `HELD`. */
   own: [name: string, value: string][];
@@ -132,7 +135,7 @@ export function grabStrips(): () => void {
       from: strip.scrollLeft,
       to: strip.scrollLeft,
       taken: false,
-      passes: Boolean(strip.closest("[data-pulls]")) && !(event.target as Element).closest(CONTROLS),
+      passes: Boolean(strip.closest(MOUSE_PULLS)) && !(event.target as Element).closest(CONTROLS),
       own: [],
       trail: [{ x: event.clientX, at: event.timeStamp }],
     };

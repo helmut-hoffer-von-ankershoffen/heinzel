@@ -136,6 +136,7 @@ it("brings a question and a card without an X back, whatever the pull", async ()
     expect(card).toHaveAttribute("data-pulls", "back");
     pull(part, -400, 0, { held: () => expect(card?.style.transform).toBe("translateX(-400px)") });
     expect(card?.style.transform).toBe("");
+    pull(part, -400, 0, { kind: "mouse", held: () => expect(card?.style.transform).toBe("") }); // it marks the words
     expect(part).toBeInTheDocument();
   }
   expect(calls.filter(({ method, url }) => method === "POST" && url.includes("answer-ask"))).toEqual([]);

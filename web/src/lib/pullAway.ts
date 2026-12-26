@@ -86,7 +86,8 @@ export function pullAway(sheet: HTMLElement, away: () => void): () => void {
 
 /**
  * Let a card be pulled to either side by whatever is not there to be pressed. `away` does what its X does, and is waited
- * for; a card without one, such as a question that waits for a yes or a no, always springs back. Returns what stops it.
+ * for; a card without one, such as a question that waits for a yes or a no, always springs back, and only a finger pulls
+ * it. Returns what stops it.
  */
 export function pullCard(card: HTMLElement, away: (() => unknown) | null): () => void {
   const moves = slide(card, true);
