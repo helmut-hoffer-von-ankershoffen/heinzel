@@ -11173,6 +11173,24 @@
             "title": "Detail",
             "type": "string"
           },
+          "fresh": {
+            "default": false,
+            "description": "Whether hz saw all of it for the first time less than a minute ago: it may pass by itself, so Today waits.",
+            "title": "Fresh",
+            "type": "boolean"
+          },
+          "sign_in": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The connector whose sign-in mends this finding, when hz can run it: a head shows its button.",
+            "title": "Sign In"
+          },
           "title": {
             "description": "What is wrong, in plain words.",
             "title": "Title",
@@ -23427,6 +23445,18 @@
             "title": "Message",
             "type": "string"
           },
+          "opened": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether the consent page was opened in the browser of the computer hz runs on; none until it was asked to.",
+            "title": "Opened"
+          },
           "progress": {
             "anyOf": [
               {
@@ -30332,6 +30362,12 @@
       "heinzel__modules__system__connector___models__Access": {
         "description": "A connector's sign-in as its own provider sees it: account, grants, and what can be done (ADR 0136).",
         "properties": {
+          "computer": {
+            "default": "",
+            "description": "What the computer hz runs on is called: the sign-in finishes there; empty if unknown.",
+            "title": "Computer",
+            "type": "string"
+          },
           "flow": {
             "anyOf": [
               {
@@ -32707,6 +32743,12 @@
             "description": "The connector, as `hz system connector list` names it, e.g. `github`.",
             "title": "Name",
             "type": "string"
+          },
+          "show": {
+            "default": false,
+            "description": "Open the consent page in the browser of the computer hz runs on as soon as it is there, without waiting for the end: what the web app's one button asks for.",
+            "title": "Show",
+            "type": "boolean"
           },
           "wait": {
             "default": true,

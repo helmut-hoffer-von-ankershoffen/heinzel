@@ -29,6 +29,8 @@ WAIT_STEPS = 24
 """How often it looks at most: a little longer than an app that said nothing more counts as open."""
 LOOK_EVERY = timedelta(hours=1)
 """How often the daemon runs doctor to look for problems no one asked about."""
+LOOK_AGAIN = timedelta(minutes=1)
+"""How soon it looks again at a problem it found for the first time: what is over by then is told nobody."""
 
 
 class Waiting(AtOnce):
@@ -79,7 +81,7 @@ class Waiting(AtOnce):
         if refused is not None:
             moments.append(refused + ASK_AGAIN)
         elif (looked := store.looked_at()) is not None:
-            moments.append(looked + LOOK_EVERY)
+            moments.append(looked + (LOOK_AGAIN if store.first_seen() else LOOK_EVERY))
         why = (
             "No notice waits." if refused is None else "The computer refuses Heinzel's notifications; doctor says why."
         )
