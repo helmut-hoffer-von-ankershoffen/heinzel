@@ -28,6 +28,7 @@ from heinzel.modules.heinzel._data_rights import TurnDataRights
 from heinzel.modules.heinzel._job_day import Thinking
 from heinzel.modules.heinzel._job_first import before_its_time
 from heinzel.modules.heinzel._job_language import language_line
+from heinzel.modules.heinzel._job_model import JobModel
 from heinzel.modules.heinzel._job_models import Access, HeinzelJob, JobRun, MayRead
 from heinzel.modules.heinzel._job_place_models import MayTools
 from heinzel.modules.heinzel._job_reads import reading_tools
@@ -135,6 +136,8 @@ class JobTurn:
     """What the person lets the Heinzel use at this moment; every use of a place asks it."""
     answers: bool = False
     """Whether it may write answers to its person's mail."""
+    runs_on: JobModel | None = None
+    """The model and effort chosen for this job, which come before what the Heinzel begins with."""
 
     def level(self, own: Level) -> Level:
         """The level this run thinks at: what the person said for the job, then for the Heinzel (`own`).

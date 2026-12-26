@@ -72,6 +72,8 @@ _GERMAN: Final = {
     "How hard {who} thinks is up to this app again.": "Wie gründlich {who} nachdenkt, wählt wieder diese App.",
     "{who} goes by the skill {skill} now.": "{who} geht jetzt nach dem Skill {skill} vor.",
     "{who} no longer goes by the skill {skill}.": "{who} geht nicht mehr nach dem Skill {skill} vor.",
+    "{who} runs on {model} now.": "{who} läuft ab jetzt mit {model}.",
+    "What {who} runs on is up to this app again.": "Womit {who} läuft, wählt wieder diese App.",
     "{who} is on Today now.": "{who} steht jetzt auf der Seite Today.",
     "{who} is no longer on Today.": "{who} steht nicht mehr auf der Seite Today.",
     "{who} is there for this now: {new}": "{who} ist jetzt dafür da: {new}",

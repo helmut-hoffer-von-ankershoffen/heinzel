@@ -8,6 +8,7 @@ from pydantic import AwareDatetime, ConfigDict, Field, StringConstraints, field_
 
 from heinzel.modules.heinzel._job_day import DayAsk, DayLimit, Thinking
 from heinzel.modules.heinzel._job_looked_models import LookedAt
+from heinzel.modules.heinzel._job_model import JobModel
 from heinzel.modules.heinzel._job_place_models import MayTools
 from heinzel.modules.heinzel._job_source import JobSource
 from heinzel.modules.heinzel._model_names import TalkAsk
@@ -145,6 +146,10 @@ class HeinzelJob(_Fixed):
     )
     skill: SkillWord | None = Field(
         default=None, description="The skill whose steps each run goes by (ADR 0237); null for none."
+    )
+    runs_on: JobModel | None = Field(
+        default=None,
+        description="The model and effort somebody chose for this job; then `thinking` is null. Null: by `thinking`.",
     )
 
 

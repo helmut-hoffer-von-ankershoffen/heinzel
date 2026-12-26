@@ -58,6 +58,7 @@ from heinzel.modules.heinzel._data_operations import register_data_operations
 from heinzel.modules.heinzel._done_operations import register_done_operations
 from heinzel.modules.heinzel._dream_operations import register_dream_operations
 from heinzel.modules.heinzel._inside_operations import register_inside_operations
+from heinzel.modules.heinzel._job_model_operations import register_job_model_operations
 from heinzel.modules.heinzel._job_operations import register_job_operations
 from heinzel.modules.heinzel._job_yes import JobYes
 from heinzel.modules.heinzel._made_files import register_made_operations
@@ -225,6 +226,7 @@ register_native_operations(module)
 register_native_preview(module)
 register_todo_operations(module)
 register_talk_operations(module)
+register_job_model_operations(module)
 register_thing_operations(module)
 register_message_operations(module)
 register_topic_operations(module)

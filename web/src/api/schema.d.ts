@@ -1958,6 +1958,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/heinzel/job-model": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show what a job runs on, what else it could run on, and whether a choice would cost clearly more.
+         * @description Show what a job runs on, what else it could run on, and whether a choice would cost clearly more.
+         */
+        get: operations["heinzel_job_model"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/heinzel/job-places": {
         parameters: {
             query?: never;
@@ -18162,6 +18182,8 @@ export interface components {
              * @description Stays the same when the job changes.
              */
             job_id: string;
+            /** @description The model and effort somebody chose for this job; then `thinking` is null. Null: by `thinking`. */
+            runs_on?: components["schemas"]["JobModel"] | null;
             /**
              * Skill
              * @description The skill whose steps each run goes by (ADR 0237); null for none.
@@ -19329,6 +19351,73 @@ export interface components {
              * @default cron
              */
             trigger: string;
+        };
+        /**
+         * JobModel
+         * @description What the runs of a job run on, because somebody chose it for this job.
+         */
+        JobModel: {
+            /**
+             * Access
+             * @description The way to the AI it was chosen for.
+             */
+            access?: string | null;
+            /**
+             * Effort
+             * @description How hard it thinks; null: as the Heinzel usually does.
+             */
+            effort?: ("low" | "medium" | "high" | "xhigh" | "max") | null;
+            /**
+             * Model
+             * @description The model, as job-model names it; null: only the effort was chosen.
+             */
+            model?: string | null;
+            /**
+             * Title
+             * @description What the model was called for a person then.
+             * @default
+             */
+            title: string;
+        };
+        /**
+         * JobModelView
+         * @description What a job runs on, and what it would run on with the choice that was asked about.
+         */
+        JobModelView: {
+            /**
+             * Costs More
+             * @description Whether it will clearly cost more than now, or hz can't tell.
+             */
+            costs_more: boolean;
+            /**
+             * Instead
+             * @description Why it runs on something else than was chosen for it; empty when it does not.
+             */
+            instead: string;
+            /**
+             * Models
+             * @description The models to choose from, in the order to show them.
+             */
+            models: components["schemas"]["TalkOffer"][];
+            /** @description What it runs on as it is saved; for a new job what hz chooses. */
+            now: components["schemas"]["RanOn"] | null;
+            /**
+             * Problem
+             * @description Why no job of this Heinzel can run now; none when one can.
+             */
+            problem: string | null;
+            /**
+             * Simple
+             * @description What quick, normal, thorough and hz's own choice mean here.
+             */
+            simple: components["schemas"]["SimpleRuns"][];
+            /** @description What it would run on with this choice. */
+            then: components["schemas"]["RanOn"] | null;
+            /**
+             * Warning
+             * @description That in a sentence or two, to read before saving; empty when it does not.
+             */
+            warning: string;
         };
         /**
          * JobPlace
@@ -28014,6 +28103,19 @@ export interface components {
             tool: "ready" | "missing" | "unsupported";
         };
         /**
+         * SimpleRuns
+         * @description What one of the simple choices means for this job.
+         */
+        SimpleRuns: {
+            /** @description The model and effort of a run then; none when none can start. */
+            runs_on: components["schemas"]["RanOn"] | null;
+            /**
+             * Thinking
+             * @description quick, normal or thorough; null: hz chooses by the job.
+             */
+            thinking: ("quick" | "normal" | "thorough") | null;
+        };
+        /**
          * SiteImport
          * @description What came in for one site.
          */
@@ -35136,6 +35238,11 @@ export interface components {
              */
             days?: string[] | null;
             /**
+             * Effort
+             * @description How hard it thinks in every run, low to max; goes with `model`, or alone.
+             */
+            effort?: ("low" | "medium" | "high" | "xhigh" | "max") | null;
+            /**
              * Every Minutes
              * @description Every so many minutes; 60 is every full hour.
              */
@@ -35158,6 +35265,11 @@ export interface components {
              * @default
              */
             last: string;
+            /**
+             * Model
+             * @description The model of every run, as job-model names it, e.g. `haiku`; empty: none; null leaves it.
+             */
+            model?: string | null;
             /**
              * Saw
              * @description Its `saved` as you saw it: only what you changed since counts. 0: all of it.
@@ -36639,6 +36751,8 @@ export type SchemaItemNotificationPolicy = components['schemas']['ItemNotificati
 export type SchemaJob = components['schemas']['Job'];
 export type SchemaJobDoc = components['schemas']['JobDoc'];
 export type SchemaJobInfo = components['schemas']['JobInfo'];
+export type SchemaJobModel = components['schemas']['JobModel'];
+export type SchemaJobModelView = components['schemas']['JobModelView'];
 export type SchemaJobPlace = components['schemas']['JobPlace'];
 export type SchemaJobReport = components['schemas']['JobReport'];
 export type SchemaJobReports = components['schemas']['JobReports'];
@@ -36884,6 +36998,7 @@ export type SchemaShares = components['schemas']['Shares'];
 export type SchemaSignInFlow = components['schemas']['SignInFlow'];
 export type SchemaSignInProgress = components['schemas']['SignInProgress'];
 export type SchemaSignInStatus = components['schemas']['SignInStatus'];
+export type SchemaSimpleRuns = components['schemas']['SimpleRuns'];
 export type SchemaSiteImport = components['schemas']['SiteImport'];
 export type SchemaSkill = components['schemas']['Skill'];
 export type SchemaSkillAsk = components['schemas']['SkillAsk'];
@@ -40172,6 +40287,45 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InputSnapshotPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_job_model: {
+        parameters: {
+            query: {
+                session_id: string;
+                /** @description The job; empty: one it doesn't have yet. */
+                job_id?: string;
+                /** @description Look at this simple choice for it. */
+                thinking?: ("quick" | "normal" | "thorough") | null;
+                /** @description The model of every run, as job-model names it, e.g. `haiku`; empty: none; null leaves it. */
+                model?: string | null;
+                /** @description How hard it thinks in every run, low to max; goes with `model`, or alone. */
+                effort?: ("low" | "medium" | "high" | "xhigh" | "max") | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobModelView"];
                 };
             };
             /** @description Validation Error */

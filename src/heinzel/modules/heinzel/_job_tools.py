@@ -310,6 +310,8 @@ class JobTools:
         """In a run: the lines about connectors nobody asked."""
         self.report = self.begins = ""
         """The answer of the turn in the model's words alone, and what hz writes above it in a run that is a sample."""
+        self.instead = ""
+        """In a run: why it is on another model than somebody chose for its job, said in one report."""
         self.cut = ""
         """The limit a run reached once it had written answers: a sentence instead of its report."""
 
@@ -700,11 +702,13 @@ class JobTools:
         said = [*filter(None, [role, *jobs, self._day.words])]
         text = without_repeating(text) if said else text
         self.begins = self._own.carried_out(self.begins, text)
-        return "\n\n".join(filter(None, [said_first(self.missing()), self.unread.waiting(), self.begins, *said, text]))
+        return "\n\n".join(
+            filter(None, [said_first(self.missing()), self.unread.waiting(), self.instead, self.begins, *said, text])
+        )
 
     def reported(self) -> str:
         """The report of a run as it is kept: before the model's words, what waits for the person's press."""
-        return "\n\n".join(filter(None, [self.unread.waiting(), self.report]))
+        return "\n\n".join(filter(None, [self.unread.waiting(), self.instead, self.report]))
 
     def missing(self) -> list[str]:
         """What a run did not read, in hz's own words."""

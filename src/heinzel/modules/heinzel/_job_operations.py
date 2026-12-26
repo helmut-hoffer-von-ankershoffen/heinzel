@@ -50,6 +50,7 @@ from heinzel.modules.heinzel._job_left import FOLDER
 from heinzel.modules.heinzel._job_limit import LEAST, answer_day, limit_of, open_day_ask, set_limit
 from heinzel.modules.heinzel._job_limit import go_on as let_go_on
 from heinzel.modules.heinzel._job_looked import without_things
+from heinzel.modules.heinzel._job_model_operations import JobEffort, ModelName, chosen_for
 from heinzel.modules.heinzel._job_models import (
     MAX_TASK,
     Access,
@@ -279,6 +280,8 @@ def _register_jobs(module: Module) -> None:
             str | None,
             Field(max_length=64, description="The skill whose steps it goes by; empty: none. Left out: as before."),
         ] = None,
+        model: ModelName = None,
+        effort: JobEffort = None,
         saw: Annotated[
             int, Field(ge=0, description="Its `saved` as you saw it: only what you changed since counts. 0: all of it.")
         ] = 0,
@@ -300,9 +303,11 @@ def _register_jobs(module: Module) -> None:
                     "days": days or [],
                 }
             )
-            now = {each.job.job_id: each.job.when for each in JobJournal(service).jobs(session_id)} if job_id else {}
+            now = {each.job.job_id: each.job for each in JobJournal(service).jobs(session_id)} if job_id else {}
             if job_id in now:  # the days that are different stay: this form knows nothing of them
-                when = when.model_copy(update={"but": now[job_id].but})
+                when = when.model_copy(update={"but": now[job_id].when.but})
+            chat = kernel.resolve(UserChatService)
+            runs_on = chosen_for(chat, service, session_id, model, effort, now.get(job_id), thinking)
             job = HeinzelJob(
                 job_id=job_id or job_id_for(named),
                 title=named,
@@ -310,7 +315,8 @@ def _register_jobs(module: Module) -> None:
                 when=when,
                 tell=tell,
                 today=today,
-                thinking=thinking,
+                thinking=thinking if runs_on is None else None,
+                runs_on=runs_on,
                 skill=_skill_of(kernel, service, session_id, job_id, skill),
             )
         except ValidationError as exc:

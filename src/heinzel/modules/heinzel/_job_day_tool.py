@@ -21,6 +21,7 @@ from pydantic import ConfigDict, Field
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._job_day import DayAsk, DayLimit, Thinking
 from heinzel.modules.heinzel._job_limit import LEAST, ask_day, dollars, is_chosen, limit_of, set_limit
+from heinzel.modules.heinzel._job_model import one_of_both
 from heinzel.modules.heinzel._job_unread import unmarked
 from heinzel.modules.heinzel._said_changes import SAID_FOR_GOOD, one_press, within
 from heinzel.modules.heinzel._said_language import language_of, say, times
@@ -50,7 +51,8 @@ NEW_THINKING: Final["JsonValue"] = {
 def named_fields(said: "Mapping[str, JsonValue]", *names: str) -> dict[str, Any]:
     """What `said` names of a job; `auto` is no level, so that hz chooses again; an empty skill is none."""
     fields = {name: said[name] for name in names if name in said}
-    return fields | {name: None for name, none in (("thinking", "auto"), ("skill", "")) if fields.get(name) == none}
+    empty = {name: None for name, none in (("thinking", "auto"), ("skill", "")) if fields.get(name) == none}
+    return one_of_both(fields | empty)
 
 
 class Day(BaseModel):

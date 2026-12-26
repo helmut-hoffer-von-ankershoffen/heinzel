@@ -967,6 +967,7 @@ $ hz heinzel [OPTIONS] COMMAND [ARGS]...
 * `go-on`: Let jobs that have used up their day go on...
 * `graph`: (expert) Show the workflow your contracts...
 * `input-snapshot-history`: Show recent private exact-result...
+* `job-model`: Show what a job runs on, what else it...
 * `job-places`: List the places whose tools a Heinzel can...
 * `job-reports`: Show the latest reports of the jobs that...
 * `job-run`: Show one run with its report.
@@ -2036,6 +2037,30 @@ $ hz heinzel input-snapshot-history [OPTIONS] {session_id}
 **Options**:
 
 * `--limit <int>`: Maximum recent observations to return.  [default: 20]
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel job-model`
+
+Show what a job runs on, what else it could run on, and whether a choice would cost clearly more.
+
+**Usage**:
+
+```console
+$ hz heinzel job-model [OPTIONS] {session_id}
+```
+
+**Arguments**:
+
+* `session_id <str>`: [required]
+
+**Options**:
+
+* `--job-id <str>`: The job; empty: one it doesn&#x27;t have yet.
+* `--thinking <quick|normal|thorough>`: Look at this simple choice for it.
+* `--model <str>`: The model of every run, as job-model names it, e.g. `haiku`; empty: none; null leaves it.
+* `--effort <low|medium|high|xhigh|max>`: How hard it thinks in every run, low to max; goes with `model`, or alone.
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.

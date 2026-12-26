@@ -53,6 +53,7 @@ from heinzel.modules.heinzel._change_models import (
 )
 from heinzel.modules.heinzel._job_fields import as_read
 from heinzel.modules.heinzel._job_journal import MAX_JOBS, JobJournal
+from heinzel.modules.heinzel._job_model import in_words
 from heinzel.modules.heinzel._job_models import HeinzelJob
 from heinzel.modules.heinzel._job_records import PAUSED, REMOVED, RESUMED, ROLE, SAVED, Facts, apply
 from heinzel.modules.heinzel._job_times import when_in_words
@@ -269,7 +270,7 @@ _NOTHING: Final = (None, "")
 _HAS: Final["dict[str, tuple[What, ...]]"] = {
     "role": ("role",),
     "profile": ("name", "look"),
-    "job": ("title", "when", "task", "tell", "thinking", "skill", "today", "state"),
+    "job": ("title", "when", "task", "tell", "thinking", "runs_on", "skill", "today", "state"),
     "entry": ("title", "when", "task", "tell", "skill", "state"),
     "talk": ("model", "effort"),
     "artifact": ("called", "shows", "place", "size", "order", "every", "native"),
@@ -339,6 +340,7 @@ def _bit(what: What, now: tuple[Any, str]) -> str:
         "tell": words,
         "thinking": f"thinks {words}",
         "skill": f"goes by the skill {words}" if there else "goes by no skill any more",
+        "runs_on": f"runs on {words}",
         "today": "stands on Today" if there else "not on Today any more",
         "state": words if there else "goes on",
         "model": f"Answers here with {words}",
@@ -404,6 +406,7 @@ class Changes:
                     "tell": (job.tell, _TELLS[job.tell]),
                     "thinking": (level, _THINKS[level]),
                     "skill": (skill := getattr(job, "skill", None), skill or ""),
+                    "runs_on": (on := getattr(job, "runs_on", None), in_words(on)),
                     "today": (job.today, "yes" if job.today else "no"),
                     "state": (state.until or state.paused, paused_in_words(state.until) if state.paused else "on"),
                 }

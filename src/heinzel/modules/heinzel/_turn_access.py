@@ -8,6 +8,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._chat_access",
+    "heinzel.modules.heinzel._job_model",
     "heinzel.modules.heinzel._job_turn",
     "heinzel.modules.heinzel._key_limit",
     "heinzel.modules.heinzel._model_names",
@@ -25,6 +26,7 @@ from heinzel import Config, HeinzelError, ModelUnavailableError
 from heinzel.kernel import CapabilitySettings, RunnerSnapshot, RunnerSnapshotProvider
 from heinzel.kernel.ai._ai_models import PluginModelChoice, build_model, choose, list_offers
 from heinzel.modules.heinzel._chat_access import CLAUDE_CODE, key_pays, no_chat_access, no_price, unpriced
+from heinzel.modules.heinzel._job_model import nearest_effort, on_this_way
 from heinzel.modules.heinzel._job_turn import intelligence_of
 from heinzel.modules.heinzel._key_limit import used_up
 from heinzel.modules.heinzel._levels import HeinzelIntelligence, Level, LevelChoice, declared_levels, resolve
@@ -103,7 +105,7 @@ class TurnAccess:
         """The model a turn runs on from its first to its last request: a plugin's, or else Claude Code's.
 
         In a `talk` it is the one chosen for it; that is read here and once, so an answer that is being written stays
-        on what it began with. A run of a job has what the Heinzel's level and the job itself say.
+        on what it began with. A run of a job has what was chosen for that job, and else what the Heinzel's level says.
         """
         if talk:
             look_around(self._tools_kernel, self._crud)
@@ -194,10 +196,13 @@ class TurnAccess:
             raise HeinzelError(capped)
         offers, _note = list_offers(source)
         wanted, level = wanted.on(access) if wanted is not None else Wanted(), None
+        run = False
         if intelligence is not None:
+            marked = declared_levels(offers)
+            wanted, run = on_this_way(getattr(job, "runs_on", None), wanted, access, offers, marked)
             exact = named(offers, wanted.model).id if wanted.model else intelligence.model
-            picked = resolve(access, intelligence.level, declared_levels(offers), offers, exact=exact)
-            picked = with_effort(picked, wanted, {offer.id: offer for offer in offers})
+            picked = resolve(access, intelligence.level, marked, offers, exact=exact)
+            picked = with_effort(picked, wanted, {offer.id: offer for offer in offers}, run=run)
             level = picked.record
             if picked.model is not None:
                 offer = choose(offers, picked.model, picked.effort)
@@ -210,8 +215,9 @@ class TurnAccess:
         offer = choose(offers, *pinned)
         effort = pinned[1] if offer.thinking is not None else None
         if wanted.effort is not None:
-            takes(offer, wanted.effort)
-            effort = wanted.effort
+            if not run:
+                takes(offer, wanted.effort)
+            effort = nearest_effort(offer, wanted.effort) if run else wanted.effort
         return PluginTurnChoice(
             limits, source, offer, effort, choice.plugin_model, choice.plugin_effort, session, intelligence, level
         )
@@ -327,12 +333,16 @@ class TurnAccess:
         provider = self._access(config, intelligence)
         if provider != CLAUDE_CODE:  # not Claude Code: its levels don't apply, and `selected` refuses the turn
             return None
-        if wanted is None:
+        chosen = getattr(job, "runs_on", None)
+        offers = claude_offers(self.names_kept) if wanted is not None or chosen is not None else []
+        asked = wanted.on(provider) if wanted is not None else Wanted()
+        asked, run = on_this_way(chosen, asked, CLAUDE_CODE, offers, LEVEL_MODELS)
+        if wanted is None and asked == Wanted():
             return resolve(provider, intelligence.level, LEVEL_MODELS, [], exact=intelligence.model)
-        wanted, offers = wanted.on(provider), claude_offers(self.names_kept)
+        wanted = asked
         exact = named(offers, wanted.model).id if wanted.model else intelligence.model
         picked = resolve(provider, intelligence.level, LEVEL_MODELS, offers, exact=exact)
-        return with_effort(picked, wanted, {offer.id: offer for offer in offers})
+        return with_effort(picked, wanted, {offer.id: offer for offer in offers}, run=run)
 
     def selected(self, session: str | None = None) -> tuple[HeinzelSettings, RunnerSnapshot]:
         """The limits and the Claude Code settings a turn runs on; with a `session`, the Heinzel's own AI counts.
