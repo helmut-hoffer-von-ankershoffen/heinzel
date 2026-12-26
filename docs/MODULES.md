@@ -81,6 +81,7 @@ Pick how hz reaches AI: Claude Code, your company's gateway, or an option a plug
 | Run one cheap live check of an AI access option and keep the result; this may cost a little. | `hz ai access test` | — | — | `POST /api/ai/access/test` | yes | expert |
 | Sign in to ChatGPT in your browser, so the `chatgpt` option uses your plan instead of an API key. | `hz ai access login` | — | — | — | yes | expert |
 | Whether a Model API key is stored in your keychain; never shows it. | `hz ai access key` | — | — | `GET /api/ai/access/key` |  | expert |
+| Where the key of a plugin's option is kept, for the Mac app that hands it to your other Macs. | `hz ai access key-place` | — | — | — |  | expert |
 | Keep the Model API key you typed in your keychain, replacing any before; it is never shown again. | — | — | — | `POST /api/ai/access/set-key` | yes |  |
 | Remove the Model API key from your keychain. | — | — | — | `POST /api/ai/access/remove-key` | yes |  |
 | Give a plugin's option the key you typed; it is kept in your keychain and never shown again. | — | — | — | `POST /api/ai/access/set-plugin-key` | yes |  |

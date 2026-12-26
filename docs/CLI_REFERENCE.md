@@ -77,6 +77,7 @@ $ hz ai access [OPTIONS] COMMAND [ARGS]...
 **Commands**:
 
 * `key`: (expert) Whether a Model API key is stored...
+* `key-place`: (expert) Where the key of a plugin&#x27;s...
 * `list`: (expert) List the AI access options, the...
 * `login`: (expert) Sign in to ChatGPT in your...
 * `test`: (expert) Run one cheap live check of an AI...
@@ -91,6 +92,26 @@ $ hz ai access [OPTIONS] COMMAND [ARGS]...
 ```console
 $ hz ai access key [OPTIONS]
 ```
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+#### `hz ai access key-place`
+
+(expert) Where the key of a plugin&#x27;s option is kept, for the Mac app that hands it to your other Macs.
+
+**Usage**:
+
+```console
+$ hz ai access key-place [OPTIONS] {option}
+```
+
+**Arguments**:
+
+* `option <str>`: The plugin&#x27;s option the key is for.  [required]
 
 **Options**:
 

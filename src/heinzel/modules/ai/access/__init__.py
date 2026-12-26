@@ -21,11 +21,12 @@ from heinzel import (
     Check,
     ConfiguredApiAccess,
     Credentials,
+    HeinzelError,
     Kernel,
     Module,
     Progress,
 )
-from heinzel.kernel import AiAccessWebSignIn, AiModelOptions
+from heinzel.kernel import AiAccessWebSignIn, AiModelOptions, clean_text
 from heinzel.kernel._logging import log_event
 from heinzel.modules.ai.access._chatgpt import CHATGPT_LOGIN, ChatGptAccess
 from heinzel.modules.ai.access._chatgpt import HOSTS as CHATGPT_HOSTS
@@ -339,6 +340,42 @@ def remove_plugin_key(kernel: Kernel, option: PluginOption) -> KeyState:
     """
     keep_key(kernel.ai_models(option), None)
     return KeyState(stored=False)
+
+
+class KeyPlace(BaseModel):
+    """Which credential a plugin's option keeps its key in; never the key itself."""
+
+    option: str = Field(description="The option that asked.")
+    title: str = Field(description="The option's title, e.g. for the Mac app's list of Macs.")
+    service: str = Field(description="Service the key is kept under, as `hz system credential list` shows it.")
+    name: str = Field(description="Name of the credential.")
+    keychain: bool = Field(description="Whether it is kept in this computer's own keychain.")
+
+
+# The Mac app asks this at a press (ADR 0212): so neither a page nor another Mac can name a credential to it.
+@module.operation(private=True, heads={"cli"})
+def key_place(kernel: Kernel, credentials: Credentials, option: PluginOption) -> KeyPlace:
+    """Where the key of a plugin's option is kept, for the Mac app that hands it to your other Macs.
+
+    Raises:
+        HeinzelError: If no option of that name takes a key, or its module declares not exactly one credential.
+    """
+    source = kernel.ai_models(option)
+    if not callable(getattr(source.adapter, "keep_key", None)):
+        msg = f"{source.name} takes no key"
+        raise HeinzelError(msg)
+    own = [declared for declared in credentials.declared if declared.module == source.module]
+    if len(own) != 1:
+        msg = f"{source.name} keeps its key together with others, so it can't be handed to another Mac"
+        raise HeinzelError(msg)
+    title = getattr(source.adapter, "title", None)
+    return KeyPlace(
+        option=source.name,
+        title=clean_text(title)[:64] if isinstance(title, str) and title.strip() else source.name,
+        service=own[0].service,
+        name=own[0].name,
+        keychain=getattr(credentials.backend, "os_keychain", False) is True,
+    )
 
 
 @module.health
