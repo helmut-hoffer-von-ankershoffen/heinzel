@@ -287,6 +287,12 @@ async function walk(browser, engine, width, touch, still = false) {
   await shot("strip-at-its-end");
   await rests();
   await stands(weather, sky, 0, "and springs back");
+  // Who leafs or reads a table flicks until nothing moves: one flick too many throws nothing away.
+  await down(...from);
+  for (const share of [0.1, 0.2, 0.28]) await to(from[0] + Math.sign(beyond) * wide * share, from[1]);
+  await up();
+  await page.waitForTimeout(500);
+  await stands(weather, sky, 0, "one flick too many leaves the card in its place");
   assert.deepEqual(await asked(), [], `${name}: turning pages hides nothing`);
 
   // A question waits for a yes or a no: it comes along and springs back from anywhere.

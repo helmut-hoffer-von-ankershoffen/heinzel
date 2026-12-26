@@ -70,6 +70,29 @@ it("goes away by a pull as by its X, and Undo brings it back", async () => {
   await undo();
 });
 
+it("brings back every notice that went while the line shows, the newest first", async () => {
+  const at = new Date().toISOString();
+  const notice = (id: string, title: string) => ({
+    ...{ id, kind: "failed", title, body: `${title}, twice.`, route: "/doctor", command: "hz system doctor", key: id },
+    ...{ urgent: false, at, due: at, popup: true, held: null, delivered_by: null, delivered_at: null },
+  });
+  const [first, second] = ["The backup failed", "The sync failed"];
+  mockApi({ ...base, "/api/system/notify/list": { notices: [notice("n1", first), notice("n2", second)] } });
+  renderAt("/");
+  const { pull } = hand();
+  for (const title of [first, second]) {
+    await cardOf(`${title}, twice.`);
+    pull(screen.getByText(`${title}, twice.`), -160);
+    await waitFor(() => expect(screen.queryByText(`${title}, twice.`)).not.toBeInTheDocument());
+  }
+  await userEvent.click(await undo());
+  expect(await screen.findByText(`${second}, twice.`)).toBeInTheDocument();
+  expect(screen.queryByText(`${first}, twice.`)).not.toBeInTheDocument();
+  await userEvent.click(await undo());
+  expect(await screen.findByText(`${first}, twice.`)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Undo" })).not.toBeInTheDocument();
+});
+
 it("hides a module's card by a pull, and says so on one line however many went", async () => {
   let shown = true;
   const { calls } = mockApi({

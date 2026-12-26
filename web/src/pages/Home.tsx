@@ -93,8 +93,10 @@ function Card({
 
 export function Home() {
   const today = useToday({ deferSetup: useOnboardingOpen() });
-  const [undo, setUndo] = useState<string | null>(null);
-  const undone = useCallback(() => setUndo(null), []);
+  /** Gone while the line shows, the newest last: each Undo brings one back. */
+  const [gone, setGone] = useState<string[]>([]);
+  const undone = useCallback(() => setGone([]), []);
+  const undo = gone.at(-1);
   const [params] = useSearchParams();
   const focused = params.get("card");
   const ask = useAskHeinzel();
@@ -124,7 +126,7 @@ export function Home() {
               ask={ask}
               onDismiss={() => {
                 today.dismiss(card.id);
-                setUndo(card.id);
+                setGone((before) => [...before, card.id]);
               }}
             />
           ))}
@@ -139,7 +141,7 @@ export function Home() {
               key={undo}
               onUndo={() => {
                 today.restore(undo);
-                undone();
+                setGone((before) => before.slice(0, -1));
               }}
               onDone={undone}
             />,

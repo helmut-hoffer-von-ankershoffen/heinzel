@@ -17,10 +17,14 @@ export function slide(thing: HTMLElement, fades = false) {
     thing.style.transition = glides ? `transform ${GLIDE}ms ease-out, opacity ${GLIDE}ms ease-out` : "";
     thing.style.transform = by;
   };
+  const seen = () => {
+    thing.style.opacity = "";
+    thing.style.pointerEvents = "";
+  };
   const clear = () => {
     window.clearTimeout(waiting);
     place("");
-    thing.style.opacity = "";
+    seen();
   };
   /** Glide there, then `after`; at once for who wants less motion. */
   const glide = (by: string, after: () => void) => {
@@ -35,7 +39,7 @@ export function slide(thing: HTMLElement, fades = false) {
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) done();
   };
   const back = () => {
-    thing.style.opacity = "";
+    seen();
     glide("translateX(0px)", clear);
   };
   return {
@@ -47,6 +51,7 @@ export function slide(thing: HTMLElement, fades = false) {
     /** Out of sight, then `away`; a promise of it is waited for. */
     out: (way: Way, away: () => unknown) => {
       if (fades) thing.style.opacity = "0";
+      thing.style.pointerEvents = "none"; // it lies over its neighbour, and it goes only once
       const beyond = Math.abs(pulled) > thing.offsetWidth; // it is out already: only not back in again
       glide(beyond ? `translateX(${pulled}px)` : `translateX(${way * 100}%)`, () => {
         const going = away();

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { hand } from "@/test/pulled";
+import { hand, type Kind } from "@/test/pulled";
 import { grabStrips } from "./grabStrips";
 import { pullAway, pullCard } from "./pullAway";
 
@@ -187,11 +187,15 @@ describe("a card on Today", () => {
     ({ pointer, wait, pull } = hand());
     vi.stubGlobal("matchMedia", () => ({ matches: true }));
     document.body.innerHTML = `<ul><li id="card"><p>Two books are due</p><button><svg></svg></button><a href="#x">Read</a>
-      <div id="strip" style="overflow-x: auto; scroll-snap-type: x mandatory"><i>one</i><i>two</i></div></li></ul>`;
+      <div id="strip" style="overflow-x: auto; scroll-snap-type: x mandatory"><i>one</i><i>two</i></div>
+      <div id="table" style="overflow-x: auto"><b>wide</b></div></li></ul>`;
     card = document.getElementById("card") as HTMLElement;
     Object.defineProperty(card, "offsetWidth", { value: 300 });
-    const strip = document.getElementById("strip") as HTMLElement;
-    Object.defineProperties(strip, { clientWidth: { value: 280 }, scrollWidth: { value: 560 } });
+    for (const id of ["strip", "table"])
+      Object.defineProperties(document.getElementById(id), {
+        clientWidth: { value: 280 },
+        scrollWidth: { value: 560 },
+      });
     setUp(away);
   });
   afterEach(() => {
@@ -233,16 +237,52 @@ describe("a card on Today", () => {
     expect(shift()).toBe("");
   });
 
+  /** Quick steps to these places from 200, 100, and let go at once. */
+  const throws = (target: Element, kind: Kind, ...places: [x: number, y: number][]) => {
+    pointer("pointerdown", target, 200, 100, kind);
+    for (const [x, y] of places) {
+      wait(-40);
+      pointer("pointermove", target, x, y, kind);
+    }
+    wait(-45);
+    pointer("pointerup", target, ...(places.at(-1) ?? [200, 100]), kind);
+  };
+
+  it.each(["strip", "table"])("stays after one flick too many at the end of a %s, however long", (id) => {
+    const box = document.getElementById(id) as HTMLElement;
+    const inside = box.firstElementChild as Element;
+    box.scrollLeft = 280;
+    throws(inside, "touch", [185, 100], [160, 100], [130, 100]);
+    throws(inside, "touch", [150, 100], [90, 100], [40, 100]);
+    expect(away).not.toHaveBeenCalled();
+    expect(shift()).toBe("");
+    pull(inside, -110); // without haste, and past a third
+    expect(away).toHaveBeenCalledOnce();
+  });
+
+  it("stays when a quick scroll begins a little sideways", () => {
+    throws(words(), "touch", [190, 97], [183, 40], [174, -60], [165, -170]);
+    expect(away).not.toHaveBeenCalled();
+  });
+
+  it("stays when the mouse wanders as it presses, and goes when the mouse throws it", () => {
+    throws(words(), "mouse", [185, 100], [170, 100]);
+    expect(away).not.toHaveBeenCalled();
+    throws(words(), "mouse", [180, 100], [140, 100]);
+    expect(away).toHaveBeenCalledOnce();
+  });
+
+  it("is in its place again when the end of a pull was never heard", () => {
+    pointer("pointerdown", words(), 200);
+    pointer("pointermove", words(), 140);
+    expect(shift()).toBe("translateX(-60px)");
+    pointer("pointerdown", words(), 200);
+    expect(shift()).toBe("");
+    expect(card).not.toHaveAttribute("data-pulled");
+  });
+
   it("goes when it is thrown, not by a jerk, and a throw back to its place keeps it", () => {
-    const flick = (...places: number[]) => {
-      pointer("pointerdown", words(), 200);
-      for (const x of places) {
-        wait(-40);
-        pointer("pointermove", words(), x);
-      }
-      wait(-45);
-      pointer("pointerup", words(), places.at(-1) ?? 200);
-    };
+    const flick = (...places: number[]) => throws(words(), "touch", ...places.map((x): [number, number] => [x, 100]));
     flick(190, 182);
     expect(away).not.toHaveBeenCalled();
     pointer("pointerdown", words(), 200);
@@ -348,18 +388,23 @@ describe("a card on Today", () => {
     await vi.advanceTimersByTimeAsync(5000);
     expect(shift()).toBe("translateX(-100%)");
     expect(card.style.opacity).toBe("0");
+    expect(card.style.pointerEvents).toBe("none"); // the X of its neighbour lies under it
+    pull(words(), -200);
+    expect(away).toHaveBeenCalledOnce();
     refuse(new Error("not now"));
     await vi.advanceTimersByTimeAsync(0);
     expect(shift()).toBe("");
     expect(card.style.opacity).toBe("");
+    expect(card.style.pointerEvents).toBe("");
   });
 
-  it("puts a second finger's zoom before the pull", () => {
+  it("puts a second finger's zoom before the pull, also beside the card", () => {
+    const beside = document.body;
     pointer("pointerdown", words(), 200);
     pointer("pointermove", words(), 60);
     const second = new MouseEvent("pointerdown", { bubbles: true, clientX: 250, clientY: 200, buttons: 1 });
     Object.defineProperties(second, { pointerId: { value: 2 }, isPrimary: { value: false } });
-    words().dispatchEvent(second);
+    beside.dispatchEvent(second);
     expect(shift()).toBe("");
     pointer("pointermove", words(), 20);
     pointer("pointerup", words(), 20);
