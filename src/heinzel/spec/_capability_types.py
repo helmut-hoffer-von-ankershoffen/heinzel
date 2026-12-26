@@ -421,8 +421,7 @@ def declared_unsupported(adapter: object, capability: Capability) -> frozenset[s
     declared: object = getattr(adapter, "unsupported", ())
     if isinstance(declared, str | bytes) or not isinstance(declared, Iterable):
         return absent
-    named = cast("Iterable[object]", declared)
-    return absent | frozenset(n for n in named if isinstance(n, str) and n in capability.handle_methods)
+    return absent | frozenset(name for name in cast("Iterable[object]", declared) if name in capability.handle_methods)  # type: ignore[misc]
 
 
 def grown_keywords(capability: Capability, method: str) -> frozenset[str]:
