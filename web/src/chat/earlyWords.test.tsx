@@ -14,12 +14,16 @@ beforeEach(ownComputer);
 afterEach(() => sessionStorage.clear());
 
 async function watch(text: string) {
-  let release = () => {};
+  let release: (answer?: object) => void = () => {};
   let messages: object[] = [];
   let asked = "";
-  mockApi({
+  let reading: Promise<void> | undefined;
+  const { calls } = mockApi({
     ...shell,
-    "/api/heinzel/session": () => ({ session_id: sessionId, name: "Bruno", profile_revision: 1, messages }),
+    "/api/heinzel/session": async () => {
+      await reading;
+      return { session_id: sessionId, name: "Bruno", profile_revision: 1, messages };
+    },
     "/api/heinzel/chat": async (request: Request) => {
       const body = await request.json();
       asked = body.request_id;
@@ -30,9 +34,11 @@ async function watch(text: string) {
         new ReadableStream({
           async start(controller) {
             controller.enqueue(new TextEncoder().encode(frame("turn", { turn: "own" }) + frame("text", { text })));
-            await new Promise<void>((done) => {
+            const message = await new Promise<object | undefined>((done) => {
               release = done;
             });
+            const data = { session_id: sessionId, request_id: asked, message };
+            if (message) controller.enqueue(new TextEncoder().encode(frame("result", { data })));
             controller.close();
           },
         }),
@@ -49,11 +55,24 @@ async function watch(text: string) {
     return found as HTMLElement;
   });
   /** The list as it is read again while the answer is written: the question, and what stands behind it by now. */
-  const readAgain = async (...behind: object[]) => {
+  const store = (...behind: object[]) => {
     messages = [{ id: asked, seq: 1, role: "user", text: "Hi", status: "completed" }, ...behind];
+  };
+  const readAgain = async (...behind: object[]) => {
+    store(...behind);
     await act(() => client.invalidateQueries({ queryKey: keys.heinzel.session(sessionId) }));
   };
-  return { partial, readAgain, end: () => act(async () => release()) };
+  /** From now on the list is read slowly: it is there when the function this gives is called. */
+  const readSlowly = (...behind: object[]) => {
+    store(...behind);
+    let read = () => {};
+    reading = new Promise((done) => {
+      read = done;
+    });
+    return () => act(async () => read());
+  };
+  const reads = () => calls.filter((call) => new URL(call.url).pathname === "/api/heinzel/session").length;
+  return { partial, readAgain, readSlowly, reads, end: (answer?: object) => act(async () => release(answer)) };
 }
 
 it("goes on showing the words when something else comes behind the question", async () => {
@@ -69,6 +88,32 @@ it("goes on showing the words when something else comes behind the question", as
   expect(await screen.findByText("It will rain at noon.")).toBeInTheDocument();
   expect(document.querySelector("[data-streaming]")).toBeNull();
   await end();
+});
+
+it("keeps the question above its answer while the finished conversation is read", async () => {
+  // Gone for that moment, it moved every line below it up, and down again when it came back.
+  const { readSlowly, reads, end } = await watch("It will rain at");
+  const asked = () => document.querySelectorAll('[data-message-speaker="you"]');
+  expect(asked()).toHaveLength(1);
+  const answer = {
+    role: "assistant",
+    status: "completed",
+    id: "r1",
+    seq: 2,
+    turn_id: "own",
+    text: "It will rain at noon.",
+  };
+  const before = reads();
+  const read = readSlowly(answer);
+  await end(answer);
+  await waitFor(() => expect(reads()).toBeGreaterThan(before));
+  expect(asked()).toHaveLength(1);
+  expect(asked()[0]).toHaveTextContent("Hi");
+  expect(document.querySelector("[data-streaming]")).toHaveTextContent("It will rain at");
+  await read();
+  expect(await screen.findByText("It will rain at noon.")).toBeInTheDocument();
+  expect(asked()).toHaveLength(1);
+  expect(document.querySelector("[data-streaming]")).toBeNull();
 });
 
 it("gives a command that is still being written no button that acts", async () => {
