@@ -12,6 +12,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._session_crud",
     "heinzel.modules.heinzel._session_models",
     "heinzel.modules.heinzel._turn_activity",
+    "heinzel.modules.heinzel._unanswered",
 ]
 
 import contextlib
@@ -43,6 +44,7 @@ from heinzel.modules.heinzel._session_bodies import immutable_body
 from heinzel.modules.heinzel._session_crud import SessionCrud, is_retired, retired_after
 from heinzel.modules.heinzel._session_models import MessageRequest, RequestId, SessionId
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
+from heinzel.modules.heinzel._unanswered import never_answered
 from heinzel.modules.heinzel._user_chat import UserChatService
 from heinzel.spec._model import BaseModel
 
@@ -609,7 +611,7 @@ class AutonomousSchedules:
             msg = "An earlier notification outcome requires owner review before a scheduled turn"
             raise HeinzelError(msg)
         for event in events:
-            if event.kind != "message.accepted" or event.data.get("message_id") == occurrence:
+            if event.kind != "message.accepted" or event.data.get("message_id") == occurrence or never_answered(event):
                 continue
             previous = event.data.get("message_id")
             if not isinstance(previous, str):

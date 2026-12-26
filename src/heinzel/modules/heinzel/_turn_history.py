@@ -7,6 +7,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._left_turns",
     "heinzel.modules.heinzel._turn_activity",
     "heinzel.modules.heinzel._turn_words",
+    "heinzel.modules.heinzel._unanswered",
 ]
 
 import contextlib
@@ -23,6 +24,7 @@ from heinzel import HeinzelError, SessionEvent
 from heinzel.modules.heinzel._left_turns import heard
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 from heinzel.modules.heinzel._turn_words import steps_of
+from heinzel.modules.heinzel._unanswered import never_answered
 
 if TYPE_CHECKING:
     from heinzel.modules.heinzel._session_crud import SessionCrud
@@ -65,6 +67,8 @@ def messages_before(events: list[SessionEvent], accepted: SessionEvent, owner: s
             None,
         )
         if prior_reply is None:
+            if never_answered(incoming):
+                continue  # no turn ever begins for it, so it must not hold up what the person writes
             abandoned = [
                 e for e in events if e.kind == "interactive.abandoned" and e.key == interactive_turn_id(incoming_id)
             ]
