@@ -2,6 +2,8 @@
 // to all of them. Nothing unread, nothing shown: the center itself is a click away on the bell.
 import { ArrowUpRight, Bell, ChevronRight } from "lucide-react";
 import { Link } from "react-router";
+import { useDoctor } from "@/api/queries";
+import { outdated } from "@/chat/today";
 import { HeinzelAvatar } from "@/components/HeinzelAvatar";
 import { PaneAction, PaneChrome } from "@/components/PaneActions";
 import { useNoticeLook } from "@/heinzel/useNoticeLook";
@@ -14,7 +16,8 @@ export function TodayNotifications() {
   const notices = useLiveNotices();
   const [seen] = useSeen();
   const opened = useOpened();
-  const unread = (notices.data?.notices ?? []).filter((notice) => notice.id > seen);
+  const doctor = useDoctor().data;
+  const unread = (notices.data?.notices ?? []).filter((notice) => notice.id > seen && !outdated(notice, doctor));
   const lookOf = useNoticeLook(unread);
   if (unread.length === 0) return null;
   // The same notice repeated (a test sent three times) is one line; the count above still counts them all.

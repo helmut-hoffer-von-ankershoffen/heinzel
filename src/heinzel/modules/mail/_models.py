@@ -39,6 +39,7 @@ class NewMail(BaseModel):
         default_factory=list, description="What could not be read, a sentence each; say it when you report."
     )
     since: AwareDatetime = Field(description="What came before is not in the list.")
+    covers: str = Field(default="", description="In words, from when to when your inbox was read.")
     left_out: int = Field(default=0, description="How many more came than the list shows.")
     unread: int = Field(default=0, description="How many of all that came you have not opened yet.")
     mails: list[MailLine] = Field(description="The mails, the newest first.")

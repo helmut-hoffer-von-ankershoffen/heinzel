@@ -1537,9 +1537,9 @@ Module `heinzel`. Changes state. Result: `PruneReport {dry_run: boolean, retenti
 
 ## `org_coming`
 
-Show what is coming up in all your calendars, today and the next days, and what could not be read.
+Show all of today and the next days in your calendars; never call a time empty that was not read.
 
-Module `org`. Read-only. Result: `Coming {now: string, until: string, covers: string, problem: string \| null, warnings: list[string], sources_note: string \| null, calendars: list[string], switched_off: integer, left_out: integer, entries: list[ComingEntry]}`.
+Module `org`. Read-only. Result: `Coming {now: string, since: string, until: string, covers: string, today: string, problem: string \| null, warnings: list[string], sources_note: string \| null, calendars: list[string], switched_off: integer, left_out: integer, over_left_out: integer, entries: list[ComingEntry]}`.
 
 ```json
 {
@@ -2814,6 +2814,27 @@ Module `system.changelog`. Read-only. Result: `string \| list[ReleaseNotes]`.
 }
 ```
 
+## `system_changelog_news`
+
+Show what is new in your version and the ones before it, in at most eight plain sentences each.
+
+Module `system.changelog`. Read-only. Result: `list[PlainNotes] {version: string, day: string \| null, sentences: list[string]}`.
+
+```json
+{
+  "properties": {
+    "newer": {
+      "default": false,
+      "description": "Show what the newer releases of your update channel bring instead; asks PyPI and GitHub.",
+      "title": "Newer",
+      "type": "boolean"
+    }
+  },
+  "title": "system_changelog_newsArguments",
+  "type": "object"
+}
+```
+
 ## `system_changelog_released`
 
 Show the installed version's GitHub publication time or changelog date.
@@ -3262,7 +3283,7 @@ Module `system.doctor`. Read-only. Result: `HealthReport {status: Status, checks
 
 Show where the long-lived hz processes spend their CPU time, by connector, job, area and head.
 
-Module `system.doctor`. Read-only. Result: `ActivityOverview {verdict: string, window: 60 \| 300 \| 3600, report: ActivityReport, compute: ComputeBreakdown \| null}`.
+Module `system.doctor`. Read-only. Result: `ActivityOverview {verdict: string, window: 60 \| 300 \| 3600, report: ActivityReport, compute: ComputeBreakdown \| null, about: ActivityAbout \| null}`.
 
 ```json
 {
@@ -4387,7 +4408,7 @@ Module `system.ui`. Read-only. Result: `list[WidgetEntry] {id: string, module: s
 
 List active installed views, their compatible bundles and read-only operation calls.
 
-Module `system.ui`. Read-only. Result: `list[ViewEntry] {id: string, module: string, plugin: string \| null, title: string, icon_src: string \| null, fallback: string, slot: 'page' \| 'panel' \| 'sidebar' \| 'settings' \| 'background', order: integer, refresh: integer, abi: integer, section: string \| null, route: string \| null, bundle: string \| null, styles: list[string], actions: dict[string, Navigate \| OpenUrl \| RunOperation \| RunCommand], source: OperationCall \| null, problem: string \| null}`.
+Module `system.ui`. Read-only. Result: `list[ViewEntry] {id: string, module: string, plugin: string \| null, title: string, icon_src: string \| null, fallback: string, slot: 'page' \| 'panel' \| 'sidebar' \| 'settings' \| 'background', order: integer, refresh: integer, abi: integer, section: string \| null, route: string \| null, bundle: string \| null, styles: list[string], actions: dict[string, Navigate \| OpenUrl \| RunOperation \| RunCommand], source: OperationCall \| null, problem: string \| null, about: About \| null}`.
 
 ```json
 {

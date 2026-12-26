@@ -261,3 +261,15 @@ it("asks the page for its measures once per pull, not on every move", () => {
   expect(styles).toHaveBeenCalledTimes(first);
   touch("touchend", region, []);
 });
+
+it("counts every pull, also when the finger begins on the empty page itself", () => {
+  const words = region.querySelector("p") as HTMLElement;
+  for (const target of [region, region, words, region, words]) pull(target, POINT + 40);
+  expect(ended).toEqual([true, true, true, true, true]);
+  pull(region, 60);
+  touch("touchstart", region, [[200, 100]]);
+  touch("touchmove", region, [[200, 160]]);
+  touch("touchcancel", region, []);
+  pull(region, POINT + 40);
+  expect(ended.slice(5)).toEqual([false, false, true]);
+});

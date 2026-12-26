@@ -10,6 +10,7 @@ import re
 import runpy
 import shutil
 import signal
+import socket
 import stat
 import subprocess
 import sys
@@ -164,6 +165,14 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
         '"$(uv python find 3.15)" -I scripts/acceptance/': "pins the release, reduces and summarizes the receipts",
         "if [ -f reports/second-host/quota.json ]": (
             "asks whether the first host handed the update shard to the second host in this attempt"
+        ),
+        'if [ -f "$RUNNER_TEMP/refused/result.json" ]': (
+            "asks whether only the GitHub quota of its machine refused the update shard in this attempt"
+        ),
+    },
+    "pr-text.yml": {
+        "uv run --quiet --no-project --no-build --python 3.15 python -I scripts/changelog_news.py --warn": (
+            "says when a pull request has no sentence for What's new, standard library only"
         ),
     },
     "docs.yml": {
@@ -2614,7 +2623,7 @@ def test_sharded_release_acceptance_keeps_one_named_job_receipt_and_verdict_per_
     assert "--bridge-quota-wait-seconds" not in run
     reduce = jobs["acceptance"]
     assert reduce["name"] == "Acceptance (${{ matrix.os }})"
-    assert reduce["needs"] == ["pins", "shard", "second-host"]
+    assert reduce["needs"] == ["pins", "shard", "second-host", "fresh-machine"]
     assert {(entry["os"], entry["runner_os"]) for entry in reduce["strategy"]["matrix"]["include"]} == {
         ("macos-latest", "macOS"),
         ("ubuntu-24.04", "Linux"),
@@ -2624,6 +2633,46 @@ def test_sharded_release_acceptance_keeps_one_named_job_receipt_and_verdict_per_
     assert steps["Upload the receipt"]["with"]["name"] == "acceptance-result-${{ matrix.runner_os }}"
     download = next(step for step in reduce["steps"] if "download-artifact@" in step.get("uses", ""))
     assert download["with"]["pattern"] == "acceptance-shard-${{ matrix.runner_os }}-*"
+
+
+STALLED = {"GIT_HTTP_LOW_SPEED_LIMIT": "1000", "GIT_HTTP_LOW_SPEED_TIME": "30"}
+
+
+@pytest.mark.parametrize("name", ["ci.yml", "acceptance.yml", "publish.yml", "promote.yml"])
+def test_a_dead_fetch_ends_long_before_the_job(name):
+    """Run 51827589922: git fetch got no byte for eight minutes, the job's whole time, and nothing was scanned."""
+    environment = _workflow(name)["env"]
+    assert STALLED.items() <= environment.items()
+
+
+def test_a_workflow_that_pushes_keeps_git_without_the_stall_limit():
+    """GitHub may be silent while it takes a push in: a push that is cut off there may have arrived."""
+    folder = REPO / ".github" / "workflows"
+    push = re.compile(r"^[^#\n]*\bgit push\b", re.MULTILINE)
+    pushing = {path.name for path in folder.glob("*.yml") if push.search(path.read_text(encoding="utf-8"))}
+    assert {"candidate.yml", "dev-build.yml", "release-chain.yml", "release-tag.yml"} <= pushing
+    for name in pushing:
+        assert "GIT_HTTP_LOW_SPEED" not in (folder / name).read_text(encoding="utf-8"), name
+
+
+def test_git_ends_a_connection_that_went_silent(tmp_path):
+    """What the two variables do, tried on a server that takes the connection and never answers."""
+    env = {**git_environment(), "GIT_TERMINAL_PROMPT": "0", "no_proxy": "*", **STALLED, "GIT_HTTP_LOW_SPEED_TIME": "1"}
+    subprocess.run(["git", "init", "--quiet", str(tmp_path)], env=env, check=True, timeout=process_hang())
+    with socket.socket() as server:
+        server.bind(("127.0.0.1", 0))
+        server.listen()
+        silent = f"http://127.0.0.1:{server.getsockname()[1]}/silent.git"
+        done = subprocess.run(
+            ["git", "-C", str(tmp_path), "fetch", silent],
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=process_hang(),
+        )
+    assert done.returncode == 128
+    assert "Operation too slow" in done.stderr
 
 
 def test_release_candidate_source_and_selector_never_reach_plugin_templates():

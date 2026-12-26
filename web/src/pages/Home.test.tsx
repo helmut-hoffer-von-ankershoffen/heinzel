@@ -158,7 +158,8 @@ describe("Home", () => {
   it("defers warn Doctor notices behind setup but keeps a down one and the notification center", async () => {
     mockApi({
       ...base,
-      "/api/system/doctor": degraded(1),
+      // A report of its own would say what is wrong now, instead of the notices (useToday.test.tsx).
+      "/api/system/doctor": { status: 503, body: { error: "busy" } },
       "/api/system/notify/list": {
         notices: [
           doctorNotice("setup-profile", "Profile needs attention", "doctor:degraded:org: profile"),

@@ -322,11 +322,11 @@ describe("Desktop menu actions", () => {
   });
 
   it("opens the changelog panel from the Help menu", async () => {
-    mockApi({ ...answers, "/api/system/config/show": config, "/api/system/changelog": "# Changes\n" });
+    mockApi({ ...answers, "/api/system/config/show": config, "/api/system/changelog/news": [] });
     renderAt("/doctor");
     await waitFor(() => expect(document.querySelector("footer")).not.toBeNull());
     act(() => requestMenuAction("changelog"));
-    expect(await screen.findByRole("dialog", { name: "View changelog" })).toBeInTheDocument();
+    expect(await screen.findByRole("dialog", { name: "What's new" })).toBeInTheDocument();
   });
 
   it("opens the chat on the default Heinzel from the menu's New Chat, whether the chat is open or closed", async () => {

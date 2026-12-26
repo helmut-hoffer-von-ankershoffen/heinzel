@@ -1588,7 +1588,7 @@ def test_acceptance_shards_get_no_secret_and_only_read_contents():
     workflow = yaml.safe_load(text)
     assert "secrets." not in text
     assert "GITHUB_TOKEN" not in text  # hz would read it itself, and with hz each plugin
-    for name in ("shard", "second-host"):
+    for name in ("shard", "second-host", "fresh-machine"):
         assert workflow["jobs"][name]["permissions"] == {"contents": "read"}
 
 
@@ -2439,7 +2439,140 @@ def test_second_host_runs_the_unchanged_update_shard_once():
         assert "steps.handed.outputs.run == 'true'" in step["if"]
     upload = second["steps"][-1]
     assert upload["with"]["name"] == "acceptance-shard-Linux-update"
-    assert workflow["jobs"]["acceptance"]["needs"] == ["pins", "shard", "second-host"]
+    assert workflow["jobs"]["acceptance"]["needs"] == ["pins", "shard", "second-host", "fresh-machine"]
+
+
+def test_a_shard_refused_for_the_quota_alone_runs_once_more_and_no_more():
+    """Run 51813319331: the second host had 32 requests left at its start, none 52 seconds later, and tested nothing."""
+    import yaml
+
+    workflow = (Path(__file__).resolve().parents[2] / ".github/workflows/acceptance.yml").read_text()
+    jobs = yaml.safe_load(workflow)["jobs"]
+    shard, second, fresh = jobs["shard"], jobs["second-host"], jobs["fresh-machine"]
+    assert shard["env"]["FRESH_MACHINE"] == (
+        "${{ matrix.os == 'ubuntu-24.04' && matrix.shard == 'update' && 'true' || 'false' }}"
+    )
+    assert (second["env"]["FRESH_MACHINE"], fresh["env"]["FRESH_MACHINE"]) == ("true", "false")  # never a third time
+    assert fresh["needs"] == ["pins", "shard", "second-host"]
+
+    def named(job):
+        return {step.get("name", step.get("id", str(place))): step for place, step in enumerate(job["steps"])}
+
+    marker = "acceptance-fresh-machine-Linux-update-${{ github.run_attempt }}"  # never read as a shard's receipt
+    refused = "hashFiles('reports/fresh-machine/result.json')"
+    for job in (shard, second):
+        steps = named(job)
+        hand = steps["Hand the refused shard to a fresh machine"]
+        assert hand["with"] == {
+            "name": marker,
+            "path": "reports/fresh-machine/result.json",
+            "if-no-files-found": "error",
+        }
+        assert hand["if"].endswith(f"{refused} != ''")
+        assert steps["Upload the shard receipt"]["if"].endswith(f"{refused} == ''")  # one receipt, from one machine
+    assert fresh["steps"][0]["with"]["pattern"] == marker
+    # Everything else is the second host's job, step for step: the same commands, and no hand-over.
+    again, once = named(fresh), named(second)
+    assert "Hand the refused shard to a fresh machine" not in again
+    for name in ("Run the acceptance harness", "Summarize the shard"):
+        assert again[name] == once[name]
+    assert again["Upload the shard receipt"]["with"] == once["Upload the shard receipt"]["with"]
+    assert {k: v for k, v in fresh["env"].items() if k != "FRESH_MACHINE"} == {
+        k: v for k, v in second["env"].items() if k != "FRESH_MACHINE"
+    }
+    assert all("steps.handed.outputs.run == 'true'" in step["if"] for step in fresh["steps"][2:])
+
+
+def _refused_run(monkeypatch, tmp_path, error):
+    """One case that ends with ERROR, as the harness records it."""
+
+    def runner(_case):
+        raise error
+
+    case = SimpleNamespace(
+        name="update", root=tmp_path, hits=[], notes={}, steps=[], secrets=set(), started=0.0, first_failure=None
+    )
+    monkeypatch.setattr(harness, "Case", lambda *_: case)
+    monkeypatch.setattr(harness, "limit_met", lambda _case: "")
+    monkeypatch.setitem(harness.RUNNERS, "6", runner)
+    return harness.run_case("6", tmp_path, {})[0]
+
+
+def _finish(monkeypatch, tmp_path, cases, *, fresh=True, warnings=()):
+    monkeypatch.setattr(harness, "RECEIPT", tmp_path / "receipt/result.json")
+    monkeypatch.setattr(harness, "HANDED_ON", tmp_path / "on/result.json")
+    args = SimpleNamespace(
+        fresh_machine=fresh,
+        candidate_wheel_url=None,
+        diagnostic_explicit_profile=False,
+        bootstrap="literal",
+        candidate_wheel=None,
+    )
+    result = {"verdict": harness.verdict(args, cases), "cases": cases}
+    if warnings:
+        result["harness_warnings"] = list(warnings)
+    code = harness.finish(args, tmp_path / "result.json", result, set())
+    return code, json.loads(harness.RECEIPT.read_text()), harness.HANDED_ON.is_file()
+
+
+NO_QUOTA = "Release lookup infrastructure: insufficient anonymous GitHub quota within the readiness deadline"
+
+
+def test_a_refusal_for_the_quota_alone_is_handed_on_and_says_so(monkeypatch, tmp_path, capsys):
+    refused = _refused_run(monkeypatch, tmp_path, harness.QuotaRefused(NO_QUOTA))
+    assert (refused["status"], refused["first_failure"]) == ("REFUSED", {"refused": NO_QUOTA})
+    passed = refused | {"status": "PASS", "notes": {}}
+    code, receipt, handed = _finish(monkeypatch, tmp_path, {"6": refused, "10": passed})
+    assert (code, handed, receipt["verdict"]) == (0, True, "REFUSED")  # the verdict stays what it was
+    out = capsys.readouterr().out
+    assert f"::warning title=Refused here, runs once more on a fresh machine::{NO_QUOTA}" in out
+    assert json.loads(out.strip().splitlines()[-1])["verdict"] == "REFUSED"
+    assert "runs once more on a fresh machine" in summary.summarize(receipt)
+
+
+@pytest.mark.parametrize("why", ["another refusal", "a failure", "a warning", "the last machine", "both"])
+def test_nothing_else_is_ever_handed_on(monkeypatch, tmp_path, why):
+    refused = _refused_run(monkeypatch, tmp_path, harness.QuotaRefused(NO_QUOTA))
+    other = _refused_run(monkeypatch, tmp_path, harness.Refused("GitHub rate limit endpoint unavailable"))
+    cases = {
+        "another refusal": {"6": other},
+        "a failure": {"6": refused, "10": refused | {"status": "FAIL", "notes": {}}},
+        "both": {"6": refused, "10": other},
+    }.get(why, {"6": refused})
+    code, receipt, handed = _finish(
+        monkeypatch, tmp_path, cases, fresh=why != "the last machine", warnings=["live"] if why == "a warning" else ()
+    )
+    assert code == (1 if why == "a failure" else 3)
+    assert not handed
+    assert "fresh_machine" not in receipt
+
+
+def test_only_a_measured_shortage_is_the_quota_refusal(monkeypatch):
+    monkeypatch.setattr(harness, "_release_quota", lambda *_: (0, int(harness.time.time()) + 3000))
+    with pytest.raises(harness.QuotaRefused):
+        harness.verify_release_lookup_readiness("0.9.99", 120)
+
+    def unavailable(*_):
+        why = "GitHub rate limit endpoint unavailable"
+        raise harness.Refused(why)
+
+    monkeypatch.setattr(harness, "_release_quota", unavailable)
+    with pytest.raises(harness.Refused) as caught:
+        harness.verify_release_lookup_readiness("0.9.99", 120)
+    assert not isinstance(caught.value, harness.QuotaRefused)
+
+
+def test_the_fresh_machine_says_why_the_first_one_was_refused(tmp_path):
+    assert harness.refused_before({}) == ""
+    assert harness.refused_before({"RUNNER_TEMP": str(tmp_path)}) == ""
+    (tmp_path / "refused").mkdir()
+    first = {"cases": {"6": {"first_failure": {"refused": NO_QUOTA}}, "10": {"first_failure": None}}}
+    (tmp_path / "refused/result.json").write_text(json.dumps(first))
+    assert harness.refused_before({"RUNNER_TEMP": str(tmp_path)}) == NO_QUOTA
+    for before in (NO_QUOTA, {"update": NO_QUOTA}):  # a shard's receipt, and the one of all shards
+        shown = summary.summarize({"schema": 2, "verdict": "ACCEPTED", "refused_before": before})
+        said = NO_QUOTA if isinstance(before, str) else f"update: {NO_QUOTA}"
+        assert f"Second machine: the first one was refused. {said}" in shown
 
 
 def test_called_acceptance_never_asks_for_more_than_its_callers_grant():
