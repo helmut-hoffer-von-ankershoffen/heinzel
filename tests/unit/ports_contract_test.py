@@ -18,6 +18,7 @@ from heinzel._adapter_service import (
 )
 from heinzel.modules.system.updater._adapter_state import FileInstallationState
 from heinzel.ports import Clock, InstallationState, ProcessRunner, ReleaseSource, ServiceManager
+from heinzel.services.install._passed import Marker, newest_passed
 from heinzel.testing import (
     FakeClock,
     FakeJob,
@@ -190,11 +191,14 @@ def releases(request, monkeypatch):
         source = FakeReleaseSource("1.2.0")
         source.publish("1.1.0", accepted=False)
         source.publish("1.2.0")
+        source.set_dev("1.2.0", sha256="a" * 64)
         return source
     from heinzel.modules.system import _github, _service
 
     published = {"draft": False, "prerelease": False}  # GitHub sends both with every release
-    facts = {"tag_name": "v1.2.0", "published_at": "2026-01-01T00:00:00+00:00", **published}
+    wheel = f"{_service.RELEASE_WHEELS}1.2.0/heinzel-1.2.0-py3-none-any.whl"
+    asset = {"name": wheel.rsplit("/", 1)[1], "digest": f"sha256:{'a' * 64}", "browser_download_url": wheel}
+    facts = {"tag_name": "v1.2.0", "published_at": "2026-01-01T00:00:00+00:00", "assets": [asset], **published}
     monkeypatch.setattr(
         _github,
         "latest_release_url",
@@ -204,7 +208,7 @@ def releases(request, monkeypatch):
     def get_json(url, token, timeout):
         if "/releases?per_page" in url:
             candidate = {"tag_name": "v1.3.0-rc1", "draft": False, "prerelease": True}
-            return [{"tag_name": "v1.2.0", **published}, {"tag_name": "v1.1.0", **published}, candidate]
+            return [facts, {"tag_name": "v1.1.0", **published}, candidate]
         if "/git/ref/tags/" in url:
             return {"object": {"type": "commit", "sha": "a" * 40}}
         return facts
@@ -225,6 +229,14 @@ def test_a_release_source_names_the_latest_and_what_is_known_about_it(releases):
     assert facts.published_at is not None
     assert releases.accepted(latest, 5) is True
     assert releases.highest_version(5) == "1.2.0"
+
+
+def test_a_release_source_tells_what_passed_its_tests_and_finds_a_release_by_its_number(releases):
+    assert newest_passed(releases, "dev", 5).release.version == "1.2.0"
+    assert (releases.marker("1.2.0", 5) or Marker(accepted=False)).accepted
+    assert not (releases.marker("1.1.0", 5) or Marker(accepted=False)).accepted
+    assert (found := releases.named("1.2.0", 5).release).version == "1.2.0"
+    assert found.sha256 == "a" * 64
 
 
 # --- InstallationState ---------------------------------------------------------------------------------------------

@@ -9,7 +9,8 @@ index, a broken one), all receipts are read as before and the index is made anew
 
 Reading only the newest hides damage further back. So the first run after each start of the background service checks
 all receipts of all jobs, packed ones too, while the others wait, and the doctor does at every look. A job found broken
-by either doesn't run until its receipts are whole again.
+by either doesn't run until its receipts are whole again. If all are whole and end where the index says, it stays as it
+is: only an index made anew needs the keys of all packed receipts.
 
 The index counts single files only. Whoever packs receipts (`_packing`) takes their files away through `remove`, which
 corrects that number while no run looks.
@@ -228,7 +229,8 @@ class RunReceipts(Ledger):
         """
         about = db.execute("SELECT files, newest, checked FROM about").fetchone()
         checked = about[2] if about else ""
-        if about is None or self.check not in {"", checked} or not self._add_new(db, *about[:2]) or self._odd(db, job):
+        fits = about is not None and self._add_new(db, *about[:2]) and not self._odd(db, job)
+        if not fits or (self.check not in {"", checked} and not self._all_whole(db, self.check)):
             self._read_all(db, self.check or checked)
         if found := db.execute("SELECT problem FROM broken WHERE job = ?", (job,)).fetchone():
             raise HeinzelError(found[0])
@@ -269,6 +271,19 @@ class RunReceipts(Ledger):
         except (OSError, ValueError):
             return True
         return receipt is None or receipt.id != head[1]
+
+    def _all_whole(self, db: sqlite3.Connection, check: str) -> bool:
+        """Check every receipt of every job for this start; False if one is damaged or the index says otherwise."""
+        ledger = Ledger(self.directory)
+        if ledger.broken():
+            return False
+        newest = {job: one.id for job in ledger.jobs() if (one := ledger.last(job))}
+        if newest != dict(db.execute("SELECT job, id FROM heads").fetchall()):
+            return False
+        db.execute("DELETE FROM broken")
+        db.execute("UPDATE about SET checked = ?", (check,))
+        log_event(logger, "daemon.receipts.checked", files=ledger.count, broken=0)
+        return True
 
     def _read_all(self, db: sqlite3.Connection, checked: str) -> None:
         """Check every receipt of every job, and make the index anew from them."""

@@ -17,9 +17,9 @@ version it has if that still resolves, and otherwise taken out of the installati
 
 __lazy_modules__ = [
     "heinzel.modules.system._handover",
+    "heinzel.modules.system._listed_releases",
     "heinzel.modules.system._models",
     "heinzel.modules.system._service",
-    "heinzel.modules.system.updater",
     "heinzel.modules.system.updater._announced",
     "heinzel.modules.system.updater._download",
     "heinzel.modules.system.updater._plugin_releases",
@@ -52,6 +52,7 @@ from heinzel.kernel._desktop_app import label
 from heinzel.kernel._install_source import missing_kept_copies
 from heinzel.kernel._logging import log_event, step
 from heinzel.modules.system._handover import PendingHandoverError, RestoredHandoverError
+from heinzel.modules.system._listed_releases import RELEASE_WHEELS
 from heinzel.modules.system._models import (
     AnnouncedUpdate,
     KeptPlugin,
@@ -60,9 +61,8 @@ from heinzel.modules.system._models import (
     UpdatePlan,
     UpdateResult,
 )
-from heinzel.modules.system._service import RELEASE_TIMEOUT, RELEASE_WHEELS
+from heinzel.modules.system._service import RELEASE_TIMEOUT
 from heinzel.modules.system._trial_start import TrialStart
-from heinzel.modules.system.updater import _github_kept
 from heinzel.modules.system.updater._announced import (
     Announcement,
     ToolSnapshot,
@@ -87,8 +87,6 @@ from heinzel.modules.system.updater._update_rules import (
     Selection,
     UpdateChannel,
     added_options,
-    core_line,
-    is_newer,
     log,
     plan_token,
     plugin_plan,
@@ -98,6 +96,7 @@ from heinzel.modules.system.updater._update_rules import (
 )
 from heinzel.modules.system.updater._update_skip import SKIP
 from heinzel.modules.system.updater._update_steps import Steps, own_rows
+from heinzel.services.install._passed import Named
 from heinzel.services.install._stale_pins import replacing_pins
 from heinzel.services.install._startup_adoption import AdoptionDeferredError, CoreRelease
 from heinzel.services.install._trusted_profile import bound_release
@@ -524,6 +523,7 @@ class UpdateService(UpdateChannels):
         from_app: bool = False,
         daemon: bool = True,
         skip: Sequence[str] = (),
+        named: Named | None = None,
     ) -> UpdateResult:
         """Update to the latest release, or reinstall from `source`; `current` is the version running now.
 
@@ -533,23 +533,21 @@ class UpdateService(UpdateChannels):
         A daemon that runs older code than is installed is restarted too, even when nothing changed. With `daemon`
         false none of them is restarted: the result says which one still runs older code.
 
-        `channel` is where the installation follows: `dev` (the newest Dev release's wheel, verified by digest) or
-        stable, which `release` also names: the releases (a pin to the newest release tag, which every later
-        update follows; an installation on `main` moves there once a release is as new as it, never as a downgrade) or
-        `main` (its newest commit).
+        `channel` is what the installation follows: `beta` or `dev` (the wheel of the newest release that passed its
+        tests, verified by digest, or of `named`, asked for by its number), stable, also `release` (GitHub's Latest,
+        exactly; from `main` once it is as new, never as a downgrade), or `main` (its newest commit).
 
-        A plugin from git in `skip`, or kept by choice (`keep`), is installed from its own installed files and its
-        repository is not read. Any other plugin whose repository can't be read stops the update before it changes
-        anything, with how to skip it.
+        A plugin from git in `skip`, or kept by choice (`keep`), goes in from its installed files; its repository is not
+        read. Any other one whose repository can't be read stops the update before any change, with how to skip it.
 
         With `agreed` (the plan a person saw and agreed to) each plugin goes in as that plan says (`moves_to`): one
         pinned to an exact index version follows the index from that version up, and one pinned to a commit of a
         GitHub repository that tags its releases goes to the commit of its newest release tag, as automatic updates
         install it (ADR 0137). Nothing is asked again for them, and never with `source`, which installs exactly
         what it names. The agreement belongs to this call alone. `shown` is the plan the progress rows are announced
-        from. With `desktop` an installed desktop app is brought along by the new hz's own `hz app install`; a
-        failure there never undoes the update. With `restart` an open app is quit and reopened by it, unless `from_app`
-        says the app itself runs this update: then it installs when the app is quit.
+        from; without `agreed` it still holds hz itself. With `desktop` the new hz's own `hz app install` brings an
+        installed desktop app along; a failure there never undoes the update. With `restart` an open app is quit and
+        reopened by it, unless `from_app` says the app itself runs this update: then it installs when the app is quit.
 
         Raises:
             HeinzelError: If Heinzelmännchen wasn't installed with `uv tool install`, another update runs in this
@@ -559,7 +557,7 @@ class UpdateService(UpdateChannels):
         if not self._updating.acquire(blocking=False):
             msg = "An update is already running here; wait for it to finish, then look at the result."
             raise HeinzelError(msg)
-        moves = Agreed.of(agreed if source is None else None)
+        moves = replace(Agreed.of(agreed, shown) if source is None else Agreed(), named=named)
         held = AGREED.set(moves)
         self._restart_daemon = daemon
         chosen = SKIP.set(frozenset(str(canonicalize_name(name)) for name in skip))
@@ -638,18 +636,20 @@ class UpdateService(UpdateChannels):
             log_event(log, "update.web_launcher.recovered", outcome="ok")
 
     def plan(
-        self, current: str = __version__, channel: UpdateChannel = "stable", skip: Sequence[str] = ()
+        self,
+        current: str = __version__,
+        channel: UpdateChannel = "stable",
+        skip: Sequence[str] = (),
+        named: Named | None = None,
     ) -> UpdatePlan:
-        """What a confirmed update would change: hz itself, each plugin, and whether a desktop app comes along.
+        """What a confirmed update would change: hz (to `named` if given), each plugin, and whether the app comes along.
 
-        Only asks (the release source, PyPI, GitHub tags), and anew: a person wants to know now. Nothing is installed.
-        What can't be asked says so, and moves nothing. Its `token` names exactly this plan, so an update can tell
-        whether it still holds.
+        Only asks (the release source, PyPI, GitHub tags), and anew: a person wants to know now. What can't be asked
+        says so, and moves nothing. Its `token` names exactly this plan, so an update can tell whether it still holds.
         """
-        _github_kept.ask_again()
         pins = self._installation.plugin_pins()
         with step(log, "update.plan", operation="system.update") as outcome:
-            latest = self._looked_by_hand(current, channel)
+            latest = self._looked_by_hand(current, channel) if named is None else named.release.version
             found, newer = self._asked_plugins(pins)
             try:
                 installed = self._installation.installed_versions([self.plugin_name(pin) for pin in pins])
@@ -664,11 +664,13 @@ class UpdateService(UpdateChannels):
             )
             if latest is None or found.unasked:
                 outcome.skip("a release source couldn't be asked")
+        target, core, left_out = self._core_said(current, latest, channel, named)
         return UpdatePlan(
             current=current,
             latest=latest,
-            target=latest if latest is not None and channel != "main" and is_newer(latest, current) else None,
-            core=self._said_before(core_line(current, latest, channel, self._lookup_failure), current, channel),
+            target=target,
+            core=core,
+            left_out=left_out,
             plugins=plans,
             desktop=self._app_comes_along(latest or current),
             desktop_running=self._app_comes_along(latest or current) and self._running(),

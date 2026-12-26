@@ -30,6 +30,7 @@ import re
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -235,12 +236,14 @@ class PublishedMoments:
 
     def remember(self, repository: str, version: str, moment: datetime) -> None:
         """Keep the moment `version` of `repository` was published."""
-        key, stamp = self._key(repository, version), moment.astimezone(UTC).isoformat()
-        self._memory[key] = stamp
-        if self._path is not None:
-            data = _read(self._path)
-            data[key] = stamp
-            _write(self._path, data)
+        self.learn(repository, {version: moment})
+
+    def learn(self, repository: str, found: Mapping[str, datetime]) -> None:
+        """Keep when each of these versions of `repository` was published; what is known already costs no write."""
+        stamps = {self._key(repository, version): at.astimezone(UTC).isoformat() for version, at in found.items()}
+        self._memory.update(stamps)
+        if self._path is not None and not stamps.items() <= (data := _read(self._path)).items():
+            _write(self._path, {**data, **stamps})
 
     @staticmethod
     def _key(repository: str, version: str) -> str:
@@ -288,8 +291,35 @@ class Lookup:
             TypeError: If PyPI's answer is no JSON object.
         """
         found = [r for r in releases(project(timeout, self.cache_dir)) if prereleases or not r.version.is_prerelease]
+        if (newest := next(self._confirmed(found[:MAX_CANDIDATES], timeout), None)) is not None:
+            return newest
+        msg = "no release on PyPI is confirmed as a published GitHub release while GitHub's request limit is used up"
+        raise ValueError(msg)
+
+    def walk(self, timeout: float, *, prereleases: bool, most: int) -> Iterator[tuple[IndexRelease, datetime | None]]:
+        """The releases `newest` chooses among, highest first; each is asked on github.com once the caller gets there.
+
+        With `prereleases` at most `most` candidates, and in any case `MAX_CANDIDATES` final versions.
+
+        Raises:
+            OSError: If PyPI or github.com can't be reached.
+            ValueError: If PyPI's answer is unusable.
+            TypeError: If PyPI's answer is no JSON object.
+        """
+        known = releases(project(timeout, self.cache_dir))
+        early = [r for r in known if r.version.is_prerelease][:most] if prereleases else []
+        final = [r for r in known if not r.version.is_prerelease][:MAX_CANDIDATES]
+        found = sorted([*early, *final], key=lambda release: release.version, reverse=True)
+        return self._confirmed(found, timeout)
+
+    def _confirmed(self, found: list[IndexRelease], timeout: float) -> Iterator[tuple[IndexRelease, datetime | None]]:
+        """Each of `found` that is public and confirmed, with when it was published.
+
+        Yields:
+            The release and its moment, in the order of `found`.
+        """
         latest: list[Version | None] = []
-        for release in found[:MAX_CANDIDATES]:
+        for release in found:
             if not public(self.wheel_url(release.version), timeout):
                 continue  # a draft or a withdrawn release not yet yanked
             try:
@@ -298,12 +328,10 @@ class Lookup:
                 continue  # a draft, held or differing release, as the REST API says
             if not confirmed and not release.version.is_prerelease:
                 if not latest:
-                    latest.append(self._latest(timeout))
+                    latest.append(self.latest(timeout))
                 confirmed = latest[0] == release.version  # Latest is never a pre-release
             if confirmed or release.version.is_prerelease:
-                return release, moment
-        msg = "no release on PyPI is confirmed as a published GitHub release while GitHub's request limit is used up"
-        raise ValueError(msg)
+                yield release, moment
 
     def wheel(self, version: str, timeout: float) -> tuple[IndexRelease, datetime | None]:
         """Release `version` from PyPI, public on GitHub now, confirmed as `newest` confirms it.
@@ -329,7 +357,7 @@ class Lookup:
             msg = f"release {version} is not published: withdrawn, or not public on GitHub"
             raise ValueError(msg)
         moment = self.moments.known(self.repository, version)
-        confirmed = moment is not None or wanted.is_prerelease or self._latest(timeout) == wanted
+        confirmed = moment is not None or wanted.is_prerelease or self.latest(timeout) == wanted
         if not confirmed and not self.confirm(match, timeout)[0]:  # a final version: held unless confirmed
             msg = f"release {version} can't be confirmed as published while GitHub's request limit is used up"
             raise ValueError(msg)
@@ -376,7 +404,7 @@ class Lookup:
             self.moments.remember(self.repository, version, moment)
         return True, moment
 
-    def _latest(self, timeout: float) -> Version | None:
+    def latest(self, timeout: float) -> Version | None:
         """The version github.com's Latest redirect names, which is never a pre-release; None if it can't tell."""
         try:
             return Version(_github.latest_release_url(self.repository, timeout).rsplit("/", 1)[1].removeprefix("v"))

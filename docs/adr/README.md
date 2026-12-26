@@ -182,6 +182,7 @@ Status says whether we agreed. The second line of the Status column says whether
 | [0198](0198-a-heinzel-changes-itself-and-every-change-can-be-undone.md) A Heinzel changes itself, and every change can be undone | proposed · 25 Dec<br>partial |  |
 | [0202](0202-a-heinzel-works-through-any-ai-that-can-run-it.md) A Heinzel works through any AI that can run it | proposed · 25 Dec<br>partial |  |
 | [0203](0203-what-a-heinzel-costs-is-seen-kept-small-and-limited.md) What a Heinzel costs is seen, kept small and limited | proposed · 25 Dec<br>built |  |
+| [0209](0209-dev-offers-only-what-passed-its-tests.md) Dev offers only what passed its tests, and says what it left out | proposed · 25 Dec<br>built |  |
 
 </div>
 <!-- adr-index:end -->

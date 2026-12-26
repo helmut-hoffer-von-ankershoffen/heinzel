@@ -23,6 +23,31 @@ class RecordUnreadableError(HeinzelError):
         )
 
 
+def private_record(directory: int) -> tuple[str, os.stat_result] | None:
+    """The record in the open tool folder `directory`, with what it is; None when hz does not trust it.
+
+    Only a regular file of this user that nobody else can read or write and that has no second name speaks for a tool.
+
+    Raises:
+        OSError: If there is none, or it can't be read now.
+    """
+    fd = os.open(RECORD, FLAGS, dir_fd=directory)
+    try:
+        info = os.fstat(fd)
+        private = info.st_uid == os.getuid() and not info.st_mode & 0o077 and info.st_nlink == 1
+        if not stat.S_ISREG(info.st_mode) or not private:
+            return None
+        stored, after = os.read(fd, 128), os.fstat(fd)
+        steady = (info.st_size, info.st_mtime_ns, info.st_ctime_ns) == (
+            after.st_size,
+            after.st_mtime_ns,
+            after.st_ctime_ns,
+        )
+        return (stored.decode("ascii", "replace"), info) if steady else None
+    finally:
+        os.close(fd)
+
+
 def kept_records(prefix: Path) -> dict[str, bytes]:
     """The continuity record and pending marker as they are, so an install that recreates the tool keeps them.
 

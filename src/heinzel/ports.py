@@ -184,12 +184,32 @@ class _ReleaseFacts(Protocol):
     def prerelease(self) -> bool: ...
 
 
+class _Candidate(Protocol):
+    @property
+    def release(self) -> _WheelRelease: ...
+    @property
+    def passed(self) -> bool: ...
+    @property
+    def since(self) -> datetime | None: ...
+
+
+class _Marker(Protocol):
+    @property
+    def accepted(self) -> bool: ...
+    @property
+    def sha256(self) -> str: ...
+
+
 @runtime_checkable
 class ReleaseSource(Protocol):
     """Where releases come from: the newest, the facts about one, whether it passed acceptance."""
 
     def latest_version(self, timeout: float) -> str:
         """The version of the latest release."""
+        ...
+
+    def stable_version(self, timeout: float) -> str:
+        """The version Stable takes now, whatever channel is followed: GitHub's Latest, which passed its tests."""
         ...
 
     def highest_version(self, timeout: float, *, prereleases: bool = False) -> str:
@@ -202,6 +222,18 @@ class ReleaseSource(Protocol):
 
     def beta_release(self, timeout: float) -> _WheelRelease:
         """The newest release on Beta: an accepted candidate, or Stable."""
+        ...
+
+    def published(self, channel: str, timeout: float) -> Iterator[_Candidate]:
+        """What is published for Beta or Dev, newest first, whatever its tests said (ADR 0209)."""
+        ...
+
+    def named(self, version: str, timeout: float) -> _Candidate:
+        """The published release `version`, whatever its tests said, for someone who asks for it by its number."""
+        ...
+
+    def marker(self, version: str, timeout: float) -> _Marker | None:
+        """What `version`'s acceptance marker says, a refusal included; None while it has none."""
         ...
 
     def release_wheel(self, version: str, timeout: float) -> _WheelRelease:

@@ -187,24 +187,6 @@ class NotifyService(Waiting, DeviceActionPort):
         """The kinds of notices that are recorded."""
         return {kind for kind in NoticeKind if self.settings.wants(kind)}
 
-    def look(self) -> int:
-        """Run the watcher once an hour (doctor's findings, a newer release); how many notices it reported.
-
-        Its failure is logged, never raised: it must not stop due notices from popping up.
-        """
-        if self.watcher is None:
-            return 0
-        now = self._clock()
-        last = self.store.looked_at()
-        if last is not None and now - LOOK_EVERY < last <= now:
-            return 0
-        self.store.looked(now)
-        try:
-            return self.watcher()
-        except Exception:
-            logger.exception("looking for doctor's findings failed")
-            return 0
-
     @property
     def notifier(self) -> Native:
         """This machine's native notifier, looked up once."""
@@ -410,6 +392,7 @@ class NotifyService(Waiting, DeviceActionPort):
             notice
             for notice in notices
             if notice.resolved_at is None
+            and not _resolve.old_words(notice)
             and not (
                 (when := _resolve.condition(notice)) is not None
                 and _resolve.at_read(when)
@@ -424,6 +407,9 @@ class NotifyService(Waiting, DeviceActionPort):
         problems = _resolve.once(self.problems) if check_health and self.problems is not None else None
         found: dict[str, str] = {}
         for notice in notices:
+            if notice.resolved_at is None and _resolve.old_words(notice):
+                found[notice.id] = "doctor says it in plain words now"
+                continue
             when = _resolve.condition(notice) if notice.resolved_at is None else None
             if when is not None and (why := _resolve.holds(when, installed, probe, problems)) is not None:
                 found[notice.id] = why

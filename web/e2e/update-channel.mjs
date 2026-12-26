@@ -25,7 +25,7 @@ const themes = themeFile
     })()
   : null;
 
-const DEV_SAYS = "Dev: every new build at once, with fewer tests. You can switch back any time.";
+const DEV_SAYS = "Dev: every new build as soon as it passed a few tests. You can switch back any time.";
 const NONE = "Dev today: 0.9.94.";
 const STAYS = "You stay on 0.9.95rc1 until Stable is newer. Then it updates by itself; nothing is downgraded.";
 const DEV_ASK =

@@ -14,6 +14,7 @@ import {
   channelName,
   channelsToday,
   isChannel,
+  leftOutLines,
   offeredChannels,
   saveFailed,
   staysLine,
@@ -74,6 +75,11 @@ export function UpdateChannelRow({ setting }: { setting: SchemaSettingInfo }) {
           <p className="mt-0.5 text-sm text-muted-foreground">{t("channel.betaWhat")}</p>
           <p className="mt-0.5 text-sm text-muted-foreground">{t("channel.devWhat")}</p>
           {channelsToday(report.data).map((line) => (
+            <p key={line} className="mt-1 text-sm">
+              {line}
+            </p>
+          ))}
+          {leftOutLines(report.data?.left_out).map((line) => (
             <p key={line} className="mt-1 text-sm">
               {line}
             </p>
