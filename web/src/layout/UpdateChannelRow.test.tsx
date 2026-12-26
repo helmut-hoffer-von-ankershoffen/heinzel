@@ -53,7 +53,7 @@ const report = (channel: string, dev: string | null, candidate: boolean, install
 function show(
   setting: SchemaSettingInfo,
   set: (request: Request) => unknown = () => "/config.toml",
-  channel = report("stable", "0.9.94", false),
+  channel: ReturnType<typeof report> & { left_out?: string } = report("stable", "0.9.94", false),
 ) {
   sessionStorage.setItem("hz.token", "test-token");
   const api = mockApi({
@@ -95,9 +95,21 @@ describe("channel words", () => {
       "Beta today: couldn't check right now.",
       "Dev today: 0.9.99rc27.",
     ]);
-    expect(channelsToday({ beta: "0.9.98", dev: "0.9.99rc70", beta_is_stable: true })[0]).toBe(
-      "Beta today: nothing yet. It gets Stable's 0.9.98 until there is one.",
+  });
+
+  it("says why nothing is on Beta, from what the channels take now, and what it gets until then", () => {
+    const empty = (dev: string | null) => channelsToday({ beta: "0.9.98", dev, beta_is_stable: true })[0];
+    expect(empty("0.9.99rc75")).toBe(
+      "Beta today: Stable's 0.9.98 until it gets its own, because the test versions of 0.9.99 go to Dev only.",
     );
+    expect(empty("0.9.99")).toBe(
+      "Beta today: Stable's 0.9.98 until it gets its own, because 0.9.99 has not passed all tests for Beta yet.",
+    );
+    // Dev at Stable's version, at a build, or not known now: no reason is claimed that the channels don't give.
+    for (const dev of ["0.9.98", "0.9.99.dev3", null])
+      expect(empty(dev)).toBe(
+        "Beta today: Stable's 0.9.98 until it gets its own, because no next version is ready to try.",
+      );
   });
 
   it("says a failed save in one plain sentence that nothing changed", () => {
@@ -130,7 +142,7 @@ describe("UpdateChannelRow", () => {
     expect(within(group).getByRole("radio", { name: "Dev" })).toHaveAttribute("aria-checked", "false");
     expect(within(group).queryByRole("radio", { name: "Main branch" })).not.toBeInTheDocument();
     expect(
-      screen.getByText("Dev: every new build at once, with fewer tests. You can switch back any time."),
+      screen.getByText("Dev: every new build as soon as it passed a few tests. You can switch back any time."),
     ).toBeVisible();
     expect(await screen.findByText("Dev today: 0.9.94.")).toBeVisible();
     expect(screen.getByText(/Going back to Stable never downgrades/)).toBeVisible();
@@ -215,6 +227,38 @@ describe("UpdateChannelRow", () => {
     await user.click(screen.getByRole("radio", { name: "Dev" }));
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(saves()).toEqual([]);
+  });
+});
+
+const FAILED = "0.9.99rc75 did not pass its tests, so it is left out.";
+
+describe("what a channel left out", () => {
+  it("stands in Settings under what Dev takes today, each sentence on its own line", async () => {
+    const mine = "hz 0.9.99rc74, which you have, did not pass its tests; the next one that passes replaces it.";
+    show(channelSetting("dev", "user"), undefined, {
+      ...report("dev", "0.9.99rc73", true, "0.9.99rc74"),
+      left_out: `${FAILED}\n${mine}`,
+    });
+    expect(await screen.findByText("Dev today: 0.9.99rc73.")).toBeVisible();
+    expect(screen.getByText(FAILED)).toBeVisible();
+    expect(screen.getByText(mine)).toBeVisible();
+  });
+
+  it.each([
+    [undefined, true],
+    [null, false],
+  ])("follows in the pane the plan under the button once there is one (%s)", async (leftOut, shown) => {
+    sessionStorage.setItem("hz.token", "test-token");
+    mockApi({ "/api/system/channel": { ...report("dev", "0.9.99rc74", true), left_out: FAILED } });
+    render(
+      <Providers client={queryClient()}>
+        <MemoryRouter>
+          <PaneChannel channel="dev" leftOut={leftOut} />
+        </MemoryRouter>
+      </Providers>,
+    );
+    expect(await screen.findByText("Dev today: 0.9.99rc74.")).toBeVisible();
+    expect(screen.queryByText(FAILED) !== null).toBe(shown);
   });
 });
 

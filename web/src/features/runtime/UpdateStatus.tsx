@@ -187,7 +187,12 @@ export function UpdateStatus() {
   const [previewPlan, setPreviewPlan] = useState<SchemaUpdatePlan>();
   const preview = useMutation({
     mutationFn: () => readUpdatePlan(AbortSignal.timeout(PLAN_TIMEOUT_MS)),
-    onSuccess: setPreviewPlan,
+    onSuccess: (next) => {
+      setPreviewPlan(next);
+      // The plan asked just now and knows more than the headline: read again what the server keeps since.
+      if (next.target && query.data?.available === false)
+        void queryClient.invalidateQueries({ queryKey: ["web", "update-status"] });
+    },
   });
   // hz on the main channel is moved by a person, never by automatic updates; on Dev they install candidates too.
   const config = useConfig();
@@ -635,7 +640,7 @@ export function UpdateStatus() {
           {installedDate && <p>{t("updates.installedDate", { date: installedDate })}</p>}
           {status?.reason && <p>{status.reason}</p>}
         </div>
-        <PaneChannel channel={channelKnown ? (channel ?? "stable") : null} />
+        <PaneChannel channel={channelKnown ? (channel ?? "stable") : null} leftOut={previewPlan?.left_out} />
         <AutoUpdateToggle />
         {/* The line above the button names exactly what a click installs, from the same plan as the details. */}
         {canUpdate && (

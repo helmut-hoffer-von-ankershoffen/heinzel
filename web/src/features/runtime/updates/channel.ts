@@ -39,6 +39,17 @@ export function useChannelReport(value: unknown, enabled = true) {
   });
 }
 
+/**
+ * Why nothing is on Beta and what it gets until then, from what the channels take now. Beta never takes a test version
+ * `X.Y.ZrcN`, only candidates with a plain number, once they passed (`services/install/_channels.py`).
+ */
+function emptyBeta(stable: string, dev: string | null | undefined): string {
+  const [, next, test] = /^(\d+\.\d+\.\d+)(rc\d+)?$/.exec(dev ?? "") ?? [];
+  if (next && test) return t("channel.noBeta.test", { next, stable });
+  if (next && next !== stable) return t("channel.noBeta.tried", { next, stable });
+  return t("channel.noBeta", { stable });
+}
+
 /** "Beta today: …" and "Dev today: …" in plain words; none until the report answered. */
 export function channelsToday(
   report: (Pick<SchemaChannelReport, "beta" | "dev"> & { beta_is_stable?: boolean }) | undefined,
@@ -46,7 +57,7 @@ export function channelsToday(
   if (!report) return [];
   return (["beta", "dev"] as const).map((channel) => {
     const version = report[channel];
-    if (channel === "beta" && version && report.beta_is_stable) return t("channel.noBeta", { version });
+    if (channel === "beta" && version && report.beta_is_stable) return emptyBeta(version, report.dev);
     return version
       ? t("channel.today", { channel: channelName(channel), version })
       : t("channel.todayUnknown", { channel: channelName(channel) });
@@ -61,6 +72,12 @@ export function staysLine(
   if (channel === "main" || !report?.installed_ahead || !report.installed) return null;
   return t("channel.stays", { version: report.installed, channel: channelName(channel) });
 }
+
+/**
+ * The server's sentences about what Beta or Dev has but does not offer, such as a version that did not pass its tests,
+ * one per line: the newest such version, and the installed one when it did not pass either (ADR 0209).
+ */
+export const leftOutLines = (said: string | null | undefined): string[] => said?.split("\n").filter(Boolean) ?? [];
 
 /** A save's failure as one plain sentence that says nothing changed. */
 export function saveFailed(error: unknown): string {

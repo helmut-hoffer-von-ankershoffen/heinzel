@@ -14,7 +14,7 @@ from types import SimpleNamespace
 import pytest
 
 from heinzel import HeinzelError, Progress
-from heinzel.kernel import Installation, PluginRelease
+from heinzel.kernel import Installation, PluginRelease, WheelRelease
 from heinzel.kernel._desktop_app import DesktopApp
 from heinzel.kernel._head_refresh import HeadRefresh
 from heinzel.modules import system
@@ -25,8 +25,10 @@ from heinzel.modules.system.updater._adapter_state import FileInstallationState
 from heinzel.modules.system.updater._plugin_releases import PinnedPlugins, PyPIPluginReleases
 from heinzel.modules.system.updater._plugin_standing import standing
 from heinzel.modules.system.updater._update import UpdateService
+from heinzel.services.install._passed import Named
 from heinzel.testing import scaled
 from tests.unit.runtime.updater.system_update_test import (
+    DEV_WHEEL,
     REPO,
     FakeChannels,
     FakeReleases,
@@ -261,6 +263,14 @@ def test_the_plan_promises_hz_no_move_that_the_update_does_not_make(monkeypatch,
     else:
         assert names in plan.core
         assert plan.core == f"hz 0.2.0 stays. {result.message.splitlines()[0]}"  # both say the same
+
+
+def test_the_plan_moves_no_hz_from_a_file_to_a_version_asked_for_by_its_number(tmp_path):
+    target = installation(tmp_path, 'path = "/somewhere/heinzel-0.2.0-py3-none-any.whl"', FakeUv("0.2.0"))
+    service = UpdateService(target, FakeChannels(), pinned=lambda _: PinnedPlugins())
+    plan = service.plan(current="0.2.0", channel="dev", named=Named(WheelRelease("0.4.0", DEV_WHEEL, "a" * 64), "Hm."))
+    assert (plan.target, plan.left_out) == (None, None)
+    assert plan.core.startswith("hz 0.2.0 stays. Installed from /somewhere/heinzel-0.2.0-py3-none-any.whl")
 
 
 def test_an_hz_from_a_file_says_so_and_never_that_it_is_the_newest(tmp_path):
@@ -545,8 +555,8 @@ class Service:
         self.agreed: UpdatePlan | None = None
         self._targets = list(targets)
 
-    def plan(self, *, channel: str, skip: object = ()) -> UpdatePlan:
-        del skip
+    def plan(self, *, channel: str, skip: object = (), named: object = None) -> UpdatePlan:
+        del skip, named
         self.calls.append(("plan", {"channel": channel}))
         target = self._targets.pop(0) if len(self._targets) > 1 else self._targets[0]
         plugin = PluginPlan(
@@ -578,8 +588,10 @@ class Service:
         from_app: bool,
         daemon: bool,
         skip: object,
+        named: object = None,
     ) -> UpdateResult:
         del skip
+        assert named is None  # no version was asked for by its number
         self.calls.append(
             (
                 "update",
@@ -1203,6 +1215,9 @@ class Channels:
     def waits(self, channel: str) -> bool:
         return channel == "beta"
 
+    def left_out(self, channel: str) -> str | None:
+        return f"0.9.98rc2 is left out on {channel}."
+
     def is_candidate(self, version: str) -> bool:
         return version.endswith("rc1")
 
@@ -1223,6 +1238,8 @@ def test_the_channel_is_shown_described_and_switched_only_with_yes():
     assert system.render_channel(switched).plain == "From stable to dev.\nSwitched to Dev."
     assert system.render_channel(described).plain == "From stable to dev."
     assert (shown.beta, shown.installed_ahead) == ("0.9.97", False)
+    left = [f"0.9.98rc2 is left out on {followed}." for followed in ("stable", "dev")]
+    assert [shown.left_out, switched.left_out] == left  # of the channel followed
     dev = system.channel(channels, channels, KERNEL, "dev", yes=True)  # type: ignore[arg-type]
     assert (dev.channel, channels.saved[-1]) == ("dev", ("hz.update_channel", "dev"))  # the word old versions know
     beta = system.channel(channels, channels, KERNEL, "beta", yes=True)  # type: ignore[arg-type]

@@ -38,6 +38,7 @@ from heinzel.modules.system.updater._announced import (
 from heinzel.modules.system.updater._plugin_releases import PinnedPlugins
 from heinzel.modules.system.updater._plugin_standing import standing
 from heinzel.services.install._channels import CANDIDATE_CHANNELS, label, shown_version
+from heinzel.services.install._passed import Named
 
 log = get_logger("update")
 DEFAULT_BRANCH = "main"
@@ -165,12 +166,16 @@ class Agreed:
     """hz's newest release as the plan asked it; None if it couldn't be asked, or without a plan."""
     planned: bool = False
     """Whether a person agreed to a plan at all: only then is anything held to exact versions."""
+    named: Named | None = None
+    """The release a person on Dev asked for by its number; the update installs it instead of the newest that passed."""
+    pins_kept: bool = False
+    """Whether only hz itself is held (`--keep-pins`); then a plugin that forbids its release keeps hz as it is."""
 
     @classmethod
-    def of(cls, plan: UpdatePlan | None) -> "Agreed":
-        """The moves of `plan`; nothing without one."""
+    def of(cls, plan: UpdatePlan | None, shown: UpdatePlan | None = None) -> "Agreed":
+        """The moves of `plan`; of a plan only `shown` hz's own, and nothing without either."""
         if plan is None:
-            return cls()
+            return cls() if shown is None else cls(core=shown.latest, planned=True, pins_kept=True)
         targets = {p.distribution: p.target for p in plan.plugins if p.action == "update" and p.target}
         targets.update({p.distribution: p.installed for p in plan.plugins if p.action == "current" and p.installed})
         return cls(
@@ -191,6 +196,9 @@ class Agreed:
             return {}
         return {**({"heinzel": core} if core is not None else {}), **self.targets}
 
+
+ASKS_AGAIN = "hz asks again with the next `hz system update`, and by itself while automatic updates are on."
+"""When hz looks again after nobody could say which release is Stable's; until then nothing newer comes."""
 
 DISAGREED = "A newer release appeared; look at the plan again."
 """Why an agreed update that didn't install the plan's versions was put back."""
@@ -235,7 +243,7 @@ def install_message(  # noqa: PLR0913 - report the resolved version and how the 
         if target is not None:
             return f"Reinstalled hz {current} from {target}"
         if index_lookup_failed:
-            why = f": {lookup_failure}" if lookup_failure else "."
+            why = f": {lookup_failure}" if lookup_failure else f".\n{ASKS_AGAIN}"
             return f"hz {current} stays installed. The newest stable release could not be checked{why}"
         if latest is not None and parse_version(latest) != parse_version(current):
             kept = (
@@ -274,18 +282,20 @@ def is_newer(latest: str, current: str) -> bool:
     return parse_version(latest) > parse_version(current)
 
 
-def stays_line(current: str, latest: str, channel: str) -> str:
+def stays_line(current: str, latest: str, channel: str, *, chosen: bool = False) -> str:
     """Why hz `current` stays when `latest`, the newest release on `channel`, is not newer.
 
+    With `chosen` something newer is there that did not pass its tests, or not yet; what it is stands beside this line.
     The plan, `hz system channel` and the update all say this, so they can't contradict each other.
     """
     on = label(channel) if channel in CANDIDATE_CHANNELS else "stable"
+    what = f"the newest release on {on}{' that passed its tests' if chosen else ''}"
     same = parse_version(latest) == parse_version(current)
     current, latest = shown_version(current), shown_version(latest)
     if same:
-        return f"hz {current} stays: it is the newest release on {on}."
+        return f"hz {current} stays: it is {what}."
     if channel == "dev":
-        return f"hz {current} stays: it is newer than the newest release on {on}, {latest}."
+        return f"hz {current} stays: it is newer than {what}, {latest}."
     name = "Stable" if on == "stable" else on
     return f"You stay on hz {current} until {name} is newer; it has {latest} now. Nothing is downgraded."
 
@@ -301,8 +311,13 @@ def stays_pinned(pin: CorePin, channel: str) -> bool:
     return other_ref or pin.kind in ("commit", "local", "url")
 
 
-def core_line(current: str, latest: str | None, channel: str, failure: str | None = None) -> str:
-    """What happens to hz itself, in one line of the plan; `failure` says why its newest release is not known."""
+def core_line(
+    current: str, latest: str | None, channel: str, failure: str | None = None, *, chosen: bool = False
+) -> str:
+    """What happens to hz itself, in one line of the plan; `failure` says why its newest release is not known.
+
+    `chosen` as in `stays_line`.
+    """
     if channel == "main":
         return f"hz {shown_version(current)} moves to the newest commit of main."
     if latest is None and failure is not None and channel in CANDIDATE_CHANNELS:
@@ -310,7 +325,7 @@ def core_line(current: str, latest: str | None, channel: str, failure: str | Non
     if latest is None:
         return f"hz {shown_version(current)}: the newest release couldn't be asked; the update asks again."
     if not is_newer(latest, current):
-        return stays_line(current, latest, channel)
+        return stays_line(current, latest, channel, chosen=chosen)
     return f"hz {shown_version(current)} → {shown_version(latest)}"
 
 

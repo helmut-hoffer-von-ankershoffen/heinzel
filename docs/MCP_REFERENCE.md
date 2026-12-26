@@ -1537,9 +1537,9 @@ Module `heinzel`. Changes state. Result: `PruneReport {dry_run: boolean, retenti
 
 ## `org_coming`
 
-Show what is coming up in all your calendars, today and the next days, and what could not be read.
+Show all of today and the next days in your calendars; never call a time empty that was not read.
 
-Module `org`. Read-only. Result: `Coming {now: string, until: string, covers: string, problem: string \| null, warnings: list[string], sources_note: string \| null, calendars: list[string], switched_off: integer, left_out: integer, entries: list[ComingEntry]}`.
+Module `org`. Read-only. Result: `Coming {now: string, since: string, until: string, covers: string, today: string, problem: string \| null, warnings: list[string], sources_note: string \| null, calendars: list[string], switched_off: integer, left_out: integer, over_left_out: integer, entries: list[ComingEntry]}`.
 
 ```json
 {
@@ -2250,11 +2250,25 @@ Module `system`. Read-only. Result: `ReleaseCheck {current: string, latest: stri
 
 Update Heinzelmännchen, every plugin and the desktop app in one pass, without asking anything.
 
-Module `system`. Changes state. Result: `UpdateResult {before: string, after: string, latest: string \| null, pinned_to: string \| null, updated: boolean, message: string, next: list[string], plugins: list[PluginUpdate], automatic: AutomaticUpdates \| null, heads: list[HeadRefresh], plan: UpdatePlan \| null, seconds: number \| null, previewed: boolean}`.
+Module `system`. Changes state. Result: `UpdateResult {before: string, after: string, latest: string \| null, pinned_to: string \| null, updated: boolean, message: string, next: list[string], left_out: string \| null, plugins: list[PluginUpdate], automatic: AutomaticUpdates \| null, heads: list[HeadRefresh], plan: UpdatePlan \| null, seconds: number \| null, previewed: boolean}`.
 
 ```json
 {
   "properties": {
+    "version": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Only on Dev: exactly this version, e.g. 0.9.99rc76, also one that did not pass its tests; hz then says so and asks first in a terminal, else it needs `--yes`. Never an older one than installed.",
+      "positional": true,
+      "title": "Version"
+    },
     "source": {
       "anyOf": [
         {
@@ -2285,12 +2299,12 @@ Module `system`. Changes state. Result: `UpdateResult {before: string, after: st
         }
       ],
       "default": null,
-      "description": "Follow `stable` (the default, setting `update_channel`; `release` is its earlier name): the newest published stable release, also from the other channels once it is as new; `beta`: the newest accepted candidate, or stable once it is newer; `dev`: the newest build, candidate or stable release; or `main`: its newest commit.",
+      "description": "Follow `stable` (the default, setting `update_channel`; `release` is its earlier name): the newest final release that passed its tests, also from the other channels once it is as new; `beta`: the newest accepted candidate, or stable once it is newer; `dev`: the newest build or candidate that passed its tests, or stable once it is newer; or `main`: its newest commit.",
       "title": "Channel"
     },
     "yes": {
       "default": false,
-      "description": "Accepted and ignored: the update never asks, so there is nothing to agree to.",
+      "description": "Agrees to install the named version though it did not pass its tests, or not yet. Without one accepted and ignored: that update never asks, so there is nothing to agree to.",
       "hidden": true,
       "title": "Yes",
       "type": "boolean"
@@ -2406,7 +2420,7 @@ Module `system`. Changes state. Result: `KeptReport {kept: list[KeptPlugin], mes
 
 Show the update channel, or say what switching changes and, with `--yes`, switch.
 
-Module `system`. Changes state. Result: `ChannelReport {channel: string, changed: boolean, statement: string, dev: string \| null, beta: string \| null, beta_is_stable: boolean, dev_candidate: boolean, installed: string, installed_ahead: boolean, installed_candidate: boolean}`.
+Module `system`. Changes state. Result: `ChannelReport {channel: string, changed: boolean, statement: string, dev: string \| null, beta: string \| null, beta_is_stable: boolean, dev_candidate: boolean, left_out: string \| null, installed: string, installed_ahead: boolean, installed_candidate: boolean}`.
 
 ```json
 {
@@ -2796,6 +2810,27 @@ Module `system.changelog`. Read-only. Result: `string \| list[ReleaseNotes]`.
     }
   },
   "title": "system_changelogArguments",
+  "type": "object"
+}
+```
+
+## `system_changelog_news`
+
+Show what is new in your version and the ones before it, in at most eight plain sentences each.
+
+Module `system.changelog`. Read-only. Result: `list[PlainNotes] {version: string, day: string \| null, sentences: list[string]}`.
+
+```json
+{
+  "properties": {
+    "newer": {
+      "default": false,
+      "description": "Show what the newer releases of your update channel bring instead; asks PyPI and GitHub.",
+      "title": "Newer",
+      "type": "boolean"
+    }
+  },
+  "title": "system_changelog_newsArguments",
   "type": "object"
 }
 ```
@@ -3248,7 +3283,7 @@ Module `system.doctor`. Read-only. Result: `HealthReport {status: Status, checks
 
 Show where the long-lived hz processes spend their CPU time, by connector, job, area and head.
 
-Module `system.doctor`. Read-only. Result: `ActivityOverview {verdict: string, window: 60 \| 300 \| 3600, report: ActivityReport, compute: ComputeBreakdown \| null}`.
+Module `system.doctor`. Read-only. Result: `ActivityOverview {verdict: string, window: 60 \| 300 \| 3600, report: ActivityReport, compute: ComputeBreakdown \| null, about: ActivityAbout \| null}`.
 
 ```json
 {
@@ -4373,7 +4408,7 @@ Module `system.ui`. Read-only. Result: `list[WidgetEntry] {id: string, module: s
 
 List active installed views, their compatible bundles and read-only operation calls.
 
-Module `system.ui`. Read-only. Result: `list[ViewEntry] {id: string, module: string, plugin: string \| null, title: string, icon_src: string \| null, fallback: string, slot: 'page' \| 'panel' \| 'sidebar' \| 'settings' \| 'background', order: integer, refresh: integer, abi: integer, section: string \| null, route: string \| null, bundle: string \| null, styles: list[string], actions: dict[string, Navigate \| OpenUrl \| RunOperation \| RunCommand], source: OperationCall \| null, problem: string \| null}`.
+Module `system.ui`. Read-only. Result: `list[ViewEntry] {id: string, module: string, plugin: string \| null, title: string, icon_src: string \| null, fallback: string, slot: 'page' \| 'panel' \| 'sidebar' \| 'settings' \| 'background', order: integer, refresh: integer, abi: integer, section: string \| null, route: string \| null, bundle: string \| null, styles: list[string], actions: dict[string, Navigate \| OpenUrl \| RunOperation \| RunCommand], source: OperationCall \| null, problem: string \| null, about: About \| null}`.
 
 ```json
 {

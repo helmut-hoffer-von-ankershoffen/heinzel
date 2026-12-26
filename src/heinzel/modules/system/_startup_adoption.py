@@ -81,7 +81,8 @@ def wheel_core(version: str) -> CoreRelease | None:
     Raises:
         AdoptionDeferredError: If GitHub or the release server can't be asked now (its rate limit, no network).
     """
-    from heinzel.modules.system._service import DEFAULT_REPOSITORY, GitHubReleases  # noqa: PLC0415 - only for a release wheel
+    from heinzel.modules.system._listed_releases import DEFAULT_REPOSITORY  # noqa: PLC0415 - only for a release wheel
+    from heinzel.modules.system._service import GitHubReleases  # noqa: PLC0415 - only for a release wheel
 
     try:
         found = GitHubReleases(DEFAULT_REPOSITORY, signed=False).release_wheel(version, WHEEL_TIMEOUT)

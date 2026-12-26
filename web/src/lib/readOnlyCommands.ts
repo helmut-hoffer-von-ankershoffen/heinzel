@@ -51,6 +51,7 @@ export const READ_ONLY: ReadonlySet<string> = new Set([
   "hz system agent skills",
   "hz system bookmark list",
   "hz system capability list",
+  "hz system changelog news",
   "hz system changelog released",
   "hz system claude list",
   "hz system claude summary",

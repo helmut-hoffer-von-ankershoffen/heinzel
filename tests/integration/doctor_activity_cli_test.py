@@ -1,6 +1,7 @@
 """`hz system doctor activity` through the CLI, MCP, REST and web heads, with the reader answering a fixture."""
 
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -21,6 +22,7 @@ def _reader(monkeypatch):
     report = ActivityReport.model_validate(json.loads(FIXTURE.read_text()))
     monkeypatch.setattr(_activity, "read_report", lambda _state: report)
     monkeypatch.setattr(_compute, "read_table", lambda _roots: [])  # an empty table: the live one changes between heads
+    monkeypatch.setattr(_activity, "clock", lambda: datetime(2026, 3, 5, 9, 30, tzinfo=UTC))
 
 
 def test_json_carries_the_compute_breakdown_by_kind(kernel):
@@ -75,3 +77,6 @@ def test_every_head_answers_the_same(kernel, head):
     assert result.payload == expected.payload
     assert isinstance(result.payload, dict)
     assert result.payload["window"] == 300
+    compute = result.payload["about"]["compute"]
+    assert compute["missing"] == "Programs that have already ended, and Heinzel open in an ordinary browser."
+    assert compute["read_at"] == "2026-03-05T09:30:00Z"

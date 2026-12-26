@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router";
 import { ACTIVITY_WINDOWS, type ActivityOverview, type ActivityWindowSeconds, useActivity } from "@/api/activity";
+import { type About, AboutLine } from "@/components/AboutNumbers";
 import {
   type ActivityWindow,
   headName,
@@ -50,7 +51,7 @@ function WindowSwitch({
   );
 }
 
-function Facts({ process }: Readonly<{ process: Process }>) {
+function Facts({ process, about }: Readonly<{ process: Process; about?: About }>) {
   const { facts, sampler } = process;
   const rows: [string, string][] = [
     [t("processActivity.fact.uptime"), uptime(facts.uptime_seconds)],
@@ -74,9 +75,11 @@ function Facts({ process }: Readonly<{ process: Process }>) {
   ]);
   return (
     <section aria-labelledby={`facts-${facts.pid}`} className="flex flex-col gap-2">
-      <h4 id={`facts-${facts.pid}`} className="text-xs font-medium text-muted-foreground">
-        {t("processActivity.factsTitle")}
-      </h4>
+      <AboutLine about={about}>
+        <h4 id={`facts-${facts.pid}`} className="text-xs font-medium text-muted-foreground">
+          {t("processActivity.factsTitle")}
+        </h4>
+      </AboutLine>
       <dl className="grid grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))] gap-x-4 gap-y-2.5 text-sm">
         {rows.map(([name, value]) => (
           <div key={name}>
@@ -97,13 +100,15 @@ function Note({ children }: Readonly<{ children: string }>) {
   );
 }
 
-function Heads({ window }: Readonly<{ window: NonNullable<ReturnType<typeof windowOf>> }>) {
+function Heads({ window, about }: Readonly<{ window: NonNullable<ReturnType<typeof windowOf>>; about?: About }>) {
   const heads = window.heads ?? [];
   if (heads.length === 0) return null;
   const summary = heads.map((head) => `${headName(head)} ${percent(head.share * 100)}`).join(", ");
   return (
     <section className="flex flex-col gap-2">
-      <h4 className="text-xs font-medium text-muted-foreground">{t("processActivity.headsTitle")}</h4>
+      <AboutLine about={about}>
+        <h4 className="text-xs font-medium text-muted-foreground">{t("processActivity.headsTitle")}</h4>
+      </AboutLine>
       <div role="img" aria-label={summary} className="flex h-2.5 gap-0.5 overflow-hidden rounded">
         {heads.map((head) => (
           <span key={head.head} className="min-w-[3px] bg-foreground" style={{ flex: `${head.share} 1 0` }} />
@@ -185,14 +190,16 @@ function AllWork({ window }: Readonly<{ window: ActivityWindow }>) {
 type Compute = NonNullable<ActivityOverview["compute"]>;
 
 /** CPU time of everything Heinzel runs, by kind of process (the detail page only). */
-function ComputeTable({ compute }: Readonly<{ compute: Compute }>) {
+function ComputeTable({ compute, about }: Readonly<{ compute: Compute; about?: About }>) {
   const families = compute.families ?? [];
   const busy = families.some((family) => family.cpu_seconds > 0);
   return (
     <section id="compute" aria-labelledby="compute-title" className="flex scroll-mt-4 flex-col gap-2">
-      <h2 id="compute-title" className="text-ui font-medium">
-        {t(compute.estimated ? "processActivity.computeEstimated" : "processActivity.compute")}
-      </h2>
+      <AboutLine about={about}>
+        <h2 id="compute-title" className="text-ui font-medium">
+          {t(compute.estimated ? "processActivity.computeEstimated" : "processActivity.compute")}
+        </h2>
+      </AboutLine>
       {busy ? (
         <div className="overflow-x-auto rounded-lg border border-border bg-card">
           <table data-compute="" className="w-full text-left text-sm">
@@ -263,9 +270,17 @@ function ComputeTable({ compute }: Readonly<{ compute: Compute }>) {
 function ProcessCard({
   process,
   seconds,
+  about,
   detailed = false,
-}: Readonly<{ process: Process; seconds: ActivityWindowSeconds; detailed?: boolean }>) {
+}: Readonly<{
+  process: Process;
+  seconds: ActivityWindowSeconds;
+  about?: ActivityOverview["about"];
+  detailed?: boolean;
+}>) {
   const { sampler, facts } = process;
+  // Each process writes its own figures: when it last did is when they were read.
+  const read = (lines?: About) => lines && { ...lines, read_at: process.sampled_at };
   const window = windowOf(process, seconds);
   const sampled = sampler.state !== "off" && sampler.state !== "paused";
   const shares = sampled && window ? sharesOf(window) : null;
@@ -292,18 +307,20 @@ function ProcessCard({
       {sampled && window && (
         <div className="grid gap-4 @2xl:grid-cols-2 @2xl:gap-x-8">
           <section className="flex flex-col gap-2">
-            <h4 className="text-xs font-medium text-muted-foreground">{t("processActivity.shareTitle")}</h4>
+            <AboutLine about={read(sampler.precision === "estimated" ? about?.work_estimated : about?.work)}>
+              <h4 className="text-xs font-medium text-muted-foreground">{t("processActivity.shareTitle")}</h4>
+            </AboutLine>
             {shares ? (
               <ShareBar shares={shares} />
             ) : (
               <p className="text-sm text-muted-foreground">{t("processActivity.noWork")}</p>
             )}
           </section>
-          <Heads window={window} />
+          <Heads window={window} about={read(about?.heads)} />
         </div>
       )}
       {detailed && sampled && window && <AllWork window={window} />}
-      <Facts process={process} />
+      <Facts process={process} about={about?.process} />
     </div>
   );
 }
@@ -345,7 +362,7 @@ export function ProcessActivity({ detailed = false }: Readonly<{ detailed?: bool
                   <WindowSwitch value={seconds} onChange={setSeconds} />
                 </div>
                 {first ? (
-                  <ProcessCard process={first} seconds={seconds} detailed={detailed} />
+                  <ProcessCard process={first} seconds={seconds} about={overview.about} detailed={detailed} />
                 ) : (
                   <p className="rounded-lg border border-dashed border-border p-4 text-sm text-muted-foreground">
                     {t("processActivity.empty")}
@@ -363,7 +380,7 @@ export function ProcessActivity({ detailed = false }: Readonly<{ detailed?: bool
                       </span>
                     </summary>
                     <div className="pb-3">
-                      <ProcessCard process={process} seconds={seconds} detailed={detailed} />
+                      <ProcessCard process={process} seconds={seconds} about={overview.about} detailed={detailed} />
                     </div>
                   </details>
                 ))}
@@ -375,7 +392,9 @@ export function ProcessActivity({ detailed = false }: Readonly<{ detailed?: bool
                   </ul>
                 )}
               </div>
-              {detailed && overview.compute && <ComputeTable compute={overview.compute} />}
+              {detailed && overview.compute && (
+                <ComputeTable compute={overview.compute} about={overview.about?.compute} />
+              )}
             </>
           );
         }}

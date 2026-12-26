@@ -48,6 +48,7 @@ def test_remembers_the_latest_release_and_when_it_was_seen(cache):
         "latest": "0.2.0",
         "checked_at": seen.isoformat(),
         "ok_at": seen.isoformat(),
+        "passed": True,
     }
 
 
@@ -100,6 +101,20 @@ def test_is_fresh_within_max_age_only(cache, checked, fresh):
     if checked is not None:
         cache.stamp(checked_at=checked)
     assert cache.is_fresh(timedelta(hours=1), now=NOW) is fresh
+
+
+def test_an_answer_for_another_channel_is_not_fresh_after_a_change(cache):
+    hour = timedelta(hours=1)
+    cache.remember("0.2.0", NOW)
+    assert cache.is_fresh(hour, now=NOW, channel="stable")
+    assert cache.is_fresh(hour, now=NOW, channel="main")  # its hints come from Stable
+    assert not cache.is_fresh(hour, now=NOW, channel="dev")
+    cache.stamp(error="offline", checked_at=NOW, channel="dev")  # asked for Dev in vain: that waits too
+    assert cache.is_fresh(hour, now=NOW, channel="dev")
+    assert not cache.is_fresh(hour, now=NOW, channel="stable")
+    assert cache.latest == "0.2.0"
+    cache.remember("0.3.0rc1", NOW, "beta")
+    assert [cache.is_fresh(hour, now=NOW, channel=name) for name in ("beta", "dev", "stable")] == [True, False, False]
 
 
 def test_stamp_keeps_the_latest_release_and_records_a_failure(cache):

@@ -1,11 +1,12 @@
-// Changelog and help inside the app, as dialogs over the screen (`?panel=changelog|help`), not pages on GitHub.
-import { X } from "lucide-react";
-import { useId, useRef, useState } from "react";
-import { useChangelog, useExpert } from "@/api/queries";
+// What's new and help inside the app, as dialogs over the screen (`?panel=changelog|help`), not pages on GitHub.
+import { ListTree, X } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
+import type { SchemaPlainNotes } from "@/api/client";
+import { useChangelog, useExpert, useNews } from "@/api/queries";
 import { CopyCommand, Loaded } from "@/components/common";
-import { PaneAction } from "@/components/PaneActions";
+import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { Prose } from "@/components/Prose";
-import { t } from "@/i18n";
+import { ordinal, shownVersion, t } from "@/i18n";
 import { usePaneFocus } from "@/lib/paneFocus";
 import { releaseTime } from "@/lib/releaseTime";
 import { cn } from "@/lib/utils";
@@ -32,7 +33,7 @@ export function InfoDialog({ panel, onClose }: { panel: Panel; onClose: () => vo
       >
         <header className="flex h-12 shrink-0 items-center border-b border-border pr-2 pl-5">
           <h2 id={titleId} className="text-ui font-medium">
-            {panel === "changelog" ? t("account.changelog") : t("account.help")}
+            {panel === "changelog" ? t("changelog.title") : t("account.help")}
           </h2>
           <div data-pane-chrome="" className="ml-auto">
             <PaneAction ghost icon={X} onClick={onClose} autoFocus>
@@ -48,40 +49,112 @@ export function InfoDialog({ panel, onClose }: { panel: Panel; onClose: () => vo
   );
 }
 
+/** Of a test version `X.Y.ZrcN` what it is, in one line; null for every other version. */
+export function testVersionLine(version: string): string | null {
+  const [, next, count] = /^(\d+\.\d+\.\d+)rc(\d+)$/.exec(version) ?? [];
+  return next && count ? t("changelog.test", { version, nth: ordinal(Number(count)), next }) : null;
+}
+
+/** What one version brings: its number, its day and its sentences. */
+function Version({ notes }: Readonly<{ notes: SchemaPlainNotes }>) {
+  const day = releaseTime(null, notes.day);
+  return (
+    <section className="mb-5">
+      <h3 className="font-medium">
+        {shownVersion(notes.version)} {day && <span className="text-sm font-normal text-muted-foreground">{day}</span>}
+      </h3>
+      <Sentences lines={notes.sentences ?? []} />
+    </section>
+  );
+}
+
+/** The sentences as the pull requests gave them, or that there is none. */
+export function Sentences({ lines }: Readonly<{ lines: readonly string[] }>) {
+  if (lines.length === 0) return <p className="mt-1 text-muted-foreground">{t("changelog.nothing")}</p>;
+  return (
+    <ul className="mt-1 list-disc space-y-1 pl-5">
+      {lines.map((line) => (
+        <li key={line}>{line}</li>
+      ))}
+    </ul>
+  );
+}
+
 function Changelog() {
   const [newer, setNewer] = useState(false);
-  const changelog = useChangelog(newer);
+  const [everything, setEverything] = useState(false);
+  const news = useNews(newer);
   const tab = (active: boolean) =>
     cn(
       "rounded-lg px-3 py-1.5 text-sm transition-colors hover:bg-accent/70",
       active ? "bg-accent text-foreground" : "text-muted-foreground",
     );
+  const show = (next: boolean) => {
+    setNewer(next);
+    setEverything(false);
+  };
   return (
     <>
       <div role="tablist" className="mb-4 flex gap-1">
-        <button type="button" role="tab" aria-selected={!newer} className={tab(!newer)} onClick={() => setNewer(false)}>
+        <button type="button" role="tab" aria-selected={!newer} className={tab(!newer)} onClick={() => show(false)}>
           {t("changelog.installed")}
         </button>
-        <button type="button" role="tab" aria-selected={newer} className={tab(newer)} onClick={() => setNewer(true)}>
+        <button type="button" role="tab" aria-selected={newer} className={tab(newer)} onClick={() => show(true)}>
           {t("changelog.newer")}
         </button>
       </div>
+      <Loaded query={news}>
+        {(versions) => {
+          const [first] = versions;
+          if (!first) return <p className="text-sm text-muted-foreground">{t("changelog.upToDate")}</p>;
+          const test = testVersionLine(first.version);
+          return (
+            <>
+              {test && <p className="mb-4 text-sm text-muted-foreground">{test}</p>}
+              {versions.map((notes) => (
+                <Version key={notes.version} notes={notes} />
+              ))}
+              {everything ? (
+                <Everything newer={newer} />
+              ) : (
+                <PaneActions>
+                  <PaneAction icon={ListTree} onClick={() => setEverything(true)}>
+                    {t("changelog.everything")}
+                  </PaneAction>
+                </PaneActions>
+              )}
+            </>
+          );
+        }}
+      </Loaded>
+    </>
+  );
+}
+
+/** Every change with its links, as the release tools write it: hundreds of thousands of characters, so only on demand. */
+function Everything({ newer }: Readonly<{ newer: boolean }>) {
+  const changelog = useChangelog(newer);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => heading.current?.focus(), []); // the button that opened it is gone
+  return (
+    <div className="mt-8">
+      <h3 ref={heading} tabIndex={-1} className="mb-3 text-ui font-medium outline-none">
+        {t("changelog.everything")}
+      </h3>
       <Loaded query={changelog}>
         {(data) =>
           typeof data === "string" ? (
             <Prose>{data}</Prose>
-          ) : data.length === 0 ? (
-            <p className="text-sm text-muted-foreground">{t("changelog.upToDate")}</p>
           ) : (
             <>
               {data.map((release) => (
                 <section key={release.version} className="mb-6">
-                  <h3 className="text-lg font-semibold">
-                    {release.version}{" "}
+                  <h4 className="text-lg font-semibold">
+                    {shownVersion(release.version)}{" "}
                     <span className="text-sm font-normal text-muted-foreground">
                       {releaseTime(release.published_at, release.date)}
                     </span>
-                  </h3>
+                  </h4>
                   <Prose>{release.notes}</Prose>
                 </section>
               ))}
@@ -90,7 +163,7 @@ function Changelog() {
           )
         }
       </Loaded>
-    </>
+    </div>
   );
 }
 

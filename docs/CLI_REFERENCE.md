@@ -2226,11 +2226,11 @@ $ hz mail [OPTIONS] COMMAND [ARGS]...
 
 **Commands**:
 
-* `new`: (expert) Show what came into your inbox...
+* `new`: (expert) Show new mail in your inbox, and...
 
 ### `hz mail new`
 
-(expert) Show what came into your inbox lately: who wrote, about what, if you read it, and how it begins.
+(expert) Show new mail in your inbox, and since when: who wrote, about what, if you read it, how it begins.
 
 **Usage**:
 
@@ -2269,7 +2269,7 @@ $ hz org [OPTIONS] COMMAND [ARGS]...
 * `calendar-reminders-status`: (expert) Show calendar reminder consent...
 * `calendar-reminders-uninstall`: (expert) Stop and remove the supervised...
 * `calendars`: (expert) List the calendars hz reads for...
-* `coming`: (expert) Show what is coming up in all...
+* `coming`: (expert) Show all of today and the next...
 * `show`: Show your profile: who you are, your role,...
 * `sync`: Show what your team recommends beside what...
 
@@ -2407,7 +2407,7 @@ $ hz org calendars [OPTIONS]
 
 ### `hz org coming`
 
-(expert) Show what is coming up in all your calendars, today and the next days, and what could not be read.
+(expert) Show all of today and the next days in your calendars; never call a time empty that was not read.
 
 **Usage**:
 
@@ -3070,7 +3070,25 @@ $ hz system changelog [OPTIONS] COMMAND [ARGS]...
 
 **Commands**:
 
+* `news`: (expert) Show what is new in your version...
 * `released`: (expert) Show the installed version&#x27;s...
+
+#### `hz system changelog news`
+
+(expert) Show what is new in your version and the ones before it, in at most eight plain sentences each.
+
+**Usage**:
+
+```console
+$ hz system changelog news [OPTIONS]
+```
+
+**Options**:
+
+* `--newer / --no-newer`: Show what the newer releases of your update channel bring instead; asks PyPI and GitHub.  [default: no-newer]
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
 
 #### `hz system changelog released`
 
@@ -5984,13 +6002,17 @@ Update Heinzelmännchen, every plugin and the desktop app in one pass, without a
 **Usage**:
 
 ```console
-$ hz system update [OPTIONS]
+$ hz system update [OPTIONS] [version]
 ```
+
+**Arguments**:
+
+* `version <str>`: Only on Dev: exactly this version, e.g. 0.9.99rc76, also one that did not pass its tests; hz then says so and asks first in a terminal, else it needs `--yes`. Never an older one than installed.
 
 **Options**:
 
 * `--source <str>`: Install from here instead, e.g. git+https://github.com/org/heinzel@v1.2.0 or a wheel.
-* `--channel <stable|beta|dev|main|release>`: Follow `stable` (the default, setting `update_channel`; `release` is its earlier name): the newest published stable release, also from the other channels once it is as new; `beta`: the newest accepted candidate, or stable once it is newer; `dev`: the newest build, candidate or stable release; or `main`: its newest commit.
+* `--channel <stable|beta|dev|main|release>`: Follow `stable` (the default, setting `update_channel`; `release` is its earlier name): the newest final release that passed its tests, also from the other channels once it is as new; `beta`: the newest accepted candidate, or stable once it is newer; `dev`: the newest build or candidate that passed its tests, or stable once it is newer; or `main`: its newest commit.
 * `--plan <str>`: The `token` of the plan that was shown (`--preview`). The update then installs exactly that plan; if a release appeared since, it changes nothing and answers with the new plan.
 * `--preview / --no-preview`: Only show what the update would change (`plan`); nothing is installed.  [default: no-preview]
 * `--keep-pins / --no-keep-pins`: Leave plugins pinned to an exact version or a commit where they are.  [default: no-keep-pins]

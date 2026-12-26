@@ -22,6 +22,22 @@ class SignedSource(ReleaseSource):
         """The newest release the package index confirms; supplied by `GitHubReleases`."""
         raise NotImplementedError
 
+    def _latest_listed(self, timeout: float) -> tuple[str, str | None]:
+        """GitHub's Latest and its page; supplied by `GitHubReleases`."""
+        raise NotImplementedError
+
+    @override
+    def stable_version(self, timeout: float) -> str:
+        """What the signed file names for Stable, else GitHub's Latest, whatever channel this hz follows.
+
+        Raises:
+            OSError: If GitHub can't be reached or answers with an error, e.g. when rate-limited.
+            ValueError: If the answer is no release, or a pre-release.
+            KeyError: If the answer lacks a field.
+            TypeError: If the answer is no JSON object.
+        """
+        return self._signed.stable(timeout, partial(self._latest_listed, timeout))[0]
+
     def _named(self, channel: str, timeout: float) -> WheelRelease | None:
         """The release to follow on `channel`; None when this hz knows no key, so there is no file for it."""
         indexed = partial(self._newest_indexed, timeout, prereleases=False)

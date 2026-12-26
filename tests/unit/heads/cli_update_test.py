@@ -31,8 +31,8 @@ def _no_ci(monkeypatch):
         monkeypatch.delenv(variable, raising=False)
 
 
-def kernel(source=None, *, update_check=True):
-    kernel = Kernel(Settings(update_check=update_check))
+def kernel(source=None, *, update_check=True, channel="stable"):
+    kernel = Kernel(Settings(update_check=update_check, update_channel=channel))
     if source is not None:
         kernel.bind(ReleaseSource, source)
     return kernel
@@ -56,6 +56,18 @@ def test_a_fresh_cache_is_not_asked_again():
     cache_of(hz).remember("8.0.0")
     assert _update.start_check(hz) is None
     assert not source.asked.is_set()
+
+
+def test_after_a_change_of_the_channel_the_next_command_asks_once_more():
+    source = Source()
+    source.channel = "dev"  # what Dev has it can't say
+    hz = kernel(source, channel="dev")
+    cache_of(hz).remember("8.0.0")  # Stable's, asked a moment before the change
+    check = _update.start_check(hz)
+    assert check is not None
+    check.thread.join(scaled(5))
+    assert (cache_of(hz).latest, cache_of(hz).error is None) == ("8.0.0", False)
+    assert _update.start_check(hz) is None  # once, also when nobody answered
 
 
 def test_a_recent_failure_is_not_asked_again():

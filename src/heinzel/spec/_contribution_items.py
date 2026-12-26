@@ -11,6 +11,7 @@ from typing import Annotated, Any, Literal, Self
 from pydantic import AfterValidator, AwareDatetime, BeforeValidator, Field, StrictBool, StrictInt, model_validator
 
 from heinzel.spec._contributions import (
+    ABOUT,
     MAX_ACTIONS,
     MAX_BADGE,
     MAX_ITEM_ACTIONS,
@@ -20,6 +21,7 @@ from heinzel.spec._contributions import (
     ORDER_DEFAULT,
     ORDER_MAX,
     ORDER_MIN,
+    About,
     Accessory,
     Body,
     ChartWidget,
@@ -222,6 +224,7 @@ class StatusItem(_Data):
         max_length=MAX_ITEM_ACTIONS,
         description="Up to four buttons shown with the detail, e.g. Install and Logs.",
     )
+    about: About | None = Field(default=None, description=ABOUT)
 
 
 def _badge(value: object) -> object:
@@ -293,6 +296,7 @@ class TextWidget(_Data):
     )
 
     size: Size | None = Field(default=None, description="Room in the Today grid; each kind has a default.")
+    about: About | None = Field(default=None, description=ABOUT)
 
     @model_validator(mode="after")
     def says_something(self) -> "TextWidget":
@@ -326,6 +330,7 @@ class CardWidget(_Data):
     )
 
     size: Size | None = Field(default=None, description="Room in the Today grid; each kind has a default.")
+    about: About | None = Field(default=None, description=ABOUT)
 
 
 @_published_data
@@ -348,6 +353,7 @@ class ListWidget(_Data):
     items: list[ListEntry] = Field(max_length=MAX_ITEMS, description="Up to eight lines.")
 
     size: Size | None = Field(default=None, description="Room in the Today grid; each kind has a default.")
+    about: About | None = Field(default=None, description=ABOUT)
 
 
 Widget = Annotated[

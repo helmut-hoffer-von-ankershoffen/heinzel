@@ -163,7 +163,10 @@ on macOS and Linux. Nothing moves you off it by accident.
 
 - **Beta** gets the next release about a day earlier, while it is still being tried out. If it holds, the very same
   files become Stable. Its first release is still to come; until then, Beta has only what Stable has.
-- **Dev** gets every new build at once, with fewer tests. These are numbered `X.Y.ZrcN` today.
+- **Dev** gets every new build as soon as it passed a few tests, often several a day. These are numbered `X.Y.ZrcN`
+  today. One that failed or is still being tested is left out, and `hz system update` says so. To try it anyway, name
+  it: `hz system update 0.9.99rc76` says what its tests said and asks first. That works on Dev only, and hz never goes
+  back to an older version by itself.
 
 To choose one, or to go back:
 
@@ -293,7 +296,8 @@ If removal is interrupted, the command prints the exact recovery command to run.
 <!-- docs-test -->
 ```bash
 hz --version
-hz system changelog                        # release notes of the installed version
+hz system changelog news                   # what is new for you, in plain sentences
+hz system changelog                        # everything in the installed version, for programmers
 hz system changelog --newer                # what newer releases bring, before you update
 hz system release                          # is there a newer release? (asks GitHub now)
 hz system config set hz.log_level INFO

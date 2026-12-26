@@ -127,6 +127,16 @@ try {
       await speaker.tap();
       await geometry(picker);
     };
+    // The visualiser's stage opens below a phone's bar once sound plays and lifts the bar by its own height: on a busy
+    // Mac only after the card stands there. So it is held shut until then.
+    const stage = page.locator(".workspace-area > [data-viz-stage]");
+    const holdStage = () => stage.evaluate((node) => node.style.setProperty("height", "0", "important"));
+    const openStage = async () => {
+      await stage.evaluate((node) => node.style.removeProperty("height"));
+      await page.waitForFunction(
+        () => document.querySelector(".workspace-area > [data-viz-stage]").getBoundingClientRect().height >= 80,
+      );
+    };
     const closeDrawer = async () => {
       const drawer = page.getByRole("dialog", { name: "Main", exact: true });
       if (await drawer.isVisible()) await drawer.getByRole("button", { name: "Close", exact: true }).tap();
@@ -136,6 +146,7 @@ try {
       await page.locator("#splash").waitFor({ state: "hidden" });
       await openPicker();
       assert.equal(await page.evaluate(() => window.albumCalls.includes("play")), false);
+      await holdStage();
       await picker.getByRole("radio", { name: /Dreaming of Electric Snow/ }).tap();
       await picker.waitFor({ state: "hidden" });
       await page.getByRole("dialog", { name: "Main", exact: true }).waitFor({ state: "hidden" });
@@ -143,6 +154,10 @@ try {
       await geometry(album);
       assert.equal(await album.getAttribute("data-dock"), "floating");
       assert.equal(await page.locator('[data-sound-compact="true"][hidden]').count(), 1);
+      // The card makes way for the bar that goes up: the navigation stays in reach.
+      await openStage();
+      await page.getByRole("button", { name: "Open navigation", exact: true }).tap({ trial: true });
+      await geometry(album);
       // The dock control is visible and reachable on a phone, and the drawer then holds a usable player.
       if (viewport.width === 390) {
         const dock = album.getByRole("button", { name: "Dock the player in the sidebar", exact: true });

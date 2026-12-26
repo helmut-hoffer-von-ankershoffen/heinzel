@@ -191,6 +191,66 @@ and say in words what a tone shows in colour. A plugin that also runs on an olde
 if it is there (`getattr(heinzel, "WidgetViews", None)`) and otherwise returns the plain widget, without `spark`,
 `strips` or `None` values.
 
+### Say where a number comes from
+
+A person who sees "1,488 views" asks: whose views, since when, and is that all of them? Answer it on the card. Every
+widget kind, a `StatusItem` and a page or panel (`module.view(..., about=...)`) take the optional field `about`:
+
+```python
+About(
+    where="The shop's own order list, read through its API.",
+    what="Every paid order since midnight, refunds left out.",
+    how="The sum of the orders, each at the exchange rate of its day.",
+    missing="Orders of the last ten minutes may not be there yet.",
+    read_at=result.read_at,
+)
+```
+
+The app then shows a small (i) at the end of the title, in the same corner on every card, pane and page. Pointing at
+it, pressing it or Enter opens the lines (a sheet on a phone); Escape and a press beside them close them. The names
+of the lines are the app's: Where from, What is counted, How it was worked out, What is missing, Last read. The CLI
+prints them under the widget (`hz system ui widgets`), MCP and `--json` carry them, and "Ask <Name>" on the card
+sends them along, so a Heinzel can answer for the number too.
+
+- **Give what is true and needed:** every line is optional, at least one is required. Each is one line of plain text
+  of at most 100 characters, without Markdown or links.
+- **Read the code that computes the number,** then write the line. Never guess it from the title.
+- **Each line stands alone.** If it needs a second sentence to be understood, write it again. No word that only the
+  service or its programmers use.
+- **`missing` is the honest one:** what a person would think is in there and is not.
+- **`read_at` is when the source was last read,** not when the card was drawn. Leave it out if you don't know it.
+- **No (i) where the title already says it all.** "3 mails waiting for you" needs none, nor does a clock or a report
+  that says who wrote it and when. A sign that only repeats the title teaches people not to press it.
+- **In a card with several views** each view's widget has its own `about`.
+
+| | A good line | A bad one |
+| --- | --- | --- |
+| Where from | The video site's own statistics for your channel. | Analytics API v2 |
+| What is counted | Times one of your videos was played for at least 30 seconds, in the last 28 days. | Views |
+| How it was worked out | The sum of all your public videos, each day counted once. | Aggregated via `sum(rows)`, see docs |
+| What is missing | The last two days, which the site has not counted yet. | Data may be incomplete. |
+
+A chart or table that your own page draws takes the same sign from the SDK: `sdk.AboutNumbers`, right after the title
+or as the `chrome` of `PaneTitle`. It is there when `sdk.features?.includes("about-numbers")`:
+
+```tsx
+<PaneTitle chrome={sdk.AboutNumbers && <sdk.AboutNumbers about={data.about} />}>Views by day</PaneTitle>
+```
+
+An older Heinzel has no `About` and refuses the field. One that has it takes it in every place above, so a plugin that
+also runs on an older one asks once and gives the field only then:
+
+```python
+About = getattr(heinzel, "About", None)
+said = {"about": About(where="The shop's own order list.")} if About else {}
+return MetricWidget(label="Orders today", value=str(result.orders), **said)
+```
+
+A Mac or phone widget outside the app's window (Swift) leaves the lines out for now. Sidebar lines, Settings views
+and background views have no title to stand beside, so they take no `about`.
+
+### Open the page behind a widget
+
 A widget whose subject has a page of its own names it with `detail`, an in-app path:
 `@module.widget(source="sample", detail="/?panel=example:inspector")` (a panel) or `detail="/plugins/weather/forecast"`
 (a page). The card then shows an Open button (an arrow) in its top-right corner, left of Hide, the same place on every
@@ -199,6 +259,8 @@ elsewhere: `WidgetView(id="compute", ..., detail=Navigate(path="/doctor/activity
 wins over the card's `detail`. A widget without a page leaves `detail` out and shows no Open button. A Heinzel before
 0.9.78 refuses the argument, so a plugin that also runs there passes it only when
 `"detail" in inspect.signature(Module.widget).parameters`; the Example plugin shows how.
+
+### Rename or merge a widget
 
 To rename or merge a Today widget without losing what the person chose, declare the old names on the new one:
 `@module.widget(source="forecast", replaces=("forecast-today",))`. A choice stored under `weather:forecast-today`

@@ -54,7 +54,7 @@ from heinzel.modules.heinzel._autonomous_schedule import AutonomousSchedules
 from heinzel.modules.heinzel._connected_grants import ConnectedReadGrants
 from heinzel.modules.heinzel._connected_read_set_approvals import ConnectedReadSetApprovals
 from heinzel.modules.org import _attention_effects, _reminder_maintenance
-from heinzel.modules.system import _service, _startup_adoption, daemon, plugin, write
+from heinzel.modules.system import _listed_releases, _startup_adoption, daemon, plugin, write
 from heinzel.modules.system.bookmark import _service as _bookmarks
 from heinzel.modules.system.claude import _service as _claude
 from heinzel.modules.system.daemon import _handover_files, _mutation_scope, _resident, _scheduler
@@ -184,7 +184,7 @@ SAYS: dict[str, tuple[Callable[..., Any], ...]] = {
         _reminder_maintenance.CalendarMaintenance._refuse,
         telemetry.approved,
         _attention_effects.approved,
-        _service._not_accepted,
+        _listed_releases.not_accepted,
         script("release_rerun").refuse,
         script("web_build").allowed_licenses,
     ),

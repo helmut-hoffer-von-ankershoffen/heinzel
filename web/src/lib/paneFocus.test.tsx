@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { expect, it, vi } from "vitest";
 import { usePaneFocus } from "./paneFocus";
@@ -200,4 +201,49 @@ it("leaves Escape to a field that keeps it, and to a word still being composed",
   fireEvent.keyDown(screen.getByRole("textbox", { name: "Name" }), { key: "Escape" });
   fireEvent.keyDown(screen.getByRole("region"), { key: "Escape", isComposing: true });
   expect(screen.getByRole("region")).toBeInTheDocument();
+});
+
+it("shows no frame round what hz focuses as a pane opens, until the first key", async () => {
+  const user = userEvent.setup();
+  render(
+    <Opens name="Help" kind="menu">
+      <input aria-label="Search" />
+    </Opens>,
+  );
+  await user.click(screen.getByRole("button", { name: "Help" }));
+  const first = screen.getByRole("button", { name: "Close Help" });
+  expect(first).toHaveFocus();
+  expect(first).toHaveAttribute("data-focus-quiet");
+  await user.keyboard("{Shift}");
+  expect(first).toHaveFocus();
+  expect(first).not.toHaveAttribute("data-focus-quiet");
+  await user.keyboard("{Escape}");
+  // Opened with a key, it shows at once where the focus is.
+  await user.keyboard("{Enter}");
+  expect(screen.getByRole("button", { name: "Close Help" })).toHaveFocus();
+  expect(screen.getByRole("button", { name: "Close Help" })).not.toHaveAttribute("data-focus-quiet");
+});
+
+it("shows no frame round a button that takes the focus by itself, and keeps it round a field", async () => {
+  const user = userEvent.setup();
+  const takesFocus = (node: HTMLElement | null) => node?.focus(); // as `autoFocus` does
+  render(
+    <>
+      <Opens name="News" kind="dialog">
+        <button type="button" ref={takesFocus}>
+          Fine
+        </button>
+      </Opens>
+      <Opens name="Find" kind="dialog">
+        <input aria-label="Search" ref={takesFocus} />
+      </Opens>
+    </>,
+  );
+  await user.click(screen.getByRole("button", { name: "News" }));
+  expect(screen.getByRole("button", { name: "Fine" })).toHaveFocus();
+  expect(screen.getByRole("button", { name: "Fine" })).toHaveAttribute("data-focus-quiet");
+  await user.click(screen.getByRole("button", { name: "Close News" }));
+  await user.click(screen.getByRole("button", { name: "Find" }));
+  expect(screen.getByRole("textbox", { name: "Search" })).toHaveFocus();
+  expect(screen.getByRole("textbox", { name: "Search" })).not.toHaveAttribute("data-focus-quiet");
 });

@@ -47,6 +47,44 @@ describe("TopBar title", () => {
     expect(await screen.findByText("Weather")).toBeInTheDocument();
   });
 
+  it("says beside a plugin's page where its numbers come from, and beside no other", async () => {
+    const page = { slot: "page", title: "Weather" };
+    const client = new QueryClient();
+    client.setQueryData(
+      ["ui", "views"],
+      [
+        { ...page, id: "weather:page", route: "/plugins/weather", about: { where: "The national weather service." } },
+        { ...page, id: "weather:plain", route: "/plugins/plain", about: null },
+      ],
+    );
+    const at = (path: string) =>
+      render(
+        <QueryClientProvider client={client}>
+          <MemoryRouter initialEntries={[path]}>
+            <TopBar
+              chatOpen={false}
+              onToggleChat={() => {}}
+              terminalOpen={false}
+              onToggleTerminal={() => {}}
+              calendarOpen={false}
+              onOpenCalendar={() => {}}
+            />
+          </MemoryRouter>
+        </QueryClientProvider>,
+      );
+    const marked = at("/plugins/weather");
+    const buttons = screen.getAllByRole("button");
+    const sign = screen.getByRole("button", { name: "About these numbers" });
+    expect(buttons.indexOf(sign)).toBe(buttons.indexOf(screen.getByRole("button", { name: "Weather" })) + 1);
+    await userEvent.setup().click(sign);
+    expect(screen.getByRole("dialog", { name: "About these numbers" })).toHaveTextContent(
+      "The national weather service.",
+    );
+    marked.unmount();
+    at("/plugins/plain");
+    expect(screen.queryByRole("button", { name: "About these numbers" })).toBeNull();
+  });
+
   it("lets the plugin's name go whole before the page's own name is cut", () => {
     const client = new QueryClient();
     client.setQueryData(
