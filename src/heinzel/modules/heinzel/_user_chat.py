@@ -23,6 +23,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._session_models",
     "heinzel.modules.heinzel._subscription_slots",
     "heinzel.modules.heinzel._turn_activity",
+    "heinzel.modules.heinzel._turn_ahead",
     "heinzel.modules.heinzel._turn_at_rest",
     "heinzel.modules.heinzel._turn_pace",
     "heinzel.modules.heinzel._turn_progress",
@@ -70,6 +71,7 @@ from heinzel.modules.heinzel._session_models import (
 from heinzel.modules.heinzel._subscription_slots import SubscriptionSlots
 from heinzel.modules.heinzel._turn_access import TurnAccess
 from heinzel.modules.heinzel._turn_activity import TurnActivityProjection, interactive_turn_id
+from heinzel.modules.heinzel._turn_ahead import load_engine
 from heinzel.modules.heinzel._turn_at_rest import record_and_running
 from heinzel.modules.heinzel._turn_pace import SPARE_REQUESTS, TurnPace, chat_pace
 from heinzel.modules.heinzel._turn_progress import (
@@ -309,6 +311,7 @@ class UserChatService(TurnAccess):
         if any(event.kind == "interactive.started" and event.key == turn for event in events):
             msg = "This interrupted turn has an uncertain outcome and cannot be retried automatically"
             raise HeinzelError(msg)
+        load_engine()
         from heinzel.modules.heinzel._chat_diagnostics import prepare_toolbox  # noqa: PLC0415 - model execution only
         from heinzel.modules.heinzel._data_rights import TurnDataRights  # noqa: PLC0415 - model execution only
         from heinzel.modules.heinzel._engine import TurnLimits  # noqa: PLC0415 - model execution only during a turn
@@ -563,6 +566,14 @@ class UserChatService(TurnAccess):
             billing="plan" if plugin.source.billing == "plan" else None,
         )
         return model, unchanged, binding, hook
+
+    def build_ahead(self, session: str | None) -> None:
+        """Build the model a turn of this Heinzel would run on, as the turn will do again, without calling it."""
+        plugin = self.plugin_selected(session)
+        if plugin is not None:
+            build_model(plugin.source, plugin.offer)
+        else:
+            from heinzel.modules.heinzel import _claude_subscription_model  # noqa: F401, PLC0415 - model runtime only for a chat
 
     def turn_state(self, session: str, request: str) -> UserTurnState:
         """Read the exact turn state without retrying or claiming an unresolved process has stopped.

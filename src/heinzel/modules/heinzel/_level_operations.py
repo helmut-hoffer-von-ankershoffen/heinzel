@@ -8,6 +8,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._key_limit",
     "heinzel.modules.heinzel._levels",
     "heinzel.modules.heinzel._session_crud",
+    "heinzel.modules.heinzel._turn_ahead",
     "heinzel.modules.heinzel._user_chat",
 ]
 
@@ -21,6 +22,7 @@ from heinzel.modules.heinzel._key_limit import limit_behind
 from heinzel.modules.heinzel._levels import Level, LevelChange, TurnLevel
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import RequestId, SessionId
+from heinzel.modules.heinzel._turn_ahead import is_in_the_app, load_ahead
 from heinzel.modules.heinzel._user_chat import UserChatService
 from heinzel.spec._model import BaseModel
 
@@ -94,6 +96,8 @@ def register_level_operations(module: Module) -> None:
     @module.operation(private=True, heads={"cli", "web", "api-private"}, audience="everyday")
     def level(chat: UserChatService, service: SessionCrud, session_id: Identity) -> LevelView:
         """Read this Heinzel's intelligence level, provider and exact model, and what a turn runs on now."""
+        if is_in_the_app(chat.current):  # the app asks this as it opens a chat
+            load_ahead(chat, session_id)
         return level_view(chat, service, session_id)
 
     @module.operation(private=True, read_only=False, heads={"cli", "web", "api-private"}, audience="everyday")
