@@ -10,7 +10,7 @@ import { useInfo, useNews, useReleased } from "@/api/queries";
 import { eventLink, useMeetings } from "@/calendar/meetings";
 import { NATIVE_FOOTER, StatusItems, useShown } from "@/components/Contributions";
 import { FooterItem } from "@/components/FooterItem";
-import { FooterLayout, FooterMore, FooterPart, FooterWord, useOpenFooterOverflow } from "@/components/FooterLayout";
+import { FooterLayout, FooterMore, FooterPart, useOpenFooterOverflow } from "@/components/FooterLayout";
 import { HeinzelSwarm } from "@/components/HeinzelSwarm";
 import { PaneAction } from "@/components/PaneActions";
 import { Button } from "@/components/ui/button";
@@ -167,7 +167,6 @@ function MeetingItem({ now, onOpen, panelOpen }: Readonly<{ now: Date; onOpen: (
           )}
         </span>
       }
-      word="Calendar"
       quiet={panelOpen}
       paneName="Calendar summary"
       hideHeading
@@ -192,7 +191,7 @@ function SuggestItem() {
     <Button
       variant="ghost"
       size="icon"
-      className="h-8 w-auto min-w-8 gap-0 px-1 text-muted-foreground hover:text-foreground"
+      className="size-8 text-muted-foreground hover:text-foreground"
       aria-label={t("point.start")}
       title={`${t("point.start")} (${POINT_KEY})`}
       aria-keyshortcuts={POINT_KEYSHORTCUTS}
@@ -203,7 +202,6 @@ function SuggestItem() {
       }}
     >
       <MousePointerClick aria-hidden />
-      <FooterWord first>{t("point.start")}</FooterWord>
     </Button>
   );
 }

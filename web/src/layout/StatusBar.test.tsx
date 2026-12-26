@@ -154,6 +154,27 @@ describe("Mounted footer measurements", () => {
     expect(footer.textContent).not.toContain("🐻");
     expect(footer.querySelector('[data-footer-part="@version"]')).toBe(footer.firstElementChild);
   });
+  it("shows only icons in a wide bar", async () => {
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      const width = this.tagName === "FOOTER" ? 1600 : this.hasAttribute("data-footer-content") ? 32 : 0;
+      return new DOMRect(0, 0, width, 32);
+    });
+    mockApi({ ...answers, "/api/heinzel/sessions": { sessions: [] } });
+    renderAt("/doctor");
+    const footer = await screen.findByRole("contentinfo");
+    await within(footer).findByRole("button", { name: /System health/ });
+    await within(footer).findByRole("button", { name: "0 Heinzelmännchen, off" });
+    // Whatever letters stand in a button with an icon are for a screen reader.
+    const icons = within(footer)
+      .getAllByRole("button")
+      .filter((button) => button.querySelector("svg"));
+    expect(icons.length).toBeGreaterThan(1);
+    for (const button of icons) {
+      const seen = button.cloneNode(true) as HTMLElement;
+      for (const unseen of seen.querySelectorAll("svg, .sr-only")) unseen.remove();
+      expect(seen.textContent).not.toMatch(/\p{L}/u);
+    }
+  });
 });
 
 describe("Footer items are icons with a state and a pane", () => {
