@@ -13,7 +13,6 @@ __lazy_modules__ = [
     "heinzel.modules.system.daemon._ledger",
     "heinzel.modules.system.daemon._models",
     "heinzel.modules.system.daemon._owed_proof",
-    "heinzel.modules.system.daemon._reads_packs",
     "heinzel.modules.system.daemon._runtime",
     "heinzel.modules.system.daemon._wakeups",
 ]
