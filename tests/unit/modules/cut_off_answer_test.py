@@ -8,6 +8,7 @@ import pytest
 from pydantic_ai.messages import ModelMessage, UserPromptPart
 
 from heinzel import HeinzelError
+from heinzel.modules.heinzel._newer_message import set_aside
 from heinzel.modules.heinzel._session_models import MessageRequest
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 from tests.unit.modules.long_turn_test import Desk, desk, say, size  # noqa: F401 - the fixtures of one Heinzel
@@ -80,6 +81,31 @@ def test_what_waited_behind_the_cut_off_one_does_not_hold_the_chat_up_either(cut
     assert cut_off.crud.snapshot(cut_off.session).set_aside == ["invoice", "second", "third"]
     told = [entry["text"] for entry in conversation(cut_off.sent[0]) if entry["role"] == "system"]
     assert sum("nothing was done for it" in text for text in told) == 2
+
+
+def test_an_hz_that_ends_while_it_sets_messages_aside_does_not_hold_the_chat_up_again(cut_off, monkeypatch):
+    """hz ends a second time, between two of the records: the next message sets aside what is left of them."""
+    accept(cut_off, "second", "Are you there?")
+    monkeypatch.setattr("heinzel.modules.heinzel._newer_message.BEGINS_WITHIN", timedelta(0))
+
+    class Ended(BaseException):
+        """The process is gone: nothing after this line runs."""
+
+    def ends_after_one(*args, **kwargs):
+        if cut_off.events("interactive.abandoned"):
+            raise Ended
+        set_aside(*args, **kwargs)
+
+    with monkeypatch.context() as ending:
+        ending.setattr("heinzel.modules.heinzel._newer_message.set_aside", ends_after_one)
+        with pytest.raises(Ended):
+            cut_off.ask("weather", "Will it rain?")
+    assert len(cut_off.events("interactive.abandoned")) == 1, "hz ended between the two"
+    assert cut_off.asked == []
+
+    assert cut_off.ask("again", "Will it rain?").text == "Here it is."
+    assert cut_off.crud.snapshot(cut_off.session).set_aside == ["invoice", "second", "weather"]
+    assert len(cut_off.asked) == 1, "only the newest message went to the AI"
 
 
 def test_a_message_whose_answer_may_begin_any_moment_is_not_passed(cut_off):

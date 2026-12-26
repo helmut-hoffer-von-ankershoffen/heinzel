@@ -53,6 +53,9 @@ def set_aside(  # noqa: PLR0913 - who left which message, and what is known of i
 def go_past(crud: "SessionCrud", session: str, request: str, origin: str) -> None:
     """Set aside what hz was cut off in before `request`, and what this kept waiting; all of it, or nothing.
 
+    The one hz was cut off in is recorded last: should hz end between two records, the next message still finds it, and
+    finishes the rest. Recorded first, nothing would be cut off any more, and what waited behind it held the chat up.
+
     Only for a message of the person that is about to be answered, by the turn that answers it: that turn holds the
     conversation, so none before it still runs. When something else stands before the message too, it is not answered
     now, and so it decides nothing.
@@ -68,7 +71,7 @@ def go_past(crud: "SessionCrud", session: str, request: str, origin: str) -> Non
             except HeinzelError:
                 return  # one that can't be left says so itself
             left.append((message, facts))
-        for message, facts in left:
+        for message, facts in reversed(left):
             set_aside(writer, message, owner=repo.principal_id, origin=origin, facts=facts, newer=request)
 
 
