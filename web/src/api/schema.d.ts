@@ -3018,9 +3018,11 @@ export interface paths {
          * Show the update channel, or say what switching changes and, with `--yes`, switch.
          * @description Show the update channel, or say what switching changes and, with `--yes`, switch.
          *
-         *     The channels are stable (the default), beta (the next release, a day earlier) and dev (every new build).
+         *     The channels are stable (the default), beta (the next release, a day earlier) and dev (every new build that passed a
+         *     few tests).
          *     Switching installs nothing until `hz system update`, and survives updates. Going back never downgrades: what is
-         *     installed stays until the chosen channel is as new. The report also names what Beta and Dev take today.
+         *     installed stays until the chosen channel is as new. The report also names what Beta and Dev take today, the newest
+         *     release there that passed its tests, and what is newer than the followed channel's release but left out, and why.
          */
         post: operations["system_channel"];
         delete?: never;
@@ -5558,9 +5560,13 @@ export interface paths {
          *     The terminal, `--json`, the REST API and MCP all run these defaults and never ask; `--yes` is accepted and does
          *     nothing.
          *
-         *     Installed from a release tag (`@vX.Y.Z`), it moves to the tag of the highest release in SemVer order (pre-releases
-         *     only if a pre-release is installed): one unauthenticated GET to the GitHub releases API, as `hz system release`
-         *     makes. With `--channel main` (or the setting
+         *     On every channel but `main` it installs the newest release that passed its tests and says in one line what is newer
+         *     and left out: one that did not pass, or one still being tested. If hz can't ask, it says so and installs nothing
+         *     newer. On Dev, `hz system update 0.9.99rc76` installs exactly that version all the same: the only update that asks,
+         *     and only when that version did not pass (without a terminal it needs `--yes`).
+         *
+         *     On Stable that is GitHub's latest release, exactly, wherever hz was installed from: a release tag (`@vX.Y.Z`), the
+         *     package index, or a wheel of Beta or Dev. With `--channel main` (or the setting
          *     `update_channel`) it updates to the newest commit of `main`. Pinned to another branch, a commit or a local source,
          *     it changes nothing and says which `--source` moves it. It never moves or suggests a release older than the
          *     installed version.
@@ -5586,9 +5592,9 @@ export interface paths {
          *     `hz system config set hz.auto_update true`) run in the web server. About every 30 minutes it looks for the newest
          *     published stable release (not a draft or prerelease) and installs it once it is `auto_update_min_age_hours` old
          *     (plugins: `auto_update_plugin_min_age_hours`); this command installs that same release now, without the wait. On Dev
-         *     it looks every minute and a new release, prereleases included, installs at once, unless a minimum age is set by
-         *     hand. The output names the web server's next automatic check and each release it holds back, as the running server
-         *     says them.
+         *     it looks every minute and a new release, prereleases included, installs once it passed its tests, unless a minimum
+         *     age is set by hand. The output names the web server's next automatic check and each release it holds back, as the
+         *     running server says them.
          *
          *     Each step shows as it runs, on stderr: the checklist on a terminal, a line per step otherwise. With `--json`
          *     stdout holds only the result and each step goes to stderr as one JSON object per line; with `2>&1` the steps are
@@ -8209,6 +8215,11 @@ export interface components {
              * @default false
              */
             installed_candidate: boolean;
+            /**
+             * Left Out
+             * @description What is newer than the followed channel's release but not offered, and why, such as a release that did not pass its tests; also when the installed version did not.
+             */
+            left_out?: string | null;
             /**
              * Statement
              * @description What the switch changes; said before anything happens.
@@ -12273,6 +12284,17 @@ export interface components {
              * @description Who does something about it and what, then how many more findings there are.
              */
             detail: string;
+            /**
+             * Fresh
+             * @description Whether hz saw all of it for the first time less than a minute ago: it may pass by itself, so Today waits.
+             * @default false
+             */
+            fresh: boolean;
+            /**
+             * Sign In
+             * @description The connector whose sign-in mends this finding, when hz can run it: a head shows its button.
+             */
+            sign_in?: string | null;
             /**
              * Title
              * @description What is wrong, in plain words.
@@ -19389,6 +19411,11 @@ export interface components {
              * @default
              */
             message: string;
+            /**
+             * Opened
+             * @description Whether the consent page was opened in the browser of the computer hz runs on; none until it was asked to.
+             */
+            opened?: boolean | null;
             /** @description The vendor's consent page, once its tool gave it; where it must be opened. */
             progress?: components["schemas"]["SignInProgress"] | null;
             /**
@@ -22173,6 +22200,11 @@ export interface components {
              */
             latest: string | null;
             /**
+             * Left Out
+             * @description What is newer but not offered, and why, such as a release that did not pass its tests; also when the installed version did not. None when nothing was left out.
+             */
+            left_out?: string | null;
+            /**
              * Plugins
              * @description Each installed plugin.
              */
@@ -22217,6 +22249,11 @@ export interface components {
              */
             latest: string | null;
             /**
+             * Left Out
+             * @description What the channel has that is newer but did not pass its tests, or not yet, or that nobody could say; or what the tests said of the version asked for by its number. The message says it too.
+             */
+            left_out?: string | null;
+            /**
              * Message
              * @description What happened, or what the installation is pinned to and how to move it.
              */
@@ -22240,7 +22277,7 @@ export interface components {
             plugins?: components["schemas"]["PluginUpdate"][];
             /**
              * Previewed
-             * @description Whether this was only a preview (`--preview`, or a plan that changed since it was shown): nothing was changed.
+             * @description Whether this was only a preview (`--preview`, or a plan that changed since it was shown), or the person said no to a version that did not pass its tests: nothing was changed.
              * @default false
              */
             previewed: boolean;
@@ -23262,6 +23299,17 @@ export interface components {
          * @description A connector's sign-in as its own provider sees it: account, grants, and what can be done (ADR 0136).
          */
         heinzel__modules__system__connector___models__Access: {
+            /**
+             * Asks
+             * @description The grants a sign-in asks for when nothing else is chosen: what holds or is needed, and what the person allowed last time.
+             */
+            asks?: string[];
+            /**
+             * Computer
+             * @description What the computer hz runs on is called: the sign-in finishes there; empty if unknown.
+             * @default
+             */
+            computer: string;
             /** @description Its sign-in running now or ended last; none. */
             flow?: components["schemas"]["SignInFlow"] | null;
             /**
@@ -23275,6 +23323,12 @@ export interface components {
              * @description Qualified name of the module, as `hz system connector list` names it.
              */
             name: string;
+            /**
+             * Remembered
+             * @description Whether hz knows what the person allowed last time. If not, and a grant's state is unknown, a head lets them choose first, so that a new sign-in takes nothing away unnoticed.
+             * @default false
+             */
+            remembered: boolean;
             /** @description Who is signed in, which grants hold, and whether the tool can run. */
             status: components["schemas"]["SignInStatus"];
             /**
@@ -24535,7 +24589,7 @@ export interface components {
         system_connector_connect_Input: {
             /**
              * Allow
-             * @description A grant to add, such as `calendar-write`, as `access` lists them; repeat for each.
+             * @description A grant to add, such as `calendar-write`, as `access` lists them; repeat for each. Without any, what you allowed last time.
              */
             allow?: string[] | null;
             /**
@@ -24543,6 +24597,12 @@ export interface components {
              * @description The connector, as `hz system connector list` names it, e.g. `github`.
              */
             name: string;
+            /**
+             * Show
+             * @description Open the consent page in the browser of the computer hz runs on as soon as it is there, without waiting for the end: what the web app's one button asks for.
+             * @default false
+             */
+            show: boolean;
             /**
              * Wait
              * @description Wait here until it ends, opening the consent page in this machine's browser; only where a person is told (the terminal). Elsewhere it returns at once: poll `flow`, open the page with `open`.
@@ -33394,11 +33454,13 @@ export interface operations {
     system_update: {
         parameters: {
             query?: {
+                /** @description Only on Dev: exactly this version, e.g. 0.9.99rc76, also one that did not pass its tests; hz then says so and asks first in a terminal, else it needs `--yes`. Never an older one than installed. */
+                version?: string | null;
                 /** @description Install from here instead, e.g. git+https://github.com/org/heinzel@v1.2.0 or a wheel. */
                 source?: string | null;
-                /** @description Follow `stable` (the default, setting `update_channel`; `release` is its earlier name): the newest published stable release, also from the other channels once it is as new; `beta`: the newest accepted candidate, or stable once it is newer; `dev`: the newest build, candidate or stable release; or `main`: its newest commit. */
+                /** @description Follow `stable` (the default, setting `update_channel`; `release` is its earlier name): the newest final release that passed its tests, also from the other channels once it is as new; `beta`: the newest accepted candidate, or stable once it is newer; `dev`: the newest build or candidate that passed its tests, or stable once it is newer; or `main`: its newest commit. */
                 channel?: ("stable" | "beta" | "dev" | "main" | "release") | null;
-                /** @description Accepted and ignored: the update never asks, so there is nothing to agree to. */
+                /** @description Agrees to install the named version though it did not pass its tests, or not yet. Without one accepted and ignored: that update never asks, so there is nothing to agree to. */
                 yes?: boolean;
                 /** @description The `token` of the plan that was shown (`--preview`). The update then installs exactly that plan; if a release appeared since, it changes nothing and answers with the new plan. */
                 plan?: string | null;

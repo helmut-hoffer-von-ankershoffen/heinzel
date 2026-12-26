@@ -53,7 +53,7 @@ const report = (channel: string, dev: string | null, candidate: boolean, install
 function show(
   setting: SchemaSettingInfo,
   set: (request: Request) => unknown = () => "/config.toml",
-  channel = report("stable", "0.9.94", false),
+  channel: ReturnType<typeof report> & { left_out?: string } = report("stable", "0.9.94", false),
 ) {
   sessionStorage.setItem("hz.token", "test-token");
   const api = mockApi({
@@ -142,7 +142,7 @@ describe("UpdateChannelRow", () => {
     expect(within(group).getByRole("radio", { name: "Dev" })).toHaveAttribute("aria-checked", "false");
     expect(within(group).queryByRole("radio", { name: "Main branch" })).not.toBeInTheDocument();
     expect(
-      screen.getByText("Dev: every new build at once, with fewer tests. You can switch back any time."),
+      screen.getByText("Dev: every new build as soon as it passed a few tests. You can switch back any time."),
     ).toBeVisible();
     expect(await screen.findByText("Dev today: 0.9.94.")).toBeVisible();
     expect(screen.getByText(/Going back to Stable never downgrades/)).toBeVisible();
@@ -227,6 +227,38 @@ describe("UpdateChannelRow", () => {
     await user.click(screen.getByRole("radio", { name: "Dev" }));
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(saves()).toEqual([]);
+  });
+});
+
+const FAILED = "0.9.99rc75 did not pass its tests, so it is left out.";
+
+describe("what a channel left out", () => {
+  it("stands in Settings under what Dev takes today, each sentence on its own line", async () => {
+    const mine = "hz 0.9.99rc74, which you have, did not pass its tests; the next one that passes replaces it.";
+    show(channelSetting("dev", "user"), undefined, {
+      ...report("dev", "0.9.99rc73", true, "0.9.99rc74"),
+      left_out: `${FAILED}\n${mine}`,
+    });
+    expect(await screen.findByText("Dev today: 0.9.99rc73.")).toBeVisible();
+    expect(screen.getByText(FAILED)).toBeVisible();
+    expect(screen.getByText(mine)).toBeVisible();
+  });
+
+  it.each([
+    [undefined, true],
+    [null, false],
+  ])("follows in the pane the plan under the button once there is one (%s)", async (leftOut, shown) => {
+    sessionStorage.setItem("hz.token", "test-token");
+    mockApi({ "/api/system/channel": { ...report("dev", "0.9.99rc74", true), left_out: FAILED } });
+    render(
+      <Providers client={queryClient()}>
+        <MemoryRouter>
+          <PaneChannel channel="dev" leftOut={leftOut} />
+        </MemoryRouter>
+      </Providers>,
+    );
+    expect(await screen.findByText("Dev today: 0.9.99rc74.")).toBeVisible();
+    expect(screen.queryByText(FAILED) !== null).toBe(shown);
   });
 });
 

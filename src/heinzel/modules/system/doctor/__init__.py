@@ -14,6 +14,7 @@ from socket import gethostname
 from typing import Annotated
 from weakref import WeakKeyDictionary
 
+from packaging.version import Version
 from pydantic import Field
 from rich.console import Group, RenderableType
 from rich.table import Table
@@ -30,7 +31,7 @@ from heinzel import (
     WidgetViews,
     __version__,
 )
-from heinzel.kernel import Installation, Prompter, ReleaseCache, user_config_dir
+from heinzel.kernel import Installation, Prompter, ReleaseCache, SignInLet, user_config_dir
 from heinzel.kernel._lifecycle_repair import LifecycleRepair
 from heinzel.kernel.install._tool_python import PythonNeed, managed_root
 from heinzel.kernel.install._uv_locate import find_uv
@@ -43,11 +44,12 @@ from heinzel.services.core import _github_limit
 from heinzel.services.core._config_problem import in_words, of_setting, tables_of
 from heinzel.services.core._headline import Headline, headline
 from heinzel.services.core._health_runs import HealthLook
+from heinzel.services.core._lasting import Lasting
 from heinzel.services.core._looks import Looks, reader
 from heinzel.services.core._project_settings import environment_name, ignored_project_settings, invalid_project_settings
 from heinzel.services.core._settings import unknown_update_channel
-from heinzel.services.install import _chosen_wheel
-from heinzel.services.install._channels import shown_version
+from heinzel.services.install import _chosen_wheel, _replaced_files
+from heinzel.services.install._channels import label, shown_version
 from heinzel.spec._activity import WINDOWS, ActivityReport
 from heinzel.spec._model import BaseModel
 
@@ -72,6 +74,7 @@ class HealthReport(BaseModel):
 
 ORDER = [Status.UP, Status.DEGRADED, Status.DOWN]
 _LOOKS: WeakKeyDictionary[Kernel, Looks[HealthReport]] = WeakKeyDictionary()
+_LASTING: WeakKeyDictionary[Kernel, Lasting] = WeakKeyDictionary()
 
 
 def _render(report: HealthReport) -> RenderableType:
@@ -116,7 +119,9 @@ def _look(kernel: Kernel) -> HealthReport:
     ]
     checks: dict[str, list[Check]] = {}
     for (record, _), found in zip(asked, HealthLook(kernel).ask(asked), strict=True):
-        if isinstance(found, Exception):  # a broken check is a finding, not a crash
+        if isinstance(found, Exception) and _replaced_files.caused(found):
+            checks[record.qualname] = [UPDATING]
+        elif isinstance(found, Exception):  # a broken check is a finding, not a crash
             wrong, then = of_setting(found, tables_of(kernel)) or (in_words(found, kernel), "")
             cause = f"Heinzel couldn't check {record.qualname.rpartition('.')[2]}"
             checks[record.qualname] = [Check(name="checks", status=Status.DOWN, detail=wrong, fix=then, cause=cause)]
@@ -124,7 +129,29 @@ def _look(kernel: Kernel) -> HealthReport:
             checks[record.qualname] = found
     statuses = [check.status for group in checks.values() for check in group]
     worst = max(statuses, key=ORDER.index, default=Status.UP)
-    return HealthReport(status=worst, checks=checks, headline=headline(checks))
+    return HealthReport(status=worst, checks=checks, headline=_said(kernel, checks))
+
+
+UPDATING = Check(
+    name="checks",
+    status=Status.DEGRADED,
+    detail="Heinzel was updated while it ran, so this could not be checked",
+    cause="Heinzel is being updated",
+    by_itself="It starts again by itself in a moment",
+)
+"""What stands for each check that needs a file an update has just replaced (`_replaced_files`)."""
+
+
+def _said(kernel: Kernel, checks: dict[str, list[Check]]) -> Headline | None:
+    """The headline of what has stood for a minute; of all of it, marked `fresh`, while nothing has."""
+    wrong = [f"{o}: {check.name}" for o, group in checks.items() for check in group if check.status is not Status.UP]
+    stood = _LASTING.setdefault(kernel, Lasting()).among(wrong)
+    lasting = {o: [check for check in group if f"{o}: {check.name}" in stood] for o, group in checks.items()}
+    sign_ins = frozenset(record.qualname for record, _ in kernel.lets(SignInLet))
+    if (said := headline(lasting, sign_ins=sign_ins)) is not None:
+        return said
+    first = headline(checks, sign_ins=sign_ins)
+    return first.model_copy(update={"fresh": True}) if first is not None else None
 
 
 class FixReport(BaseModel):
@@ -515,15 +542,19 @@ def release_check(settings: Settings) -> Check:
             detail=shown_version(f"hz {latest} is available (installed {__version__}){failed}"),
             fix="hz system update",
         )
-    if cache.latest is not None:
-        detail = shown_version(f"hz {__version__} is up to date (latest release {cache.latest}){failed}")
+    latest, on = cache.latest, settings.update_channel
+    if latest is not None and cache.channel == on != "stable" and Version(__version__) > Version(latest):
+        tested = f"hz {__version__} is newer than the newest release on {label(on)} that passed its tests, {latest}"
+        detail = shown_version(f"{tested}{failed}")
+    elif latest is not None:
+        detail = shown_version(f"hz {__version__} is up to date (latest release {latest}){failed}")
     elif cache.error:
         detail = f"no release known yet; the last check failed: {cache.error}"
     else:
         detail = "no release known yet"
     if not settings.update_check:
         detail += "; the hourly check is off (update_check = false)"
-    return Check(name="release", status=Status.UP, detail=detail, fix="" if cache.latest else "hz system release")
+    return Check(name="release", status=Status.UP, detail=detail, fix="" if latest else "hz system release")
 
 
 __all__ = ["HealthReport", "module"]

@@ -179,6 +179,7 @@ Status says whether we agreed. The second line of the Status column says whether
 | [0192](0192-a-heinzel-works-in-a-folder-you-give-it-as-a-hosted-coding-session.md) A Heinzel works in a folder you give it, as a hosted coding session | proposed · 24 Dec<br>partial |  |
 | [0193](0193-a-heinzel-reads-a-kind-of-your-data-once-you-pressed-yes.md) A Heinzel reads a kind of your data once you pressed yes | proposed · 24 Dec<br>built |  |
 | [0194](0194-a-heinzel-has-jobs-and-you-approve-what-it-may-use.md) A Heinzel has jobs, and you approve what it may use | proposed · 25 Dec<br>partial |  |
+| [0209](0209-dev-offers-only-what-passed-its-tests.md) Dev offers only what passed its tests, and says what it left out | proposed · 25 Dec<br>built |  |
 
 </div>
 <!-- adr-index:end -->

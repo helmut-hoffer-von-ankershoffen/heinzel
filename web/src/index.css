@@ -590,6 +590,14 @@ body {
   }
 }
 
+/* The top rows of the panel: beside the page they pull it sideways, below it up and down (layout/pulledPanels.ts). */
+[data-placement="beside"] .chat-panel-header {
+  touch-action: pan-y pinch-zoom;
+}
+[data-placement="below"] :is(.workspace-tabs, .chat-panel-header) {
+  touch-action: pan-x pinch-zoom;
+}
+
 /* The desktop app's integrated title bar (macOS, design 2026-11-07): no native bar; the top line of the sidebar,
    the main header and the side panel's tabs (or its chat header when it has no tabs) form one 44 px row in the
    sidebar colour. The row drags the window; its controls do not. A browser never sets data-desktop-titlebar. */
@@ -662,9 +670,22 @@ html[data-sidebar-resizing] :is(iframe, canvas, .xterm) {
   overflow: clip;
   overscroll-behavior: contain;
 }
-/* A finger scrolls the drawer up and down; sideways it pulls the drawer itself (lib/pullAway.ts). */
-:where(.mobile-navigation, .mobile-navigation *) {
-  touch-action: pan-y pinch-zoom;
+/* What a hand can pull (lib/pull.ts): a finger scrolls up and down over it, sideways the thing itself comes along. A strip
+   of pages inside a card keeps its own sideways scroll; a menu has none, and its sliders keep their own rule (`touch-none`). */
+@layer base {
+  [data-pulls],
+  [data-pulls="sheet"] * {
+    touch-action: pan-y pinch-zoom;
+  }
+}
+[data-pulls="away"] {
+  cursor: grab;
+}
+[data-pulled] {
+  z-index: 1;
+  cursor: grabbing;
+  user-select: none;
+  -webkit-user-select: none;
 }
 /* One scroller on a phone: the bookmark tree grows inside the drawer's list instead of trapping a swipe in its own box. */
 .mobile-navigation nav [role="tree"] {

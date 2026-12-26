@@ -12,7 +12,7 @@ __lazy_modules__ = [
     "heinzel.modules.system.updater._update_rules",
 ]
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from pathlib import Path
 
 from packaging.requirements import Requirement
@@ -35,8 +35,11 @@ class Held:
         receipt: bytes | None = None,
         policy: ToolConstraintPolicy | None = None,
         *older: object,
+        instead: Mapping[str, str] | None = None,
     ) -> None:
         """`exact` is the version each distribution must end at, by canonical name; empty when nothing is held.
+
+        `instead` is what `exact` changes to before a plugin would be taken out (`give_way`).
 
         Raises:
             HeinzelError: In an older hz that has replaced its files: it gives no receipt, or also a copy to put back.
@@ -45,8 +48,27 @@ class Held:
         if receipt is None or older:
             raise HeinzelError(RESTART_FIRST)
         self.exact = exact
+        self.instead = instead or {}
         self.receipt = receipt
         self.policy = policy
+
+    def give_way(self) -> bool:
+        """Hold `instead` from now on; whether that changes anything, which it does once at most."""
+        if not self.instead:
+            return False
+        self.exact, self.instead = {**self.exact, **self.instead}, {}
+        return True
+
+    def spares(self, suspects: Sequence[str], modes: dict[str, Mode], untouchable: Collection[str]) -> bool:
+        """Give way before a plugin is taken out: each was tried at the version it has, or none is left to step down.
+
+        hz then stays, so every plugin is tried at its new version again: one that stepped down for hz's new version
+        would be installed at one commit and follow its branch no more.
+        """
+        if (suspects and all(modes[name] == "new" for name in suspects)) or not self.give_way():
+            return False
+        modes.update(dict.fromkeys(modes.keys() - set(untouchable), "new"))
+        return True
 
     def settle_guards(self, installation: Installation, modes: Mapping[str, Mode], selected: list[str]) -> list[str]:
         """Remove the guards used to install the agreed versions, or return the versions uv installed instead."""
@@ -93,6 +115,19 @@ def guards(exact: Mapping[str, str], modes: Mapping[str, Mode]) -> tuple[str, ..
     return tuple(
         f"{name}=={version}" for name, version in exact.items() if name == "heinzel" or modes.get(name) == "new"
     )
+
+
+def within(constraints: Sequence[str], exact: Mapping[str, str], current: str) -> dict[str, str]:
+    """`exact` as the constraints of an installation whose pins are kept allow it.
+
+    hz stays at `current` where they don't allow its release. Nothing is held beside a constraint that names a file:
+    that one holds hz by itself.
+    """
+    own = [item for item in map(Requirement, constraints) if canonicalize_name(item.name) == "heinzel"]
+    if any(item.url is not None for item in own):
+        return {}
+    allowed = all(item.specifier.contains(exact["heinzel"], prereleases=True) for item in own)
+    return {**exact, "heinzel": exact["heinzel"] if allowed else current}
 
 
 def attempt_constraints(base: Path | None, added: tuple[str, ...], scratch: Path) -> Path | None:

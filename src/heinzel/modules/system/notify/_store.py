@@ -13,7 +13,7 @@ import logging
 import os
 import secrets
 import stat
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -269,6 +269,7 @@ class Store:
         self._lock = directory / "notices.lock"
         self.native_path = directory / "native.json"
         self._looked = directory / "looked.json"
+        self._found = directory / "found.json"
         self._durable = directory / "durable-notices"
         self._expiring = directory / "expiring-notices"
 
@@ -579,6 +580,40 @@ class Store:
             return datetime.fromisoformat(value) if isinstance(value, str) else None
         except (OSError, ValueError, AttributeError):
             return None
+
+    def stood(self, now: datetime, problems: Sequence[str], least: timedelta) -> set[str]:
+        """Those of `problems`, all that doctor finds now, that a look at least `least` ago found too.
+
+        Each look may be a process of its own, so what they found is kept in a file. While it can't be written
+        everything counts: better a notice too early than none.
+        """
+        before = self._found_before()
+        since = {name: at if (at := before.get(name)) is not None and at <= now else now for name in problems}
+        try:
+            _write_private(self._found, json.dumps({name: at.isoformat() for name, at in since.items()}) + "\n")
+        except OSError:
+            log_event(
+                _EVENTS,
+                "notify.store.write_failed",
+                level=logging.WARNING,
+                exc_info=True,
+                marker="found",
+                path=str(self._found),
+            )
+            return set(problems)
+        return {name for name, at in since.items() if now - at >= least}
+
+    def first_seen(self) -> bool:
+        """Whether the last look found something for the first time."""
+        looked = self.looked_at()
+        return looked is not None and any(at >= looked for at in self._found_before().values())
+
+    def _found_before(self) -> dict[str, datetime]:
+        try:
+            kept = json.loads(self._found.read_text(encoding="utf-8"))
+            return {str(name): datetime.fromisoformat(at) for name, at in kept.items()}
+        except (OSError, ValueError, AttributeError, TypeError):
+            return {}
 
     def native_result(self, now: datetime, problem: str | None) -> None:
         """Remember how the last native pop-up went: None when it was shown, else why not."""

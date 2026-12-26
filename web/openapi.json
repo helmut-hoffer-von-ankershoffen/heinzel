@@ -4146,6 +4146,18 @@
             "title": "Installed Candidate",
             "type": "boolean"
           },
+          "left_out": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What is newer than the followed channel's release but not offered, and why, such as a release that did not pass its tests; also when the installed version did not.",
+            "title": "Left Out"
+          },
           "statement": {
             "description": "What the switch changes; said before anything happens.",
             "title": "Statement",
@@ -11357,6 +11369,24 @@
             "description": "Who does something about it and what, then how many more findings there are.",
             "title": "Detail",
             "type": "string"
+          },
+          "fresh": {
+            "default": false,
+            "description": "Whether hz saw all of it for the first time less than a minute ago: it may pass by itself, so Today waits.",
+            "title": "Fresh",
+            "type": "boolean"
+          },
+          "sign_in": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The connector whose sign-in mends this finding, when hz can run it: a head shows its button.",
+            "title": "Sign In"
           },
           "title": {
             "description": "What is wrong, in plain words.",
@@ -23687,6 +23717,18 @@
             "title": "Message",
             "type": "string"
           },
+          "opened": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether the consent page was opened in the browser of the computer hz runs on; none until it was asked to.",
+            "title": "Opened"
+          },
           "progress": {
             "anyOf": [
               {
@@ -28522,6 +28564,18 @@
             "description": "The newest release on the channel, when it could be asked.",
             "title": "Latest"
           },
+          "left_out": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What is newer but not offered, and why, such as a release that did not pass its tests; also when the installed version did not. None when nothing was left out.",
+            "title": "Left Out"
+          },
           "plugins": {
             "description": "Each installed plugin.",
             "items": {
@@ -28601,6 +28655,18 @@
             "description": "Highest published release in SemVer order, when it was asked for: for an installation pinned to a release tag, a branch, a commit or a local source; none otherwise or if it couldn't be asked.",
             "title": "Latest"
           },
+          "left_out": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the channel has that is newer but did not pass its tests, or not yet, or that nobody could say; or what the tests said of the version asked for by its number. The message says it too.",
+            "title": "Left Out"
+          },
           "message": {
             "description": "What happened, or what the installation is pinned to and how to move it.",
             "title": "Message",
@@ -28647,7 +28713,7 @@
           },
           "previewed": {
             "default": false,
-            "description": "Whether this was only a preview (`--preview`, or a plan that changed since it was shown): nothing was changed.",
+            "description": "Whether this was only a preview (`--preview`, or a plan that changed since it was shown), or the person said no to a version that did not pass its tests: nothing was changed.",
             "title": "Previewed",
             "type": "boolean"
           },
@@ -30635,6 +30701,20 @@
       "heinzel__modules__system__connector___models__Access": {
         "description": "A connector's sign-in as its own provider sees it: account, grants, and what can be done (ADR 0136).",
         "properties": {
+          "asks": {
+            "description": "The grants a sign-in asks for when nothing else is chosen: what holds or is needed, and what the person allowed last time.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Asks",
+            "type": "array"
+          },
+          "computer": {
+            "default": "",
+            "description": "What the computer hz runs on is called: the sign-in finishes there; empty if unknown.",
+            "title": "Computer",
+            "type": "string"
+          },
           "flow": {
             "anyOf": [
               {
@@ -30656,6 +30736,12 @@
             "description": "Qualified name of the module, as `hz system connector list` names it.",
             "title": "Name",
             "type": "string"
+          },
+          "remembered": {
+            "default": false,
+            "description": "Whether hz knows what the person allowed last time. If not, and a grant's state is unknown, a head lets them choose first, so that a new sign-in takes nothing away unnoticed.",
+            "title": "Remembered",
+            "type": "boolean"
           },
           "status": {
             "$ref": "#/components/schemas/SignInStatus",
@@ -33003,13 +33089,19 @@
                 "type": "null"
               }
             ],
-            "description": "A grant to add, such as `calendar-write`, as `access` lists them; repeat for each.",
+            "description": "A grant to add, such as `calendar-write`, as `access` lists them; repeat for each. Without any, what you allowed last time.",
             "title": "Allow"
           },
           "name": {
             "description": "The connector, as `hz system connector list` names it, e.g. `github`.",
             "title": "Name",
             "type": "string"
+          },
+          "show": {
+            "default": false,
+            "description": "Open the consent page in the browser of the computer hz runs on as soon as it is there, without waiting for the end: what the web app's one button asks for.",
+            "title": "Show",
+            "type": "boolean"
           },
           "wait": {
             "default": true,
@@ -40176,7 +40268,7 @@
     },
     "/system/channel": {
       "post": {
-        "description": "Show the update channel, or say what switching changes and, with `--yes`, switch.\n\nThe channels are stable (the default), beta (the next release, a day earlier) and dev (every new build).\nSwitching installs nothing until `hz system update`, and survives updates. Going back never downgrades: what is\ninstalled stays until the chosen channel is as new. The report also names what Beta and Dev take today.",
+        "description": "Show the update channel, or say what switching changes and, with `--yes`, switch.\n\nThe channels are stable (the default), beta (the next release, a day earlier) and dev (every new build that passed a\nfew tests).\nSwitching installs nothing until `hz system update`, and survives updates. Going back never downgrades: what is\ninstalled stays until the chosen channel is as new. The report also names what Beta and Dev take today, the newest\nrelease there that passed its tests, and what is newer than the followed channel's release but left out, and why.",
         "operationId": "system_channel",
         "parameters": [
           {
@@ -45791,9 +45883,27 @@
     },
     "/system/update": {
       "post": {
-        "description": "Update Heinzelmännchen, every plugin and the desktop app in one pass, without asking anything.\n\nSee what the releases bring with `hz system changelog --newer`. The output is one checklist: hz, each plugin that\nchanged (the ones that did not are one row), the daemon and web server, and the desktop app. `--preview` shows\nthe plan and installs nothing. Pins move by default: a plugin that `hz system plugin add` pinned to the exact\nversion or GitHub commit it installed moves to the newest release on the package index, which it follows from\nthen on, or to the commit of its newest release tag (`<distribution>/vX.Y.Z`). A plugin from a branch, a folder,\na URL, or a commit of a repository that tags no releases stays as it is, as does every pin with `--keep-pins`.\nThe terminal, `--json`, the REST API and MCP all run these defaults and never ask; `--yes` is accepted and does\nnothing.\n\nInstalled from a release tag (`@vX.Y.Z`), it moves to the tag of the highest release in SemVer order (pre-releases\nonly if a pre-release is installed): one unauthenticated GET to the GitHub releases API, as `hz system release`\nmakes. With `--channel main` (or the setting\n`update_channel`) it updates to the newest commit of `main`. Pinned to another branch, a commit or a local source,\nit changes nothing and says which `--source` moves it. It never moves or suggests a release older than the\ninstalled version.\n\nPlugins are updated in the same run, each from the install spec it was added with (a git spec pinned to `@main`\ngets its newest commit). A plugin that doesn't allow the new hz is kept at its version if that still works, else\ntaken out with the command that brings it back; a skipped or kept one is never taken out (below). The result\nreports each plugin.\nFollowing a repository's default branch or the package index, uv upgrades it. If a plugin doesn't allow the new\nversion, the error names it and the previous version stays installed.\n\nThe daemon and the web server restart onto the new version when hz or a plugin changed, or when the daemon runs\nolder code than is installed (`--no-daemon` leaves them). The desktop app is replaced with `hz app install`; an open\napp is quit and reopened (`--no-desktop-app-restart`: it installs when you quit it, `--no-desktop-app`: left alone).\n\nA plugin whose GitHub repository can't be read (private, deleted, no access, no network) stops the update before\nanything changes and is named with why. `--skip NAME` updates everything else and keeps that plugin as installed;\n`hz system keep NAME` does so in every update, automatic ones too. A skipped or kept plugin is never taken out: when\nit doesn't allow the new hz, the update is refused, naming it and the two ways out (let it update again, or remove\nit yourself).\n\nWhy it is not always automatic: automatic updates (setting `hz.auto_update`, on with\n`hz system config set hz.auto_update true`) run in the web server. About every 30 minutes it looks for the newest\npublished stable release (not a draft or prerelease) and installs it once it is `auto_update_min_age_hours` old\n(plugins: `auto_update_plugin_min_age_hours`); this command installs that same release now, without the wait. On Dev\nit looks every minute and a new release, prereleases included, installs at once, unless a minimum age is set by\nhand. The output names the web server's next automatic check and each release it holds back, as the running server\nsays them.\n\nEach step shows as it runs, on stderr: the checklist on a terminal, a line per step otherwise. With `--json`\nstdout holds only the result and each step goes to stderr as one JSON object per line; with `2>&1` the steps are\nleft out so the output still parses.\n\nRaises:\n    HeinzelError: If Heinzelmännchen wasn't installed with `uv tool install`, or the update fails.",
+        "description": "Update Heinzelmännchen, every plugin and the desktop app in one pass, without asking anything.\n\nSee what the releases bring with `hz system changelog --newer`. The output is one checklist: hz, each plugin that\nchanged (the ones that did not are one row), the daemon and web server, and the desktop app. `--preview` shows\nthe plan and installs nothing. Pins move by default: a plugin that `hz system plugin add` pinned to the exact\nversion or GitHub commit it installed moves to the newest release on the package index, which it follows from\nthen on, or to the commit of its newest release tag (`<distribution>/vX.Y.Z`). A plugin from a branch, a folder,\na URL, or a commit of a repository that tags no releases stays as it is, as does every pin with `--keep-pins`.\nThe terminal, `--json`, the REST API and MCP all run these defaults and never ask; `--yes` is accepted and does\nnothing.\n\nOn every channel but `main` it installs the newest release that passed its tests and says in one line what is newer\nand left out: one that did not pass, or one still being tested. If hz can't ask, it says so and installs nothing\nnewer. On Dev, `hz system update 0.9.99rc76` installs exactly that version all the same: the only update that asks,\nand only when that version did not pass (without a terminal it needs `--yes`).\n\nOn Stable that is GitHub's latest release, exactly, wherever hz was installed from: a release tag (`@vX.Y.Z`), the\npackage index, or a wheel of Beta or Dev. With `--channel main` (or the setting\n`update_channel`) it updates to the newest commit of `main`. Pinned to another branch, a commit or a local source,\nit changes nothing and says which `--source` moves it. It never moves or suggests a release older than the\ninstalled version.\n\nPlugins are updated in the same run, each from the install spec it was added with (a git spec pinned to `@main`\ngets its newest commit). A plugin that doesn't allow the new hz is kept at its version if that still works, else\ntaken out with the command that brings it back; a skipped or kept one is never taken out (below). The result\nreports each plugin.\nFollowing a repository's default branch or the package index, uv upgrades it. If a plugin doesn't allow the new\nversion, the error names it and the previous version stays installed.\n\nThe daemon and the web server restart onto the new version when hz or a plugin changed, or when the daemon runs\nolder code than is installed (`--no-daemon` leaves them). The desktop app is replaced with `hz app install`; an open\napp is quit and reopened (`--no-desktop-app-restart`: it installs when you quit it, `--no-desktop-app`: left alone).\n\nA plugin whose GitHub repository can't be read (private, deleted, no access, no network) stops the update before\nanything changes and is named with why. `--skip NAME` updates everything else and keeps that plugin as installed;\n`hz system keep NAME` does so in every update, automatic ones too. A skipped or kept plugin is never taken out: when\nit doesn't allow the new hz, the update is refused, naming it and the two ways out (let it update again, or remove\nit yourself).\n\nWhy it is not always automatic: automatic updates (setting `hz.auto_update`, on with\n`hz system config set hz.auto_update true`) run in the web server. About every 30 minutes it looks for the newest\npublished stable release (not a draft or prerelease) and installs it once it is `auto_update_min_age_hours` old\n(plugins: `auto_update_plugin_min_age_hours`); this command installs that same release now, without the wait. On Dev\nit looks every minute and a new release, prereleases included, installs once it passed its tests, unless a minimum\nage is set by hand. The output names the web server's next automatic check and each release it holds back, as the\nrunning server says them.\n\nEach step shows as it runs, on stderr: the checklist on a terminal, a line per step otherwise. With `--json`\nstdout holds only the result and each step goes to stderr as one JSON object per line; with `2>&1` the steps are\nleft out so the output still parses.\n\nRaises:\n    HeinzelError: If Heinzelmännchen wasn't installed with `uv tool install`, or the update fails.",
         "operationId": "system_update",
         "parameters": [
+          {
+            "description": "Only on Dev: exactly this version, e.g. 0.9.99rc76, also one that did not pass its tests; hz then says so and asks first in a terminal, else it needs `--yes`. Never an older one than installed.",
+            "in": "query",
+            "name": "version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only on Dev: exactly this version, e.g. 0.9.99rc76, also one that did not pass its tests; hz then says so and asks first in a terminal, else it needs `--yes`. Never an older one than installed.",
+              "title": "Version"
+            }
+          },
           {
             "description": "Install from here instead, e.g. git+https://github.com/org/heinzel@v1.2.0 or a wheel.",
             "in": "query",
@@ -45813,7 +45923,7 @@
             }
           },
           {
-            "description": "Follow `stable` (the default, setting `update_channel`; `release` is its earlier name): the newest published stable release, also from the other channels once it is as new; `beta`: the newest accepted candidate, or stable once it is newer; `dev`: the newest build, candidate or stable release; or `main`: its newest commit.",
+            "description": "Follow `stable` (the default, setting `update_channel`; `release` is its earlier name): the newest final release that passed its tests, also from the other channels once it is as new; `beta`: the newest accepted candidate, or stable once it is newer; `dev`: the newest build or candidate that passed its tests, or stable once it is newer; or `main`: its newest commit.",
             "in": "query",
             "name": "channel",
             "required": false,
@@ -45833,18 +45943,18 @@
                   "type": "null"
                 }
               ],
-              "description": "Follow `stable` (the default, setting `update_channel`; `release` is its earlier name): the newest published stable release, also from the other channels once it is as new; `beta`: the newest accepted candidate, or stable once it is newer; `dev`: the newest build, candidate or stable release; or `main`: its newest commit.",
+              "description": "Follow `stable` (the default, setting `update_channel`; `release` is its earlier name): the newest final release that passed its tests, also from the other channels once it is as new; `beta`: the newest accepted candidate, or stable once it is newer; `dev`: the newest build or candidate that passed its tests, or stable once it is newer; or `main`: its newest commit.",
               "title": "Channel"
             }
           },
           {
-            "description": "Accepted and ignored: the update never asks, so there is nothing to agree to.",
+            "description": "Agrees to install the named version though it did not pass its tests, or not yet. Without one accepted and ignored: that update never asks, so there is nothing to agree to.",
             "in": "query",
             "name": "yes",
             "required": false,
             "schema": {
               "default": false,
-              "description": "Accepted and ignored: the update never asks, so there is nothing to agree to.",
+              "description": "Agrees to install the named version though it did not pass its tests, or not yet. Without one accepted and ignored: that update never asks, so there is nothing to agree to.",
               "title": "Yes",
               "type": "boolean"
             }

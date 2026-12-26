@@ -113,6 +113,8 @@ def render_update(result: UpdateResult) -> RenderableType:
     lines = [f" {mark} {label:<{width}}{detail}".rstrip() for mark, label, detail in rows]
     if not result.updated and result.next:
         lines += result.message.splitlines()[1:]
+    if not _unasked(result):  # else it stands in hz's own row
+        lines += (getattr(result, "left_out", None) or "").splitlines()
     lines.append(_summary(result, warned=any(mark != CHECK for mark, _, _ in rows)))
     lines += [f"To update: {command}" for command in result.next]
     automatic = result.automatic
@@ -130,6 +132,8 @@ NOT_COMPARED, MADE_UP_FOR = "hz could not compare its files yet", "Its backgroun
 Kept here, not imported, and no field of its own: see `render_update`."""
 NO_WAY_BACK = "This update had no copy to go back to"
 """How it says that it went on without one (`updater/_update_back.WITHOUT_COPY`)."""
+PINNED = ("Installed from ", "Pinned to ")
+"""How the message about an hz that a person pinned begins (`updater/_update_steps.PINNED`)."""
 APP_STAYS = "The Mac app stays "
 """How `services.install._channels.app_stays` begins. Kept here too: an hz updated in place loads this file after the
 install, and still holds what its list of steps had loaded before (`updater/_update_steps`) as it was."""
@@ -138,17 +142,8 @@ SETTLED = frozenset({"verified", "not-installed", "self"})
 
 def update_rows(result: UpdateResult) -> list[tuple[str, str, str]]:
     """The checklist as (mark, label, detail): hz, plugins that changed or need a word, the rest as one, the rest."""
-    moved = result.updated and result.after != result.before
-    rows: list[tuple[str, str, str]] = []
+    rows = [_core_row(result)]
     heads = result.heads
-    if not result.updated and result.next:  # left pinned: the message says how to move it
-        rows.append((WARN, f"hz {_channels.shown_version(result.after)}", result.message.splitlines()[0]))
-    elif moved:
-        rows.append((CHECK, "hz", f"{result.before} → {result.after}"))
-    elif result.updated and result.message.startswith("Reinstalled"):
-        rows.append((CHECK, f"hz {_channels.shown_version(result.after)}", "reinstalled"))
-    else:
-        rows.append((CHECK, f"hz {_channels.shown_version(result.after)}", _standing_word(result)))
     quiet = 0
     for update in result.plugins:
         if update.status == "upgraded":
@@ -171,13 +166,34 @@ def update_rows(result: UpdateResult) -> list[tuple[str, str, str]]:
     return [*rows, *ends]
 
 
+def _core_row(result: "UpdateResult") -> tuple[str, str, str]:
+    """What happened to hz itself: moved, reinstalled, or why it stays."""
+    stands = f"hz {_channels.shown_version(result.after)}"
+    if not result.updated and (result.next or result.message.startswith(PINNED)):  # the message says how to move it
+        return WARN, stands, result.message.splitlines()[0]
+    if result.updated and result.after != result.before:
+        return CHECK, "hz", f"{result.before} → {result.after}"
+    if result.updated and result.message.startswith("Reinstalled"):
+        return CHECK, stands, "reinstalled"
+    if (why := _unasked(result)) is not None:
+        return WARN, stands, f"stays: {why.removesuffix('.')}"
+    return CHECK, stands, _standing_word(result)
+
+
+def _unasked(result: "UpdateResult") -> str | None:
+    """Why nobody knows whether something newer passed its tests; None when that is known, or nothing was asked."""
+    return getattr(result, "left_out", None) if result.latest is None and not result.updated else None
+
+
 def _standing_word(result: "UpdateResult") -> str:
     """What an hz that stays is: the newest release, or newer than it, as a release candidate on stable is."""
     try:
         ahead = result.latest is not None and Version(result.after) > Version(result.latest)
     except InvalidVersion:  # a local build
         ahead = False
-    return f"stays, newer than {result.latest}" if ahead else "newest release"
+    if ahead:
+        return f"stays, newer than {result.latest}"
+    return "newest release that passed its tests" if getattr(result, "left_out", None) else "newest release"
 
 
 def _plugin_word(update: "PluginUpdate") -> str:
@@ -244,7 +260,8 @@ def _summary(result: UpdateResult, *, warned: bool) -> str:
 
 def plan_text(plan: "UpdatePlan") -> str:
     """The plan in plain lines: hz, each plugin with where it goes or why it stays, the desktop app."""
-    lines = [plan.core]
+    # An hz that loads this file once its files were replaced draws its own plan, which names nothing left out.
+    lines = [plan.core, *filter(None, [getattr(plan, "left_out", None)])]
     if plan.plugins:
         lines.append("Plugins:")
     for plugin in plan.plugins:
@@ -314,7 +331,9 @@ def _automatic(automatic: "AutomaticUpdates") -> str:
         return f"Automatic updates follow Stable, Beta and Dev only; this installation follows {channel}."
     minutes = automatic.check_every_minutes
     often = "minute" if minutes == 1 else f"{minutes} minutes"
-    age = f"it is {automatic.core_min_age_hours} h old" if automatic.core_min_age_hours else "it is out"
+    age = "it is out" if channel == "stable" else "it passed its tests"
+    if automatic.core_min_age_hours:
+        age = f"it is {automatic.core_min_age_hours} h old"
     rule = (
         f"The web server checks about every {often} and installs the newest {release} once {age} "
         f"(plugins {automatic.plugin_min_age_hours} h). An update run by hand installs that same release now."

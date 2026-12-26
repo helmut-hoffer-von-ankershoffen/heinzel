@@ -25,6 +25,8 @@ export type TodayCard = {
   detail: string;
   /** The screen that shows it. */
   route: string;
+  /** The connector whose sign-in mends it: the card has its button. */
+  signIn?: string;
   /** For a notice, what it is about (`failed`, `doctor`, `draft`), so the app doesn't say it twice. */
   kind?: string;
 };
@@ -37,7 +39,8 @@ const KEY = "hz.today.dismissed";
 
 /** One card: the most important finding, who acts and how many more there are; its id names all that fail. */
 export function doctorCards(report: SchemaHealthReport | undefined): TodayCard[] {
-  if (!report || report.status === "up") return [];
+  // What hz found less than a minute ago may pass by itself, as its own restart after an update does.
+  if (!report || report.status === "up" || report.headline?.fresh) return [];
   const failing = Object.entries(report.checks).flatMap(([module, checks]) =>
     checks.filter((check) => check.status !== "up").map((check) => `${module} ${check.name}`),
   );
@@ -54,6 +57,7 @@ export function doctorCards(report: SchemaHealthReport | undefined): TodayCard[]
         (failing.length === 1 ? t("today.doctor.one") : t("today.doctor.many", { count: failing.length })),
       detail: report.headline?.detail ?? "",
       route: "/doctor",
+      ...(report.headline?.sign_in ? { signIn: report.headline.sign_in } : {}),
     },
   ];
 }
@@ -158,8 +162,7 @@ export function useToday({ deferSetup = false }: { deferSetup?: boolean } = {}) 
     ...(said.has("failed") ? [] : jobCards(jobs.data)),
     ...profileCards(profile.data),
   ];
-  const dismiss = (id: string) => {
-    const next = new Set(dismissed).add(id);
+  const keep = (next: Set<string>) => {
     setDismissed(next);
     try {
       // Only ids still shown, so the list doesn't grow forever.
@@ -168,9 +171,12 @@ export function useToday({ deferSetup = false }: { deferSetup?: boolean } = {}) 
       // No storage: dismissed for this visit only.
     }
   };
+  const dismiss = (id: string) => keep(new Set(dismissed).add(id));
+  const restore = (id: string) => keep(new Set([...dismissed].filter((other) => other !== id)));
   return {
     cards: all.filter((card) => !dismissed.has(card.id) && !(deferSetup && setupFinding(card))),
     loading: doctor.isLoading || jobs.isLoading || profile.isLoading,
     dismiss,
+    restore,
   };
 }

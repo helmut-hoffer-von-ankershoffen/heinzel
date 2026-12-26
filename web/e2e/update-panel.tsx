@@ -117,6 +117,8 @@ const update = (distribution: string, installed: string, target: string) => ({
   moves_to: null,
 });
 const waits = { ...idle, phase: "waiting", core: "0.9.94" };
+const LEFT_OUT = "0.9.95 did not pass its tests, so it is left out.";
+const STILL_TESTED = "0.9.95 is still being tested, it can come in about half an hour.";
 // Many plugin updates with long names: the action row must stay in view.
 const many = Array.from({ length: 15 }, (_, index) => `heinzel-a-rather-long-plugin-name-${index + 1}`);
 const STATES: Record<string, Facts> = {
@@ -247,9 +249,45 @@ const STATES: Record<string, Facts> = {
     },
     plan: { ...plan, plugins: [...plan.plugins, ...many.map((name) => update(name, "1.2.2", "1.2.3"))] },
   },
-  // hz follows Dev: a click installs that channel's newest build, which no stable version names.
+  // hz follows Dev: a click installs the newest build there that passed its tests, and the pane names the one left out.
   // Dev installs release candidates by itself, as Stable does its releases: the server asks for them.
-  dev: { status, auto: { ...waits, next_window_at: at(9, 30) }, plan, channel: "dev" },
+  dev: { status, auto: { ...waits, next_window_at: at(9, 30) }, plan: { ...plan, left_out: LEFT_OUT }, channel: "dev" },
+  // The only newer build failed its tests: nothing to install, and why.
+  "dev-left-out": {
+    status: upToDate,
+    auto: idle,
+    plan: {
+      ...nothingNewer,
+      core: "hz 0.9.92 stays: it is the newest release on Dev that passed its tests.",
+      left_out: LEFT_OUT,
+      plugins: plan.plugins.map((p) => current(p.distribution, p.installed)),
+    },
+    channel: "dev",
+  },
+  // Nobody could say whether the newer build passed its tests: nothing to install, and why.
+  "dev-no-verdict": {
+    status: upToDate,
+    auto: idle,
+    plan: {
+      ...nothingNewer,
+      latest: null,
+      core: "hz 0.9.92 stays: hz couldn't ask whether 0.9.95 passed its tests.",
+      plugins: plan.plugins.map((p) => current(p.distribution, p.installed)),
+    },
+    channel: "dev",
+  },
+  // Stable has a newer final release whose tests still run: nothing to install, and why.
+  "stable-left-out": {
+    status: upToDate,
+    auto: idle,
+    plan: {
+      ...nothingNewer,
+      core: "hz 0.9.92 stays: it is the newest release on stable that passed its tests.",
+      left_out: STILL_TESTED,
+      plugins: plan.plugins.map((p) => current(p.distribution, p.installed)),
+    },
+    channel: "stable",
+  },
   // Main is a build of the source, never by itself: a person does.
   main: {
     status,
