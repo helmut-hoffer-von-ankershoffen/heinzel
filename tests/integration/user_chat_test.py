@@ -1,5 +1,9 @@
 """Owner-private real chat operations with a fake Claude executable and no external calls."""
 
+import json
+import subprocess
+import sys
+
 import pytest
 
 from heinzel import CurrentUser
@@ -8,6 +12,7 @@ from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 from heinzel.modules.heinzel._user_chat import UserChatService
 from heinzel.modules.system.runner._snapshot import RunnerSnapshotService
+from heinzel.testing import scaled
 from tests.integration.chat_test import AUTH, web_client
 from tests.unit.modules.user_chat_test import FixtureConfig, fake_claude
 
@@ -465,3 +470,26 @@ def test_chat_source_suggestion_private_inert_and_replays_without_provider(make_
     replay = client.post("/api/heinzel/answer-chat", headers=AUTH, json={"session_id": session, "request_id": "hello"})
     assert replay.status_code == 200
     assert replay.json() == answer.json()
+
+
+MODEL_ALONE = """
+import json, sys
+from heinzel._light_imports import load_lightly
+load_lightly()
+from pydantic_ai import Agent
+from pydantic_ai.models.anthropic import AnthropicModel
+from pydantic_ai.providers.anthropic import AnthropicProvider
+Agent(AnthropicModel("claude-sonnet-5-6", provider=AnthropicProvider(api_key="none")))
+types = [name for name in sys.modules if name.startswith("anthropic.types")]
+print(json.dumps([len(types), len(sys.modules)]))
+"""
+
+
+def test_a_model_is_built_with_a_part_of_its_packages():
+    """In a process of its own, with the real packages; the rules are in tests/unit/light_imports_test.py."""
+    done = subprocess.run(
+        [sys.executable, "-c", MODEL_ALONE], capture_output=True, text=True, check=True, timeout=scaled(60)
+    )
+    types, everything = json.loads(done.stdout)
+    assert types < 600, "of 2,200; 420 with the versions tried"
+    assert everything < 2000, "of 3,400"
