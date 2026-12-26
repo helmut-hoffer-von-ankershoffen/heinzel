@@ -46,6 +46,7 @@ from heinzel.modules.heinzel import (
     _render,
     _session_crud,
     _session_operations,
+    _unanswered,
 )
 from heinzel.modules.heinzel import _connected_read_operations as _read_operations
 from heinzel.modules.heinzel import _models as _playbook_models
@@ -419,6 +420,10 @@ WHOLE = (
     Shown(
         _session_crud.SessionCrud.accept_within,
         "unit/modules/session_crud_test.py::test_interrupted_initial_prompt_blocks_other_messages_until_exact_recovery",
+    ),
+    Shown(
+        _unanswered.require_somebody_answers,
+        "unit/modules/heinzel_unanswered_test.py::test_a_message_from_an_outside_agent_is_refused_and_nothing_is_kept",
     ),
     Shown(
         _claude_verifier.ClaudeVerifier.verify,
