@@ -10,7 +10,7 @@ from heinzel.services.core import _computer
 pytestmark = pytest.mark.unit
 
 
-def answer(monkeypatch, platform: str, given: str | Exception, code: int = 0) -> list[list[str]]:
+def answer(monkeypatch, system: str, given: str | Exception, code: int = 0) -> list[list[str]]:
     asked: list[list[str]] = []
 
     def run(command, **_):
@@ -19,7 +19,7 @@ def answer(monkeypatch, platform: str, given: str | Exception, code: int = 0) ->
             raise given
         return SimpleNamespace(returncode=code, stdout=given)
 
-    monkeypatch.setattr(_computer.sys, "platform", platform)
+    monkeypatch.setattr(_computer.platform, "system", lambda: system)
     monkeypatch.setattr(_computer.subprocess, "run", run)
     monkeypatch.setattr(_computer, "gethostname", lambda: "kitchen-mac.local")
     return asked
@@ -38,19 +38,19 @@ def answer(monkeypatch, platform: str, given: str | Exception, code: int = 0) ->
     ],
 )
 def test_a_mac_goes_by_the_name_its_owner_gave_it(monkeypatch, given, code, name):
-    answer(monkeypatch, "darwin", given, code)
+    answer(monkeypatch, "Darwin", given, code)
     assert _computer.computer_name() == name
 
 
 def test_a_failed_look_is_not_kept(monkeypatch):
-    answer(monkeypatch, "darwin", FileNotFoundError("scutil"))
+    answer(monkeypatch, "Darwin", FileNotFoundError("scutil"))
     assert _computer.computer_name() == "kitchen-mac"
-    answer(monkeypatch, "darwin", "Kitchen Mac\n")
+    answer(monkeypatch, "Darwin", "Kitchen Mac\n")
     assert _computer.computer_name() == "Kitchen Mac"
 
 
 def test_elsewhere_the_host_name_counts_and_no_program_starts(monkeypatch):
-    asked = answer(monkeypatch, "linux", "never")
+    asked = answer(monkeypatch, "Linux", "never")
     assert (_computer.computer_name(), asked) == ("kitchen-mac", [])
 
 
@@ -58,6 +58,6 @@ def test_a_computer_without_any_name_has_none(monkeypatch):
     def none() -> str:
         raise OSError
 
-    answer(monkeypatch, "linux", "never")
+    answer(monkeypatch, "Linux", "never")
     monkeypatch.setattr(_computer, "gethostname", none)
     assert _computer.computer_name() == ""

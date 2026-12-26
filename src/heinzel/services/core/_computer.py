@@ -1,7 +1,7 @@
 """What people call the computer hz runs on: a person at another device has to know which one to walk to."""
 
+import platform
 import subprocess
-import sys
 from socket import gethostname
 
 from heinzel.spec._text import clean_text
@@ -20,7 +20,7 @@ def computer_name() -> str:
 
 
 def _given() -> str:
-    if sys.platform != "darwin":
+    if platform.system() != "Darwin":
         return ""
     try:
         done = subprocess.run(
