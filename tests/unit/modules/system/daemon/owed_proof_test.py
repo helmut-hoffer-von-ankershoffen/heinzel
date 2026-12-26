@@ -7,7 +7,7 @@ import pytest
 
 from heinzel.kernel import OperationLet, Settings
 from heinzel.modules.system.daemon import _owed_proof
-from heinzel.modules.system.daemon._owed_proof import MODULE, OPERATION, OwedProof
+from heinzel.modules.system.daemon._owed_proof import MODULE, OPERATION, START_TRIES, OwedProof
 from heinzel.modules.system.updater._left_proof import LeftProof, write_left_proof
 from heinzel.modules.system.updater._update import UpdateService
 from heinzel.services.install._unsettled import UNPROVEN
@@ -71,14 +71,55 @@ def test_the_proof_is_asked_for_every_hour_until_it_holds_with_automatic_updates
 
 
 def test_a_start_of_the_service_asks_once_though_nothing_is_owed(daemon):
-    state, look, asked, _ = daemon
-    look.keeper._starts = True
+    state, look, asked, holds = daemon
+    look.keeper._starts, holds[0] = START_TRIES, None
     for _ in range(125):
         look(minutes=1)
     assert asked == [NOW + MINUTE]
     write_left_proof(state, LeftProof("0.4.0"))
     look()
     assert len(asked) == 2  # the hour counts for a proof that is owed, not for the start
+
+
+def test_a_start_asks_a_few_times_while_nobody_can_tell(daemon):
+    """Another change held the tool, or something wrote into it: the only look of this start is not spent on that."""
+    _, look, asked, holds = daemon
+    look.keeper._starts, holds[0] = START_TRIES, False
+    for _ in range(125):
+        look(minutes=1)
+    assert asked == [NOW + (1 + 5 * n) * MINUTE for n in range(START_TRIES)]
+    look.keeper._starts = START_TRIES
+    look()
+    holds[0] = None  # the next one gets an answer
+    for _ in range(125):
+        look(minutes=1)
+    assert len(asked) == START_TRIES + 2
+
+
+def test_only_a_start_asks_by_itself(tmp_path):
+    assert OwedProof(None, tmp_path, Clock())._starts == 0
+    assert OwedProof(None, tmp_path, Clock(), starts=True)._starts == START_TRIES
+
+
+def test_the_end_of_the_service_waits_for_a_look_that_runs(monkeypatch, tmp_path):
+    """Ended while it records, it would leave a change half way that nothing may finish by itself."""
+    begun, release, recorded = threading.Event(), threading.Event(), []
+
+    def slow(_self):
+        begun.set()
+        release.wait(scaled(10))
+        recorded.append(1)
+
+    monkeypatch.setattr(OwedProof, "_ask", slow)
+    keeper = OwedProof(None, tmp_path, Clock(), starts=True)
+    keeper.finish()  # nothing runs yet
+    keeper.look()
+    assert begun.wait(scaled(10))
+    keeper.finish(0.01)
+    assert recorded == []  # it waits only so long
+    threading.Timer(0.05, release.set).start()
+    keeper.finish(scaled(10))
+    assert recorded == [1]
 
 
 def test_a_change_that_ended_half_way_is_finished_at_once_and_tried_every_few_minutes(daemon):

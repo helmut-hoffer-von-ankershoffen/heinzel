@@ -459,6 +459,7 @@ class ResidentService:
             finally:
                 killed = scheduler.drain(sleep=time.sleep if sleep is None else sleep, seconds=drain_seconds)
                 free()
+                self._owed.finish()
                 self._write_heartbeat(scheduler, started, manager_bound=manager_bound, stopped=True)
         return ServeReport(started=started, stopped=self._clock(), loops=count, killed=killed)
 

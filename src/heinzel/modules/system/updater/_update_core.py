@@ -411,7 +411,8 @@ class UpdateCore:
     def prove_left(self, now: datetime) -> bool | None:
         """Make up for a proof an update still owes; None when none is due, else whether it holds now.
 
-        With nothing owed only a restart of the computer is made up for: the background service asks once at its start.
+        With nothing owed only a restart of the computer is made up for: the background service asks at its start.
+        False says then that nobody could tell now, e.g. while another change held the tool.
         """
         folder = self._proof_folder()
         owed = None if folder is None else left_proof(folder)
@@ -439,7 +440,8 @@ class UpdateCore:
         from heinzel.modules.system._startup_adoption import adopt_restarted  # noqa: PLC0415 - only then
 
         with self._across_processes("automatic"):
-            return adopt_restarted(self._installation, folder).adopted or None
+            answer = adopt_restarted(self._installation, folder)
+        return answer.adopted or (False if answer.undecided else None)
 
     def _follow_plugins(self, *, settled: bool = False) -> None:
         """Record where the installed plugins are now, so `hz system plugin restore` offers these versions.

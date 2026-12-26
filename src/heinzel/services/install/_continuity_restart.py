@@ -13,14 +13,17 @@ DISKS = range(0x1000000, 0x1000000 + 48)
 """The device numbers of macOS's disks: major 1, and a minor counted from zero as disks and volumes turn up."""
 
 
-def restarted(prefix: Path, authority: Callable[[], object], *, expected: str, platform: str = sys.platform) -> bool:
+def restarted(
+    prefix: Path, authority: Callable[[], object], *, expected: str, platform: str = sys.platform
+) -> bool | None:
     """Whether the tool's record is of the tool with the fingerprint `expected`, before the computer started again.
 
     macOS numbers its disks anew at every start, and a fingerprint counts the folder's device. So the record of an
     unchanged tool can stop matching at a restart. This tells that case from every other: the record must be one hz
     trusts (`private_record`) and come out of the same path, inode, entries, modes, links and bytes with another disk
     number macOS gives (`DISKS`). A second reading, of the plain fingerprint, must agree with the first.
-    Anywhere else than on macOS nothing is said to match.
+    Anywhere else than on macOS nothing is said to match. None says nothing about the tool: hz does not trust the
+    record, or something wrote meanwhile, so a later look may answer.
 
     Raises:
         HeinzelError: If the installation cannot be inspected safely.
@@ -33,13 +36,15 @@ def restarted(prefix: Path, authority: Callable[[], object], *, expected: str, p
         try:
             found = private_record(directory)
             if found is None:
-                return False
+                return None
             current, others = _on_every_disk(prefix)
-            if current != expected or found[0] not in {f"{other}\n" for other in others}:
+            if current != expected:
+                return None
+            if found[0] not in {f"{other}\n" for other in others}:
                 return False
             again = os.stat(RECORD, dir_fd=directory, follow_symlinks=False)
             unmoved = continuity.identity(again) == continuity.identity(found[1])
-            return unmoved and continuity.fingerprint(prefix, authority) == expected
+            return True if unmoved and continuity.fingerprint(prefix, authority) == expected else None
         finally:
             os.close(directory)
     except (OSError, ValueError) as exc:

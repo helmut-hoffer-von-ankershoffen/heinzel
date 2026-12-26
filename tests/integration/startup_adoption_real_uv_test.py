@@ -14,6 +14,7 @@ import os
 import py_compile
 import shutil
 import subprocess
+import threading
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -27,6 +28,7 @@ from heinzel.kernel.install._installation import _run
 from heinzel.modules.system import _startup_adoption
 from heinzel.modules.system._repair import CONTINUITY, Continuity
 from heinzel.modules.system.updater import _recovery_staging
+from heinzel.modules.system.updater._adapter_state import FileInstallationState
 from heinzel.modules.system.updater._announced import Announcement, environment_versions
 from heinzel.modules.system.updater._update import UpdateService
 from heinzel.services.install import _continuity_restart, _trusted_profile
@@ -976,10 +978,17 @@ def test_a_change_under_way_keeps_the_record_after_a_restart(restarted, gate, wh
     assert restarted.record.read_bytes() == before
 
 
-def test_what_the_release_proved_stays_known_when_a_disk_number_comes_back(stale, looks):
+def test_what_the_release_proved_stays_known_when_a_disk_number_comes_back(stale, looks, monkeypatch):
     assert stale.adopt().adopted  # by the release's wheel
     (first,) = stale.receipts()
     stale.record.write_text(on_disk(stale.prefix, another_disk(stale.prefix)) + "\n")
+
+    def busy(*, expected: str) -> None:
+        raise BlockingIOError
+
+    with monkeypatch.context() as patched:  # also when the record lands only at the second try
+        patched.setattr(stale.installation, "record_startup_state", busy)
+        assert not stale.adopt().adopted
     assert stale.adopt().adopted
     (second,) = stale.receipts()
     assert second["proven"] == first["proven"] | {"restarted": True}
@@ -990,6 +999,38 @@ def test_a_changed_tool_is_read_for_a_restart_only_once(stale, looks):
     for _ in range(4):
         assert not stale.adopt().adopted
     assert len(looks) == 1
+
+
+@pytest.mark.parametrize("noted", [False, True])
+def test_a_file_that_passes_by_during_the_look_is_no_lasting_no(restarted, looks, monkeypatch, noted):
+    """Something wrote into the tool while it was read: that says nothing about the record, so hz looks again."""
+    restarted.forget_wheel()
+    read, stray = _continuity_restart._on_every_disk, restarted.site / "heinzel_clock" / ".lock"
+
+    def disturbed(prefix):
+        stray.write_text("")
+        try:
+            return read(prefix)
+        finally:
+            stray.unlink()
+
+    if noted:  # a note of this state from an hz that knew nothing of restarts
+        with monkeypatch.context() as patched:
+            patched.setattr(_startup_adoption, "_restarted", lambda *_args: (None, None))
+            assert not restarted.adopt(lambda version: None).adopted
+    with monkeypatch.context() as patched:
+        patched.setattr(_continuity_restart, "_on_every_disk", disturbed)
+        assert not _startup_adoption.adopt_restarted(restarted.installation, restarted.state).adopted
+        assert not restarted.adopt(lambda version: None).adopted
+    assert _startup_adoption.adopt_restarted(restarted.installation, restarted.state).adopted
+
+
+def test_a_record_made_private_again_speaks_again(restarted):
+    restarted.forget_wheel()
+    restarted.record.chmod(0o644)
+    assert not restarted.adopt(lambda version: None).adopted
+    restarted.record.chmod(0o600)
+    assert restarted.adopt(lambda version: None).adopted
 
 
 def test_a_record_that_cannot_be_written_is_tried_again_later(restarted, looks, monkeypatch):
@@ -1014,3 +1055,36 @@ def test_the_look_at_the_start_of_the_service_records_only_what_a_restart_renumb
     before = restarted.record.read_bytes()
     assert not look(restarted.installation, restarted.state).adopted
     assert restarted.record.read_bytes() == before
+
+
+def test_the_look_at_the_start_stands_back_while_another_change_holds_the_tool(restarted):
+    """It records nothing then and says that nobody can tell yet, so the service asks again."""
+    before = restarted.record.read_bytes()
+    service = updater(restarted)
+    with MaintenanceLocks((host_maintenance_lock(restarted.prefix), restarted.state / "ui/lifecycle.lock")):
+        answer = _startup_adoption.adopt_restarted(restarted.installation, restarted.state)
+        assert (answer.adopted, answer.undecided) == (False, True)
+        assert service.prove_left(datetime.now(UTC)) is False
+    assert restarted.record.read_bytes() == before
+    assert service.prove_left(datetime.now(UTC)) is True
+    assert restarted.installation.startup_state_matches()
+    assert service.prove_left(datetime.now(UTC)) is None
+
+
+def test_the_look_at_the_start_waits_for_a_running_update_and_sees_its_change(restarted):
+    before, answers = restarted.record.read_bytes(), []
+    one, other = updater(restarted), updater(restarted)
+    with other._across_processes("manual"):
+        look = threading.Thread(target=lambda: answers.append(one.prove_left(datetime.now(UTC))))
+        look.start()
+        look.join(0.5)
+        assert answers == []
+        (restarted.site / "heinzel" / "__init__.py").write_text("VERSION = 'the update'\n")
+    look.join(scaled(60))
+    assert answers == [None]
+    assert restarted.record.read_bytes() == before
+
+
+def updater(tool):
+    """The update service of this tool, as the background service asks it."""
+    return UpdateService(tool.installation, None, state=FileInstallationState(tool.state), data=tool.data)

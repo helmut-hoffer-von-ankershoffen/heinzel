@@ -600,7 +600,7 @@ def prove_left(service: UpdateService, kernel: Kernel) -> bool | None:
     automatic check. A change whose process ended is finished as `hz system doctor fix` does it. A proof is owed when
     `hz system update` noted that something kept writing into its files while they were compared: they are in place
     and run, only the record is new. With nothing owed, an unchanged tool on a disk that a restart of the computer
-    renumbered is recorded again; the daemon asks for that once at its start.
+    renumbered is recorded again; the daemon asks for that at its start, a few times when nobody could tell yet.
     """
     finished = finish_left(kernel, lambda: recover_announced(service, kernel))
     proven = service.prove_left(datetime.now(UTC))
