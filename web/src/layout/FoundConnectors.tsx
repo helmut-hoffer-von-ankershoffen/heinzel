@@ -3,8 +3,8 @@ import { ChevronRight, Plug } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { connects } from "./ConnectorsSection";
+import { foundServers, type Server } from "./connectorMatches";
 import { FROM_CLAUDE, useClaude } from "./FromClaudeSection";
-import { foundServers, type Server } from "./foundConnectors";
 import type { SettingsNav } from "./settingsSections";
 
 /** The MCP servers that match; the list is read only while there are words. */
