@@ -1,7 +1,16 @@
 // What lies over the talk to get around in it by time: the date on top, which opens the month and the contents, the
 // rail at the edge, and the ways back at the bottom. A talk of one section has none of it.
 import { ArrowDown, ChevronDown, Undo2 } from "lucide-react";
-import { type ReactNode, type RefObject, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import {
+  type ReactNode,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import type { SchemaChatDay } from "@/api/schema";
 import { Frame, SHEET } from "@/chat/inside/Frame";
 import { AnchoredPopover } from "@/components/AnchoredPopover";
@@ -11,9 +20,11 @@ import { addDays } from "@/layout/agendaModel";
 import { dayHeading, dayOf, useNow } from "@/lib/dayTime";
 import { sectionAt } from "./axis";
 import { Contents } from "./Contents";
+import { FindBar } from "./FindBar";
 import { Month, monthOf } from "./Month";
 import { Rail } from "./Rail";
 import type { ChatTime } from "./useChatTime";
+import { useFind } from "./useFind";
 import { dayShort } from "./words";
 
 const HOUR = 3_600_000;
@@ -141,7 +152,7 @@ function Ways({ time, away }: { time: ChatTime; away: boolean }) {
   const { goBack, spot, toEnd } = time;
   const seen = useSyncExternalStore(spot.subscribe, spot.now);
   return (
-    <div className="pointer-events-none absolute right-5 bottom-3 z-10 flex flex-col gap-2 pointer-coarse:right-3">
+    <div className="pointer-events-none absolute right-5 bottom-3 z-10 flex flex-col gap-2 pointer-coarse:right-12">
       {seen.back && (
         <Button
           type="button"
@@ -172,19 +183,53 @@ function Ways({ time, away }: { time: ChatTime; away: boolean }) {
   );
 }
 
+export type Search = {
+  /** 0 while it is closed; else another number each time it was asked for. */
+  open: number;
+  /** The newest message, so that what is said meanwhile is found too. */
+  newest: string;
+  onClose: (place: number | undefined) => void;
+  onFound: (place: number) => void;
+  onOther: (session: string, place: number) => void;
+};
+
 /** Everything over the talk, around the talk itself (`children`). */
 export function TimeLayer({
   time,
   sessionId,
   away,
+  search,
   children,
 }: {
   time: ChatTime;
   sessionId: string;
   /** An older place is shown, which is not the end of the talk. */
   away: boolean;
+  search: Search;
   children: ReactNode;
 }) {
+  const { leave } = time;
+  const find = useFind(sessionId, time.zone, search.newest, search.open > 0);
+  const { clear, place, step } = find;
+  const { onFound } = search;
+  /** The place the search showed last: the keyboard goes on there once it is closed. */
+  const shown = useRef<number>(undefined);
+  const show = useCallback(
+    (found: number) => {
+      shown.current = found;
+      leave();
+      onFound(found);
+    },
+    [leave, onFound],
+  );
+  // The newest place is shown at once, as a browser's own search does; the way back leads to before the search.
+  const first = !find.stale && find.at < 0 && find.places.length > 0;
+  useEffect(() => {
+    if (first) step(1);
+  }, [first, step]);
+  useEffect(() => {
+    if (place !== undefined) show(place);
+  }, [place, show]);
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const close = () => setOpen(false);
@@ -194,13 +239,32 @@ export function TimeLayer({
   return (
     <>
       <div className="relative flex min-h-0 flex-1 flex-col">
-        {time.walks && (
+        {search.open > 0 && (
+          <div className="pointer-events-none absolute inset-x-0 top-1 z-20 flex justify-center">
+            <FindBar
+              find={find}
+              zone={time.zone}
+              focusAgain={search.open}
+              onClose={() => {
+                search.onClose(shown.current);
+                shown.current = undefined;
+                clear();
+              }}
+              onHit={(hit) => {
+                if (hit.session_id !== sessionId) search.onOther(hit.session_id, hit.place);
+                else if (find.marked.has(hit.place)) find.setStands(hit.place);
+                else show(hit.place);
+              }}
+            />
+          </div>
+        )}
+        {time.walks && search.open === 0 && (
           <div className="pointer-events-none absolute inset-x-0 top-2 z-10 flex justify-center">
             <DateButton time={time} open={open} onOpen={() => setOpen(!open)} button={button} />
           </div>
         )}
         {children}
-        {time.walks && <Rail time={time} />}
+        {time.walks && <Rail time={time} marks={search.open > 0 ? find.places : undefined} />}
         <Ways time={time} away={away} />
       </div>
       {open &&

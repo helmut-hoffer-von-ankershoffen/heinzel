@@ -1004,8 +1004,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Find where words stand in one chat or in all; by POST, so no word stands in an address. Changes nothing.
-         * @description Find where words stand in one chat or in all; by POST, so no word stands in an address. Changes nothing.
+         * Find where words stand in one chat or in all of them.
+         * @description Find where words stand in one chat or in all of them.
          */
         post: operations["heinzel_chat_find"];
         delete?: never;

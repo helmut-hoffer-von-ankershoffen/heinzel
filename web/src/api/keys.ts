@@ -120,6 +120,9 @@ export const keys = {
     /** A chat by its days and sections, as of its newest message. */
     chatTimes: (session: string, zone: string, newest: Part) =>
       ["heinzel", "chat-times", session, zone, newest] as const,
+    /** What was found in one chat, or in all of them (null). */
+    chatFind: (session: string | null, zone: string, newest: Part, asked: object) =>
+      ["heinzel", "chat-find", session, zone, newest, asked] as const,
     chatTimesOf: (session: string) => ["heinzel", "chat-times", session] as const,
     dataRights: {
       all: (session: string) => ["heinzel", "data-rights", session] as const,

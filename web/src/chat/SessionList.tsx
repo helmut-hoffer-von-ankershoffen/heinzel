@@ -11,7 +11,6 @@ import { MadeFiles } from "@/chat/at/MadeFiles";
 import { SignText } from "@/chat/at/SignText";
 import { signsOf } from "@/chat/at/signs";
 import { CardsBelow } from "@/chat/CardsBelow";
-import { ChatSearch } from "@/chat/ChatSearch";
 import type { DurableChat } from "@/chat/DurableSession";
 import { EmptyChat } from "@/chat/EmptyChat";
 import { GrowingAnswer } from "@/chat/growingAnswer";
@@ -190,7 +189,7 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
     headWaits,
     heinzelName,
     inputSnapshots,
-    jumpTo,
+    openAt,
     lastMessage,
     lastReply,
     left,
@@ -212,6 +211,7 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
     room: { room },
     searchOpen,
     searchTarget,
+    showFound,
     send,
     sendBlocked,
     sending,
@@ -249,7 +249,9 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
   return (
     <>
       <ReadingPlace pages={pages} />
-      <TimeLayer time={time} sessionId={sessionId} away={!pages.atEnd}>
+      <TimeLayer time={time} sessionId={sessionId} away={!pages.atEnd}
+        search={{ open: searchOpen, newest: newestKey, onClose: closeSearch, onFound: showFound, onOther: openAt }}
+      >
       {/* `relative`: else each line only a screen reader hears lengthens the page around, and the chat slides up. */}
       <div
           ref={list}
@@ -267,9 +269,6 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
           ) : (
             <NotFresh since={reading.since} />
           ))}
-        {searchOpen && query.data?.session_id === sessionId && (
-          <ChatSearch key={`search:${sessionId}`} sessionId={sessionId} onClose={closeSearch} onJump={jumpTo} />
-        )}
         {pages.hasOlder && (
           <PageButton onPress={pages.older} reading={pages.busy && pages.way === "earlier"}>
             {t("durable.older")}

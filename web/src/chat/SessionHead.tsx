@@ -32,7 +32,7 @@ export function SessionHead({ chat }: { chat: DurableChat }) {
     room,
     sessionId,
     setActivityLimit,
-    setSearchOpen,
+    openSearch,
     setToolLogOpen,
     stopping,
     toolLogOpen,
@@ -63,7 +63,7 @@ export function SessionHead({ chat }: { chat: DurableChat }) {
         work={work}
         stopping={stopping}
         turns={diagnostics}
-        onSearch={() => setSearchOpen(true)}
+        onSearch={() => openSearch()}
         onLog={() => setToolLogOpen(true)}
         onCheckIn={query.data ? openCheckIn : undefined}
       />

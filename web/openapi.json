@@ -49592,7 +49592,7 @@
     },
     "/heinzel/chat-find": {
       "post": {
-        "description": "Find where words stand in one chat or in all; by POST, so no word stands in an address. Changes nothing.",
+        "description": "Find where words stand in one chat or in all of them.",
         "operationId": "heinzel_chat_find",
         "requestBody": {
           "content": {
@@ -49626,7 +49626,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Find where words stand in one chat or in all; by POST, so no word stands in an address. Changes nothing.",
+        "summary": "Find where words stand in one chat or in all of them.",
         "tags": [
           "heinzel"
         ]

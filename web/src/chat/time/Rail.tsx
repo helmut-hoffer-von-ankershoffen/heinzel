@@ -29,7 +29,9 @@ const MARKS = 300;
 
 type Look = { y: number; index: number; place: number };
 
-export function Rail({ time, marks = [] }: { time: ChatTime; marks?: readonly number[] }) {
+const NONE: readonly number[] = [];
+
+export function Rail({ time, marks = NONE }: { time: ChatTime; marks?: readonly number[] }) {
   const { axis, follow, go, goSection, isLoaded, leave, measure, spot, step, toEnd, zone } = time;
   const now = useNow(zone);
   const seen = useSyncExternalStore(spot.subscribe, spot.now);
@@ -166,6 +168,7 @@ export function Rail({ time, marks = [] }: { time: ChatTime; marks?: readonly nu
       role="slider"
       tabIndex={0}
       data-time-rail=""
+      data-focus-ring="parent" // it draws its own, and none while a finger drags
       data-drags={drags ? "" : undefined}
       aria-label={t("chatTime.rail")}
       aria-orientation="vertical"

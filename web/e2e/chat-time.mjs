@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { chromium, webkit } from "playwright-core";
-import { heinzelComposer, openAppWithSetupClosed, revealChat } from "./chat-ready.mjs";
+import { heinzelComposer, openAppWithSetupClosed, openInside, revealChat } from "./chat-ready.mjs";
 import { scaled } from "./timing.mjs";
 
 const [address, engine, session, tuesday] = process.argv.slice(2);
@@ -95,7 +95,9 @@ async function journey(width, colorScheme) {
     button.click();
     while (first() === old && performance.now() - began < 10000) await new Promise(requestAnimationFrame);
     await new Promise(requestAnimationFrame);
-    return before ? Math.round(performance.now() - began) : 0;
+    const all = Math.round(performance.now() - began);
+    const read = performance.getEntriesByType("resource").findLast(({ name }) => /session\?.*place=/.test(name));
+    return before ? { all, asks: Math.round(read.startTime - began), hz: Math.round(read.duration) } : 0;
   }, was);
   await until("an older place is read", async () => (await reads()) < was - 500);
 
@@ -168,6 +170,58 @@ async function journey(width, colorScheme) {
   await entry.first().click();
   await until("the teapot", () => chat.getByText(tuesday, { exact: true }).last().isVisible());
   await picture("6-tuesday");
+
+  // The search shows the place while one types, tells how many there are, marks them on the rail and keeps the keyboard.
+  await newest.click();
+  await until("the end again", async () => !(await newest.isVisible()));
+  if (touch) await openInside(page, "Search this chat");
+  else {
+    await heinzelComposer(page).focus();
+    await page.keyboard.press("ControlOrMeta+f");
+  }
+  const search = chat.getByRole("search", { name: "Search Heinzel chats" });
+  const field = search.getByLabel("Search messages");
+  await field.waitFor();
+  /** From the last letter to the first picture that tells how many there are. */
+  const looksFor = (words) =>
+    field.evaluate(async (input, typed) => {
+      const status = input.form.querySelector('[role="status"]');
+      const began = performance.now();
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, typed);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      const said = () => input.form.getAttribute("aria-busy") === "false" && /\d|Nothing/.test(status.textContent);
+      await new Promise(requestAnimationFrame);
+      while (!said() && performance.now() - began < 10000) await new Promise(requestAnimationFrame);
+      return Math.round(performance.now() - began);
+    }, words);
+  numbers[`search ms ${key}`] = [await looksFor("teapot")];
+  await until("the one teapot", () => chat.getByText(tuesday, { exact: true }).last().isVisible());
+  assert.match(await search.getByRole("status").textContent(), /^1 of 1$/);
+  for (const words of ["plum", "crumbs", "wall shelf", "e"]) numbers[`search ms ${key}`].push(await looksFor(words));
+  numbers[`search ms ${key}`].push(await looksFor("boat after"));
+  await until("the first of many", async () => /^1 of \d+$/.test(await search.getByRole("status").textContent()));
+  assert.ok((await chat.locator("[data-time-mark]").count()) > 3, "they stand on the rail");
+  await page.waitForTimeout(300);
+  const first = await reads();
+  await field.press("Enter");
+  await field.press("Enter");
+  await until("the third", async () => /^3 of /.test(await search.getByRole("status").textContent()));
+  await until("an older one is read", async () => (await reads()) < first);
+  assert.ok(await field.evaluate((node) => node === document.activeElement), "the keyboard stays with the search");
+  await picture("7-search");
+  await search.getByRole("button", { name: "Show as a list" }).click();
+  await search.getByRole("button", { name: "Who, when and where" }).click();
+  await picture("8-search-list");
+  const searchFaults = await page.evaluate(async () => {
+    const { violations } = await window.axe.run(document.querySelector('[role="search"]'));
+    return violations.map(({ id, nodes }) => `${id}: ${nodes[0]?.html}`);
+  });
+  assert.deepEqual(searchFaults, [], "the search is for everybody");
+  await field.press("Escape");
+  await search.waitFor({ state: "detached" });
+  await until("the keyboard is at the message that was found", () =>
+    chat.getByText("Search result").evaluate((mark) => Boolean(document.activeElement?.contains(mark))),
+  );
   assert.equal(
     await page.evaluate(() => document.documentElement.scrollWidth > innerWidth),
     false,

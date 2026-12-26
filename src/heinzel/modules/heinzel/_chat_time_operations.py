@@ -59,7 +59,8 @@ def register_chat_time_operations(module: Module) -> None:
 
     @module.operation(private=True, read_only=False, heads={"web", "api-private"}, audience="everyday", agents="never")
     def chat_find(service: SessionCrud, question: ChatQuestion) -> ChatFound:
-        """Find where words stand in one chat or in all; by POST, so no word stands in an address. Changes nothing."""
+        """Find where words stand in one chat or in all of them."""
+        # By POST though it changes nothing: so no word of the person stands in an address.
         return find(service, question)
 
     @module.operation(

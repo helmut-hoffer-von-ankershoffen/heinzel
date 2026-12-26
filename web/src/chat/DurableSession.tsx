@@ -1,7 +1,7 @@
 // A durable personal session has a different id and service from the legacy runner chat.
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import { useLocation, useNavigate, useSearchParams } from "react-router";
 import { chatKey, sendChat } from "@/api/chat";
@@ -56,6 +56,7 @@ import { SessionList } from "@/chat/SessionList";
 import { readSession, result, sharedSession } from "@/chat/sessionQuery";
 import { showInChat } from "@/chat/showInChat";
 import { useLong, useStopTurn } from "@/chat/stopTurn";
+import { useSearchKey } from "@/chat/time/useSearchKey";
 import { useTurnAction, useTurnState } from "@/chat/UncertainTurnRecovery";
 import { useCardInView } from "@/chat/useCardInView";
 import { type Work, workAfter, workOf } from "@/chat/WorkingLine";
@@ -84,18 +85,17 @@ const REVIEW_LINKS = [
   "connected-chat",
 ];
 
-function conversationJump(state: unknown, sessionId: string): string | null {
+function conversationJump(state: unknown, sessionId: string): number | null {
   if (!state || typeof state !== "object" || !("conversationJump" in state)) return null;
   const jump = state.conversationJump;
   return jump &&
     typeof jump === "object" &&
     "sessionId" in jump &&
     jump.sessionId === sessionId &&
-    "cursor" in jump &&
-    typeof jump.cursor === "string" &&
-    jump.cursor.length > 0 &&
-    jump.cursor.length <= 1024
-    ? jump.cursor
+    "place" in jump &&
+    Number.isSafeInteger(jump.place) &&
+    Number(jump.place) > 0
+    ? Number(jump.place)
     : null;
 }
 
@@ -235,7 +235,13 @@ function useDurableChat({
   useEffect(() => () => shareDecision.current?.abort(), []);
   const [params, setParams] = useSearchParams();
   const { state: routeState } = useLocation();
-  const [searchOpen, setSearchOpen] = useState(false);
+  // 0 while the search is closed; another number each time it is asked for.
+  const [searchOpen, setSearchOpen] = useState(0);
+  const searchFrom = useRef<HTMLElement | null>(null);
+  const openSearch = useCallback((from?: Element | null) => {
+    searchFrom.current = from instanceof HTMLElement ? from : null;
+    setSearchOpen((count) => count + 1);
+  }, []);
   const inside = useInside();
   const [diagnostics, setDiagnostics] = useState<{ id: string; snapshot: Diagnostics }[]>([]);
   const pendingSearchJump = conversationJump(routeState, sessionId);
@@ -299,18 +305,20 @@ function useDurableChat({
   }, [arrival, sessionId, navigate]);
   // Escape or Close in the search field returns focus to "Look inside", whose panel opened it.
   const focusMore = () => inside.button.current?.focus();
-  const closeSearch = () => {
-    setSearchOpen(false);
-    focusMore();
+  // Closed, the keyboard goes on at the message that was found, or where it was before the search.
+  const closeSearch = (place?: number) => {
+    setSearchOpen(0);
+    const row = place === undefined ? null : document.getElementById(`message-${place}`);
+    const from = searchFrom.current;
+    if (row) row.focus({ preventScroll: true });
+    else if (from?.isConnected && from !== document.body) from.focus();
+    else focusMore();
   };
+  useSearchKey(list, openSearch);
   // A result opens its message here, or that Heinzel's chat at the message; the review links of this chat are dropped.
-  const jumpTo = (target: string, cursor: string) => {
+  const openAt = (target: string, place: number) => {
     if (!isDurableSession(target)) return;
-    setSearchOpen(false);
-    if (target === sessionId) {
-      pages.jump(cursor);
-      return;
-    }
+    setSearchOpen(0);
     setParams(
       (current) => {
         const next = new URLSearchParams(current);
@@ -318,7 +326,7 @@ function useDurableChat({
         next.set("chat", target);
         return next;
       },
-      { state: { conversationJump: { sessionId: target, cursor } } },
+      { state: { conversationJump: { sessionId: target, place } } },
     );
   };
   const clearScheduleError = () => {
@@ -349,18 +357,20 @@ function useDurableChat({
   const reading = standing(query);
   useChatFollowsRuns(sessionId);
   const pages = useConversationPages(sessionId, query.data, list);
-  const { jump } = pages;
+  const { open: openPage } = pages;
+  const showFound = useCallback((place: number) => openPage({ place }, true), [openPage]);
   useEffect(() => {
     if (!pendingSearchJump) return;
-    jump(pendingSearchJump);
+    showFound(pendingSearchJump);
     setParams((current) => current, { replace: true, state: null });
-  }, [pendingSearchJump, setParams, jump]);
+  }, [pendingSearchJump, setParams, showFound]);
   // Each jump scrolls and focuses its message once; a refetch or poll never takes focus back from the composer.
   const { jumped } = pages;
   useEffect(() => {
     if (jumped === undefined) return;
     searchTarget.current?.scrollIntoView?.({ block: "center" });
-    searchTarget.current?.focus({ preventScroll: true });
+    // Who goes from place to place in the search keeps the keyboard there.
+    if (!document.activeElement?.closest('[role="search"]')) searchTarget.current?.focus({ preventScroll: true });
   }, [jumped]);
   // Days and times in the calendar's zone, so a conversation and the calendar agree on what "Today" is.
   const zone = useCalendarZone();
@@ -1529,7 +1539,9 @@ function useDurableChat({
     inputSnapshots,
     inside,
     intentNotice,
-    jumpTo,
+    openAt,
+    openSearch,
+    showFound,
     lastMessage,
     lastReply,
     joinsIn,
@@ -1584,7 +1596,6 @@ function useDurableChat({
     setError,
     setScheduleError,
     setScheduleErrorMessage,
-    setSearchOpen,
     setToolLogOpen,
     shareDecision,
     showEnd: toNewest,

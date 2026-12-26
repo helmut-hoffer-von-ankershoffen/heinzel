@@ -167,6 +167,12 @@ export function useConversationPages(
 
   const read = async (way: Reading["way"], asks: Asked, found = false) => {
     const mine = ++asked.current;
+    if (way === "jump" && "place" in asks && shown?.messages.some(({ seq }) => seq === asks.place)) {
+      // It is here already: nothing is read, and nothing around it changes.
+      setReading(null);
+      setLanded({ target: asks.place, jump: mine, found });
+      return;
+    }
     setReading({ way, asked: asks, failed: false });
     try {
       const { data, error, response } = await api.GET("/heinzel/session", {
