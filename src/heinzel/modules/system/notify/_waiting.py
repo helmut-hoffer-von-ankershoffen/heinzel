@@ -10,6 +10,7 @@ __lazy_modules__ = [
     "heinzel.modules.system.notify",
 ]
 
+import logging
 import time
 from datetime import timedelta
 from typing import TYPE_CHECKING
@@ -19,7 +20,9 @@ from heinzel.modules.system.notify import _policy as policy
 from heinzel.modules.system.notify._at_once import ASK_AGAIN, AtOnce
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Sequence
+
+logger = logging.getLogger(__name__)
 
 SEND_FOR = 60.0
 """Seconds the job waits for what goes to chat and to devices before its process ends."""
@@ -39,9 +42,36 @@ class Waiting(AtOnce):
     pause: "Callable[[float], None]" = staticmethod(time.sleep)
     """How it waits for an app; tests replace it."""
 
+    watcher: "Callable[[], int] | None"
+    """Looks for what no one asked about and records it; None where nobody looks."""
+
     if TYPE_CHECKING:
 
         def post_native(self) -> int: ...
+
+    def look(self) -> int:
+        """Run the watcher once an hour (doctor's findings, a newer release); how many notices it reported.
+
+        A minute after it found something for the first time it runs again: only what is still there is told. Its
+        failure is logged, never raised: it must not stop due notices from popping up.
+        """
+        if self.watcher is None:
+            return 0
+        now = self._clock()
+        last = self.store.looked_at()
+        every = LOOK_AGAIN if self.store.first_seen() else LOOK_EVERY
+        if last is not None and now - every < last <= now:
+            return 0
+        self.store.looked(now)
+        try:
+            return self.watcher()
+        except Exception:
+            logger.exception("looking for doctor's findings failed")
+            return 0
+
+    def stood(self, problems: "Sequence[str]") -> set[str]:
+        """Those of `problems` that an earlier look found too; a look counts from when it began (`look`)."""
+        return self.store.stood(self.store.looked_at() or self._clock(), problems, LOOK_AGAIN)
 
     def _wait_for_app(self) -> None:
         """While something is due, wait until an app that said it shows notices says so again, or didn't for too long.
