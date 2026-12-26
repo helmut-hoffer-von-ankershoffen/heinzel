@@ -201,6 +201,7 @@ export const chat = {
   "chatTime.date": "{day}. Go to another day",
   "chatTime.contents": "Contents",
   "chatTime.back": "Back to where you were",
+  "chatTime.back.short": "Back",
   "chatTime.jobs": "{first} and {count} more",
   "chatTime.runs": "{names}, {count} times",
   "chatTime.noWords": "No words",

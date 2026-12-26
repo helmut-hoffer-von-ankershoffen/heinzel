@@ -89,7 +89,8 @@ export function FindBar({
               ? t("chatSearch.count.one")
               : t("chatSearch.count.many", { count: total });
   const list = (listed || asked.all) && total > 0;
-  const tool = "size-9 shrink-0 pointer-coarse:size-11";
+  // All five in one row leave the field room for some words on the narrowest phone.
+  const tool = "size-9 shrink-0 pointer-coarse:h-11 pointer-coarse:w-10";
   return (
     // biome-ignore lint/a11y/useSemanticElements: a form with role="search" is the labelled landmark and submits on Enter
     <form
@@ -153,6 +154,19 @@ export function FindBar({
             >
               <ChevronDown aria-hidden className="size-4" />
             </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className={cn(tool, "aria-expanded:bg-accent")}
+              disabled={total < 2}
+              aria-expanded={listed}
+              aria-label={t(listed ? "chatFind.noList" : "chatFind.list")}
+              title={t(listed ? "chatFind.noList" : "chatFind.list")}
+              onClick={() => setListed(!listed)}
+            >
+              <List aria-hidden className="size-4" />
+            </Button>
           </>
         )}
         <Button
@@ -208,17 +222,6 @@ export function FindBar({
             </label>
           ))}
         </div>
-      )}
-      {!asked.all && total > 1 && (
-        <button
-          type="button"
-          aria-expanded={listed}
-          onClick={() => setListed(!listed)}
-          className="flex min-h-9 w-full items-center gap-2 rounded-lg px-2 text-xs text-muted-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
-        >
-          <List aria-hidden className="size-4" />
-          {t(listed ? "chatFind.noList" : "chatFind.list")}
-        </button>
       )}
       {list && (
         <ol className="max-h-[45dvh] overflow-y-auto overscroll-contain">

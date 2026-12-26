@@ -63,14 +63,20 @@ const open = async (more: Record<string, unknown> = {}) => {
 
 it("goes from the date to a section that is not loaded, and back", async () => {
   const { chat } = await open();
-  fireEvent.click(await chat.findByRole("button", { name: /Go to another day/ }));
+  const date = await chat.findByRole("button", { name: /Go to another day/ });
+  const back = () => chat.queryByRole("button", { name: "Back to where you were" });
+  expect(back()).not.toBeInTheDocument();
+  fireEvent.click(date);
   const panel = within(await screen.findByRole("dialog", { name: "Go back in time" }));
   fireEvent.click(panel.getByRole("button", { name: "First day" }));
   await chat.findByText("Question 0");
   expect(chat.queryByText("Answer 59")).not.toBeInTheDocument();
   await waitFor(() => expect(document.activeElement?.closest("#message-1")).not.toBeNull());
+  // The way back stands beside the date, as long as it leads somewhere.
+  expect(back()?.parentElement).toContainElement(chat.getByRole("button", { name: /Go to another day/ }));
   fireEvent.click(chat.getByRole("button", { name: "Newest messages" }));
   await chat.findByText("Answer 59");
+  expect(back()).not.toBeInTheDocument();
 });
 
 it("tells a screen reader where one is, and goes to the ends by key", async () => {
@@ -87,7 +93,9 @@ it("tells a screen reader where one is, and goes to the ends by key", async () =
 it("shows a heading in the talk, and lets the person change it", async () => {
   const heading = vi.fn(async (request: Request) => ({ ...times, asked: await request.json() }));
   const { chat } = await open({ "/api/heinzel/chat-heading": heading });
-  expect(await chat.findByRole("heading", { name: /· Plum cake$/ })).toBeInTheDocument();
+  const line = await chat.findByRole("heading", { name: /· Plum cake$/ });
+  // It belongs to the bubble, not to the middle of the talk.
+  expect(line.closest("[data-message-time-row]")).toHaveTextContent("Question 59");
   fireEvent.click(chat.getByRole("button", { name: /Go to another day/ }));
   const panel = within(await screen.findByRole("dialog", { name: "Go back in time" }));
   fireEvent.click(panel.getByRole("button", { name: "Rename Plum cake" }));

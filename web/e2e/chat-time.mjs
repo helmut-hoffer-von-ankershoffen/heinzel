@@ -80,6 +80,13 @@ async function journey(width, colorScheme) {
   await until("last week is on the screen, with the way to the end", () => newest.isVisible());
   await picture("3-last-week");
 
+  // The handle leaves the talk alone once nothing moves.
+  if (touch)
+    await until("the handle is gone", () =>
+      chat.locator("[data-time-grip]").evaluate((grip) => getComputedStyle(grip).opacity === "0"),
+    );
+  await picture("3-rests");
+
   // The way back is one press, and leads to the end it came from.
   await back.click();
   await until("it is the end again", async () => !(await newest.isVisible()) && !(await back.isVisible()));

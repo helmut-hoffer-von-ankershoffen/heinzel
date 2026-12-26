@@ -18,7 +18,7 @@ export const LINE = 76;
 /** So near to an end of what is loaded, the next part is read. */
 const AHEAD = 800;
 /** So long after the last movement the grip stays. */
-const STAYS_MS = 1500;
+const STAYS_MS = 1000;
 /** Jumps that follow each other so fast are one: the way back leads to before the first. */
 const ONE_MOVE_MS = 8000;
 /** The talk is on the screen before its times are asked for. */

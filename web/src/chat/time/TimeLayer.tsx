@@ -1,5 +1,6 @@
-// What lies over the talk to get around in it by time: the date on top, which opens the month and the contents, the
-// rail at the edge, and the ways back at the bottom. A talk of one section has none of it.
+// What lies over the talk to get around in it by time: the date on top, which opens the month and the contents, the way
+// back beside it, the rail at the edge, and the way to the newest message at the bottom. A talk of one section has no
+// date and no rail.
 import { ArrowDown, ChevronDown, Undo2 } from "lucide-react";
 import {
   type ReactNode,
@@ -18,6 +19,7 @@ import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { addDays } from "@/layout/agendaModel";
 import { dayHeading, dayOf, useNow } from "@/lib/dayTime";
+import { cn } from "@/lib/utils";
 import { sectionAt } from "./axis";
 import { Contents } from "./Contents";
 import { FindBar } from "./FindBar";
@@ -28,6 +30,10 @@ import { useFind } from "./useFind";
 import { dayShort } from "./words";
 
 const HOUR = 3_600_000;
+
+/** The date and the way back: small to look at, 44 px high to a finger. */
+const PILL =
+  "pointer-events-auto relative flex h-7 items-center gap-1 rounded-full border border-border bg-popover px-3 text-xs font-medium text-muted-foreground shadow-sm before:absolute before:inset-x-0 before:-inset-y-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 type Quick = { words: string; go: () => void };
 
@@ -137,7 +143,7 @@ function DateButton({
       aria-expanded={open}
       aria-label={t("chatTime.date", { day: dayHeading(at, now, zone) })}
       onClick={onOpen}
-      className="pointer-events-auto relative flex h-7 items-center gap-1 rounded-full border border-border bg-popover px-3 text-xs font-medium text-muted-foreground shadow-sm before:absolute before:inset-x-0 before:-inset-y-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className={PILL}
     >
       {dayShort(at, now, zone)}
       <ChevronDown aria-hidden className="size-3" />
@@ -145,40 +151,44 @@ function DateButton({
   );
 }
 
-const ROUND = "pointer-events-auto size-11 rounded-full bg-popover shadow-md";
-
-/** To the newest message, and to where one came from; only while there is somewhere to go. */
-function Ways({ time, away }: { time: ChatTime; away: boolean }) {
-  const { goBack, spot, toEnd } = time;
-  const seen = useSyncExternalStore(spot.subscribe, spot.now);
+/** To where one came from, beside the date; only while there is somewhere to go. */
+function BackButton({ time }: { time: ChatTime }) {
+  const { goBack, spot } = time;
+  const back = useSyncExternalStore(spot.subscribe, () => spot.now().back);
+  if (!back) return null;
   return (
-    <div className="pointer-events-none absolute right-5 bottom-3 z-10 flex flex-col gap-2 pointer-coarse:right-12">
-      {seen.back && (
-        <Button
-          type="button"
-          size="icon"
-          variant="outline"
-          className={ROUND}
-          aria-label={t("chatTime.back")}
-          title={t("chatTime.back")}
-          onClick={goBack}
-        >
-          <Undo2 aria-hidden className="size-5" />
-        </Button>
-      )}
-      {(away || !seen.atEnd) && (
-        <Button
-          type="button"
-          size="icon"
-          variant="outline"
-          className={ROUND}
-          aria-label={t("durable.newest")}
-          title={t("durable.newest")}
-          onClick={toEnd}
-        >
-          <ArrowDown aria-hidden className="size-5" />
-        </Button>
-      )}
+    <button
+      type="button"
+      aria-label={t("chatTime.back")}
+      title={t("chatTime.back")}
+      onClick={goBack}
+      className={cn(PILL, "gap-1")}
+    >
+      <Undo2 aria-hidden className="size-3" />
+      {t("chatTime.back.short")}
+    </button>
+  );
+}
+
+/** To the newest message; only while it is out of sight. */
+function NewestButton({ time, away }: { time: ChatTime; away: boolean }) {
+  const { spot, toEnd } = time;
+  const atEnd = useSyncExternalStore(spot.subscribe, () => spot.now().atEnd);
+  if (!away && atEnd) return null;
+  return (
+    // On a phone it leaves the edge to the grip.
+    <div className="pointer-events-none absolute right-5 bottom-3 z-10 pointer-coarse:right-12">
+      <Button
+        type="button"
+        size="icon"
+        variant="outline"
+        className="pointer-events-auto size-11 rounded-full bg-popover shadow-md"
+        aria-label={t("durable.newest")}
+        title={t("durable.newest")}
+        onClick={toEnd}
+      >
+        <ArrowDown aria-hidden className="size-5" />
+      </Button>
     </div>
   );
 }
@@ -258,14 +268,15 @@ export function TimeLayer({
             />
           </div>
         )}
-        {time.walks && search.open === 0 && (
-          <div className="pointer-events-none absolute inset-x-0 top-2 z-10 flex justify-center">
-            <DateButton time={time} open={open} onOpen={() => setOpen(!open)} button={button} />
+        {search.open === 0 && (
+          <div className="pointer-events-none absolute inset-x-0 top-2 z-10 flex justify-center gap-2">
+            {time.walks && <DateButton time={time} open={open} onOpen={() => setOpen(!open)} button={button} />}
+            <BackButton time={time} />
           </div>
         )}
         {children}
         {time.walks && <Rail time={time} marks={search.open > 0 ? find.places : undefined} />}
-        <Ways time={time} away={away} />
+        <NewestButton time={time} away={away} />
       </div>
       {open &&
         (sheet ? (

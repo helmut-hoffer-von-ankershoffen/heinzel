@@ -381,7 +381,13 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
             </div>
           );
           const timed = message.at ? (
-            <MessageTime at={message.at} own={own} tabbable={index === newestTimed} zone={zone}>
+            <MessageTime
+              at={message.at}
+              own={own}
+              tabbable={index === newestTimed}
+              zone={zone}
+              above={<SectionLine time={time} place={message.seq} firstOfDay={dayStartAt.has(index)} />}
+            >
               {bubble}
             </MessageTime>
           ) : (
@@ -399,7 +405,6 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
                 found && "rounded border-2 border-primary p-2 outline-none ring-2 ring-primary/30",
               )}
             >
-              <SectionLine time={time} place={message.seq} firstOfDay={dayStartAt.has(index)} />
               {speaker === "heinzel" && (
                 <HeinzelAvatar
                   view="bust"

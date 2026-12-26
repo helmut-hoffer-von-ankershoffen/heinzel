@@ -251,7 +251,7 @@ export function Rail({ time, marks = NONE }: { time: ChatTime; marks?: readonly 
         style={{ transform: `translateY(${(look && drags ? look.y : here) * (height - 44)}px)` }}
         className={cn(
           "absolute top-0 right-1 hidden h-11 w-9 touch-none items-center justify-center rounded-full border border-border bg-popover text-muted-foreground shadow-md",
-          "transition-opacity duration-200 pointer-coarse:flex",
+          "transition-opacity duration-200 pointer-coarse:flex group-focus-visible/rail:pointer-events-auto group-focus-visible/rail:opacity-100",
           seen.moves || drags ? "pointer-events-auto opacity-100" : "pointer-events-none opacity-0",
         )}
       >

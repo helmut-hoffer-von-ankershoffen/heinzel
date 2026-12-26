@@ -40,6 +40,7 @@ export function MessageTime({
   own,
   tabbable = true,
   zone,
+  above,
   children,
 }: {
   at: string;
@@ -47,6 +48,8 @@ export function MessageTime({
   /** The one message the Tab key reaches (the newest); the others are reached with the arrow keys. */
   tabbable?: boolean;
   zone?: string;
+  /** The line of a section that begins here (chat/time/SectionLine): it has the time already. */
+  above?: ReactNode;
   children: ReactNode;
 }) {
   const id = useId();
@@ -69,7 +72,7 @@ export function MessageTime({
       aria-describedby={id}
       data-message-time-row=""
       className={cn(
-        "relative min-h-11 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        "relative min-h-11 rounded-lg [&:has(>[data-section-line])>[data-message-time]]:hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
         TIME_ROOM,
       )}
       onPointerEnter={(event) => event.pointerType === "mouse" && setHover(true)}
@@ -106,6 +109,7 @@ export function MessageTime({
       <time id={id} dateTime={at} className="sr-only">
         {fullMoment(at, zone)}
       </time>
+      {above}
       {shown && (
         <span
           aria-hidden="true"
