@@ -55,7 +55,8 @@ respect the person's current installation without inventing publisher trust or e
   record must come out of the same folder (path and inode), entries, modes, links and bytes with another disk number
   macOS gives, read in one walk that also gives the current fingerprint. Then the current one is recorded, with a
   receipt, under the gates and locks of item 1 below. This holds for every tool hz verified, also a build no release
-  names. On other systems nothing is told this way (amended 26 Dec).
+  names. The background service looks for it once at its start, so nobody has to ask for a repair after a restart. On
+  other systems nothing is told this way (amended 26 Dec).
 - A tool that differs from its record would hold every automatic update until a person reinstalls it, although a
   crash, a kill or a uv run by hand usually leaves a consistent tool. So the record of such a tool may be recorded
   again from a proof read from the tool itself, without starting it. All of it must hold:

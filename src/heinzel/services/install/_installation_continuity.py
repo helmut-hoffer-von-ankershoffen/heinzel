@@ -20,6 +20,7 @@ from heinzel.services.install._continuity_records import DIRECTORY as _DIRECTORY
 from heinzel.services.install._continuity_records import FLAGS as _FLAGS
 from heinzel.services.install._continuity_records import PENDING as _PENDING
 from heinzel.services.install._continuity_records import RECORD as _RECORD
+from heinzel.services.install._continuity_records import private_record
 from heinzel.services.install._interpreter_refusal import external_parents
 from heinzel.services.install._interpreter_refusal import unverified as _unverified
 from heinzel.services.install._unsettled import UnsettledError
@@ -521,27 +522,15 @@ def matches(prefix: Path, authority: Callable[[], object], *, pending: bool = Fa
         try:
             if not pending and _pending_exists(directory):
                 return False
-            fd = os.open(_RECORD, _FLAGS, dir_fd=directory)
-            try:
-                info = os.fstat(fd)
-                if (
-                    not stat.S_ISREG(info.st_mode)
-                    or info.st_uid != os.getuid()
-                    or info.st_mode & 0o077
-                    or info.st_nlink != 1
-                ):
-                    return False
-                stored = os.read(fd, 128)
-                if _identity(info) != _identity(os.fstat(fd)):
-                    return False
-            finally:
-                os.close(fd)
+            if (found := private_record(directory)) is None:
+                return False
+            stored, info = found
             current = fingerprint(prefix, authority)
             return (
                 _identity(os.stat(_RECORD, dir_fd=directory, follow_symlinks=False)) == _identity(info)
                 and _identity(os.fstat(directory)) == _identity(prefix.stat())
                 and (pending or not _pending_exists(directory))
-                and stored == (current + "\n").encode("ascii")
+                and stored == current + "\n"
             )
         finally:
             os.close(directory)

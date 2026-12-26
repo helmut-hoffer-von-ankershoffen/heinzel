@@ -443,7 +443,7 @@ class ResidentService:
             stop.set()
 
         self._proof = StartProof(self, held) if manager_bound else None
-        self._owed = OwedProof(self._kernel, self.state_dir.parent, self._clock, self.change_left)
+        self._owed = OwedProof(self._kernel, self.state_dir.parent, self._clock, self.change_left, starts=manager_bound)
         count = 0
         with Wakeups(drain) as wakeups:
             try:

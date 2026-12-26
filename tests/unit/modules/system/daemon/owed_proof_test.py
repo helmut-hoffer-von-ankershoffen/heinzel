@@ -70,6 +70,17 @@ def test_the_proof_is_asked_for_every_hour_until_it_holds_with_automatic_updates
     assert len(asked) == 5
 
 
+def test_a_start_of_the_service_asks_once_though_nothing_is_owed(daemon):
+    state, look, asked, _ = daemon
+    look.keeper._starts = True
+    for _ in range(125):
+        look(minutes=1)
+    assert asked == [NOW + MINUTE]
+    write_left_proof(state, LeftProof("0.4.0"))
+    look()
+    assert len(asked) == 2  # the hour counts for a proof that is owed, not for the start
+
+
 def test_a_change_that_ended_half_way_is_finished_at_once_and_tried_every_few_minutes(daemon):
     state, look, asked, _ = daemon
     left = [True]

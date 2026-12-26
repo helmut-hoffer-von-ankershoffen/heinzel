@@ -6,21 +6,20 @@ from collections.abc import Callable
 from pathlib import Path
 
 from heinzel.services.install import _installation_continuity as continuity
-from heinzel.services.install._continuity_records import DIRECTORY
+from heinzel.services.install._continuity_records import DIRECTORY, RECORD, private_record
 from heinzel.spec._errors import HeinzelError
 
 DISKS = range(0x1000000, 0x1000000 + 48)
 """The device numbers of macOS's disks: major 1, and a minor counted from zero as disks and volumes turn up."""
 
 
-def restarted(
-    prefix: Path, authority: Callable[[], object], *, stored: str, expected: str, platform: str = sys.platform
-) -> bool:
-    """Whether `stored` is the tool with the fingerprint `expected`, recorded before the computer started again.
+def restarted(prefix: Path, authority: Callable[[], object], *, expected: str, platform: str = sys.platform) -> bool:
+    """Whether the tool's record is of the tool with the fingerprint `expected`, before the computer started again.
 
     macOS numbers its disks anew at every start, and a fingerprint counts the folder's device. So the record of an
-    unchanged tool can stop matching at a restart. This tells that case from every other: `stored` must come out of
-    the same path, inode, entries, modes, links and bytes with another disk number macOS gives (`DISKS`).
+    unchanged tool can stop matching at a restart. This tells that case from every other: the record must be one hz
+    trusts (`private_record`) and come out of the same path, inode, entries, modes, links and bytes with another disk
+    number macOS gives (`DISKS`). A second reading, of the plain fingerprint, must agree with the first.
     Anywhere else than on macOS nothing is said to match.
 
     Raises:
@@ -29,13 +28,23 @@ def restarted(
     if platform != "darwin":
         return False
     try:
-        target = authority()
         continuity.physical_prefix(prefix, private=True)
-        current, others = continuity.agreed(authority, target, lambda: _on_every_disk(prefix))
+        directory = os.open(prefix, DIRECTORY)
+        try:
+            found = private_record(directory)
+            if found is None:
+                return False
+            current, others = _on_every_disk(prefix)
+            if current != expected or found[0] not in {f"{other}\n" for other in others}:
+                return False
+            again = os.stat(RECORD, dir_fd=directory, follow_symlinks=False)
+            unmoved = continuity.identity(again) == continuity.identity(found[1])
+            return unmoved and continuity.fingerprint(prefix, authority) == expected
+        finally:
+            os.close(directory)
     except (OSError, ValueError) as exc:
         msg = "Cannot inspect the owned installation safely."
         raise HeinzelError(msg) from exc
-    return current == expected and stored in others
 
 
 def _on_every_disk(prefix: Path) -> tuple[str, frozenset[str]]:

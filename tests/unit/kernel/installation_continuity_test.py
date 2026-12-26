@@ -1216,13 +1216,12 @@ def _recorded_on_another_disk(tool, disk):
     return observation.hash.hexdigest()
 
 
-def _restarted(tool, stored, *, expected=None, platform="darwin"):
+def _restarted(tool, stored, *, expected=None, platform="darwin", mode=0o600):
+    record = tool.prefix / ".heinzel-startup-state"
+    record.write_text(stored + "\n")
+    record.chmod(mode)
     return _continuity_restart.restarted(
-        tool.prefix,
-        tool._continuity_authority,
-        stored=stored,
-        expected=expected or tool.startup_fingerprint(),
-        platform=platform,
+        tool.prefix, tool._continuity_authority, expected=expected or tool.startup_fingerprint(), platform=platform
     )
 
 
@@ -1240,6 +1239,40 @@ def test_a_restart_that_only_renumbered_the_disk_is_told_from_every_change(tool,
     assert not _restarted(tool, stored, expected="a" * 64)  # not the generation the caller will record
     assert not _restarted(tool, tool.startup_fingerprint())  # the disk kept its number: nothing to explain
     assert not _restarted(tool, _recorded_on_another_disk(tool, 0x2000001))  # no disk of this Mac
+
+
+@pytest.mark.parametrize("mode", [0o644, 0o666, 0o620])
+def test_a_record_others_can_open_speaks_for_no_tool(tool, disk, mode):
+    assert not _restarted(tool, _recorded_on_another_disk(tool, disk), mode=mode)
+
+
+def test_a_record_with_a_second_name_or_behind_a_link_speaks_for_no_tool(tool, disk, tmp_path):
+    assert _restarted(tool, _recorded_on_another_disk(tool, disk))
+    record, expected = tool.prefix / ".heinzel-startup-state", tool.startup_fingerprint()
+
+    def said():
+        return _continuity_restart.restarted(
+            tool.prefix, tool._continuity_authority, expected=expected, platform="darwin"
+        )
+
+    os.link(record, tmp_path / "second-name")
+    assert not said()
+    record.unlink()
+    record.symlink_to(tmp_path / "second-name")
+    with pytest.raises(HeinzelError, match="safely"):
+        said()
+
+
+def test_a_tool_that_changes_between_the_two_readings_is_not_the_same(tool, disk, monkeypatch):
+    stored, read = _recorded_on_another_disk(tool, disk), _continuity_restart._on_every_disk
+
+    def then_changed(prefix):
+        found = read(prefix)
+        (tool.prefix / "lib/site-packages/example/__init__.py").write_text("changed meanwhile")
+        return found
+
+    monkeypatch.setattr(_continuity_restart, "_on_every_disk", then_changed)
+    assert not _restarted(tool, stored)
 
 
 @pytest.mark.parametrize("change", ["bytes", "mode", "added", "removed", "folder"])

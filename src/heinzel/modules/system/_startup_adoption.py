@@ -250,6 +250,20 @@ def adopt(  # noqa: PLR0913 - the tool, its folders, and the proof's knobs, all 
         return _refused(f"the tool could not be checked ({type(exc).__name__}: {exc})")
 
 
+def adopt_restarted(installation: Installation, state: Path) -> Adoption:
+    """Record the tool again if only a restart of the computer renumbered its disk; proves nothing else, never raises.
+
+    The caller holds the lock its update would hold. Nothing is asked from a server.
+    """
+    try:
+        blocked = _blocked(installation, state, frozenset())
+        if blocked is None:
+            blocked, _ = _restarted(installation, state, datetime.now(UTC), frozenset())
+    except Exception as exc:  # noqa: BLE001 - as in `adopt`
+        return _refused(f"the tool could not be checked ({type(exc).__name__}: {exc})")
+    return blocked or Adoption(adopted=False, reason="The tool changed since it was recorded.")
+
+
 def adopt_locked(
     installation: Installation, state: Path, data: Path, tolerated: frozenset[Path] = frozenset()
 ) -> Adoption:
@@ -385,11 +399,11 @@ def _adopt(  # noqa: PLR0913 - what `adopt` takes
     release_core: Wheel = wheel_core,
     recorded: bool = False,
 ) -> Adoption:
-    blocked = _blocked(installation, state, tolerated, recorded=recorded)
-    if blocked is None:
-        blocked = _restarted(installation, state, now(), tolerated)
-    if blocked is not None:
-        return blocked
+    answer, changed = _blocked(installation, state, tolerated, recorded=recorded), False
+    if answer is None:
+        answer, changed = _restarted(installation, state, now(), tolerated)
+    if answer is not None:
+        return answer
     fingerprint = installation.startup_fingerprint()
     attempt = attempt_path(state, fingerprint)
     earlier, moment = _note(attempt), now()
@@ -398,7 +412,7 @@ def _adopt(  # noqa: PLR0913 - what `adopt` takes
     held = _held(earlier, moment, from_wheel=from_wheel)
     if held is not None:
         return _refused(held, undecided=earlier.get("status") != "refused")
-    facts = _facts(installation, fingerprint, earlier, moment)
+    facts = _facts(installation, fingerprint, earlier, moment) | ({RESTARTED: False} if changed else {})
     trusted = _lookup(version, data, published, release_core if from_wheel else None)
     if isinstance(trusted, str):
         return _refused(trusted, undecided=True)
@@ -413,34 +427,59 @@ def _adopt(  # noqa: PLR0913 - what `adopt` takes
 
 def _restarted(
     installation: Installation, state: Path, moment: datetime, tolerated: frozenset[Path]
-) -> Adoption | None:
-    """Record an unchanged tool again after a restart of the computer; None when it is not that.
+) -> tuple[Adoption | None, bool]:
+    """Record an unchanged tool again after a restart of the computer; else None, and whether it surely is not that.
 
     macOS gives its disks new numbers at every start, and the record counts the disk's. Nothing needs to be proven
     from a release then: the old record itself comes out of today's bytes with another disk number. This holds for
-    every tool hz verified, also one from a build that no release names.
+    every tool hz verified, also one from a build that no release names. The answer hangs on the record and the bytes
+    alone, so the note of this state keeps a no, and such a tool is not read for it again.
     """
-    stored, restarted = _old_record(installation.prefix), getattr(installation, "startup_state_restarted", None)
-    if stored is None or not callable(restarted):  # a published release's updater has its own, older installation
-        return None
+    look = getattr(installation, "startup_state_restarted", None)
+    if not callable(look):  # a published release's updater has its own, older installation
+        return None, False
+    stored = _old_record(installation.prefix)
     try:
         fingerprint = installation.startup_fingerprint()
-        if not restarted(stored=stored, expected=fingerprint):
-            return None
+        attempt = attempt_path(state, fingerprint)
+        note = _note(attempt)
+        known = note.get(RESTARTED) if note.get("previous_record") == stored else None
+        if known is True and (until := _time(note.get("until"))) is not None and until > moment:
+            return _refused(f"the unchanged tool is recorded again after {until.isoformat()}", undecided=True), False
+        if known is False or not look(expected=fingerprint):
+            if note and known is None:
+                _write(attempt, note | {"previous_record": stored, RESTARTED: False}, str(note.get("status")))
+            return None, True
     except HeinzelError:  # the ordinary proof looks too, and says what is wrong
-        return None
-    receipt = receipt_path(state, fingerprint)
-    facts = _facts(installation, fingerprint, {}, moment) | {"proven": {"restarted": True}}
+        return None, False
+    return _record_restarted(installation, state, _facts(installation, fingerprint, note, moment), tolerated), False
+
+
+def _record_restarted(
+    installation: Installation, state: Path, facts: dict[str, object], tolerated: frozenset[Path]
+) -> Adoption:
+    """Record the unchanged tool again; what an earlier proof of the same state found stays in its receipt."""
+    fingerprint = cast("str", facts["fingerprint"])
+    attempt, receipt = attempt_path(state, fingerprint), receipt_path(state, fingerprint)
+    earlier = _note(receipt)
+    proven = earlier.get("proven") if earlier.get("status") == "adopted" else None
+    kept = cast("dict[str, object]", proven) if isinstance(proven, dict) else {}
+    facts |= {"proven": kept | {RESTARTED: True}}
     _write(receipt, facts, "proven")
     failure = _record(installation, state, fingerprint, tolerated)
-    if failure is not None:
-        _write(receipt, facts | {"reason": failure[0]}, "not-recorded")
-        return _refused(f"the unchanged tool could not be recorded now ({failure[0]})", undecided=True)
-    _write(receipt, facts, "adopted")
-    with suppress(OSError):
-        attempt_path(state, fingerprint).unlink()
-    log_event(logger, "install.startup.restarted", fingerprint=fingerprint, receipt=receipt.name)
-    return Adoption(adopted=True, receipt=receipt)
+    if failure is None:
+        _write(receipt, facts, "adopted")
+        with suppress(OSError):
+            attempt.unlink()
+        log_event(logger, "install.startup.restarted", fingerprint=fingerprint, receipt=receipt.name)
+        return Adoption(adopted=True, receipt=receipt)
+    reason, passing = failure
+    _write(receipt, facts | {"reason": reason}, "not-recorded")
+    reason = f"the unchanged tool could not be recorded now ({reason})"
+    if passing:
+        return _refused(reason, undecided=True)
+    hold = RETRY_HOLD if cast("int", facts["count"]) < QUICK_RETRIES else LONG_HOLD
+    return _later(attempt, facts | {RESTARTED: True}, reason, hold)
 
 
 def _walk(
@@ -487,3 +526,7 @@ def _walk(
         return _later(attempt, facts, f"the proven tool could not be recorded ({reason})", RETRY_HOLD)
     attempt.unlink()
     return _refused(f"the proven tool could not be recorded now ({reason})", undecided=True)
+
+
+RESTARTED = "restarted"
+"""In a note and a receipt: whether the record is of the same files before a restart of the computer."""

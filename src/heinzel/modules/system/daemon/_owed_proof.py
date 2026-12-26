@@ -3,6 +3,7 @@
 `hz system update` finishes also when the files it installed never held still long enough to be compared, and notes
 that. The web server asks for the proof at its automatic check, but there is none with automatic updates off or without
 that server. So the background service asks as well, once an hour until it holds, whatever the update settings say.
+It also asks once at its start: macOS may have renumbered the disk, and then the unchanged tool is recorded again.
 
 A change that ended half way (its process was killed, or an older hz gave up after uv) holds every job until somebody
 finishes it. The background service starts all the same, so it does what `hz system doctor fix` would, at its start and
@@ -33,9 +34,19 @@ class OwedProof:
     """Asked at every round of the loop; costs one look at two files while nothing is left to do."""
 
     def __init__(
-        self, kernel: Kernel, state: Path, clock: Callable[[], datetime], left: Callable[[], bool] = lambda: False
+        self,
+        kernel: Kernel,
+        state: Path,
+        clock: Callable[[], datetime],
+        left: Callable[[], bool] = lambda: False,
+        *,
+        starts: bool = False,
     ) -> None:
-        """For the note in the state folder `state`; `left` says whether a change ended half way."""
+        """For the note in the state folder `state`; `left` says whether a change ended half way.
+
+        `starts`: the first look asks in any case, for what a restart of the computer changed.
+        """
+        self._starts = starts
         self._kernel, self._note, self._clock, self._left = kernel, state / UNPROVEN, clock, left
         self._asked: datetime | None = None
         self._thread: threading.Thread | None = None
@@ -55,7 +66,8 @@ class OwedProof:
         if self._thread is not None and self._thread.is_alive():
             return self._left_change
         self._left_change = self._left()
-        if not self._left_change and not self._note.is_file():
+        starts, self._starts = self._starts, False
+        if not starts and not self._left_change and not self._note.is_file():
             self._asked = None
             return False
         now = self._clock()

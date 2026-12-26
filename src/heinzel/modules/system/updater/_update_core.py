@@ -409,9 +409,14 @@ class UpdateCore:
         return self._state.folder if isinstance(self._state, FileInstallationState) else None
 
     def prove_left(self, now: datetime) -> bool | None:
-        """Make up for a proof an update still owes; None when none is due, else whether it holds now."""
+        """Make up for a proof an update still owes; None when none is due, else whether it holds now.
+
+        With nothing owed only a restart of the computer is made up for: the background service asks once at its start.
+        """
         folder = self._proof_folder()
         owed = None if folder is None else left_proof(folder)
+        if folder is not None and owed is None:
+            return self._prove_restarted(folder)
         if folder is None or owed is None or not owed.open(now):
             return None
         with self._across_processes("automatic"):
@@ -426,6 +431,15 @@ class UpdateCore:
             write_left_proof(folder, None if proven else owed.later(now))
         log_event(log, "update.unproven.settled", outcome="ok" if proven else "deferred", version=owed.version)
         return proven
+
+    def _prove_restarted(self, folder: Path) -> bool | None:
+        """Record an unchanged tool again after a restart of the computer; None when that is not what differs."""
+        if self._installation.startup_state_matches():
+            return None
+        from heinzel.modules.system._startup_adoption import adopt_restarted  # noqa: PLC0415 - only then
+
+        with self._across_processes("automatic"):
+            return adopt_restarted(self._installation, folder).adopted or None
 
     def _follow_plugins(self, *, settled: bool = False) -> None:
         """Record where the installed plugins are now, so `hz system plugin restore` offers these versions.

@@ -30,13 +30,13 @@ class ToolFingerprints:
         """
         return _installation_continuity.fingerprints(self.prefix, self._continuity_authority)
 
-    def startup_state_restarted(self, *, stored: str, expected: str) -> bool:
-        """Whether `stored` recorded the tool, now `expected`, before a restart that gave its disk another number.
+    def startup_state_restarted(self, *, expected: str) -> bool:
+        """Whether the record is of the tool, now `expected`, before a restart that gave its disk another number.
 
         Raises:
             HeinzelError: If the installation cannot be inspected safely.
         """
-        return _continuity_restart.restarted(self.prefix, self._continuity_authority, stored=stored, expected=expected)
+        return _continuity_restart.restarted(self.prefix, self._continuity_authority, expected=expected)
 
     def drop_startup_pending(self) -> None:
         """Remove the pending marker of a change that is over, though its new state could not be recorded.

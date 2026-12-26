@@ -887,26 +887,130 @@ def test_doctor_fix_falls_back_to_the_guided_reinstall_with_the_reason_when_the_
     assert "stray.py is a file no package lists" in second.problem
 
 
-def test_an_unchanged_tool_is_recorded_again_after_a_restart_without_any_release(stale, monkeypatch):
-    """macOS renumbers its disks at a restart: a build no release names stayed "degraded" for good after one."""
+def on_disk(prefix: Path, disk: int) -> str:
+    """The fingerprint the same tool had on a disk with the number `disk`."""
+    observation = _installation_continuity.Observation(prefix)
+    observation.hash.update(f"{disk}:{prefix.stat().st_ino}\0".encode("ascii"))
+    root = os.open(prefix, os.O_RDONLY)
+    try:
+        observation.visit(root, "")
+    finally:
+        os.close(root)
+    return observation.hash.hexdigest()
+
+
+def another_disk(prefix: Path) -> int:
+    return next(number for number in (0x1000011, 0x1000012) if number != prefix.stat().st_dev)
+
+
+@pytest.fixture
+def looks(monkeypatch):
+    """Each reading of the tool for a restart, on any system as if on macOS."""
     monkeypatch.setitem(_continuity_restart.restarted.__kwdefaults__, "platform", "darwin")
-    stale.forget_wheel()
-    disk = next(number for number in (0x1000011, 0x1000012) if number != stale.prefix.stat().st_dev)
-    observation = _installation_continuity.Observation(stale.prefix)
-    observation.hash.update(f"{disk}:{stale.prefix.stat().st_ino}\0".encode("ascii"))
-    root = os.open(stale.prefix, os.O_RDONLY)
-    observation.visit(root, "")
-    os.close(root)
-    before = observation.hash.hexdigest()
-    stale.record.write_text(before + "\n")
+    read, seen = _continuity_restart._on_every_disk, []
+    monkeypatch.setattr(_continuity_restart, "_on_every_disk", lambda prefix: seen.append(1) or read(prefix))
+    return seen
+
+
+@pytest.fixture
+def restarted(stale, looks):
+    """The tool exactly as recorded, but its disk had another number then."""
+    stale.record.write_text(on_disk(stale.prefix, another_disk(stale.prefix)) + "\n")
     assert not stale.installation.startup_state_matches()
-    result = stale.adopt()  # `published` fails the test when a release is asked for
+    return stale
+
+
+def test_an_unchanged_tool_is_recorded_again_after_a_restart_without_any_release(restarted):
+    """macOS renumbers its disks at a restart: a build no release names stayed "degraded" for good after one."""
+    restarted.forget_wheel()
+    before = restarted.record.read_text().strip()
+    result = restarted.adopt()  # `published` fails the test when a release is asked for
     assert result.adopted
-    assert stale.installation.startup_state_matches()
-    (receipt,) = stale.receipts()
+    assert restarted.installation.startup_state_matches()
+    (receipt,) = restarted.receipts()
     assert (receipt["status"], receipt["proven"], receipt["previous_record"]) == (
         "adopted",
         {"restarted": True},
         before,
     )
-    assert stale.attempts() == []
+    assert restarted.attempts() == []
+
+
+@pytest.mark.parametrize("mode", [0o600, 0o666])
+def test_a_changed_tool_is_never_adopted_as_restarted_whatever_its_record_says(restarted, mode):
+    """A record others may write could be made to fit any tool: it vouches for none."""
+    restarted.forget_wheel()
+    (restarted.site / "heinzel" / "__init__.py").write_text("VERSION = 'by hand'\n")
+    if mode == 0o666:  # made to fit, by whoever could write it
+        restarted.record.write_text(on_disk(restarted.prefix, another_disk(restarted.prefix)) + "\n")
+    restarted.record.chmod(mode)
+    before = restarted.record.read_bytes()
+    assert not restarted.adopt(lambda version: None).adopted
+    assert restarted.record.read_bytes() == before
+
+
+@pytest.mark.parametrize("when", ["before", "during"])
+@pytest.mark.parametrize("gate", ["state/daemon/mutation-pending.json", "tools/heinzel/.heinzel-startup-pending"])
+def test_a_change_under_way_keeps_the_record_after_a_restart(restarted, gate, when, monkeypatch):
+    path, before = restarted.root / gate, restarted.record.read_bytes()
+
+    def begin():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("{}")
+        path.chmod(0o600)
+
+    said = _continuity_restart.restarted
+
+    def meanwhile(*args, **kwargs):
+        answer = said(*args, **kwargs)
+        begin()
+        return answer
+
+    if when == "before":
+        begin()
+    else:
+        monkeypatch.setattr(_continuity_restart, "restarted", meanwhile)
+    result = restarted.adopt()
+    assert not result.adopted
+    assert result.undecided
+    assert restarted.record.read_bytes() == before
+
+
+def test_what_the_release_proved_stays_known_when_a_disk_number_comes_back(stale, looks):
+    assert stale.adopt().adopted  # by the release's wheel
+    (first,) = stale.receipts()
+    stale.record.write_text(on_disk(stale.prefix, another_disk(stale.prefix)) + "\n")
+    assert stale.adopt().adopted
+    (second,) = stale.receipts()
+    assert second["proven"] == first["proven"] | {"restarted": True}
+
+
+def test_a_changed_tool_is_read_for_a_restart_only_once(stale, looks):
+    (stale.site / "heinzel" / "__init__.py").write_text("VERSION = 'by hand'\n")
+    for _ in range(4):
+        assert not stale.adopt().adopted
+    assert len(looks) == 1
+
+
+def test_a_record_that_cannot_be_written_is_tried_again_later(restarted, looks, monkeypatch):
+    def fails(_self, *, expected):
+        msg = f"The record of {expected[:4]} could not be written."
+        raise HeinzelError(msg)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(type(restarted.installation), "record_startup_state", fails)
+        assert [restarted.adopt().adopted for _ in range(4)] == [False] * 4
+        assert len(looks) == 1
+    restarted.hours = 24 * 40
+    assert restarted.adopt().adopted
+
+
+def test_the_look_at_the_start_of_the_service_records_only_what_a_restart_renumbered(restarted):
+    look = _startup_adoption.adopt_restarted
+    assert look(restarted.installation, restarted.state).adopted
+    assert restarted.installation.startup_state_matches()
+    assert not look(restarted.installation, restarted.state).adopted  # nothing differs any more
+    (restarted.site / "heinzel" / "__init__.py").write_text("VERSION = 'by hand'\n")
+    before = restarted.record.read_bytes()
+    assert not look(restarted.installation, restarted.state).adopted
+    assert restarted.record.read_bytes() == before
