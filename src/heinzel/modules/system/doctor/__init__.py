@@ -276,7 +276,8 @@ def activity(
     report = _activity.read_report(settings.state_dir)
     result = _activity.overview(report, next(w for w in WINDOWS if w == window), pid)
     roots = {process.facts.pid: f"hz {process.facts.role}" for process in report.processes}
-    return result.model_copy(update={"compute": _compute.current(roots, window)})
+    result = result.model_copy(update={"compute": _compute.current(roots, window)})
+    return _activity.explained(result, _activity.clock())
 
 
 @module.widget(source="activity", name="process-activity", refresh="1m", order=610, detail=_activity.DETAIL)

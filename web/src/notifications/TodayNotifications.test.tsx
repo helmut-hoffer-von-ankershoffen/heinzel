@@ -2,6 +2,8 @@ import { render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SchemaNotice } from "@/api/client";
+import { keys } from "@/api/keys";
+import { askDoctorAgain } from "@/api/queries";
 import { Providers, queryClient } from "@/app/providers";
 import { mockApi } from "@/test/render";
 import { TodayNotifications } from "./TodayNotifications";
@@ -56,5 +58,43 @@ describe("Today's notifications", () => {
     await waitFor(() => expect(screen.queryByRole("link", { name: /hz 0\.9\.28 is available/ })).toBeNull());
     expect(screen.queryByRole("heading", { name: /notifications/i })).toBeNull();
     expect(localStorage.getItem("hz.notify.seen")).toBeNull(); // read stays the person's own action
+  });
+
+  it("drops the doctor's notice once a check it names is solved, though another still fails", async () => {
+    const doctor: SchemaNotice = {
+      ...release,
+      kind: "doctor",
+      title: "Your profile isn't complete",
+      key: "doctor:degraded:org: profile|system.daemon: disk",
+      resolve_when: { checks_up: ["org: profile", "system.daemon: disk"] },
+    };
+    let profile = "degraded";
+    mockApi({
+      "/api/system/notify/list": { notices: [doctor], waiting: 0, native: "" },
+      "/api/system/doctor": () => ({
+        status: "degraded",
+        checks: {
+          org: [{ name: "profile", status: profile }],
+          "system.daemon": [{ name: "disk", status: "degraded" }],
+        },
+        headline: null,
+      }),
+    });
+    const client = queryClient();
+    render(
+      <Providers client={client}>
+        <MemoryRouter>
+          <ul>
+            <TodayNotifications />
+          </ul>
+        </MemoryRouter>
+      </Providers>,
+    );
+    expect(await screen.findByRole("link", { name: /Your profile isn't complete/ })).toBeVisible();
+    await waitFor(() => expect(client.getQueryData(keys.system.doctor)).toBeDefined());
+    expect(screen.getByRole("link", { name: /Your profile isn't complete/ })).toBeVisible();
+    profile = "up";
+    await askDoctorAgain(client);
+    await waitFor(() => expect(screen.queryByRole("link", { name: /Your profile isn't complete/ })).toBeNull());
   });
 });

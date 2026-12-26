@@ -17,6 +17,7 @@ pytestmark = pytest.mark.unit
 
 HEINZEL = [
     "AI_MODELS_INTERFACE",
+    "About",
     "AccessStatus",
     "AccessTest",
     "ActionGate",

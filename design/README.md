@@ -167,7 +167,8 @@ card, a dialog, a panel, a page, a settings section, a toast) places its actions
    outlined icon+words actions in their header.
 6. **No links as actions.** A text link exists only inside running text (see Links below). `to=` navigates inside
    the app (a real link styled as a button), `href=` opens outside it in a new tab.
-7. **Exception:** the version pane (about card and release notes are prose), marked `freeform` with its reason.
+7. **No exception.** A pane that can't follow this says why in `freeform`, on the list in
+   `paneActionsStandards.test.ts`. The version pane was on it until its two actions got their words (2026-12-25).
 
 ```text
 ┌──────────────────────────────────────────┐
@@ -193,7 +194,7 @@ card, a dialog, a panel, a page, a settings section, a toast) places its actions
 | Today card | title row with [x] Dismiss; body; divider; [↗ Open] [💬] |
 | Operation dialog | title row with [x]; question; divider; right: [Cancel] [Install] |
 | Plugins list row | ghost [⏻] [🗑] (red); Remove opens a confirming dialog |
-| Version pane (exception) | About card with the release link, release notes as prose; no action row |
+| Version pane | About card; what is new in at most eight sentences; divider; [ℹ About Heinzelmännchen] [↗ GitHub release] |
 
 Bad: an underlined "Open chat" line; an underlined "Allow ..." under the action row; two rows of buttons; a refresh button between two status lines; "Ask about it"
 top-right on one card and bottom-left on the next; a wizard that puts Next before Back; a Remove that just removes.
@@ -222,6 +223,21 @@ top-right on one card and bottom-left on the next; a wizard that puts Next befor
    focus is, and the focus goes back to the button that opened it. A pane that hover only previews leaves the focus
    where it is. All of this is `usePaneFocus`; no component listens for Escape itself to close.
 
+### About these numbers
+
+1. **A number that raises a question answers it in place:** a small (i) opens at most four short lines (Where from, What
+   is counted, How it was worked out, What is missing) and when it was last read. Whoever makes the number writes them
+   (`about`); the app never makes one up, and what says nothing has no (i).
+2. **One corner:** at the end of the title's line, before Open, Hide or Close, on cards, panes, panels, pages and the
+   sections of a page. It comes right after the title in reading order and is named "About these numbers".
+3. **Quiet:** a muted 16 px icon, 32 px to press, 44 px on touch. It is no action, so it never stands in the action row.
+4. **A mouse that rests on it sees the lines, a press keeps them open** and takes the focus there. On a phone they are a
+   sheet from below. Escape and a press beside them close them; a pane under them stays open.
+5. **No (i) where the title already says it all.** What a good line is: [plugin guide](../docs/PLUGINS.md).
+
+All of this is `web/src/components/AboutNumbers.tsx`: `AboutHead` on a card, `AboutLine` on a section's heading, the
+sign alone in `PaneTitle chrome`.
+
 ### How it is enforced
 
 - `web/src/components/PaneActions.tsx` holds the one action row (`PaneActions`, `align`, `words`), the one action
@@ -244,7 +260,7 @@ top-right on one card and bottom-left on the next; a wizard that puts Next befor
 - `web/src/lib/paneActionsStandards.test.ts` fails on a hand-drawn `border-t`
   row, a right-aligned button row outside `PaneActions`, an icon button without a name, a raw `<button>` outside the
   listed kinds (switch, tab, menu row, nav) and an unlisted `freeform` container; in a file that draws a footer pane
-  also on an unlisted own `PaneActions` row, a raw link (only the version pane's) and an `underline` class.
+  also on an unlisted own `PaneActions` row, a raw link and an `underline` class.
 - The mobile browser sweep opens every footer pane, one dialog and one Today card at phone width on Chromium and
   WebKit and asserts one row, a lead with words or a declared fallback, and 44px targets. `web/e2e/footer-panes.mjs`
   mounts Core's and a plugin's footer panes at 375px on both engines and asserts the frame's row after all content, a

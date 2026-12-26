@@ -462,8 +462,8 @@ async function footerPane(page, id, label, ready) {
 
 /**
  * A pane's actions (design/README.md, "Actions"): one line of actions, the first with its words (or, when the row has
- * no room for them, the row's declared `data-words="none"`: the lead a named icon too), the rest named icons, and
- * every target at least 44px on this touch screen.
+ * no room for them, the row's declared `data-words="none"`: the lead a named icon too), the rest named icons except a
+ * link that leaves hz (`data-keeps-words`), and every target at least 44px on this touch screen.
  */
 async function assertOneActionRow(pane, name) {
   const facts = await pane.evaluate((element) => {
@@ -485,6 +485,7 @@ async function assertOneActionRow(pane, name) {
           kind: action.getAttribute("data-pane-action"),
           text: action.textContent.trim(),
           label: action.getAttribute("aria-label"),
+          keeps: action.hasAttribute("data-keeps-words"),
         };
       }),
     };
@@ -496,7 +497,8 @@ async function assertOneActionRow(pane, name) {
   else if (facts.words === "none") assert.ok(lead.kind === "icon" && lead.label, `${name}: the lead's fallback icon`);
   if (facts.words !== "all")
     for (const action of rest)
-      assert.ok(action.kind === "icon" && action.label, `${name}: ${action.text} is a named icon`);
+      if (action.keeps) assert.ok(action.kind === "text" && action.text, `${name}: ${action.label} keeps its words`);
+      else assert.ok(action.kind === "icon" && action.label, `${name}: ${action.text} is a named icon`);
   for (const action of facts.actions)
     assert.ok(
       action.height >= 44 && action.width >= 44,

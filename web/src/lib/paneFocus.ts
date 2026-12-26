@@ -8,6 +8,26 @@ import { flushSync } from "react-dom";
 const CONTROL =
   'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary, [tabindex]:not([tabindex="-1"])';
 
+/** Whether the person used the keyboard last. Then a pane that opens shows where the focus is; else it stays quiet. */
+let keyed = false;
+window.addEventListener("keydown", () => (keyed = true), true);
+window.addEventListener("pointerdown", () => (keyed = false), true);
+
+/** No frame (`index.css`) round the button that hz itself focused as the pane opened; the first key brings it. */
+function quiet(pane: HTMLElement): void {
+  const focused = document.activeElement;
+  if (keyed || !(focused instanceof HTMLElement) || !pane.contains(focused)) return;
+  if (focused.matches("input, select, textarea, [contenteditable]")) return; // the frame says that typing goes there
+  focused.dataset.focusQuiet = "";
+  const end = () => {
+    delete focused.dataset.focusQuiet;
+    focused.removeEventListener("blur", end);
+    window.removeEventListener("keydown", end, true);
+  };
+  focused.addEventListener("blur", end);
+  window.addEventListener("keydown", end, true);
+}
+
 type Options = {
   open: boolean;
   /** On screen. One that is still being measured is hidden, and nothing hidden can take the focus. */
@@ -159,10 +179,13 @@ export function usePaneFocus(options: Options): void {
   }, [open, pane, last]);
   useEffect(() => {
     const element = pane.current;
-    if (!open || !shown || into === "none" || !element || element.contains(document.activeElement)) return;
-    const first = into === "first" ? element.querySelector<HTMLElement>(CONTROL) : null;
-    // A box takes the focus only once it may.
-    if (!first && !element.hasAttribute("tabindex")) element.tabIndex = -1;
-    (first ?? element).focus({ preventScroll: true });
+    if (!open || !shown || into === "none" || !element) return;
+    if (!element.contains(document.activeElement)) {
+      const first = into === "first" ? element.querySelector<HTMLElement>(CONTROL) : null;
+      // A box takes the focus only once it may.
+      if (!first && !element.hasAttribute("tabindex")) element.tabIndex = -1;
+      (first ?? element).focus({ preventScroll: true });
+    }
+    quiet(element);
   }, [open, shown, into, pane]);
 }

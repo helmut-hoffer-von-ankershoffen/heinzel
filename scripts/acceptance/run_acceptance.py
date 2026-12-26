@@ -39,6 +39,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 RECEIPT = Path("reports/acceptance/result.json")
+HANDED_ON = Path("reports/fresh-machine/result.json")  # a shard refused only for its machine's GitHub quota
 """Where every run leaves its receipt, relative to the checkout it runs from."""
 UV_RECEIPT = "uv-receipt.toml"
 GUARDIAN_SHA256 = "1881539e7ebde1eac201741beb78135bb2b2c9165a0e2c61253060c228674c72"
@@ -243,6 +244,10 @@ class StepFailed(Exception):
 
 class Refused(Exception):
     """The host cannot give the evidence this case needs; nothing was changed to obtain it."""
+
+
+class QuotaRefused(Refused):
+    """This machine's address has no anonymous GitHub quota left: nothing was tested, and another machine can test it."""
 
 
 class Skipped(Exception):
@@ -453,7 +458,7 @@ def verify_release_lookup_readiness(version, wait_seconds=RELEASE_QUOTA_WAIT, *,
                 slept += measured
                 if credit_sleep is not None:
                     credit_sleep(measured)
-        raise Refused(
+        raise QuotaRefused(
             "Release lookup infrastructure: insufficient anonymous GitHub quota within the readiness deadline"
             f" ({evidence.get('remaining_after_probe')} left, {RELEASE_QUOTA_REQUIRED} needed; reset at epoch"
             f" {evidence.get('reset_epoch')}, wait capped at {wait_seconds // 60} min)"
@@ -3199,6 +3204,8 @@ def run_case(ident, parent, ctx):
     except Refused as error:
         case.status = "REFUSED"
         case.first_failure = {"refused": str(error)}
+        if isinstance(error, QuotaRefused):
+            case.notes["fresh_machine"] = True
     except Skipped as error:
         case.status = "SKIPPED"
         case.first_failure = {"skipped": str(error)}
@@ -3265,6 +3272,27 @@ def why_refused(cases):
     return " ".join(dict.fromkeys(reason for reason in reasons if reason))[:600]
 
 
+def for_a_fresh_machine(result):
+    """Whether nothing but this machine's missing GitHub quota kept the shard from an answer: no case failed, none was
+    refused for another reason, and the run itself has nothing to warn of.
+    """
+    refused = [case for case in result["cases"].values() if case["status"] == "REFUSED"]
+    return (
+        result["verdict"] == "REFUSED"
+        and not result.get("harness_warnings")
+        and all(case["notes"].get("fresh_machine") is True for case in refused)
+    )
+
+
+def refused_before(environ):
+    """Why the first machine refused this shard, on the fresh one that runs it again; otherwise "".
+
+    The workflow leaves that result in the runner's temporary folder, because the checkout empties the workspace.
+    """
+    result = Path(environ.get("RUNNER_TEMP") or "/nonexistent") / "refused" / "result.json"
+    return why_refused(json.loads(result.read_text())["cases"]) if result.is_file() else ""
+
+
 def exit_code(label):
     """0 only for a passing verdict. REJECTED, PREFLIGHT_FAILED and REFUSED, and anything unknown, fail the job."""
     return {"PREFLIGHT_FAILED": 2, "REFUSED": 3}.get(label, 0 if label in PASSING else 1)
@@ -3283,10 +3311,11 @@ def write_result(path, result, secrets):
     partial.replace(path)
 
 
-def copy_result(path):
+def copy_result(path, to=None):
     """Copy the finished result.json to the receipt path (never overwriting), also after a failed preflight."""
-    RECEIPT.parent.mkdir(parents=True, exist_ok=True)
-    descriptor = os.open(RECEIPT, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    to = to or RECEIPT
+    to.parent.mkdir(parents=True, exist_ok=True)
+    descriptor = os.open(to, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     with os.fdopen(descriptor, "w") as stream:
         stream.write(path.read_text())
 
@@ -3541,6 +3570,14 @@ def parse_args(argv=None):
         help="Start Chrome without its sandbox (a disposable hosted Linux runner that forbids user namespaces)",
     )
     parser.add_argument(
+        "--fresh-machine",
+        type=lambda value: value == "true",
+        default=False,
+        metavar="{true,false}",
+        help="When only this machine's anonymous GitHub quota refuses the shard, leave its result in "
+        f"{HANDED_ON.parent} and end well: the workflow runs the shard once more on a fresh machine",
+    )
+    parser.add_argument(
         "--diagnostic-explicit-profile",
         action="store_true",
         help="NOT ACCEPTANCE: set HZ_APP_PROFILE to the published profile so a release whose discovery fails can "
@@ -3694,6 +3731,8 @@ def main():
     }
     if args.shard:
         result["shard"] = {"name": args.shard, "cases": list(SHARDS[args.shard])}
+    if before := refused_before(os.environ):
+        result["refused_before"] = before
     if args.diagnostic_explicit_profile:
         result["limits"] = [
             "DIAGNOSTIC: HZ_APP_PROFILE selected the app, bypassing discovery. Nothing here is acceptance evidence "
@@ -3819,10 +3858,21 @@ def main():
             else "A session token reached a log."
         )
     result["finished"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+    return finish(args, path, result, secrets)
+
+
+def finish(args, path, result, secrets):
+    """Write the receipt, print the one verdict line, and return the exit code."""
+    why, on = why_refused(result["cases"]), args.fresh_machine and for_a_fresh_machine(result)
+    if on:
+        result["fresh_machine"] = "This shard tested nothing here and runs once more on a fresh machine."
     write_result(path, result, secrets)
     copy_result(path)
-    print(json.dumps({"verdict": result["verdict"], "why": why_refused(result["cases"]), "result": str(path)}))
-    return exit_code(result["verdict"])
+    if on:
+        copy_result(path, HANDED_ON)
+        print(f"::warning title=Refused here, runs once more on a fresh machine::{why}", flush=True)
+    print(json.dumps({"verdict": result["verdict"], "why": why, "result": str(path)}))
+    return 0 if on else exit_code(result["verdict"])
 
 
 if __name__ == "__main__":

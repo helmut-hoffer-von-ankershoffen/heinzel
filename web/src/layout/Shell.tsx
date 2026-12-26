@@ -990,6 +990,7 @@ function Layout() {
                       id: view.id,
                       title: view.title,
                       icon: ownIcon(view.icon_src, undefined),
+                      about: view.about,
                       scrollable: true,
                       content: (
                         <aside aria-label={view.title} className={flowingWorkspace ? "" : "h-full min-h-0"}>

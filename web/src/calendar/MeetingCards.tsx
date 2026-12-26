@@ -3,6 +3,7 @@
 // late and what the countdown offers; this draws it. The variants differ in how much they show, never in what they say.
 import { DoorOpen, ExternalLink, Lock, Video } from "lucide-react";
 import { createContext, type ReactNode, useContext, useState } from "react";
+import { AboutLine } from "@/components/AboutNumbers";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { clock, dateLabel, dayKey } from "@/layout/agendaModel";
@@ -130,7 +131,11 @@ function Cards_({ variant, state }: { variant: Variant; state: MeetingState }) {
       {/* Under what is shown too: a meeting in the calendar that can't be read is not among these cards. */}
       {unread && (chosen || cards.asked) && <p className="text-sm text-muted-foreground">{unread}</p>}
       {full && <InvitationsCard cards={cards} act={!offline} />}
-      {full && cards.week && <p className="text-xs text-muted-foreground">{weekText(cards.week)}</p>}
+      {full && cards.week && (
+        <AboutLine about={cards.week.about}>
+          <p className="text-xs text-muted-foreground">{weekText(cards.week)}</p>
+        </AboutLine>
+      )}
     </div>
   );
 }

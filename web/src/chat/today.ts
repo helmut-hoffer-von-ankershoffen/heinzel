@@ -1,13 +1,14 @@
 // The "Today" strip on Home: what needs you, as cards you can open, ask your default Heinzel about ("Ask <Name>"), or
 // dismiss (ADR 0045, 0157). The cards come from the notices of the last day (`hz system notify list`, ADR 0043) and
-// from what the app reads anyway: the doctor's report, the daemon's jobs and your profile, unless a notice already
-// says the same.
+// from what the app reads anyway: the doctor's report, the daemon's jobs and your profile. A failed run's notice stands
+// for its job's card; the doctor's report stands for its notice, because it says what is wrong now.
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import {
   api,
   type SchemaHealthReport,
   type SchemaJobInfo,
+  type SchemaNotice,
   type SchemaNoticeList,
   type SchemaProfile,
   unwrap,
@@ -61,6 +62,21 @@ export function doctorCards(report: SchemaHealthReport | undefined): TodayCard[]
   ];
 }
 
+/**
+ * Whether a check that a doctor notice names is solved by now. The notice itself waits until all it names are up, and is
+ * looked at once an hour (ADR 0043); on Today the doctor's own card says at once what is left.
+ */
+export function outdated(notice: Pick<SchemaNotice, "kind" | "key">, report: SchemaHealthReport | undefined): boolean {
+  const [, named] = /^doctor:[a-z]+:(.+)$/.exec(notice.key) ?? [];
+  if (!report || notice.kind !== "doctor" || !named) return false;
+  const failing = new Set(
+    Object.entries(report.checks).flatMap(([module, checks]) =>
+      checks.filter((check) => check.status !== "up").map((check) => `${module}: ${check.name}`),
+    ),
+  );
+  return named.split("|").some((check) => !failing.has(check));
+}
+
 const stoppedDetail = ({ since, reason }: NonNullable<SchemaJobInfo["quarantine"]>): string =>
   since ? t("today.jobStoppedSince", { when: format.dateTime(since), reason }) : reason;
 
@@ -91,7 +107,8 @@ export function profileCards(profile: SchemaProfile | undefined): TodayCard[] {
   ];
 }
 
-const DAY = 24 * 60 * 60 * 1000;
+const MINUTE = 60 * 1000;
+const DAY = 24 * 60 * MINUTE;
 const NOTICES = 5;
 const TONE: Record<string, TodayCard["tone"]> = { failed: "bad", doctor: "warn" };
 
@@ -129,16 +146,19 @@ function loadDismissed(): Set<string> {
 
 /** `deferSetup`: the setup wizard is open, so Doctor cards that aren't in bad tone wait until it closes; nothing is dismissed. */
 export function useToday({ deferSetup = false }: { deferSetup?: boolean } = {}) {
-  const doctor = useDoctor();
+  const doctor = useDoctor(MINUTE);
   const jobs = useJobs();
-  const profile = useProfile();
+  const profile = useProfile(MINUTE);
   const notices = useNotices();
   const [dismissed, setDismissed] = useState(loadDismissed);
   const events = eventCards(notices.data);
   const said = new Set(events.map((card) => card.kind));
+  // The doctor's report says what is wrong now; a notice only what was wrong when it was written, and it stays until
+  // everything it names is up again. So the notice counts only while there is no report.
+  const live = doctor.data !== undefined;
   const all = [
-    ...events,
-    ...(said.has("doctor") ? [] : doctorCards(doctor.data)),
+    ...events.filter((card) => !(live && card.kind === "doctor")),
+    ...doctorCards(doctor.data),
     ...(said.has("failed") ? [] : jobCards(jobs.data)),
     ...profileCards(profile.data),
   ];

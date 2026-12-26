@@ -204,6 +204,7 @@ def test_the_script_reads_commit_bodies_from_the_repository(tmp_path, monkeypatc
     changelog = tmp_path / "CHANGELOG.md"
     entry = f"- **web:** Combine of 3 web changes ([#679]({URL}/pull/679)) ([{sha[:7]}]({URL}/commit/{sha}))"
     changelog.write_text(f"## [0.9.33]({URL}) - 2026-11-08\n\nCombine of 3.\n\n### ✨ Features\n\n{entry}\n")
+    monkeypatch.setattr(combines, "gh_pull", lambda: lambda _repository, _number: ("", ""))
     assert combines.main([str(changelog), "--version", "0.9.33", "--repo", str(tmp_path)]) == 0
     text = changelog.read_text()
     assert "- **web:** Links standard, no text links in chrome ([#659](" in text

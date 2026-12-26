@@ -213,9 +213,19 @@ body {
       background-color: color-mix(in srgb, var(--color-muted-foreground) 45%, transparent);
     }
   }
+  /* Safari gives a list with a border its own smallest height, 18 to 22 px, whatever its padding or `min-height` says:
+     only a height counts. In the base layer, so that a list with a height of its own keeps it. */
+  select:not([multiple], [size]) {
+    height: 2.25rem;
+  }
+  @media (any-pointer: coarse), (width < 640px), (width < 1024px) and (height < 480px) {
+    select:not([multiple], [size]) {
+      height: 44px;
+    }
+  }
 }
 
-:focus-visible:not([data-focus-ring="parent"]) {
+:focus-visible:not([data-focus-ring="parent"], [data-focus-quiet]) {
   outline: 2px solid var(--color-ring);
   outline-offset: 2px;
 }
@@ -462,7 +472,8 @@ body {
 /* Pane actions need a 44px target on touch-capable devices and in phone-sized portrait or landscape windows.
    A browser can report a fine pointer in those windows. Keep the minimum independent of theme spacing. */
 @media (any-pointer: coarse), (width < 640px), (width < 1024px) and (height < 480px) {
-  [data-widget] {
+  [data-widget],
+  [data-about] {
     --widget-action-size: 44px;
   }
   [data-pane-action] {

@@ -25,13 +25,15 @@ def for_every_app[T: BaseModel](value: T) -> T | CardWidget:
         views = [view.model_copy(update={"widget": for_every_app(view.widget)}) for view in value.views]
         return value.model_copy(update={"views": views})
     if isinstance(value, TextWidget):
-        return CardWidget(
+        card = CardWidget(
             title=value.title,
             body=start_of("\n".join([*value.notes, value.text])) or None,
             actions=value.actions,
             whole=value,
             size=value.size,
         )
+        about = getattr(value, "about", None)  # a process updating in place may hold the older shapes
+        return card.model_copy(update={"about": about}) if about is not None else card
     if isinstance(value, CardWidget):  # the host alone says what a card stands for
         return value.model_copy(update={"whole": None})
     return value

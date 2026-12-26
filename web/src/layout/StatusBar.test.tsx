@@ -186,7 +186,10 @@ describe("Footer items are icons with a state and a pane", () => {
       day: "2026-10-25",
       source: "github",
     },
-    "/api/system/changelog": "## [0.4.0] - 2026-10-24 06:10 UTC\n\n### Features\n\n- Something new\n",
+    "/api/system/changelog/news": [
+      { version: "0.4.0", day: "2026-10-24", sentences: ["Something new"] },
+      { version: "0.3.0", day: "2026-10-20", sentences: ["Something older"] },
+    ],
   };
   const widthBefore = window.innerWidth;
   afterEach(() => {
@@ -504,8 +507,8 @@ describe("Footer items are icons with a state and a pane", () => {
     }
   });
 
-  it("shows the installed changelog and a compact GitHub release link", async () => {
-    mockApi(states);
+  it("says what is new in this version alone, and both of its buttons say what they do", async () => {
+    const { calls } = mockApi(states);
     window.innerWidth = 1280;
     const user = userEvent.setup();
     renderAt("/doctor");
@@ -520,32 +523,17 @@ describe("Footer items are icons with a state and a pane", () => {
     expect(within(about).getByText("like the little elves from Cologne.")).toBeInTheDocument();
     expect(within(about).queryByText("built with AI in Berlin")).not.toBeInTheDocument();
     expect(await within(pane).findByText("Something new")).toBeInTheDocument();
-    expect(within(pane).queryByText("What changed in this release")).not.toBeInTheDocument();
-    expect(within(pane).queryByRole("link", { name: "Full changelog" })).not.toBeInTheDocument();
-    expect(within(pane).getByRole("link", { name: "GitHub release" })).toHaveAttribute(
+    expect(within(pane).queryByText("Something older")).not.toBeInTheDocument();
+    const actions = within(within(pane).getByRole("group", { name: "Actions" }));
+    expect(actions.getByRole("button", { name: "About Heinzelmännchen" })).toHaveTextContent("About Heinzelmännchen");
+    const release = actions.getByRole("link", { name: "GitHub release" });
+    expect(release).toHaveTextContent("GitHub release");
+    expect(release).toHaveAttribute(
       "href",
       "https://github.com/helmut-hoffer-von-ankershoffen/heinzel/releases/tag/v0.4.0",
     );
-  });
-
-  it("shows a release entry's change-log screenshot as a thumbnail in the Versions pane", async () => {
-    mockApi({
-      ...states,
-      "/api/system/changelog":
-        "## [0.4.0] - 2026-10-24 06:10 UTC\n\n### Features\n\n- Something new\n\n" +
-        "  ![The new pane](/changelog-media/0.4.0/new-pane.png)\n",
-    });
-    window.innerWidth = 1280;
-    const user = userEvent.setup();
-    renderAt("/doctor");
-    const bar = (await screen.findByRole("contentinfo")) as HTMLElement;
-    await user.click(await within(bar).findByRole("button", { name: "v0.4.0" }));
-    const pane = await screen.findByRole("region", { name: "v0.4.0" });
-    const thumbnail = await within(pane).findByRole("button", { name: "Enlarge: The new pane" });
-    expect(within(thumbnail).getByRole("img", { name: "The new pane" })).toHaveAttribute(
-      "src",
-      "/changelog-media/0.4.0/new-pane.png",
-    );
+    // The full list has hundreds of thousands of characters: the pane never asks for it.
+    expect(calls.map((call) => new URL(call.url).pathname)).not.toContain("/api/system/changelog");
   });
 
   it("shows the backend version, and the desktop app's only inside the desktop app", async () => {
