@@ -28,7 +28,7 @@ def client(make_kernel, tmp_path):
         (PUBLIC / "manifest.webmanifest").read_text(encoding="utf-8"), encoding="utf-8"
     )
     (static / "icons" / "icon-192.png").write_bytes((PUBLIC / "icons" / "icon-192.png").read_bytes())
-    for shell in ("offline.html", "boot-retry.js"):
+    for shell in ("offline.html", "again.html", "boot-retry.js"):
         (static / shell).write_bytes((PUBLIC / shell).read_bytes())
     app = web.build(make_kernel(builtins=True), port=8000, token="t", static=static, devices=Devices(tmp_path / "d"))
     return TestClient(app, base_url=BASE)
@@ -45,12 +45,32 @@ def test_the_manifest_and_the_worker_are_served_fresh_under_the_csp(client):
     assert "worker-src 'self'" in csp
     assert "manifest-src 'self'" in csp
     # The shell the worker keeps: never an HTTP-cached copy of an older build when a new worker installs.
-    for shell in ("/offline.html", "/boot-retry.js"):
+    for shell in ("/offline.html", "/again.html", "/boot-retry.js"):
         assert client.get(shell).headers["cache-control"] == "no-cache", shell
     assert client.get("/icons/icon-192.png").headers["content-type"] == "image/png"
     revisioned_icon = manifest.json()["icons"][0]["src"]
     assert urlsplit(revisioned_icon).query.startswith("v=")
     assert client.get(revisioned_icon).headers["content-type"] == "image/png"
+
+
+def test_a_page_opens_for_the_browser_and_is_asked_for_again_by_anything_else(client):
+    browser = {"Sec-Fetch-Site": "same-origin", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document"}
+    for headers in ({}, browser, browser | {"Sec-Fetch-Site": "none"}, {"Sec-Fetch-Mode": "cors"}):
+        assert "id=root" in client.get("/heinzel", headers=headers).text, headers
+    for mode in ("same-origin", " Same-Origin "):
+        again = client.get("/heinzel", headers=browser | {"Sec-Fetch-Mode": mode})
+        assert again.text == (PUBLIC / "again.html").read_text(encoding="utf-8")
+        assert again.headers["cache-control"] == "no-store"
+        assert "id=root" not in again.text
+    assert client.get("/sw.js", headers={"Sec-Fetch-Mode": "same-origin"}).status_code == 200
+    assert client.get("/", headers=browser | {"Sec-Fetch-Site": "cross-site"}).status_code == 403
+
+
+def test_without_that_page_such_a_request_is_refused(make_kernel, tmp_path):
+    (tmp_path / "index.html").write_text("<!doctype html><div id=root></div>", encoding="utf-8")
+    app = web.build(make_kernel(builtins=True), port=8000, token="t", static=tmp_path, devices=Devices(tmp_path / "d"))
+    answer = TestClient(app, base_url=BASE).get("/", headers={"Sec-Fetch-Mode": "same-origin"})
+    assert (answer.status_code, "id=root" in answer.text) == (403, False)
 
 
 def test_the_manifest_makes_an_installable_standalone_app():

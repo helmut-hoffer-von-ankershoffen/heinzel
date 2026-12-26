@@ -155,10 +155,18 @@ page stays.
   (checked by its offline page, since a lookup in between creates an empty cache of the same name).
 - **A page request** races the network against `NAVIGATION_MS` (15 s), then answers with this build's offline page,
   which reloads itself once hz answers. Without an offline page it ends with the browser's own network error
-  (`Response.error()`), never with an unanswered `respondWith`. The request given up on is aborted, so it holds no
-  connection to hz. Any answer from hz, an error page too, is served as it is. The abort signal is passed as a `fetch`
-  init, which copies the request with the mode `same-origin` instead of `navigate`; it stays a same-origin GET, and hz
-  answers it the same way.
+  (`Response.error()`), never with an unanswered `respondWith`. Any answer from hz, an error page too, is served as it
+  is.
+- **The browser asks, not the worker.** hz answers a page by the headers the browser sends with it, and a request the
+  worker makes carries the worker's own. So activation turns on navigation preload (bounded like the claim), and the
+  worker only hands on what hz answered the browser. It never asks for a page itself. Without the browser's answer it
+  gives `/again.html`, which asks for the page once more, past the worker (`hz-probe`). hz answers with the same page
+  when a page request comes in the mode `same-origin`: only a worker of a build before this one, or a page's own code,
+  asks so. The app that opens then brings this build's worker, and nobody has to do anything. Whatever loads itself
+  again this way, or once hz is back, only opens: words to send are taken off its address. A page request given up on
+  after 15 s can't be aborted any more; the browser ends it with the navigation. All this decides who may open a page.
+  What an address may make the open app do is for the app to decide
+  ([0170](0170-native-actions-and-chat-links-contract-v1.md)), whoever opened it.
 - **Cache lookups** for the offline page and `/assets/` are bounded at `CACHE_MS` (3 s); one that fails or doesn't answer
   is a miss.
 - **Where 15 s comes from.** Measured on the Mac mini at a load average of 8 to 12 (8 rounds, isolated profiles,

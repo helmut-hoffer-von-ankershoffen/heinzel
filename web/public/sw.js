@@ -7,6 +7,7 @@
 const BUILD = "dev";
 const SHELL = `hz-shell-${BUILD}`;
 const OFFLINE = "/offline.html";
+const AGAIN = "/again.html";
 const PRECACHED = ["/manifest.webmanifest", "/favicon.svg", "/icons/icon-192.png", "/boot-retry.js"];
 // No page request waits on this worker without a bound (ADR 0046, "Bounded waits in the service worker").
 // NAVIGATION_MS: how long a page request waits for hz before the offline page, which reloads itself once hz answers.
@@ -16,7 +17,8 @@ const PRECACHED = ["/manifest.webmanifest", "/favicon.svg", "/icons/icon-192.png
 const NAVIGATION_MS = 15_000;
 // CACHE_MS: a Cache Storage call answers in milliseconds; one that hasn't in 3 s is treated as a miss.
 const CACHE_MS = 3_000;
-// CLAIM_MS: the only wait activation holds page requests on (they wait while a worker is "activating").
+// CLAIM_MS: the longest activation holds page requests (they wait while a worker is "activating"): for the claim, and
+// for the switch that lets the browser's own page request through.
 const CLAIM_MS = 3_000;
 
 /** One structured event (ADR 0138 names and fields) on the worker's console; logging never fails the worker. */
@@ -73,7 +75,7 @@ function step(event, work) {
 /** This build's shell files, fetched past the HTTP cache (`reload`): a copy the browser kept from an older build is
  * not this build's file. */
 function precache() {
-  const fresh = [OFFLINE, ...PRECACHED].map(
+  const fresh = [OFFLINE, AGAIN, ...PRECACHED].map(
     (path) => new Request(new URL(path, self.location.origin), { cache: "reload" }),
   );
   return caches
@@ -92,19 +94,32 @@ self.addEventListener("install", (event) => {
 // finished leaves those caches to the next build's activation.
 self.addEventListener("activate", (event) => {
   event.waitUntil(
-    within(CLAIM_MS, self.clients.claim(), () => {
-      log(
-        "web.shell.activate",
-        { operation: "web.shell", step: "claim", outcome: "skipped", reason: "timeout" },
-        "warn",
-      );
-    }).then(() => {
+    Promise.all([
+      within(CLAIM_MS, self.clients.claim(), () => {
+        log(
+          "web.shell.activate",
+          { operation: "web.shell", step: "claim", outcome: "skipped", reason: "timeout" },
+          "warn",
+        );
+      }),
+      askAsTheBrowser(),
+    ]).then(() => {
       dropStale()
         .then(keepOwnShell)
         .catch(() => undefined);
     }),
   );
 });
+
+/** From here on the browser sends each page request itself, with its own headers (navigation preload), and this worker
+ * hands on the answer. Bounded and best effort: `navigate` knows what to do without it. */
+function askAsTheBrowser() {
+  const skipped = (reason) =>
+    log("web.shell.activate", { operation: "web.shell", step: "preload", outcome: "skipped", reason }, "warn");
+  return within(CLAIM_MS, self.registration?.navigationPreload?.enable(), () => skipped("timeout")).catch((error) =>
+    skipped(error?.name ?? typeof error),
+  );
+}
 
 /** A newer build already installing or waiting: its cache is not stale, and it drops this build's cache itself. */
 function newerBuildPending() {
@@ -159,16 +174,15 @@ async function offlinePage(error) {
   return (await kept(OFFLINE).catch(() => undefined)) || Response.error();
 }
 
-/** A page request: the network's answer, or the offline page once the network failed or took longer than the bound. */
-function navigate(request) {
-  // A request given up on is aborted too, so it doesn't keep holding one of the browser's few connections to hz (the
-  // offline page's probe would queue behind it). The `signal` init makes a copy of the request, whose mode is
-  // "same-origin" instead of "navigate": the same request to the same origin, so hz answers it as before.
-  const abort = new AbortController();
-  return within(NAVIGATION_MS, fetch(request, { signal: abort.signal }), () => {
-    abort.abort();
+/** A page request: what hz answered the browser, or the offline page once the network failed or took longer than the
+ * bound. The worker never asks for a page itself: hz decides by the browser's own headers, and a request made here would
+ * carry this worker's. Without the browser's answer the page asks once more, past the worker (again.html). */
+function navigate(event) {
+  return within(NAVIGATION_MS, event.preloadResponse, () => {
     throw new DOMException(`hz did not answer a page request in ${NAVIGATION_MS} ms`, "TimeoutError");
-  }).catch(offlinePage);
+  })
+    .then(async (answer) => answer ?? (await kept(AGAIN).catch(() => undefined)) ?? Response.error())
+    .catch(offlinePage);
 }
 
 // Keeping a copy is best effort: a full or unavailable cache must never fail the response being served.
@@ -190,13 +204,13 @@ self.addEventListener("fetch", (event) => {
     return; // API data and OAuth redirects always go straight to the network.
   }
   if (url.searchParams.has("hz-probe")) {
-    return; // the offline page asking whether hz is back: the network's answer, never a cached copy
+    return; // the offline page asking whether hz is back, or again.html for a page: hz's own answer to the browser
   }
   if (event.request.mode === "navigate") {
     // The page from the network, so it is always current. When hz isn't running, the offline page: it reloads itself
     // once hz answers. The app's old page is not kept: it could not start without hz, and went stale (an old version,
     // a missing icon, old guidance).
-    event.respondWith(navigate(event.request));
+    event.respondWith(navigate(event));
     return;
   }
   if (PRECACHED.includes(url.pathname)) {

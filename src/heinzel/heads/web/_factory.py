@@ -102,6 +102,16 @@ def middleware(
         return response
 
 
+def asked_by_the_browser(request: Request) -> bool:
+    """Whether this page request tells where it comes from: False for one that a page's own code or worker made.
+
+    `Sec-Fetch-Site` then only says who made it, not what led to it. A browser opens a page in the mode `navigate`; a
+    worker of a build before this one asked in the mode `same-origin`. The app reads its own page to compare it, in the
+    mode `cors`, and opens nothing with it; a client without these headers is no browser that hz supports a worker in.
+    """
+    return "same-origin" not in (each.strip().lower() for each in request.headers.getlist("sec-fetch-mode"))
+
+
 def router(
     app: FastAPI,
     static: Path | None,
@@ -127,6 +137,10 @@ def router(
         if path in files:
             headers = {"Cache-Control": "no-cache"} if path in no_cache else None
             return FileResponse(files[path], headers=headers)
+        if not asked_by_the_browser(request):
+            if "again.html" not in files:
+                return JSONResponse(status_code=_kit.FORBIDDEN, content={"error": "Refused: open this page again."})
+            return FileResponse(files["again.html"], headers={"Cache-Control": "no-store"})
         return FileResponse(index, headers={"Cache-Control": "no-store", csp_header: page_csp(request)})
 
     return app

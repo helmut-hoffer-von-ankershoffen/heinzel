@@ -1,8 +1,10 @@
 // Keeps a page that cannot reach hz from staying on a dead splash (ADR 0046). A classic script of this origin, so the
-// CSP admits it and it runs even when the app's own bundle failed to load. Two modes, set by `data-mode`:
+// CSP admits it and it runs even when the app's own bundle failed to load. Three modes, set by `data-mode`:
 //   offline: /offline.html, the service worker's answer while hz is down; it reloads the page once hz answers.
 //   watch:   started by the app's bundle (main.tsx); if the app has not mounted after WATCH_MS it behaves like the
 //            offline page. index.html carries no <script> for it: its scripts are the verified frontend identity.
+//   again:   /again.html, the answer to a page request that did not come from the browser itself, such as one a worker
+//            of an older build made: it asks for the page once more, past that worker. The app then brings its own.
 // The probe is the unauthenticated manifest, fetched past the service worker (`hz-probe`), so a cached copy never
 // counts as hz being back. Retries back off exponentially to a bound and never stop: a window left open for hours
 // still finds hz when it returns.
@@ -14,6 +16,7 @@
   const RELOAD_KEY = "hz.boot-reloads";
   const RELOAD_WINDOW_MS = 5 * 60_000;
   const RELOAD_LIMIT = 3;
+  const PAST = "hz-probe";
 
   /** Wait after the `attempt`th failed probe (1 is the first): 1 s, 2 s, 4 s, ... up to 30 s. */
   function delayFor(attempt) {
@@ -111,7 +114,33 @@
     };
   }
 
+  /** The address without words to send: a page that loads itself once more only opens, it does nothing. */
+  function onlyOpens(location, history) {
+    const rest = new URLSearchParams(location.hash.replace(/^#/, ""));
+    if (!rest.has("text")) return;
+    rest.delete("text");
+    history.replaceState(history.state, "", `${location.pathname}${location.search}${rest.size ? `#${rest}` : ""}`);
+  }
+
+  /** Ask for this page past the worker (`hz-probe`), so that the request is the browser's own; once, never in a loop. */
+  function again(location) {
+    const next = new URL(location.href);
+    if (next.searchParams.has(PAST)) return; // asked so already: the page's own link is left
+    next.searchParams.set(PAST, "1");
+    location.replace(next.href);
+  }
+
+  /** The address without the mark of `again`, once the app is there. */
+  function tidy(location, history) {
+    const now = new URL(location.href);
+    if (!now.searchParams.has(PAST)) return;
+    now.searchParams.delete(PAST);
+    history.replaceState(history.state, "", `${now.pathname}${now.search}${now.hash}`);
+  }
+
   function start(mode) {
+    if (mode !== "watch") onlyOpens(globalThis.location, globalThis.history);
+    if (mode === "again") return again(globalThis.location);
     const status = document.getElementById("boot-status") ?? document.getElementById("splash-line");
     const hint = document.getElementById("boot-hint");
     const guidance = document.getElementById("boot-guidance");
@@ -169,8 +198,9 @@
     }, WATCH_MS);
   }
 
-  const api = { delayFor, statusFor, guidanceFor, probe, mayReload, retry, start };
+  const api = { delayFor, statusFor, guidanceFor, probe, mayReload, retry, onlyOpens, again, tidy, start };
   globalThis.hzBootRetry = api;
   const mode = document.currentScript?.dataset.mode;
-  if (mode === "offline" || mode === "watch") start(mode);
+  if (!mode) tidy(globalThis.location, globalThis.history); // within the app's bundle
+  if (mode === "offline" || mode === "watch" || mode === "again") start(mode);
 })();
