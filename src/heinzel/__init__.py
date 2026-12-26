@@ -291,6 +291,7 @@ from heinzel.kernel._protocols import (
     is_https_url,
 )
 from heinzel.kernel.look._contributions import (
+    About,
     ChartStrip,
     HeinzelLook,
     ShareBar,
@@ -312,6 +313,7 @@ __all__ = [
     "SELF_CONTEXT_LENGTH",
     "SELF_OPTIONS",
     "SELF_OPTION_LENGTH",
+    "About",
     "AccessStatus",
     "AccessTest",
     "ActionGate",

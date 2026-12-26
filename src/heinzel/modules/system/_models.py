@@ -102,6 +102,18 @@ class ReleaseNotes(BaseModel):
     url: str | None = Field(description="Its release page, on github.com.")
 
 
+class PlainNotes(BaseModel):
+    """What one version brings, in sentences a person understands."""
+
+    version: str = Field(description="The version.")
+    day: dt.date | None = Field(default=None, description="The day it was released; none if it isn't recorded.")
+    sentences: list[str] = Field(
+        default_factory=list[str],
+        description="What a person can do now and what works again, at most eight plain sentences; empty when its "
+        "notes say nothing a person would notice.",
+    )
+
+
 class ReleaseTime(BaseModel):
     """The installed release's publication time or the date recorded in its changelog."""
 

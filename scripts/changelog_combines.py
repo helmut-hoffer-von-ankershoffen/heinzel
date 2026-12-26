@@ -41,6 +41,8 @@ Usage: uv run --script scripts/changelog_combines.py CHANGELOG.md --version X.Y.
 """
 
 import argparse
+import functools
+import importlib.util
 import json
 import re
 import subprocess
@@ -484,6 +486,36 @@ def with_bodies(files: list[str], fallback: BodyOf) -> BodyOf:
     return body
 
 
+def with_news(changelog: str, version: str, repo: Path, pull_of: PullOf) -> str:
+    """`changelog` with "What is new" for a person in the section of `version` (`changelog_news.py`).
+
+    Plugins have no such script, and theirs stays as it is. Whatever goes wrong is said and never holds a release up:
+    without the list, hz takes the sentences from the titles.
+    """
+    path = Path(__file__).with_name("changelog_news.py")
+    if not path.is_file():
+        return changelog
+    found = re.search(r"\[\x23\d+\]\((?P<repo>https://github\.com/[^/)]+/[^/)]+)/pull/", changelog)
+
+    @functools.cache
+    def pull(number: int) -> tuple[str, str]:
+        try:
+            return pull_of(found["repo"], number) if found else ("", "")
+        except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
+            print(f"The text of #{number} can't be read, so nothing is said about it: {exc}", file=sys.stderr)
+            return "", ""
+
+    try:
+        spec = importlib.util.spec_from_file_location("changelog_news", path)
+        news = importlib.util.module_from_spec(spec)  # type: ignore[arg-type]
+        spec.loader.exec_module(news)  # type: ignore[union-attr]
+        written: str = news.write(changelog, version, news.published(repo, version.removeprefix("v")), pull)
+    except (ImportError, OSError, ValueError, LookupError, subprocess.SubprocessError) as exc:
+        print(f'"What is new" is left out: {exc}', file=sys.stderr)
+        return changelog
+    return written
+
+
 def main(argv: list[str] | None = None) -> int:
     """Rewrite the changelog in place."""
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
@@ -493,13 +525,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--body", action="append", default=[], metavar="SHA=FILE")
     args = parser.parse_args(argv)
     try:
-        body_of = with_bodies(args.body, git_body(args.repo))
-        text = expand(args.changelog.read_text(encoding="utf-8"), args.version, body_of, gh_pull())
+        body_of, pull_of = with_bodies(args.body, git_body(args.repo)), gh_pull()
+        text = expand(args.changelog.read_text(encoding="utf-8"), args.version, body_of, pull_of)
     except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as exc:
         detail = exc.stderr.strip() if isinstance(exc, subprocess.CalledProcessError) and exc.stderr else ""
         print(f"{exc} {detail}".strip(), file=sys.stderr)
         return 1
-    args.changelog.write_text(text, encoding="utf-8")
+    args.changelog.write_text(
+        text if args.body else with_news(text, args.version, args.repo, pull_of), encoding="utf-8"
+    )
     return 0
 
 

@@ -453,6 +453,7 @@ class UiService:
                     actions=actions if not problem else {},
                     source=source,
                     problem=problem,
+                    about=getattr(let, "about", None),  # a process updating in place may hold the older ViewLet
                 )
             )
         return sorted(entries, key=lambda entry: (entry.order, entry.id))

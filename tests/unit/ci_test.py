@@ -170,6 +170,11 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
             "asks whether only the GitHub quota of its machine refused the update shard in this attempt"
         ),
     },
+    "pr-text.yml": {
+        "uv run --quiet --no-project --no-build --python 3.15 python -I scripts/changelog_news.py --warn": (
+            "says when a pull request has no sentence for What's new, standard library only"
+        ),
+    },
     "docs.yml": {
         "sudo sed -i ": "selects the primary signed Ubuntu archive before browser dependency installation",
         "sudo apt-get update": "fonts for the terminal recordings, from the runner's packages",

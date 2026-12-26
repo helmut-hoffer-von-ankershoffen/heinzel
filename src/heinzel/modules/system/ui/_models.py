@@ -4,7 +4,7 @@ from typing import ClassVar, Literal
 
 from pydantic import Field
 
-from heinzel import Icon, ModuleSettings, Navigate, NavSettings, Slot, StatusItem, Widget, WidgetView
+from heinzel import About, Icon, ModuleSettings, Navigate, NavSettings, Slot, StatusItem, Widget, WidgetView
 from heinzel.kernel import Badge, Effect, OperationCall, ViewSlot
 from heinzel.spec._model import BaseModel
 
@@ -192,6 +192,7 @@ class ViewEntry(BaseModel):
     )
     source: OperationCall | None = Field(description="Validated read-only source call; none for an unusable view.")
     problem: str | None = Field(description="Diagnostic explaining why this view cannot execute.")
+    about: About | None = Field(default=None, description="Where the page's numbers come from, behind a small (i).")
 
 
 class ClickAction(BaseModel):

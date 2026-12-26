@@ -3,7 +3,17 @@
 // All views arrive in the card's one refresh; only the view showing is redrawn with it.
 import { useQueryClient } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { type KeyboardEvent, memo, type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import {
+  type KeyboardEvent,
+  memo,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { api, type SchemaWidgetEntry, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
 import { Button } from "@/components/ui/button";
@@ -15,6 +25,9 @@ type View<Widget> = { id: string; label: string; widget: Widget };
 
 /** How long a view must stay before it is written, so swiping through several writes once. */
 export const REMEMBER_AFTER = 600;
+
+/** How long a glide may stand still before it counts as stopped on its way. */
+const STOPPED_AFTER = 200;
 
 /** Which view of a card shows, and how to change it: what was just picked, else what is remembered, else the first. */
 export function useViewChoice(entry: SchemaWidgetEntry): { index: number; choose: (index: number) => void } {
@@ -101,9 +114,24 @@ export function ViewSwitcher<Widget>({
   const tabs = useRef<(HTMLButtonElement | null)[]>([]);
   // Where a scroll this component started is heading; its in-between positions choose nothing.
   const heading = useRef<number | null>(null);
+  const standing = useRef(0);
   const swiped = useRef<number | null>(null);
   const placed = useRef(false);
   const [said, setSaid] = useState("");
+
+  // The browser ends a glide when it brings something into view itself, such as what Tab has just reached. The strip then
+  // falls back to the view before, while the dot shows the chosen one: so it goes there once more, at once.
+  const waitForIt = useCallback(() => {
+    window.clearTimeout(standing.current);
+    standing.current = window.setTimeout(() => {
+      const [element, left] = [strip.current, heading.current];
+      heading.current = null;
+      if (!element || left === null || Math.abs(element.scrollLeft - left) < 2) return;
+      element.style.scrollBehavior = "auto";
+      element.scrollLeft = left;
+      element.style.scrollBehavior = "";
+    }, STOPPED_AFTER);
+  }, []);
 
   useLayoutEffect(() => {
     const element = strip.current;
@@ -117,7 +145,9 @@ export function ViewSwitcher<Widget>({
     if (Math.abs(element.scrollLeft - left) < 2) return;
     heading.current = left;
     element.scrollLeft = left;
-  }, [index]);
+    waitForIt();
+  }, [index, waitForIt]);
+  useEffect(() => () => window.clearTimeout(standing.current), []);
 
   const say = (next: number) =>
     setSaid(t("contrib.views.shown", { label: views[next]?.label ?? "", n: next + 1, total: views.length }));
@@ -131,6 +161,7 @@ export function ViewSwitcher<Widget>({
     if (!element?.clientWidth) return;
     if (heading.current !== null) {
       if (Math.abs(element.scrollLeft - heading.current) < 2) heading.current = null;
+      else waitForIt();
       return;
     }
     const next = Math.round(element.scrollLeft / element.clientWidth);
@@ -171,7 +202,8 @@ export function ViewSwitcher<Widget>({
         onPointerDown={byHand}
         onTouchStart={byHand}
         onWheel={byHand}
-        className="flex min-w-0 cursor-grab snap-x snap-mandatory overflow-x-auto overflow-y-hidden scroll-smooth [scrollbar-width:none] motion-reduce:scroll-auto [&::-webkit-scrollbar]:hidden"
+        // A sign (AboutNumbers) stands in the corner, a little above the head line: the strip would cut its top off.
+        className="flex min-w-0 cursor-grab snap-x snap-mandatory has-[[data-about]]:-mt-1.5 has-[[data-about]]:pt-1.5 overflow-x-auto overflow-y-hidden scroll-smooth [scrollbar-width:none] motion-reduce:scroll-auto [&::-webkit-scrollbar]:hidden"
       >
         {views.map((view, i) => (
           <div
