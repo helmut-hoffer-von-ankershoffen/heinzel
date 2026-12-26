@@ -39370,6 +39370,12 @@
             "title": "Doing",
             "type": "string"
           },
+          "doing_kind": {
+            "default": "",
+            "description": "Which picture stands for it: think, read, search, write, work, wait or helpers; empty at rest.",
+            "title": "Doing Kind",
+            "type": "string"
+          },
           "goes_on": {
             "anyOf": [
               {

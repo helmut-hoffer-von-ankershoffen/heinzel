@@ -574,7 +574,10 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
               // Shown until the journal's final message is read back, so the reply never blinks out. Not a live region: a screen reader hears the final message once, not every word.
               // Its first line stands where it stays: below the place that the time has once it is whole.
               <div className={cn("flex min-w-0 gap-2 text-sm", TIME_ROOM)}>
-                <HeinzelAvatar view="bust" {...look} state="thinking" className="size-6 shrink-0 overflow-hidden" />
+                {/* Beside its words as beside any answer; before there are words, it is seen at work in its line alone. */}
+                {text !== null && !replied(query.data?.messages, live?.turn ?? null) && (
+                  <HeinzelAvatar view="bust" {...look} className="size-6 shrink-0 overflow-hidden" />
+                )}
                 <div className="min-w-0 flex-1">
                   {text !== null && !replied(query.data?.messages, live?.turn ?? null) && (
                     <div
@@ -591,6 +594,7 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
                     <WorkingLine
                       sessionId={sessionId}
                       name={heinzelName}
+                      look={look}
                       work={working}
                       stopping={stopping}
                       finishing={finishing}

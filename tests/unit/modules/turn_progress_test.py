@@ -138,7 +138,7 @@ def test_the_window_hears_which_turn_it_is_before_anything_else():
     tell = _turn_progress.step_teller(lambda name, data: heard.append((name, data)), Titles(None), "turn-1")
     assert heard == [("turn", {"turn": "turn-1"})]
     tell(1, "", writes)
-    assert [name for name, _ in heard] == ["turn", "step"]
+    assert [name for name, _ in heard] == ["turn", "doing", "step"]
 
     def gone(_name, _data):
         raise BrokenPipeError

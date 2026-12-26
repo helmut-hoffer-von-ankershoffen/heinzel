@@ -128,6 +128,13 @@ async function journey(page, width) {
   assert.ok(Math.abs(y - place.y) < 1, `nothing jumps when Send becomes Stop: ${place.y} became ${y}`);
   await page.waitForTimeout(step * 8);
   await picture("running");
+  // The Heinzelmännchen at its work moves, and stands still for whoever wants no motion.
+  const moving = () =>
+    page.evaluate(() => document.querySelector("[data-picture]")?.getAnimations({ subtree: true }).length ?? -1);
+  assert.ok((await moving()) > 0, "the picture beside the words moves");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  assert.equal(await moving(), 0, "without motion the picture is still, and there");
+  await page.emulateMedia({ reducedMotion: null });
   for (const colorScheme of ["dark", "light"]) {
     await page.emulateMedia({ colorScheme });
     await page.waitForFunction(

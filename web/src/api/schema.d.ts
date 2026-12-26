@@ -31431,6 +31431,12 @@ export interface components {
              */
             doing: string;
             /**
+             * Doing Kind
+             * @description Which picture stands for it: think, read, search, write, work, wait or helpers; empty at rest.
+             * @default
+             */
+            doing_kind: string;
+            /**
              * Goes On
              * @description hz was cut off in this turn while it had only looked: asked for its answer again, it goes on, for the time named here. Absent when the person has to decide.
              */

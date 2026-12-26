@@ -15,6 +15,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._session_protocol",
     "heinzel.modules.heinzel._turn_activity",
     "heinzel.modules.heinzel._turn_at_rest",
+    "heinzel.modules.heinzel._turn_doing",
     "heinzel.modules.heinzel._turn_now",
     "heinzel.modules.heinzel._turn_words",
 ]
@@ -34,6 +35,7 @@ from heinzel.kernel.ai._agent_writes import caller_or_none
 from heinzel.modules.heinzel._session_protocol import SessionRepository
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 from heinzel.modules.heinzel._turn_at_rest import record_and_running
+from heinzel.modules.heinzel._turn_doing import THINKS
 from heinzel.modules.heinzel._turn_now import WORK
 from heinzel.modules.heinzel._turn_words import TurnEnding
 
@@ -206,6 +208,9 @@ class TurnWork:
                 WORK.reset(now)
             with self._lock:
                 self._open.pop(call, None)
+                rests = not self._open and self.ending is None
+            if rests and self._tell_step is not None:
+                self._tell_step(0, THINKS, False)  # noqa: FBT003 - a step is told by its place
             self._tell()
 
     def writing(self) -> list[str]:
