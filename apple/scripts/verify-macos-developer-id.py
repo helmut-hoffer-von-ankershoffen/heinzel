@@ -107,6 +107,7 @@ def verify_metadata(  # noqa: PLR0913 - independent release and bundle inputs
             "not a WidgetKit extension",
         )
         require(signed.get("com.apple.security.app-sandbox") is True, "WidgetKit extension is not sandboxed")
+        require(KEYCHAIN not in signed, "WidgetKit extension has a Keychain group")
     if bundle_id == SHARE:
         verify_share(info, signed, cloud_sign_in=cloud_sign_in)
     return build

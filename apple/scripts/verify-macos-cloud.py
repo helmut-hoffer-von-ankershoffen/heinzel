@@ -142,6 +142,8 @@ def verify_metadata(  # noqa: PLR0913 - decoded inputs from the three tools and 
         _require(signed.get("com.apple.security.network.client") is True, "signed share network access differs")
     else:
         _require(signed.get("com.apple.security.app-sandbox") is True, "signed widget sandbox differs")
+        # Without widget refresh it needs no Keychain at all; the keys the Macs share are the app's alone (ADR 0212).
+        _require(widget_refresh or KEYCHAIN not in signed, "signed widget has a Keychain group")
 
 
 def _verify_bundle(

@@ -131,6 +131,24 @@ def test_the_mac_app_needs_the_group_of_the_shared_keys(side):
         guard.verify_metadata(guard.APP, team, **arguments)
 
 
+def test_the_widget_has_a_keychain_group_only_for_widget_refresh():
+    """A widget in the group of the shared keys could read them; they are the Mac app's alone (ADR 0212)."""
+    team, arguments = _cloud_app("production")
+    identity = f"{team}.{guard.WIDGET}"
+    arguments["info"] = {"CFBundleIdentifier": guard.WIDGET}
+    arguments["profile"]["Entitlements"][guard.APP_ID] = identity
+    arguments["signed"] = {
+        guard.APP_ID: identity,
+        guard.GROUPS: [f"{team}.team.heinzel.apple.activity"],
+        "com.apple.security.app-sandbox": True,
+    }
+    guard.verify_metadata(guard.WIDGET, team, **arguments)
+    for group in (f"{team}.{guard.KEY_GROUP}", identity, f"{team}.*"):
+        arguments["signed"][guard.KEYCHAIN] = [group]
+        with pytest.raises(guard.ConfigurationError, match="Keychain group"):
+            guard.verify_metadata(guard.WIDGET, team, **arguments)
+
+
 def test_the_release_check_defaults_to_production_and_profile_must_agree():
     team, arguments = _cloud_app("development")
     with pytest.raises(guard.ConfigurationError, match="push environment"):

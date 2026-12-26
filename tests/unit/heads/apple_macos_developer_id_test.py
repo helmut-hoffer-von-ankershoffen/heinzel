@@ -141,6 +141,31 @@ def test_package_passes_the_icloud_choice_to_both_developer_id_checks():
 
 
 @pytest.mark.parametrize("cloud", [False, True])
+@pytest.mark.parametrize("group", ["ai-key", "push", "apple.widgets", "*"])
+def test_the_widget_of_a_release_has_no_keychain_group(cloud, group):
+    """The keys the person's Macs share are the app's alone (ADR 0212)."""
+    info = {
+        "CFBundleIdentifier": guard.WIDGET,
+        "CFBundleShortVersionString": VERSION,
+        "CFBundleVersion": "1",
+        "HeinzelSourceRevision": REVISION,
+        "HeinzelWidgetGroup": GROUP,
+        "HeinzelWidgetEnrollmentEnabled": "NO",
+        "NSExtension": {"NSExtensionPointIdentifier": "com.apple.widgetkit-extension"},
+    }
+    signed = {guard.GROUPS: [GROUP], "com.apple.security.app-sandbox": True}
+
+    def verify(changed):
+        return guard.verify_metadata(
+            guard.WIDGET, TEAM, VERSION, REVISION, info=info, signed=changed, cloud_sign_in=cloud
+        )
+
+    assert verify(signed) == "1"
+    with pytest.raises(ValueError, match="Keychain group"):
+        verify({**signed, guard.KEYCHAIN: [f"1234567890.{'' if group == '*' else 'team.heinzel.'}{group}"]})
+
+
+@pytest.mark.parametrize("cloud", [False, True])
 def test_share_extension_metadata(cloud):
     info = {
         "CFBundleIdentifier": guard.SHARE,
