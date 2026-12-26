@@ -9,8 +9,8 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._session_bodies",
     "heinzel.modules.heinzel._session_check_in",
     "heinzel.modules.heinzel._session_protocol",
-    "heinzel.modules.heinzel._unanswered",
     "heinzel.modules.heinzel._session_state",
+    "heinzel.modules.heinzel._unanswered",
 ]
 
 import base64

@@ -7,6 +7,7 @@ modules, and these names are in none of those (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel._session_models",
     "heinzel.modules.heinzel._turn_activity",
+    "heinzel.modules.heinzel._unanswered",
 ]
 
 from collections import defaultdict
