@@ -15,7 +15,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     private let endpoint: Endpoint
     // This context is fixed for the lifetime of the WKWebView. Never replace it
     // in response to a later callback from the same view.
-    private var widgetActivation: ActivityCatalog.Activation?
+    private let widgetActivation: ActivityCatalog.Activation?
     private let requiresVerification: () -> Bool
     private let isSelected: () -> Bool
     private let ready: () -> Void
@@ -280,7 +280,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         let invalidation = ActivityWidgetData.invalidation
         guard let refreshToken = widgetActivation == nil ? ActivityWidgetData.legacyRefreshToken() : ActivityWidgetData.refreshToken() else { return }
         guard widgetContextCurrent else { return }
-        let refreshActivation = widgetActivation
+        let refreshActivation = renewedActivation
         // The session and device tokens stay inside WebKit.
         guard let scope = ActivityWidgetData.currentScope(for: endpoint.origin) else { return }
         let details = ActivityWidgetData.requestedDetails(scope: scope)
@@ -484,12 +484,16 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         #endif
     }
 
+    /// What the activation this page was loaded with is by now: itself, or what renewals made of just that one, as the
+    /// widget's own list says. Another pairing is never taken up here; it gets a page of its own.
+    private var renewedActivation: ActivityCatalog.Activation? {
+        guard let loaded = widgetActivation, let current = ActivityWidgetData.currentActivation(), current != loaded,
+              HeinzelCardStore.renewed(loaded, into: current, root: HeinzelCardStore.sharedRoot) else { return widgetActivation }
+        return current
+    }
+
     private var widgetContextCurrent: Bool {
-        let current = ActivityWidgetData.currentActivation()
-        // The widget renewed it meanwhile: still this page's pairing, so the page goes on without being loaded again.
-        if let before = widgetActivation, let current, current != before,
-           HeinzelCardStore.renewed(before, into: current, root: HeinzelCardStore.sharedRoot) { widgetActivation = current }
-        return current == widgetActivation
+        ActivityWidgetData.currentActivation() == renewedActivation
     }
 
     /// Takes up a renewal that got no answer: the same recorded operation goes on, as it would after a reload. An app
@@ -533,7 +537,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
                                            before: before?.credentialGeneration == nil ? nil : before, issued: issued)
                 }
             }
-            let enrollment = WidgetFencedEnrollment(store: store, follows: before.map { $0.credentialGeneration != nil && $0 == widgetActivation } ?? false)
+            let enrollment = WidgetFencedEnrollment(store: store, follows: before.map { $0.credentialGeneration != nil && $0 == renewedActivation } ?? false)
             #else
             let enrollment = WidgetFencedEnrollment(store: store)
             #endif
@@ -584,14 +588,11 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
                 result = await coordinator.begin(expected: expected, in: view, endpoint: endpoint.origin, fingerprint: fingerprint, isCurrent: current)
             }
             guard current() else { return }
-            #if os(iOS)
-            if case .installed(let new) = result {
-                issued = true
-                if enrollment.follows { widgetActivation = new }
-            }
-            #endif
             if case .backendUnsupported = result { reportWidgetBackendUnsupported(true) }
             if case .installed = result { reportWidgetBackendUnsupported(false) }
+            #if os(iOS)
+            if case .installed = result { issued = true }
+            #endif
             if case .identityMismatch(let clear) = result {
                 if clear.revoked { ActivityWidgetData.didInvalidate(); ActivityWidgetData.reload() }
                 if !clear.stale && !clear.complete { ActivityWidgetData.reportClearFailure("the previous workspace's widget sign-in could not be removed") }
@@ -641,7 +642,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
             let issue = await WorkspaceWebSession.issue(in: view, for: endpoint, requireRenderedShell: false)
             guard isSelected(), workspace === view, revision == documentRevision, !requiresVerification(),
                   let issue else { return }
-            if issue.revokesAccess, let widgetActivation {
+            if issue.revokesAccess, let widgetActivation = renewedActivation {
                 _ = WidgetCredentialStore.invalidateShared(widgetActivation)
                 ActivityWidgetData.reload()
             }
@@ -1414,7 +1415,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
                     """) as? Bool
                 guard isSelected(), workspace === webView, revision == documentRevision, currentNavigation === navigation else { return }
                 if needsSignIn == true {
-                    if let widgetActivation { _ = WidgetCredentialStore.invalidateShared(widgetActivation); ActivityWidgetData.reload() }
+                    if let widgetActivation = renewedActivation { _ = WidgetCredentialStore.invalidateShared(widgetActivation); ActivityWidgetData.reload() }
                     reportError(.signIn)
                 } else if needsSignIn == false {
                     ready()

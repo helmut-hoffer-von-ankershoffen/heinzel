@@ -141,11 +141,12 @@ extension HeinzelCardStore {
         var issued: Date?
         /// The operation the widget began and that has no answer yet.
         var began: String?
-        /// The widgets' sign-ins that followed each other within this pairing.
+        /// The widgets' sign-ins that followed each other within this pairing: a page finds its own among them, even
+        /// one that stayed open over many renewals.
         var line: [String] = []
 
         mutating func follow(_ before: String, by new: String) {
-            line = Array(((line.last == before ? line : [before]) + [new]).suffix(20))
+            line = Array(((line.last == before ? line : [before]) + [new]).suffix(200))
         }
     }
 

@@ -104,7 +104,12 @@ def test_only_the_app_signs_a_press_and_the_widget_has_no_key() -> None:
     widget = plistlib.loads((ROOT / "apple/Widgets/iOS-Info.plist").read_bytes())
     assert "HeinzelPushKeychainGroup" not in widget
     client = (ROOT / "apple/Shared/HeinzelCardClient.swift").read_text(encoding="utf-8")
-    assert "httpMethod" not in client, "the widget's credential only reads"
+    renewal = client.split("func renew(_ body: Data)", 1)[1].split("\n    }\n", 1)[0]
+    assert "request(WidgetRenewal.route)" in renewal
+    assert client.count("httpMethod") == renewal.count("httpMethod") == 1, "it reads, and renews itself; nothing else"
+    source = (ROOT / "apple/Shared/WidgetRenewal.swift").read_text(encoding="utf-8")
+    assert 'static let route = "widget-renew"' in source
+    assert "httpMethod" not in source
     host = (ROOT / "apple/App/HeinzelCardHost.swift").read_text(encoding="utf-8")
     assert "DeviceActionSigner.ready(workspace: activation.endpoint)" in host
 
